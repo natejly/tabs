@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { app, dialog, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
-import { getLocalToolPermission, getRemoteServer, getBackendState, renameBackend, getDevMode, setDevMode, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
+import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, getDevMode, setDevMode, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
 import { openInEditor } from './openInEditor'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
 import { startLoopback } from './loopback'
@@ -10,7 +10,8 @@ import { machineId } from './daemon'
 import { joinNodes, mintJoin, pairWithHome } from './pairing'
 import { enableServing, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
 import * as tailscale from './tailscale'
-import { homeAnswers, readLocalToken, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
+import { refreshDeviceToken } from './authRefresh'
+import { adoptRemoteToken, homeAnswers, readLocalToken, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
 import { toViews } from './backends'
 import { LOCAL_URL } from './remote'
 import { relaunchInto, removeBackendAndSwitch, retryHomeNow, switchBackend, tryHomeAgain } from './workspaceMain'
@@ -150,6 +151,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     return tailscale.reachable(String(ip ?? ''), u.port || String(process.env.PORT ?? 4000))
   })
   handle('desktop:pairWithHome', (s) => pairWithHome(s))
+  handle('desktop:refreshAuth', () => refreshDeviceToken({
+    remote: () => remoteServer(),
+    fetch,
+    persist: (url, token) => { const b = getBackendState().backends.find((x) => x.kind === 'remote' && x.url === url); if (b) addBackend({ url, token, name: b.name, grant: b.grant, secrets: b.secrets }) },
+    adopt: adoptRemoteToken,
+  }))
   handle('desktop:mintJoinBundle', () => mintJoin())
   const localServing: ServingDeps = { localUrl: LOCAL_URL, localToken: readLocalToken, fetch, tailscaleIp: tailscale.tailscaleIp, reachable: (ip) => tailscale.reachable(ip, new URL(LOCAL_URL).port || String(process.env.PORT ?? 4000)) }
   handle('desktop:localServing', () => servingStatus(localServing))
