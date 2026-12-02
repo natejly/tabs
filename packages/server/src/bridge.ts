@@ -2,12 +2,13 @@ import crypto from 'node:crypto'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { UC_HEARTBEAT_MS } from '@boathouse/protocol'
-import type { Agent, CommandsSetting, Machine, PermissionLevel, Platform, RequestFrame, ResponseFrame, UcHelloRequest, UcSubmitRequest, UcWatchEvent } from '@boathouse/protocol'
+import type { Agent, AuthorizedBy, CommandsSetting, Machine, PermissionLevel, Platform, RequestFrame, ResponseFrame, UcHelloRequest, UcSubmitRequest, UcWatchEvent } from '@boathouse/protocol'
 import { resolveCommands, type Resolved } from './bridgePermission.js'
 import { cloudOf, resolvePlacement, type PlaceOut, type RunMode } from './bridgePlacement.js'
 import { Coll, kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
 import { uid } from './util.js'
+import { readFileVia, uploadFileVia, type TransferOpts } from './bridge-transfer.js'
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 const ONLINE_WINDOW_MS = 30_000 // H8: online = watch stream open or polled within this window
@@ -20,6 +21,7 @@ const MAX_QUEUE = 2000
 const POLL_BYTES = 4 * 1024 * 1024 // one poll response stays under this (always at least one frame)
 const RECONCILE_GRACE_MS = 10_000
 export const HELPER_RESTARTED = "The computer's Tabs helper restarted"
+export const SPAWN_REAPED = "The computer's Tabs helper restarted, the process was stopped"
 
 const REDELIVER_MS = 30_000
 export const OFFLINE_MESSAGE = 'Your computer is offline or not responding'
@@ -171,6 +173,7 @@ export class Bridge {
       lastSeen: Date.now(), localToolPermission: h.localToolPermission, platform: h.platform ?? 'darwin', // an old daemon without it is a Mac
       ...(home ? { home: true } : {}),
       ...(h.bootId ? { bootId: h.bootId } : {}),
+      ...(h.caps ? { caps: [...h.caps] } : {}), // an old daemon sends none: single-frame transfers
       ...(h.capabilities ? { capabilities: { ...h.capabilities } } : {}),
       ...(h.localToolPermissionCeiling ? { localToolPermissionCeiling: h.localToolPermissionCeiling } : {}),
       ...(kvGet(this.db, `bridge_secrets:${machineId}`) === '1' ? { secrets: true } : {}),
@@ -191,8 +194,10 @@ export class Bridge {
     const live = h.liveSpawns ? new Set(h.liveSpawns) : undefined
     if (live) this.liveSeen.set(machineId, live); else this.liveSeen.delete(machineId)
     const restarted = !!h.bootId && !!prevBoot && prevBoot !== h.bootId
+    const reaped = new Set(h.reapedSpawns ?? []) // killed by the daemon at boot: nothing to wait out
     for (const [rid, r] of [...this.reqs]) {
       if (r.machineId !== machineId) continue
+      if (reaped.has(rid)) { this.waiting.get(rid)?.({ type: 'refused', requestId: rid, reason: SPAWN_REAPED }); continue }
       if (restarted && this.acked(r) && !live?.has(rid)) { this.waiting.get(rid)?.({ type: 'refused', requestId: rid, reason: HELPER_RESTARTED }); continue }
       if (live && r.type === 'spawn' && r.started && !live.has(rid) && !r.missing) {
         // its exit frame may still be on the way: judge by the daemon's latest report after a grace period
@@ -428,6 +433,16 @@ export class Bridge {
   }
   private submitted = new Map<string, { stream: string; next: number }>()
 
+  // ---- file transfer (chunked when the daemon says it can, else one frame) ----
+  /** Read a whole file from a computer. Same result either way; chunked + resumable when the daemon advertises `chunked-transfer-v1`. */
+  readFile(machineId: string | undefined, path: string, authorizedBy: AuthorizedBy, o: TransferOpts = {}): Promise<Buffer> {
+    return readFileVia(this, machineId, path, authorizedBy, o)
+  }
+  /** Write a whole file to a computer; resolves with the daemon's `file` result. */
+  uploadFile(machineId: string | undefined, path: string, content: Buffer, authorizedBy: AuthorizedBy, o: TransferOpts = {}): Promise<ResponseFrame> {
+    return uploadFileVia(this, machineId, path, content, authorizedBy, o)
+  }
+
   // ---- tool-facing ----
   /**
    * Queue `frame` for the connected machine and resolve with its terminal response frame
@@ -445,7 +460,7 @@ export class Bridge {
     const rid = 'requestId' in frame ? frame.requestId : uid()
     const audit = (kind: string, extra: Record<string, unknown> = {}) =>
       this.opts.audit?.(kind, undefined, { machineId: machine.machineId, requestId: rid, type: frame.type, ...extra })
-    audit('bridge_request', frame.type === 'spawn' ? { command: frame.command.split('/').pop(), cwd: frame.cwd } : frame.type === 'spawn_ctl' ? { op: frame.op, spawnId: frame.spawnId } : frame.type === 'upload' ? { path: frame.path } : frame.type === 'imsg' || frame.type === 'desktop' ? { op: frame.op } : { ...frame, contentBase64: undefined }) // imsg args hold message text and handles: never logged
+    audit('bridge_request', frame.type === 'spawn' ? { command: frame.command.split('/').pop(), cwd: frame.cwd } : frame.type === 'spawn_ctl' ? { op: frame.op, spawnId: frame.spawnId } : frame.type === 'upload' ? { path: frame.path } : frame.type === 'upload_chunk' ? { path: frame.path, offset: frame.offset, total: frame.total } : frame.type === 'imsg' || frame.type === 'desktop' ? { op: frame.op } : { ...frame, contentBase64: undefined }) // imsg args hold message text and handles: never logged
     return new Promise((resolve, reject) => {
       const done = (fn: () => void) => {
         clearTimeout(timer)

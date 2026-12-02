@@ -35,9 +35,7 @@ function bridgeExec(ctx: Ctx, shell: Shell): LocalExec {
       return { output: out.toString(), exitCode }
     },
     async readBytes(path, authorizedBy, o) {
-      const f = await one({ type: 'read', requestId: uid(), path, authorizedBy }, o?.machineId)
-      if (f.type !== 'file' || f.contentBase64 === undefined) throw new Error('Unexpected response from the computer')
-      return Buffer.from(f.contentBase64, 'base64')
+      return ctx.bridge.readFile(o?.machineId, path, authorizedBy) // chunked + resumable on a daemon that supports it
     },
     async read(path, authorizedBy, o) {
       return cap((await this.readBytes(path, authorizedBy, o)).toString('utf8'))
@@ -48,7 +46,7 @@ function bridgeExec(ctx: Ctx, shell: Shell): LocalExec {
       return f.entries
     },
     async write(path, content, authorizedBy, o) {
-      const f = await one({ type: 'upload', requestId: uid(), path, contentBase64: Buffer.from(content, 'utf8').toString('base64'), authorizedBy }, o?.machineId)
+      const f = await ctx.bridge.uploadFile(o?.machineId, path, Buffer.from(content, 'utf8'), authorizedBy)
       return f.type === 'file' ? { undoId: f.undoId, note: f.note } : undefined
     },
     async restore(undoId, authorizedBy, o) {
