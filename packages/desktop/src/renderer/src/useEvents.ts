@@ -1,4 +1,4 @@
-import { SSE_CHANNELS, SSE_PING, SSE_RESYNC, SSE_STALL_MS } from '@boathouse/protocol'
+import { SSE_CHANNELS, SSE_ENTRY_DELTA, SSE_PING, SSE_RESYNC, SSE_STALL_MS } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, expiredOnRemote, getConnection, refreshAuth } from './api'
 import { setAuthExpired } from './lib/authState'
@@ -46,7 +46,8 @@ export function useEvents(opts: Options, deps: unknown[]): boolean {
       getConnection,
       fetch: (...a) => fetch(...a),
       newEventSource: (url) => new EventSource(url) as unknown as ES,
-      buildUrl: (conn, ticket) => buildEventsUrl(conn, ticket, { agentId: ref.current.agentId, since: ref.current.getSince?.(), activity: ref.current.activity }),
+      buildUrl: (conn, ticket) => buildEventsUrl(conn, ticket, { agentId: ref.current.agentId, since: ref.current.getSince?.(), activity: ref.current.activity, delta: true }),
+      deltaEvent: SSE_ENTRY_DELTA,
       channels: SSE_CHANNELS,
       pingEvent: SSE_PING,
       resyncEvent: SSE_RESYNC,
