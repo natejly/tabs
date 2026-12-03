@@ -270,6 +270,7 @@ struct UserBubble: View {
             ReactionPills(entry: entry, reactions: m.reactions)
         }
         .frame(maxWidth: .infinity, alignment: fromBot == nil ? .trailing : .leading)
+        .padding(.leading, fromBot == nil ? 48 : 0)
         .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
     }
 }
