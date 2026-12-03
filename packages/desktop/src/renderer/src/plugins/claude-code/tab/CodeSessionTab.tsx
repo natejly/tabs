@@ -186,8 +186,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       const st = stageGet()
       if (!shownIds(st).includes(tab.id)) return
       const t = e.target as HTMLElement | null
-      if (!t || !(el.contains(t) || (t === document.body && st.current === tab.id))) return
-      if (modalOpen() || document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], .palette, [data-esc-owner]')) return
+      if (!t || !(el.contains(t) || t.dataset.tab === tab.id /* the tab's own frame holds focus after a click on plain text */ || (t === document.body && st.current === tab.id))) return
+      if (modalOpen() || document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]')) return
       if (isTypingTarget(t) || t.closest('.ct-dock, .ct-ask, [role="separator"]') || el.querySelector('[data-editing]')) return
       e.preventDefault()
       escAct.current()
