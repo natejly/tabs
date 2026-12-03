@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { modOnly } from '../lib/keynav'
 import { type TabViewProps } from '../lib/tabKinds'
 import { botWebCtl } from '../lib/botWeb'
 import { BrowserTab } from '../plugins/boathouse-browser/BrowserTab'
@@ -9,7 +10,7 @@ export function BotWebTab({ tab, focused }: TabViewProps) {
     if (!focused) return
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || !(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || (e.code !== 'BracketLeft' && e.code !== 'BracketRight')) return
+      if (e.defaultPrevented || !modOnly(e, mac) || e.altKey || e.shiftKey || (e.code !== 'BracketLeft' && e.code !== 'BracketRight')) return
       e.preventDefault(); const c = botWebCtl(tab.ref); if (e.code === 'BracketLeft') c?.back(); else c?.forward()
     }
     window.addEventListener('keydown', onKey, true)
