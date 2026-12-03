@@ -15,6 +15,7 @@ import { effectivePermission } from './permission.js'
 import { loadServers, mintCredential, serversFile, urlKey } from './servers.js'
 import { dataRoot, loadSettings } from './settings.js'
 import { createGuard, createSpawnRegistry, reapOrphans } from './spawnreg.js'
+import { createSupervisorHost } from './supervisor.js'
 import { startWatchdog } from './watchdog.js'
 import { STATE_CHECK_MS, claimDaemonState, exitReason, readDaemonState, readSupervisor, standaloneOwner } from './state.js'
 
@@ -111,7 +112,7 @@ async function main() {
     }
   }
   const mesh = createMesh({
-    machineId: id, hello, getSettings: () => loadSettings(root), audit, log, executor: { spawnGuard, ...(existsSync(join(root, 'server.json')) ? { linkOffer: makeLinkOffer(root, serverUrl) } : {}) },
+    machineId: id, hello, getSettings: () => loadSettings(root), audit, log, executor: { spawnGuard, supervisor: createSupervisorHost(root, reg, log), ...(existsSync(join(root, 'server.json')) ? { linkOffer: makeLinkOffer(root, serverUrl) } : {}) },
     debug: (m) => { if (process.env.BOATHOUSE_LOG_LEVEL?.toLowerCase() === 'debug') log(m) },
     ...(standalone ? {} : { needCredential: (url: string) => tellDesktop({ type: 'boathouse-daemon-need-credential', url }) }),
     onFatal: () => { process.exit(3) }, // env credential: nobody here can mint another
@@ -137,7 +138,7 @@ async function main() {
   const quit = (why: string, code = 0) => {
     log(`exiting: ${why}`)
     if (watching) unwatchFile(serversFile(root))
-    mesh.cancelAll()
+    mesh.detachAll() // coding sessions run under their own supervisors and keep going for the next daemon; everything else stops
     void mesh.close()
     setTimeout(() => process.exit(code), 300).unref()
   }

@@ -293,3 +293,66 @@ test('pid reuse: a registry record whose pid now belongs to an unrelated process
     assert.ok(alive(real), 'and the tampered record no longer points at the real orphan either (cleanup below kills it)')
   } finally { try { process.kill(reuser.pid!, 'SIGKILL') } catch { /* gone */ }; await r.cleanup() }
 })
+
+// ---- a coding session's claude (a `replay` spawn) survives the daemon: its own supervisor owns the pipes ----
+const replayFrame = (id: string, cwd: string, script: string): { id: string; frame: RequestFrame } => ({ id: `q-${id}`, frame: { type: 'spawn', requestId: id, command: '/bin/sh', args: ['-c', script], cwd, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' }, authorizedBy: 'approval', replay: true } as RequestFrame })
+const joined = (frames: ResponseFrame[], id: string): string => { // the stdout stream rebuilt from offsets, as the server does
+  let out = ''
+  for (const f of frames) if (f.type === 'client' && f.requestId === id && f.stream === 'stdout' && f.off !== undefined && f.off <= Buffer.byteLength(out)) out += Buffer.from(f.chunk).subarray(Math.max(0, Buffer.byteLength(out) - f.off)).toString()
+  return out
+}
+
+test('SIGKILLed daemon mid-turn: the session\'s claude keeps the same pid, the new daemon takes it back, no output is lost; an explicit stop ends it', { skip: process.platform === 'win32' }, async () => {
+  const root = tmp()
+  writeFileSync(join(root, 'settings.json'), JSON.stringify({ localToolPermission: 'always', localRoot: root }))
+  const work = tmp()
+  const pf = join(work, 'pid')
+  const s = new Stub()
+  await s.start()
+  s.queue.push(replayFrame('sp1', work, `echo $$ > ${pf}; i=0; while [ $i -lt 24 ]; do echo line$i; i=$((i+1)); sleep 0.25; done; echo finished`))
+  const d1 = realDaemon(s, root)
+  const ds = [d1]
+  let pid = 0
+  try {
+    await until(() => s.hellos > 0 && s.watchers.length > 0, 30_000)
+    s.notify()
+    await until(() => s.frames.some((f) => f.requestId === 'sp1' && f.type === 'control' && f.event === 'started'), 15_000)
+    await until(() => existsSync(pf) && joined(s.frames, 'sp1').includes('line3'), 15_000)
+    pid = Number(readFileSync(pf, 'utf8'))
+    assert.ok(alive(pid))
+    d1.kill() // SIGKILL mid-turn: no exit handler, no goodbye
+    await sleepMs(1500)
+    assert.ok(alive(pid), 'the child outlived its daemon')
+    assert.equal(Number(readFileSync(pf, 'utf8')), pid, 'never started twice')
+    const d2 = realDaemon(s, root); ds.push(d2)
+    await until(() => s.hellos >= 2, 30_000)
+    assert.deepEqual(s.helloBodies.at(-1)!.liveSpawns, ['sp1'], 'the new daemon reports it live, for the server to attach to')
+    assert.equal(s.helloBodies.at(-1)!.reapedSpawns, undefined, 'nothing was reaped')
+    s.queue.push({ id: 'q-attach', frame: { type: 'spawn_ctl', requestId: 'c-attach', spawnId: 'sp1', op: 'attach', off: 0 } as RequestFrame })
+    s.notify()
+    await until(() => s.frames.some((f) => f.requestId === 'sp1' && f.type === 'control' && f.event === 'attached'), 15_000)
+    await until(() => s.frames.some((f) => f.requestId === 'sp1' && f.type === 'control' && f.event === 'exit'), 20_000)
+    const text = joined(s.frames, 'sp1')
+    assert.equal(text, Array.from({ length: 24 }, (_, i) => `line${i}\n`).join('') + 'finished\n', 'every line, in order, none twice, across the daemon restart')
+    const ex = s.frames.find((f) => f.requestId === 'sp1' && f.type === 'control' && f.event === 'exit') as { exitCode?: number }
+    assert.equal(ex.exitCode, 0)
+    assert.equal(s.frames.filter((f) => f.requestId === 'sp1' && f.type === 'control' && f.event === 'started').length, 1, 'one start')
+    await until(() => !alive(pid), 5000)
+
+    // an explicit stop ends a supervised session, through the new daemon
+    const pf2 = join(work, 'pid2')
+    s.queue.push(replayFrame('sp2', work, `echo $$ > ${pf2}; sleep 300`))
+    s.notify()
+    await until(() => existsSync(pf2) && s.frames.some((f) => f.requestId === 'sp2' && f.type === 'control' && f.event === 'started'), 15_000)
+    const pid2 = Number(readFileSync(pf2, 'utf8'))
+    assert.ok(alive(pid2))
+    s.queue.push({ id: 'q-kill', frame: { type: 'spawn_ctl', requestId: 'c-kill', spawnId: 'sp2', op: 'kill' } as RequestFrame })
+    s.notify()
+    await until(() => !alive(pid2), 10_000)
+    await until(() => s.frames.some((f) => f.requestId === 'sp2' && f.type === 'control' && f.event === 'exit'), 10_000)
+  } finally {
+    for (const d of ds) d.kill()
+    for (const p of [pid, existsSync(join(work, 'pid2')) ? Number(readFileSync(join(work, 'pid2'), 'utf8')) : 0]) if (p) try { process.kill(-p, 'SIGKILL') } catch { /* gone */ }
+    await s.stop()
+  }
+})

@@ -102,12 +102,13 @@ export function createMesh(o: MeshOpts) {
       onContact: () => { c.lastContact = Date.now(); c.executor?.setLink(true) },
       log: tag, debug: (m) => o.debug?.(`[${spec.url}] ${m}`), ...o.transport,
     })
-    c.executor = createExecutor({ getSettings: () => applyRemote(o.getSettings(), remote), send: t.send, ...(o.audit ? { audit: o.audit } : {}), ...o.executor })
+    c.executor = createExecutor({ getSettings: () => applyRemote(o.getSettings(), remote), send: t.send, ...(o.audit ? { audit: o.audit } : {}), ...o.executor, serverKey: urlKey(spec.url) })
     c.nudge = t.nudge
+    await c.executor.adopted // spawns a previous daemon left running are ours again before the first hello
     await t.run((f: RequestFrame) => c.executor!.handle(f))
   }
 
-  function stop(c: Conn) { c.executor?.cancelAll(); c.ac.abort() }
+  function stop(c: Conn, detach = false) { if (detach) c.executor?.detachAll(); else c.executor?.cancelAll(); c.ac.abort() }
   function start(spec: ServerSpec): Conn {
     const c: Conn = { spec, ac: new AbortController(), done: Promise.resolve(), lastContact: Date.now() }
     c.done = serve(c).catch((e) => o.log(`[${spec.url}] stopped: ${(e as Error).message}`))
@@ -133,8 +134,10 @@ export function createMesh(o: MeshOpts) {
     /** The network may have changed: every server reconnects now instead of waiting out its backoff. */
     nudge(): void { for (const c of conns.values()) c.nudge?.() },
     cancelAll(): void { for (const c of conns.values()) c.executor?.cancelAll() },
+    /** The daemon is quitting (restart, update, shutdown): supervised coding sessions keep running for the next daemon; nothing else does. */
+    detachAll(): void { for (const c of conns.values()) c.executor?.detachAll() },
     /** Abort everything and wait for the transports to finish. */
-    async close(): Promise<void> { clearInterval(lease); const all = [...conns.values()]; conns.clear(); for (const c of all) stop(c); await Promise.all(all.map((c) => c.done)) },
+    async close(): Promise<void> { clearInterval(lease); const all = [...conns.values()]; conns.clear(); for (const c of all) stop(c, true); await Promise.all(all.map((c) => c.done)) },
   }
 }
 
