@@ -1,7 +1,7 @@
 import { ordered } from './ordered'
 import { EnvPicker } from '../EnvPicker'
 import { useCodeMachines } from '../useCodeMachines'
-import { CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { CODE_ENGINE_ATTACH, CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeGoal, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { errText } from '../../../api'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
@@ -152,6 +152,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const outKey = useRef(0)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [optGoal, setOptGoal] = useState<{ text: string | null } | undefined>() // the owner's goal change, shown at once ("Setting…") until the server's answer is read back
   const inOrder = useRef(ordered()).current // hook: must sit above the early returns
   const [stopping, setStopping] = useState(false)
   const [moving, setMoving] = useState(false)
@@ -313,7 +314,12 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }
   const resend = (key: number) => { const m = outbox.find((x) => x.key === key); if (!m) return; setOutbox((o) => o.filter((x) => x.key !== key)); void send(m.text, m.steer, m.extras) }
   const sendNow = () => act(() => tabApi.sendHeld(id)) // "Send now" (the chip, or ⌘Enter on an empty box): queued messages go in now, cutting the step in flight
-  const setGoal = (text: string | null) => { const key = crypto.randomUUID(); return act(() => tabApi.goal(id, text, key)) }
+  // The owner's goal change shows at once ("Setting…"), until the server's answer is read back.
+  const setGoal = async (text: string | null) => {
+    setOptGoal({ text }); const key = crypto.randomUUID()
+    try { const ok = await act(() => tabApi.goal(id, text, key)); await run.reload().catch(() => undefined); return ok } finally { setOptGoal(undefined) }
+  }
+  const goal: CodeGoal | undefined = optGoal === undefined ? s.goal : optGoal.text === null ? undefined : { text: optGoal.text, native: CODE_ENGINE_ATTACH[s.engine ?? 'claude-code'].goal === 'native', setAt: Date.now(), by: 'owner', status: 'pending' }
   const end = () => void act(() => codeApi.stop(id)) // kills the session's process (Force stop, /end)
   const unresponsive = s.live && /^Not responding/.test(s.step ?? '')
   const stopTurn = () => { // stops the current turn only: queued messages go out next, the session stays. The route answers when the process confirms, or after 10 s.
@@ -364,7 +370,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
         {s.statusLine && <StatusLine text={s.statusLine} />}
         {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
-        {s.goal && <GoalLine goal={s.goal} busy={busy} onClear={() => void setGoal(null)} />}
+        {goal && <GoalLine goal={goal} busy={busy} onClear={() => void setGoal(null)} />}
       </header>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}{lowMem && <> <Button size="sm" onClick={() => retry(true)}>Resume anyway</Button></>}</Banner>}
       {needsYou(s) && w && !inlineAsk && ( // the card pinned under the transcript is the ask; the banner only points at one answered in chat
@@ -394,7 +400,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       <DockTerm sessionId={id} open={dock} height={clampDock(dockH, root.current?.clientHeight ?? 800)} onHeight={setDockH} onCommit={writeDockH} />
     </div>
     {details && narrow && <div className="dp-scrim" data-esc-owner aria-hidden="true" onClick={() => setDetails(false)} />}
-    {details && <DetailsPanel s={s} devMode={devMode} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
+    {details && <DetailsPanel s={s} devMode={devMode} goal={goal} onGoal={setGoal} goalBusy={busy} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
     </div>
   )
 }

@@ -5,7 +5,7 @@ import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/c
 import { ConfigError } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
-import { goalFromCodex, goalOf } from '../claude-code/goal.js'
+import { endGoal, goalFromCodex, goalOf } from '../claude-code/goal.js'
 import { save } from '../claude-code/save.js'
 import { toCodexInput } from '../claude-code/attachmap.js'
 import { profileEnv } from '../claude-code/profiles.js'
@@ -264,11 +264,11 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       case 'thread/goal/updated': { // Codex's own report: the pin follows it, and a finished goal unpins
         const g = d.goal as { objective?: string; status?: string } | undefined
         const next = goalFromCodex(rec.goal, g)
-        if (next) rec.goal = next; else if (g?.status === 'complete') delete rec.goal
+        if (next) { rec.goal = next; delete rec.lastGoal } else if (g?.status === 'complete') endGoal(rec, 'met')
         save(ctx, rec, true)
         break
       }
-      case 'thread/goal/cleared': delete rec.goal; save(ctx, rec, true); break
+      case 'thread/goal/cleared': endGoal(rec, 'cleared'); save(ctx, rec, true); break
       case 'turn/started': turnAt = Date.now(); open(d.turn?.id); interrupting = false; break
       case 'item/started': itemStarted(d.item, null); break
       case 'serverRequest/resolved': byRequest.get(String(d.requestId))?.abort(); break // Codex stopped waiting (answered elsewhere, timed out, interrupted): the open card closes
