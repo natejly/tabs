@@ -20,6 +20,10 @@ import { putRun } from './plugins/routines/runs.js'
 type Class = 'owner' | 'device' | 'mixed' | 'public'
 const CLASS: Record<string, Class> = {
   // owner
+  'POST /api/botcomputer/host/exec': 'owner', // a linked server runs a Bot's command here (also refused unless this owner allowed hosting)
+  'POST /api/botcomputer/host/stop': 'owner',
+  'POST /api/botcomputer/host/wipe': 'owner',
+  'PUT /api/botcomputer/host-accept': 'owner',
   'POST /api/watches': 'owner', // what wakes a Bot, and what it may read
   'PATCH /api/watches/:id': 'owner',
   'DELETE /api/watches/:id': 'owner',
