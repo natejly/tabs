@@ -43,7 +43,7 @@ export const tabApi = {
   /** Blob for a thumbnail. */
   attachment: async (id: string, aid: string): Promise<Blob> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`))).blob(),
   files: (id: string, q: string) => req<CodeMentionsRes>('GET', `${B}/${encodeURIComponent(id)}/mentions?q=${encodeURIComponent(q)}`),
-  goal: (id: string, text: string | null) => req<{ goal: CodeGoal | null }>('PUT', `${B}/${encodeURIComponent(id)}/goal`, { text }),
+  goal: (id: string, text: string | null, key?: string) => req<{ goal: CodeGoal | null }>('PUT', `${B}/${encodeURIComponent(id)}/goal`, { text, ...(key ? { key } : {}) }), // `key`: this change's id, so a retried request is one change
   /** Owner only: Claude Code's own mid-session controls (codeClaude.ts). `applied`: now (SDK), typed (live terminal) or next-start (not running). */
   control: (id: string, c: CodeControl) => req<CodeControlRes>('POST', `${B}/${encodeURIComponent(id)}/control`, c),
   /** What Claude Code reports it offers this session: models, slash commands, agents, MCP servers, tools. */

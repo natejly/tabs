@@ -296,7 +296,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }
   const resend = (key: number) => { const m = outbox.find((x) => x.key === key); if (!m) return; setOutbox((o) => o.filter((x) => x.key !== key)); void send(m.text, m.steer, m.extras) }
   const sendNow = () => act(() => tabApi.sendHeld(id)) // "Send now" (the chip, or ⌘Enter on an empty box): queued messages go in now, cutting the step in flight
-  const setGoal = (text: string | null) => act(() => tabApi.goal(id, text))
+  const setGoal = (text: string | null) => { const key = crypto.randomUUID(); return act(() => tabApi.goal(id, text, key)) }
   const end = () => void act(() => codeApi.stop(id)) // kills the session's process (Force stop, /end)
   const unresponsive = s.live && /^Not responding/.test(s.step ?? '')
   const stopTurn = () => { // stops the current turn only: queued messages go out next, the session stays. The route answers when the process confirms, or after 10 s.
