@@ -20,6 +20,11 @@ import { putRun } from './plugins/routines/runs.js'
 type Class = 'owner' | 'device' | 'mixed' | 'public'
 const CLASS: Record<string, Class> = {
   // owner
+  'POST /api/watches': 'owner', // what wakes a Bot, and what it may read
+  'PATCH /api/watches/:id': 'owner',
+  'DELETE /api/watches/:id': 'owner',
+  'POST /api/watches/:id/check': 'owner',
+  'POST /api/watches/:id/:decision': 'owner', // allows a Bot-made watch that reaches outside its computer
   'PUT /api/botcomputer/hosts/:machineId/always-on': 'owner',
   'PUT /api/botcomputer/:id/settings': 'owner', // autonomy, budgets, host: what a Bot may do unattended
   'POST /api/botcomputer/:id/stop-all': 'owner',

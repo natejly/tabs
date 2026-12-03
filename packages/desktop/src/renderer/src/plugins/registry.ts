@@ -33,9 +33,10 @@ import avatar from './avatar'
 import steerplan from './steerplan'
 import library from './library'
 import botcomputer from './botcomputer'
+import watches from './watches'
 function mods(): PluginModule[] {
   // @ts-ignore server tsc reaches this file without vite/client types
-  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return [computer, files, google, memory, meetings, chromeimport, coding, avatar, steerplan, library, botcomputer] }
+  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return [computer, files, google, memory, meetings, chromeimport, coding, avatar, steerplan, library, botcomputer, watches] }
 }
 export const pluginDecisionWidgets = collect(mods())
 export const pluginToolIcons = collectToolIcons(mods())
