@@ -45,6 +45,7 @@ const botcomputer: PluginManifest = {
     ].filter(Boolean).join('\n')
   },
   routes: botComputerRoutes,
+  principalScopes: { code: ['/api/botcomputer/host/'] }, // a code-linked server may run a Bot computer here only after this computer's owner allowed it (remote.ts)
   onAgentDelete: (ctx, id) => {
     stopAll(ctx, id, 'Bot deleted')
     for (const c of ['botcomputer', 'botactions', 'botlog', 'botprocs'] as const) ctx.store(c).delByAgent(id)

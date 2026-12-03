@@ -17,8 +17,8 @@ export function hostChoices(ctx: Ctx): { hosts: HostChoice[]; defaultId: string 
   const { machines } = listCodeMachines(ctx)
   const hosts: HostChoice[] = machines.map((m) => ({
     id: m.id, label: m.label, online: m.online, server: m.server, alwaysOn: on.has(m.id),
-    // The Bot's folder, processes and sandbox are created by the server process, so only the computer that runs it can host today.
-    canHost: m.server, ...(m.server ? {} : { reason: `Hosting a Bot's computer on ${m.label} is not available yet` }),
+    // A Bot's folder, processes and sandbox are made by a Tabs server: this one, or a linked one (which must have agreed to host; see remote.ts).
+    canHost: m.server || !!(m as { peerId?: string }).peerId, ...(m.server || (m as { peerId?: string }).peerId ? {} : { reason: `${m.label} is a daemon, not a Tabs server, so it cannot host a Bot's computer` }),
   }))
   hosts.sort((a, b) => Number(b.alwaysOn) - Number(a.alwaysOn) || Number(b.server) - Number(a.server) || a.label.localeCompare(b.label))
   const def = hosts.find((h) => h.alwaysOn && h.canHost) ?? hosts.find((h) => h.server) ?? hosts[0]!
