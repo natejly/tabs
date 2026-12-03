@@ -84,6 +84,10 @@ test('tool rows and the group toggle are borderless faint lines, no where labels
     expect(await full(rows.nth(0).locator('.tool-label')), 'description is not truncated').toBe(true)
     expect(await full(rows.nth(0).locator('.tool-where')), 'on <device> is not truncated').toBe(true)
   }
+  for (const i of [0, 3, 4, 6]) { // "on X" sits right after the command, not floating mid-row
+    const gap = await rows.nth(i).evaluate((e) => e.querySelector('.tool-where')!.getBoundingClientRect().left - e.querySelector('.tool-preview')!.getBoundingClientRect().right)
+    expect(gap, `row ${i}: gap between the command and "on X"`).toBeLessThan(24)
+  }
   const failed = await head.locator('.tool-group-failed').evaluate((e) => { const s = getComputedStyle(e); return { bg: s.backgroundColor, border: s.borderTopWidth, pad: s.paddingLeft, color: s.color } })
   expect(failed.bg).toBe('rgba(0, 0, 0, 0)'); expect(failed.border).toBe('0px'); expect(failed.pad).toBe('0px')
   await expect(rows.nth(1).locator('.tool-label')).toHaveText('Ran')
