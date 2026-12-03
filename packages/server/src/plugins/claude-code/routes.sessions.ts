@@ -21,7 +21,7 @@ import { claudeConfigDirs } from './profiles.js'
 import { dropFromIndex } from './search.js'
 import { isServerMachine, machineView, resolveMachine } from './machines.js'
 import { gitOf, onOtherComputer } from './remotefiles.js'
-import { addRepo, dirOn, isRepo, isRepoOn, secretReason } from './repos.js'
+import { addPeerRepo, addRepo, dirOn, isRepo, isRepoOn, secretReason } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
 import { addBot, removeBot } from './control.js'
@@ -32,7 +32,7 @@ import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
 import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, withdrawQueued } from './runner.js'
 import { save } from './save.js'
 import { endSession } from './endsession.js'
-import { peerSessions } from './peers.js'
+import { PEER_PREFIX, peerSessions } from './peers.js'
 import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { endBypassAll } from './sessionctl.js'
 import { sdkSessions } from './sdksessions.js'
@@ -131,6 +131,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/claude-code/repos', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, z.object({ path: z.string().min(1).max(1000), label: z.string().min(1).max(80).optional(), machineId: z.string().max(100).optional() }))
+    if (b.machineId?.startsWith(PEER_PREFIX)) { const r = await addPeerRepo(ctx, b.machineId, b.path); return c.json({ ...r.cfg, repoId: r.repo.id }) } // a linked server's computer with no daemon here
     const m = resolveMachine(ctx, b.machineId)
     const { cfg, repo } = await addRepo(ctx, b.path, b.label, m.server ? undefined : m.id)
     return c.json({ ...cfg, repoId: repo.id })
