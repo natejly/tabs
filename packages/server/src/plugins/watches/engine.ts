@@ -10,6 +10,7 @@ import { errMsg, HttpError, regexFilter, uid } from '../../util.js'
 import { limitHit } from '../botcomputer/exec.js'
 import { ensureHome, homeOf, botEmail, ownerSecret, resolveIn } from '../botcomputer/home.js'
 import { classify } from '../botcomputer/policy.js'
+import { hostedElsewhere } from '../botcomputer/remote.js'
 import { execQuiet } from '../botcomputer/procs.js'
 import { logActivity, saveSettings, settingsOf } from '../botcomputer/state.js'
 import { push } from '../notify/push.js'
@@ -67,6 +68,7 @@ export interface CreateIn { agentId: string; kind: WatchKind; name: string; ever
 export function normalize(ctx: Ctx, i: CreateIn): { config: Record<string, string>; needsApproval: boolean } {
   const c = Object.fromEntries(Object.entries(i.config).filter(([, v]) => typeof v === 'string' && v).map(([k, v]) => [k, String(v)])) as Record<string, string>
   const home = ensureHome(ctx, i.agentId, ctx.agents.get(i.agentId)?.name)
+  if (hostedElsewhere(ctx, i.agentId) && (i.kind === 'log' || i.kind === 'command' || (i.kind === 'git' && !/^https:\/\//i.test(String(i.config.source ?? ''))))) throw new HttpError(409, 'This Bot lives on another computer. Watching its files or running its commands from here is not supported yet; use an https git source, GitHub, a page or a schedule.')
   let needsApproval = false
   const need = (k: string) => { if (!c[k]) throw new HttpError(400, `${i.kind} watch needs "${k}"`) }
   const dirInside = (p: string, mustExist: boolean): string => {

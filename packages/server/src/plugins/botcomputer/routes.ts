@@ -2,7 +2,7 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
-import { HttpError } from '../../util.js'
+import { errMsg, HttpError } from '../../util.js'
 import { actorOf } from '../../scheduler.js'
 import { postDigest } from './digest.js'
 import { decideAction, limitHit } from './exec.js'
@@ -10,12 +10,14 @@ import { hostChoices, hostLabel, setAlwaysOn } from './hosts.js'
 import { diskUsage, ensureHome, homeOf, wipeHome } from './home.js'
 import { AUTONOMY } from './policy.js'
 import { stopAll } from './procs.js'
+import { hostRoutes, syncRemote, wipeRemote } from './remote.js'
 import { actionsOf, logActivity, logOf, saveSettings, settingsOf } from './state.js'
 import { statusOf } from './tools.js'
 
 const bot = (ctx: Ctx, id: string) => { const a = ctx.agents.get(id); if (a?.kind !== 'bot') throw new HttpError(404, 'No such Bot'); return a }
 
 export function botComputerRoutes(app: Hono, ctx: Ctx): void {
+  hostRoutes(app, ctx)
   app.get('/api/botcomputer/hosts', (c) => c.json(hostChoices(ctx)))
   app.put('/api/botcomputer/hosts/:machineId/always-on', async (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -23,11 +25,12 @@ export function botComputerRoutes(app: Hono, ctx: Ctx): void {
     setAlwaysOn(ctx, decodeURIComponent(c.req.param('machineId')), on)
     return c.json(hostChoices(ctx))
   })
-  app.get('/api/botcomputer/:id', (c) => {
+  app.get('/api/botcomputer/:id', async (c) => {
     const a = bot(ctx, c.req.param('id'))
     const s = settingsOf(ctx, a.id)
     const { hosts, defaultId } = hostChoices(ctx)
     limitHit(ctx, a.id)
+    await syncRemote(ctx, a.id)
     return c.json({
       settings: settingsOf(ctx, a.id), status: statusOf(ctx, a.id), levels: AUTONOMY, hosts, hostId: s.hostId ?? defaultId, hostLabel: hostLabel(ctx, s.hostId),
       actions: actionsOf(ctx).list(a.id).sort((x, y) => y.createdAt - x.createdAt).slice(0, 30),
@@ -65,6 +68,7 @@ export function botComputerRoutes(app: Hono, ctx: Ctx): void {
     void confirm
     stopAll(ctx, a.id, 'wipe')
     await new Promise((r) => setTimeout(r, 300))
+    await wipeRemote(ctx, a.id).catch((e) => { throw new HttpError(503, errMsg(e)) }) // the host's folder first; the empty local stand-in is reset too
     wipeHome(ctx, a.id, a.name)
     logActivity(ctx, a.id, 'wipe', 'Owner wiped its computer', true)
     return c.json({ ok: true })
