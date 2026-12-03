@@ -774,12 +774,12 @@ html[data-input='key'] .collapse.open .tool-group-body > * { animation: none; }
 .workers-fold > summary { cursor: pointer; }
 .worker-log { max-height: 8rem; overflow: auto; white-space: pre-wrap; font-size: var(--fs-1); margin: 0; }
 /* Shimmer: a light band sweeping across muted text. Static muted text when motion is reduced. */
-.shimmer { color: var(--text-2); background: linear-gradient(90deg, var(--text-2) 0%, var(--text-2) 40%, var(--text) 50%, var(--text-2) 60%, var(--text-2) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer-text 2s linear infinite; } /* the one shimmer: neutral text colours only, the in-chat status text; skeletons stay static */
+.shimmer { color: var(--text-2); background: linear-gradient(90deg, var(--text-2) 0%, var(--text-2) 40%, var(--text) 50%, var(--text-2) 60%, var(--text-2) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer-text 2s steps(30) infinite; } /* 15 fps: background-position repaints the text on the main thread each step, so 60 fps was the streaming CPU/GPU cost */ /* the one shimmer: neutral text colours only, the in-chat status text; skeletons stay static */
 @keyframes shimmer-text { to { background-position: 0 0; } }
 /* A new status text flips in (transform/opacity only). The role=status wrap stays mounted for live announcements; later rule, so it lists the shimmer too. */
 .status-wrap { perspective: 240px; min-width: 0; max-width: 100%; }
 .status-flip { transform-origin: 50% 100%; animation: status-flip var(--dur-1) var(--ease-out); }
-.status-flip.shimmer { animation: status-flip var(--dur-1) var(--ease-out), shimmer-text 2s linear infinite; }
+.status-flip.shimmer { animation: status-flip var(--dur-1) var(--ease-out), shimmer-text 2s steps(30) infinite; }
 @keyframes status-flip { from { transform: perspective(200px) rotateX(-60deg); opacity: 0; } }
 /* Offline is not work in progress: static, readable text, no sweep. */
 .activity-line.status-offline { color: var(--text-2); animation: none; }
