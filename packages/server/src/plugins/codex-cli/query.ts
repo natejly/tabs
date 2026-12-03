@@ -251,7 +251,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       return
     }
     if (method === 'thread/started') return void replay(subs.started(d.thread))
-    if (method === 'account/rateLimits/updated') return noteLimits(rec.id, d.rateLimits)
+    if (method === 'account/rateLimits/updated') return noteLimits(rec.id, d)
     if (method === 'thread/tokenUsage/updated') return tokens(typeof d.threadId === 'string' ? d.threadId : tid, d.tokenUsage?.total, d.tokenUsage) // any thread: a sub-agent's tokens are spend too
     if (d.threadId && d.threadId !== tid) { // a sub-agent's thread: its rows go under the spawn call that made it
       const parent = subs.parent(d.threadId)
