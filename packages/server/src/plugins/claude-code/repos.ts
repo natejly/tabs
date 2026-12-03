@@ -10,6 +10,7 @@ import { HOME_SECRET_DIRS, SECRET, secretDest } from './secretpaths.js'
 import { visibleTo } from './control.js'
 import { isServerMachine, listCodeMachines, machineLabel, remoteExec, resolveMachine, shq } from './machines.js'
 import { config, saveConfig, sessions } from './store.js'
+import { PEER_PREFIX, peerForMachine, relayJson } from './peers.js'
 
 export const isRepo = (p: string): boolean => path.isAbsolute(p) && fs.existsSync(path.join(p, '.git'))
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
@@ -103,6 +104,27 @@ export async function addRepo(ctx: Ctx, p: string, label?: string, machineId?: s
     base = origin || (cur && cur !== 'HEAD' ? cur : 'origin/main')
   }
   const repo: CodeRepo = { id, label: label ?? name, path: top, ...(local ? {} : { machineId }), base, ...(vcs === 'none' ? { vcs } : {}) }
+  saveConfig(ctx, { ...cfg, repos: [...cfg.repos, repo] })
+  return { cfg: config(ctx), repo }
+}
+
+/** A folder on a linked server's computer that has no daemon here: its own server is asked (browse) whether the folder exists. The record is only a pointer; the start sends its path there and that server approves it itself. */
+export async function addPeerRepo(ctx: Ctx, machineId: string, p: string): Promise<{ cfg: CodeConfig; repo: CodeRepo }> {
+  const peer = peerForMachine(ctx, machineId)
+  if (!peer) throw new HttpError(409, 'That computer is not paired with this server.')
+  if (!isAbs(p)) throw new HttpError(400, 'Pick a folder: an absolute path.')
+  const r = await relayJson(ctx, peer, 'GET', `/api/claude-code/browse?path=${encodeURIComponent(p)}`, undefined, 20_000)
+  if (!r.ok) throw new HttpError(400, `That folder cannot be opened on ${peer.name}: ${r.message}`.slice(0, 300))
+  const info = r.body as { path?: string; repo?: boolean } | null
+  const top = (info?.path || p).replace(/(.)\/+$/, '$1')
+  const cfg = config(ctx)
+  const have = cfg.repos.find((x) => x.machineId === machineId && x.path === top)
+  if (have) return { cfg, repo: have }
+  const name = top.split(/[\\/]/).filter(Boolean).pop() ?? 'repo'
+  const slug = slugOf(name)
+  let id = slug
+  for (let n = 2; cfg.repos.some((x) => x.id === id); n++) id = `${slug}-${n}`
+  const repo: CodeRepo = { id, label: name, path: top, machineId, base: info?.repo ? 'origin/main' : '', ...(info?.repo ? {} : { vcs: 'none' as const }) }
   saveConfig(ctx, { ...cfg, repos: [...cfg.repos, repo] })
   return { cfg: config(ctx), repo }
 }
