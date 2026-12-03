@@ -731,9 +731,10 @@ button.sysline:hover { color: var(--text-2); }
 .tool-head > :is(.hint, .badge) { flex: none; white-space: nowrap; } /* the truncating preview gives way, never the duration ("2.4 / s" wrapped) */
 .tool-head:hover, .tool-group-head:hover { background: none; color: var(--text-2); }
 .tool-ico { color: var(--text-3); display: grid; place-content: center; }
-.tool-label { flex: 0 0.2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--text-3); }
+.tool-label { flex: 0 0 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--text-3); } /* the description outranks the command: it shrinks only past half the line */
 .tool-preview { color: var(--text-3); font-size: var(--fs-0); flex: 0 1 auto; min-width: 0; }
-.tool-where { flex: 0 0.2 auto; min-width: 0; white-space: nowrap; color: var(--text-3); font-size: var(--fs-0); } /* plain faint "on <device>", no chip */
+.tool-where { flex: 0 0 auto; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-0); } /* plain faint "on <device>", no chip */
+.tool-group-failed { min-width: 0; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bad); font-size: var(--fs-1); } /* plain red text, no pill */
 .tool-tail { margin: 0 0 var(--s-1) var(--s-6); padding: var(--s-2) var(--s-3); max-height: 84px; overflow: hidden; border-left: 2px solid var(--border-strong); color: var(--text-3); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-body { padding: 0 var(--s-3) var(--s-3); display: flex; flex-direction: column; gap: var(--s-1); }
 .tool-sect { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-0); font-weight: 500; color: var(--text-3); margin-top: var(--s-2); }

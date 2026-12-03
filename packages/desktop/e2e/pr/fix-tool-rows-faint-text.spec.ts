@@ -78,7 +78,14 @@ test('tool rows and the group toggle are borderless faint lines, no where labels
   const where = rows.nth(0).getByText('on sliger-ubuntu')
   await expect(where).toBeVisible()
   expect(await where.evaluate((e) => e.classList.contains('badge'))).toBe(false)
-  await expect(group.locator('.badge:not(.tool-group-failed)')).toHaveCount(0)
+  await expect(group.locator('.badge')).toHaveCount(0)
+  const full = (l: typeof rows) => l.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)
+  if (size.width >= 1600) { // the description and "on <device>" win over a long command
+    expect(await full(rows.nth(0).locator('.tool-label')), 'description is not truncated').toBe(true)
+    expect(await full(rows.nth(0).locator('.tool-where')), 'on <device> is not truncated').toBe(true)
+  }
+  const failed = await head.locator('.tool-group-failed').evaluate((e) => { const s = getComputedStyle(e); return { bg: s.backgroundColor, border: s.borderTopWidth, pad: s.paddingLeft, color: s.color } })
+  expect(failed.bg).toBe('rgba(0, 0, 0, 0)'); expect(failed.border).toBe('0px'); expect(failed.pad).toBe('0px')
   await expect(rows.nth(1).locator('.tool-label')).toHaveText('Ran')
   await expect(rows.nth(4).locator('.tool-label')).toHaveText('Read')
 
