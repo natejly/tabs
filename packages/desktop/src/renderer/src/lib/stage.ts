@@ -441,8 +441,34 @@ export const useStage = (): StageState => useSyncExternalStore(subscribe, get)
 /** Test hook: replaces the window's state. */
 export function stageReset(s: StageState = stageInit): void { state = s; subs.forEach((f) => f()) }
 
-/** Open (or focus) an item from anywhere: a plugin, a chat card, the Library. Select its Bot separately if the chat view is not showing (AppState.openTab does both). */
-export const openItem = (item: OpenItem, opts: { beside?: boolean; focus?: boolean } = {}): void => stageDispatch({ t: 'open', item, ...opts })
+/** Tabs opened in the background that the owner has not looked at yet: the strip marks them with a small dot until they come to the front. In memory only. */
+const unseen = new Set<string>()
+const unseenSubs = new Set<() => void>()
+const unseenEmit = (): void => unseenSubs.forEach((f) => f())
+stageSubscribe(() => { // coming to the front is seeing it; a closed tab is gone
+  const cur = get()
+  let hit = false
+  for (const id of [...unseen]) if ((id === cur.current && cur.shown) || !has(cur, id)) { unseen.delete(id); hit = true }
+  if (hit) unseenEmit()
+})
+export const isUnseen = (id: string): boolean => unseen.has(id)
+let snapKey = '', snap: ReadonlySet<string> = new Set()
+function unseenSnap(): ReadonlySet<string> { const k = [...unseen].join('\n'); if (k !== snapKey) { snapKey = k; snap = new Set(unseen) } return snap }
+export const useUnseenTabs = (): ReadonlySet<string> => useSyncExternalStore((f) => (unseenSubs.add(f), () => void unseenSubs.delete(f)), unseenSnap)
+
+/**
+ * THE focus rule for opening a tab (every open goes through here, or AppState.openTab, which calls it).
+ * `focus: false` (a background open): the tab joins the strip with a "new" dot; the active tab, the visible pane or split, the selected Bot and keyboard focus (the composer) stay put.
+ * Use it for anything the owner did not ask to look at right now: a Bot opening a page, file, doc or panel, a coding session a Bot started, a cmd/middle click.
+ * Default (focus): only an explicit owner navigation whose point is to view the thing (New tab, cmd+T, a plain click on a link, Open from a menu, a card's Open button).
+ * Approvals a background tab needs still surface as cards and notifications; they do not depend on the tab being in front.
+ */
+export function openItem(item: OpenItem, opts: { beside?: boolean; focus?: boolean } = {}): void {
+  const id = item.id ?? itemId(item.kind, item.ref, item.botId)
+  const added = opts.focus === false && !has(get(), id)
+  stageDispatch({ t: 'open', item, ...opts })
+  if (added) { unseen.add(id); unseenEmit() }
+}
 /** A picked choice replaces the blank item `id` in place. */
 export const replaceItem = (id: string, item: OpenItem): void => stageDispatch({ t: 'replace', id, item })
 

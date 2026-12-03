@@ -11,7 +11,7 @@ import { feedStateOf, useBrowserFeed } from '../lib/browserFeed'
 import { groupTabs, isBotPage, ownerLine, lit, nudgeTab, orderSnapshot, planTabDrop, isFresh, FRESH_MS, setOrder, sortByOrder, stripTabs, subscribeOrder } from '../lib/browserTabs'
 import { drivenBy, isDriven, useDriven } from '../lib/drivenTabs'
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
-import { itemId, openItem, stageDispatch, stageGet, useStage, type StageItem } from '../lib/stage'
+import { itemId, openItem, stageDispatch, stageGet, useStage, useUnseenTabs, type StageItem } from '../lib/stage'
 import { MAX_PANES, canSplit, splitEdgeFor } from '../lib/splitGrid'
 import { chordText } from '../lib/shortcuts'
 import { emit } from '../lib/bus'
@@ -81,6 +81,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   const driving = !!bot && working && acted && !(entry ? held[entry.key] : state?.held)
   const yours = !!bot && (entry ? !!held[entry.key] : !!state?.held) // you took this tab: the Bot waits
   const { done, unread } = useBrowserStates()
+  const isNew = useUnseenTabs().has(item.id) // opened in the background and not looked at yet
   const pending = usePendingApprovals()
   const needs = !!bot && !!pendingForTab(pending, item.botId, entry?.wc !== undefined ? `t${entry.wc}` : undefined, acted) // the Bot is waiting on you in this tab
   const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
@@ -93,7 +94,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   useEffect(() => { if (!fresh) return; const t = setTimeout(() => setFresh(false), FRESH_MS); return () => clearTimeout(t) }, [fresh])
   const [mark, setMark] = useState<'before' | 'after' | null>(null) // the drop indicator: which edge the dragged tab would land on
   return (
-    <div className={`bs-tab bot-scope${on ? ' on' : ''}${peer ? ' peer' : ''}`} style={botStyleOf(bot)} data-tab-id={item.id} data-fresh={fresh || undefined} data-drop={mark ?? undefined} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined}
+    <div className={`bs-tab bot-scope${on ? ' on' : ''}${peer ? ' peer' : ''}`} style={botStyleOf(bot)} data-tab-id={item.id} data-fresh={fresh || undefined} data-drop={mark ?? undefined} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined} data-new={isNew || undefined}
       onContextMenu={(e) => { e.preventDefault(); onMenu(e.currentTarget) }}
       draggable onDragStart={(e) => { e.dataTransfer.setData(BS_MIME, item.id); e.dataTransfer.setData(PAGE_MIME, item.id); if (item.kind === 'web') e.dataTransfer.setData(HAND_MIME, item.id); e.dataTransfer.effectAllowed = 'copyMove' }}
       onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; const r = e.currentTarget.getBoundingClientRect(); setMark(e.clientX > r.left + r.width / 2 ? 'after' : 'before') } }}
@@ -107,6 +108,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
       </button>
       <button type="button" className="bs-x" aria-label={`Close tab ${title}`} tabIndex={on ? 0 : -1} onClick={onClose}><Icon name="x" size={10} /></button>
       {unread[item.id] && <span className="bs-ud" role="img" aria-label="Unread" />}
+      {isNew && !unread[item.id] && !on && <span className="bs-new" role="img" aria-label="New tab" />}
       {(driving || needs) && <span className={`bs-under${needs ? ' needs' : ''}`} aria-hidden="true" />}
     </div>
   )
