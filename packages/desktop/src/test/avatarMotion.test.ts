@@ -48,6 +48,7 @@ test('idle CPU: blurred windows pause animations, reduced motion stops idle avat
   assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.pb \.eyes[^}]*\.rower\.st-idle \.boat[^}]*animation: none/)
   assert.match(css, /\.entry-row \{ content-visibility: auto; contain-intrinsic-size: auto 120px/)
   const app = readFileSync(new URL('../renderer/src/App.tsx', import.meta.url), 'utf8')
-  assert.match(app, /classList\.toggle\('blurred'/)
+  assert.match(app, /classList\.toggle\('blurred', document\.hidden/)
+  assert.match(css, /\.shimmer \{[^}]*animation: shimmer-text 2s steps\(30\) infinite/) // background-position repaints on the main thread: stepped, not 60 fps
   assert.match(readFileSync(new URL('../renderer/src/components/Chat.tsx', import.meta.url), 'utf8'), /i < items\.length - 3 \? 'entry-row'/)
 })

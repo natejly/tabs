@@ -67,10 +67,10 @@ function Shell() {
   // An unfocused window pauses every CSS animation (html.blurred in styles.css): idle avatars otherwise burn CPU and GPU in the background.
   useEffect(() => {
     const el = document.documentElement
-    const set = () => el.classList.toggle('blurred', !document.hasFocus())
+    const set = () => el.classList.toggle('blurred', document.hidden || !document.hasFocus()) // hidden: minimized or covered, which can still hold focus
     set()
-    window.addEventListener('blur', set); window.addEventListener('focus', set)
-    return () => { window.removeEventListener('blur', set); window.removeEventListener('focus', set); el.classList.remove('blurred') }
+    window.addEventListener('blur', set); window.addEventListener('focus', set); document.addEventListener('visibilitychange', set)
+    return () => { window.removeEventListener('blur', set); window.removeEventListener('focus', set); document.removeEventListener('visibilitychange', set); el.classList.remove('blurred') }
   }, [])
   // The dropped connection is one live toast, not a banner: it stays while the stream is down, goes when it is back, and "Reconnected" shows once.
   const wasDown = useRef(false)
