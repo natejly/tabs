@@ -9,7 +9,9 @@ const fmt = (r: LogRow[]): string => r.slice(-8).map((x) => `- ${clean(x.text)}`
 /** "While you were away": what changed, what the Bot did, PRs opened and what needs the owner, since the last digest. Undefined when nothing happened. */
 export function buildDigest(ctx: Ctx, agentId: string, since: number): { text: string; needs: number; count: number } | undefined {
   const rows = logOf(ctx).list(agentId).filter((r) => r.at > since && r.kind !== 'digest')
-  const pending = actionsOf(ctx).list(agentId).filter((a) => a.status === 'pending')
+  // Core tool approvals an unattended run is waiting on (they never expire) are the owner's to answer too.
+  const core = ctx.approvals.pending().filter((a) => a.botId === agentId).map((a) => ({ title: a.title, why: a.summary || 'Waiting for your OK' }))
+  const pending = [...actionsOf(ctx).list(agentId).filter((a) => a.status === 'pending'), ...core]
   const notable = rows.filter((r) => r.notable)
   if (!notable.length && !pending.length) return undefined
   const changed = notable.filter((r) => r.kind === 'watch' || r.kind === 'wake')
