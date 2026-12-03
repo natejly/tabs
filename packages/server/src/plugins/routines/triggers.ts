@@ -359,7 +359,7 @@ export class Triggers {
     let awakeMs = 0
     const cap = setInterval(() => {
       const n = this.now()
-      if (n - last <= SLEEP_GAP_MS) awakeMs += n - last
+      if (n - last <= SLEEP_GAP_MS && !ctx.approvals.waitingFor(agent.id)) awakeMs += n - last // waiting on the owner is not being awake
       last = n
       if (!timedOut && (awakeMs >= this.maxMs || n - began >= ROUTINE_WALL_MAX_MS)) { timedOut = true; ctx.loop.interrupt(agent.id) }
     }, Math.min(CAP_TICK_MS, this.maxMs))

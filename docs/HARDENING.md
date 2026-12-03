@@ -72,7 +72,7 @@ a control. Every limit below is enforced in code, outside the model.
 - **H3 Denial escalation.** In one run, after 3 consecutive or 10 total denied/blocked tool calls, stop the
   run with "Stopped after repeated denials — tell the Bot how you'd like to proceed." Unattended runs
   (non-user source) stop after the first denial.
-- **H4 Unattended approval expiry.** Approvals raised by non-user turns expire after 10 minutes → status
+- **H4 Unattended approval expiry (changed: no expiry by default).** Approvals raised by non-user turns now wait with no clock (`Approvals.ttlMs` defaults to none): they stay in the Inbox and the Bot's digest until the owner answers, and the run holding them is bounded by the routine caps (its 30 min awake clock stops while a card is open; the 12 h wall cap stays, which ends the run and its card). Set `ttlMs` to bring back the old behaviour: they expire after 10 minutes → status
   `expired`, tool result "The approval request expired; the action did not run." Approval cards for those show
   a countdown. `POST /api/approvals/:id/rule` (only for pending/expired) turns the request into an
   auto-review allow rule derived from code (`Allow <tool> with <key params>`), without executing anything.
