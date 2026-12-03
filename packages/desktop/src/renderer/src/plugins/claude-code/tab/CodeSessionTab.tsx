@@ -23,7 +23,7 @@ import { CodeComposer } from './Composer'
 import { GoalLine } from './ComposerExtras'
 import { Pages } from './Pages'
 import { secondaryViews } from './index'
-import { codeKey, stepSession, type CodeKey } from './keys'
+import { codeKey, keyReaches, stepSession, type CodeKey } from './keys'
 import { approvalView, buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, reportedModels, runningAgents, todosOf } from './model'
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
@@ -170,9 +170,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       const t = e.target as HTMLElement | null
       const cur = st.items.find((i) => i.id === st.current)
       const sibling = cur?.kind === 'codeview' && cur.ref.endsWith(`:${id}`) // this session's Diff or Files view is the front tab: its chords are still this session's
-      if (!t || !(el.contains(t) || (t === document.body && st.current === tab.id) || (sibling && !isTypingTarget(t)))) return
       const k = codeKey(e, mac)
-      if (!k || modalOpen()) return
+      if (!k || !keyReaches(k, t, { inside: !!t && el.contains(t), front: st.current === tab.id, sibling: !!sibling, body: t === document.body }) || modalOpen()) return
       e.preventDefault()
       keyAct.current(k)
     }

@@ -40,6 +40,17 @@ export function codeKey(e: KeyLike & { code?: string; isComposing?: boolean; rep
   return c === 'KeyA' ? 'ask' : c === 'Period' ? 'stop' : c === 'KeyD' ? 'diff' : c === 'KeyJ' ? 'terminal' : c === 'KeyO' ? 'files' : null
 }
 
+/**
+ * Does a key from `target` belong to this session tab? From inside it, from nowhere (body) while it is the front tab, or while its own Diff/Files view is in front. A chord (anything but the bare `/`)
+ * also reaches the front tab from a place that isn't a field: after a strip click, Ctrl+Tab or the palette focus sits on a strip button or the previous element, not in the tab. A text field of another surface keeps its keys.
+ */
+export function keyReaches(k: CodeKey, t: HTMLElement | null, o: { inside: boolean; front: boolean; sibling: boolean; body: boolean }): boolean {
+  if (!t) return false
+  if (o.inside || (o.body && o.front)) return true
+  if (isTypingTarget(t) && !(o.front && k !== 'composer' && t.closest('.top-rail'))) return false // the address bar belongs to the strip, not to another surface
+  return o.sibling || (o.front && k !== 'composer')
+}
+
 /** The id of the session tab `dir` steps from `cur` among the open session tabs (wrapping), or null when there is nowhere to go. */
 export function stepSession(items: { id: string; kind: string; ref: string }[], cur: string, dir: 1 | -1): string | null {
   const l = items.filter((i) => i.kind === 'code' && !i.ref.startsWith('term:'))
