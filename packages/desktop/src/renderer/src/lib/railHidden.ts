@@ -17,6 +17,7 @@ export const railHidden = (): boolean => (hidden ??= loadRailHidden())
 function pulseRailAnim(): void { const el = document.documentElement; el.setAttribute('data-rail-anim', ''); setTimeout(() => el.removeAttribute('data-rail-anim'), 160) }
 /** `animate`: pointer-triggered (button, menu, palette) collapses over 120ms; the keyboard path is instant (CSS skips it under reduced motion). */
 export function setRailHidden(v: boolean, animate = false): void {
+  autoHidden = false // any manual choice wins over a pick-triggered hide
   if (v === railHidden()) return
   hidden = v
   saveRailHidden(v)
@@ -24,6 +25,18 @@ export function setRailHidden(v: boolean, animate = false): void {
   if (animate) pulseRailAnim()
   el.toggleAttribute('data-rail-hidden', v)
   subs.forEach((f) => f())
+}
+let autoHidden = false
+/** Native full screen: picking a Bot dismisses the rail like a drawer. */
+export const hideOnPick = (fullScreen: boolean, hidden: boolean): boolean => fullScreen && !hidden
+export function railPicked(fullScreen = document.documentElement.classList.contains('native-fs')): void {
+  if (!hideOnPick(fullScreen, railHidden())) return
+  setRailHidden(true, true)
+  autoHidden = true // set after setRailHidden, which clears it
+}
+/** Leaving full screen brings back a rail that only a pick hid. */
+export function restoreAfterFullScreen(): void {
+  if (autoHidden) setRailHidden(false)
 }
 export function toggleRail(animate = false): void { setRailHidden(!railHidden(), animate) }
 export const railShown = (): boolean => !railHidden()
