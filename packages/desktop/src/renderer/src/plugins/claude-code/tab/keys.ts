@@ -1,4 +1,4 @@
-import { isTypingTarget, type KeyLike } from '../../../lib/keynav'
+import { isKeyLetter, isTypingTarget, type KeyLike } from '../../../lib/keynav'
 
 /**
  * Keys of the coding session tab. "Mod" is ⌘ on the Mac and Ctrl elsewhere. Every chord has Shift or Alt on top of Mod, or is a bare `/`, so none of them is a key the app already
@@ -36,8 +36,8 @@ export function codeKey(e: KeyLike & { code?: string; isComposing?: boolean; rep
     return null
   }
   if (e.altKey) return e.shiftKey ? null : c === 'ArrowRight' ? 'next' : c === 'ArrowLeft' ? 'prev' : null
-  if (!e.shiftKey) return c === 'KeyJ' ? 'dock' : null
-  return c === 'KeyA' ? 'ask' : c === 'Period' ? 'stop' : c === 'KeyD' ? 'diff' : c === 'KeyJ' ? 'terminal' : c === 'KeyO' ? 'files' : null
+  if (!e.shiftKey) return isKeyLetter(e, 'j') ? 'dock' : null
+  return isKeyLetter(e, 'a') ? 'ask' : c === 'Period' ? 'stop' : isKeyLetter(e, 'd') ? 'diff' : isKeyLetter(e, 'j') ? 'terminal' : isKeyLetter(e, 'o') ? 'files' : null
 }
 
 /**

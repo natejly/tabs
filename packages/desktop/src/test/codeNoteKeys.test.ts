@@ -100,3 +100,18 @@ test('⌘J (the dock) reaches the front tab from a strip button, but a field of 
   assert.equal(keyReaches('composer', button, { ...o, sibling: true }), true)
   assert.equal(keyReaches('diff', field, { ...o, sibling: true }), false)
 })
+
+test('the letter chords follow the typed letter, not the key place (Dvorak: the "j" is at KeyC)', () => {
+  assert.equal(codeKey(k({ metaKey: true, key: 'j', code: 'KeyC' }), true), 'dock')
+  assert.equal(codeKey(k({ metaKey: true, key: 'c', code: 'KeyJ' }), true), null, 'the key at the J place that types "c" is not the dock key')
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'J', code: 'KeyC' }), true), 'terminal')
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'A', code: 'KeyQ' }), true), 'ask')
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'D', code: 'KeyE' }), true), 'diff')
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'O', code: 'KeyS' }), true), 'files')
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'e', code: 'KeyD' }), true), null)
+  // a layout with no Latin letters (Russian): the place stands in
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'в', code: 'KeyD' }), true), 'diff')
+  // stop stays on the Period place: Shift changes the typed key ('>' on US) and the key moves between layouts
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: '>', code: 'Period' }), true), 'stop')
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'ю', code: 'Period' }), true), 'stop')
+})
