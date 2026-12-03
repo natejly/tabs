@@ -15,7 +15,7 @@ export { friendlyModel, modelLabel, modelShown } from './labels'
 
 export const EFFORTS = [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra high' }, { value: 'max', label: 'Max' }]
 const CAN_SWITCH = new Set(['claude-code', 'codex'])
-const ENGINE_ICON: Record<string, IconName> = { cursor: 'cube' } // the rest read as code; Claude Code and Codex show their maker's logo
+const ENGINE_ICON: Record<string, IconName> = { cursor: 'cube', 'cursor-cli': 'cube' } // the rest read as code; Claude Code and Codex show their maker's logo
 
 /** The session's model chip, at the right of the composer bar (engine mark, model, effort): one compact button, the same size running or idle, that opens a menu of models and efforts. Claude Code and Codex can switch mid-session (Claude at once, Codex on the next turn); another engine shows the model as the same chip without a menu. */
 export function ModelChip({ s }: { s: CodeSession }) {
