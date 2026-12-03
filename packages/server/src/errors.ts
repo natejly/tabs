@@ -194,6 +194,14 @@ export function wakeFailed(ctx: Ctx, agentId: string, what: string, e: unknown):
   notifyFailure(ctx, { id: `wake-failed:${agentId}:${what}`.slice(0, 200), agentId, title: 'Background job result not delivered', summary: `${what} finished but ${bot ?? 'the Bot'} couldn't be told. Ask it for the result.`, source: 'wake', err: e })
 }
 
+/** When this Bot's background turn could run again (ms), or 0 when it can run now: its model is the Claude plan and the plan ran out. Such a turn waits for the reset instead of failing. */
+export const wakeLimitedUntil = (ctx: Ctx, agentId: string, source = 'routine'): number => {
+  const a = ctx.agents?.get(agentId)
+  return !a || a.kind !== 'bot' ? 0 : ctx.claude?.limitedUntil?.(ctx.settings.modelFor(unattendedAgent(ctx, a, source)), source) ?? 0
+}
+const resetAt = (t: number): string => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+export const planWaitText = (t: number): string => `The Claude plan is out until about ${resetAt(t)}. It runs again by itself after that; nothing was charged.`
+
 /** Can this Bot's model take a turn nobody at the keyboard started? Crews, unknown ids and clients that don't say count as yes. */
 export const wakeRuns = (ctx: Ctx, agentId: string, source = 'agent'): boolean => {
   const a = ctx.agents?.get(agentId)

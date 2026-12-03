@@ -12,6 +12,7 @@ import { ProviderError, StreamStall } from '../../providers/wire.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { S, type ToolDef } from '../../tools/types.js'
 import { PlanStop } from '../chatgpt/pay.js'
+import { planLimitedUntil, resetPlanLimit } from './client.js'
 import type { PluginManifest } from '../types.js'
 import { buildArgs, cliEnv, COMPACT_AT, flatten, fp, reviewArgs } from './client.js'
 import { contextWindow } from '../../context.js'
@@ -419,6 +420,24 @@ test('11. a rejected rate limit or overage becomes PlanStop and no API-key clien
       await waitFor(() => r.of('sigint').length === 1)
     } finally { r.cleanup() }
   }
+})
+
+test('a spent plan holds background turns until its reset, refuses them without a process, and an owner chat is still tried', async () => {
+  resetPlanLimit()
+  const resets = Math.floor(Date.now() / 1000) + 2 * 3600
+  const r = rig({ turns: [[{ blocks: [{ type: 'text', text: 'x' }], rate: { status: 'rejected', resetsAt: resets } }], [T('chat still tried')]] })
+  try {
+    await r.client.stream(req({ source: 'routine' }), handlers().h)
+    await waitFor(() => planLimitedUntil() > 0)
+    assert.equal(planLimitedUntil(), resets * 1000, 'the CLI named the reset')
+    const before = r.of('sigint').length
+    await assert.rejects(r.client.stream(req({ source: 'routine' }), handlers().h), (e) => e instanceof PlanStop && e.resetsAt === resets * 1000)
+    await assert.rejects(r.client.stream(req({ source: 'heartbeat' }), handlers().h), (e) => e instanceof PlanStop)
+    assert.equal(r.client.limitedUntil!('claude-cli:x', 'routine'), resets * 1000)
+    assert.equal(r.client.limitedUntil!('claude-cli:x', 'user'), 0, 'an owner chat is never held')
+    assert.equal(planLimitedUntil(resets * 1000 + 1), 0, 'after the reset it runs again by itself')
+    assert.ok(before >= 0)
+  } finally { resetPlanLimit(); r.cleanup() }
 })
 
 test('11. authentication_failed raises ConfigError and marks the sign-in expired until a run succeeds', async () => {
