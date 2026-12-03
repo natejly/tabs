@@ -66,7 +66,7 @@ export function queueAction(ctx: Ctx, a: { agentId: string; kind: QueuedAction['
 export const publishAction = (ctx: Ctx, a: QueuedAction): void => void ctx.inbox.publish(actionItem(a))
 export function actionItem(a: QueuedAction): InboxPublish {
   return ({
-    id: `botaction:${a.id}`, pluginId: 'botcomputer', agentId: a.agentId, kind: 'approval', title: a.title, summary: `${a.why}\n${a.command.slice(0, 300)}${a.tainted ? '\nThe Bot had read content from outside (a watch event) before it asked.' : ''}`,
+    id: `botaction:${a.id}`, pluginId: 'botcomputer', agentId: a.agentId, kind: 'approval', title: a.title, summary: `${a.why.replace(/\.$/, '')}. Command: ${a.command.slice(0, 300)}${a.tainted ? '. The Bot had read content from outside (a watch event) before it asked.' : ''}`,
     actionable: a.status === 'pending', href: `chat/${a.agentId}`,
     actions: [{ id: 'approve', label: 'Approve', style: 'primary', ownerOnly: true }, { id: 'deny', label: 'Deny', style: 'danger', ownerOnly: true }],
     createdAt: a.createdAt,
