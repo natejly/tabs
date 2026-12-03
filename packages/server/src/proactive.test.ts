@@ -654,6 +654,29 @@ test('unattended: an expired card is not a denial (five of them are needed to st
   })
 })
 
+test('unattended: an approval has no clock by default; it waits in the pending list until the owner answers, then runs once', async () => {
+  await withCtx([[toolUse('w1', 'box_shell', { command: 'echo hi' })], [text('done after approval')]], async ({ ctx, claude, main }) => {
+    ctx.agents.update(main.id, { plugins: LEGACY_PLUGINS.filter((p) => p !== 'agents'), autoMode: false })
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'needs-approval' } })
+    await send(ctx, main.id, 'tk', 'job', 'task')
+    const until = Date.now() + 5000
+    while (!ctx.approvals.pending().length && Date.now() < until) await new Promise((r) => setTimeout(r, 20))
+    const card = ctx.approvals.pending()[0]!
+    assert.ok(card, 'a card is waiting')
+    assert.equal(ctx.approvals.waitingFor(main.id), 1)
+    assert.equal(card.agentId, main.id, 'it is in the owner pending list for this Bot')
+    const entry = ctx.db.prepare("SELECT data FROM entries WHERE json_extract(data,'$.body.kind')='approval'").all() as { data: string }[]
+    assert.ok(entry.every((e) => JSON.parse(e.data).body.expiresAt === undefined), 'no expiry clock on the card')
+    await new Promise((r) => setTimeout(r, 400)) // nothing times it out
+    assert.equal(ctx.approvals.pending().length, 1)
+    assert.equal(claude.calls.length, 1, 'the run is still waiting')
+    ctx.approvals.resolve(card.approvalId, 'allow-once')
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 2)
+    assert.equal(toolCalls(ctx, main.id).filter((t) => t.status === 'denied').length, 0)
+  })
+})
+
 test('unattended: an explicit denial (a rule) still counts and the third stops the run', async () => {
   await withCtx([1, 2, 3].map((i) => [toolUse(`d${i}`, 'box_shell', { command: `echo ${i}` })]).concat([[text('never')]]), async ({ ctx, claude, main }) => {
     ctx.agents.update(main.id, { approvalModes: { box_shell: 'blocked' } })
