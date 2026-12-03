@@ -3,7 +3,7 @@
 import { pendingSummary } from './labels'
 import { subagentModel } from './subagentModel'
 import { ProviderLogo } from '../../../components/ProviderLogo'
-import { useContext, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, type IconName } from '../../../components/icons'
 import { Button, useNow } from '../../../ui'
 import { capped, visible } from './clean'
@@ -17,11 +17,11 @@ const MAX_STRIP = 6
 const time = (at: number): string => (at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '')
 
 /** The shared line: 20px icon cell, one truncated label, trailing slot. A failure tints the icon and adds a small x. */
-function Line({ icon, failed, label, verb, target, range, trailing, at, took, tip }: { icon: IconName; failed?: boolean; label: ReactNode; /** Verb and target drawn apart: the target in monospace. */ verb?: string; target?: string; range?: string; trailing?: ReactNode; at?: number; /** How long the call took, always shown at the right; the clock time shows on hover. */ took?: string; tip?: string }) {
+function Line({ icon, failed, shimmer, label, verb, target, range, trailing, at, took, tip }: { icon: IconName; failed?: boolean; /** The running step of the main agent: the Bot chat's shimmer. */ shimmer?: boolean; label: ReactNode; /** Verb and target drawn apart: the target in monospace. */ verb?: string; target?: string; range?: string; trailing?: ReactNode; at?: number; /** How long the call took, always shown at the right; the clock time shows on hover. */ took?: string; tip?: string }) {
   return (
     <>
       <span className={`tl-ico${failed ? ' bad' : ''}`}><Icon name={icon} size={14} /></span>
-      <span className="tl-label" title={tip}>{verb && target ? <><span className="tl-verb">{verb}</span> <span className="tl-target">{visible(target)}</span>{range ? <span className="tl-range"> {range}</span> : null}</> : label}</span>
+      <span className={`tl-label${shimmer ? ' shimmer' : ''}`} title={tip}>{verb && target ? <><span className="tl-verb">{verb}</span> <span className="tl-target">{visible(target)}</span>{range ? <span className="tl-range"> {range}</span> : null}</> : label}</span>
       {trailing}
       {took ? <span className="tl-took tnum">{took}</span> : null}
       {at ? <span className="tl-time tnum">{time(at)}</span> : null}
@@ -131,14 +131,23 @@ function GroupThumbs({ works }: { works: Work[] }) {
 
 /** While a turn runs: only the latest entry; click for the run so far. A thought in progress shows above it. */
 /** `still`: tool calls are hidden (Settings), so the row is only the activity line, with no list to open. */
-export function LiveRow({ latest, works, thought, still }: { latest: Work; works: Work[]; thought?: string; still?: boolean }) {
+export function LiveRow({ latest, works, thought, still, paused }: { latest: Work; works: Work[]; thought?: string; still?: boolean; /** An approval or question waits: the card is the focus, so the shimmer rests (as in Bot chat). */ paused?: boolean }) {
   const [open, setOpen] = useState(false)
   const label = latest.tone === 'thought' ? 'Thinking' : latest.label
+  const running = latest.status === 'running' && !paused
+  const [armed, setArmed] = useState<string | null>(null)
+  useEffect(() => { // a call under 150ms never flashes the shimmer; it stops the instant the result lands (derived below, no wait)
+    setArmed(null)
+    if (!running) return
+    const t = setTimeout(() => setArmed(latest.id), 150)
+    return () => clearTimeout(t)
+  }, [running, latest.id])
+  const shimmer = running && armed === latest.id
   return (
     <div className="tl-group tl-live" data-testid="tl-live">
       {thought && <div className="tl-thought-preview truncate">{thought.replace(/[*_`#>~]+/g, '').replace(/\s+/g, ' ').trim()}</div>}
-      {still ? <div className="tl-row" role="status"><Line icon={ICON[latest.tone]} label={visible(label)} /></div> : <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <Line icon={ICON[latest.tone]} label={visible(label)} />
+      {still ? <div className="tl-row" role="status"><Line icon={ICON[latest.tone]} shimmer={shimmer} label={visible(label)} /></div> : <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <Line icon={ICON[latest.tone]} shimmer={shimmer} label={visible(label)} />
         <Chev open={open} />
       </Button>}
       {open && !still && <div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div>}

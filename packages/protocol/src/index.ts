@@ -2641,6 +2641,8 @@ export interface CodeSession {
   control?: unknown
   /** The pinned session goal (codeSession.ts): native on Claude Code and Codex, re-sent as context each message elsewhere. */
   goal?: CodeGoal
+  /** The goal that just ended (met by the agent, or cleared), kept so the Details panel can say what happened. A new goal replaces it. */
+  lastGoal?: CodeGoal
   /** The engine account (profile) it runs under; missing = the Default (the CLI's normal location). Resume uses the same one. */
   profile?: SessionProfile
   /** From the SDK init message (Codex: its thread id); what resume uses. */

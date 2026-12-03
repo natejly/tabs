@@ -30,6 +30,7 @@ export function setPlanConfig(ctx: Ctx, patch: Partial<PlanConfig>): PlanConfig 
 
 interface Raw { at: number; installed: boolean; loggedIn: boolean; method?: string; plan?: string; version?: string }
 const TTL = 60_000
+const TOO_OLD = 5 * TTL // past this a stale answer is not served: the caller waits for a fresh one
 let raw: Raw | undefined
 let refreshing: Promise<void> | undefined
 /** Sign-in health as the runs saw it: the CLI cannot be asked whether a token is still good without reading it, which is off limits. */
@@ -40,10 +41,12 @@ export function noteAuth(ok: boolean): void {
 }
 /** The newest rate_limit_event per window. The CLI sends them as runs go, so a window shows only once it has been reported. */
 const windows = new Map<string, ClaudePlanWindow>()
+const windowAt = new Map<string, number>()
 export function noteLimit(info: unknown): void {
   const i = info as { status?: unknown; rateLimitType?: unknown; utilization?: unknown; resetsAt?: unknown } | null
   if (!i || typeof i.rateLimitType !== 'string' || typeof i.status !== 'string') return
   const t = Number(i.resetsAt)
+  windowAt.set(i.rateLimitType, Date.now())
   windows.set(i.rateLimitType, {
     kind: i.rateLimitType, status: i.status,
     ...(typeof i.utilization === 'number' && Number.isFinite(i.utilization) ? { percent: i.utilization * 100 } : {}), // the event's utilization is a 0-1 fraction (surpassedThreshold is too)
@@ -86,12 +89,19 @@ const usageRun = (bin: string): Promise<ClaudePlanWindow[]> => new Promise((reso
 })
 let usage: { at: number; w: ClaudePlanWindow[] } | undefined
 let usageRefreshing: Promise<void> | undefined
-const refreshUsage = (bin: string): Promise<void> => (usageRefreshing ??= usageRun(bin).then((w) => { usage = { at: Date.now(), w } }).finally(() => { usageRefreshing = undefined }))
-const liveWindows = (): ClaudePlanWindow[] => (usage?.w.length ? usage.w : [...windows.values()])
+// a failed read keeps the last windows: stale beats none
+const refreshUsage = (bin: string): Promise<void> => (usageRefreshing ??= usageRun(bin).then((w) => { usage = { at: Date.now(), w: w.length ? w : usage?.w ?? [] } }) .finally(() => { usageRefreshing = undefined }))
+/** The CLI's usage answer, with any rate_limit_event that arrived after it laid over its window: a run's event is newer than a poll that is up to a minute old. */
+export function overlay(polled: ClaudePlanWindow[], polledAt: number, events: ReadonlyMap<string, ClaudePlanWindow>, seenAt: ReadonlyMap<string, number>): ClaudePlanWindow[] {
+  if (!polled.length) return [...events.values()]
+  return polled.map((w) => { const e = events.get(w.kind); return e && e.percent !== undefined && (seenAt.get(w.kind) ?? 0) > polledAt ? { ...w, ...e } : w })
+}
+const merged = (): ClaudePlanWindow[] => overlay(usage?.w ?? [], usage?.at ?? 0, windows, windowAt)
+const liveWindows = (): ClaudePlanWindow[] => merged()
   .filter((w) => !w.resetsAt || w.resetsAt > Date.now()) // a window past its reset has started over: its old number is wrong
 /** Forget the cached answer (a sign-in just ended) so the next check asks the CLI again. */
 export function invalidateStatus(): void { raw = undefined; authBad = false; engineChanged() }
-export function resetStatus(): void { windows.clear(); usage = undefined; usageRefreshing = undefined; raw = undefined; lastBin = undefined; refreshing = undefined; seenOk = false; authBad = false }
+export function resetStatus(): void { windows.clear(); windowAt.clear(); usage = undefined; usageRefreshing = undefined; raw = undefined; lastBin = undefined; refreshing = undefined; seenOk = false; authBad = false }
 
 const word = (v: unknown): string | undefined => (typeof v === 'string' && /^[\w .-]{1,32}$/.test(v) ? v : undefined) // a plain label, never anything that could carry a token or address
 const run = (bin: string, args: string[]): Promise<{ code: number | null | string; out: string }> =>
@@ -131,13 +141,13 @@ function refresh(bin: string): Promise<void> {
   return (refreshing ??= fetchRaw(bin).then((r) => { raw = r }).catch(() => {}).finally(() => { refreshing = undefined }))
 }
 
-/** Cached 60s; a stale value is returned while a refresh runs, so only the very first call waits. */
+/** Cached 60s; a stale value is returned while a refresh runs (the next poll gets the new one), unless it is over 5 minutes old: then the call waits. */
 export async function claudeStatus(ctx: Ctx, bin: string = defaultBin()): Promise<ClaudePlanStatus> {
-  if (!raw) await refresh(bin)
+  if (!raw || Date.now() - raw.at > TOO_OLD) await refresh(bin)
   else if (Date.now() - raw.at > TTL) void refresh(bin)
   const st = derive(ctx, raw)
   if (st.state === 'signed_in') { // the first look waits (the card needs it); after that a stale answer is served while one refreshes
-    if (!usage) await refreshUsage(bin)
+    if (!usage || Date.now() - usage.at > TOO_OLD) await refreshUsage(bin)
     else if (Date.now() - usage.at > TTL) void refreshUsage(bin)
     return derive(ctx, raw)
   }

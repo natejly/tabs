@@ -8,7 +8,7 @@ import { HttpError } from '../../util.js'
 import { assemble, type Extra } from './attachmap.js'
 import { listFiles, load, sniff, markSent, readCapped, readFileRef, remove, resolve, STAGE, store } from './attach.js'
 import { randomUUID } from 'node:crypto'
-import { claimGoal, cleanGoal, goalDelivered, goalLine } from './goal.js'
+import { claimGoal, cleanGoal, endGoal, goalDelivered, goalLine } from './goal.js'
 import { fitImage } from './imagefit.js'
 import { sessionContext } from './handoff.js'
 import { liveRec, note, ownerSend, save } from './runner.js'
@@ -72,8 +72,8 @@ async function applyGoal(ctx: Ctx, s: Rec, text: string | null, by: 'owner' | 'p
   if (native) await ownerSend(ctx, s.id, goalLine(text), false, { blocks: [], tail: '', refs: [], goal: { id, text } })
   const r = liveRec(ctx, s.id) ?? s
   if (!native) claimGoal(r, id)
-  if (text === null) delete r.goal
-  else r.goal = { text, native, setAt: Date.now(), by }
+  if (text === null) endGoal(r, 'cleared')
+  else { r.goal = { text, native, setAt: Date.now(), by, status: native ? 'pending' : 'active' }; delete r.lastGoal } // a native goal says so until the engine reports it (active_goal)
   save(ctx, r, true)
   note(ctx, r, text === null ? 'Goal cleared.' : `Goal set: ${text}`, { from: 'system' })
   return r.goal
