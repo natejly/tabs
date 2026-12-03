@@ -5,7 +5,7 @@ import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
 import { cardInView, revealCard } from '../lib/transcriptScroll'
 import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, needsActConfirmation } from '@boathouse/protocol'
-import { isModeCycleKey, modeOf, modePatch, nextMode, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
+import { isModeCycleKey, modeOf, modePatch, nextMode, updateAgentOptimistic, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
 import { editQueued } from '../lib/queuedEdit'
@@ -72,7 +72,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, crews, devMode, setEditor, openBeside, refreshAgents, view, page, settings } = useApp()
+  const { agents, crews, devMode, setEditor, openBeside, refreshAgents, patchAgent, view, page, settings } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
   // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
@@ -208,7 +208,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   const me = agents.find((x) => x.id === agentId)
   const plan = !isCrew && !!me?.planMode
   const sessionId = me?.currentSessionId ?? ''
-  const setPlan = async (on: boolean) => { await api.updateAgent(agentId, { planMode: on }); await refreshAgents() }
+  const setPlan = (on: boolean) => updateAgentOptimistic(me, agentId, { planMode: on }, { patchAgent, update: api.updateAgent, refresh: refreshAgents })
   const mode = modeOf(me, settings.autonomy)
   const setMode = async (m: Mode) => {
     if (m === mode) return
@@ -216,7 +216,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
     const back = () => requestAnimationFrame(() => area.current?.focus())
     if (m === 'skip' && !await askConfirm({ title: 'Skip permissions?', body: SKIP_CONFIRM_COPY, confirmLabel: 'Skip permissions', danger: true })) return back()
     if (m !== 'skip' && needsActConfirmation(mode === 'skip' ? 'act' : chatStep(me, settings.autonomy), m) && !await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' })) return back()
-    await api.updateAgent(agentId, modePatch(m)); await refreshAgents()
+    await updateAgentOptimistic(me, agentId, modePatch(m), { patchAgent, update: api.updateAgent, refresh: refreshAgents })
     back()
   }
   const cycleMode = () => { setMode(nextMode(mode)).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }
@@ -425,7 +425,11 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   const pickCommand = (c: (typeof COMMANDS)[number], run: boolean) => {
     if (c.args || !run) { setText(`/${c.name} `); area.current?.focus() } else void runCommand(c, '')
   }
-  const stop = () => api.interrupt(agentId, undefined, isCrew ? undefined : sessionId).catch((e) => setError(errText(e)))
+  const stop = () => {
+    const was = me?.status // idle at once (the typing state and Stop button go); the server's agent event confirms, a failure puts it back
+    if (!isCrew && was && was !== 'idle') patchAgent(agentId, { status: 'idle' })
+    return api.interrupt(agentId, undefined, isCrew ? undefined : sessionId).catch((e) => { if (!isCrew && was) patchAgent(agentId, { status: was }); setError(errText(e)) })
+  }
 
   const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
   const hasContent = text.trim().length > 0 || images.length > 0 || ready.length > 0
