@@ -53,17 +53,16 @@
 .chat .bubbles .bub-agent > div { max-width: 100%; }
 .chat .bubble.user, .chat .bubbles .bub-user .bubble.user { max-width: 100%; padding: 8px 12px; border: 0; border-radius: 16px; background: color-mix(in srgb, var(--bot) 14%, var(--surface)); color: var(--text); font-size: 15px; line-height: 22px; }
 
-/* ---- activity: 36px bordered pill, Bot-color dot, label 500 text, summary muted, chevron right ---- */
-.chat .tool-group-head, .chat .tool-head { min-height: 32px; padding: 0 12px; gap: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text-3); font-size: 13px; }
-.chat .tool-group-head:hover, .chat .tool-head:hover { background: var(--surface-hover); color: var(--text-2); }
-.chat .tool-group-label { color: var(--text); font-weight: 500; white-space: nowrap; }
+/* ---- activity: faint borderless one-line rows (Claude Code / Codex CLI look), Bot-color dot, chevron right ---- */
+.chat .tool-group-head, .chat .tool-head { min-height: 28px; padding: 0 8px; gap: 8px; border: 0; border-radius: 0; background: none; color: var(--text-3); font-size: 13px; }
+.chat .tool-group-head:hover, .chat .tool-head:hover { background: none; color: var(--text-2); }
+.chat .tool-group-label { color: inherit; font-weight: 400; white-space: nowrap; }
 .chat .tool-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); } /* done is neutral: a red Bot's finished group must not read as failed */
 .chat .tool-dot.running { background: var(--bot); animation: dot-pulse 1.4s ease-in-out infinite; }
 .chat .tool-dot.waiting { background: var(--needs); }
 .chat .tool-dot.failed { background: var(--bad); }
 .chat .tool-group-head .chev:not(.lead-chev) { margin-left: auto; }
 .chat .tool-group-head .spinner + .chev, .chat .tool-group-head .badge + .chev { margin-left: 0; }
-.chat .tool-group-body { margin-left: 19px; } /* header: 1px border + 12px pad + 7 = icon centre */
 @media (prefers-reduced-motion: reduce) { .chat .tool-dot.running { animation: none; } }
 
 /* thinking / status line: character + call at 14px muted, 24px tall */

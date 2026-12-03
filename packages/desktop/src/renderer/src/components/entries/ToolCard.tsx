@@ -1,4 +1,4 @@
-import { scrubSecrets, toolLabel, toolWhere, WHERE_LABEL, type EntryBody } from '@boathouse/protocol'
+import { scrubSecrets, toolLabel, toolWhereText, type EntryBody } from '@boathouse/protocol'
 import { useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api'
 import { formatMs } from '../../lib/visibility'
@@ -33,20 +33,20 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
 function describeRaw(t: Tool): { label: string; preview: string; mono: boolean } {
   const i = (t.input ?? {}) as Record<string, unknown>
   switch (t.name) {
-    case 'box_shell': return { label: "Bot's computer", preview: `$ ${str(i.command)}`, mono: true }
-    case 'host_shell': return { label: 'Your computer', preview: `$ ${str(i.command)}`, mono: true }
-    case 'box_read_file': return { label: "Read (Bot's computer)", preview: str(i.path), mono: true }
-    case 'box_write_file': return { label: "Write (Bot's computer)", preview: str(i.path), mono: true }
-    case 'box_edit_file': return { label: "Edit (Bot's computer)", preview: str(i.path), mono: true }
-    case 'box_list_directory': return { label: "List (Bot's computer)", preview: str(i.path), mono: true }
-    case 'host_read_file': return { label: 'Read (your computer)', preview: str(i.path), mono: true }
-    case 'host_write_file': return { label: 'Write (your computer)', preview: str(i.path), mono: true }
-    case 'host_edit_file': return { label: 'Edit (your computer)', preview: str(i.path), mono: true }
-    case 'host_session_start': return { label: 'Terminal session (your computer)', preview: `${str(i.name)}: ${str(i.command)}`, mono: true }
-    case 'host_session_send': return { label: 'Terminal session (your computer)', preview: `${str(i.name)} <- ${str(i.input) || str(i.key)}`, mono: true }
-    case 'host_session_read': return { label: 'Terminal session (your computer)', preview: str(i.name), mono: true }
-    case 'host_session_stop': return { label: 'Terminal session (your computer)', preview: `stop ${str(i.name)}`, mono: true }
-    case 'host_list_directory': return { label: 'List (your computer)', preview: str(i.path), mono: true }
+    case 'box_shell': return { label: 'Ran', preview: `$ ${str(i.command)}`, mono: true }
+    case 'host_shell': return { label: str(i.description).trim() || 'Ran', preview: `$ ${str(i.command)}`, mono: true }
+    case 'box_read_file': return { label: 'Read', preview: str(i.path), mono: true }
+    case 'box_write_file': return { label: 'Write', preview: str(i.path), mono: true }
+    case 'box_edit_file': return { label: 'Edit', preview: str(i.path), mono: true }
+    case 'box_list_directory': return { label: 'List', preview: str(i.path), mono: true }
+    case 'host_read_file': return { label: 'Read', preview: str(i.path), mono: true }
+    case 'host_write_file': return { label: 'Write', preview: str(i.path), mono: true }
+    case 'host_edit_file': return { label: 'Edit', preview: str(i.path), mono: true }
+    case 'host_session_start': return { label: 'Terminal session', preview: `${str(i.name)}: ${str(i.command)}`, mono: true }
+    case 'host_session_send': return { label: 'Terminal session', preview: `${str(i.name)} <- ${str(i.input) || str(i.key)}`, mono: true }
+    case 'host_session_read': return { label: 'Terminal session', preview: str(i.name), mono: true }
+    case 'host_session_stop': return { label: 'Terminal session', preview: `stop ${str(i.name)}`, mono: true }
+    case 'host_list_directory': return { label: 'List', preview: str(i.path), mono: true }
     case 'Bash': return { label: 'Command', preview: `$ ${str(i.command)}`, mono: true }
     case 'Read': case 'Write': case 'Edit': return { label: t.name, preview: str(i.file_path), mono: true }
     case 'MultiEdit': return { label: 'Edit', preview: str(i.file_path), mono: true }
@@ -121,8 +121,7 @@ export function ToolCard({ tool, entryId, agentId, retried }: { tool: Tool; entr
   const bodyId = useId()
   const { label, preview, mono } = describeTool(tool)
   const running = tool.status === 'running'
-  const where = toolWhere(tool.name)
-  const device = str((tool.input as Record<string, unknown> | undefined)?.device)
+  const where = toolWhereText(tool.name, tool.input)
   const Addon = toolAddonOf(tool.name)
   const out = tailOf(running ? (tool.outputTail ?? tool.output) : (tool.output ?? tool.outputTail))
   return (
@@ -131,8 +130,7 @@ export function ToolCard({ tool, entryId, agentId, retried }: { tool: Tool; entr
         <span className="row-lead swap"><span className="tool-ico"><SiteIcon href={str((tool.input as Record<string, unknown> | undefined)?.url)} fallback={<Icon name={toolIcon(tool.name)} size={14} />} /></span><span className={`chev lead-chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron" size={12} /></span></span>
         <span className="tool-label">{label}</span>
         {preview && <span className={`tool-preview truncate${mono ? ' mono' : ''}`}>{preview}</span>}
-        {where && <span className="hint">{WHERE_LABEL[where]}</span>}
-        {device && <span className="badge" title="Ran on">on {device}</span>}
+        {where && <span className="tool-where truncate">{where}</span>}
         <span className="spacer" />
         {tool.endedAt != null && <span className="hint tnum">{formatMs(tool.endedAt - tool.startedAt)}</span>}
         {retried && <span className="hint">retried</span>}
