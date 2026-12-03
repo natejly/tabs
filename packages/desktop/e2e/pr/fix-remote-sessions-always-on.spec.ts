@@ -3,7 +3,7 @@ import { expect, stubApi, test } from '../fixtures'
 import { openSessions } from '../stage'
 
 // Sessions on a computer are owned by the server on that computer: the start box never says a session "pauses while <this computer> is closed". A computer with a server of its own says it keeps going
-// without the others; one that is still being linked says so by name. Computer names are the owners' own (nothing assumes which computer is which). /machines is stubbed: no second computer here.
+// (the picker shows no owner/linking text). Computer names are the owners' own (nothing assumes which computer is which). /machines is stubbed: no second computer here.
 test.use({ keys: false })
 const MACHINES = {
   defaultId: 'srv',
@@ -40,10 +40,10 @@ test('start box: no "pauses while closed" banner; names each computer and says w
 
   await picker.click()
   await page.getByRole('option', { name: /computer-two/ }).click()
-  await expect(ncs.getByTestId('env-owner')).toContainText("Runs under computer-two's own Tabs server: it keeps going when other computers are closed.")
+  await expect(ncs.getByTestId('env-owner')).toHaveCount(0)
 
   await picker.click()
   await page.getByRole('option', { name: /computer-three/ }).click()
-  await expect(ncs.getByTestId('env-owner')).toContainText("Linking computer-three's own Tabs server so the session keeps going without computer-one")
+  await expect(ncs.getByTestId('env-owner')).toHaveCount(0)
   await expect(ncs).not.toContainText('pauses while')
 })
