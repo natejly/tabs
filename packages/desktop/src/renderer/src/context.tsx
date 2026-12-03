@@ -1,7 +1,7 @@
 import { refreshPending } from './lib/botApprovals'
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
-import { toggleRail } from './lib/railHidden'
+import { restoreAfterFullScreen, toggleRail } from './lib/railHidden'
 import { scoped } from './lib/workspace'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { isAuthExpired, subscribeAuth } from './lib/authState'
@@ -377,7 +377,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
-  useEffect(() => window.desktop.onFullScreen?.((on) => document.documentElement.classList.toggle('native-fs', on)), []) // the Bot pill sits by the traffic lights, which native full screen removes
+  useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on); if (!on) restoreAfterFullScreen() }), []) // the Bot pill sits by the traffic lights, which native full screen removes
   useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
   const besideRef = useRef<AppState['openBeside']>(() => {})
   useEffect(() => window.desktop.onDock?.((item) => besideRef.current(item)), []) // a pop-out window was docked: show it in the side viewer

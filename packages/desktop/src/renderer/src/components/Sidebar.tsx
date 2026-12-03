@@ -36,6 +36,7 @@ import { webUrlOf } from '../lib/webTab'
 import { useCloseItem } from './useCloseItem'
 import { BS_MIME } from './BrowserStrip'
 import { PinnedSiteIcon } from './PinnedSiteIcon'
+import { railPicked } from '../lib/railHidden'
 
 const FOOT: { view: View; label: string; icon: 'library' | 'gear' }[] = [
   { view: 'library', label: 'Library', icon: 'library' },
@@ -190,7 +191,7 @@ export function Sidebar() {
 
   const unhide = (a: Agent) => api.updateAgent(a.id, { hidden: false }).then(() => { select(a.id) }).catch(notifyError)
   /** Click: hidden Bots unhide, archived ones come back (no Bench without Dev mode), the rest just open. */
-  const pick = (a: Agent) => a.archived ? bringBack(a) : a.hidden ? void unhide(a) : select(a.id)
+  const pick = (a: Agent) => a.archived ? bringBack(a) : a.hidden ? void unhide(a) : (select(a.id), railPicked())
 
   // ---- drag and drop ----
   const zoneOf = (e: DragEvent, el: HTMLElement): Zone => {
