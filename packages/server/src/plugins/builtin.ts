@@ -56,6 +56,7 @@ import missions from './missions/index.js'
 import transcription from './transcription/index.js'
 import recommended from './recommended/index.js'
 import web from './web/index.js'
+import botcomputer from './botcomputer/index.js'
 import type { SlotId } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
 import { pickRuntime } from './local/runtime.js'
@@ -63,7 +64,7 @@ import { runtimeRows } from './local/index.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, packages, transcription, providers, local, vault, onboarding, secrets, devices, meetings, activity, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, codexCli, briefings, capture, boathouseBrowser, backup, librarybackup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, recommended, python, botthreads, chatprefs, missions, usage]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, packages, transcription, providers, local, vault, onboarding, secrets, devices, meetings, activity, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, codexCli, briefings, capture, boathouseBrowser, backup, librarybackup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, recommended, python, botthreads, chatprefs, missions, usage, botcomputer]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']
