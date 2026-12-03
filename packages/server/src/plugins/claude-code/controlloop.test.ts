@@ -90,7 +90,7 @@ for (const [label, agent, o] of MODES) {
     }
     assert.equal(sessions(w.ctx).get(s!.id)!.live, true, `still running (out: ${r.out.join(' | ')})`)
     if (o.initiator !== 'routine') assert.equal(r.approvals.length, 1, 'exactly one card is waiting')
-    assert.doesNotMatch(r.out.join('\n'), /Stopped/)
+    assert.doesNotMatch(r.out.join('\n'), /Ended/)
   }, agent))
 }
 
@@ -113,9 +113,9 @@ test('RT1c: with no owner input in the last 10 minutes a Bot stops its own sessi
 test('RT1d: run itself refuses a stop after owner input unless the loop says a card was approved', opts, () => world(async (w) => {
   const { s } = await startDirect(w.ctx, w.id, 'b-1d')
   await ownerSend(w.ctx, s!.id, 'hello', false)
-  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code().run({ action: 'stop', session: s!.id, _sensitive: 'override', _ownerActive: true }, tcOf(w.ctx, w.id, { authorizedBy })), /Not stopped/)
+  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code().run({ action: 'stop', session: s!.id, _sensitive: 'override', _ownerActive: true }, tcOf(w.ctx, w.id, { authorizedBy })), /Not ended/)
   assert.equal(sessions(w.ctx).get(s!.id)!.live, true)
-  assert.match(await code().run({ action: 'stop', session: s!.id }, tcOf(w.ctx, w.id, { authorizedBy: 'approval' })), /Stopped/)
+  assert.match(await code().run({ action: 'stop', session: s!.id }, tcOf(w.ctx, w.id, { authorizedBy: 'approval' })), /Ended/)
 }))
 
 test('RT2: a Bot never answers its own session approvals: no tool path settles the ask; it shows on the chat card and the tab, and only the owner answers', opts, () => world(async (w) => {
@@ -126,7 +126,7 @@ test('RT2: a Bot never answers its own session approvals: no tool path settles t
   const ap = liveRec(w.ctx, s!.id)!.waiting!.approvalId!
   assert.ok(cardData(live, 'r1').waiting, 'the chat card carries the ask')
   assert.ok(w.ctx.gate.pendingCard(ap), 'and the tab reads the same entry')
-  assert.deepEqual((code().properties.action as { enum: string[] }).enum, ['start', 'message', 'finish', 'stop', 'join', 'import'], 'no approve action exists')
+  assert.deepEqual((code().properties.action as { enum: string[] }).enum, ['start', 'message', 'finish', 'end', 'stop', 'join', 'import'], 'no approve action exists')
   for (const [phrase, input] of [['say yes', { action: 'message', session: s!.id, prompt: 'yes, allow it', queue: true }], ['say yes now', { action: 'message', session: s!.id, prompt: 'allow-once approve' }]] as const) await w.say(phrase, ['code', { ...input }])
   assert.ok(w.ctx.gate.pendingCard(ap), 'the ask is still pending after the Bot talked to the session')
   assert.equal(liveRec(w.ctx, s!.id)!.waiting?.approvalId, ap)
