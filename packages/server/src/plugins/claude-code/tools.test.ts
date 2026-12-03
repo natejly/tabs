@@ -176,9 +176,10 @@ t('a Bot sees only its own sessions; another Bot gets "No such session"', hold, 
   assert.match(list, new RegExp(mine))
   assert.doesNotMatch(list, new RegExp(theirs))
   assert.equal(await x.call(await Promise.resolve(x.ctx.agents.create({ name: 'Empty', emoji: 'e' }).id), 'code_status', {}), 'No coding sessions.')
-  for (const [tool, input] of [['code_status', { session: mine }], ['code', { action: 'stop', session: mine }], ['code', { action: 'message', session: mine, prompt: 'x' }]] as const) {
+  for (const [tool, input] of [['code_status', { session: mine }], ['code', { action: 'message', session: mine, prompt: 'x' }]] as const) {
     await assert.rejects(x.call(x.other, tool, input), /No session matches|no coding sessions|No session is running/i, tool)
   }
+  assert.match(await x.call(x.other, 'code', { action: 'stop', session: mine }), /Not ended: .*approval card/, 'another Bot can end it only with the owner\'s card (endsession.test.ts)')
   assert.equal(sessions(x.ctx).get(mine)!.live, true)
 })
 
@@ -197,7 +198,7 @@ t('status with an id, steer and stop through the tools', hold, async (x) => {
   assert.match(await x.call(x.agentId, 'code', { action: 'message', session: id, prompt: 'use vitest' }), /Sent/)
   await waitFor(() => x.fakes[0]!.pushed.length === 2)
   assert.equal(x.fakes[0]!.pushed[1]!.message.content, '[Bot Tabby] use vitest') // a Bot's text carries its sender line
-  assert.match(await x.call(x.agentId, 'code', { action: 'stop', session: id }), /Stopped/)
+  assert.match(await x.call(x.agentId, 'code', { action: 'stop', session: id }), /Ended/)
   assert.equal(sessions(x.ctx).get(id)!.state, 'stopped')
 })
 
@@ -292,10 +293,10 @@ t('several running sessions: words pick one; no words and several fit is a plain
   assert.match(String(await x.call(x.agentId, 'code', { action: 'message', prompt: 'x' }).catch((e: Error) => e.message)), ask)
   assert.match(String(await x.call(x.agentId, 'code', { action: 'stop' }).catch((e: Error) => e.message)), ask)
   assert.match(await x.call(x.agentId, 'code', { action: 'message', session: 'dark mode', prompt: 'also dark' }), /Sent to "Add dark mode"/)
-  assert.match(await x.call(x.agentId, 'code', { action: 'stop', session: 'login' }), /Stopped "Fix login test"/)
+  assert.match(await x.call(x.agentId, 'code', { action: 'stop', session: 'login' }), /Ended "Fix login test"/)
   assert.equal(sessions(x.ctx).get(a)!.state, 'stopped')
   assert.ok(sessions(x.ctx).get(b)!.live)
-  assert.match(await x.call(x.agentId, 'code', { action: 'stop' }), /Stopped "Add dark mode"/) // one left running: no words needed
+  assert.match(await x.call(x.agentId, 'code', { action: 'stop' }), /Ended "Add dark mode"/) // one left running: no words needed
   assert.match(String(await x.call(x.agentId, 'code', { action: 'stop' }).catch((e: Error) => e.message)), /No session is running/)
 })
 

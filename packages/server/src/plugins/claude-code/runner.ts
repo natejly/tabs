@@ -1865,6 +1865,12 @@ export async function stop(ctx: Ctx, id: string, byOwner = false): Promise<void>
   const l = livesOf(ctx).get(id)
   if (!l) {
     if (reconnecting.has(id)) { stopReconnecting(ctx, s); return void measure(ctx, s, true) }
+    if (s.sleepingAt && !s.live && s.state !== 'stopped' && s.state !== 'failed') { // asleep (suspendIfStale): no process to stop, so End closes the record without waking it
+      delete s.sleepingAt
+      s.endedAt = clock.now()
+      setState(ctx, s, 'stopped')
+      return void measure(ctx, s, true)
+    }
     if (s.state !== 'queued') return
     s.endedAt = clock.now()
     setState(ctx, s, 'stopped')
