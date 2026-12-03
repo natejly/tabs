@@ -175,7 +175,7 @@ export function BotWebHost() {
       d.onAct((m) => setBotWebAct(m.key, m)),
       d.onRelayClosed(() => clearBotWebPresence()),
       d.onOwnerInput((m) => noteOwnerInput(m.guestId)),
-      d.onOpenOwner((m) => openWebTab(m.agentId, m.url)), // a Bot handed its page back: it opens as the owner's tab
+      d.onOpenOwner((m) => openWebTab(m.agentId, m.url, { background: true })), // a Bot handed its page back: it opens as the owner's tab, in the background (the Bot's doing, not the owner's)
     ]
     return () => offs.forEach((f) => f())
   }, [])
