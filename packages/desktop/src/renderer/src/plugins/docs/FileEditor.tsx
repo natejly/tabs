@@ -9,27 +9,24 @@ import { api, ApiError, fileErrText } from '../../api'
 import { decideRemote, editSession, lineDiff, resolveConflict } from '../../lib/editing'
 import { findMatches, replaceAll, step } from '../../lib/find'
 import { markdownNotes } from '../../lib/uploads'
-import { toLine, toPreview, type Anchor } from '../../lib/scrollSync'
 import { SelectionBar } from '../../components/viewer/SelectionBar'
 import { apply, type Shortcut } from '../../lib/mdShortcuts'
 import { findExt, highlight, mdKeys, runSel, showFind, theme } from './cm'
-import { FileBody } from './FileBody'
 import { FindBar } from './FindBar'
 import { docDir } from '../../lib/embeds'
-import { LiveDoc, type LiveApi } from './LiveDoc'
+import type { LiveApi } from './inplace/InPlaceDoc'
 import { Button, Skeleton } from '../../ui'
 
 // The rich editor (Tiptap, ProseMirror, lowlight) is its own chunk: it loads only when a note opens in place.
 const InPlaceDoc = lazy(() => import('./inplace/InPlaceDoc'))
 
-/** inplace = rich page you type in; live = click a block to edit its markdown (classic); split / source = the markdown itself. */
-export type DocView = 'inplace' | 'live' | 'split' | 'source'
+/** Preview = the rich page you type in (inplace); source = the markdown itself. */
+export type DocView = 'inplace' | 'source'
 
 /**
- * Hand-editing a Bot file in one of three views over the same text: live preview (click a block to edit it), side by side (source + scroll-synced preview)
- * or source only. Typing is saved as drafts and one editing session becomes one version (see editSession); a guard keeps the Bot's newer write from being clobbered.
+ * Hand-editing a Bot file in one of two views over the same text: the rich preview you type in, or the markdown source. Typing is saved as drafts and one editing session becomes one version (see editSession); a guard keeps the Bot's newer write from being clobbered.
  */
-export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, onSeen, onView, autoStart }: {
+export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, onSeen, autoStart }: {
   /** A just-created empty note: the caret starts in it. */
   autoStart?: boolean
   /** The Bot "Ask about this" goes to. */
@@ -40,10 +37,8 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
   file: BotFile
   title: string
   view: DocView
-  /** Switch between Edit in place and Source (the mode control in the header). */
-  onView?(v: DocView): void
   onSaved(f: BotFile): void
-  /** Done (side by side and source). */
+  /** Esc in the source editor. */
   onExit(): void
   /** Version on the owner's screen, or undefined when they are no longer behind. */
   onSeen(version: number | undefined): void
@@ -62,8 +57,6 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
   const liveApi = useRef<LiveApi | null>(null)
   const host = useRef<HTMLDivElement>(null)
   const cm = useRef<EditorView | null>(null)
-  const prev = useRef<HTMLDivElement>(null)
-  const echo = useRef<'src' | 'prev' | null>(null) // the pane whose next scroll event is our own doing
   const base = useRef(file.version)
   const rev = useRef(file.updatedAt) // the server's updatedAt we last saw; drafts don't bump the version, so this is how another device's draft shows up
   const typedAt = useRef(0)
@@ -126,50 +119,6 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
     else userText(body)
   }
 
-  // Split-view sync (markdown): rendered top-level blocks carry data-line; interpolate between them, in both directions.
-  const anchors = (): Anchor[] => {
-    const p = prev.current, v = cm.current
-    if (!p || !v) return []
-    const base = p.getBoundingClientRect().top - p.scrollTop
-    const a: Anchor[] = [...p.querySelectorAll<HTMLElement>('.md > [data-line]')].map((e) => ({ line: Number(e.dataset.line), top: e.getBoundingClientRect().top - base }))
-    return [{ line: 1, top: 0 }, ...a.filter((x) => x.line > 1), { line: v.state.doc.lines + 1, top: p.scrollHeight }]
-  }
-  const setScroll = (el: HTMLElement, y: number, who: 'src' | 'prev') => {
-    const before = el.scrollTop
-    el.scrollTop = y
-    if (el.scrollTop === before) return
-    echo.current = who
-    requestAnimationFrame(() => { echo.current = null }) // scroll events fire before the next frame's rAF
-  }
-  const srcLine = (v: EditorView) => {
-    const b = v.lineBlockAtHeight(Math.max(0, v.scrollDOM.scrollTop - v.documentPadding.top))
-    return v.state.doc.lineAt(b.from).number + Math.min(1, Math.max(0, (v.scrollDOM.scrollTop - v.documentPadding.top - b.top) / b.height))
-  }
-  const onSrcScroll = () => {
-    const v = cm.current, p = prev.current
-    if (!isMd || !v || !p) return
-    if (echo.current === 'src') return
-    setScroll(p, toPreview(anchors(), srcLine(v)), 'prev')
-  }
-  const onPrevScroll = () => {
-    const v = cm.current, p = prev.current
-    if (!isMd || !v || !p) return
-    if (echo.current === 'prev') return
-    const l = toLine(anchors(), p.scrollTop), n = Math.min(v.state.doc.lines, Math.floor(l))
-    const b = v.lineBlockAt(v.state.doc.line(n).from)
-    setScroll(v.scrollDOM, b.top + (l - n) * b.height + v.documentPadding.top, 'src')
-  }
-  const keepCaret = () => {
-    const v = cm.current, p = prev.current
-    if (!isMd || !v || !p) return
-    const y = toPreview(anchors(), v.state.doc.lineAt(v.state.selection.main.head).number)
-    if (y < p.scrollTop || y > p.scrollTop + p.clientHeight - 48) setScroll(p, y - p.clientHeight / 3, 'prev')
-  }
-  useEffect(keepCaret, [text]) // eslint-disable-line react-hooks/exhaustive-deps
-  const onSrcScrollRef = useRef(onSrcScroll)
-  onSrcScrollRef.current = onSrcScroll
-  const keepCaretRef = useRef(keepCaret)
-  keepCaretRef.current = keepCaret
   const warned = useRef(false)
   // Leaving flushes first. If that save fails (or the Bot's version is in the way) stay put once, so typed text is not lost silently.
   const exit = async () => {
@@ -192,7 +141,7 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
   const onBlur = () => setTimeout(() => { if (!rootEl.current?.contains(document.activeElement) || !document.hasFocus()) void session.end() }, 200)
 
   useEffect(() => {
-    if (view === 'live' || view === 'inplace') return
+    if (view === 'inplace') return
     const ext: Extension[] = [
       history(), theme, highlight, EditorView.lineWrapping, findExt,
       ...(isMd ? [markdown(), mdKeys()] : []),
@@ -202,7 +151,6 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
         ...defaultKeymap, ...historyKeymap,
       ]),
       EditorView.updateListener.of((u) => {
-        if (u.selectionSet && !u.docChanged) keepCaretRef.current()
         if (!u.docChanged) return
         const body = u.state.doc.toString()
         if (body === textRef.current) return // programmatic replace
@@ -212,7 +160,6 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
     const v = new EditorView({ state: EditorState.create({ doc: textRef.current, extensions: ext }), parent: host.current! })
     cm.current = v
     v.focus()
-    v.scrollDOM.addEventListener('scroll', () => onSrcScrollRef.current())
     return () => { v.destroy(); cm.current = null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view])
@@ -238,11 +185,10 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
     else if (r.save) { session.change(r.text); void session.flush() } else { session.cancel(); setStatus({ k: 'saved', v: r.base }) }
   }
 
-  // Find and replace. Source and side by side search the markdown; live preview searches what is rendered (LiveDoc) and replaces in the matching block's markdown.
+  // Find and replace. Source searches the markdown; the preview searches what is rendered and replaces in the page.
   const inplace = view === 'inplace'
-  const live = view === 'live' || inplace // both render the page, so find searches what is rendered
-  const srcMatches = useMemo(() => (live || !find ? [] : findMatches(text, find.q)), [live, find, text])
-  const count = live ? (find?.q ? liveCount : 0) : srcMatches.length
+  const srcMatches = useMemo(() => (inplace || !find ? [] : findMatches(text, find.q)), [inplace, find, text])
+  const count = inplace ? (find?.q ? liveCount : 0) : srcMatches.length
   const idx = count && find ? Math.min(find.idx, count - 1) : 0
   const lastNav = useRef(-1)
   useEffect(() => {
@@ -256,7 +202,7 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
   const stepFind = (d: 1 | -1) => setFind((f) => (f && count ? { ...f, idx: step(Math.min(f.idx, count - 1), d, count), nav: f.nav + 1 } : f))
   const replaceOne = () => {
     if (!find || !count) return
-    if (live) return liveApi.current?.replaceCurrent(find.rep)
+    if (inplace) return liveApi.current?.replaceCurrent(find.rep)
     const m = srcMatches[idx]!
     rewrite('', m.from, m.to, find.rep)
   }
@@ -274,8 +220,8 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
     </span>
   </>
   const diff = useMemo(() => (theirs ? lineDiff(theirs.text, text) : []), [theirs, text])
-  // The selection toolbar formats through whichever editor holds the selection: the live page's blocks, or the source editor.
-  const format = isMd && !inplace ? (n: Shortcut) => { if (live) liveApi.current?.format(n); else if (cm.current) runSel(cm.current, (s) => apply(n, s)) } : undefined
+  // The preview has its own bubble toolbar; the source editor formats through the selection bar.
+  const format = isMd && !inplace ? (n: Shortcut) => { if (cm.current) runSel(cm.current, (s) => apply(n, s)) } : undefined
   return (
     <div className="file-editor" ref={rootEl} tabIndex={-1} onKeyDown={onKeyDown} onBlur={onBlur}>
       {bar ? createPortal(bits, bar) : <div className="editor-bar row gap"><span className="grow" />{bits}</div>}
@@ -303,14 +249,9 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
             <InPlaceDoc autoStart={autoStart} agentId={agentId} embeds={{ agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(file) }} text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
           </Suspense>
         </div>
-      ) : live ? (
-        <div className="lp-scroll">
-          <LiveDoc autoStart={autoStart} embeds={{ agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(file) }} text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
-        </div>
       ) : (
-        <div className={`editor-panes${view === 'split' ? ' split' : ''}`}>
+        <div className="editor-panes">
           <div className="editor-src" ref={host} />
-          {view === 'split' && <div className="editor-prev" aria-label="Preview" ref={prev} onScroll={onPrevScroll}><FileBody text={text} markdown={isMd} embeds={isMd ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(file) } : undefined} /></div>}
         </div>
       )}
     </div>

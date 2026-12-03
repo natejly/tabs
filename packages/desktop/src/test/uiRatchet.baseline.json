@@ -73,7 +73,6 @@
     "plugins/docs/DiffLines.tsx": 1,
     "plugins/docs/DocCard.tsx": 1,
     "plugins/docs/ImageView.tsx": 1,
-    "plugins/docs/LiveDoc.tsx": 1,
     "plugins/files/widgets.tsx": 1,
     "plugins/genui/data.tsx": 1,
     "plugins/genui/safe.tsx": 1,

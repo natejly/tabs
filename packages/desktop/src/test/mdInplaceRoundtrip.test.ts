@@ -9,9 +9,9 @@ import { TaskList } from '@tiptap/extension-task-list'
 import { TaskItem } from '@tiptap/extension-task-item'
 import { Table, TableRow, TableHeader, TableCell } from '@tiptap/extension-table'
 import { mdToDoc, docToMd, isRawTypeNode, SOURCE_ATTRS, type MdMeta } from '../renderer/src/lib/mdInplace/index'
-import { sourceAttrsExtension, RawBlockBase, InplaceImage, InplaceCode } from '../renderer/src/lib/mdInplace/schema'
+import { sourceAttrsExtension, RawBlockBase, InplaceImage, InplaceCode, InlineMathBase, BlockMathBase } from '../renderer/src/lib/mdInplace/schema'
 
-const schema = getSchema([StarterKit.configure({ code: false }), InplaceCode, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, InplaceImage, RawBlockBase, sourceAttrsExtension])
+const schema = getSchema([StarterKit.configure({ code: false }), InplaceCode, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, InplaceImage, RawBlockBase, InlineMathBase, BlockMathBase, sourceAttrsExtension])
 const check = (doc: JSONContent): void => { PMNode.fromJSON(schema, doc).check() }
 
 const rt = (s: string): { doc: JSONContent; meta: MdMeta } => {
@@ -124,7 +124,7 @@ test('which constructs convert natively and which lock raw', () => {
   assert.deepEqual(t(CORPUS.footnotes!), ['rawBlock', 'rawBlock'])
   assert.deepEqual(t(CORPUS.refLinks!), ['rawBlock', 'rawBlock', 'rawBlock'])
   assert.deepEqual(t(CORPUS.linkRefDefOnly!), ['rawBlock'])
-  assert.deepEqual(t(CORPUS.math!), ['rawBlock', 'rawBlock'])
+  assert.deepEqual(t(CORPUS.math!), ['paragraph', 'blockMath']) // math renders in place now, no longer locked raw
   assert.deepEqual(t(CORPUS.mermaid!), ['rawBlock'])
   assert.deepEqual(t(CORPUS.mixedTasks!), ['rawBlock'])
   assert.ok(isRawTypeNode(mdToDoc('<b>x</b>\n').doc.content![0]!))

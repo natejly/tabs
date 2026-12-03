@@ -4,7 +4,7 @@ import Image from '@tiptap/extension-image'
 
 /** Top-level block node names that carry the source-fidelity attrs. */
 export const SOURCE_BLOCK_TYPES = [
-  'paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'taskList', 'codeBlock', 'horizontalRule', 'table', 'rawBlock',
+  'paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'taskList', 'codeBlock', 'horizontalRule', 'table', 'rawBlock', 'blockMath',
 ]
 
 /** _src/_sig/_gap on every top-level block; not rendered, and not copied to the new half when a block splits. */
@@ -49,4 +49,28 @@ export const InplaceCode = Mark.create({
   },
   addKeyboardShortcuts() { return { 'Mod-e': () => this.editor.commands.toggleMark(this.name) } },
   addInputRules() { return [markInputRule({ find: /(^|[^`])`([^`]+)`(?!`)$/, type: this.type })] },
+})
+
+/** `$x^2$` inside a paragraph: the TeX (`value`) and how many `$` wrapped it. A node view renders it; the markdown form is rebuilt from the attrs. */
+export const InlineMathBase = Node.create({
+  name: 'inlineMath',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: true,
+  addAttributes() { return { value: { default: '' }, fence: { default: 1 } } },
+  parseHTML() { return [{ tag: 'span[data-inline-math]', getAttrs: (el) => ({ value: (el as HTMLElement).getAttribute('data-value') ?? '' }) }] },
+  renderHTML({ node }) { return ['span', { 'data-inline-math': '', 'data-value': node.attrs.value }] },
+})
+
+/** A `$$` block: the TeX between the fences. */
+export const BlockMathBase = Node.create({
+  name: 'blockMath',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: true,
+  addAttributes() { return { value: { default: '' } } },
+  parseHTML() { return [{ tag: 'div[data-block-math]', getAttrs: (el) => ({ value: (el as HTMLElement).getAttribute('data-value') ?? '' }) }] },
+  renderHTML({ node }) { return ['div', { 'data-block-math': '', 'data-value': node.attrs.value }] },
 })

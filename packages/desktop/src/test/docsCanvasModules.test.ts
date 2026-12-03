@@ -9,7 +9,7 @@ const read = (p: string) => fs.readFileSync(path.join(R, p), 'utf8')
 // Phase 3A: docs/canvas/genui/deck desktop code lives in plugins/<id>/, old shim paths are deleted (Phase 6).
 const MOVED: Record<string, string[]> = {
   canvas: ['entries/CanvasCard.tsx'],
-  docs: ['entries/DocCard.tsx', ...['DiffLines', 'DocCanvasView', 'DocxView', 'FileBody', 'FileEditor', 'FileViewer', 'FindBar', 'ImageView', 'LiveDoc', 'PdfView', 'SheetView'].map((n) => `viewers/${n}.tsx`), 'viewers/cm.ts'],
+  docs: ['entries/DocCard.tsx', ...['DiffLines', 'DocCanvasView', 'DocxView', 'FileBody', 'FileEditor', 'FileViewer', 'FindBar', 'ImageView', 'PdfView', 'SheetView'].map((n) => `viewers/${n}.tsx`), 'viewers/cm.ts'],
   deck: ['viewers/SlidesView.tsx'],
   genui: ['viewers/UiView.tsx', ...['GenUi', 'GenUiHost', 'UiCard', 'data', 'safe', 'register'].map((n) => `genui/${n}.tsx`), 'genui/logic.ts', 'genui/genui.css'],
 }

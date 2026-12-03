@@ -59,7 +59,6 @@ test('edit in place: the caret is visible, the I-beam shows, and a raw block car
   const botId = ((await call(env)('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!.id
   await call(env)('POST', '/api/files', { agentId: botId, name: 'caret.md', text: DOC })
   const pane = await openLibraryFile(page, 'Bot 01', 'caret.md')
-  await pane.getByRole('radio', { name: 'Edit in place' }).click()
   const ed = pane.locator('.ip-pm')
   await expect(ed).toBeVisible()
 
