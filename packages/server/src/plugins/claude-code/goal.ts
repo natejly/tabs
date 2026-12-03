@@ -34,3 +34,18 @@ export function goalFromCodex(prev: CodeGoal | undefined, g: { objective?: strin
 const marks = new WeakMap<object, { text: string | null }>()
 export const markGoal = <T extends object>(m: T, text: string | null): T => (marks.set(m, { text }), m)
 export const goalOf = (m: object): { text: string | null } | undefined => marks.get(m)
+
+/** A goal change's idempotency key: every change gets one id when the owner makes it, and the id travels with the queued message (`HeldMsg.goal`, `Extra.goal`). */
+export interface GoalChange { id: string; text: string | null }
+const SENT_KEEP = 32
+export const goalDelivered = (s: Pick<Rec, 'goalSent'>, id: string): boolean => !!s.goalSent?.includes(id)
+/** Claim the right to hand this goal change to the engine: true once per id, false for every later attempt (a queued message met again after a restart, resume, move or adopt). The caller saves the record. */
+export function claimGoal(s: Pick<Rec, 'goalSent'>, id: string): boolean {
+  if (goalDelivered(s, id)) return false
+  const l = (s.goalSent ??= [])
+  l.push(id)
+  if (l.length > SENT_KEEP) l.splice(0, l.length - SENT_KEEP)
+  return true
+}
+/** The line the engine gets for a goal change. */
+export const goalLine = (text: string | null): string => (text === null ? '/goal clear' : `/goal ${text}`)

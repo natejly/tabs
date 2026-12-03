@@ -7,7 +7,8 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { assemble, type Extra } from './attachmap.js'
 import { listFiles, load, sniff, markSent, readCapped, readFileRef, remove, resolve, STAGE, store } from './attach.js'
-import { cleanGoal } from './goal.js'
+import { randomUUID } from 'node:crypto'
+import { claimGoal, cleanGoal, goalDelivered, goalLine } from './goal.js'
 import { fitImage } from './imagefit.js'
 import { sessionContext } from './handoff.js'
 import { liveRec, note, ownerSend, save } from './runner.js'
@@ -43,13 +44,34 @@ export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ qu
   return r
 }
 
-/** Pin or clear the goal. Native engines (Claude Code, Codex) get `/goal …` as a message and own it from there; the others keep it on the record and it rides every turn (goal.ts). */
-export async function setGoal(ctx: Ctx, s: Rec, text: string | null, by: 'owner' | 'phone' = 'owner'): Promise<Rec['goal']> {
+/** Goal changes being applied right now, by session and key (or words): the same change arriving twice at once (a double Enter, a retried request) is one change. */
+const applying = new Map<string, Promise<Rec['goal']>>()
+const SAME_GOAL_MS = 5000
+
+/**
+ * Pin or clear the goal. Native engines (Claude Code, Codex) get `/goal …` as a message and own it from there; the others keep it on the record and it rides every turn (goal.ts).
+ * Every change has an id (the caller's `key`, else a fresh one) that travels with the message and is claimed when the engine gets it, so it is delivered exactly once whatever replays the queue.
+ * The goal shows once in the transcript, as the note below: the `/goal` message itself gets no bubble.
+ */
+export function setGoal(ctx: Ctx, s: Rec, text: string | null, by: 'owner' | 'phone' = 'owner', key?: string): Promise<Rec['goal']> {
+  const cur = liveRec(ctx, s.id) ?? s
+  if (key && (goalDelivered(cur, key) || cur.held?.some((m) => m.goal?.id === key))) return Promise.resolve(cur.goal) // this change was already made
+  if (text !== null && cur.goal?.text === text && Date.now() - cur.goal.setAt < SAME_GOAL_MS) return Promise.resolve(cur.goal) // an old client's double send: the same words again within moments change nothing
+  const slot = `${s.id}\0${key ?? text ?? ''}`
+  const open = applying.get(slot)
+  if (open) return open
+  const run = applyGoal(ctx, s, text, by, key ?? randomUUID()).finally(() => applying.delete(slot))
+  applying.set(slot, run)
+  return run
+}
+
+async function applyGoal(ctx: Ctx, s: Rec, text: string | null, by: 'owner' | 'phone', id: string): Promise<Rec['goal']> {
   const eng = s.engine ?? 'claude-code'
   // Codex only takes a goal through its running app-server: a closed session pins it as context instead. Claude Code takes `/goal` as the first message of a resumed one.
   const native = CODE_ENGINE_ATTACH[eng].goal === 'native' && (eng === 'claude-code' || !!liveRec(ctx, s.id))
-  if (native) await ownerSend(ctx, s.id, text === null ? '/goal clear' : `/goal ${text}`, false, { blocks: [], tail: '', refs: [], goal: { text } })
+  if (native) await ownerSend(ctx, s.id, goalLine(text), false, { blocks: [], tail: '', refs: [], goal: { id, text } })
   const r = liveRec(ctx, s.id) ?? s
+  if (!native) claimGoal(r, id)
   if (text === null) delete r.goal
   else r.goal = { text, native, setAt: Date.now(), by }
   save(ctx, r, true)
@@ -109,9 +131,9 @@ export function attachRoutes(app: Hono, ctx: Ctx): void {
   })
   app.put(`${B}/goal`, async (c) => {
     const no = ownerOrPhone(ctx, c); if (no) return no
-    const p = z.object({ text: z.string().max(4000).nullable() }).safeParse(await c.req.json().catch(() => null))
+    const p = z.object({ text: z.string().max(4000).nullable(), key: z.string().min(1).max(64).optional() }).safeParse(await c.req.json().catch(() => null))
     const text = p.success && p.data.text !== null ? cleanGoal(p.data.text) : null
     if (!p.success || (p.data.text !== null && !text)) throw new HttpError(400, 'text: a goal of 1 to 1000 characters, or null to clear it')
-    return c.json({ goal: (await setGoal(ctx, get(c.req.param('id')), text, who(c))) ?? null })
+    return c.json({ goal: (await setGoal(ctx, get(c.req.param('id')), text, who(c), p.data.key)) ?? null })
   })
 }

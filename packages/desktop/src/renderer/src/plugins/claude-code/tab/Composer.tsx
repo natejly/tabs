@@ -132,6 +132,13 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     try { await tabApi.clear(s.id, prompt); att.setNotice(null); return true } catch (e) { att.setNotice(errText(e)); return false }
   }
   /** One command, from the menu or typed whole: Boathouse's own act here, the engine's (and skills) go to it as the message exactly as typed. */
+  // One goal change at a time: a second Enter while the first is still being sent is the same change (the box used to keep its text until the server answered, so a double Enter sent `/goal` twice).
+  const goalBusy = useRef(false)
+  const sendGoal = async (text: string | null): Promise<boolean> => {
+    if (!onGoal || goalBusy.current) return false
+    goalBusy.current = true
+    try { return await onGoal(text) } finally { goalBusy.current = false }
+  }
   const run = async (c: CodeCommand, arg: string, typed: string): Promise<boolean> => {
     if (c.action === 'model') { setContinueOpen(true); return true }
     if (c.action === 'mode') { setModeOpen(true); return true }
@@ -150,7 +157,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     if (c.action === 'help') { setGit({ text: `Commands: ${all.map((x) => `/${x.name}`).join(' ')}. Type / to see what each does.` }); return true } // runs and clears the box; the line above it lists them (typing / opens the menu with each line)
     if (c.action === 'plan') return onSend(planPrompt(arg), false)
     if (c.action === 'review') return onSend(reviewPrompt(arg), false)
-    if (c.action === 'goal') { if (!arg) { att.setNotice('Say what done looks like, like "/goal all tests pass". "/goal clear" removes it.'); return false } return onGoal ? onGoal(/^(clear|off|none)$/i.test(arg) ? null : arg) : false }
+    if (c.action === 'goal') { if (!arg) { att.setNotice('Say what done looks like, like "/goal all tests pass". "/goal clear" removes it.'); return false } return sendGoal(/^(clear|off|none)$/i.test(arg) ? null : arg) }
     return onSend(typed, false) // the engine's own command or a skill: `/<name> args` as the message
   }
   const go = async (steer0: boolean) => {
@@ -166,7 +173,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       return
     }
     const g = parseGoal(t)
-    if (g && onGoal) { if (await onGoal(g.text)) setText(''); return }
+    if (g && onGoal) { if (goalBusy.current) return; setText(''); if (!(await sendGoal(g.text))) setText((cur) => cur || t); return }
     const cmd = resolveCommand(t, all)
     if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { setText(''); setRefs([]) } return }
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
