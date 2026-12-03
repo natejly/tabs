@@ -17,6 +17,9 @@ import { elideUrls } from '../../lib/elideUrl'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { botStyleOf } from '../../lib/botColor'
 import { CALLS } from '../../lib/bean'
+import { isApproveKey } from '../../lib/choiceKeys'
+
+const MAC_KEYS = /Mac/.test(navigator.platform)
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
 
@@ -323,7 +326,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   useEffect(() => {
     if (!pending || request || ref.current?.closest('.ct-ask')) return // a coding tab's card answers only to ⌘↵ while it has the focus: a stray press from the page body must not approve it
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.defaultPrevented) return
+      if (!isApproveKey(e, MAC_KEYS) || e.defaultPrevented) return
       const t = e.target as HTMLElement
       const inComposer = t.tagName === 'TEXTAREA' && !!t.closest('.composer') && (t as HTMLTextAreaElement).value === ''
       if (t !== document.body && !inComposer) return
@@ -375,11 +378,11 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
     // An open ⋯ menu owns the keys: Esc only closes it (a stray deny counts toward halting the turn), ⌘↵ does nothing.
     if (more.current?.open) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMore(); more.current.querySelector('summary')?.focus() }
-      else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.preventDefault()
+      else if (isApproveKey(e, MAC_KEYS)) e.preventDefault()
       return
     }
     if (!pending || request || (e.target as HTMLElement).tagName === 'INPUT') return
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void resolve('allow-once') }
+    if (isApproveKey(e, MAC_KEYS)) { e.preventDefault(); void resolve('allow-once') }
     else if (e.key === 'Escape') { e.preventDefault(); void resolve('deny') }
   }
 
