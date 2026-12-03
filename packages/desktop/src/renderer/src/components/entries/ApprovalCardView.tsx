@@ -242,6 +242,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const engineWho = splitEngineTitle(engineTitle)?.who.concat(via ? ` (${via})` : '')
   const context = [engineWho, approval.context].filter(Boolean).join(' · ')
   const [busy, setBusy] = useState(false)
+  const [guess, setGuess] = useState<Approval['status'] | null>(null) // the owner's own answer, shown before the server's entry update lands; rolled back on error
   const [open, setOpen] = useState(false)
   const [undone, setUndone] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -260,7 +261,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const now = useNow(1000, expiring)
   const remaining = expiring ? approval.expiresAt! - now : Infinity
   // Display only; the server is authoritative.
-  const status: Approval['status'] = approval.status === 'pending' && remaining <= 0 ? 'expired' : approval.status
+  const status: Approval['status'] = approval.status === 'pending' ? (guess ?? (remaining <= 0 ? 'expired' : 'pending')) : approval.status
   // Unattended and Touch ID cards always show the clock; attended ones (12 hours) only in the last 5 minutes.
   const showClock = expiring && (approval.unattended === true || touchid || remaining < 5 * 60_000)
   const pending = status === 'pending'
@@ -306,12 +307,17 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
         const t = window.desktop.touchid
         if (!t || !(await t.available())) throw new Error('Touch ID needed. Open Tabs on your Mac')
         await t.approve(approval.approvalId, approval.nonce ?? '', `Tabs: ${approval.summary}`, approval.actionHash ?? '')
-      } else if (await resolveResilient(() => api.resolveApproval(approval.approvalId, r, approval.actionHash ?? '', r === 'allow-once' ? edits : undefined))) {
-        // Already handled (the first answer landed, its response was lost): no error, just show the card's real state.
-        setBusy(false)
-        emit('refresh-chat', { agentId })
+      } else {
+        setGuess(r === 'deny' ? 'denied' : 'approved')
+        if (await resolveResilient(() => api.resolveApproval(approval.approvalId, r, approval.actionHash ?? '', r === 'allow-once' ? edits : undefined))) {
+          // Already handled (the first answer landed, its response was lost): no error, just show the card's real state.
+          setGuess(null)
+          setBusy(false)
+          emit('refresh-chat', { agentId })
+        }
       }
     } catch (e) {
+      setGuess(null)
       setErr(approvalErr(e))
       setBusy(false)
     }
