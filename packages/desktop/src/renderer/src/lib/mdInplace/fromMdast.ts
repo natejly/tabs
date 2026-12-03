@@ -15,6 +15,8 @@ export interface MdNode {
   title?: string | null
   alt?: string | null
   align?: (string | null)[]
+  /** inlineMath: how many `$` opened it. */
+  fence?: number
   position?: { start: { offset: number }; end: { offset: number } }
 }
 
@@ -46,6 +48,12 @@ function inline(nodes: MdNode[] | undefined, marks: Mark[], out: JSONContent[]):
         if (n.value) out.push({ type: 'text', text: n.value, marks: [...marks, { type: 'code' }] })
         break
       case 'break': out.push({ type: 'hardBreak' }); break
+      case 'inlineMath': {
+        const m: JSONContent = { type: 'inlineMath', attrs: { value: n.value ?? '', fence: n.fence ?? 1 } }
+        if (marks.length) m.marks = marks
+        out.push(m)
+        break
+      }
       case 'image': {
         const img: JSONContent = { type: 'image', attrs: { src: n.url, alt: n.alt ?? null, title: n.title ?? null } }
         if (marks.length) img.marks = marks
@@ -77,6 +85,7 @@ export function block(n: MdNode): JSONContent {
     case 'heading': return withContent('heading', inlineOf(n.children), { level: n.depth })
     case 'blockquote': return { type: 'blockquote', content: blocks(n.children) }
     case 'thematicBreak': return { type: 'horizontalRule' }
+    case 'math': if (n.meta) no('math fence meta'); return { type: 'blockMath', attrs: { value: n.value ?? '' } }
     case 'code': {
       if (n.lang === 'mermaid') no('mermaid')
       const info = [n.lang, n.meta].filter(Boolean).join(' ')

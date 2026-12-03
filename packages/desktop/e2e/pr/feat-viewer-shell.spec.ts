@@ -103,7 +103,7 @@ test.describe('viewer shell', () => {
     await expect(head.locator('.vh-from')).toHaveCount(0) // the owner created this file through the API: "from <Bot>" names only the Bot that made a file (FileViewer: author !== 'owner')
     await expect(head.getByRole('button', { name: /Close|Expand|Restore|^Pop out|^Share|^Version history/ })).toHaveCount(0)
     await expect(head.getByRole('button', { name: 'More', exact: true })).toHaveCount(1)
-    await expect(full.getByRole('radio', { name: 'View' })).toBeVisible()
+    await expect(full.getByRole('radio', { name: 'Preview' })).toBeVisible()
     await shot(page, theme, 'md-view-expanded')
     await head.getByRole('button', { name: 'More', exact: true }).click()
     for (const n of ['Download', 'Pop out', 'Version history']) await expect(page.getByRole('menuitem', { name: new RegExp(`^${n}`) })).toHaveCount(1)
@@ -121,36 +121,21 @@ test.describe('viewer shell', () => {
     await shot(page, theme, 'md-single-version')
   })
 
-  test('markdown view and edit are the same page; Edit shows the selection toolbar and the Ask chip', async ({ page, theme }) => {
-    await page.evaluate(() => localStorage.setItem('boathouse.docView', 'classic')) // drives the classic click-a-block editor; Edit in place is the default
+  test('markdown opens in Preview: an editable page with an outline; selecting text shows the formatting toolbar and the Ask chip', async ({ page, theme }) => {
     const full = await openLib(page, 'offsite-plan.md')
-    await expect(full.locator('.lp')).toHaveCount(0)
-    await expect(full.locator('.viewer-doc .md')).toBeVisible()
+    await expect(full.locator('.ip-pm')).toBeVisible()
     await expect(full.getByRole('complementary', { name: 'Outline' })).toBeVisible() // 5+ headings
-    await expect.poll(async () => Math.round((await full.locator('.viewer-doc').boundingBox())!.width)).toBeGreaterThan(0)
-    let prev = -1
-    await expect.poll(async () => { const w = Math.round((await full.locator('.viewer-doc').boundingBox())!.width); const same = w === prev; prev = w; return same }).toBe(true) // layout settled
-    const view = await full.locator('.viewer-doc').boundingBox()
-    await full.getByRole('radio', { name: 'Edit' }).click()
-    await expect(full.locator('.lp.viewer-doc')).toBeVisible()
-    await expect.poll(async () => Math.round((await full.locator('.lp.viewer-doc').boundingBox())!.width)).toBe(Math.round(view!.width))
-    // clicking a paragraph edits it in place: the editor uses the page's own font, not a monospace block
-    await page.evaluate(() => getSelection()?.removeAllRanges()) // a click while text is still selected only drops the selection (the block ignores it, so a drag-select is not an edit)
-    await full.locator('.lp-block', { hasText: 'Two days in the second week' }).click({ position: { x: 12, y: 8 } })
-    await expect(full.locator('.lp-block.editing .cm-content')).toBeVisible()
-    const fam = await full.locator('.lp-block.editing .cm-content').evaluate((e) => getComputedStyle(e).fontFamily)
+    // typing happens in the page's own font, not a monospace block
+    const fam = await full.locator('.ip-pm p').first().evaluate((e) => getComputedStyle(e).fontFamily)
     expect(fam).not.toMatch(/mono|Menlo|Courier/i)
-    await page.keyboard.press('Escape')
     // select rendered text: toolbar + Ask chip
-    await full.locator('.lp-block', { hasText: 'Two days in the second week' }).getByText('Two days in the second week').dblclick({ position: { x: 12, y: 8 } }) // the first word: the box centre can land on the trailing "." in a wide window, and **.** is not bold
-    await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible()
+    await full.locator('.ip-pm').getByText('Two days in the second week').dblclick({ position: { x: 12, y: 8 } }) // the first word: the box centre can land on the trailing "." in a wide window, and **.** is not bold
+    await expect(page.getByRole('toolbar', { name: 'Text formatting' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Bold' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Ask Bot 02 about this' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Ask Bot 02' })).toBeVisible()
     await shot(page, theme, 'md-edit-selection')
     await page.getByRole('button', { name: 'Bold' }).click()
-    await expect(full.locator('.lp-block.editing .cm-line', { hasText: '**' })).toBeVisible() // selecting in a block opens it for editing, so Bold wraps the source
-    await page.keyboard.press('Escape') // leaving the block renders it
-    await expect(full.locator('.lp-block strong').first()).toBeVisible()
+    await expect(full.locator('.ip-pm strong').first()).toBeVisible()
     await expect(full.getByRole('status')).toContainText(/Saving|Saved|Unsaved/)
     await shot(page, theme, 'md-edit-saving')
   })
@@ -158,7 +143,7 @@ test.describe('viewer shell', () => {
   test('Ask chip quotes the passage into the Bot composer', async ({ page }) => {
     const full = await openLib(page, 'offsite-plan.md')
     await full.locator('.viewer-doc').getByText('Lakehouse').first().dblclick()
-    await page.getByRole('button', { name: /^Ask Bot 02 about this/ }).click()
+    await page.getByRole('button', { name: /^Ask Bot 02/ }).click()
     await expect(page.locator('.composer textarea[placeholder^="Message Bot 02"]')).toHaveValue(/> Lakehouse/) // the chat is beside the viewer now: the quote lands at once (and takes the selection, so the chip's 'Added to chat' flash is too brief to wait for)
     // opening Bot 02's Main chat beside the viewer drops the expanded overlay (the layout changed), so there is no Close step: the quote stays in the composer
     await expect(page.locator('.composer textarea[placeholder^="Message Bot 02"]')).toHaveValue(/> Lakehouse/)

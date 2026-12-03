@@ -37,6 +37,7 @@ function wrap(m: Mark, children: MdNode[]): MdNode[] {
 function leaf(r: Run): MdNode | null {
   const n = r.node
   if (n.type === 'hardBreak') return { type: 'break' }
+  if (n.type === 'inlineMath') { const f = '$'.repeat(Number(n.attrs?.fence) || 1); return { type: 'html', value: f + String(n.attrs?.value ?? '') + f } } // html prints verbatim: the stringifier would escape the TeX
   if (n.type === 'image') return { type: 'image', url: String(n.attrs?.src ?? ''), alt: (n.attrs?.alt as string) ?? '', title: (n.attrs?.title as string) || null }
   if (r.marks.length === 1 && r.marks[0]!.type === 'code') return { type: 'inlineCode', value: n.text ?? '' }
   return n.text ? { type: 'text', value: n.text } : null
@@ -118,6 +119,7 @@ export function toMdast(n: JSONContent, s: Style): MdNode[] {
       const align = Array.from({ length: width }, (_, i) => s.aligns[i] ?? null)
       return [{ type: 'table', align, children: rows } as MdNode]
     }
+    case 'blockMath': return [{ type: 'html', value: `$$\n${String(n.attrs?.value ?? '')}${n.attrs?.value ? '\n' : ''}$$` }]
     case 'rawBlock': return [{ type: 'html', value: String(n.attrs?.source ?? '') }]
     default: return kids()
   }

@@ -18,14 +18,14 @@ const sheet = (pane: Locator) => pane.locator('.viewer-doc').evaluate((d) => {
   return { w: d.getBoundingClientRect().width, pane: body.width, overflow: d.scrollWidth - d.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth }
 })
 
-test('md viewer sheet fills the pane; view and edit match; narrow has no overflow', async ({ page, env, theme }) => {
+test('md viewer sheet fills the pane; narrow has no overflow', async ({ page, env, theme }) => {
   const e = env as unknown as { url: string; token: string; app: any }
   const bots = await call(e, 'GET', '/api/agents') as { id: string; name: string }[]
   const name = `wider-${theme}.md`
   await call(e, 'POST', '/api/files', { agentId: bots.find((x) => x.name === 'Bot 01')!.id, name, text: DOC })
   await setMainSize(e.app, page, 1600, 900)
   const pane = await openLibraryFile(page, 'Bot 01', name)
-  await expect(pane.locator('.viewer-doc .md-table')).toBeVisible()
+  await expect(pane.locator('.viewer-doc table')).toBeVisible()
   const view = await sheet(pane)
   expect(view.w, `sheet ${view.w} of pane ${view.pane}`).toBeGreaterThanOrEqual(view.pane * 0.85)
   expect(view.overflow).toBeLessThanOrEqual(0)
@@ -40,19 +40,13 @@ test('md viewer sheet fills the pane; view and edit match; narrow has no overflo
   expect(full.w).toBeGreaterThan(view.w - 1)
   await shot(page, 'viewer-full', theme)
 
-  // edit mode matches view mode
-  await pane.getByRole('radio', { name: 'Edit' }).click()
-  await page.waitForTimeout(300)
-  const edit = await sheet(pane)
-  expect(Math.abs(edit.w - full.w), `edit ${edit.w} vs view ${full.w}`).toBeLessThanOrEqual(1)
-  await pane.getByRole('radio', { name: /View|Read|Preview/ }).first().click().catch(() => {})
   await toggleFull(page)
 
   // narrow
   await setMainSize(e.app, page, 700, 800)
   await page.waitForTimeout(400)
   const n = await sheet(pane)
-  console.log("WIDTHS", theme, JSON.stringify({ stage1600: view, full, edit, narrow700: n }))
+  console.log("WIDTHS", theme, JSON.stringify({ stage1600: view, full, narrow700: n }))
   expect(n.overflow).toBeLessThanOrEqual(0)
   expect(n.page).toBe(0)
   expect(n.w).toBeGreaterThanOrEqual(n.pane * 0.9)

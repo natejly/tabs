@@ -8,7 +8,6 @@ import { EmbedCtx, type Embeds } from '../../../components/MdEmbed'
 import { Button } from '../../../ui'
 import { showError } from '../../../lib/toast'
 import type { Shortcut } from '../../../lib/mdShortcuts'
-import type { LiveApi, LiveFind } from '../LiveDoc'
 import { buildExtensions } from './extensions'
 import { findKey, findRanges } from './find'
 import { ImagePicker } from './ImagePicker'
@@ -16,12 +15,20 @@ import { imageAlt, imageSrc } from './imagePaths'
 import { docToMd, mdToDoc } from './md'
 import { BubbleToolbar, TableToolbar } from './Toolbars'
 
+export interface LiveFind { q: string; idx: number; nav: number }
+export interface LiveApi {
+  /** Apply a format to the selection. */
+  format(n: Shortcut): void
+  /** Replace the current rendered match. */
+  replaceCurrent(r: string): void
+}
+
 const SERIALIZE_MS = 150
 const isImageFile = (f: File) => f.type.startsWith('image/')
 
 /**
- * Edit in place: the document is one rich page (Tiptap) and typing changes it directly. The markdown text stays the source of truth in the parent:
- * edits are serialized back (debounced; flushed on blur, Esc, Cmd+S and unmount) and reported through `onText`, exactly like LiveDoc.
+ * The Preview: the document is one rich page (Tiptap) and typing changes it directly. The markdown text stays the source of truth in the parent:
+ * edits are serialized back (debounced; flushed on blur, Esc, Cmd+S and unmount) and reported through `onText`.
  * Opening a document never reports a change: only an actual edit whose markdown differs does.
  */
 export default function InPlaceDoc({ text, onText, embeds, find, api: apiRef, onCount, onEsc, autoStart, agentId }: {

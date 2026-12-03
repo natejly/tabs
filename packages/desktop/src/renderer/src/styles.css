@@ -1026,7 +1026,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 }
 .viewer-err { padding: var(--s-2) var(--s-3); }
 .viewer-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
-.viewer-body:has(> .chunk-scroll), .editor-prev:has(> .chunk-scroll) { overflow: hidden; }
+.viewer-body:has(> .chunk-scroll) { overflow: hidden; }
 .viewer-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--surface); }
 .viewer-source { margin: 0; padding: var(--s-2) var(--s-3); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
 .viewer-doc { padding: var(--s-5) clamp(var(--s-4), 4%, var(--s-8)); flex: 1 0 auto; box-sizing: border-box; width: calc(100% - 2 * var(--s-3)); max-width: 140ch; margin-inline: auto; border-radius: var(--radius-md); } /* the page: one white sheet, centred, the same in view and edit; in a column pane, short docs still fill the height */
@@ -1814,12 +1814,8 @@ html:has(.quick), body:has(.quick) { background: transparent; }
 .editor-bar .unsaved { color: var(--warn, var(--text)); }
 .editor-bar .unsaved::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: currentColor; vertical-align: middle; }
 .editor-panes { flex: 1; min-height: 0; display: flex; }
-.editor-panes.split { flex-direction: row; }
 .editor-src { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .editor-src[hidden] { display: none; }
-.editor-prev { flex: 1; min-height: 0; min-width: 0; overflow: auto; display: flex; flex-direction: column; border-left: 1px solid var(--border); }
-.editor-prev-wrap { position: relative; flex: none; min-height: 80px; max-height: 70%; display: flex; border-top: 1px solid var(--border); }
-.editor-prev-wrap > .editor-prev { flex: 1; }
 .editor-conflict { flex: none; padding: var(--s-3); border-bottom: 1px solid var(--border); background: var(--warn-soft); display: flex; flex-direction: column; gap: var(--s-2); }
 .editor-diff { max-height: 160px; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--s-2); }
 .editor-diff .d-add { background: var(--ok-soft); }
@@ -1881,6 +1877,13 @@ html:has(.quick), body:has(.quick) { background: transparent; }
 .ip-raw .ip-raw-src:focus-visible, .ip-raw .ip-raw-src:hover { outline: none; border: 0; box-shadow: none; } /* beats the global textarea focus ring (openbot.css) */
 .ip-raw-view:focus-visible { outline: none; background: color-mix(in srgb, var(--text) 6%, transparent); }
 .ip-raw-src { min-height: 0; resize: none; overflow: hidden; outline: none; box-shadow: none; color: var(--text); }
+.ip-math { border-radius: var(--radius-sm); }
+.ip-math.block { margin: 0 0 var(--s-3); }
+.ip-math-view { cursor: text; border-radius: var(--radius-sm); }
+.ip-math-view:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.ip-math-view:focus-visible { outline: none; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.ip-math:not(.block) .ip-raw-src { display: inline-block; width: auto; min-width: 6ch; field-sizing: content; }
+.ip-math .ip-raw-src:focus-visible, .ip-math .ip-raw-src:hover { outline: none; border: 0; box-shadow: none; }
 .ip-pm .ProseMirror-selectednode.node-rawBlock { outline: none; } .ip-pm .ProseMirror-selectednode.node-rawBlock:not(:has(.editing)) { background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: var(--radius-sm); }
 .ip-bubble { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1); border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: var(--shadow-2); white-space: nowrap; z-index: 120; }
 .ip-group { display: flex; align-items: center; padding-right: var(--s-1); margin-right: var(--s-1); border-right: 1px solid var(--border); }
