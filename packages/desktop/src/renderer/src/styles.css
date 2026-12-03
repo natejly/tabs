@@ -2089,7 +2089,7 @@ button.bchip { cursor: pointer; }
   background: linear-gradient(var(--overlay-bg) 30%, transparent) top / 100% 28px no-repeat local, linear-gradient(transparent, var(--overlay-bg) 70%) bottom / 100% 28px no-repeat local,
     linear-gradient(var(--border), transparent) top / 100% 8px no-repeat scroll, linear-gradient(transparent, var(--border)) bottom / 100% 8px no-repeat scroll; }
 .cd-list { margin: 0; padding-left: var(--s-4); }
-.code-term { flex: 1; min-height: 0; min-width: 0; background: var(--bg); overflow: hidden; } /* xterm sizes itself in whole rows: never let it stretch the flex chain */
+.code-term { flex: 1; min-height: 0; min-width: 0; background: var(--bg); overflow: hidden; padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); box-sizing: content-box; } /* xterm sizes itself in whole rows: never let it stretch the flex chain. content-box: FitAddon reads the host's computed size and subtracts only .xterm's own padding, so border-box would size the grid for the padding too and clip the last row/right edge */
 .sources { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s-2); }
 .sources .chip { font: inherit; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: none; color: var(--text-2); }
 .sources button.chip { cursor: pointer; }
