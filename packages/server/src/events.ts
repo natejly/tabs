@@ -1,4 +1,4 @@
-import type { SseChannel, SseChannelMap } from '@boathouse/protocol'
+import { diffEntry, SSE_ENTRY_DELTA, type Entry, type SseChannel, type SseChannelMap } from '@boathouse/protocol'
 
 export type Subscriber = (channel: SseChannel, payload: SseChannelMap[SseChannel]) => void
 
@@ -25,7 +25,7 @@ export class Hub {
 /** Keep proxies from buffering or transforming the stream. */
 export const SSE_HEADERS = { 'X-Accel-Buffering': 'no', 'Cache-Control': 'no-cache, no-transform' } as const
 
-type Sender = ((event: string, data: unknown) => void) & { after(job: () => Promise<unknown>): Promise<void>; readonly closed: boolean; readonly pendingBytes: number; readonly pendingFrames: number }
+type Sender = ((event: string, data: unknown) => void) & { latest<T>(key: string, payload: T, size: number, encode: (latest: T) => [event: string, body: unknown] | null): void; after(job: () => Promise<unknown>): Promise<void>; readonly closed: boolean; readonly pendingBytes: number; readonly pendingFrames: number }
 
 export type SSEQueueOpts = {
   maxBytes?: number
@@ -45,8 +45,9 @@ export function enqueueSSE(write: (event: string, data: string) => Promise<unkno
   const maxBytes = opts.maxBytes ?? SSE_QUEUE_MAX_BYTES
   const maxFrames = opts.maxFrames ?? SSE_QUEUE_MAX_FRAMES
   const timeoutMs = opts.writeTimeoutMs ?? SSE_WRITE_TIMEOUT_MS
-  type Item = { run: () => Promise<unknown>; bytes: number; done: () => void }
+  type Item = { run: () => Promise<unknown>; bytes: number; done: () => void; key?: string; set?: (payload: unknown, size: number) => void }
   let queue: Item[] = []
+  const keyed = new Map<string, Item>() // queued, not yet started: still replaceable
   let bytes = 0
   let frames = 0
   let closed = false
@@ -56,6 +57,7 @@ export function enqueueSSE(write: (event: string, data: string) => Promise<unkno
     closed = true
     const rest = queue
     queue = []
+    keyed.clear()
     bytes = 0
     frames = 0
     for (const it of rest) it.done()
@@ -66,6 +68,7 @@ export function enqueueSSE(write: (event: string, data: string) => Promise<unkno
     pumping = true
     while (queue.length && !closed) {
       const it = queue.shift()!
+      if (it.key !== undefined) keyed.delete(it.key)
       let timer: NodeJS.Timeout | undefined
       const stalled = new Promise<'stalled'>((r) => { timer = setTimeout(() => r('stalled'), timeoutMs); timer.unref?.() })
       let res: unknown
@@ -88,6 +91,41 @@ export function enqueueSSE(write: (event: string, data: string) => Promise<unkno
     void enqueue(() => write(event, body), body.length + event.length)
   }) as Sender
   send.after = (job) => enqueue(job, 0)
+  /** Coalescing send: if a frame for `key` is still queued (not yet being written), replace its payload with this newer one instead of queueing history. A slow link then drains latest state, not every intermediate version. `encode` runs at write time so a delta is computed against what was actually sent. */
+  send.latest = <T,>(key: string, payload: T, size: number, encode: (latest: T) => [string, unknown] | null) => {
+    const q = keyed.get(key)
+    if (q) { q.set!(payload, size); return }
+    if (closed) return
+    let cur = payload
+    let curSize = size
+    const it: Item = { run: () => { const f = encode(cur); if (!f) return Promise.resolve(); let body: string; try { body = JSON.stringify(f[1]) } catch { return Promise.resolve() } return write(f[0], body) }, bytes: size, done: () => {}, key, set: (pl, sz) => { cur = pl as T; bytes += sz - curSize; it.bytes += sz - curSize; curSize = sz } }
+    if (frames + 1 > maxFrames || bytes + size > maxBytes) { close('overflow'); return }
+    keyed.set(key, it)
+    queue.push(it); bytes += size; frames++; void pump()
+  }
   Object.defineProperties(send, { closed: { get: () => closed }, pendingBytes: { get: () => bytes }, pendingFrames: { get: () => frames } })
   return send
+}
+
+/** Cap on entries remembered per connection for delta encoding; only live (streaming) entries are ever diffed, so recency is enough. */
+const DELTA_MEMORY = 64
+
+/**
+ * The /events sender for `entry` frames: always coalesces queued frames per entry id and, when the client opted in (`delta`), sends a small
+ * delta for an entry whose only change is an appended string field, relative to the last full state THIS connection wrote.
+ * A first sight, replay, or any other change goes out as the ordinary full frame, so non-opted clients see exactly the old frames.
+ */
+export function entrySender(send: Sender, delta: boolean): (e: Entry) => void {
+  const held = new Map<string, Entry>() // what the client has after everything written so far
+  const remember = (e: Entry) => { held.delete(e.entryId); held.set(e.entryId, e); if (held.size > DELTA_MEMORY) held.delete(held.keys().next().value!) }
+  return (e) => {
+    let size = 256
+    for (const v of Object.values(e.body as unknown as Record<string, unknown>)) if (typeof v === 'string') size += v.length
+    send.latest(`entry:${e.entryId}`, e, size, (latest) => {
+      const prev = delta ? held.get(latest.entryId) : undefined
+      const d = prev && diffEntry(prev, latest)
+      if (delta) remember(latest)
+      return d ? [SSE_ENTRY_DELTA, d] : ['entry', latest]
+    })
+  }
 }
