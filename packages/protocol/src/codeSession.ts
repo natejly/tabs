@@ -137,9 +137,10 @@ export interface CodeGoalReq { text: string | null }
 export const CODE_ENGINE_ATTACH: Record<CodeEngineId, { images: boolean; pdf: boolean; goal: 'native' | 'pinned'; compact: boolean }> = {
   'claude-code': { images: true, pdf: true, goal: 'native', compact: true },
   codex: { images: true, pdf: false, goal: 'native', compact: false },
+  'cursor-cli': { images: false, pdf: false, goal: 'pinned', compact: false }, // the prompt is one argv string: text only
 }
-/** Can the engine's worker commit and push itself? Mirrors the server (engines.ts shipsItself): Codex's sandbox has .git read-only and no network, so Boathouse does its git. */
-export const engineShipsItself = (engine: CodeEngineId | undefined): boolean => engine !== 'codex'
+/** Can the engine's worker commit and push itself? Mirrors the server (engines.ts shipsItself): Codex's sandbox has .git read-only and no network, so Boathouse does its git; Cursor's CLI has no approval hook, so Boathouse does its git too. */
+export const engineShipsItself = (engine: CodeEngineId | undefined): boolean => engine !== 'codex' && engine !== 'cursor-cli'
 /** Why this engine cannot take these kinds, in plain words; undefined when it can. */
 export function attachRefusal(engine: CodeEngineId | undefined, kinds: readonly CodeAttachKind[]): string | undefined {
   const id = engine ?? 'claude-code', c = CODE_ENGINE_ATTACH[id]

@@ -177,7 +177,7 @@ function AgentAvatar({ w, engine }: { w: Work; engine?: string }) {
   const seenRunning = useRef(w.status === 'running')
   if (w.status === 'running') seenRunning.current = true
   const pop = seenRunning.current && w.status === 'ok'
-  const [icon, tone] = w.status === 'ok' ? ['check', 'done'] : w.status === 'error' ? ['x', 'failed'] : w.status === 'stopped' ? ['stop', 'stopped'] : [engine === 'codex' ? 'terminal' : 'asterisk', 'working'] as const
+  const [icon, tone] = w.status === 'ok' ? ['check', 'done'] : w.status === 'error' ? ['x', 'failed'] : w.status === 'stopped' ? ['stop', 'stopped'] : [engine === 'codex' || engine === 'cursor-cli' ? 'terminal' : 'asterisk', 'working'] as const
   return <span className={`tl-avatar ${tone}${pop ? ' pop' : ''}`} data-state={w.status} title={STATUS[w.status]}><Icon name={icon as IconName} size={w.status === 'ok' || w.status === 'error' ? 13 : 14} /></span>
 }
 
