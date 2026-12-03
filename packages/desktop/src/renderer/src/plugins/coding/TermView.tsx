@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useViewActive } from '../../components/KeepAlive'
 import { TERM_PAGE, singleFlight, takeChunk } from './termbuf'
 import { isTermReport } from './termReport'
-import { isCloseKey } from '../../lib/closeKey'
+import { termClipboardKey, termPassesToApp } from './termKeys'
 
 export interface TermPage { text: string; next: number; reset: boolean; source?: 'pty' | 'log' }
 
@@ -125,11 +125,18 @@ export function TermView({ load, open, onData, onResize, surface }: { load: (aft
       t.loadAddon(new Unicode11Addon())
       t.unicode.activeVersion = '11'
       t.attachCustomKeyEventHandler((e) => {
-        // ⌘J (Ctrl+J off the Mac) belongs to the coding tab's terminal toggle: let it bubble out of the terminal untouched.
-        // ⌘W (Ctrl+W off the Mac) closes the tab (lib/closeKey.ts): xterm would send it to the shell as ^W and stop the event before the window sees it.
-        if (isCloseKey(e, /Mac/.test(navigator.platform))) return false
-        if (e.type === 'keydown' && e.code === 'KeyJ' && !e.shiftKey && !e.altKey && (/Mac/.test(navigator.platform) ? e.metaKey : e.ctrlKey)) return false
-        if (!e.metaKey || e.type !== 'keydown') return true
+        const mac = /Mac/.test(navigator.platform)
+        // Keys the app owns bubble out untouched (xterm would send ^W to the shell and stop the event): the close key, Mod+J, and off the Mac the Shift/Alt chords (termKeys.ts).
+        if (termPassesToApp(e, mac)) return false
+        if (e.type !== 'keydown') return true
+        // Off the Mac Ctrl+Shift+C/V are copy/paste, not the app's: stop them here so ⌃⇧C never starts a coding session.
+        const clip = termClipboardKey(e, mac)
+        if (clip) {
+          e.stopPropagation()
+          if (clip === 'copy') { e.preventDefault(); if (t.hasSelection()) void navigator.clipboard.writeText(t.getSelection()).catch(() => {}) }
+          return false // paste: the browser's own paste event reaches xterm
+        }
+        if (!e.metaKey) return true
         if (e.key === 'c' && t.hasSelection()) { void navigator.clipboard.writeText(t.getSelection()).catch(() => {}); return false }
         return true
       })
