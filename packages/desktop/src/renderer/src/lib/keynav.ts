@@ -15,12 +15,23 @@ const closest = (t: EventTarget | null, s: string) => !!(t as { closest?(s: stri
 export const isTypingTarget = (t: EventTarget | null): boolean => closest(t, TYPING)
 /** The chat composer with nothing typed: Opt+Up/Down may still step through messages from it. */
 export const emptyComposer = (t: EventTarget | null): boolean => closest(t, 'textarea[aria-label="Message"]') && (t as { value?: string }).value === ''
-/** Cmd+Left/Right may move to the neighbouring pane: not in a terminal/editor, and in a text field only when it is empty (else the OS caret motion wins). */
+/** Cmd+Left/Right may switch tabs (tabArrow): not in a terminal/editor, and in a text field only when it is empty (else the OS caret motion wins). */
 export function paneSwitchOk(t: EventTarget | null): boolean {
   if (closest(t, '.xterm, .cm-editor, [data-md-editor], .screen-frame')) return false
   if (!isTypingTarget(t)) return true
   const f = t as { value?: string; textContent?: string | null }
   return (f.value ?? f.textContent ?? '') === ''
+}
+/** An open dialog or menu: the app's global keys stand down for it. */
+export const MODAL = '[aria-modal="true"]:not(.fullview), [role="menu"]'
+/**
+ * Cmd+Left/Right (Ctrl off the Mac) = previous/next tab in the Stage's strip, or 0. Plain: no Alt (Cmd+Opt is the coding-session tabs) or Shift (selection),
+ * never the other platform's modifier. Only from a free target or an empty field (paneSwitchOk): with text the OS caret motion wins, and a terminal/editor never switches.
+ */
+export function tabArrow(e: KeyLike, mac: boolean, modal = false): 1 | -1 | 0 {
+  if (modal || e.altKey || e.shiftKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return 0
+  if (!(mac ? e.metaKey : e.ctrlKey) || (mac ? e.ctrlKey : e.metaKey)) return 0
+  return paneSwitchOk(e.target) ? (e.key === 'ArrowRight' ? 1 : -1) : 0
 }
 /** Entries Opt+Up/Down visits: the owner's own messages and agent replies, nothing else. */
 export const isNavMessage = (b: EntryBody): boolean => (b.kind === 'user_message' ? b.initiator === 'user' && !b.from : b.kind === 'assistant_text' && !!b.text.trim())
@@ -32,7 +43,7 @@ const NEVER = '.xterm, .cm-editor, [data-md-editor], .screen-frame, [role="slide
 /**
  * Window-region keys (see lib/regions.ts). `ctx.zone`: where focus is (null = no regions here); `ctx.tabs`: focus is in the panel's own tab strip,
  * which switches tabs itself on plain Left/Right. Plain arrows and Cmd+Left/Right need a free target (not typing, or an empty field), except
- * Cmd+Left/Right in the panel, which switches tabs even with text typed. Up/Down/Home/End move between items in the list and the panel only.
+ * Cmd+Left/Right, which is the Stage's tab switch (tabArrow), never a region move. Up/Down/Home/End move between items in the list and the panel only.
  */
 export function regionKey(e: KeyLike, mac: boolean, ctx: RegionCtx, modal = false): RegionIntent | null {
   const k = e.key
@@ -43,9 +54,10 @@ export function regionKey(e: KeyLike, mac: boolean, ctx: RegionCtx, modal = fals
   const typing = isTypingTarget(e.target)
   if (horiz) {
     const dir = k === 'ArrowRight' ? 1 : -1
-    if (ctx.zone === 'panel' && (cmd ? typing && !paneSwitchOk(e.target) : !ctx.tabs && paneSwitchOk(e.target) && !closest(e.target, OWNS_ARROWS))) return { t: 'tab', dir }
-    if (!cmd && closest(e.target, OWNS_ARROWS)) return null
-    return paneSwitchOk(e.target) && !(ctx.tabs && !cmd) ? { t: 'move', dir } : null
+    if (cmd) return null // tab switch (tabArrow), handled by the Stage
+    if (ctx.zone === 'panel' && !ctx.tabs && paneSwitchOk(e.target) && !closest(e.target, OWNS_ARROWS)) return { t: 'tab', dir }
+    if (closest(e.target, OWNS_ARROWS)) return null
+    return paneSwitchOk(e.target) && !ctx.tabs ? { t: 'move', dir } : null
   }
   if (cmd || ctx.zone === 'chat' || typing) return null
   if (ctx.tabs) return k === 'ArrowDown' ? { t: 'item', to: 'first' } : null
