@@ -205,7 +205,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       </>}
     >
       <textarea
-        ref={area} aria-label="Message to the session" rows={1} value={text} maxLength={50_000}
+        ref={area} aria-label="Message to the session" rows={1} data-editing={editing !== null ? '' : undefined} value={text} maxLength={50_000}
         placeholder={limit ? 'Queue a message for when the limit lifts' : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
