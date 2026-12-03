@@ -12,11 +12,18 @@ export const pinnedGoal = (s: Pick<Rec, 'goal'>, text: string): string =>
   s.goal && !s.goal.native ? `[Session goal, set by the owner: ${cleanGoal(s.goal.text)}. Keep working toward it; say when it is met.]\n\n${text}` : text
 
 /** Claude Code's `active_goal` message: the pin follows the agent (iteration count, last reason; null = it was met or cleared). Returns true when the record changed. */
-export function syncGoal(s: Pick<Rec, 'goal'>, v: { condition: string; iterations: number; last_reason?: string } | null): boolean {
-  if (!v) { if (!s.goal) return false; delete s.goal; return true }
+export function syncGoal(s: Pick<Rec, 'goal' | 'lastGoal'>, v: { condition: string; iterations: number; last_reason?: string } | null): boolean {
+  if (!v) { if (!s.goal || s.goal.status === 'pending') return false; endGoal(s, 'met'); return true } // null for a goal still waiting to be read is the engine's report on the one before it
   const g: CodeGoal = { text: cleanGoal(v.condition), native: true, setAt: s.goal?.setAt ?? Date.now(), ...(s.goal?.by ? { by: s.goal.by } : {}), status: 'active', iterations: v.iterations, ...(v.last_reason ? { reason: cleanGoal(v.last_reason).slice(0, 300) } : {}) }
   s.goal = g
+  delete s.lastGoal
   return true
+}
+
+/** The goal is over: it leaves `goal` (the header line) and is kept as `lastGoal` with how it ended. */
+export function endGoal(s: Pick<Rec, 'goal' | 'lastGoal'>, status: 'met' | 'cleared'): void {
+  if (s.goal && s.goal.status !== 'pending') s.lastGoal = { ...s.goal, status, endedAt: Date.now() }
+  delete s.goal
 }
 
 /** Codex's `thread/goal/updated` as the pin: undefined when the goal is done. The report carries no origin, so one that differs from what the owner set is the agent's own rewrite. */
@@ -24,7 +31,7 @@ export function goalFromCodex(prev: CodeGoal | undefined, g: { objective?: strin
   if (!g?.objective || g.status === 'complete') return undefined
   const text = cleanGoal(String(g.objective))
   const by = prev && prev.text === text ? prev.by : 'agent'
-  return { text, native: true, setAt: prev?.setAt ?? Date.now(), ...(by ? { by } : {}), ...(g.status ? { status: g.status } : {}) }
+  return { text, native: true, setAt: prev?.setAt ?? Date.now(), ...(by ? { by } : {}), status: g.status ?? 'active' }
 }
 
 /**

@@ -96,4 +96,17 @@
 .dp-usage .dp-note.warn { color: var(--warn, var(--bad)); display: flex; gap: var(--s-1); align-items: flex-start; }
 
 .dp-sec .ct-todos { width: 100%; max-width: none; margin: 0; }
-.dp-end { width: 100%; justify-content: center; }
+.dp-end.ui-btn { color: var(--bad); margin-left: 2px; } /* quiet: danger-coloured words only */
+
+/* Goal section: compact text, small buttons under it */
+.dp-goal-st { font-size: var(--t-11); color: var(--text-3); }
+.dp-goal-st[data-status='active'] { color: var(--ok, var(--text-2)); }
+.dp-goal-st[data-status='pending'] { color: var(--text-2); }
+.dp-goal-text { margin: 0 10px; font-size: var(--t-13); line-height: 18px; color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
+.dp-goal-text[data-ended] { color: var(--text-2); }
+.dp-goal-none { padding: 0 10px; }
+.dp-goal-meta { margin-top: 2px; }
+.dp-goal-btns { display: flex; gap: var(--s-1); margin: var(--s-2) 6px 0; }
+.dp-goal-edit { display: flex; flex-direction: column; padding: 0 10px; }
+.dp-goal-edit .textarea { width: 100%; box-sizing: border-box; resize: vertical; font-size: var(--t-13); }
+.dp-goal-edit .dp-goal-btns { margin: var(--s-2) -4px 0; }

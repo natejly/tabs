@@ -130,7 +130,7 @@ export interface CodeMentionSession { id: string; title: string; engine: CodeEng
 export interface CodeMentionsRes { files: string[]; sessions?: CodeMentionSession[] }
 
 /** The pinned goal. `native`: the engine owns it (Claude Code `/goal`, Codex thread goal); otherwise Boathouse re-sends it as context each message. */
-export interface CodeGoal { text: string; native: boolean; setAt: number; /** Who set it: the Mac, a paired phone, or the agent itself (it rewrote the goal). A Bot cannot. */ by?: 'owner' | 'phone' | 'agent'; /** Engine-reported progress, native goals only. */ status?: string; iterations?: number; reason?: string }
+export interface CodeGoal { text: string; native: boolean; setAt: number; /** Who set it: the Mac, a paired phone, or the agent itself (it rewrote the goal). A Bot cannot. */ by?: 'owner' | 'phone' | 'agent'; /** `pending`: sent, the engine has not confirmed it yet. `active`: it is working toward it. `met` / `cleared`: the goal is over (only on `CodeSession.lastGoal`). Codex reports its own words. */ status?: 'pending' | 'active' | 'met' | 'cleared' | (string & {}); /** Engine-reported progress, native goals only. */ iterations?: number; reason?: string; /** When it was met or cleared. */ endedAt?: number }
 export interface CodeGoalReq { text: string | null }
 
 /** What each engine takes in a message and how it handles /goal. */
