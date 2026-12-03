@@ -286,14 +286,14 @@ t('attachments and /goal reach Codex in its own shapes: an image item with a dat
   await waitFor(() => lines().some((l) => l.turn === '/goal sneaky words'), 20_000)
   await waitFor(() => x.get(id).state === 'idle', 60_000)
   assert.ok(!lines().some((l) => l['thread/goal/set']))
-  await steer(x.ctx, id, '/goal all tests pass', 'now', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { text: 'all tests pass' } }) // what the owner's goal route sends
+  await steer(x.ctx, id, '/goal all tests pass', 'now', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { id: 'g1', text: 'all tests pass' } }) // what the owner's goal route sends
   await waitFor(() => lines().some((l) => l['thread/goal/set']), 20_000)
   await waitFor(() => x.get(id).goal?.text === 'all tests pass', 20_000) // Codex's own report is what pins it
   assert.equal(x.get(id).goal!.native, true)
   assert.deepEqual(lines().find((l) => l['thread/goal/set'])!['thread/goal/set'], { threadId: x.get(id).sdkSessionId, objective: 'all tests pass', status: 'active', origin: 'user' })
   await waitFor(() => x.get(id).state === 'idle', 60_000)
   assert.ok(!lines().some((l) => l.turn === '/goal all tests pass'), 'the slash command is not sent to the model as text')
-  await steer(x.ctx, id, '/goal clear', 'now', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { text: null } })
+  await steer(x.ctx, id, '/goal clear', 'now', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { id: 'g2', text: null } })
   await waitFor(() => lines().some((l) => l['thread/goal/clear']), 20_000)
   assert.equal(lines().find((l) => l['thread/goal/clear'])!['thread/goal/clear'].origin, 'user')
   await waitFor(() => x.get(id).goal === undefined, 20_000)
@@ -338,7 +338,7 @@ t('a turn that starts and completes in the same chunk as its reply does not leav
   const turns = x.get(id).turns
   await steer(x.ctx, id, 'INSTANT one')
   await waitFor(() => x.get(id).turns > turns && x.get(id).state === 'idle', 60_000)
-  await steer(x.ctx, id, '/goal ship', 'now', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { text: 'ship' } })
+  await steer(x.ctx, id, '/goal ship', 'now', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { id: 'g3', text: 'ship' } })
   await waitFor(() => lines().some((l) => l['thread/goal/set']), 20_000)
   await waitFor(() => lines().some((l) => /Work toward this goal: ship/.test(String(l.turn))), 20_000) // goal() did not return early on a stale turn id
   await waitFor(() => x.get(id).state === 'idle', 60_000)
@@ -1181,7 +1181,7 @@ t('a Bot message and a goal while a Codex turn runs are still held; they go out 
   await running(x, id, 'HOLD')
   await steer(x.ctx, id, 'from the bot', 'next', undefined, undefined, { from: 'bot', botId: 'b1' })
   assert.equal(x.get(id).held?.length, 1)
-  await steer(x.ctx, id, '/goal ship', 'next', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { text: 'ship' } })
+  await steer(x.ctx, id, '/goal ship', 'next', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { id: 'g4', text: 'ship' } })
   assert.ok(!lines().some((l) => l.steer !== undefined || l['thread/goal/set']))
   await steer(x.ctx, id, 'stop', 'now')
   await waitFor(() => lines().some((l) => l.turn?.includes('from the bot')), 20_000)

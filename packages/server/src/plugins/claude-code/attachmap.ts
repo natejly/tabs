@@ -5,7 +5,7 @@ import type { Loaded } from './attach.js'
 /** One Anthropic content block as the SDK's user message carries it. Every engine's query() reads these, so each maps them to its own protocol below. */
 export type Block = { type: 'text'; text: string } | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } } | { type: 'document'; title?: string; source: { type: 'base64'; media_type: string; data: string } }
 /** What a message adds to its text: blocks for pictures and PDFs, and `tail` (text files and @file contents, fenced as data) appended to the words. */
-export interface Extra { blocks: Block[]; tail: string; refs: CodeAttachmentRef[]; /** A goal change (goal.ts markGoal): the message carries no words for the model when the engine holds goals itself. */ goal?: { text: string | null } }
+export interface Extra { blocks: Block[]; tail: string; refs: CodeAttachmentRef[]; /** A goal change (goal.ts markGoal): the message carries no words for the model when the engine holds goals itself. */ goal?: { id: string; text: string | null } }
 
 const esc = (s: string, tag: string): string => s.replace(new RegExp(`</${tag}`, 'gi'), `<\\/${tag}`) // content can never close its own fence
 const nm = (s: string): string => s.replace(/["<>\n\r]/g, '_')
