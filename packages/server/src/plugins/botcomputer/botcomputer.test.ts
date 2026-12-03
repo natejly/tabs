@@ -315,3 +315,14 @@ test('the digest lists core approvals an unattended run is waiting on, so none o
     assert.equal(d.needs, 1)
   } finally { s.cleanup() }
 })
+
+test('a code-linked server reaches the host routes but never the switch that allows hosting', async () => {
+  const { scopeAllows } = await import('../../auth.js')
+  const s = setup()
+  try {
+    const p = { kind: 'device', scope: 'code' } as never
+    assert.equal(scopeAllows(s.ctx, p, '/api/botcomputer/host/exec'), true)
+    assert.equal(scopeAllows(s.ctx, p, '/api/botcomputer/host-accept'), false)
+    assert.equal(scopeAllows(s.ctx, p, '/api/botcomputer/abc/settings'), false)
+  } finally { s.cleanup() }
+})
