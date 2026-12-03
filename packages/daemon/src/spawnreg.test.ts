@@ -102,3 +102,16 @@ test('reap: a marker child whose daemon is still alive is left alone', { skip: p
   assert.deepEqual(reaped, [])
   assert.ok(alive(child.pid!))
 })
+
+test('a supervised spawn is never reaped at boot (it is meant to outlive a daemon) and survives compaction with its socket and server', async () => {
+  const root = tmp()
+  const c = sleeper({ [SPAWN_MARKER]: 'sup1' }) // carries the env marker, parent gone: exactly what an orphan scan would kill
+  const r = createSpawnRegistry(root, { bootId: 'b1' })
+  r.intent('sup1'); r.supervised('sup1', '/x/sup1.sock', 'http://srv'); 
+  const k = createSpawnRegistry(root, { bootId: 'b2' })
+  assert.deepEqual(await reapOrphans(k, 'b2', { graceMs: 50 }), [])
+  assert.ok(alive(c.pid!), 'untouched')
+  k.compact()
+  const again = createSpawnRegistry(root, { bootId: 'b3' }).open().find((x) => x.id === 'sup1')!
+  assert.deepEqual([again.sock, again.srv], ['/x/sup1.sock', 'http://srv'])
+})
