@@ -74,6 +74,8 @@ export const codeApi = {
   interrupt: (id: string) => req<{ ok: true }>('POST', `${B}/sessions/${id}/interrupt`),
   /** Ends a usage-limit wait now. */
   /** Hand a session this computer drives on another computer to the Tabs server on that computer (one process throughout, history kept). */
+  /** The one-time yes: link to that computer's own Tabs server and move the sessions driven there (they then keep going when this computer closes). */
+  confirmLink: (machineId: string) => req<unknown>('POST', `${B}/machines/${encodeURIComponent(machineId)}/confirm-link`),
   move: (id: string) => req<{ peer: string; machine: string }>('POST', `${B}/sessions/${id}/move`),
   resumeNow: (id: string) => req<{ ok: true }>('POST', `${B}/sessions/${id}/resume-now`),
   /** Wakes a closed or failed session. Under low memory the server answers 200 `needsConfirmation`: that is thrown as the "resume anyway" prompt (the New tab's start does the same), and `confirm` sends the owner's yes. */

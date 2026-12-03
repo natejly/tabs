@@ -2227,3 +2227,47 @@ t('move: a session that runs on this computer is not movable; accept refuses an 
   await assert.rejects(moveSession(x.ctx, id, 'test'), /this computer owns it/)
   await assert.rejects(acceptSession(x.ctx, { id, path: x.root, sdkSessionId: 's', rec: {}, events: [], wasRunning: false }), /already has that session/)
 })
+
+// ---- automatic move: confirmed once per computer; only quiet sessions; one process; logged ----
+import { autoMoveTick, confirmLink, linkConfirmed } from './automove.js'
+t('auto-move: nothing moves before the owner\'s one yes; then an idle session moves, a running one waits for its turn to end, each move is logged', [[init('sdk-a1', 'm'), done()], [init('sdk-a2', 'm'), say('busy')]], async (x) => {
+  withPeer(x)
+  const idleId = await x.start({ origin: 'user', machineId: 'm1', remote: true } as never)
+  await idle(x, idleId)
+  const busyId = await x.start({ origin: 'user', machineId: 'm1', remote: true } as never)
+  await waitFor(() => x.get(busyId).state === 'running')
+  const calls: string[] = []
+  const restore = fakeFetch(calls)
+  try {
+    assert.deepEqual(await autoMoveTick(x.ctx, 1), [], 'not confirmed: nothing is linked or moved')
+    assert.equal(calls.length, 0)
+    confirmLink(x.ctx, 'm1'); assert.equal(linkConfirmed(x.ctx, 'm1'), true)
+    assert.deepEqual(await autoMoveTick(x.ctx, 2), [idleId], 'the idle one moves; the mid-turn one waits')
+    assert.ok(sessions(x.ctx).get(busyId), 'the running session is untouched')
+    assert.ok(!calls.some((c) => c.includes(busyId)), 'nothing was sent about the running one')
+    assert.equal(sessions(x.ctx).get(idleId), undefined)
+    assert.ok(calls.every((c) => !/\/resume /.test(c)), 'an idle session is handed over, never resumed')
+    assert.ok(x.ctx.audit.list({ kinds: ['claude_code_session_moved'], limit: 10 }).some((a) => a.data.by === 'auto' && JSON.stringify(a).includes(idleId)), 'the move is logged')
+    // its turn ends: the next pass moves it, once
+    liveOf(x.ctx, busyId)!.rec.state = 'idle'; sessions(x.ctx).put(liveOf(x.ctx, busyId)!.rec)
+    assert.deepEqual(await autoMoveTick(x.ctx, 3), [busyId])
+    assert.deepEqual(await autoMoveTick(x.ctx, 4), [], 'nothing left to move')
+  } finally { restore() }
+})
+
+t('auto-move: a failure keeps the session here intact and is not retried for a while; sessions on this computer are never moved', [[init('sdk-b', 'm'), done()], [init(), done()]], async (x) => {
+  withPeer(x); confirmLink(x.ctx, 'm1')
+  const id = await x.start({ origin: 'user', machineId: 'm1', remote: true } as never)
+  const here = await x.start({ origin: 'user' })
+  await idle(x, id); await idle(x, here)
+  const calls: string[] = []
+  const restore = fakeFetch(calls, () => new Response(JSON.stringify({ message: 'no' }), { status: 400 }))
+  try {
+    assert.deepEqual(await autoMoveTick(x.ctx, 10), [])
+    const n = calls.length
+    assert.ok(sessions(x.ctx).get(id), 'still here with its history')
+    assert.deepEqual(await autoMoveTick(x.ctx, 11), []); assert.equal(calls.length, n, 'backed off: no hammering')
+    assert.ok(x.ctx.audit.list({ kinds: ['claude_code_auto_move_failed'], limit: 5 }).length >= 1)
+    assert.ok(sessions(x.ctx).get(here), 'a session that runs on this computer is not touched')
+  } finally { restore() }
+})
