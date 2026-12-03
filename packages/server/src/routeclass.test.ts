@@ -146,6 +146,12 @@ const CLASS: Record<string, Class> = {
   'POST /api/coding/terminals/:id/resize': 'owner',
   'POST /api/computer/cleanup-orphans': 'owner',
   'POST /api/devices/pair/start': 'owner',
+  'POST /api/mesh/peers': 'owner', // link flow; owner token, no scope (devices/mesh.ts)
+  'DELETE /api/mesh/peers/:id': 'owner',
+  'PUT /api/mesh/self': 'owner',
+  'POST /api/mesh/issue': 'owner', // linked servers only: owner grant + scope mesh (a phone is 403)
+  'POST /api/mesh/revoke': 'owner',
+  'POST /api/mesh/hello': 'owner',
   'PUT /api/devices/:id/secrets': 'owner',
   'POST /api/insight/jobs': 'owner',
   'DELETE /api/insight/jobs/:id': 'owner',
@@ -256,6 +262,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/crews/:id/stop': 'device',
   'PUT /api/crews/layout': 'device',
   'DELETE /api/devices/me': 'device',
+  'POST /api/mesh/join': 'device', // the phone asks its origin server to vouch for it on the linked servers
   'POST /api/devices/me/refresh': 'device',
   'DELETE /api/documents/:id': 'device',
   'POST /api/entries/:entryId/feedback': 'device',

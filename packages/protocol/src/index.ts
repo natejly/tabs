@@ -1009,12 +1009,23 @@ export interface ComputerCode { address: string; code: string; expiresAt: number
 export interface JoinResult { name: string; url: string; ok: boolean; error?: string }
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
 /** What a paired device's token may reach: `code` = coding sessions, their approvals and folder pickers only (plugins declare the paths). */
-export type PairScope = 'code'
+export type PairScope = 'code' | 'mesh'
 export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Limits the redeemed token to one area of the server. Absent = everything its grant allows. */ scope?: PairScope; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string }
 export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean }
 /** No grant field: what a code grants is decided at minting, never by the redeemer. */
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
 export interface PairCompleteResponse { deviceId: string; deviceToken: string; expiresAt: number; grant: PairGrant; secrets: boolean; scope?: PairScope }
+/** Server linking (docs/specs/pair-once-mesh.md). `serve` is the https Tailscale serve origin. */
+export interface MeshAddress { kind: 'magicdns' | 'tailnet' | 'serve'; url: string }
+export interface MeshComputer { id: string; kind: 'computer'; name: string; platform?: Platform; online: boolean; home: boolean }
+export interface MeshServer { id: string; kind: 'server'; name: string; platform?: Platform; main: boolean; self: boolean; online: boolean; lastSeen?: number; port?: number; tailnetIp?: string; magicDns?: string
+  /** Try order; never loopback. */
+  addresses: MeshAddress[]; computers: MeshComputer[] }
+/** `GET /api/mesh`: this server first, then every linked server. */
+export interface MeshView { serverId: string; servers: MeshServer[] }
+/** One server in `POST /api/mesh/join`: peers carry a token for the calling client, or an `error`; the self entry carries none. */
+export type MeshJoinResult = MeshServer & { deviceId?: string; deviceToken?: string; expiresAt?: number; error?: string }
+export interface MeshJoinResponse { serverId: string; servers: MeshJoinResult[] }
 /** `POST /api/devices/me/refresh`: the old token keeps working for ~60 s. */
 export interface DeviceRefreshResponse { deviceId: string; deviceToken: string; expiresAt: number }
 export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean
