@@ -30,7 +30,7 @@ async function startOne(page: Page, env: Env, title: string): Promise<any> {
   return byTitle(env, title)
 }
 
-test('a running coding session has no shimmer: the Working line and the live row are static', async ({ page, env }) => {
+test('a running coding session: the Working line is static and the live row moves only with the shared text shimmer', async ({ page, env }) => {
   test.setTimeout(120_000)
   const s = await startOne(page, env, 'quietrun')
   try {
@@ -38,7 +38,7 @@ test('a running coding session has no shimmer: the Working line and the live row
     const tab = page.getByTestId('code-session')
     await expect(page.getByTestId('tl-live').first()).toBeVisible({ timeout: 30_000 })
     const probe = () => page.evaluate(() => ({
-      anims: [...document.querySelectorAll('.ct-status, [data-testid="tl-live"]')].flatMap((el) => el.getAnimations({ subtree: true })).length,
+      anims: [...document.querySelectorAll('.ct-status, [data-testid="tl-live"]')].flatMap((el) => el.getAnimations({ subtree: true })).filter((a) => (a as CSSAnimation).animationName !== 'shimmer-text').length, // the live row's running step shimmers (feat-coding-live-shimmer)
       shine: document.querySelectorAll('.tl-shine').length,
       rule: [...document.styleSheets].some((sh) => { try { return [...sh.cssRules].some((r) => r instanceof CSSKeyframesRule && r.name === 'tl-shine') } catch { return false } }),
     }))

@@ -35,15 +35,6 @@ export function ViewerError({ name, message, agentId, onRetry, onDownload }: { n
   )
 }
 
-/** A file with nothing in it yet. */
-export function ViewerEmpty({ name, agentId, botName, onAsk }: { name: string; agentId?: string; botName?: string; onAsk?(): void }) {
-  return (
-    <State agentId={agentId} mood="idle" title={`${name} is empty`} desc={`Start typing${botName ? `, or ask ${botName} to draft it` : ''}.`}>
-      {onAsk && botName && <Button type="button" onClick={onAsk} size="sm">Ask {botName} to draft</Button>}
-    </State>
-  )
-}
-
 /** The file was deleted or never existed. A file the owner trashed says so and can be restored right here. */
 export const ViewerGone = ({ kind, agentId, onRestore }: { kind: string; agentId?: string; onRestore?(): void }) => (
   <State agentId={agentId} mood="sad" title={kind === 'file' ? 'This file was moved to Trash' : agentId ? `This ${kind} was deleted` : `This ${kind} isn't available`} desc={agentId ? 'It stays in Trash for 30 days.' : 'It may have been deleted, or the link is out of date.'}>

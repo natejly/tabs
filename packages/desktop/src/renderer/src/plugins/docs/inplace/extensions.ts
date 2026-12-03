@@ -6,10 +6,11 @@ import { TaskItem } from '@tiptap/extension-task-item'
 import { TaskList } from '@tiptap/extension-task-list'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
-import { InplaceCode, InplaceImage, RawBlockBase, sourceAttrsExtension } from '../../../lib/mdInplace/schema'
+import { BlockMathBase, InlineMathBase, InplaceCode, InplaceImage, RawBlockBase, sourceAttrsExtension } from '../../../lib/mdInplace/schema'
 import { CodeBlockView } from './CodeBlockView'
 import { FindExtension } from './find'
 import { ImageView } from './ImageView'
+import { BlockMathView, InlineMathView } from './MathView'
 import { RawBlockView } from './RawBlockView'
 import { SlashCommand, type SlashHooks } from './SlashCommand'
 import { lowlight } from './lowlight'
@@ -43,6 +44,8 @@ export function buildExtensions(hooks: () => Hooks): AnyExtension[] {
     TableCell.extend({ content: 'paragraph' }),
     InplaceImage.extend({ addNodeView() { return ReactNodeViewRenderer(ImageView) } }),
     RawBlockBase.extend({ addNodeView() { return ReactNodeViewRenderer(RawBlockView) } }),
+    InlineMathBase.extend({ addNodeView() { return ReactNodeViewRenderer(InlineMathView, { as: 'span' }) } }),
+    BlockMathBase.extend({ addNodeView() { return ReactNodeViewRenderer(BlockMathView) } }),
     Placeholder.configure({ placeholder: ({ node }) => (node.type.name === 'paragraph' ? "Type '/' for commands" : ''), showOnlyCurrent: true }),
     SlashCommand.configure({ hooks }),
     FindExtension,

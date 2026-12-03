@@ -91,13 +91,14 @@ export function mentionAt(text: string, caret: number): { start: number; query: 
   return m ? { start: caret - m[2]!.length - 1, query: m[2]! } : undefined
 }
 
-/** The pinned goal in the header: what it is, who keeps it, and a way to clear it. */
+/** The goal in the header: one line, truncated (the full text is the tooltip, and Details has the rest), with a way to clear it. */
 export function GoalLine({ goal, busy, onClear }: { goal: CodeGoal; busy: boolean; onClear(): void }) {
+  const note = goal.status === 'pending' ? 'Setting…' : goal.native ? (goal.iterations ? `checked ${goal.iterations}×` : '') : 'sent with every message'
   return (
-    <div className="ct-row ct-goal" data-testid="ct-goal" data-native={goal.native}>
+    <div className="ct-row ct-goal" data-testid="ct-goal" data-native={goal.native} data-status={goal.status ?? 'active'} title={goal.text}>
       <span className="ct-goal-k">Goal</span>
-      <span className="ct-goal-text truncate" title={goal.text}>{goal.text}</span>
-      <span className="ct-goal-note truncate">{[goal.native ? (goal.iterations ? `checked ${goal.iterations}×${goal.reason ? ` · ${goal.reason}` : ''}` : 'the agent checks it') : 'sent with every message', goal.by === 'phone' ? 'set from your phone' : goal.by === 'owner' ? 'set by you' : goal.by === 'agent' ? 'set by the agent' : ''].filter(Boolean).join(' · ')}</span>
+      <span className="ct-goal-text truncate">{goal.text}</span>
+      {note && <span className="ct-goal-note">{note}</span>}
       <Button size="sm" variant="ghost" icon="x" aria-label="Clear the goal" disabled={busy} onClick={onClear} />
     </div>
   )

@@ -37,12 +37,39 @@ export const any = (t: Tok): boolean => t.input + t.output + t.cacheRead + t.cac
 type Win = { usedPercent: number; windowMins: number | null; resetsAt: number | null }
 export interface Limits { limitId: string | null; primary: Win | null; secondary: Win | null; reached: string | null; at: number }
 const limits = new Map<string, Limits>()
-const win = (w: { usedPercent?: number; windowDurationMins?: number | null; resetsAt?: number | null } | null | undefined): Win | null => (w && typeof w.usedPercent === 'number' ? { usedPercent: w.usedPercent, windowMins: w.windowDurationMins ?? null, resetsAt: typeof w.resetsAt === 'number' ? w.resetsAt : null } : null)
-/** `account/rateLimits/updated`: the newest snapshot per session. */
-export function noteLimits(sessionId: string, snap: Record<string, any> | undefined, now = Date.now()): void {
-  if (!snap) return
-  limits.set(sessionId, { limitId: snap.limitId ?? null, primary: win(snap.primary), secondary: win(snap.secondary), reached: snap.rateLimitReachedType ?? null, at: now })
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+const pick = (o: Record<string, any>, ...keys: string[]): unknown => { for (const k of keys) if (o[k] !== undefined && o[k] !== null) return o[k]; return undefined }
+/** One window from either casing (camelCase today, snake_case in the CLI's rollout files and older builds); a relative `resets_in_seconds` is made absolute against `now`. */
+function win(w: unknown, now = Date.now()): Win | null {
+  if (!w || typeof w !== 'object') return null
+  const o = w as Record<string, any>
+  const used = num(pick(o, 'usedPercent', 'used_percent'))
+  if (used === undefined) return null
+  const at = num(pick(o, 'resetsAt', 'resets_at'))
+  const inS = num(pick(o, 'resetsInSeconds', 'resets_in_seconds'))
+  return { usedPercent: used, windowMins: num(pick(o, 'windowDurationMins', 'window_duration_mins', 'window_minutes')) ?? null, resetsAt: at ?? (inS !== undefined ? Math.round(now / 1000) + inS : null) }
 }
+/** The snapshot object inside a reply or notification, whichever way it is nested: `{ rateLimits }`, `{ rate_limits }`, the by-id map, or the snapshot itself. */
+export function snapshotOf(r: unknown): Record<string, any> | undefined {
+  if (!r || typeof r !== 'object') return undefined
+  const o = r as Record<string, any>
+  const inner = pick(o, 'rateLimits', 'rate_limits')
+  if (inner && typeof inner === 'object') return inner
+  const by = pick(o, 'rateLimitsByLimitId', 'rate_limits_by_limit_id')
+  if (by && typeof by === 'object') { const m = by as Record<string, any>; return m.codex ?? Object.values(m).find((v) => v && typeof v === 'object') }
+  return 'primary' in o || 'secondary' in o ? o : undefined
+}
+/** The account's newest snapshot, whichever session saw it: the plan's usage is per account, so every session's turn keeps the status fresh. */
+let latest: { at: number; snap: Record<string, any> } | undefined
+/** `account/rateLimits/updated`: the newest snapshot per session (and per account). */
+export function noteLimits(sessionId: string, params: Record<string, any> | undefined, now = Date.now()): void {
+  const snap = snapshotOf(params)
+  if (!snap) return
+  latest = { at: now, snap }
+  limits.set(sessionId, { limitId: snap.limitId ?? snap.limit_id ?? null, primary: win(snap.primary, now), secondary: win(snap.secondary, now), reached: pick(snap, 'rateLimitReachedType', 'rate_limit_reached_type') as string ?? null, at: now })
+}
+export const latestLimits = (): { at: number; windows: PlanWindow[] } | undefined => (latest ? { at: latest.at, windows: parseRateLimits(latest.snap, latest.at) } : undefined)
+export const forgetAccountLimits = (): void => { latest = undefined }
 export const limitsOf = (sessionId: string): Limits | undefined => limits.get(sessionId)
 export const forgetLimits = (sessionId: string): void => void limits.delete(sessionId)
 /** When the limit that is used up resets (epoch ms): the latest reset among exhausted windows, else, when Codex says a limit was reached, the soonest known reset. undefined = no limit is hit. */
@@ -65,15 +92,14 @@ export function windowLabel(mins: number | null | undefined, fallback = 'Usage')
   if (mins % 60 === 0) return `${mins / 60}-hour`
   return `${mins}-minute`
 }
-/** `account/rateLimits/read`'s `rateLimits` snapshot -> plan windows (resetsAt is seconds on the wire). Anything malformed is skipped. */
-export function parseRateLimits(snap: unknown): PlanWindow[] {
-  const s = snap as { primary?: unknown; secondary?: unknown } | null | undefined
-  if (!s || typeof s !== 'object') return []
+/** `account/rateLimits/read`'s reply (or its `rateLimits` snapshot) -> plan windows (resetsAt is seconds on the wire). Anything malformed is skipped. */
+export function parseRateLimits(reply: unknown, now = Date.now()): PlanWindow[] {
+  const s = snapshotOf(reply)
+  if (!s) return []
   return ([['primary', s.primary], ['secondary', s.secondary]] as const).flatMap(([kind, v]): PlanWindow[] => {
-    const w = v as { usedPercent?: unknown; windowDurationMins?: unknown; resetsAt?: unknown } | null | undefined
-    if (!w || typeof w.usedPercent !== 'number' || !Number.isFinite(w.usedPercent)) return []
-    const mins = typeof w.windowDurationMins === 'number' ? w.windowDurationMins : null
-    const t = typeof w.resetsAt === 'number' ? w.resetsAt : 0
-    return [{ kind, label: windowLabel(mins, kind === 'primary' ? 'Usage' : 'Secondary'), percent: Math.min(100, Math.max(0, w.usedPercent)), ...(t > 0 ? { resetsAt: t < 1e12 ? t * 1000 : t } : {}) }]
+    const w = win(v, now)
+    if (!w) return []
+    const t = w.resetsAt ?? 0
+    return [{ kind, label: windowLabel(w.windowMins, kind === 'primary' ? 'Usage' : 'Secondary'), percent: Math.min(100, Math.max(0, w.usedPercent)), ...(t > 0 ? { resetsAt: t < 1e12 ? t * 1000 : t } : {}) }]
   })
 }

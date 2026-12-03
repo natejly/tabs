@@ -1,7 +1,6 @@
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 import { openLibraryFile } from '../library'
-import { viewerMenu } from '../viewerMenu'
 import type { Page } from '@playwright/test'
 import { PANE, openStagePanel } from '../stage'
 
@@ -51,7 +50,7 @@ test('palette: grouped sections for chats, files, memory; Esc closes', async ({ 
 
 test('Mod+F inside a file editor does not hijack into the switcher', async ({ page }) => {
   const main = await openLibraryFile(page, 'Bot 01', 'notes.md')
-  await viewerMenu(page, main, 'Side by side') // the source editor beside the preview (it renders outside the file pane, so look on the page)
+  await main.getByRole('radio', { name: 'Source' }).click() // the source editor (it renders outside the file pane, so look on the page)
   await page.getByLabel('Edit notes.md').click()
   await page.keyboard.press(`${MOD}+k`)
   await page.waitForTimeout(400)

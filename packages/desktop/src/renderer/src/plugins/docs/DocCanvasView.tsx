@@ -10,15 +10,13 @@ import { isBigFile, pushedFor } from '../../lib/fileview'
 import { isBinaryFile, isHtmlName, markdownNotes, viewerFor } from '../../lib/uploads'
 import { fileViewerKind, type ViewerKind } from '../../lib/viewerHeader'
 import { useApp } from '../../context'
-import { emit } from '../../lib/bus'
 import { agentSteps, revLabel, stepFrom } from '../../lib/docDiff'
 import { askConfirm, Skeleton, useNow, type MenuItem, Button } from '../../ui'
 import { Markdown } from '../../components/Markdown'
 import type { ViewerProps } from '../../components/Viewer'
 import { escClose, useSourceBot, ViewerHeader } from '../../components/viewer/ViewerHeader'
 import { Outline } from '../../components/viewer/Outline'
-import { SelectionBar } from '../../components/viewer/SelectionBar'
-import { ViewerEmpty, ViewerError, ViewerGone, ViewerLoading } from '../../components/viewer/ViewerStates'
+import { ViewerError, ViewerGone, ViewerLoading } from '../../components/viewer/ViewerStates'
 import { CanvasSurface } from './CanvasSurface'
 import { CanvasLiveBar, useKeepUpdated } from './CanvasLive'
 import { FileBody } from './FileBody'
@@ -33,10 +31,10 @@ import { ReviewChanges, useFileReview } from './ReviewChanges'
 type Versions = (Pick<CanvasVersion, 'version' | 'createdAt' | 'author'> & { label?: string; by?: string })[]
 
 const VIEW_KEY = 'boathouse.docView'
-// Stored per user. 'live' (the old default, written by every earlier build) now means "never chose", so it reads as Edit in place; the classic block view is stored as 'classic'.
-const readView = (): DocView => { try { const v = localStorage.getItem(VIEW_KEY); if (v === 'inplace' || v === 'split' || v === 'source') return v; if (v === 'classic') return 'live' } catch { /* storage blocked */ } return 'inplace' }
+// Stored per user. Markdown has two modes, Preview (typing in the rendered page) and Source; anything but 'source' (including every older value) reads as Preview.
+const readView = (): DocView => { try { if (localStorage.getItem(VIEW_KEY) === 'source') return 'source' } catch { /* storage blocked */ } return 'inplace' }
 
-/** Canvas frame, doc or text file under the shell header: versions, View | Edit, share. Markdown view and edit are the same white page. */
+/** Canvas frame, doc or text file under the shell header: versions, View | Edit, share. A markdown file is always an editor: Preview | Source. */
 export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps) {
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
@@ -130,24 +128,19 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   const htmlFile = isFile && !!file && isHtmlName(file.name)
   const canEditFile = isFile && !!file && !isBinaryFile(file.kind ?? '')
   const mdFile = isFile && !!file && canEditFile && !htmlFile && markdownNotes(file.kind, file.name)
-  const chooseView = (v: DocView) => { setDocView(v); try { localStorage.setItem(VIEW_KEY, v === 'live' ? 'classic' : v) } catch { /* storage blocked */ } }
-  // A huge file falls back to Source when edited: the rendered editors build every block. A just-created note opens in place unless Source or Side by side was chosen.
-  const richView: DocView = item.edit && docView === 'live' ? 'inplace' : docView
-  const effView: DocView = (richView === 'live' || richView === 'inplace') && file && isBigFile(file.text) ? 'source' : richView
+  const chooseView = (v: DocView) => { setDocView(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* storage blocked */ } }
+  // A huge file falls back to Source: the rendered editor builds every block.
+  const effView: DocView = docView === 'inplace' && file && isBigFile(file.text) ? 'source' : docView
   const kind: ViewerKind = isCanvas ? 'canvas' : isFile ? (file ? fileViewerKind(file, viewerFor(file.kind), mdFile, htmlFile) : markdownNotes(item.kind, item.title) ? 'md' : isHtmlName(item.title) ? 'html' : 'code') : 'doc'
   const editable = mode === 'view' && canEditFile
   const autoEdited = useRef('')
   useEffect(() => { if (item.edit && editable && file && autoEdited.current !== item.id) { autoEdited.current = item.id; setEditing(true) } }, [item.edit, item.id, editable, file])
   const routine = canvas?.refresh ? app.routines.find((r) => r.id === canvas.refresh!.routineId) : undefined
   const keep = useKeepUpdated(canvas, routine)
-  // Side by side is a way of editing markdown, so it sits in the share menu next to the page's other options instead of in a mode menu of its own.
   // A canvas keeps Reload / View source / Save on its surface (CanvasSurface) and versions in the header chip, so its Share menu has none of them.
   // In a Stage tab the header has no slot buttons, so a canvas's Reload and Keep-updated live in its More menu (Pin comes from the file actions).
   const menuItems: MenuItem[] = isCanvas ? (host.inTab ? [{ label: 'Reload', icon: 'routines', onSelect: () => { setNonce((n) => n + 1); void load() } }, { label: 'Keep this updated', icon: 'calendar', sub: keep.items }] : []) : isFile
-    ? [...(htmlFile ? [{ label: 'Preview', onSelect: () => openInLibrary({ type: 'preview', id: item.id, kind: 'file', title }, file?.agentId ?? selectedId ?? undefined) } as MenuItem] : []), ...(mdFile ? [
-        { label: 'Side by side', checked: editing && docView === 'split', onSelect: () => { if (editing && docView === 'split') chooseView('inplace'); else { chooseView('split'); setEditing(true) } } } as MenuItem,
-        { label: 'Block editing (classic)', checked: editing && docView === 'live', onSelect: () => { if (editing && docView === 'live') chooseView('inplace'); else { chooseView('live'); setEditing(true) } } } as MenuItem,
-      ] : [])]
+    ? [...(htmlFile ? [{ label: 'Preview', onSelect: () => openInLibrary({ type: 'preview', id: item.id, kind: 'file', title }, file?.agentId ?? selectedId ?? undefined) } as MenuItem] : []),]
     : [
       { label: 'Reload', icon: 'routines', onSelect: () => { setNonce((n) => n + 1); void load() } },
       ...(text !== undefined ? [{ label: 'View source', checked: mode === 'source', onSelect: () => toggle('source') } as MenuItem] : []),
@@ -155,7 +148,6 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
     ]
   const editorItems = useEditorItems(isFile && canEditFile ? item.id : undefined, file?.name)
   const owner = isFile && file ? (file.author === 'owner' ? undefined : file.agentId) : isCanvas ? canvas?.agentId : undefined
-  const bot = useSourceBot(owner)
   const fileRef = isCanvas ? { type: 'canvas' as const, id: item.id, name: title, version: curVersion ?? item.version, agentId: canvas?.agentId, pinned: canvas?.pinned }
     : isFile ? { type: 'file' as const, id: item.id, name: title, version: curVersion ?? item.version, agentId: file?.agentId, ownerKind: file?.ownerKind === 'crew' ? 'crew' as const : undefined, kind: file?.kind ?? item.kind }
     : { type: 'doc' as const, id: item.id, name: title }
@@ -166,8 +158,9 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   } : undefined
   const loaded = isCanvas ? !!canvas : isFile ? !!file : !!doc
   const content = isCanvas ? canvas?.html : isFile ? file?.text : doc?.content
-  const onAsk = app.agents.length ? () => { app.navigate(`chat:${bot?.id ?? selectedId ?? app.agents[0]!.id}`); setTimeout(() => emit('prefill', `Draft ${title}: `), 300) } : undefined
-  const paper = mdFile && mode === 'view' && !editing
+  // A markdown file is in its editor (Preview or Source) whenever it is showing; a Bot's unreviewed change shows its diff first.
+  const mdEdit = mdFile && editable
+  const reviewing = isFile && !!file && !!review.range && showChanges && mode === 'view' && (mdFile || !editing)
   const canvasTools = [
     { label: 'Reload', icon: 'routines' as const, onClick: () => { setNonce((n) => n + 1); void load() } },
     { label: 'Versions', icon: 'activity' as const, onClick: () => toggle('history') },
@@ -177,11 +170,11 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   return (
     <div className="viewer" onKeyDown={escClose(host)}>
       <ViewerHeader {...host} item={item} kind={kind} title={title} renameable={isFile || isCanvas} agentId={owner} at={isCanvas ? canvas?.updatedAt : file?.updatedAt}
-        version={curVersion} history={history} editing={editing && editable} editorMode={mdFile && editable ? { value: !editing ? 'view' : docView === 'source' ? 'source' : docView === 'inplace' ? 'inplace' : '', onChange: (v) => { if (v === 'view') { setEditing(false); onSeen(undefined) } else { chooseView(v); setEditing(true) } } } : undefined} onEditing={editable ? (e) => { setEditing(e); if (!e) onSeen(undefined) } : undefined}
+        version={curVersion} history={history} editing={(editing || mdEdit) && editable} editorMode={mdEdit ? { value: effView === 'source' ? 'source' : 'preview', onChange: (v) => chooseView(v === 'source' ? 'source' : 'inplace') } : undefined} onEditing={editable ? (e) => { setEditing(e); if (!e) onSeen(undefined) } : undefined}
         slot={setSlot} menuItems={menuItems} live={isCanvas && keep.linked ? { linked: true, paused: keep.paused } : undefined} fileRef={fileRef} onChanged={() => void load()} onRenamed={() => void load()} />
       {host.inTab && keep.dialog}
       {isCanvas && canvas && slot && !host.inTab && createPortal(<CanvasLiveBar canvas={canvas} routine={routine} />, slot)}
-      {isFile && review.range && !showChanges && !editing && mode === 'view' && (
+      {isFile && review.range && !showChanges && (mdFile || !editing) && mode === 'view' && (
         <div className="fr-pending row gap" role="status"><span className="grow">{fileBot?.name ?? 'The Bot'} changed this file and you have not reviewed it.</span><Button type="button" onClick={() => setShowChanges(true)} size="sm">Review changes</Button></div>
       )}
       {err && loaded && <div className="viewer-err error-text" role="alert">{err}</div>}
@@ -190,12 +183,12 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
         <div className="viewer-body" ref={body}>
           {gone ? <ViewerGone kind={isCanvas ? 'canvas' : isFile ? 'file' : 'document'} agentId={owner} />
             : err && !loaded ? <ViewerError name={title} message={err} agentId={owner} onRetry={() => void load()} />
-            : isFile && file && review.range && showChanges && mode === 'view' && !editing ? (
+            : reviewing && file && review.range ? (
               <ReviewChanges file={file} range={review.range} botName={fileBot?.name} busy={review.busy} err={review.err} onKeep={() => void review.keep()} onRevert={() => void review.revert()} onShowFile={() => setShowChanges(false)} />
             )
-            : editing && editable && file ? (
+            : (mdEdit || editing) && editable && file ? (
               mdFile
-                ? <FileEditor key={file.id} autoStart={item.edit} file={file} title={title} view={effView} onView={chooseView} onSaved={setFile} bar={slot} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} agentId={owner} />
+                ? <FileEditor key={file.id} autoStart={item.edit} file={file} title={title} view={effView} onSaved={setFile} bar={slot} onExit={() => onSeen(undefined)} onSeen={onSeen} agentId={owner} />
                 : <CodeEditor key={file.id} file={file} agentId={askAgent ?? owner} onSaved={setFile} />
             )
             : isCanvas && canvas && (mode === 'view' || mode === 'source') ? (
@@ -246,7 +239,6 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
                 ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
                 : <ViewerLoading name={title} agentId={owner} />)
               : isFile ? (file ? htmlFile ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} />
-                  : mdFile && !file.text.trim() ? <ViewerEmpty name={title} agentId={owner} botName={bot?.name} onAsk={onAsk} />
                   : /\.(csv|tsv)$/i.test(file.name) && file.text && !isBigFile(file.text) ? <CsvView text={file.text} delim={/\.tsv$/i.test(file.name) ? '\t' : ','} />
                   : !markdownNotes(file.kind, file.name) && file.text && !isBigFile(file.text) ? <CodeView file={file} agentId={askAgent ?? owner} />
                   : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} embeds={markdownNotes(file.kind, file.name) ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(file) } : undefined} /> : <ViewerLoading name={title} agentId={owner} />)
@@ -256,7 +248,6 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
               : <ViewerLoading name={title} agentId={owner} />}
         </div>
       </div>
-      {paper && <SelectionBar root={body} agentId={owner} />}
     </div>
   )
 }

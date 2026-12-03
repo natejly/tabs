@@ -92,6 +92,10 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [range, ids.join(',')])
   useEffect(() => { setRep(null); void load() }, [load])
+  useEffect(() => { // spend moves as Bots work: re-read quietly while the page is open (no blanking, no flash)
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void load() }, 30_000)
+    return () => clearInterval(t)
+  }, [load])
 
   const name = (id: string) => (id ? agents.find((a) => a.id === id)?.name ?? 'Removed Bot' : 'No Bot')
   const colorOf = (id: string) => { const a = agents.find((x) => x.id === id); return a ? botColorOf(a) : OTHER }
