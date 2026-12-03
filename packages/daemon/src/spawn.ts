@@ -5,6 +5,7 @@ import { join, isAbsolute } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { ptyModule, PtyChild, scriptArgv } from './pty.js'
 import type { SpawnGuard } from './spawnreg.js'
+import type { SupChild } from './supervisor.js'
 import { SPAWN_GAP, SPAWN_RETAIN, SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
 
 type SpawnFrame = Extract<RequestFrame, { type: 'spawn' }>
@@ -44,10 +45,14 @@ export interface Spawned {
   owner: boolean
   /** Whether a server is in contact. With none, a `replay` spawn may hold much more unacknowledged output before it pauses (SPAWN_RETAIN, not SPAWN_WINDOW). */
   setLink(up: boolean): void
+  /** The daemon is going away: a supervised spawn keeps running (its socket closes, no exit is reported); any other is killed as before. */
+  detach(): void
 }
+/** A child that runs under its own supervisor (supervisor.ts): `base` is where the output the supervisor still holds starts; `adopt` = a restarted daemon taking it over (no `started`). */
+export interface Supervised { child: SupChild; base: number; adopt?: boolean }
 
 /** Run one long-lived child for a `spawn` frame and stream it as response frames. Resolves after `exit` is sent. `command` must already be resolved. */
-export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFrame) => void, guard?: SpawnGuard): Spawned {
+export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFrame) => void, guard?: SpawnGuard, sup?: Supervised): Spawned {
   const id = f.requestId
   const env: Record<string, string> = { ...(f.pty ? { HOME: homedir(), TERM: 'xterm-256color' } : {}), ...f.env, BOATHOUSE_SPAWN_ID: id } // the marker is how a boot scan finds a child exec'd before its pid was recorded
   if (!env.PATH) env.PATH = process.env.PATH ?? '/usr/bin:/bin'
@@ -56,7 +61,7 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
   let child!: ChildProcess
   let pty: PtyChild | undefined
   let note = ''
-  if (f.pty) {
+  if (sup) { child = sup.child as unknown as ChildProcess } else if (f.pty) {
     const { cols, rows } = f.pty
     try { const p = ptyModule.get()?.spawn(command, f.args, { name: 'xterm-256color', cols, rows, cwd: f.cwd, env }); if (p) { pty = new PtyChild(p); child = pty as unknown as ChildProcess; mode = 'pty' } } catch { /* does not load or spawn here: next way */ }
     if (!child) {
@@ -65,12 +70,13 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
       else { child = plain(command, f.args); mode = 'line'; note = 'No terminal is available on this computer (no node-pty, no script): line mode. Full-screen programs and colors will not work.' }
     }
   } else child = plain(command, f.args)
-  if (child.pid) { live.add(child.pid); guard?.spawned(id, child.pid) }
+  if (child.pid && !sup) { live.add(child.pid); guard?.spawned(id, child.pid) } // a supervised child is never tracked: nothing may kill it when this daemon dies
   const replay = f.replay === true
+  const base0 = sup?.base ?? 0
   let unacked = 0 // stdout bytes the server has not acknowledged
-  let got = 0 // all stdout bytes read from the child
-  let produced = 0 // stdout bytes already sent as frames (offset of the next chunk)
-  let committed = 0 // the server holds everything before this offset durably
+  let got = base0 // all stdout bytes read from the child
+  let produced = base0 // stdout bytes already sent as frames (offset of the next chunk)
+  let committed = base0 // the server holds everything before this offset durably
   let link = true
   const retained: { off: number; len: number; text: string }[] = [] // replay only: sent chunks the server has not committed, for a server that comes back
   let paused = false
@@ -99,6 +105,7 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
   }
   const commit = (off: number) => {
     committed = Math.max(committed, Math.min(off, produced))
+    ;(child as unknown as { commit?: (o: number) => void }).commit?.(committed) // a supervisor drops what the server holds
     while (retained[0] && retained[0].off + retained[0].len <= committed) retained.shift()
     reeval()
   }
@@ -132,15 +139,19 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
     signal(sig)
     if (sig !== 'SIGKILL' && !killTimer) killTimer = setTimeout(() => { if (!exited) signal('SIGKILL') }, KILL_GRACE_MS)
   }
+  let detachedNow = false
+  let resolveDone!: () => void
   const done = new Promise<void>((res) => {
+    resolveDone = res
     let finished = false
     const fin = (exitCode: number | null, sg: string | null) => {
-      if (finished) return
+      if (finished || detachedNow) return
       finished = true
       exited = true
       clearInterval(tick); clearTimeout(killTimer); flush(); if (child.pid) live.delete(child.pid)
       guard?.exited(id)
       send({ type: 'control', requestId: id, event: 'exit', exitCode, signal: sg })
+      sup?.child.bye() // the supervisor's work is done
       res()
     }
     child.on('error', (e) => { bufs.stderr += `spawn failed: ${e.message}\n`; fin(127, null) })
@@ -152,8 +163,16 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
       setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); fin(code, sg) }, DRAIN_MS).unref()
     })
   })
+  if (sup && !sup.adopt) queueMicrotask(() => { if (!detachedNow) send({ type: 'control', requestId: id, event: 'started', pid: child.pid, command }) })
   return {
     done, mode, owner: f.authorizedBy === 'approval',
+    detach() {
+      if (!sup) return kill('SIGKILL')
+      detachedNow = true
+      clearInterval(tick); clearTimeout(killTimer)
+      sup.child.detach()
+      resolveDone()
+    },
     setLink(up) { if (up !== link) { link = up; reeval() } },
     cancel: () => kill('SIGKILL'),
     ctl(c) {
