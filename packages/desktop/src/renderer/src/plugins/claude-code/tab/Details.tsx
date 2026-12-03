@@ -19,6 +19,7 @@ import { wantShell } from './sessionLog'
 import { forkAndOpen, openSession } from './Handoff'
 import { detailsApi, viewApi, type ServerPort } from './viewApi'
 import { CcDetails, CcUsage } from './CcDetails'
+import { CodexUsage } from '../../codex-cli/CodexUsage'
 import { isActive } from '../sessions/active'
 import { useEndSessions } from '../sessions/EndSessions'
 import { isClaude, taskLive } from './claude'
@@ -178,6 +179,7 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
         )}
 
         {isClaude(s) && <CcUsage s={s} />}
+        {s.engine === 'codex' && <CodexUsage s={s} />}
 
         {(s.tasks ?? []).some((t) => taskLive(t.status)) && (
           <Section label="tasks" title="Background tasks">

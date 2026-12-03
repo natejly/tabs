@@ -1,6 +1,7 @@
-import type { ClaudePlanStatus, CodeCaps, CodeSession, CodeSetup } from '@boathouse/protocol'
+import type { CodeCaps, CodeSession, CodeSetup } from '@boathouse/protocol'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, errText } from '../../../api'
+import { useLiveStatus } from '../../../lib/useLiveStatus'
 import { PlanBars } from '../../../components/PlanBars'
 import { claudeUsageBars } from '../../claude-plan/state'
 import { Icon, type IconName } from '../../../components/icons'
@@ -99,8 +100,8 @@ function DebugLog({ id }: { id: string }) {
 /** Context window, session cost, tokens and plan limit. The breakdown is Claude Code's own `/context` count; without it only the total shows. */
 export function CcUsage({ s }: { s: Pick<CodeSession, 'costUsd' | 'tokens' | 'context' | 'rateLimit'> }) {
   const c = s.context
-  const [plan, setPlan] = useState<ClaudePlanStatus | null>(null)
-  useEffect(() => { let live = true; api.claudePlan().then((p) => live && setPlan(p)).catch(() => undefined); return () => { live = false } }, [s.rateLimit?.status])
+  // re-read when a turn lands (cost and tokens move) or the session's own limit notice changes, and on a timer between
+  const plan = useLiveStatus(api.claudePlan, [s.rateLimit?.status, s.rateLimit?.utilization, s.costUsd, s.tokens?.output])
   const bars = claudeUsageBars(plan, s.rateLimit)
   if (!c && !bars.length && !(s.costUsd > 0)) return null
   const pct = c ? Math.min(100, Math.round(c.pct)) : 0
