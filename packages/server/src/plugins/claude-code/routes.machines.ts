@@ -10,6 +10,7 @@ import { HttpError, errMsg, uid } from '../../util.js'
 import { onOtherComputer } from './remotefiles.js'
 import { ownedElsewhere } from './routes.peers.js'
 import { linkSoon } from './autolink.js'
+import { autoMoveTick, confirmLink } from './automove.js'
 import { sessions } from './store.js'
 import { isServerMachine, listCodeMachines, remoteExec, resolveMachine, setLastMachine } from './machines.js'
 
@@ -59,6 +60,13 @@ export function machineRoutes(app: Hono, ctx: Ctx): void {
     const res = listCodeMachines(ctx)
     linkSoon(ctx, res.machines) // a computer with its own Tabs server gets linked in the background: the next poll shows it as owned there
     return c.json(res)
+  })
+  // The one-time yes for a computer: this server may link to its own Tabs server and move the sessions it drives there (automove.ts).
+  app.post('/api/claude-code/machines/:id/confirm-link', (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    confirmLink(ctx, c.req.param('id'))
+    void autoMoveTick(ctx).catch(() => {})
+    return c.json(listCodeMachines(ctx))
   })
   app.put('/api/claude-code/machine', async (c) => {
     const no = denyNonOwner(c); if (no) return no

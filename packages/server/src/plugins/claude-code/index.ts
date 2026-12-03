@@ -30,6 +30,7 @@ import { shellUpgrades } from './viewroutes.js'
 import { needsHuman } from './afterthefact.js'
 import { afterTheFact } from './engines.js'
 import { watchStartEngines } from './startengines.js'
+import { startAutoMove } from './automove.js'
 import { watchPeers } from './peers.js'
 
 afterTheFact.needsHuman = needsHuman // engines whose agent decides what it asks check unasked calls against this policy
@@ -137,7 +138,8 @@ const plugin: PluginManifest = {
     const offEng = watchStartEngines(ctx) // the New tab's engine list: warm now, kept fresh
     const offCap = startScratchCap(ctx)
     const offPeers = watchPeers(ctx) // linked servers' online state and sessions, for the machine picker and the list
-    return () => (clearInterval(t), off(), offCk(), offRw(), offCap(), offEng(), offPeers())
+    const offMove = startAutoMove(ctx) // sessions driven on another computer's daemon move to that computer's own server (owner confirmed once)
+    return () => (clearInterval(t), off(), offCk(), offRw(), offCap(), offEng(), offPeers(), offMove())
   },
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {
