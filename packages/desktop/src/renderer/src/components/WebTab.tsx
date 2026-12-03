@@ -1,4 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { modOnly } from '../lib/keynav'
 import { createElement, useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react'
 import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@boathouse/protocol'
 import { LOCK_HINT_MS, hintOn, lockHintStep } from '../lib/lockHint'
@@ -312,7 +313,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => {
     if (!focused) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || !(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
+      if (e.defaultPrevented || !modOnly(e, mac) || e.altKey || e.shiftKey) return
       const k = e.key.toLowerCase()
       if (e.code === 'BracketLeft' || e.code === 'BracketRight') { e.preventDefault(); try { if (e.code === 'BracketLeft') wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } // ⌘[ and ⌘]: Back and Forward
       else if (k === 'l') { e.preventDefault(); openAddr() } // focuses and selects the address
