@@ -1,7 +1,6 @@
 import { openLibraryTab } from '../library'
 import { expect, test } from '../fixtures'
 import { openLibraryFileFull } from '../library'
-import { viewerMenu } from '../viewerMenu'
 import { openSettingsPage } from '../settingsNav'
 
 test('files: the Library has one search that filters the grid, and a file opens full screen', async ({ page }) => {
@@ -23,12 +22,12 @@ test('files: the Library has one search that filters the grid, and a file opens 
   await expect(main.getByRole('button', { name: 'Reload' })).toHaveCount(0)
   await expect(main.getByRole('button', { name: 'Copy', exact: true })).toHaveCount(0)
   await expect(main.locator('.badge', { hasText: /^File$/ })).toHaveCount(0)
-  await viewerMenu(page, main, 'Side by side')
+  await main.getByRole('radio', { name: 'Source' }).click()
   const editor = main.getByLabel('Edit notes.md')
   await editor.click()
   await page.keyboard.type('SPLIT-LIVE')
-  await expect(main.getByLabel('Preview')).toContainText('SPLIT-LIVE')
-  await page.keyboard.press('Escape') // leaves the editor
+  await main.getByRole('radio', { name: 'Preview' }).click()
+  await expect(main.locator('.ip-pm')).toContainText('SPLIT-LIVE') // Source edits show in Preview
   await expect(editor).toHaveCount(0)
   await page.keyboard.press('Escape') // leaves full screen
   await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)

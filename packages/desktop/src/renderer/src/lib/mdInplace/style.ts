@@ -64,7 +64,7 @@ export function detectStyle(src: string | null | undefined): Style {
 
 // One stringifier per distinct option set: building a unified processor is the slow part.
 const printers = new Map<string, ReturnType<typeof makePrinter>>()
-function makePrinter(s: Style) {
+function makePrinter(s: Style, esc: boolean) {
   return unified()
     .use(remarkGfm, { tablePipeAlign: s.tableAlign, tableCellPadding: s.tablePad })
     .use(remarkStringify, {
@@ -72,14 +72,18 @@ function makePrinter(s: Style) {
       rule: s.rule, ruleSpaces: s.ruleSpaces, ruleRepetition: s.ruleRepetition, listItemIndent: 'one',
       incrementListMarker: s.increment, resourceLink: false,
       handlers: s.hardSpaces ? { break: () => '  \n' } : undefined,
+      unsafe: esc ? [{ character: '$', inConstruct: 'phrasing' }] : undefined,
     })
 }
 
-/** mdast -> markdown without the final newline to-markdown always adds. */
-export function print(tree: unknown, s: Style): string {
-  const key = [s.bullet, s.ordered, s.emphasis, s.strong, s.fence, s.rule, s.ruleSpaces, s.ruleRepetition, s.increment, s.hardSpaces, s.tablePad, s.tableAlign].join('|')
+/**
+ * mdast -> markdown without the final newline to-markdown always adds.
+ * `esc` writes every text `$` as `\$`: two bare dollars in one block could pair up as math when the text is read back.
+ */
+export function print(tree: unknown, s: Style, esc = false): string {
+  const key = [esc, s.bullet, s.ordered, s.emphasis, s.strong, s.fence, s.rule, s.ruleSpaces, s.ruleRepetition, s.increment, s.hardSpaces, s.tablePad, s.tableAlign].join('|')
   let p = printers.get(key)
-  if (!p) printers.set(key, (p = makePrinter(s)))
+  if (!p) printers.set(key, (p = makePrinter(s, esc)))
   const out = p.stringify(tree as never)
   return out.endsWith('\n') ? out.slice(0, -1) : out
 }
