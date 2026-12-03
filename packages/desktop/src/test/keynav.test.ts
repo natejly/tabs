@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isNavMessage, isTypingTarget, keyAction, listIndex, msgStep, paneSwitchOk, sectionIndex, stepId, turnIndex } from '../renderer/src/lib/keynav'
+import { tabArrow, isNavMessage, isTypingTarget, keyAction, listIndex, msgStep, paneSwitchOk, sectionIndex, stepId, turnIndex } from '../renderer/src/lib/keynav'
 
 /** A target whose closest() matches when any listed selector fragment appears in the query. */
 const el = (...frags: string[]) => ({ closest: (s: string) => (frags.some((f) => s.includes(f)) ? {} : null) }) as unknown as EventTarget
@@ -203,15 +203,15 @@ test('regions: a 2x2 tile grid steps row-major', () => {
   assert.deepEqual(ids, ['rail', 'tile:a', 'tile:b', 'tile:c', 'tile:d', 'panel'])
 })
 
-test('regions: Left/Right and Cmd+Left/Right move off text, empty fields too; Ctrl off the Mac', () => {
+test('regions: Left/Right move off text, empty fields too; Cmd+Left/Right are the tab switch, not a region move', () => {
   for (const zone of ['rail', 'chat'] as const) {
     assert.deepEqual(rk(R, body, { zone }), { t: 'move', dir: 1 })
     assert.deepEqual(rk(L, body, { zone }), { t: 'move', dir: -1 })
-    assert.deepEqual(rk(R, body, { zone }, cmd), { t: 'move', dir: 1 })
+    assert.equal(rk(R, body, { zone }, cmd), null)
     assert.deepEqual(rk(L, txt(''), { zone }), { t: 'move', dir: -1 })
-    assert.deepEqual(rk(L, txt(''), { zone }, cmd), { t: 'move', dir: -1 })
+    assert.equal(rk(L, txt(''), { zone }, cmd), null)
   }
-  assert.deepEqual(rk(R, body, { zone: 'chat' }, { ctrlKey: true }, false), { t: 'move', dir: 1 })
+  assert.equal(rk(R, body, { zone: 'chat' }, { ctrlKey: true }, false), null) // Ctrl+Right off the Mac is the tab switch too
   assert.equal(rk(R, body, { zone: 'chat' }, { ctrlKey: true }, true), null) // Ctrl is not the app key on the Mac
   assert.equal(rk(R, body, { zone: 'chat' }, { metaKey: true }, false), null)
 })
@@ -221,16 +221,14 @@ test('regions: text in a field keeps the caret; Cmd keeps line start/end', () =>
   assert.equal(rk('ArrowDown', txt(''), { zone: 'rail' }), null) // a text field never lists
 })
 
-test('regions: right panel switches tabs; Cmd leaves it, except typing with text', () => {
+test('regions: right panel switches tabs on plain arrows; Cmd is left to the Stage even while typing', () => {
   assert.deepEqual(rk(R, body, { zone: 'panel' }), { t: 'tab', dir: 1 })
   assert.deepEqual(rk(L, txt(''), { zone: 'panel' }), { t: 'tab', dir: -1 })
   assert.equal(rk(L, txt('x'), { zone: 'panel' }), null)
-  assert.deepEqual(rk(R, body, { zone: 'panel' }, cmd), { t: 'move', dir: 1 })
-  assert.deepEqual(rk(R, txt('x'), { zone: 'panel' }, cmd), { t: 'tab', dir: 1 })
-  assert.deepEqual(rk(L, txt('x'), { zone: 'panel' }, cmd), { t: 'tab', dir: -1 })
+  for (const t of [body, txt('x'), txt('')]) for (const k of [L, R]) assert.equal(rk(k, t, { zone: 'panel' }, cmd), null)
   const tabs = el('[role="tablist"]', '[role="tab"]')
   assert.equal(rk(R, tabs, { zone: 'panel', tabs: true }), null) // the tab strip owns plain arrows
-  assert.deepEqual(rk(R, tabs, { zone: 'panel', tabs: true }, cmd), { t: 'move', dir: 1 })
+  assert.equal(rk(R, tabs, { zone: 'panel', tabs: true }, cmd), null)
 })
 
 test('regions: never inside terminals, editors, sliders, menus, modals', () => {
@@ -254,4 +252,32 @@ test('regions: Up/Down/Home/End list in the rail and panel, scroll stays in the 
   for (const k of ['ArrowUp', 'ArrowDown', 'Home', 'End']) assert.equal(rk(k, body, { zone: 'chat' }), null)
   assert.deepEqual(rk('ArrowDown', el('[role="tablist"]'), { zone: 'panel', tabs: true }), { t: 'item', to: 'first' })
   assert.equal(rk('ArrowUp', el('[role="tablist"]'), { zone: 'panel', tabs: true }), null)
+})
+
+// ---- Cmd+Left/Right: previous / next tab ----
+const ta = (key: string, target: EventTarget | null, o?: Parameters<typeof ev>[2], mac = true, modal = false) => tabArrow(ev(key, target, o), mac, modal)
+
+test('tabArrow: Cmd+Left/Right step tabs from free focus or an empty message box', () => {
+  for (const t of [body, el('button'), el('[role="listbox"]'), el('[role="tab"]'), composer(''), txt('')]) {
+    assert.equal(ta(R, t, cmd), 1)
+    assert.equal(ta(L, t, cmd), -1)
+  }
+  assert.equal(ta(R, body, { ctrlKey: true }, false), 1) // Ctrl off the Mac
+})
+
+test('tabArrow: text keeps the caret; terminals and editors never switch', () => {
+  for (const t of [composer('hi'), txt('hi'), field('x', 'input'), { ...(el('[contenteditable]') as object), textContent: 'a' } as unknown as EventTarget]) for (const k of [L, R]) assert.equal(ta(k, t, cmd), 0)
+  for (const f of ['.xterm', '.cm-editor', '[data-md-editor]', '.screen-frame']) for (const empty of [true, false]) assert.equal(ta(L, { ...(el(f, 'textarea') as object), value: empty ? '' : 'x' } as unknown as EventTarget, cmd), 0, f)
+})
+
+test('tabArrow: other chords and modals are not claimed', () => {
+  assert.equal(ta(R, body, { metaKey: true, altKey: true }), 0) // Cmd+Opt: coding-session tabs
+  assert.equal(ta(R, body, { metaKey: true, shiftKey: true }), 0) // selection
+  assert.equal(ta(R, body), 0) // plain Right is a region move
+  assert.equal(ta(R, body, { ctrlKey: true }, true), 0) // Mac Ctrl+Right is Mission Control
+  assert.equal(ta(R, body, { metaKey: true }, false), 0) // Windows/Linux Meta
+  assert.equal(ta(R, body, { metaKey: true, ctrlKey: true }), 0)
+  assert.equal(ta(R, body, cmd, true, true), 0) // a dialog or menu is open
+  assert.equal(ta('ArrowDown', body, cmd), 0)
+  assert.equal(act(R, body, cmd), null) // never an app action either
 })
