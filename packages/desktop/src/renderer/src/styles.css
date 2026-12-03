@@ -483,16 +483,27 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 [data-sileo-viewport] { z-index: 150; }
 html [data-sileo-viewport][data-position^='bottom'] { bottom: var(--toast-lift, 0px); } /* lib/toast.tsx measures the composer in front ([data-toast-clear]): a toast stacks above it, never over Send, mic or Stop */
 /* One card, not sileo's goo blob: its pill and expanded body are two shapes (the "Open" ended up alone in a detached box). The goo canvas is hidden and the toast paints a single rounded surface; title row on top, text and Open inside it, full width at every size. */
+[data-sileo-viewport] { --sileo-width: 380px; }
 [data-sileo-viewport] [data-sileo-canvas] { display: none; }
-[data-sileo-viewport] [data-sileo-toast]::before { content: ''; position: absolute; inset: 0; border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-2); }
-html [data-sileo-viewport] [data-sileo-header] { top: 0; bottom: auto; left: 0; right: 0; max-width: none; transform: none; padding: 0 var(--s-3); }
+/* Card geometry: sileo hardcodes 40 for the collapsed height and 40 + content when open, so the card adds 22 (20px top and bottom padding around a 22px title line); the body starts 12px above the 62px header's end. */
+html [data-sileo-viewport] [data-sileo-toast] { height: calc(var(--_h) + 22px); }
+[data-sileo-viewport] [data-sileo-toast]::before { content: ''; position: absolute; inset: 0; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-2); }
+html [data-sileo-viewport] [data-sileo-header] { top: 0; bottom: auto; left: 0; right: 0; height: 62px; max-width: none; transform: none; padding: 0 20px; pointer-events: none; }
 [data-sileo-viewport] [data-sileo-header-stack], [data-sileo-viewport] [data-sileo-header-inner] { min-width: 0; max-width: 100%; }
-html [data-sileo-viewport] [data-sileo-content] { top: var(--sileo-height); }
-html [data-sileo-viewport] [data-sileo-description] { padding: 0 var(--s-3) var(--s-3); overflow-wrap: anywhere; }
-[data-sileo-viewport] [data-sileo-title] { text-transform: none; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* sentence case survives; tone stays on the badge */
-html [data-sileo-viewport] [data-sileo-description] { color: var(--text-2); }
-/* Action button: a neutral pill, not sileo's full-width state-tinted bar. */
-[data-sileo-viewport] [data-sileo-button][data-state] { display: inline-flex; --sileo-btn-color: var(--text); --sileo-btn-bg: var(--surface); --sileo-btn-bg-hover: var(--surface-hover); border: 1px solid var(--border-strong); text-decoration: none; font-weight: 600; margin: 0 0 0 var(--s-2); vertical-align: middle; }
+[data-sileo-viewport] [data-sileo-header-inner] { gap: 10px; }
+html [data-sileo-viewport] [data-sileo-content] { top: 50px; }
+html [data-sileo-viewport] [data-sileo-description] { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 20px 8px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; color: var(--text-2); }
+[data-sileo-viewport] [data-sileo-title] { text-transform: none; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; line-height: 22px; font-weight: 600; } /* sentence case survives; tone stays on the dot */
+/* No icon: only an error keeps a small --bad dot before the title. */
+[data-sileo-viewport] [data-sileo-badge] { display: none; }
+[data-sileo-viewport] [data-sileo-badge][data-state='error'] { display: block; width: 8px; height: 8px; padding: 0; background: var(--bad); color: transparent; font-size: 0; }
+[data-sileo-viewport] [data-sileo-badge] > * { display: none; }
+.bh-toast-body { flex: 0 0 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-bottom: 6px; }
+/* Actions: the sileo action is the filled accent pill, Dismiss the faint one beside it. */
+[data-sileo-viewport] [data-sileo-button][data-state] { display: inline-flex; order: 1; --sileo-btn-color: var(--accent-fg); --sileo-btn-bg: var(--accent); --sileo-btn-bg-hover: var(--accent-hover); height: 36px; padding: 0 18px; margin: 0; border: 0; border-radius: var(--radius-full); font-size: 14px; font-weight: 500; text-decoration: none; }
+.bh-toast-dismiss { order: 2; height: 36px; padding: 0 18px; border: 0; border-radius: var(--radius-full); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-2); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.bh-toast-dismiss:hover { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+.bh-toast-dismiss:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
 
 /* ---------- identity ---------- */
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st-idle); display: inline-block; flex: none; }
