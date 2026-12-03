@@ -9,11 +9,14 @@ import { formatRelative } from '../../../lib/format'
 import { itemFor, itemId, openItem, replaceItem, stageDispatch, stageGet } from '../../../lib/stage'
 import { Banner, Button, Checkbox, Dialog, EmptyState, Skeleton, useNow } from '../../../ui'
 import { codeApi } from '../api'
+import { ActiveSessions } from './ActiveSessions'
+import { activeSessions, isActive } from './active'
 import { canPurge, deleteSession } from './deleteSession'
 import { ImportPane } from './ImportPane'
 import { byDate, recent, snippetParts, stateLabel, stateOf } from './model'
 import './sessions.css'
 import { useViewActive } from '../../../components/KeepAlive'
+import { on } from '../../../lib/bus'
 
 /** Open a coding session as its own tab under `botId`, the Bot whose panel it is opened from, so the chat stays put (⌘-click opens it beside). The session's home Bot (`agentId`) is not used: opening a tab is a view, not a join. */
 export const openCode = (s: Pick<CodeSession, 'id' | 'title'>, botId: string, beside = false): void => openItem(itemFor({ type: 'code', id: s.id, title: s.title }, botId), beside ? { beside: true } : {})
@@ -33,7 +36,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const load = useCallback(() => codeApi.sessions().then(setList).catch(() => setList((l) => l ?? [])), [])
   const viewActive = useViewActive()
   useEffect(() => { void load() }, [load])
-  useEffect(() => { if (!viewActive) return; const t = setInterval(() => void load(), 4000); return () => clearInterval(t) }, [load, viewActive])
+  useEffect(() => { if (!viewActive) return; const t = setInterval(() => void load(), 4000); const off = on('code:update', () => void load()); return () => { clearInterval(t); off() } }, [load, viewActive]) // code:update: an End from a tab or here shows at once
   useEffect(() => { void codeApi.config().then((c) => setLabels(Object.fromEntries(c.repos.map((r) => [r.id, r.label])))).catch(() => undefined) }, [])
   const label = useCallback((id: string) => labels[id] ?? id, [labels])
   // Full-text search: two letters or more, after a short pause. The box also filters the list by title, branch and engine while the results load.
@@ -45,6 +48,8 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     return () => { live = false; clearTimeout(t) }
   }, [q])
   const g = useMemo(() => recent(list ?? [], label, hits ? '' : q), [list, label, q, hits])
+  const active = useMemo(() => activeSessions(g.rows), [g.rows]) // live ones lead in their own section; ending one moves it to the history below
+  const history = useMemo(() => g.rows.filter((s) => !isActive(s)), [g.rows])
   const byId = useMemo(() => new Map((list ?? []).map((s) => [s.id, s])), [list])
 
   const flag = (s: CodeSession, kind: 'pin' | 'settle', on: boolean) => {
@@ -92,6 +97,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       <div className="ss-hero">
         <CodingComposer agent={agent} onStarted={(item) => { replaceItem(itemId('pane', 'Sessions', agent.id), itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} /* the start turns this tab into the thread (replace opens it when the panel is not a tab) */ />
       </div>
+      {!hits && <ActiveSessions sessions={active} repo={label} now={now} onOpen={(s, beside) => openCode(s, agent.id, beside)} onChanged={() => void load()} />}
       {!quiet && (
         <div className="ss-recent">
           <h3 className="ss-recent-h">Recent</h3>
@@ -133,9 +139,9 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       )}
       {!hits && list !== null && !g.rows.length && !g.settled.length && q.trim() && <EmptyState title="No sessions match" />}
       {quiet && <Button variant="ghost" size="sm" className="ss-import-quiet" data-testid="sessions-import" onClick={() => setImporting(true)}>Import sessions</Button>}
-      {!hits && g.rows.length > 0 && (
+      {!hits && history.length > 0 && (
         <section className="pane-section ss-group" aria-label="Sessions" data-testid="sessions-group">
-          {byDate(g.rows, now).map((b) => (
+          {byDate(history, now).map((b) => (
             <Fragment key={b.label ?? 'lead'}>
               {b.label && <h4 className="ss-date" data-testid="sessions-date">{b.label}</h4>}
               <ul className="list compact">{b.rows.map(row)}</ul>

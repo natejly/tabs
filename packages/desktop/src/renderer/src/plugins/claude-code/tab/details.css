@@ -96,3 +96,4 @@
 .dp-usage .dp-note.warn { color: var(--warn, var(--bad)); display: flex; gap: var(--s-1); align-items: flex-start; }
 
 .dp-sec .ct-todos { width: 100%; max-width: none; margin: 0; }
+.dp-end { width: 100%; justify-content: center; }
