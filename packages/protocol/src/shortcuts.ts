@@ -11,7 +11,7 @@ export const CHEAT_SHEET: { group: string; rows: ShortcutRow[] }[] = [
   { group: 'Tabs', rows: [
     ['Mod T / Mod N', 'New tab: type a web address or a search, or pick a Library file, a Bot screen, a coding session or a favorite; type > for commands, or / for shortcuts (/c coding session, /t terminal, /l Library, /comp the Bot\'s computer)', 'New tab: a web address, search, file or Bot screen'], ['Mod Shift T', 'Reopen the last closed tab (this Bot, up to 10)'],
     ['Mod W', 'Close the current tab (a file with unsaved changes asks). With no tabs left, the right pane hides: Chat only. First closes an open menu, dialog, Quick Look or expanded viewer', 'Close the current tab'],
-    ['Ctrl Tab / Ctrl Shift Tab', 'Next / previous tab, in strip order'], ['Mod Shift ] / Mod Shift [', 'Next / previous tab (same as Ctrl Tab)'], ['Mod [ / Mod ]', 'Back / forward in a web tab (nothing in other tabs)'],
+    ['Ctrl Tab / Ctrl Shift Tab', 'Next / previous tab, in strip order'], ['Mod Left / Mod Right', 'Previous / next tab (same as Ctrl Tab); in a text field with text it moves the caret'], ['Mod Shift ] / Mod Shift [', 'Next / previous tab (same as Ctrl Tab)'], ['Mod [ / Mod ]', 'Back / forward in a web tab (nothing in other tabs)'],
     ['Mod Shift \\', 'Split the current tab with the previous one, or unsplit'], ['Mod Opt \\', 'Split right: add an empty pane beside the current one (up to four panes)'], ['Mod Opt Shift \\', 'Split below: add an empty pane under the current one'], ['Mod Opt [ / Mod Opt ]', 'Focus the previous / next pane of a split'], ['Mod F', 'Find in page (web tabs only)'], ['Mod L', 'Web tab: focus the address. Anywhere else: focus or leave the message box'], ['Mod Shift C', 'Start a coding session', 'Start a coding session'],
   ] },
   { group: 'Layout', rows: [
@@ -32,7 +32,7 @@ export const CHEAT_SHEET: { group: string; rows: ShortcutRow[] }[] = [
   ] },
   { group: 'Lists (nothing typed in)', rows: [['J / K', 'Next / previous item'], ['Enter', 'Open the item'], ['Backspace', 'Back'], ['?', 'This list']] },
   { group: 'Regions (sidebar, chat)', rows: [
-    ['Left / Right', 'Move to the region on the left / right (not in text)'], ['Mod Left / Mod Right', 'Same, also from an empty message box; with text it moves the caret'],
+    ['Left / Right', 'Move to the region on the left / right (not in text)'],
     ['Up / Down', 'Previous / next Bot, chat or item in the sidebar'], ['Home / End', 'First / last item'],
   ] },
 ]
