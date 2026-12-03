@@ -1,4 +1,4 @@
-import { jitter, backoffMs } from './sse'
+import { jitter, backoffMs, createEntryDeltaDecoder } from './sse'
 import { fetchWithTimeout } from './net'
 
 /** Minimal EventSource surface so tests can inject a fake. */
@@ -22,6 +22,8 @@ export interface StreamDeps {
   resyncEvent: string
   /** Frames: already routed by channel. */
   onFrame(channel: string, data: string): void
+  /** Opt-in delta frames: the event name of a delta frame. Each is rebuilt into a full `entry` frame before `onFrame`; one that does not fit what the client holds is dropped and the stream is resynced. */
+  deltaEvent?: string
   onOpen(): void
   onResync(): void
   onConnected(up: boolean): void
@@ -111,7 +113,23 @@ export function createStreamController(d: StreamDeps) {
       mine.onerror = () => { if (live()) fail(my) }
       mine.addEventListener(d.pingEvent, () => { if (live()) arm() })
       mine.addEventListener(d.resyncEvent, () => { if (live()) { arm(); d.onResync() } })
-      for (const ch of d.channels) mine.addEventListener(ch, (ev) => { if (live()) { arm(); d.onFrame(ch, (ev as { data: string }).data) } })
+      const deltas = d.deltaEvent ? createEntryDeltaDecoder() : null // fresh per attempt: a reconnect never builds on an old connection's entries
+      for (const ch of d.channels) mine.addEventListener(ch, (ev) => {
+        if (!live()) return
+        arm()
+        const data = (ev as { data: string }).data
+        if (ch === 'entry') deltas?.full(data)
+        d.onFrame(ch, data)
+      })
+      if (d.deltaEvent && deltas) mine.addEventListener(d.deltaEvent, (ev) => {
+        if (!live()) return
+        arm()
+        const full = deltas.delta((ev as { data: string }).data)
+        if (full !== null) return d.onFrame('entry', full)
+        // Never render text built on a base we do not hold: refetch, and reconnect so replay (full frames) rebuilds the state.
+        d.onResync()
+        fail(my)
+      })
     } catch {
       if (my !== gen) return
       fail(my)
