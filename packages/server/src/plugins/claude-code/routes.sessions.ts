@@ -174,6 +174,8 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const b = await body(c, z.object({ title: z.string().transform((t) => t.replace(/\s+/g, ' ').trim()).pipe(z.string().min(1).max(200)) }))
     const s = liveRec(ctx, c.req.param('id')) ?? get(c.req.param('id')) // the live record is the one the runner keeps writing
     s.title = b.title
+    s.titleBy = 'owner'
+    s.titleAt = Date.now()
     save(ctx, s, true) // the chat card follows (syncCard)
     if (s.sdkSessionId && !s.forkOnResume && !s.remote && !s.profile && (s.engine ?? 'claude-code') === 'claude-code') await sdkSessions.rename(s.sdkSessionId, b.title, { dir: sdkCwd(s) }).catch(() => {}) // Claude Code's own session name too (what /resume lists); never the owner's adopted original
     return c.json({ title: s.title } satisfies CodeRenameRes)
