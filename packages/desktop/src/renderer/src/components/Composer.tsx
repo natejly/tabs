@@ -6,6 +6,7 @@ import { notifyError, useActivePanelItem, useApp } from '../context'
 import { cardInView, revealCard } from '../lib/transcriptScroll'
 import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, needsActConfirmation } from '@boathouse/protocol'
 import { isModeCycleKey, modeOf, modePatch, nextMode, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
+import { enterSend, isApproveKey } from '../lib/choiceKeys'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
 import { editQueued } from '../lib/queuedEdit'
@@ -549,12 +550,12 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
                 if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
               }
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                if ((e.metaKey || e.ctrlKey) && !hasContent && waiting) return // ⌘↵ in an empty box approves the waiting card (ApprovalCardView listens on the window): send-now must not eat it
+                if (isApproveKey(e, mac) && !hasContent && waiting) return // ⌘↵ in an empty box approves the waiting card (ApprovalCardView listens on the window): send-now must not eat it
                 e.preventDefault()
-                const now = e.metaKey || e.ctrlKey
+                const mode = enterSend(e, mac, devMode), now = mode === 'now' || mode === 'parallel'
                 // Claude Code's send-now with nothing typed: push what is waiting; nothing to do while idle.
                 if (now && !hasContent) { if (busy) void api.sendNow(agentId, isCrew ? undefined : sessionId).catch((err) => setError(errText(err))); return }
-                send(now ? (e.altKey ? 'parallel' : 'now') : devMode && e.altKey ? 'queue' : 'steer')
+                send(mode)
               }
               else if (e.key === 'ArrowUp' && !text && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing && editUp()) e.preventDefault() // like Claude Code: pull the newest waiting message back for editing (nothing waiting: the key does what it always did)
               else if (e.key === 'Escape' && !e.nativeEvent.isComposing && editing) { if (editing) { setText(editing.text); setImages(editing.images); restoring.current = true; setResend((n) => n + 1) } } // cancel the edit: the original goes back in line
