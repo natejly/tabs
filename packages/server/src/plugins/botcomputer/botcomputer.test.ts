@@ -304,3 +304,14 @@ test('real isolation when bubblewrap works: the owner home and data root are not
     } finally { fs.rmSync(secret, { force: true }) }
   } finally { resetSandboxProbe(false); s.cleanup() }
 })
+
+test('the digest lists core approvals an unattended run is waiting on, so none of them is lost to an expiry', () => {
+  const s = setup()
+  try {
+    const real = s.ctx.approvals.pending.bind(s.ctx.approvals)
+    ;(s.ctx.approvals as { pending: unknown }).pending = () => [...real(), { approvalId: 'a1', agentId: s.bot.id, botId: s.bot.id, toolName: 'gmail_send', surface: 'tool', title: 'Send an email', summary: 'To the team: the report' }]
+    const d = buildDigest(s.ctx, s.bot.id, 0)!
+    assert.match(d.text, /Needs you[\s\S]*Send an email/)
+    assert.equal(d.needs, 1)
+  } finally { s.cleanup() }
+})
