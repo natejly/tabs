@@ -12,6 +12,9 @@ export type KeyLike = { key: string; metaKey: boolean; ctrlKey: boolean; altKey:
 export const isKeyLetter = (e: { key: string; code?: string }, l: string): boolean =>
   /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === l : e.code === `Key${l.toUpperCase()}`
 
+/** The platform's app modifier held alone: ⌘ on the Mac (no Ctrl), Ctrl elsewhere (no Win/Super key). The other platform's key never mixes in. */
+export const modOnly = (e: { metaKey: boolean; ctrlKey: boolean }, mac: boolean): boolean => (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
+
 /** Anything the user types into: single-letter shortcuts must never fire here. */
 export const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], .cm-editor, [data-md-editor], .xterm, .screen-frame'
 /** Widgets that use arrows themselves. */
