@@ -2,7 +2,7 @@ import { PreviewCard } from '../PreviewCard'
 import { ProviderLogo } from '../ProviderLogo'
 import { NEEDS_UNATTENDED_MODEL, type Entry, type ManifestItem, type PayReason, type TurnStats } from '@boathouse/protocol'
 import { BackgroundModelFix } from '../BackgroundModelFix'
-import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type ReactNode, memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
 import { backgroundClick } from '../../lib/openClick'
@@ -14,7 +14,7 @@ import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { clipLong } from '../../lib/clipLong'
 import { isQueuedSend, isWaitingSend, sendChipText, useSendMode } from '../../lib/sendState'
 import { pendingActions, usePending } from '../../lib/pendingSends'
-import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
+import { QuoteLine, useChatSelect, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative, formatShort } from '../../lib/format'
 import { artifactHistory } from '../../lib/artifactCards'
@@ -104,9 +104,9 @@ export function Thinking({ summary, streaming, ms }: { summary: string; streamin
 
 function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }> }) {
   const { openInLibrary, settings } = useApp()
-  const { entries } = useContext(ChatEntries)
   const now = useNow(60_000)
-  const hist = useMemo(() => artifactHistory(entries, b.type, b.id), [entries, b.type, b.id])
+  const histKey = useChatSelect((entries) => JSON.stringify(artifactHistory(entries, b.type, b.id)))
+  const hist = useMemo(() => JSON.parse(histKey) as ReturnType<typeof artifactHistory>, [histKey])
   const [flash, setFlash] = useState(false)
   const seen = useRef(b.version)
   useEffect(() => {
@@ -238,10 +238,8 @@ function UserText({ text }: { text: string }) {
 
 /** What the server did with a message sent while the Bot was working, until the Bot's next reply shows it was taken up. */
 function useSendInfo(entry: Entry, unsent?: boolean) {
-  const { entries } = useContext(ChatEntries)
   const mode = useSendMode(entry.entryId)
-  const i = entries.findIndex((e) => e.entryId === entry.entryId)
-  const answered = i >= 0 && entries.slice(i + 1).some((e) => e.body.kind === 'assistant_text' && !e.body.streaming)
+  const answered = useChatSelect((entries) => { const i = entries.findIndex((e) => e.entryId === entry.entryId); return i >= 0 && entries.slice(i + 1).some((e) => e.body.kind === 'assistant_text' && !e.body.streaming) })
   return { unsent, mode, answered } // what the server did (reply mode, entry flags), never a client guess
 }
 
@@ -314,11 +312,12 @@ function SendChip({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
 }
 
 /** `noByline`: the group-chat sender run already shows the name and avatar. */
-export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showAuthor: boolean; noByline?: boolean }) {
+export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showAuthor: boolean; noByline?: boolean }) {
   const { agents, openInLibrary, devMode, navigate, openBeside, tasks } = useApp()
-  const { entries } = useContext(ChatEntries)
   const names = useMentionNames()
   const b = entry.body
+  const quoted = useChatSelect((entries) => b.kind === 'assistant_text' && showsQuote(entries, entry.entryId, b.replyTo))
+  const again = useChatSelect((entries) => (b.kind === 'error' ? retryText(entries) : undefined))
   // A different Bot wrote this than the chat's owner: a crew thread, an invited @Bot reply, a routed reply in the main chat.
   const foreign = !!entry.authorAgentId && entry.authorAgentId !== entry.agentId
   const author = !noByline && (showAuthor || foreign) && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
@@ -378,7 +377,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
       return (
         <div className={`assistant msg${b.held && devMode ? ' held' : ''}`}>
           {byline}
-          {showsQuote(entries, entry.entryId, b.replyTo) && <QuoteLine replyTo={b.replyTo} />}
+          {quoted && <QuoteLine replyTo={b.replyTo} />}
           {b.tag && <MsgTag tag={b.tag} at={entry.createdAt} />}
           {b.proactive?.source === 'routine'
             ? devMode && <MetaRow meta={routineMeta(b, 'assistant_text')!} />
@@ -459,7 +458,6 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
     }
     case 'error': {
       const v = errorView(b, devMode)
-      const again = retryText(entries)
       const actions = <>
         {v.retry && again && <Button type="button" onClick={() => { api.sendPrompt(entry.agentId, again).catch((e) => reportChatError(entry.agentId, e)) }} size="sm">Try again</Button>}
         {v.detail && <details className="quiet-more"><summary>Details</summary><pre>{v.detail}</pre></details>}
@@ -499,4 +497,4 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
     default: // a kind from a newer server
       return <div className="sysline" role="status">This item needs a newer version of Tabs.</div>
   }
-}
+})

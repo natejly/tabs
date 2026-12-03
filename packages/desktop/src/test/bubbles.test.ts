@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { Entry } from '@boathouse/protocol'
-import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from '../renderer/src/components/entries/reactions'
+import { ChatEntries, staticChatEntries, QuoteLine, ReactionBar, ReactionPills } from '../renderer/src/components/entries/reactions'
 import { BubbleWrap } from '../renderer/src/components/entries/BubbleWrap'
 import { bubbleRuns, bubblesOn, sideOf } from '../renderer/src/lib/bubbles'
 import type { RenderItem } from '../renderer/src/lib/groupEntries'
@@ -63,7 +63,7 @@ test('reactions, quote and reply bar render inside a bubble', () => {
     createElement(QuoteLine, { replyTo: 't' }),
     createElement(ReactionPills, { entry: e, reactions }),
     createElement(ReactionBar, { entry: e, reactions, quote: 'answer' }))
-  const html = renderToStaticMarkup(createElement(ChatEntries.Provider, { value: { entries: [target] } },
+  const html = renderToStaticMarkup(createElement(ChatEntries.Provider, { value: staticChatEntries([target]) },
     createElement(BubbleWrap, { side: 'agent', tail: true, children: inner })))
   assert.match(html, /class="bub bub-agent bub-tail"/)
   assert.match(html, /class="quote-line q-user"[^>]*><span class="q-text">earlier question</)
