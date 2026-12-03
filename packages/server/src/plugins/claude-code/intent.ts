@@ -11,7 +11,8 @@ const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9. ]+/g, ' '
 const has = (w: string, re: RegExp): boolean => re.test(w)
 
 const mapEngine = (w: string): CodeEngineId | undefined =>
-  has(w, /\bcodex\b|\bopenai\b|\bchatgpt\b|\bgpt\b/) ? 'codex'
+  has(w, /\bcursor\b/) ? 'cursor-cli' // "cursor", "cursor cli", "cursor agent", "cursor-agent" (the hyphen is a space after norm)
+  : has(w, /\bcodex\b|\bopenai\b|\bchatgpt\b|\bgpt\b/) ? 'codex'
   : has(w, /\bclaude\b|\banthropic\b|^cc$/) ? 'claude-code'
   : undefined
 

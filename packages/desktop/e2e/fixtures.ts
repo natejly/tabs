@@ -19,6 +19,11 @@ process.env.BOATHOUSE_CODEX_HOME = CODEX_HOME
 export const CODEX_HOME_LOG = join(CODEX_HOME, 'codex-home.jsonl') // fakecodex logs the CODEX_HOME it ran under; set here so a worker's server started by an earlier spec has it too (feat-engine-accounts)
 process.env.FAKE_CODEX_HOME_LOG = CODEX_HOME_LOG
 
+/** Cursor is always the scripted fake (server/src/plugins/cursor-cli/fakecursor.mjs) in its own HOME: never the owner's `cursor-agent`, ~/.cursor or Cursor sign-in. */
+export const CURSOR_BIN = join(dirname(fileURLToPath(import.meta.url)), '../../server/src/plugins/cursor-cli/fakecursor.mjs')
+process.env.BOATHOUSE_CURSOR_BIN = CURSOR_BIN
+process.env.BOATHOUSE_CURSOR_HOME = mkdtempSync(join(tmpdir(), 'cursor-e2e-'))
+
 /** Where an agent-driven preview's proxy points in e2e (production: nothing listens). feat-browser-preview-drive.spec.ts listens here and records what arrives. */
 export const PREVIEW_PROXY = '127.0.0.1:5198'
 
