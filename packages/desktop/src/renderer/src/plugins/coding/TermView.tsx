@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useViewActive } from '../../components/KeepAlive'
 import { TERM_PAGE, singleFlight, takeChunk } from './termbuf'
 import { isTermReport } from './termReport'
+import { isCloseKey } from '../../lib/closeKey'
 
 export interface TermPage { text: string; next: number; reset: boolean; source?: 'pty' | 'log' }
 
@@ -125,6 +126,8 @@ export function TermView({ load, open, onData, onResize, surface }: { load: (aft
       t.unicode.activeVersion = '11'
       t.attachCustomKeyEventHandler((e) => {
         // ⌘J (Ctrl+J off the Mac) belongs to the coding tab's terminal toggle: let it bubble out of the terminal untouched.
+        // ⌘W (Ctrl+W off the Mac) closes the tab (lib/closeKey.ts): xterm would send it to the shell as ^W and stop the event before the window sees it.
+        if (isCloseKey(e, /Mac/.test(navigator.platform))) return false
         if (e.type === 'keydown' && e.code === 'KeyJ' && !e.shiftKey && !e.altKey && (/Mac/.test(navigator.platform) ? e.metaKey : e.ctrlKey)) return false
         if (!e.metaKey || e.type !== 'keydown') return true
         if (e.key === 'c' && t.hasSelection()) { void navigator.clipboard.writeText(t.getSelection()).catch(() => {}); return false }
