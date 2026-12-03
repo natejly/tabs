@@ -50,6 +50,7 @@ async function open(page: import('@playwright/test').Page, env: { throwaway: str
   await expect(tab).toBeVisible()
   return tab
 }
+const calls = (page: import('@playwright/test').Page) => page.evaluate(() => (window as unknown as { __calls: { path: string; body: unknown }[] }).__calls)
 const interrupts = async (page: import('@playwright/test').Page) => (await calls(page)).filter((c) => c.path === '/interrupt').length
 
 test.describe('Esc interrupts from anywhere in the coding tab', () => {
@@ -61,9 +62,11 @@ test.describe('Esc interrupts from anywhere in the coding tab', () => {
     await tab.getByText('first task').first().click() // focus lands in the transcript
     await page.keyboard.press('Escape')
     await expect.poll(() => interrupts(page)).toBe(1)
+    await page.waitForTimeout(600) // the first stop settles (a second Esc during it is ignored on purpose)
     await tab.getByTestId('ct-title').focus()
     await page.keyboard.press('Escape')
     await expect.poll(() => interrupts(page)).toBe(2)
+    await page.waitForTimeout(600)
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await page.keyboard.press('Escape')
     await expect.poll(() => interrupts(page)).toBe(3)
