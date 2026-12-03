@@ -216,6 +216,12 @@ const outstanding = (s: Session): string[] => [...s.emitted].filter(([, e]) => e
 const clientTools = (tools: ToolParam[]): ToolParam[] => tools.filter((t) => (t as { input_schema?: unknown }).input_schema && (t as { name: string }).name !== PROMPT)
 const nameOf = (t: ToolParam): string => (t as { name: string }).name
 
+/** When the plan said it is out until (ms), from the CLI's own rate_limit_event. Background turns are refused until then, without spawning a process, so a run neither hammers a spent plan nor counts as an error; they resume by themselves after the reset. */
+let planOut = 0
+export const planLimitedUntil = (now = Date.now()): number => (planOut > now ? planOut : 0)
+export const resetPlanLimit = (): void => { planOut = 0 }
+const resetMs = (i: any): number => { const t = Number(i?.resetsAt); return Number.isFinite(t) && t > 0 ? (t < 1e12 ? t * 1000 : t) : 0 }
+function noteOut(i: any): number { const at = resetMs(i); planOut = Math.max(Date.now() + 60_000, at || Date.now() + 30 * 60_000); return planOut }
 function limitText(i: any): string {
   if (i?.isUsingOverage === true) return 'Your Claude plan is out and the CLI moved to paid extra usage, so Tabs stopped. Nothing else was charged.'
   const t = Number(i?.resetsAt)
@@ -447,7 +453,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     try {
       if (ev.type === 'system' && ev.subtype === 'init') checkInit(s, ev)
       else if (ev.type === 'assistant') { if (ev.error === 'authentication_failed') { deps.onAuth(false); fail(s, new ConfigError(SIGNED_OUT)) } }
-      else if (ev.type === 'rate_limit_event') { const i = ev.rate_limit_info; deps.onLimit?.(i); if (i?.status === 'rejected' || i?.isUsingOverage === true) fail(s, new PlanStop(limitText(i))) } // never fall back to a key
+      else if (ev.type === 'rate_limit_event') { const i = ev.rate_limit_info; deps.onLimit?.(i); if (i?.status === 'allowed' && i?.isUsingOverage !== true && planOut) planOut = 0; if (i?.status === 'rejected' || i?.isUsingOverage === true) fail(s, new PlanStop(limitText(i), 'plan_limit', noteOut(i))) } // never fall back to a key
       else if (ev.type === 'stream_event') onStream(s, ev.event)
       else if (ev.type === 'result') {
         if (s.interrupting) { s.interrupting = false; s.idle = true; return interrupted(s) } // the step we asked it to stop, not a failure
@@ -455,7 +461,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
         const raw = String(ev.result ?? '')
         if (/not logged in|\/login|authentication/i.test(raw)) { deps.onAuth(false); return fail(s, new ConfigError(SIGNED_OUT)) }
         const t = safeProviderText(raw)
-        fail(s, /limit/i.test(raw) ? new PlanStop(`Claude plan limit reached. Nothing else was charged.`) : new ProviderError('Claude plan', undefined, t || 'the Claude CLI reported an error'))
+        fail(s, /limit/i.test(raw) ? new PlanStop(`Claude plan limit reached. Nothing else was charged.`, 'plan_limit', noteOut(null)) : new ProviderError('Claude plan', undefined, t || 'the Claude CLI reported an error'))
       }
     } catch (e) { fail(s, e instanceof Error ? e : new Error(String(e))) }
   }
@@ -723,6 +729,8 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     // toolChoice 'none' has no CLI flag; the loop's final-round note arrives in the tail and the model follows it.
     stream: async (req, h) => {
       gate()
+      const out = req.source && !ATTENDED.has(req.source) ? planLimitedUntil() : 0
+      if (out) throw new PlanStop(`Claude plan limit reached; it resets around ${new Date(out).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}. Nothing else was charged.`, 'plan_limit', out)
       req.paid = { billing: 'subscription' }
       return lock(keyOf(req), () => turn(req, h))
     },
@@ -737,6 +745,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       return true
     },
     runsUnattended: () => deps.enabled(), // must agree with gate()
+    limitedUntil: (_m, source) => (ATTENDED.has(source) ? 0 : planLimitedUntil()),
     stopAll() {
       let n = 0
       for (const s of new Set([...sessions.values(), ...pool.values()])) {
