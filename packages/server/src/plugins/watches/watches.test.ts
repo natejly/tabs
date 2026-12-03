@@ -264,3 +264,29 @@ test('routes: creating and editing are owner-only; Stop all halts polling', asyn
     assert.equal(watchesOf(s.ctx).get(id)!.lastCheckedAt, undefined, 'halted: nothing polled')
   } finally { server.close(); fs.rmSync(repo, { recursive: true, force: true }); s.cleanup() }
 })
+
+test('a spent Claude plan holds a change and delivers it after the reset, with one notice', async () => {
+  const claude = Object.assign(new FakeClaude([]), { until: 0, limitedUntil() { return this.until } })
+  const m = makeCtx(claude, undefined, [botcomputer, watches])
+  const repo = fixtureRepo()
+  try {
+    const bot = m.ctx.agents.create({ name: 'Rowan', kind: 'bot' } as never)
+    m.ctx.agents.update(bot.id, { plugins: ['botcomputer', 'watches'] })
+    const woke: string[] = []
+    let now = Date.now()
+    const opts: TickOpts = { now: () => now, wakeFn: (_c, _w, e) => (woke.push(e.text), true) }
+    createWatch(m.ctx, { agentId: bot.id, kind: 'git', name: 'w', config: { source: repo }, by: 'owner', everyMinutes: 1 })
+    const tick = async (ms: number) => { now = Math.max(now + ms, Date.now()); await runWatches(m.ctx, new AbortController().signal, opts) }
+    await tick(0)
+    commit(repo, 'during the outage')
+    claude.until = now + 2 * 3_600_000
+    await tick(120_000); await tick(120_000)
+    assert.equal(woke.length, 0, 'held while the plan is out')
+    assert.equal(m.ctx.inbox.list().filter((i) => i.id === `watch-plan:${bot.id}`).length, 1)
+    claude.until = 0
+    await tick(3_700_000)
+    assert.equal(woke.length, 1, 'delivered after the reset')
+    assert.match(woke[0]!, /during the outage/)
+    assert.equal(m.ctx.inbox.list().filter((i) => i.id.startsWith('watch-plan:')).length, 0)
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); m.cleanup() }
+})

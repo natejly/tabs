@@ -13,7 +13,7 @@ export const IMAGE_REJECTED = 'Your ChatGPT plan could not take an image in this
 
 /** An owner-readable stop: describeApiError shows `message` with `code`. Raw provider text stays off it. `config` = a missing key. */
 export class PlanStop extends Error {
-  constructor(message = PLAN_STOPPED, readonly code: string = 'plan_limit') { super(message); this.name = 'PlanStop' }
+  constructor(message = PLAN_STOPPED, readonly code: string = 'plan_limit', readonly resetsAt?: number) { super(message); this.name = 'PlanStop' }
 }
 /** The plan took the request but refused an image (4xx). The loop treats it like any unreadable image: drop the images and retry. */
 export class PlanImageRejected extends PlanStop {

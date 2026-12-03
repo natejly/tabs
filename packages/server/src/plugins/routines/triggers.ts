@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { NEEDS_UNATTENDED_MODEL, stripNoReply, type Agent, type Routine, type RoutineResult, type RoutineTrigger } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { Coll } from '../../db.js'
+import { wakeLimitedUntil, planWaitText } from '../../errors.js'
+import { PlanStop } from '../chatgpt/pay.js'
 import { BudgetError, ConfigError, NeedsUnattendedModel, isTransient } from '../../claude.js'
 import { proactiveExtras } from '../../heartbeat.js'
 import { open, seal } from '../../secrets.js'
@@ -259,6 +261,13 @@ export class Triggers {
       this.logSkip(r, 'Skipped: spending cap reached')
       return drop('usage_paused')
     }
+    const planUntil = r.reminder ? 0 : wakeLimitedUntil(ctx, agent.id)
+    if (planUntil) { // the plan ran out: wait for its reset (the next cron run, or the next event after it) rather than fail and count toward a pause
+      ctx.scheduler.put({ ...r, lastResult: { at: this.now(), outcome: 'rejected', text: 'skipped (plan limit)' } })
+      flag(ctx, this.notifier, r, 'plan', 'the Claude plan is out', planWaitText(planUntil), { href: 'settings:models' })
+      this.logSkip(r, 'Skipped: Claude plan limit')
+      return drop('plan_limit')
+    }
     if (r.trigger.kind === 'plugin' && needsOf(ctx, r)) {
       const m = ctx.plugins.get((r.trigger as { pluginId: string }).pluginId)
       flag(ctx, this.notifier, r, 'needs', `${m?.name ?? 'an app it needs'} is not connected`, `${m?.name ?? 'The app'} is not connected or its sign-in expired.`, m ? { connect: m.id } : {})
@@ -341,6 +350,7 @@ export class Triggers {
     let providerGone = false
     let needsModel = false // the model cannot do background work: the notice carries a picker
     let over = false
+    let planOut = 0
     let retry = false
     // ponytail: interrupt() is per Bot, so it also stops an owner chat turn running at that moment; a per-run signal needs loop.ts.
     // Node timers count time asleep on macOS, so the 30 min cap counts awake time by ticks and skips big gaps.
@@ -365,14 +375,15 @@ export class Triggers {
       halted = (e as { code?: string }).code === 'denials_stop'
       report = this.reports.get(runId) // a denied card after routine_report: the report is still the result
       over = !report && e instanceof BudgetError // A7: a spent cap is a skip, not an error: no streak, no pause
-      if (!over) ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: err })
-      failed = !report && !over && !timedOut // a timeout is a stop, not an error streak
+      planOut = !report && e instanceof PlanStop && e.code === 'plan_limit' ? e.resetsAt ?? this.now() + 30 * 60_000 : 0 // out mid-run: same, and the run is skipped until the reset
+      if (!over && !planOut) ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: err })
+      failed = !report && !over && !planOut && !timedOut // a timeout is a stop, not an error streak
       errText = err
       providerGone = e instanceof ConfigError
       needsModel = e instanceof NeedsUnattendedModel
       // One retry for a blip, and only if the run did nothing a repeat could double: every tool it called only reads.
       retry = failed && !retried && !halted && isTransient(e) && onlyReads(ctx, r.id) && !(((ctx.scheduler.get(r.id) as Stored | undefined)?.nextRunAt ?? Infinity) - this.now() < this.retryMs)
-      result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : over ? { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } : { at: this.now(), outcome: 'error', text: err, ...(needsModel ? { code: NEEDS_UNATTENDED_MODEL } : {}) }
+      result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : over ? { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } : planOut ? { at: this.now(), outcome: 'rejected', text: 'skipped (plan limit)' } : { at: this.now(), outcome: 'error', text: err, ...(needsModel ? { code: NEEDS_UNATTENDED_MODEL } : {}) }
       if (timedOut && !report) result = { at: this.now(), outcome: 'error', text: LIMIT_TEXT }
     } finally {
       clearInterval(cap)
@@ -420,17 +431,18 @@ export class Triggers {
       notice = `Routine "${cur.name}" paused after repeated errors. Last error: ${result.text}`
       result = { at: result.at, outcome: 'error', text: 'Paused after repeated errors' }
     }
-    putRun(ctx, r.id, r.agentId, { id: runId, startedAt: t, endedAt: this.now(), status: over ? 'skipped' : failed || (timedOut && !report) ? 'failed' : 'ok', summary: result.outcome === 'quiet' ? 'Ran, nothing to report' : result.text, ...(entryId ? { entryId } : {}) })
+    putRun(ctx, r.id, r.agentId, { id: runId, startedAt: t, endedAt: this.now(), status: over || planOut ? 'skipped' : failed || (timedOut && !report) ? 'failed' : 'ok', summary: result.outcome === 'quiet' ? 'Ran, nothing to report' : result.text, ...(entryId ? { entryId } : {}) })
     ctx.scheduler.put({ ...cur, state, errStreak, lastResult: result }, state === 'done' && cur.state !== 'done' ? 'done' : undefined)
     // The owner hears about a run that did not happen; a good run clears it.
     const paused = state === 'paused' && cur.state === 'active' ? ' Paused after repeated errors.' : ''
     if (over) flag(ctx, this.notifier, cur, 'budget', 'the spending cap was reached', 'The run was cut off when its Bot hit a spending limit.', { href: 'usage' })
+    else if (planOut && !report) flag(ctx, this.notifier, cur, 'plan', 'the Claude plan is out', planWaitText(planOut), { href: 'settings:models' })
     else if (failed && needsModel) flag(ctx, this.notifier, cur, 'provider', "its model can't do background work", `${errText} Pick a model for background work:${paused}`, { href: 'settings:models', title: `${cur.name} didn't run`, fix: { code: NEEDS_UNATTENDED_MODEL, routineId: cur.id } })
     else if (failed && providerGone) flag(ctx, this.notifier, cur, 'provider', 'the model provider is not set up', `${errText}${paused}`, { href: 'settings:models' })
     else if (failed) flag(ctx, this.notifier, cur, 'failed', 'it failed', `${errText}${paused}`)
     else if (timedOut && !report) flag(ctx, this.notifier, cur, 'timeout', 'it ran past the 30 minute limit', 'The run was stopped.')
     if (skipped.length) flag(ctx, this.notifier, cur, 'approval', 'nobody answered an approval in time', `Skipped: ${skipped.join('; ').slice(0, 200)}`)
-    if (!failed && !over && !timedOut && !skipped.length) clearFailures(ctx, cur.id)
+    if (!failed && !over && !planOut && !timedOut && !skipped.length) clearFailures(ctx, cur.id)
     if (notice && !(failed && needsModel)) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: notice })
   }
 
