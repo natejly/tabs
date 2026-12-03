@@ -82,6 +82,19 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
           push(say(`Fake share: ${r.slice(0, 900)}`))
         } catch (e) { push(say(`Fake share failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
       }
+      const rn = /^rename (.+)/is.exec(t.trim()) // e2e: "rename <title>" calls the session's own rename_session tool over MCP, with the tool_use and tool_result rows the CLI would show
+      if (rn && srv && options?.canUseTool) {
+        const args = { title: rn[1]!.trim() }
+        push({ ...base, type: 'assistant', parent_tool_use_id: null, message: { id: 'frn', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'tool_use', id: 'fake-rename', name: 'mcp__boathouse__rename_session', input: args }], stop_reason: null, usage: {} } } as unknown as SDKMessage)
+        const ok = await options.canUseTool('mcp__boathouse__rename_session', args, { signal: options.abortController!.signal, toolUseID: 'fake-rename' } as never)
+        const c = new Client({ name: 'fake-claude', version: '1' })
+        let r = 'not allowed'
+        try {
+          await c.connect(new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: Object.fromEntries(Object.entries(srv.headers).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => String(options.env?.[n] ?? ''))])) } }))
+          if (ok?.behavior === 'allow') r = ((await c.callTool({ name: 'rename_session', arguments: args })) as { content: { text?: string }[] }).content.map((x) => x.text ?? '').join(' | ')
+        } catch (e) { r = `failed: ${String(e).slice(0, 160)}` } finally { void c.close().catch(() => undefined) }
+        push({ ...base, type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'fake-rename', content: r }] } } as unknown as SDKMessage)
+      }
       const ag = /^agents (\d+)$/i.exec(t.trim()) // e2e: "agents N" launches N background subagents the way the CLI does (Agent call, "Async agent launched" result, task_started) and ends the turn
       if (ag) for (let k = 1; k <= +ag[1]!; k++) {
         push({ ...base, type: 'assistant', parent_tool_use_id: null, message: { id: `fa${k}`, type: 'message', role: 'assistant', model: 'x', content: [{ type: 'tool_use', id: `fa-${k}`, name: 'Agent', input: { description: `Fake agent ${k}`, prompt: 'x' } }], stop_reason: null, usage: {} } } as unknown as SDKMessage)

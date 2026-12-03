@@ -39,5 +39,7 @@ export async function nameSession(ctx: Ctx, id: string, prompt: string, placehol
   const s = liveRec(ctx, id) ?? sessions(ctx).get(id)
   if (!title || !s || s.title !== placeholder || s.discardedAt) return
   s.title = title
+  s.titleBy = 'auto'
+  s.titleAt = Date.now()
   save(ctx, s, true) // the chat card and the tab follow
 }

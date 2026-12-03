@@ -780,6 +780,7 @@ export function classify(i: PolicyInput): R {
     case 'Bash': return worst(commandRules(i, s(i.toolInput.command)))
     case 'mcp__boathouse__delegate_task': case 'mcp__boathouse__task_send': case 'mcp__boathouse__task_cancel': return G(`${i.toolName} starts or steers a helper session the owner sees: the session's own mode decides`) // never early-allowed (prompts.ask): Ask cards it, Skip waives it, as for any MCP tool
     case 'mcp__boathouse__send_to_owner': return A('shows the owner a file from the session folder; the tool checks the path and type')
+    case 'mcp__boathouse__rename_session': return A('renames this session only; the tool validates the title and refuses a recent owner name')
     default: return G(`${i.toolName} is not a known tool`)
   }
 }

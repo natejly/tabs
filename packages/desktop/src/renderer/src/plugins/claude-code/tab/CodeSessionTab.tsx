@@ -251,8 +251,17 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   useEffect(() => { if (browserDone && live) void run.reload() }, [browserDone]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
   const hint = s ? `${engineLabel(s)} · ${s.scratch ? 'scratch folder, no project' : s.repoId}${s.machineLabel ? ` · ${s.machineLabel}` : ''}` : undefined
   useEffect(() => { if (hint) stageDispatch({ t: 'patch', id: tab.id, patch: { hint } }) }, [hint, tab.id])
+  // The agent's own rename (its rename_session tool) re-reads the session at once, so the new name does not wait for the poll.
+  const renamedDone = (() => { const ids = new Set(events.filter((e) => e.kind === 'tool_use' && e.name.endsWith('rename_session')).map((e) => (e as { id: string }).id)); return events.filter((e) => e.kind === 'tool_result' && ids.has(e.toolUseId)).length })()
+  useEffect(() => { if (renamedDone && live) { void run.reload(); emit('code:update', { sessionId: id }) } }, [renamedDone]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
   const title = s?.title
-  useEffect(() => { if (title && tab.title === 'Coding session') stageDispatch({ t: 'patch', id: tab.id, patch: { title } }) }, [title, tab.id, tab.title]) // opened from a notification, before the title was known
+  const seen = useRef<{ id: string; title: string } | null>(null) // the last title the server gave this session: only a change on the server moves the tab (an owner's optimistic rename must not be undone by a stale read)
+  useEffect(() => {
+    if (!title) return
+    const prev = seen.current?.id === id ? seen.current.title : undefined
+    seen.current = { id, title }
+    if (tab.title === 'Coding session' || (prev !== undefined && prev !== title && tab.title !== title)) stageDispatch({ t: 'patch', id: tab.id, patch: { title } })
+  }, [title, id, tab.id, tab.title])
 
   if (gone) return <div className="ct"><div className="ct-body"><EmptyState title="This session no longer exists" /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
