@@ -6,7 +6,8 @@ import { CtxWeakMap } from '../../rawctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { instanceName } from '../../instance.js'
-import { sessions } from './store.js'
+import { repoOf, sessions } from './store.js'
+import { machineLabel } from './machines.js'
 
 // Another computer's own Tabs server owns the sessions started on it. This server links to it (a paired token, owner grant, scope `code`) and acts as a control plane:
 // it lists, starts, watches, steers, approves and stops those sessions THROUGH that server. Nothing of this server's provider credentials or logins is ever sent; the session uses the other computer's own.
@@ -187,12 +188,21 @@ export async function relay(ctx: Ctx, p: PeerRow, c: Context, path: string, opts
   }
 }
 
+/** A repo id is this server's own record: the other server has no such id. One registered for the peer's own computer (through its daemon, the old "daemon row" pick) is its folder, sent as a path; one on any other computer cannot run there. */
+function pathOnPeer(ctx: Ctx, p: PeerRow, repoId: string): string {
+  const repo = repoOf(ctx, repoId)
+  if (!repo) throw new HttpError(400, 'That folder is not an approved repo. Add it first.')
+  const m = repo.machineId // undefined: this server's own computer
+  if (m && (m === `${PEER_PREFIX}${p.id}` || (p.machine && p.machine.id !== 'local' && m === p.machine.id))) return repo.path
+  throw new HttpError(400, `"${repo.label}" is a folder on ${m ? machineLabel(ctx, m) : 'this computer'}, not on ${p.name}. Pick a folder on ${p.name} (browse it).`)
+}
+
 /** Start a session on the linked server (it creates and owns it, with its own Claude login). Only the fields the start box sets travel; Bots, staged files and this server's repo ids do not exist there. */
 export async function startOnPeer(ctx: Ctx, p: PeerRow, b: Record<string, unknown>, by: string): Promise<{ status: number; body: unknown }> {
   if (b.stage || (Array.isArray(b.attachments) && b.attachments.length)) throw new HttpError(400, `Files cannot be sent to ${p.name} yet. Start without them.`)
   if (b.botId) throw new HttpError(400, `A Bot on this computer cannot join a session that ${p.name} owns.`)
-  if (b.repoId) throw new HttpError(400, `Pick a folder on ${p.name} (browse it), not a repo from this computer.`)
-  const { machineId: _m, botId: _b, stage: _s, attachments: _a, repoId: _r, ...rest } = b
+  const { machineId: _m, botId: _b, stage: _s, attachments: _a, repoId, ...rest } = b
+  if (repoId) rest.path = pathOnPeer(ctx, p, String(repoId))
   let r: Response
   try { r = await call(ctx, p, '/api/claude-code/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rest) }, 60_000) } catch (e) { throw new HttpError(503, `${reasonOf(e, p.name)}, so nothing was started.`) }
   const body = (await r.json().catch(() => ({}))) as { id?: string; error?: string; message?: string }
