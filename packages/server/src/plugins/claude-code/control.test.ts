@@ -101,12 +101,12 @@ t('a Bot can message, finish and stop its session at any time; message is never 
   assert.match(await x.run(x.agentId, 'code', { action: 'message', prompt: 'hi', session: s.id }), /Sent to/)
   assert.match(await x.run(x.agentId, 'code', { action: 'finish', session: s.id }), /Sent to/)
   assert.equal((await x.prepare(x.agentId, { action: 'stop', session: s.id }))._ownerActive, undefined, 'no recent owner input: no card')
-  assert.match(await x.run(x.agentId, 'code', { action: 'stop', session: s.id }), /Stopped/)
+  assert.match(await x.run(x.agentId, 'code', { action: 'stop', session: s.id }), /Ended/)
 })
 
 t('take and give are gone: not an action, not a route', async (x) => {
   const s = await x.start()
-  for (const action of ['take', 'give']) await assert.rejects(x.run(x.agentId, 'code', { action, session: s.id }), /"action" must be one of start, message, finish, stop/)
+  for (const action of ['take', 'give']) await assert.rejects(x.run(x.agentId, 'code', { action, session: s.id }), /"action" must be one of start, message, finish, end, stop/)
   assert.equal((await x.http(`/sessions/${s.id}/take`, 'POST')).status, 404)
   assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', {})).status, 404)
 })
@@ -122,13 +122,13 @@ t('stop after recent owner input: the stop card class (destructive, never waived
   assert.deepEqual([p._ownerActive, p._sensitive], [true, 'override'], 'the Skip floor rides on _sensitive')
   assert.equal(code.destructive!(p), true)
   assert.equal(code.taintGate!(p), false)
-  assert.match(code.summary!(p, undefined as never), /Stop coding session .* in the last 10 minutes/)
+  assert.match(code.summary!(p, undefined as never), /End .* The owner is typing in it/)
   for (const f of [{ decide: true, tainted: false }, { decide: true, tainted: true }, { decide: false, tainted: false }]) {
     assert.deepEqual(gateDecision({ ...f, hit: false, outbound: false, destructive: true, hard: true, planned: false, blocked: false, policy: 'auto' }), { kind: 'gate', force: true })
   }
-  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code.run({ action: 'stop', session: s.id }, { ...(x.tc(x.agentId) as object), authorizedBy } as never), /Not stopped: .*approval card/)
+  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code.run({ action: 'stop', session: s.id }, { ...(x.tc(x.agentId) as object), authorizedBy } as never), /Not ended: .*approval card/)
   assert.equal(sessions(x.ctx).get(s.id)!.live, true, 'still running')
-  assert.match(await code.run({ action: 'stop', session: s.id }, { ...(x.tc(x.agentId) as object), authorizedBy: 'approval' } as never), /Stopped/)
+  assert.match(await code.run({ action: 'stop', session: s.id }, { ...(x.tc(x.agentId) as object), authorizedBy: 'approval' } as never), /Ended/)
   assert.equal(sessions(x.ctx).get(s.id)!.live, false)
 })
 
@@ -152,7 +152,7 @@ t('the owner clock: an owner message sets it on the live record; a Bot message d
 
 t('the code tool and status expose the enum values, queue, wait and timeout', async (x) => {
   const [code, status] = ['code', 'code_status'].map((n) => x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === n)!)
-  assert.deepEqual((code.properties.action as { enum: string[] }).enum, ['start', 'message', 'finish', 'stop', 'join', 'import'])
+  assert.deepEqual((code.properties.action as { enum: string[] }).enum, ['start', 'message', 'finish', 'end', 'stop', 'join', 'import'])
   assert.equal((code.properties.queue as { type: string }).type, 'boolean')
   assert.deepEqual((status.properties.wait as { enum: string[] }).enum, ['any', 'all'])
   assert.equal(status.readOnly, true)
@@ -169,7 +169,8 @@ t('owner-started session (bots: []): no Bot sees it, lists it or can message it;
   assert.deepEqual(visibleTo(x.ctx, x.other), [])
   assert.match(await x.run(x.agentId, 'code_status', {}), /^No coding sessions\.\n1 running session you are not part of: /)
   await assert.rejects(x.run(x.agentId, 'code', { action: 'message', session: s.id, prompt: 'hi' }), /Not sent/)
-  await assert.rejects(x.run(x.agentId, 'code', { action: 'stop', session: s.id }), /Not sent/)
+  assert.match(await x.run(x.agentId, 'code', { action: 'stop', session: s.id }), /Not ended: .*started by the owner.*approval card/, 'ending it needs the owner card, no join first') // see endsession.test.ts
+  assert.equal(sessions(x.ctx).get(s.id)!.live, true, 'and nothing ended')
 })
 
 t('owner-started session (bots: []): a miss and the {} listing name it with the join hint, still unmessageable', async (x) => {
@@ -283,7 +284,7 @@ t('H1 probe: an owner send to a CLOSED session stores the owner-input clock (sto
   assert.equal(ownerActive(sessions(x.ctx).get(s.id)!), true, 'stored too')
   const code = x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === 'code')!
   assert.equal((await x.prepare(x.agentId, { action: 'stop', session: s.id }))._ownerActive, true)
-  assert.match(await code.run({ action: 'stop', session: s.id }, { ...(x.tc(x.agentId) as object), authorizedBy: 'standing' } as never), /Not stopped/)
+  assert.match(await code.run({ action: 'stop', session: s.id }, { ...(x.tc(x.agentId) as object), authorizedBy: 'standing' } as never), /Not ended/)
 })
 
 t('M1 probe: a Bot that is not part of a session cannot start in its ended worktree or resume its SDK id; the owner-side participants can', async (x) => {

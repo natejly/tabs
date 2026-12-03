@@ -75,7 +75,8 @@ export function readIntent(i: { engine?: string; model?: string; effort?: string
 }
 
 /** A follow-up names its session in words: an id, or any part of its title, repo, branch or engine. With no words it is the one live session, else (none live) the latest one. */
-export function pickSession(ctx: Ctx, agentId: string, words: string | undefined, o: { live?: boolean; pool?: Rec[] } = {}): { s: Rec } | { ask: string } {
+export function pickSession(ctx: Ctx, agentId: string, words: string | undefined, o: { live?: boolean; /** Count a sleeping (stale-suspended) session as running: it is resumable, not ended. */ sleeping?: boolean; pool?: Rec[] } = {}): { s: Rec } | { ask: string } {
+  const up = (s: Rec): boolean => !!s.live || (o.sleeping === true && !!s.sleepingAt && s.state !== 'stopped' && s.state !== 'failed')
   const all = (o.pool ?? visibleTo(ctx, agentId)).filter((s) => !s.discardedAt).sort((a, b) => b.createdAt - a.createdAt)
   const w = words?.trim()
   const one = (xs: Rec[]): { s: Rec } | undefined => (xs.length === 1 ? { s: xs[0]! } : undefined)
@@ -89,12 +90,12 @@ export function pickSession(ctx: Ctx, agentId: string, words: string | undefined
     const q = norm(w)
     const fits = (s: Rec): boolean => norm(`${s.title} ${s.repoId} ${s.branch ?? ''} ${engineLabel(s)}`).includes(q) || q.split(' ').filter((x) => x.length > 2).every((x) => norm(`${s.title} ${s.repoId} ${s.branch ?? ''}`).includes(x))
     const hit = all.filter(fits)
-    const live = hit.filter((s) => s.live)
+    const live = hit.filter(up)
     const r = one(hit) ?? one(live)
     if (r) return r
     return { ask: hit.length ? `"${w}" fits more than one session: ${list(hit)}. Ask the owner in plain words which one.` : `No session matches "${w}". ${all.length ? `Sessions: ${list(all)}.` : 'There are none.'}${hit.length ? '' : joinHint(apart(fits))}` }
   }
-  const live = all.filter((s) => s.live)
+  const live = all.filter(up)
   if (live.length === 1) return { s: live[0]! }
   if (live.length > 1) return { ask: `${live.length} sessions are running: ${list(live)}. Ask the owner in plain words which one they mean.` }
   const away = joinHint(apart((s) => !!s.live))

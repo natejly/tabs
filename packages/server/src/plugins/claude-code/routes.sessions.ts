@@ -29,9 +29,9 @@ import { sessionPages } from './browsermcp.js'
 import { ownerSendWith } from './routes.attach.js'
 import { EFFORTS, switchModel } from './modelswitch.js'
 import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
-import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, stop, withdrawQueued } from './runner.js'
+import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, withdrawQueued } from './runner.js'
 import { save } from './save.js'
-import { stoppedByOwner } from './botwake.js'
+import { endSession } from './endsession.js'
 import { peerSessions } from './peers.js'
 import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { endBypassAll } from './sessionctl.js'
@@ -250,8 +250,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/claude-code/sessions/:id/stop', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     get(c.req.param('id'))
-    await stop(ctx, c.req.param('id'), true)
-    stoppedByOwner(ctx, c.req.param('id'))
+    await endSession(ctx, c.req.param('id'), { by: 'owner' }) // the same function a Bot's `code` end uses (endsession.ts)
     return c.json({ ok: true })
   })
   app.post('/api/claude-code/sessions/:id/resume', async (c) => {
