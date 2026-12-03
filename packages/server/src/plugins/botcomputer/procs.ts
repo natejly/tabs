@@ -139,3 +139,20 @@ function prune(ctx: Ctx, agentId: string): void {
   const done = procsOf(ctx).list(agentId).filter((r) => r.status !== 'running').sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
   for (const r of done.slice(LIMITS.keepRecords)) { procsOf(ctx).del(r.id); try { fs.rmSync(logFile(ctx, r), { force: true }) } catch { /* gone */ } }
 }
+
+/** A short read-only command whose output is wanted, not kept: no record, no log file. Same sandbox and env as `run`; killed with its group on timeout. */
+export function execQuiet(ctx: Ctx, o: { agentId: string; command: string; cwd: string; timeoutMs?: number; maxBytes?: number }): Promise<{ output: string; exitCode: number | null; timedOut: boolean }> {
+  const argv = sandboxArgv(ctx, o.agentId, o.command, o.cwd)
+  const clean = Object.fromEntries(Object.entries(scrubbedEnv(homeOf(ctx, o.agentId))).filter(([, v]) => v !== undefined)) as NodeJS.ProcessEnv
+  const opts = { cwd: argv ? undefined : o.cwd, env: clean, detached: true, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'], windowsHide: true }
+  const child = argv ? spawn(argv[0]!, argv.slice(1), opts) : spawn(o.command, { ...opts, shell: true })
+  const max = o.maxBytes ?? 64 * 1024
+  let out = '', timedOut = false
+  const add = (b: Buffer) => { if (out.length < max) out += b.toString('utf8').slice(0, max - out.length) }
+  child.stdout.on('data', add); child.stderr.on('data', add)
+  const timer = setTimeout(() => { timedOut = true; signalGroup(child.pid ?? 0, 'SIGKILL') }, o.timeoutMs ?? 30_000)
+  return new Promise((res) => {
+    child.on('error', () => { clearTimeout(timer); res({ output: '', exitCode: null, timedOut }) })
+    child.on('exit', (code) => { clearTimeout(timer); res({ output: redactSecrets(out), exitCode: code, timedOut }) })
+  })
+}
