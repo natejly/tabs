@@ -6,7 +6,7 @@ import { themeVars } from '../lib/appearance'
 import { summarizeTools } from '../lib/groupEntries'
 import { THEME_IDS, themeById, type ThemeId } from '@boathouse/protocol'
 import { Button } from '../ui'
-import { ChatEntries } from './entries/reactions'
+import { ChatEntries, staticChatEntries } from './entries/reactions'
 import { EntryView } from './entries/EntryView'
 import { ToolGroup } from './entries/ToolGroup'
 import { ApprovalPlaceholder } from './entries/ApprovalCard'
@@ -99,9 +99,10 @@ export function ChatStatesGallery() {
     crews: { crews: [], layout: { order: [], folders: [] } }, exchanges: {}, settings: {},
   }), [])
   const all = useMemo(() => [...Object.values(fx.messages).flat(), ...Object.values(fx.approvals)], [])
+  const allStore = useMemo(() => staticChatEntries(all), [all])
   return (
     <StaticAppProvider value={app}>
-      <ChatEntries.Provider value={{ entries: all }}>
+      <ChatEntries.Provider value={allStore}>
         <div className="cs-page chat bot-scope" id="chat-states" style={botStyle(fx.BOT.color)}>
           <header className="cs-bar">
             <h1>Chat states</h1>

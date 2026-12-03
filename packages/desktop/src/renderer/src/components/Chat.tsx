@@ -7,7 +7,7 @@ import { cardInView, openAtTop, replyLanded, revealCard, type Newest } from '../
 import { chatOrder, isQueuedEntry } from '../lib/queueOrder'
 import { afterFreshDivider, maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { reconcilePending, usePendingSends, withPending } from '../lib/pendingSends'
-import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
+import { chatKey, dropGap, getChat, pinChat, putChat, saveScroll } from '../lib/chatCache'
 import { on } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
 import { moment } from '../lib/moments'
@@ -37,7 +37,7 @@ import { ErrorBoundary } from '../lib/reportError'
 import { redact } from '@boathouse/protocol/redact'
 import { BubbleWrap } from './entries/BubbleWrap'
 import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
-import { ChatEntries, SelectionQuote } from './entries/reactions'
+import { ChatEntries, createChatEntriesStore, SelectionQuote } from './entries/reactions'
 import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { useTextFlow } from '../lib/useTextFlow'
 import { Presence } from './Presence'
@@ -61,7 +61,7 @@ const TAIL = 30 // first paint of a chat draws only this many newest rows; the r
  * A Bot's 1:1 chat, or (a crew selected) the crew thread. The crew view supplies its own `header` (given the pane toggle).
  */
 export function Chat({ header: crewHeader, readOnly = false, bare = false }: { header?: (toggle: React.ReactNode) => React.ReactNode; readOnly?: boolean; /** The top rail carries the name pill, its menu and the panel control: no header here. */ bare?: boolean }) {
-  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, devMode, settings, focusEntry, setFocusEntry, activity, tasks, offline, unread, markRead, toast } = useApp()
+  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, devMode, settings, focusEntry, setFocusEntry, activity, tasks, offline, unread, markRead, toast, patchAgent } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
   const toolStartedRef = useRef<(botId: string) => void>(() => {}) // the live tool_use signal reaches the typing state through this
@@ -72,6 +72,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const working = !crew && !!agent && agent.status !== 'idle' && threadState !== 'idle' // this thread, not another thread of the Bot
   // Every mounted chat (the open one, each split-screen tile) is being read: clear its dot whenever it is flagged, including a flag that lands while it is already open.
   const flagged = unread.has(agentId) || !!agent?.markedUnread
+  const agentRef = useRef(agent); agentRef.current = agent
   const vis = useViewActive(), visRef = useRef(vis); visRef.current = vis // a kept-alive chat that is hidden is not being read
   useEffect(() => { if (flagged && vis) markRead(agentId) }, [flagged, vis, agentId, markRead])
   // Stale-while-revalidate: a cached chat renders on the first frame (no skeleton); load() refreshes it behind.
@@ -139,6 +140,16 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   // Keep the cache current (cheap Map write; storage is debounced inside).
   useEffect(() => { if (loaded && stored.length) putChat(chatKey(agentId, sessionId), { entries: stored, hasMore, hasPrev: false }, fetched.current) }, [loaded, stored, hasMore, agentId, sessionId])
   useEffect(() => { if (!crew) api.prewarm(agentId) }, [agentId, crew])
+  // The global stream writes every Bot's entries into the cache while this chat is hidden: pin it while shown, and on show take what arrived (no round trip), then the stream's `since` replay catches up behind it.
+  useEffect(() => (vis ? pinChat(chatKey(agentId, sessionId)) : undefined), [vis, agentId, sessionId])
+  const wasVis = useRef(vis)
+  useLayoutEffect(() => {
+    const shownNow = vis && !wasVis.current
+    wasVis.current = vis
+    if (!shownNow) return
+    const c = getChat(chatKey(agentId, sessionId))
+    if (c) setEntries((cur) => mergeEntries(cur, c.entries))
+  }, [vis, agentId, sessionId])
 
   // Wait for the transcript so `since` starts from what we already have.
   useEvents(
@@ -165,7 +176,12 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
 
   useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(errText(r.message)) }), [agentId])
   useEffect(() => {
-    const offStop = on('stop-run', () => { if (!visRef.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId, undefined, sessionId)).catch((e) => setError(errText(e))) })
+    const offStop = on('stop-run', () => {
+      if (!visRef.current) return
+      const was = crew ? undefined : agentRef.current?.status // idle at once; the server's agent event confirms, a failure restores it
+      if (was && was !== 'idle') patchAgent(agentId, { status: 'idle' })
+      ;(crew ? api.stopCrew(agentId) : api.interrupt(agentId, undefined, sessionId)).catch((e) => { if (was) patchAgent(agentId, { status: was }); setError(errText(e)) })
+    })
     const offComputer = on('open-computer', () => { if (visRef.current) openPanel(agentId, 'Computer') })
     return () => { offStop(); offComputer() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -322,7 +338,9 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const pageCards = readOnly ? null : <BotPageCards botIds={crew ? crew.memberIds : [agentId]} ownerId={(crew ?? agent)?.id ?? agentId} />
   const senders = useMemo(() => (crew ? senderRuns(items) : null), [items, crew])
 
-  const shared = useMemo(() => ({ entries }), [entries])
+  const shared = useMemo(createChatEntriesStore, [])
+  shared.set(entries) // before the rows render, so they read this frame's entries; they are woken after commit only if their own answer changed
+  useLayoutEffect(() => shared.notify(), [shared, entries])
   const totals = useMemo(() => (devMode ? conversationTotals(entries) : null), [entries, devMode])
 
   // Opening a chat jumps once to its newest waiting card, overriding a restored scroll. Waits for the fresh fetch and the TAIL prepend (it assigns scrollTop and would cancel a smooth scroll).
