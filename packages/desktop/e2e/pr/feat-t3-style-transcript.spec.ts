@@ -113,14 +113,14 @@ test('settled turn: folded behind Worked for, then group, subagent card, thought
   await shot(page, 'settled-expanded', info)
 })
 
-test('running turn: one live row, no animation, no spinner on tools', async ({ page, env }, info) => {
+test('running turn: one live row, only the shared text shimmer, no spinner on tools', async ({ page, env }, info) => {
   test.setTimeout(90_000)
   const tab = await boot(page, env, { events: [...turn1, ...running], state: 'running' })
   const scroll = tab.locator('.ct-scroll')
   const live = scroll.getByTestId('tl-live')
   await expect(live).toContainText('Running pnpm test:integration --runInBand', { timeout: 15_000 })
   await expect(live.getByRole('button')).toContainText('Running pnpm test:integration')
-  expect(await live.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0) // a running row is brighter text, never a shimmer
+  expect(await live.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => (a as CSSAnimation).animationName !== 'shimmer-text').length)).toBe(0) // the running step may wear the shared text shimmer (feat-coding-live-shimmer); nothing else moves
   await expect(scroll.locator('.spinner')).toHaveCount(0)
   await expect(live).toContainText('Waiting on the slow integration tests') // the thought preview above the row
   await page.waitForTimeout(500)
