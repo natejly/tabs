@@ -210,15 +210,16 @@ t("a crash with owner messages in the CLI's queue marks them not delivered: the 
 })
 
 const g8 = new Gate()
-t('a goal queued behind a turn is delivered with a queue event of its own, so the tab clears that bubble', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: g8.promise }, toolResult('t1', 'ok'), say('done'), done({ turns: 1 })], [init(), say('goal set'), done({ turns: 1 }), { wait: new Gate().promise }]], async (x) => {
+t('a goal queued behind a turn is held with its id, shows no queued bubble (the Goal set note is its one marker), and is delivered once at the turn end', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: g8.promise }, toolResult('t1', 'ok'), say('done'), done({ turns: 1 }), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start({ origin: 'user' })
   await waitFor(() => x.get(id).step === 'Running sleep 9')
-  await steer(x.ctx, id, '/goal ship it', 'next', undefined, undefined, { from: 'owner' }, { goal: { text: 'ship it' } } as never)
-  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && /^Owner \(queued\): \/goal ship it/.test(e.text)), 'the tab shows it as a held owner row')
-  assert.deepEqual(x.queueEvents(id), [])
+  await steer(x.ctx, id, '/goal ship it', 'next', undefined, undefined, { from: 'owner' }, { blocks: [], tail: '', refs: [], goal: { id: 'g1', text: 'ship it' } })
+  assert.ok(!events(x.ctx, id).some((e) => e.kind === 'note' && /\/goal ship it/.test(e.text)), 'no bubble for the /goal message')
+  assert.equal(queuedCount(x.ctx, id), 0, 'not counted as a queued message')
   g8.open()
-  await waitFor(() => x.queueEvents(id).length > 0)
-  assert.deepEqual(x.queueEvents(id), [{ state: 'sent', count: 1 }])
+  await waitFor(() => pending(x, 0).some((m) => m.message.content === '/goal ship it'))
+  assert.equal(pending(x, 0).filter((m) => m.message.content === '/goal ship it').length, 1)
+  assert.deepEqual(x.queueEvents(id), [])
 })
 
 t('a message sent to a live session between turns goes in at once: its note is not "(queued)", so the tab never mutes it', [[init(), say('first answer'), done({ turns: 1 }), { wait: new Gate().promise }]], async (x) => {
