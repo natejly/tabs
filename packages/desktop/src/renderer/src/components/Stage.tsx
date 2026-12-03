@@ -12,7 +12,7 @@ import { keyDriven, motionMs, motionToken, withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
 import { clampRatio, cycleLayout, focusedPane, frontCount, stageGet as stageGetNow, itemOf, layoutOf, openPanel, setLayout, shownIds, shownPanes, stageDispatch, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { gridSizes, rects, splitEdgeFor, stackedRects, streamPanes, type PaneRect, type SplitGroup } from '../lib/splitGrid'
-import { MODAL, tabArrow } from '../lib/keynav'
+import { isKeyLetter, MODAL, tabArrow } from '../lib/keynav'
 import { isPage, layoutFor, pickActive, rememberActive, rememberLayout, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
 import { useBotWeb } from '../lib/botWeb'
@@ -205,8 +205,9 @@ export function ChatStage() {
       const mod = (MAC ? e.metaKey : e.ctrlKey) && !(MAC ? e.ctrlKey : e.metaKey)
       const eat = () => { e.preventDefault(); e.stopImmediatePropagation() }
       // ⌘U Chat only, ⌘I Split, ⌘O Full; ⌘⌥1/2/3 are the same three. They never toggle: pressed again in that layout, nothing changes. ⌘U and ⌘I stay out of the editors (underline, italic).
-      const pick = mod && !e.shiftKey && (e.altKey ? ({ Digit1: 'hidden', Digit2: 'split', Digit3: 'full' } as const)[e.code as 'Digit1'] : ({ KeyU: 'hidden', KeyI: 'split', KeyO: 'full' } as const)[e.code as 'KeyU'])
-      if (pick && !(!e.altKey && e.code !== 'KeyO' && (e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]'))) { eat(); if (!e.repeat) setLayout(pick); return }
+      const letter = (['u', 'i', 'o'] as const).find((l) => isKeyLetter(e, l)) // the typed letter, not the key's place: on Dvorak or Colemak the place of ⌘I is ⌘C
+      const pick = mod && !e.shiftKey && (e.altKey ? ({ Digit1: 'hidden', Digit2: 'split', Digit3: 'full' } as const)[e.code as 'Digit1'] : letter && ({ u: 'hidden', i: 'split', o: 'full' } as const)[letter])
+      if (pick && !(!e.altKey && letter !== 'o' && (e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]'))) { eat(); if (!e.repeat) setLayout(pick); return }
       if (mod && e.altKey && s.shown) { // ⌘⌥\ split right (an empty pane to pick into), ⌘⌥⇧\ split below; ⌘⌥[ ⌘⌥] focus the previous / next pane
         if (e.code === 'Backslash') {
           eat()
@@ -218,10 +219,10 @@ export function ChatStage() {
       }
       if (mod && e.shiftKey && !e.altKey) {
         if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
-        if ((e.code === 'KeyB') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
-        if (e.code === 'KeyT') { eat(); if (!e.repeat) stageDispatch({ t: 'reopen', own: (i) => X.current.bots.has(i.botId) }); return }
-        if (e.code === 'KeyI') { eat(); const o = X.current.owner; if (o && !e.repeat) openPanel(X.current.crew ?? o.id, 'Details'); return } // a crew's Details (its members), not its first Bot's
-        if (e.code === 'KeyC' && X.current.codeOn && X.current.owner?.kind === 'bot' && !X.current.crew) { eat(); if (!e.repeat) requestCodeComposer(X.current.owner.id); return }
+        if (isKeyLetter(e, 'b') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
+        if (isKeyLetter(e, 't')) { eat(); if (!e.repeat) stageDispatch({ t: 'reopen', own: (i) => X.current.bots.has(i.botId) }); return }
+        if (isKeyLetter(e, 'i')) { eat(); const o = X.current.owner; if (o && !e.repeat) openPanel(X.current.crew ?? o.id, 'Details'); return } // a crew's Details (its members), not its first Bot's
+        if (isKeyLetter(e, 'c') && X.current.codeOn && X.current.owner?.kind === 'bot' && !X.current.crew) { eat(); if (!e.repeat) requestCodeComposer(X.current.owner.id); return }
         if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) {
           eat()
           const to = s.shown ? stepTab(T.current.map((t) => t.id), F.current, e.code === 'BracketLeft' ? -1 : 1) : undefined

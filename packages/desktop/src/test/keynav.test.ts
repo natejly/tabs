@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { tabArrow, isNavMessage, isTypingTarget, keyAction, listIndex, msgStep, paneSwitchOk, sectionIndex, stepId, turnIndex } from '../renderer/src/lib/keynav'
+import { isKeyLetter, tabArrow, isNavMessage, isTypingTarget, keyAction, listIndex, msgStep, paneSwitchOk, sectionIndex, stepId, turnIndex } from '../renderer/src/lib/keynav'
 
 /** A target whose closest() matches when any listed selector fragment appears in the query. */
 const el = (...frags: string[]) => ({ closest: (s: string) => (frags.some((f) => s.includes(f)) ? {} : null) }) as unknown as EventTarget
@@ -280,4 +280,14 @@ test('tabArrow: other chords and modals are not claimed', () => {
   assert.equal(ta(R, body, cmd, true, true), 0) // a dialog or menu is open
   assert.equal(ta('ArrowDown', body, cmd), 0)
   assert.equal(act(R, body, cmd), null) // never an app action either
+})
+
+test('isKeyLetter: the typed letter wins over the key place, a non-Latin layout falls back to the place', () => {
+  assert.equal(isKeyLetter({ key: 'i', code: 'KeyI' }, 'i'), true) // QWERTY
+  assert.equal(isKeyLetter({ key: 'I', code: 'KeyI' }, 'i'), true) // with Shift
+  assert.equal(isKeyLetter({ key: 'i', code: 'KeyG' }, 'i'), true) // Dvorak: the key that types i
+  assert.equal(isKeyLetter({ key: 'c', code: 'KeyI' }, 'i'), false) // Dvorak: the place of QWERTY I types c (Copy must stay Copy)
+  assert.equal(isKeyLetter({ key: 'ш', code: 'KeyI' }, 'i'), true) // Russian: no Latin letter, so the place stands in
+  assert.equal(isKeyLetter({ key: 'Tab', code: 'Tab' }, 't'), false)
+  assert.equal(isKeyLetter({ key: 'ш' }, 'i'), false)
 })
