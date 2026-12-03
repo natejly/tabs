@@ -85,6 +85,8 @@ export interface ClaudeClient {
   prewarm?(req: TurnRequest): Promise<BetaMessage>
   /** False when this client would refuse a turn of this source on this model. Optional so fakes can omit it. */
   runsUnattended?(model: string, source: string): boolean
+  /** When a background turn on this model could run again (ms), or 0 when it can run now: the Claude plan ran out and named its reset. */
+  limitedUntil?(model: string, source: string): number
   /** Stop only the model step now in flight for this chat, keeping its session and history, so the loop can deliver an owner steer next. False when nothing is in flight or the client cannot. Optional. */
   interrupt?(agentId: string, sessionId: string): boolean
 }
@@ -470,6 +472,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       })
       return out
     },
+    ...(inner.limitedUntil && { limitedUntil: (m: string, s: string) => inner.limitedUntil!(m, s) }),
     ...(inner.runsUnattended && { runsUnattended: (m: string, s: string) => inner.runsUnattended!(m, s) }),
     ...(inner.prewarm && {
       async prewarm(req: TurnRequest) {

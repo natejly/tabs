@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
+import { planWaitText, wakeLimitedUntil } from '../../errors.js'
 import { errMsg, HttpError, regexFilter, uid } from '../../util.js'
 import { limitHit } from '../botcomputer/exec.js'
 import { ensureHome, homeOf, botEmail, ownerSecret, resolveIn } from '../botcomputer/home.js'
@@ -220,6 +221,12 @@ export async function checkWatch(ctx: Ctx, w0: Watch, o: TickOpts = {}): Promise
   const key = `${w.id}:${e.key}`
   if (w.seen.includes(key)) return advance() // the same event twice is one event
   // The Bot cannot act (budget, disk): keep the old baseline so the change is delivered after it resumes.
+  const planUntil = wakeLimitedUntil(ctx, w.agentId, 'routine')
+  if (planUntil) { // the Claude plan ran out: hold the change, say so once, and deliver it after the reset
+    ctx.inbox.publish({ id: `watch-plan:${w.agentId}`, pluginId: 'watches', agentId: w.agentId, kind: 'info', title: 'Watches are waiting for the Claude plan', summary: planWaitText(planUntil), actionable: false, href: `chat/${w.agentId}` })
+    return { ...w, nextAt: Math.max(now + MINUTE, Math.min(planUntil + 5000, now + HOUR)) }
+  }
+  ctx.inbox.retract(`watch-plan:${w.agentId}`)
   if (limitHit(ctx, w.agentId) || ctx.usage.isPaused(w.agentId)) return { ...w, nextAt: now + Math.max(w.everyMs, 10 * MINUTE) }
   // Cooling down after a wake: changes fold into the next event.
   if (w.cooldownUntil && now < w.cooldownUntil) return { ...w, nextAt: Math.max(w.nextAt, w.cooldownUntil) }
