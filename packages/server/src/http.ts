@@ -4,7 +4,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_ENC_DELTA, SSE_ENC_PARAM, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
 import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
@@ -22,7 +22,7 @@ import { hookRoutes } from './hooks.js'
 import { SlotError, slotRoutes } from './slots.js'
 import { feedbackLine } from './feel.js'
 import { recentErrors, recordError } from './errors.js'
-import { enqueueSSE, SSE_HEADERS } from './events.js'
+import { enqueueSSE, entrySender, SSE_HEADERS } from './events.js'
 import { errMsg, HttpError, uid } from './util.js'
 import { redact } from './redact.js'
 import { isWildcardTool, unknownTools } from './snapshot.js'
@@ -192,6 +192,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/events', (c) => {
     const agentId = c.req.query('agentId') || undefined
     const since = Number(c.req.query('since')) || 0
+    const wantsDelta = c.req.query(SSE_ENC_PARAM) === SSE_ENC_DELTA // opt-in: older clients and iOS keep getting full entry frames
     const wantsActivity = c.req.query('activity') === '1' // simple chat only; Dev mode shows the real thinking instead
     const presented = pc(c).get('eventsToken')
     const principal = pc(c).get('principal')!
@@ -199,19 +200,21 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const res = streamSSE(c, async (stream) => {
       if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
       const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }), { onClose: () => stream.abort() }) // a stalled or over-limit reader is cut loose; it reconnects with ?since=
+      const sendEntry = entrySender(send, wantsDelta)
       // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
       const off = ctx.hub.subscribe((ch, p) => {
         if ((ch === 'entry' || ch === 'toolinput') && agentId && (p as Entry).agentId !== agentId) return
         if (ch === 'activity' && !wantsActivity) return
         if (ch === 'inbox') return // server-internal now (tells the phone push it is stale); there is no Inbox to sync
-        send(ch, p)
+        if (ch === 'entry') sendEntry(p as Entry)
+        else send(ch, p)
       })
       stream.onAbort(off)
       const untrack = trackSession(ctx, pc(c).get('principal'), () => stream.abort()) // revoke ends it now; the heartbeat recheck below is the backstop
       stream.onAbort(untrack)
       const replay = ctx.tx.replay(since, agentId)
       if (since > 0 && replay.truncated) send(SSE_RESYNC, {}) // rows older than the replay cap were dropped: the client must refetch, not trust `since`
-      for (const e of replay.entries) send('entry', e)
+      for (const e of replay.entries) sendEntry(e)
       while (!stream.aborted) {
         await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only
         if (stream.aborted || (principal.kind !== 'owner' || principal.via) && recheckToken(ctx, presented!) === 'gone') break // revoked: the stream ends within one heartbeat; no sliding, a half-open stream must not keep a lost device's token alive
