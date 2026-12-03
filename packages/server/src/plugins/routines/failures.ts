@@ -4,11 +4,11 @@ import { kvGet, kvSet } from '../../db.js'
 import type { Notifier, Stored } from './triggers.js'
 
 /** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do, rate limit) never come here. */
-export type Why = 'failed' | 'provider' | 'budget' | 'needs' | 'approval' | 'timeout'
+export type Why = 'failed' | 'provider' | 'budget' | 'needs' | 'approval' | 'timeout' | 'plan'
 
 const PREFIX = 'routine-fail:'
 const id = (routineId: string, why: Why) => `${PREFIX}${routineId}:${why}`
-const WHYS: Why[] = ['failed', 'provider', 'budget', 'needs', 'approval', 'timeout']
+const WHYS: Why[] = ['failed', 'provider', 'budget', 'needs', 'approval', 'timeout', 'plan']
 const countKey = (routineId: string, why: Why) => `routinefail:${routineId}:${why}`
 
 /** Tools a retry may repeat: they only read. Anything else (or unknown) may have sent or changed something. */
