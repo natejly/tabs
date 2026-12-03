@@ -22,6 +22,10 @@ export function ClaudePlan() {
     try { setSt(await fn()); if (changed) providersChanged() } catch (e) { if (e instanceof ApiError && e.status === 403) setHidden(true); else setNote(errText(e)) } finally { setBusy(false) }
   }, [])
   useEffect(() => { void run(api.claudePlan) }, [run])
+  useEffect(() => { // the window numbers move as Claude is used: re-read quietly while this card is open
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void api.claudePlan().then(setSt, () => undefined) }, 60_000)
+    return () => clearInterval(t)
+  }, [])
   const refresh = useCallback(() => void run(api.claudePlan, true), [run])
   if (hidden) return null
   const s = st ? claudeState(st) : null
