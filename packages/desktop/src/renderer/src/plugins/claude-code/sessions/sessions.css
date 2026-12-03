@@ -51,3 +51,16 @@
 /* Wide windows: the list and composer widen a step instead of floating as a narrow column in a big pane. */
 @media (min-width: 1900px) { .ss > :not(.ss-hero), .ss-hero { max-width: 800px; } }
 .ss .ss-tile.ss-helper:not(#x) { padding-left: calc(var(--s-3) + var(--s-5)); } /* a helper sits under its parent, indented: .pane-tile's own padding out-specified the plain .ss-helper rule, so it never moved */
+/* Active sessions: a state chip beside the title; the hover buttons stay over the right edge. */
+.ss-line { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.ss-line .item-title { min-width: 0; }
+.ss-chip { flex: none; font-size: var(--t-11, 11px); line-height: 16px; padding: 0 var(--s-2); border-radius: var(--radius-full); background: var(--surface-2); color: var(--text-2); }
+.ss-chip[data-kind='working'] { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.ss-chip[data-kind='needs'] { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.ss-chip[data-kind='sleeping'] { color: var(--text-3); }
+.ss-act[data-selected] > .ss-row { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent, var(--text-2)); }
+.ss-acts[data-always] { opacity: 1; }
+.ss-tile[data-kind='sleeping'] .ss-main { padding-right: 96px; }
+.ss-endsel { margin-left: auto; color: var(--bad); }
+.stage-panel .ss-act.ss-tile:hover .pane-row .hint, .stage-panel .ss-act.ss-tile:focus-within .pane-row .hint { visibility: visible; } /* beats stagepanels.css, which hides the hint under hover buttons */
+.ss-active + .ss-recent, .ss-active ~ .ss-recent { margin-top: var(--s-4); }

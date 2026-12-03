@@ -19,6 +19,8 @@ import { wantShell } from './sessionLog'
 import { forkAndOpen, openSession } from './Handoff'
 import { detailsApi, viewApi, type ServerPort } from './viewApi'
 import { CcDetails, CcUsage } from './CcDetails'
+import { isActive } from '../sessions/active'
+import { useEndSessions } from '../sessions/EndSessions'
 import { isClaude, taskLive } from './claude'
 import { Tasks } from './Tasks'
 import './details.css'
@@ -69,6 +71,7 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
   const shared = bots ?? codeBotsOf(s)
   const nameOf = (b: string) => agents.find((a) => a.id === b)?.name ?? b
   const choices = handChoices(agents, shared)
+  const ender = useEndSessions(() => emit('code:update', { sessionId: id }))
   const [forkBusy, setForkBusy] = useState(false)
   const [forkErr, setForkErr] = useState<string | null>(null)
   const forkIt = async () => { setForkBusy(true); setForkErr(null); try { await forkAndOpen(s) } catch (e) { setForkErr(errText(e)) } finally { setForkBusy(false) } }
@@ -123,6 +126,14 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
     <aside className="dp" data-testid="code-details" aria-label="Session details">
       <div className="dp-card">
         {!d && <div className="dp-sec"><p className="dp-empty" role="status">{stateLabel || 'Loading…'}</p></div>}
+        {isActive(s) && (
+          <Section label="end">
+            <Button variant="danger" className="dp-end" data-testid="dp-end" onClick={() => void ender.end([s])}>End session</Button>
+            <p className="dp-note">Stops its process. History stays.</p>
+            {ender.dialog}
+          </Section>
+        )}
+
         {hasWorkspace && (
           <Section label="workspace">
             <div className="dp-row static" data-testid="dp-machine"><Icon name="laptop" /><span className="dp-label truncate">{d.machine}</span>
