@@ -36,7 +36,7 @@
 .top-rail .bs-bot-list { overflow-x: auto; scrollbar-width: none; padding: 0 var(--bs-r) 2px 0; margin-bottom: -2px; scroll-padding-inline: var(--bs-r); }
 
 /* A tab: no fill; hover is a rounded pill. 200px wide down to 128px, then the strip scrolls. */
-.top-rail .bs-tab { container-type: inline-size; isolation: isolate; position: relative; flex: 0 1 200px; width: 200px; min-width: 128px; max-width: 200px; height: 28px; margin: 0 0 3px; padding: 0; box-sizing: border-box; border-radius: 8px; background: transparent; box-shadow: none; color: var(--text-2); }
+.top-rail .bs-tab { container-type: inline-size; isolation: isolate; position: relative; flex: 0 1 200px; width: 200px; min-width: 128px; max-width: 200px; height: 28px; margin: 0 0 3px; padding: 0; box-sizing: border-box; border-radius: 8px; background: transparent; box-shadow: none; color: var(--text-3); } /* a resting tab is dimmed, the selected one is full strength (below), so the selected one reads without colour */
 .top-rail .bs-tab:hover { background: var(--tab-hover-bg); color: var(--text); }
 .top-rail .bs-tab .bs-body { padding: 0 4px 0 12px; gap: 8px; font-size: var(--t-12); font-weight: 500; }
 .top-rail .bs-title, .top-rail .bs-site { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; } /* a cut title ends in an ellipsis; the icon (.bs-ico) never shrinks */
@@ -63,7 +63,8 @@
 .top-rail .bs-ud, .top-rail .bs-new { top: 10px; right: 12px; }
 
 /* The active tab, and a split group while one of its chips is active: the Stage's surface, joined to it. */
-.top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on, .top-rail .bs-group[data-on] { height: 35px; margin-bottom: -1px; padding-bottom: 1px; border-radius: var(--bs-r) var(--bs-r) 0 0; background: var(--bs-bg); color: var(--text); z-index: 2; }
+.top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on, .top-rail .bs-group[data-on] { height: 35px; margin-bottom: -1px; padding-bottom: 1px; border-radius: var(--bs-r) var(--bs-r) 0 0; background: var(--bs-bg); color: var(--text); z-index: 2; box-shadow: inset 0 2px 0 var(--accent); } /* the ink bar on top marks the selected tab in both themes (hover has a fill but no bar) */
+.top-rail .bs-tab.on .bs-body { font-weight: 600; }
 .top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on:hover { background: var(--bs-bg); }
 .top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on::before, .top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on::after, .top-rail .bs-group[data-on]::before, .top-rail .bs-group[data-on]::after { content: ''; position: absolute; bottom: 0; width: var(--bs-r); height: var(--bs-r); opacity: 1; right: auto; top: auto; pointer-events: none; }
 .top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on::before, .top-rail .bs-group[data-on]::before { left: calc(-1 * var(--bs-r)); background: radial-gradient(circle at 0 0, transparent calc(var(--bs-r) - 0.5px), var(--bs-bg) var(--bs-r)); }
