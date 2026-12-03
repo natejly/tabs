@@ -23,6 +23,7 @@ import { isActive } from '../sessions/active'
 import { useEndSessions } from '../sessions/EndSessions'
 import { isClaude, taskLive } from './claude'
 import { Tasks } from './Tasks'
+import { GoalSection } from './GoalSection'
 import './details.css'
 import '../../../components/planbars.css'
 
@@ -50,7 +51,7 @@ function Section({ title, label, children, actions }: { title?: string; label: s
   )
 }
 
-export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: boolean; onView(view: 'diff' | 'files' | 'terminal'): void }) {
+export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s: CodeSession; devMode: boolean; onView(view: 'diff' | 'files' | 'terminal'): void; /** The goal as the tab shows it (the owner's change at once, then the server's). */ goal?: CodeSession['goal']; onGoal(text: string | null): Promise<boolean>; goalBusy: boolean }) {
   const id = s.id
   const det = usePoll(() => detailsApi.get(id), 8000, id)
   const git = usePoll(() => gitState(id).catch(() => null), 8000, id)
@@ -126,13 +127,8 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
     <aside className="dp" data-testid="code-details" aria-label="Session details">
       <div className="dp-card">
         {!d && <div className="dp-sec"><p className="dp-empty" role="status">{stateLabel || 'Loading…'}</p></div>}
-        {isActive(s) && (
-          <Section label="end">
-            <Button variant="danger" className="dp-end" data-testid="dp-end" onClick={() => void ender.end([s])}>End session</Button>
-            <p className="dp-note">Stops its process. History stays.</p>
-            {ender.dialog}
-          </Section>
-        )}
+
+        <GoalSection goal={goal} last={s.lastGoal} busy={goalBusy} onSet={onGoal} />
 
         {hasWorkspace && (
           <Section label="workspace">
@@ -246,6 +242,12 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
             <MenuTrigger label="Previous agents" align="start" items={lineageMenu}>
               {(p) => <Button {...p} variant="ghost" className="dp-row" data-testid="dp-lineage"><Icon name="bot" /><span className="dp-label truncate">Previous agents</span><span className="dp-count tnum">{items.length}</span><span className="dp-trail"><Icon name="chevron" /></span></Button>}
             </MenuTrigger>
+          </Section>
+        )}
+        {isActive(s) && (
+          <Section label="end">
+            <Button variant="ghost" size="sm" className="dp-end" data-testid="dp-end" title="Stops its process. History stays." onClick={() => void ender.end([s])}>End session</Button>
+            {ender.dialog}
           </Section>
         )}
       </div>
