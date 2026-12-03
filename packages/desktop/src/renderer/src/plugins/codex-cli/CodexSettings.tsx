@@ -17,6 +17,10 @@ export function CodexSettings() {
     try { setSt(await codexApi.status(fresh)) } catch (e) { if (e instanceof ApiError && e.status === 403) setHidden(true); else setNote(errText(e)) } finally { setBusy(false) }
   }
   useEffect(() => { void check(false) }, [])
+  useEffect(() => { // the plan's bars move as Codex is used: re-read quietly while this page is open
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void codexApi.status().then(setSt, () => undefined) }, 60_000)
+    return () => clearInterval(t)
+  }, [])
   if (hidden) return null
   const badge = !st ? null : st.state === 'ready' ? { text: 'Ready', cls: 'ok' } : st.state === 'not_installed' ? { text: 'Not installed', cls: '' } : st.state === 'signed_out' ? { text: 'Not signed in', cls: '' } : { text: 'Problem', cls: 'bad' }
   return (

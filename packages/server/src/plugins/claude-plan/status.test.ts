@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { FAKE, rig } from './rig.js'
-import { cachedStatus, claudeStatus, planConfig, resetStatus, setPlanConfig } from './status.js'
+import { cachedStatus, claudeStatus, overlay, planConfig, resetStatus, setPlanConfig } from './status.js'
 
 const signedIn = { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'max', email: 'owner@example.com', orgId: 'org-1234', orgName: 'Acme Corp' }
 
@@ -89,4 +89,12 @@ test('13. status: an unreadable auth check keeps the last answer, a real signed-
     await claudeStatus(m.ctx, FAKE); await settle(3)
     assert.equal((await claudeStatus(m.ctx, FAKE)).state, 'signed_out')
   } finally { r.cleanup(); m.cleanup(); resetStatus() }
+})
+
+test('13. status: a run\'s rate_limit_event newer than the usage poll overrides that window; an older one does not', () => {
+  const polled = [{ kind: 'five_hour', status: 'allowed', percent: 10, resetsAt: 9e12 }, { kind: 'seven_day', status: 'allowed', percent: 20 }]
+  const ev = new Map([['five_hour', { kind: 'five_hour', status: 'allowed_warning', percent: 90, resetsAt: 9e12 + 1 }], ['seven_day', { kind: 'seven_day', status: 'allowed', percent: 99 }]])
+  const out = overlay(polled, 1000, ev, new Map([['five_hour', 2000], ['seven_day', 500]]))
+  assert.deepEqual(out.map((w) => [w.kind, w.percent]), [['five_hour', 90], ['seven_day', 20]])
+  assert.deepEqual(overlay([], 0, ev, new Map()).map((w) => w.kind), ['five_hour', 'seven_day']) // no poll yet: the events stand alone
 })
