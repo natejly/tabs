@@ -45,7 +45,7 @@ export function enqueueSSE(write: (event: string, data: string) => Promise<unkno
   const maxBytes = opts.maxBytes ?? SSE_QUEUE_MAX_BYTES
   const maxFrames = opts.maxFrames ?? SSE_QUEUE_MAX_FRAMES
   const timeoutMs = opts.writeTimeoutMs ?? SSE_WRITE_TIMEOUT_MS
-  type Item = { run: () => Promise<unknown>; bytes: number; done: () => void; key?: string; set?: (payload: unknown, size: number) => void }
+  type Item = { run: () => Promise<unknown>; bytes: number; done: () => void; key?: string }
   let queue: Item[] = []
   const keyed = new Map<string, Item>() // queued, not yet started: still replaceable
   let bytes = 0
@@ -93,12 +93,12 @@ export function enqueueSSE(write: (event: string, data: string) => Promise<unkno
   send.after = (job) => enqueue(job, 0)
   /** Coalescing send: if a frame for `key` is still queued (not yet being written), replace its payload with this newer one instead of queueing history. A slow link then drains latest state, not every intermediate version. `encode` runs at write time so a delta is computed against what was actually sent. */
   send.latest = <T,>(key: string, payload: T, size: number, encode: (latest: T) => [string, unknown] | null) => {
+    // A newer state goes to the TAIL, never into the old slot: the client resumes from the highest updatedSeq it saw, so frames must stay in nondecreasing order or a drop would skip the ones it jumped over.
     const q = keyed.get(key)
-    if (q) { q.set!(payload, size); return }
+    if (q) { const i = queue.indexOf(q); if (i >= 0) { queue.splice(i, 1); bytes -= q.bytes; frames-- } keyed.delete(key) }
     if (closed) return
-    let cur = payload
-    let curSize = size
-    const it: Item = { run: () => { const f = encode(cur); if (!f) return Promise.resolve(); let body: string; try { body = JSON.stringify(f[1]) } catch { return Promise.resolve() } return write(f[0], body) }, bytes: size, done: () => {}, key, set: (pl, sz) => { cur = pl as T; bytes += sz - curSize; it.bytes += sz - curSize; curSize = sz } }
+    const cur = payload
+    const it: Item = { run: () => { const f = encode(cur); if (!f) return Promise.resolve(); let body: string; try { body = JSON.stringify(f[1]) } catch { return Promise.resolve() } return write(f[0], body) }, bytes: size, done: () => {}, key }
     if (frames + 1 > maxFrames || bytes + size > maxBytes) { close('overflow'); return }
     keyed.set(key, it)
     queue.push(it); bytes += size; frames++; void pump()
