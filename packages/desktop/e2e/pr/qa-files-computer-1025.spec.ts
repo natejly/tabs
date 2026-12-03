@@ -1,6 +1,5 @@
 import { expect, test } from '../fixtures'
 import { openLibraryFileFull } from '../library'
-import { viewerMenu } from '../viewerMenu'
 
 type Env = { url: string; token: string }
 const api = (env: Env) => async (method: string, path: string, body?: unknown) => {
@@ -11,16 +10,15 @@ const api = (env: Env) => async (method: string, path: string, body?: unknown) =
 const bot01 = async (call: ReturnType<typeof api>) => ((await call('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!.id
 const openFromFiles = (page: import('@playwright/test').Page, name: string) => openLibraryFileFull(page, 'Bot 01', name)
 
-test('fullscreen edit: raw source, save, Escape and Done return to rendered', async ({ page, env }) => {
+test('fullscreen edit: raw source, save, and Preview shows the saved text', async ({ page, env }) => {
   const call = api(env)
   const id = await bot01(call)
   const find = async () => ((await call('GET', `/api/files?agentId=${id}`)) as { id: string; name: string; version: number }[]).find((f) => f.name === 'notes.md')!
   const before = await find()
   const full = await openFromFiles(page, 'notes.md')
-  const live = full.locator('.viewer-doc .md') // the page is showing (View mode); Side by side opens the source editor next to it
-  const edit = { click: () => viewerMenu(page, full, 'Side by side') }
+  const live = full.locator('.ip-pm') // a markdown file opens in Preview, the page you type in
   await expect(live).toBeVisible()
-  await edit.click()
+  await full.getByRole('radio', { name: 'Source' }).click()
   const editor = page.getByLabel('Edit notes.md')
   await expect(editor).toBeVisible()
   await expect(editor).toContainText('# Notes') // raw markdown source, not rendered
@@ -32,16 +30,9 @@ test('fullscreen edit: raw source, save, Escape and Done return to rendered', as
   expect(after.version).toBeGreaterThan(before.version)
   expect((await call('GET', `/api/files/${after.id}`)).text).toContain('QA-MARKER')
 
-  await page.keyboard.press('Escape')
+  await full.getByRole('radio', { name: 'Preview' }).click()
   await expect(editor).toHaveCount(0)
-  await expect(live).toBeVisible()
-  await expect(full).toBeVisible()
-
-  await edit.click()
-  await expect(editor).toBeVisible()
-  await full.getByRole('radio', { name: 'View' }).click() // the toggle is Done
-  await expect(editor).toHaveCount(0)
-  await expect(live).toBeVisible()
+  await expect(live).toContainText('QA-MARKER')
 })
 
 test('fullscreen: the tab × closes the viewer; Esc leaves full screen', async ({ page }) => {
