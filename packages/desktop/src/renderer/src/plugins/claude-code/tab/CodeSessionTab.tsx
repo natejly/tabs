@@ -178,6 +178,23 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [tab.id, mac, id])
+  const escAct = useRef<() => void>(() => {})
+  useEffect(() => { // Esc interrupts the running turn from anywhere in this tab (Claude Code's Esc), not only from the message box. Everything that owns Esc keeps it: open layers, any field or terminal, an edit in progress, the pending request. Registered after the Details handler, so the overlay closes first.
+    const onEsc = (e: KeyboardEvent) => {
+      const el = root.current
+      if (!el || e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+      const st = stageGet()
+      if (!shownIds(st).includes(tab.id)) return
+      const t = e.target as HTMLElement | null
+      if (!t || !(el.contains(t) || (t === document.body && st.current === tab.id))) return
+      if (modalOpen() || document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], .palette, [data-esc-owner]')) return
+      if (isTypingTarget(t) || t.closest('.ct-dock, .ct-ask, [role="separator"]') || el.querySelector('[data-editing]')) return
+      e.preventDefault()
+      escAct.current()
+    }
+    window.addEventListener('keydown', onEsc)
+    return () => window.removeEventListener('keydown', onEsc)
+  }, [tab.id])
   useEffect(() => { // ⌘J: focus follows the dock, and the choice survives the tab remounting
     setDockOpen(id, dock)
     if (dockFirst.current) { dockFirst.current = false; return }
@@ -316,6 +333,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const retry = (confirm = false) => void act(() => (s.live ? tabApi.send(id, 'Continue.', false) : codeApi.resume(id, confirm)))
   const lowMem = !!err && /resume anyway/.test(err) // the same prompt the New tab shows for a start
   const hasView = (v: string) => secondaryViews.some((x) => x.id === v && viewAllowed(x, devMode, s)) // Terminal: Dev mode, or a session in the live terminal
+  escAct.current = () => { if (s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) stopTurn() } // an unresponsive turn is the Force stop button's, not Esc's
   keyAct.current = (k) => {
     if (k === 'dock') setDock((o) => !o)
     else if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
