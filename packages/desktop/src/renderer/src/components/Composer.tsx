@@ -549,6 +549,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
                 if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
               }
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if ((e.metaKey || e.ctrlKey) && !hasContent && waiting) return // ⌘↵ in an empty box approves the waiting card (ApprovalCardView listens on the window): send-now must not eat it
                 e.preventDefault()
                 const now = e.metaKey || e.ctrlKey
                 // Claude Code's send-now with nothing typed: push what is waiting; nothing to do while idle.
