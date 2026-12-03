@@ -204,6 +204,9 @@ export async function startOnPeer(ctx: Ctx, p: PeerRow, b: Record<string, unknow
   return { status: r.status, body }
 }
 
+/** The next list from this linked server is read fresh (after a change made through it). */
+export const forgetPeerList = (ctx: Ctx, peerId: string): void => void cache(ctx).delete(peerId)
+
 /** Say which computer a link stands for (a link made through a daemon is for that daemon's computer). */
 export function setPeerMachine(ctx: Ctx, id: string, machine: { id: string; label: string; platform: Platform }): PeerRow {
   const cur = rows(ctx).get(id)
