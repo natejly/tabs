@@ -116,6 +116,7 @@ const codexFakes: FakeQuery[] = []
 const forkFlags: boolean[] = []
 let codexGate = new Gate()
 registerEngine({ id: 'codex', hint: '', enforcesAsk: true, attendedOnly: false, admit: () => {}, status: async () => ({ ready: true, models: [{ id: 'gpt-5.5', label: 'GPT 5.5' }] }), query: ((_c: Ctx, _r: Rec, o: { prompt: AsyncIterable<never>; options: never }) => { forkFlags.push(!!_r.forkOnResume); const f = new FakeQuery(o.prompt, o.options, [init('cx-1', 'gpt-5.5'), { wait: codexGate.promise }]); codexFakes.push(f); return f.asQuery() }) as never, isProcess: () => false })
+registerEngine({ id: 'cursor-cli', hint: '', enforcesAsk: false, admit: () => { throw new Error('Cursor is not installed (test)') }, query: (() => { throw new Error('unused') }) as never, isProcess: () => false }) // the real one finds a Cursor CLI installed on a dev machine
 
 interface X { ctx: Ctx; repo: string; agentId: string; src: Rec; http(p: string, method?: string, body?: unknown, token?: string): Promise<Response> }
 function h(name: string, fn: (x: X) => Promise<void>): void {
