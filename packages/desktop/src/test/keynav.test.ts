@@ -86,7 +86,8 @@ test('Cmd-L and the rest are not taken inside editors (their find, bold, italic)
 
 test('Ctrl-digits are sections on the Mac only', () => {
   assert.equal(act('1', body, { ctrlKey: true }), 'section:1')
-  assert.equal(sectionIndex(act('4', body, { ctrlKey: true })), 3)
+  assert.equal(sectionIndex(act('3', body, { ctrlKey: true })), 2)
+  for (const d of ['4', '5', '9']) assert.equal(act(d, body, { ctrlKey: true }), null, `Ctrl-${d}: only three sections exist`)
   assert.equal(sectionIndex(act('j')), null)
   assert.equal(act('1', body, { ctrlKey: true }, false), null) // Ctrl-1 picks an agent there
   assert.equal(act('1', body, { metaKey: true }), null) // Cmd-digit is the agent switch
