@@ -36,6 +36,7 @@ import { webUrlOf } from '../lib/webTab'
 import { useCloseItem } from './useCloseItem'
 import { BS_MIME } from './BrowserStrip'
 import { PinnedSiteIcon } from './PinnedSiteIcon'
+import { useEnterIds } from '../lib/useEnterIds'
 
 const FOOT: { view: View; label: string; icon: 'library' | 'gear' }[] = [
   { view: 'library', label: 'Library', icon: 'library' },
@@ -249,7 +250,7 @@ export function Sidebar() {
     const st = stateOf(a, active)
     const hex = MATE_COLORS[mateFor(a.id, a.avatar, a.isMain).color]
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names ? a.name : undefined} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)}>
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names ? a.name : undefined} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}${entering.has(a.id) ? ' enter' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)}>
         <PluginPanels slot="rail-avatar" agentId={a.id} fallback={face(a)} />
         {bubble(railBubble(a, pending[a.id], (unread.has(a.id) || !!a.markedUnread) && !active), hex)}
       </Tile>
@@ -418,6 +419,7 @@ export function Sidebar() {
   const recentIds = home ? [home.id, ...model.recent] : model.recent
   // ⌘1-9 open Bots in the order the rail renders them, then the pinned sites; badges come from data-shortcut={slot(id)}.
   const order = [...model.pinned, ...recentIds, ...pins.map((p) => `site:${p.id}`)]
+  const entering = useEnterIds(order) // a Bot that joined the list after it first showed fades in (motion.css .rail-tile.enter)
   const slot = (id: string) => { const n = order.indexOf(id); return n >= 0 && n < 9 ? `agent:${n + 1}` : undefined }
   const orderRef = useRef(order)
   const pinsRef = useRef(pins); pinsRef.current = pins
