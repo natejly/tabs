@@ -60,7 +60,7 @@
 /* Chrome's thin divider after a resting tab; none beside the active tab, a hovered one, or the last. */
 .top-rail .bs-tab:not(.on)::after { content: ''; position: absolute; right: -0.5px; top: 6px; bottom: 6px; width: 1px; background: var(--border-strong, var(--border)); pointer-events: none; }
 .top-rail .bs-tab:hover::after, .top-rail .bs-tab:last-child::after, .top-rail .bs-tab:has(+ .bs-tab:hover)::after, .top-rail .bs-tab:has(+ .bs-tab.on)::after, .top-rail .bs-tab:has(+ .bs-group)::after { opacity: 0; }
-.top-rail .bs-ud { top: 10px; right: 12px; }
+.top-rail .bs-ud, .top-rail .bs-new { top: 10px; right: 12px; }
 
 /* The active tab, and a split group while one of its chips is active: the Stage's surface, joined to it. */
 .top-rail :is(.bs-list, .bs-bot-list) > .bs-tab.on, .top-rail .bs-group[data-on] { height: 35px; margin-bottom: -1px; padding-bottom: 1px; border-radius: var(--bs-r) var(--bs-r) 0 0; background: var(--bs-bg); color: var(--text); z-index: 2; }
