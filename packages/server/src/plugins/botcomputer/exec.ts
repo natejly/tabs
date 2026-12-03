@@ -9,6 +9,7 @@ import { errMsg, uid } from '../../util.js'
 import { push } from '../notify/push.js'
 import { diskUsage, ensureHome, forgetUsage, homeOf, resolveIn } from './home.js'
 import { classify, isProtectedBranch, type RiskKind } from './policy.js'
+import { hostedElsewhere, remoteInfoOf } from './remote.js'
 import { run, running, stopAll, tailOf, logFile, LIMITS, type ProcRec } from './procs.js'
 import { actionsOf, logActivity, saveSettings, settingsOf, type BotComputer, type QueuedAction } from './state.js'
 
@@ -33,7 +34,8 @@ export function limitHit(ctx: Ctx, agentId: string, now = Date.now()): string | 
   else if (cur.dailyMinutes > 0 && msUsedToday(ctx, agentId) >= cur.dailyMinutes * 60_000) { reason = 'minutes'; line = `used its ${cur.dailyMinutes} minutes of computer time for today` }
   else {
     const home = homeOf(ctx, agentId)
-    if (fs.existsSync(home) && diskUsage(home, false, now).bytes > cur.quotaMb * 1024 * 1024) { reason = 'disk'; line = `its computer is over its ${cur.quotaMb} MB of disk` }
+    const rm = remoteInfoOf(agentId)
+    if (rm ? rm.diskMb > cur.quotaMb : fs.existsSync(home) && diskUsage(home, false, now).bytes > cur.quotaMb * 1024 * 1024) { reason = 'disk'; line = `its computer is over its ${cur.quotaMb} MB of disk` }
   }
   if (!reason) return cur.paused?.reason === 'disk' ? (saveSettings(ctx, { ...cur, paused: undefined }), undefined) : undefined
   if (!cur.paused || cur.paused.reason !== reason || cur.paused.day !== day) {
@@ -152,8 +154,8 @@ export async function cloneForBot(ctx: Ctx, i: { agentId: string; source: string
   }
   const name = (i.name ?? path.basename(src).replace(/\.git$/, '')).replace(/[^\w.-]/g, '_').slice(0, 60) || 'repo'
   const dest = path.join(home, 'repos', name)
-  if (fs.existsSync(dest)) throw new Error(`repos/${name} already exists. Use it, or pick another name.`)
-  const cmd = `git -c core.hooksPath=/dev/null -c protocol.ext.allow=never clone --quiet ${shq(source)} ${shq(dest)}`
+  if (!hostedElsewhere(ctx, i.agentId) && fs.existsSync(dest)) throw new Error(`repos/${name} already exists. Use it, or pick another name.`)
+  const cmd = `git -c core.hooksPath=/dev/null -c protocol.ext.allow=never clone --quiet ${shq(source)} ${shq(`repos/${name}`)}`
   const r = await run(ctx, { agentId: i.agentId, command: cmd, cwd: home, timeoutMs: 180_000, noSandbox: true }, signal)
   logActivity(ctx, i.agentId, 'run', `Cloned ${src.slice(0, 100)} into repos/${name} (exit ${r.exitCode})`, false)
   if (r.exitCode !== 0) throw new Error(`git clone failed:\n${r.output.slice(-800)}`)

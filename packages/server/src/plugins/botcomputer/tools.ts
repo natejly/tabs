@@ -3,6 +3,7 @@ import path from 'node:path'
 import { S, str, optNum, type ToolDef } from '../../tools/types.js'
 import { cloneForBot, execForBot, gitBranch, limitHit, msUsedToday, prCommand, procView, protectedCheck, queueAction } from './exec.js'
 import { diskUsage, ensureHome, homeOf, resolveIn } from './home.js'
+import { remoteInfoOf, syncRemote } from './remote.js'
 import { sandboxAvailable, procsOf, running, stopProc, tailOf, logFile } from './procs.js'
 import { AUTONOMY } from './policy.js'
 import { actionsOf, logActivity, settingsOf } from './state.js'
@@ -12,9 +13,11 @@ export function statusOf(ctx: Parameters<NonNullable<ToolDef['when']>>[0], agent
   const s = settingsOf(ctx, agentId)
   const home = homeOf(ctx, agentId)
   const u = fs.existsSync(home) ? diskUsage(home) : { bytes: 0, files: 0, capped: false }
+  const rm = remoteInfoOf(agentId)
   return {
-    home, autonomy: s.autonomy, autonomyLabel: AUTONOMY[s.autonomy].label, isolation: sandboxAvailable() ? 'sandbox' : 'policy',
-    diskMb: Math.round(u.bytes / MB), quotaMb: s.quotaMb, minutesToday: Math.round(msUsedToday(ctx, agentId) / 60_000), dailyMinutes: s.dailyMinutes, dailyUsd: s.dailyUsd,
+    host: rm ? { name: rm.host, error: rm.error ?? null } : null,
+    home: rm?.home || home, autonomy: s.autonomy, autonomyLabel: AUTONOMY[s.autonomy].label, isolation: rm ? rm.isolation : sandboxAvailable() ? 'sandbox' : 'policy',
+    diskMb: rm ? rm.diskMb : Math.round(u.bytes / MB), quotaMb: s.quotaMb, minutesToday: Math.round(msUsedToday(ctx, agentId) / 60_000), dailyMinutes: s.dailyMinutes, dailyUsd: s.dailyUsd,
     spentUsd: Number((ctx.usage.spentToday().perBot[agentId] ?? 0).toFixed(4)), paused: s.paused ?? null,
     processes: running(ctx, agentId).map((r) => procView(ctx, r)), pending: actionsOf(ctx).list(agentId).filter((a) => a.status === 'pending').length,
   }
@@ -26,7 +29,7 @@ export const botComputerTools: ToolDef[] = [
     name: 'computer_status', readOnly: true,
     description: 'Your own computer: where its home folder is, how much disk and run time you have used, your autonomy level, what is running and what is waiting on the owner.',
     properties: {}, required: [], summary: () => 'Check my computer',
-    async run(_i, c) { return JSON.stringify(statusOf(c.ctx, sid(c)), null, 1) },
+    async run(_i, c) { await syncRemote(c.ctx, sid(c)); return JSON.stringify(statusOf(c.ctx, sid(c)), null, 1) },
   },
   {
     name: 'ws_run', strictLast: true,
@@ -68,6 +71,7 @@ export const botComputerTools: ToolDef[] = [
     description: 'List the processes on your computer, or read the end of one process\'s output by id.',
     properties: { id: S('Process id (or its first 8 characters) to read output from') }, required: [], summary: () => 'List my processes',
     async run(i, c) {
+      await syncRemote(c.ctx, sid(c))
       const all = procsOf(c.ctx).list(sid(c)).sort((a, b) => b.startedAt - a.startedAt)
       if (typeof i.id === 'string' && i.id) {
         const r = all.find((x) => x.id === i.id || x.id.startsWith(i.id as string))
