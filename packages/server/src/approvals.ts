@@ -274,8 +274,8 @@ export const inlineOk = (w: { surface: Surface; forced?: boolean; strength?: App
 export const EXPIRED_REASON = 'The approval request expired; the action did not run.'
 
 export class Approvals {
-  /** Unattended approvals expire after this long (H4). Overridable for tests. */
-  ttlMs = UNATTENDED_APPROVAL_TTL_MS
+  /** Unattended approvals wait with no clock: they sit in the owner's Inbox and the Bot's digest until answered (the run holding them is bounded by the routine caps). Set a number to make them expire. */
+  ttlMs = NO_EXPIRY_MS
   /** Owner-turn approvals expire after this long. Overridable for tests. */
   attendedTtlMs = ATTENDED_APPROVAL_TTL_MS
   private coll: Coll<ApprovalRec>
@@ -527,9 +527,10 @@ export class Approvals {
     }
     const ttl = touchid ? TOUCHID_TTL_MS : p.noExpiry ? NO_EXPIRY_MS : unattended ? this.ttlMs : this.attendedTtlMs
     const expiresAt = Date.now() + ttl
+    const shownExpiry = ttl >= NO_EXPIRY_MS ? undefined : expiresAt // a card with no clock shows none
     const rv = await p.review?.().catch(() => undefined)
     const review = rv && JSON.stringify(rv.data).length <= REVIEW_MAX ? rv : undefined
-    const approvalId = addEntry('pending', { expiresAt, ...(unattended ? { unattended: true, rule: ruleFor(p.toolName, p.auditInput ?? p.input) } : {}), ...(review ? { review: { type: review.type, data: review.data } } : {}) })
+    const approvalId = addEntry('pending', { expiresAt: shownExpiry, ...(unattended ? { unattended: true, rule: ruleFor(p.toolName, p.auditInput ?? p.input) } : {}), ...(review ? { review: { type: review.type, data: review.data } } : {}) })
     // Owner-turn cards of the main chat survive a restart (see recover()). Unattended, Touch ID and side-thread cards do not: they are denied at boot as before.
     if (!unattended && !touchid && t.agent.kind === 'bot' && t.tAgentId === t.agent.id && t.mSessionId === t.tSessionId && t.mSessionId === t.agent.currentSessionId) {
       ctx.db.prepare('INSERT OR REPLACE INTO approval_resume(approval_id,bot_id,agent_id,session,tool_use_id,tool_name,surface,digest,source,forced,created_at,expires_at,state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
@@ -702,6 +703,9 @@ export class Approvals {
   }
 
   /** Everything waiting on the owner, newest first: the one list to review or clear. */
+  /** Cards this Bot has open right now: a run waiting on the owner is not awake, so its cap clock stands still. */
+  waitingFor(botId: string): number { let n = 0; for (const w of this.waiters.values()) if (w.botId === botId) n++; return n }
+
   pending(): { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; intent?: string; tabKey?: string; createdAt: number; href: string; inline: boolean; actionHash: string; expiresAt?: number }[] {
     return [...this.waiters].map(([approvalId, w]) => ({ approvalId, agentId: w.agentId, botId: w.botId, toolName: w.toolName, surface: w.surface, title: w.title, summary: w.summary.slice(0, 300), intent: w.intent, tabKey: w.tabKey, createdAt: w.createdAt, href: `chat/${w.homeId}?entry=${w.entryId}`, inline: inlineOk(w), actionHash: w.hash, expiresAt: w.expiresAt })).sort((a, b) => b.createdAt - a.createdAt)
   }
