@@ -113,6 +113,8 @@ test('every app shortcut leaves a page for the app, from the one list in shared/
   assert.equal(press('ArrowUp', 'ArrowUp', { meta: true, alt: true }), true, '⌘⌥↑ previous Bot')
   assert.equal(press('Tab', 'Tab', { control: true }), true, 'Ctrl+Tab recent Bots, on the Mac too')
   assert.equal(press('3', 'Digit3', { control: true }), true, 'Ctrl+3 section on the Mac')
+  for (const d of ['4', '5', '9']) assert.equal(press(d, `Digit${d}`, { control: true }), false, `Ctrl+${d} stays with the page: only three sections`)
+  for (const d of ['1', '9']) assert.equal(press(d, `Digit${d}`, { meta: true }), true, `⌘${d} picks a Bot or site`)
 })
 
 test('editing keys, zoom, Esc and every key without ⌘/Ctrl stay with the page', () => {

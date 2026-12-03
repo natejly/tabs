@@ -1,5 +1,6 @@
 import type { EntryBody } from '@boathouse/protocol'
 import { inEditor } from './inEditor'
+import { VIEWS } from './nav'
 
 /** Keyboard navigation: pure key -> action mapping and list helpers. KeyNav.tsx dispatches the actions. */
 export type KeyLike = { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; target: EventTarget | null }
@@ -96,7 +97,7 @@ export function keyAction(e: KeyLike, mac: boolean, modal: boolean): Action | nu
     return l === 'l' ? 'focus-composer' : l === 'b' ? 'hide-rail' : null // ⌘B too: the editors above and the message-body box (it handles ⌘B first, defaultPrevented) keep bold
   }
   // Ctrl-<digit> jumps to a section on the Mac (off the Mac Ctrl-<digit> already picks an agent).
-  if (mac && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[1-9]$/.test(k)) return `section:${Number(k)}`
+  if (mac && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[1-9]$/.test(k) && Number(k) <= VIEWS.length) return `section:${Number(k)}`
   if (e.metaKey || e.ctrlKey) return null
   if (e.altKey && !e.shiftKey && (k === 'ArrowUp' || k === 'ArrowDown') && emptyComposer(e.target)) return k === 'ArrowUp' ? 'turn-prev' : 'turn-next'
   if (isTypingTarget(e.target)) return null
