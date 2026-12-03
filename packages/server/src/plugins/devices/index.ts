@@ -12,10 +12,11 @@ import { instanceInfo } from '../../instance.js'
 import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
 import { Pairing } from './pairing.js'
+import { dropLinkedPeers, meshRoutes, notifyRevoked, startMesh } from './mesh.js'
 import { phoneClick, pingReason } from './rules.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 
-interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number
+export interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number
   /** Set at pairing from what the code was minted with, never by the device. `owner` makes the token resolve to the owner principal; absent is limited. */
   grant?: 'owner'
   /** Set at pairing from the code, never by the device: the token reaches only the paths this scope allows (auth.ts scopeAllows). */
@@ -27,22 +28,26 @@ interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: 
   /** The token before the last refresh keeps working until `prevValidUntil`, so in-flight requests and open streams survive the swap. */
   prevTokenHash?: string; prevValidUntil?: number
   /** The successor minted by the last refresh, sealed at rest, until a request authenticates with it (the client holds it). A refresh replayed with the previous token returns it again, so a lost response is retryable. */
-  pendingTokenSealed?: string; pendingExpiresAt?: number }
+  pendingTokenSealed?: string; pendingExpiresAt?: number
+  /** Issued for another linked server's client: that server and the client's device id there. Revoking either side revokes both (mesh.ts). */
+  meshOrigin?: { server: string; deviceId: string }
+  /** Origin rows only: the linked servers this device joined, so revoking it tells them. */
+  meshIssued?: string[] }
 
-const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
+export const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 const TOUCH_MS = 60_000
 export const TOKEN_TTL_MS = 30 * 86_400_000
 export const REFRESH_GRACE_MS = 24 * 3_600_000 // the rotated-out token stays valid while its successor is unacknowledged
 const expiryOf = (d: DeviceRow) => d.expiresAt ?? d.lastSeenAt + TOKEN_TTL_MS
 /** An owner-grant device acting as the owner. */
 const isViaDevice = (p: Principal | undefined) => p?.kind === 'owner' && !!p.via
-const grantOf = (d: DeviceRow): PairGrant => d.grant ?? 'device'
+export const grantOf = (d: DeviceRow): PairGrant => d.grant ?? 'device'
 /** The paired device behind a request: its own token, or an owner-grant token that acts as the owner. */
-const deviceIdOf = (p: Principal | undefined) => (p?.kind === 'device' ? p.deviceId : p?.via)
+export const deviceIdOf = (p: Principal | undefined) => (p?.kind === 'device' ? p.deviceId : p?.via)
 const expiredLogged = new CtxWeakMap<Set<string>>() // one device_expired audit per device per process, not one per rejected request
-const rows = (ctx: Ctx) => ctx.store<DeviceRow>('devices')
+export const rows = (ctx: Ctx) => ctx.store<DeviceRow>('devices')
 /** Live devices added (directly or through a chain of owner-grant devices) by `id`. */
-function descendants(ctx: Ctx, id: string): string[] {
+export function descendants(ctx: Ctx, id: string): string[] {
   const out: string[] = [], seen = new Set([id])
   for (let queue = [id]; queue.length;) {
     const cur = queue.shift()!
@@ -63,7 +68,7 @@ function newPhoneTopic(): string {
   return out
 }
 const settings = (ctx: Ctx) => ctx.store<{ id: string; topicSealed?: string; origin?: string }>('device_settings')
-function serveOrigin(ctx: Ctx): string | undefined {
+export function serveOrigin(ctx: Ctx): string | undefined {
   return settings(ctx).get('serve')?.origin
 }
 function rememberServe(ctx: Ctx, url: string): void {
@@ -174,7 +179,26 @@ function commandsView(ctx: Ctx, m: Machine): DeviceCommands {
   return { setting: r.setting, level: r.level, ...(r.follows ? { follows: { id: r.follows.machineId, name: r.follows.label } } : {}), ...(r.capped ? { capped: true } : {}) }
 }
 
+/** Revokes `id` and everything it added (recursively). Returns the rows as they were, for the mesh to tell the other servers. */
+export function revokeTree(ctx: Ctx, id: string, by: string, machineOnly = false): { reset: boolean; revoked: DeviceRow[] } {
+  let reset = false
+  const revoked: DeviceRow[] = []
+  for (const x of [id, ...descendants(ctx, id)]) { // the device, then everything it added (recursively)
+    const row = rows(ctx).get(x)
+    if (row) { rows(ctx).put({ ...row, revokedAt: Date.now() }); revoked.push(row) }
+    ctx.bridge.revokeCredential(x)
+    ctx.bridge.machines.del(x)
+    if (ctx.settings.get().agentBox === x) rawCtx(ctx).settings.put({ agentBox: null }, 'owner') // owner/home revoke resets the safety key in the kernel, not through the plugin's scoped settings
+    for (const a of ctx.agents.list()) if (a.agentBox === x) rawCtx(ctx).agents.update(a.id, { agentBox: null }) // same kernel reset for per-Bot agentBox
+    closeSessions(ctx, x)
+    ctx.audit.log('device_revoked', undefined, { deviceId: x, by, ...(x === id ? {} : { cascadeFrom: id }), ...(machineOnly ? { machineOnly: true } : {}) })
+    if (row && rotatePhoneTopic(ctx, row)) reset = true
+  }
+  return { reset, revoked }
+}
+
 function routes(app: Hono, ctx: Ctx): void {
+  meshRoutes(app, ctx)
   // What this server is (its name, platform and zone), so clients say "sliger-ubuntu" instead of "this Mac". Any signed-in client may ask.
   app.get('/api/instance', (c) => c.json(instanceInfo(ctx.settings.get().instanceName)))
   app.use('/api/bind', ownerOnly)
@@ -224,7 +248,8 @@ function routes(app: Hono, ctx: Ctx): void {
     const d = rows(ctx).get(id)
     if (d && !d.revokedAt) {
       let reset = false
-      for (const x of [id, ...descendants(ctx, id)]) {
+      const tree = [id, ...descendants(ctx, id)]
+      for (const x of tree) {
         const row = rows(ctx).get(x)!
         rows(ctx).put({ ...row, revokedAt: Date.now() })
         ctx.bridge.revokeCredential(x)
@@ -232,6 +257,7 @@ function routes(app: Hono, ctx: Ctx): void {
         ctx.audit.log('device_revoked', undefined, { deviceId: x, by: id, ...(x === id ? { self: true } : { cascadeFrom: id }) })
         if (rotatePhoneTopic(ctx, row)) reset = true
       }
+      dropLinkedPeers(ctx, tree) // otherwise stays local: a phone forgetting one server does not tell the others
       if (reset) return c.json({ ok: true, phoneTopicReset: true })
     }
     return c.json({ ok: true })
@@ -264,19 +290,8 @@ function routes(app: Hono, ctx: Ctx): void {
     // A machine the server knows only from a hello or a credential has no device row: removable here too (it cannot pair until it is), never the home one.
     const machineOnly = !d && !ctx.bridge.isHome(id) && ctx.bridge.known(id)
     if (!machineOnly && (!d || d.revokedAt)) throw new HttpError(404, 'No such device')
-    const by = deviceIdOf(p) ?? 'owner'
-    let reset = false
-    for (const x of [id, ...descendants(ctx, id)]) { // the device, then everything it added (recursively)
-      const row = rows(ctx).get(x)
-      if (row) rows(ctx).put({ ...row, revokedAt: Date.now() })
-      ctx.bridge.revokeCredential(x)
-      ctx.bridge.machines.del(x)
-      if (ctx.settings.get().agentBox === x) rawCtx(ctx).settings.put({ agentBox: null }, 'owner') // owner/home revoke resets the safety key in the kernel, not through the plugin's scoped settings
-      for (const a of ctx.agents.list()) if (a.agentBox === x) rawCtx(ctx).agents.update(a.id, { agentBox: null }) // same kernel reset for per-Bot agentBox
-      closeSessions(ctx, x)
-      ctx.audit.log('device_revoked', undefined, { deviceId: x, by, ...(x === id ? {} : { cascadeFrom: id }), ...(machineOnly ? { machineOnly: true } : {}) })
-      if (row && rotatePhoneTopic(ctx, row)) reset = true
-    }
+    const { reset, revoked } = revokeTree(ctx, id, deviceIdOf(p) ?? 'owner', machineOnly)
+    notifyRevoked(ctx, revoked) // a mesh-issued or origin row is revoked on every linked server too
     return c.json(reset ? { ok: true, phoneTopicReset: true } : { ok: true })
   })
   app.use('/api/devices/*', ownerOnly) // phone + pair/start stay owner-only; list/revoke above are open to paired devices
@@ -326,10 +341,11 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json({ topic, ntfyUrl: `ntfy://ntfy.sh/${topic}` })
   })
   app.post('/api/devices/pair/start', async (c) => {
-    const { url, grant, secrets, label, scope } = z.object({ url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), scope: z.enum(['code']).optional(), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
+    const { url, grant, secrets, label, scope } = z.object({ url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), scope: z.enum(['code', 'mesh']).optional(), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
     // A secrets code is the real owner's alone. An owner-grant device (`via`) may mint a device or owner code; the device that redeems it is its child and goes when it goes.
     const p = c.get('principal' as never) as Principal | undefined
     if (secrets && isViaDevice(p)) return c.json({ error: 'Only the home device can mint a secrets code' }, 403)
+    if (scope === 'mesh' && (grant !== 'owner' || secrets)) return c.json({ error: 'A server-link code is an owner code and carries no secrets' }, 400)
     rememberServe(ctx, url)
     const out = pairing(ctx).start(url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined, scope)
     ctx.audit.log('pair_code_minted', undefined, { grant, ...(scope ? { scope } : {}), canUseSaved: secrets, expiresAt: out.expiresAt }) // never the code; not named `secrets`, which the audit scrubber redacts; an owner-grant minter is stamped as viaDevice
@@ -340,8 +356,9 @@ function routes(app: Hono, ctx: Ctx): void {
 const devices: PluginManifest = {
   capabilities: ['host_shell'], // ctx.bridge only; no host_* tool surface, so the gate is unchanged
   id: 'devices', name: 'Devices', icon: 'laptop', version: '1.0.0', description: 'Paired computers and phones',
-  hidden: true, suggestable: false, defaultEnabled: false, tools: [], hot: [], outbound: [], collections: ['devices', 'device_settings'],
-  start: watchPhone,
+  hidden: true, suggestable: false, defaultEnabled: false, tools: [], hot: [], outbound: [], collections: ['devices', 'device_settings', 'mesh_peers', 'mesh_outbox'],
+  principalScopes: { mesh: ['/api/mesh/'] }, // a link token reaches only the peer routes (plus SCOPE_BASE); each route also checks scope itself
+  start: (ctx) => { const a = watchPhone(ctx), b = startMesh(ctx); return () => { a(); b() } },
   halt: () => 0, // start() only subscribes phone pings, which are not agent work, and approval pings must keep reaching the phone after Stop all: nothing to stop
   publicRoutes, routes,
   // ponytail: linear scan of a handful of rows per request; index by hash if device counts ever grow past dozens.
