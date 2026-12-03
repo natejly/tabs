@@ -1,4 +1,4 @@
-// Mint a one-time pairing code on a headless box: pnpm pair [--owner] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]
+// Mint a one-time pairing code on a headless box: pnpm pair [--owner] [--link] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]
 // Talks only to this server over loopback with the owner token from <data root>/server.json, so the token never leaves the box.
 // Shows the port, data root and grant first and asks before sending anything (the wrong-server guard), then prints the address to enter on the other computer and the code. Prints nothing else secret.
 import { execFileSync } from 'node:child_process'
@@ -10,9 +10,9 @@ import { isTailnetBindHost, type BindStatus, type PairStartResponse } from '../p
 import { dataRootId, resolveDataRoot } from '../packages/protocol/src/dataroot.js'
 import { loadEnvFiles } from '../packages/server/src/config.js'
 
-export interface Opts { codeOnly: boolean; owner: boolean; secrets: boolean; bind: boolean; yes: boolean; label?: string; port: number; dataRoot: string }
+export interface Opts { codeOnly: boolean; owner: boolean; secrets: boolean; /** A server-link code (owner grant, scope mesh): for `pnpm mesh-link` on another Tabs server. */ link?: boolean; bind: boolean; yes: boolean; label?: string; port: number; dataRoot: string }
 
-const USAGE = 'Usage: pnpm pair [--owner] [--code-only] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]\n  --owner     the other computer gets full control (acts as the owner)\n  --code-only the code reaches coding sessions only (for another Tabs server that drives sessions here; use with --owner)\n  --secrets   the other computer may use saved secrets\n  --label     name for the device in Settings > Devices\n  --port      this server\'s port (default: $PORT, else 4000)\n  --bind      set the server\'s Tailscale listener from "tailscale ip -4" when none is set\n  --yes       do not ask for confirmation (required when there is no terminal)'
+const USAGE = 'Usage: pnpm pair [--owner] [--link] [--code-only] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]\n  --owner     the other computer gets full control (acts as the owner)\n  --code-only the code reaches coding sessions only (for another Tabs server that drives sessions here; use with --owner)\n  --link      the code links another Tabs server to this one (run pnpm mesh-link there); implies --owner\n  --secrets   the other computer may use saved secrets\n  --label     name for the device in Settings > Devices\n  --port      this server\'s port (default: $PORT, else 4000)\n  --bind      set the server\'s Tailscale listener from "tailscale ip -4" when none is set\n  --yes       do not ask for confirmation (required when there is no terminal)'
 
 /** Flags only; a bad or unknown one is an error string, never a guess. */
 export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env): Opts | { error: string } {
@@ -23,6 +23,7 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
     if (a === '--owner') o.owner = true
     else if (a === '--secrets') o.secrets = true
     else if (a === '--code-only') o.codeOnly = true
+    else if (a === '--link') { o.link = true; o.owner = true }
     else if (a === '--bind') o.bind = true
     else if (a === '--yes') o.yes = true
     else if (a === '--label' || a === '--port') {
@@ -32,13 +33,14 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
       else o.port = Number(v)
     } else return { error: `Unknown option ${a}.\n${USAGE}` }
   }
+  if (o.link && (o.codeOnly || o.secrets)) return { error: '--link cannot be combined with --code-only or --secrets.' }
   if (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535) return { error: `Not a valid port: ${o.port}.` }
   return o
 }
 
 /** Plain words for what the code lets the other computer do. */
-export function grantText(o: Pick<Opts, 'owner' | 'secrets'> & { codeOnly?: boolean }): string {
-  return `${o.codeOnly ? 'Coding sessions only: start, watch, steer, approve and stop them' : o.owner ? 'Full control of this server, the same as you' : 'Limited access: chat and reading; settings, secrets and installs stay here'}${o.secrets ? '; it can use saved secrets' : ''}`
+export function grantText(o: Pick<Opts, 'owner' | 'secrets'> & { codeOnly?: boolean; link?: boolean }): string {
+  return `${o.link ? 'A link for another Tabs server: it can ask this server about itself and vouch for your phones here; it cannot read chats or run tools' : o.codeOnly ? 'Coding sessions only: start, watch, steer, approve and stop them' : o.owner ? 'Full control of this server, the same as you' : 'Limited access: chat and reading; settings, secrets and installs stay here'}${o.secrets ? '; it can use saved secrets' : ''}`
 }
 
 export class Fail extends Error {}
@@ -123,16 +125,16 @@ export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
   if (!bind.tailnetIp) throw new Fail('The server did not take a Tailscale address.')
   if (bind.restartRequired) throw new Fail(`The Tailscale address ${bind.tailnetIp} is saved but the running server is not listening on it yet. Restart the server, then run pnpm pair again.`)
   const address = `http://${bind.tailnetIp}${o.port === 80 ? '' : `:${o.port}`}`
-  const code = await call<PairStartResponse>('POST', '/api/devices/pair/start', { url: address, grant: o.owner ? 'owner' : 'device', secrets: o.secrets, ...(o.codeOnly ? { scope: 'code' } : {}), ...(o.label ? { label: o.label } : {}) })
+  const code = await call<PairStartResponse>('POST', '/api/devices/pair/start', { url: address, grant: o.owner ? 'owner' : 'device', secrets: o.secrets, ...(o.link ? { scope: 'mesh' } : o.codeOnly ? { scope: 'code' } : {}), ...(o.label ? { label: o.label } : {}) })
   const mins = Math.max(1, Math.round((code.expiresAt - d.now()) / 60_000))
   return [
     '',
     `  Address:  ${address}`,
     `  Code:     ${code.code}`,
-    `  Grants:   ${grantText({ owner: code.grant === 'owner', secrets: code.secrets, codeOnly: o.codeOnly })}`,
+    `  Grants:   ${grantText({ owner: code.grant === 'owner', secrets: code.secrets, codeOnly: o.codeOnly, link: o.link })}`,
     '',
     `The code works once and expires in ${mins} minutes.`,
-    'On the other computer: Settings > Devices > Connect to another Tabs. Enter the address and the code.',
+    o.link ? 'This code is for linking another Tabs server. On that server run: pnpm mesh-link <address above> <code> [--reverse <this server as that one sees it>]' : 'On the other computer: Settings > Devices > Connect to another Tabs. Enter the address and the code.',
     '',
   ]
 }

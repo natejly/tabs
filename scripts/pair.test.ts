@@ -143,3 +143,16 @@ test('guard: the server on the port must own the data root the token came from; 
   assert.deepEqual(ok.health.map((h) => h.url), ['http://127.0.0.1:4100/health'])
   assert.equal(ok.calls.length, 2)
 })
+
+test('--link: parses as an owner code and mints with scope mesh; it cannot be mixed with --code-only or --secrets', async () => {
+  const p = parseArgs(['--link'], ENV) as Opts
+  assert.deepEqual([p.link, p.owner], [true, true])
+  assert.ok('error' in (parseArgs(['--link', '--code-only'], ENV) as object))
+  assert.ok('error' in (parseArgs(['--link', '--secrets'], ENV) as object))
+  assert.match(grantText({ owner: true, secrets: false, link: true }), /^A link for another Tabs server/)
+  const s = fake({ bound: '100.100.0.7' })
+  const out = (await mint(opts({ owner: true, link: true }), s.deps(() => ''))).join('\n')
+  assert.deepEqual(s.calls[1]!.body, { url: 'http://100.100.0.7:4000', grant: 'owner', secrets: false, scope: 'mesh' })
+  assert.match(out, /pnpm mesh-link/)
+  assert.ok(!out.includes(TOKEN))
+})

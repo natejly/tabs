@@ -159,7 +159,9 @@ final class AppState {
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Boathouse", isDirectory: true)
         baseDir = base
-        let loaded = Keychain.load()
+        var loaded = Keychain.load()
+        // A default server, when set and still saved, is what launch opens instead of the last active one.
+        loaded.active = ServerBook.launchURL(active: loaded.active, defaultURL: loaded.defaultURL, saved: loaded.servers.map(\.url))
         // One cache and outbox per backend. The single-server folders from before are moved under the active one.
         let first = loaded.activeCreds?.url ?? URL(string: "about:none")!
         let dir = base.appendingPathComponent("servers/" + BackendKey.id(first), isDirectory: true)
@@ -255,7 +257,7 @@ final class AppState {
             async let loaded: Void = refresh()
             _ = await (checked, loaded)
             recomputeBanner()
-            if !unauthorized { await refreshTokenIfDue(); await replayOutbox() }
+            if !unauthorized { await refreshTokenIfDue(); await replayOutbox(); await syncMeshIfDue() }
         }
         startHealthLoop()
     }
@@ -398,28 +400,117 @@ final class AppState {
     private func noteFailure(_ e: Error) {
         hostReachable = Connection.hostReachable(afterHealthFailure: e)
         healthOK = false
+        if hostReachable == false { tryAlternates() }
+    }
+
+    // MARK: mesh
+
+    private var lastMeshSync: Date?
+    private var meshSyncing = false
+    private var failingOver = false
+    /// One fallback attempt per failure streak; recomputeBanner clears it once the host answers again.
+    private var failoverTried = false
+
+    /// Foreground hook: at most once an hour per launch.
+    private func syncMeshIfDue() async {
+        if let t = lastMeshSync, Date().timeIntervalSince(t) < 3600 { return }
+        await syncMesh()
+    }
+
+    /// Asks the server this phone paired with for a token on every linked server and saves them. Best effort: "no mesh" answers (404, 400, 409) and network errors are silent.
+    func syncMesh() async {
+        guard !meshSyncing else { return }
+        let origin = saved.servers.first { $0.meshOrigin == true && !$0.token.isEmpty } ?? saved.activeCreds.flatMap { $0.token.isEmpty ? nil : $0 }
+        guard let origin else { return }
+        meshSyncing = true; defer { meshSyncing = false }
+        lastMeshSync = Date()
+        let resp: MeshJoinResponse
+        do { resp = try await BoathouseAPI(baseURL: origin.url, token: origin.token).meshJoin() }
+        catch { Self.log.debug("mesh join: no mesh or unreachable"); return }
+        var next = saved   // merge into the list as it is now: the owner may have switched or removed servers while this ran
+        var tombstones = next.removed ?? []
+        func date(_ ms: Double?) -> Date? { ms.map { Date(timeIntervalSince1970: $0 / 1000) } }
+        for r in resp.servers {
+            let s = r.server
+            let addrs = MeshPlan.addresses(for: s)
+            if s.isSelf {
+                guard let i = next.servers.firstIndex(where: { $0.url == origin.url }) else { continue }
+                next.servers[i].serverId = resp.serverId
+                next.servers[i].alternates = addrs.filter { $0 != origin.url }
+                next.servers[i].main = s.main
+                if next.servers[i].instanceName == nil { next.servers[i].instanceName = s.name }
+                tombstones = ServerBook.clearing(url: origin.url, serverId: resp.serverId, from: tombstones)
+                continue
+            }
+            guard let token = r.deviceToken, !token.isEmpty, let primary = addrs.first else { continue }
+            if ServerBook.isRemoved(serverId: s.id, urls: addrs, in: tombstones) { continue }
+            let idx = next.servers.firstIndex(where: { $0.serverId == s.id }) ?? next.servers.firstIndex(where: { addrs.contains($0.url) })
+            if let i = idx {
+                // The active server's sockets hold its current token: keep that one, refresh only what describes it.
+                if next.servers[i].url != next.active {
+                    next.servers[i].token = token
+                    next.servers[i].expiresAt = date(r.expiresAt)
+                    next.servers[i].lastRefreshed = Date()
+                }
+                next.servers[i].serverId = s.id
+                next.servers[i].main = s.main
+                next.servers[i].alternates = addrs.filter { $0 != next.servers[i].url }
+                if next.servers[i].instanceName == nil { next.servers[i].instanceName = s.name }
+            } else {
+                var c = Credentials(url: primary, token: token, lastRefreshed: Date(), expiresAt: date(r.expiresAt), instanceName: s.name)
+                c.serverId = s.id; c.main = s.main; c.alternates = addrs.filter { $0 != primary }
+                next.servers.append(c)
+            }
+        }
+        next.removed = tombstones.isEmpty ? nil : tombstones
+        guard next != saved, Keychain.save(next) else { return }
+        saved = next
+        if let u = creds?.url, let c = next.servers.first(where: { $0.url == u }) { creds = c }
+    }
+
+    /// The host did not answer: try this server's other addresses and move to the first one that accepts this phone's token.
+    private func tryAlternates() {
+        guard !failingOver, !failoverTried, pathOK, let c = creds, !c.token.isEmpty, let alts = c.alternates, !alts.isEmpty else { return }
+        failingOver = true; failoverTried = true
+        Task {
+            defer { failingOver = false }
+            for u in MeshPlan.fallbackOrder(current: c.url, alternates: alts) {
+                guard creds?.url == c.url else { return }   // switched while trying
+                guard !saved.servers.contains(where: { $0.url == u }) else { continue }
+                guard (try? await BoathouseAPI(baseURL: u, token: c.token).me(timeout: 4)) != nil else { continue }
+                guard creds?.url == c.url else { return }
+                try? moveActive(c, to: u, alternates: ([c.url] + alts).filter { $0 != u })
+                return
+            }
+        }
     }
 
     private func recomputeBanner() {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiPreviewOnline") { banner = .none; return } // screenshots against a mock server that answers only some routes
         #endif
+        if hostReachable != false { failoverTried = false }
         banner = Connection.banner(pathOK: pathOK, hostReachable: hostReachable, healthOK: healthOK, unauthorized: unauthorized, reconnecting: streamDropped && phase == .ready)
     }
 
     // MARK: pairing
 
-    func pair(url: URL, code: String) async throws {
+    /// `makeActive: false` (adding a backend by hand) leaves the current server active, unless there is none.
+    func pair(url: URL, code: String, makeActive: Bool = true) async throws {
         let label = UIDevice.current.name
         let r = try await BoathouseAPI.pairComplete(baseURL: url, code: code.trimmingCharacters(in: .whitespacesAndNewlines), label: label)
-        let c = Credentials(url: url, token: r.deviceToken, lastRefreshed: Date(), expiresAt: r.expiresAt.map { Date(timeIntervalSince1970: $0 / 1000) })
+        var c = Credentials(url: url, token: r.deviceToken, lastRefreshed: Date(), expiresAt: r.expiresAt.map { Date(timeIntervalSince1970: $0 / 1000) })
+        c.meshOrigin = true   // paired directly: this server vouches for the rest of the mesh
         var next = saved
+        if let prior = next.servers.first(where: { $0.url == url }) { c.alias = prior.alias; c.instanceName = prior.instanceName; c.serverId = prior.serverId; c.alternates = prior.alternates; c.main = prior.main }
+        next.removed = ServerBook.clearing(url: url, serverId: c.serverId, from: next.removed ?? [])
         next.servers.removeAll { $0.url == url }
         next.servers.append(c)
-        next.active = url
+        let becomeActive = makeActive || saved.activeCreds == nil || creds?.url == url
+        if becomeActive { next.active = url }
         guard Keychain.save(next) else { throw APIError.transport("Could not save the pairing to the Keychain.") }
-        activate(c, next, keepData: creds?.url == url)
-        showPairing = false
+        if becomeActive { activate(c, next, keepData: creds?.url == url); showPairing = false } else { saved = next }
+        Task { await syncMesh() }
     }
 
     /// What joining one node of a join link came to: nil error = paired.
@@ -437,7 +528,10 @@ final class AppState {
         }
         guard let first = paired.first else { return outcomes }
         var next = saved
-        for c in paired { next.servers.removeAll { $0.url == c.url }; next.servers.append(c) }
+        for c in paired {
+            next.removed = ServerBook.clearing(url: c.url, serverId: next.servers.first(where: { $0.url == c.url })?.serverId, from: next.removed ?? [])
+            next.servers.removeAll { $0.url == c.url }; next.servers.append(c)
+        }
         next.active = first.url
         guard Keychain.save(next) else { return outcomes.map { $0.error == nil ? JoinOutcome(name: $0.name, error: "Could not save the pairing to the Keychain.") : $0 } }
         activate(first, next, keepData: creds?.url == first.url) // showPairing stays up: the sheet shows the per-node results
@@ -517,13 +611,17 @@ final class AppState {
     }
 
     /// Removes a server and its token from this phone, and asks the server to revoke it (best effort).
-    func forget(_ c: Credentials, discardUnsent: Bool = false) {
-        Task { await BoathouseAPI(baseURL: c.url, token: c.token).forgetMe() }
+    /// `revoke: false` = the caller already asked the server. `switchTo` (with `useChecked`) is the reachable server chosen to replace a removed active one; nil then means show pairing. `notice` is shown first in the toast.
+    func forget(_ c: Credentials, discardUnsent: Bool = false, revoke: Bool = true, useChecked: Bool = false, switchTo: Credentials? = nil, notice: String? = nil) {
+        if revoke { Task { await BoathouseAPI(baseURL: c.url, token: c.token).forgetMe() } }
         let unsent = unsentCount(for: c)
         var next = saved
         next.servers.removeAll { $0.url == c.url }
+        // Tombstone it so the mesh sync never brings it back; a default that points at it is cleared.
+        next.removed = ServerBook.removing(BookEntry(url: c.url, serverId: c.serverId), addresses: c.alternates ?? [], from: next.removed ?? [])
+        next.defaultURL = ServerBook.defaultAfterRemoving(c.url, current: next.defaultURL)
         let wasActive = c.url == creds?.url
-        let to = wasActive ? next.servers.first : creds
+        let to = wasActive ? (useChecked ? switchTo : next.servers.first) : creds
         next.active = to?.url
         Keychain.save(next)
         if wasActive { activate(to, next) } else { saved = next }
@@ -531,10 +629,37 @@ final class AppState {
         if unsent > 0, !discardUnsent {
             // Unsent messages are the owner's words: keep them (and their files) in the server's folder. The offline copy goes.
             for name in ["cache", "stream-cursor.json"] { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
-            show(unsent == 1 ? "1 unsent message was kept. It goes out if you pair this server again." : "\(unsent) unsent messages were kept. They go out if you pair this server again.")
+            let kept = unsent == 1 ? "1 unsent message was kept. It goes out if you pair this server again." : "\(unsent) unsent messages were kept. They go out if you pair this server again."
+            show(notice.map { $0 + " " + kept } ?? kept)
         } else {
             try? FileManager.default.removeItem(at: dir)
+            if let notice { show(notice) }
         }
+    }
+
+    /// Swipe-to-remove: asks the server to revoke this phone's token (short timeout), removes it here either way, and moves to the next reachable backend (or pairing) when it was the active one.
+    func remove(_ c: Credentials, discardUnsent: Bool = false) async {
+        var notice: String?
+        if !c.token.isEmpty {
+            do { try await BoathouseAPI(baseURL: c.url, token: c.token).revokeSelf(timeout: 4) }
+            catch APIError.unauthorized {}   // already revoked there
+            catch { notice = "Removed here, but \(c.displayName) could not be reached, so its token was not revoked there." }
+        }
+        let wasActive = c.url == creds?.url
+        var target: Credentials?
+        if wasActive {
+            for u in ServerBook.nextCandidates(afterRemoving: c.url, in: saved.servers.map(\.url)) {
+                guard let cand = saved.servers.first(where: { $0.url == u }), !cand.token.isEmpty else { continue }
+                if (try? await BoathouseAPI(baseURL: cand.url, token: cand.token).me(timeout: 4)) != nil { target = cand; break }
+            }
+        }
+        forget(c, discardUnsent: discardUnsent, revoke: false, useChecked: wasActive, switchTo: target, notice: notice)
+    }
+
+    /// The server launch opens (nil = the last active one).
+    func setDefault(_ c: Credentials?) {
+        var next = saved; next.defaultURL = c?.url
+        if Keychain.save(next) { saved = next }
     }
 
     /// Messages typed for this server that never reached it.
@@ -551,10 +676,17 @@ final class AppState {
         if saved.servers.contains(where: { $0.url == url }) { throw APIError.server(status: 409, message: "That server is already saved.") }
         do { _ = try await BoathouseAPI(baseURL: url, token: old.token).me() }
         catch APIError.unauthorized { throw APIError.server(status: 401, message: "That server does not know this phone. Pair with it instead.") }
+        try moveActive(old, to: url)
+    }
+
+    /// Re-points the active server at a new address, keeping its cache and unsent messages (shared by Edit address and the mesh fallback).
+    private func moveActive(_ old: Credentials, to url: URL, alternates: [URL]? = nil) throws {
         var c = old; c.url = url
+        if let alternates { c.alternates = alternates }
         var next = saved
         next.servers = next.servers.map { $0.url == old.url ? c : $0 }
         next.active = url
+        if next.defaultURL == old.url { next.defaultURL = url }
         guard Keychain.save(next) else { throw APIError.transport("Could not save to the Keychain.") }
         try? FileManager.default.removeItem(at: storeDir(url))
         try? FileManager.default.moveItem(at: storeDir(old.url), to: storeDir(url))

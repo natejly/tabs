@@ -13,6 +13,14 @@ struct Credentials: Codable, Equatable {
     var alias: String?
     /// The server's own name (GET /api/instance), kept so the list can name servers that are not connected.
     var instanceName: String?
+    /// Mesh fields, all optional so older Keychain blobs still decode.
+    var serverId: String? = nil
+    /// Other addresses of this same server (mesh), tried when the current one is unreachable.
+    var alternates: [URL]? = nil
+    /// True for the server this phone paired with directly: it vouches for the rest of the mesh.
+    var meshOrigin: Bool? = nil
+    /// The owner's main server, as that server reports it.
+    var main: Bool? = nil
     var displayName: String {
         // A bare tailnet name ("nates-macbook-pro.tail912433.ts.net") reads as its first label.
         let host = url.host.map { $0.hasSuffix(".ts.net") ? String($0.split(separator: ".").first ?? "") : $0 }
@@ -24,6 +32,10 @@ struct Credentials: Codable, Equatable {
 struct SavedServers: Codable, Equatable {
     var active: URL?
     var servers: [Credentials] = []
+    /// Backends removed by hand; the mesh sync skips them. Optional so old blobs decode.
+    var removed: [RemovedServer]? = nil
+    /// Opened on launch instead of the last active server, when set and still saved.
+    var defaultURL: URL? = nil
     var activeCreds: Credentials? { servers.first { $0.url == active } }
 }
 
