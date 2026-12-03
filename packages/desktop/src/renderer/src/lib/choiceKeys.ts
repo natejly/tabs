@@ -9,3 +9,7 @@ export function choiceIndex(e: { key: string; metaKey?: boolean; ctrlKey?: boole
 /** Focus is in a field (input, textarea, select or contenteditable): its keys are text, not shortcuts. */
 export const isTyping = (el: Element | null): boolean =>
   !!el && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el as HTMLElement).isContentEditable)
+
+/** ⌘↵ (Ctrl+Enter off the Mac) approves the focused or waiting card. Never with the other platform's modifier (Super+Enter is not it). */
+export const isApproveKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean }, mac: boolean): boolean =>
+  e.key === 'Enter' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
