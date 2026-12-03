@@ -16,6 +16,7 @@
     "wt:prune": "node scripts/wt-prune.mjs",
     "daemon-join": "pnpm --filter @boathouse/daemon exec tsx ../../scripts/daemon-join.ts",
     "pair": "pnpm --filter @boathouse/server exec tsx ../../scripts/pair.ts",
+    "mesh-link": "pnpm --filter @boathouse/server exec tsx ../../scripts/mesh-link.ts",
     "sign-plugin": "pnpm --filter @boathouse/server exec tsx ../../scripts/sign-plugin.ts",
     "ui:ref": "pnpm --filter @boathouse/desktop exec tsx ../../scripts/ui-reference.ts",
     "genui:bench": "pnpm --filter @boathouse/protocol exec tsx --test ../../scripts/genui-bench/gate.test.ts",
