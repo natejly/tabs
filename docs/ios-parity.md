@@ -69,3 +69,6 @@ Gaps:
 - Missions: no plan editor or step review UI on the phone; use the crew chat cards.
 - Per-backend push (ntfy) topics are not split by backend. The backend list is not shared with the desktop's.
 - The old single-server cache is discarded once on first launch; unsent messages move under the active backend.
+
+## Pair once, reach every server
+- iOS pairs with one server, then `POST /api/mesh/join` saves a token for each linked server (hourly on foreground), falls back to a server's other addresses when its host is unreachable, and the Backends list can remove (tombstoned), add by address and code, rename, and set a default. Desktop has no equivalent UI (CLI linking only). Design: docs/specs/pair-once-mesh.md.
