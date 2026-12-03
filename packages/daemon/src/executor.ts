@@ -20,6 +20,7 @@ import { decide } from './permission.js'
 import { startShell } from './shell.js'
 import { resolveCommand, startSpawn, type Spawned } from './spawn.js'
 import type { SpawnGuard } from './spawnreg.js'
+import { supervisionAvailable, type SupervisorHost } from './supervisor.js'
 
 export type DaemonSettings = LocalSettings & { localRoot: string; /** The owner's name for this computer, from the server; used in refusals. */ machineName?: string }
 export interface ExecutorOpts {
@@ -41,6 +42,10 @@ export interface ExecutorOpts {
   /** Spawn registry + watchdog: children are recorded before exec and killed if this daemon dies without cleanup. Unset in tests. */
   spawnGuard?: SpawnGuard
   /** This computer's own Tabs server mints a one-time code-scoped pairing code (unset: no server here, so there is nothing to link). */
+  /** Runs coding sessions' `claude` under their own supervisors so they outlive this daemon (unset: they are plain children, killed with it). */
+  supervisor?: SupervisorHost
+  /** The server this executor serves (a key): what a supervised spawn is filed under, so a restarted daemon hands it back to the same server. */
+  serverKey?: string
   linkOffer?: () => Promise<{ port: number; addrs: string[]; code: string }>
 }
 /** Said when a redelivered frame was picked up by a daemon that died before it finished. */
@@ -218,13 +223,21 @@ export function createExecutor(o: ExecutorOpts) {
       if (!command) return refuse(id, `${basename(f.command)} is not installed on this computer`)
       try { o.spawnGuard?.intent(id, f.env?.BOATHOUSE_SESSION_ID) } catch (e) { return refuse(id, `Could not record this process on this computer: ${(e as Error).message}`) }
       let sp!: Spawned
-      try { sp = startSpawn({ ...f, cwd }, command, send, o.spawnGuard) } catch (e) { o.spawnGuard?.exited(id); throw e }
+      const supervise = !!o.supervisor && !!o.serverKey && f.replay === true && !f.pty && supervisionAvailable()
+      try {
+        if (supervise) { // a coding session's claude: its own supervisor, so a daemon restart does not end it
+          const env: Record<string, string> = { ...(f.env ?? {}), BOATHOUSE_SPAWN_ID: id }
+          if (!env.PATH) env.PATH = process.env.PATH ?? '/usr/bin:/bin'
+          const sup = await o.supervisor!.launch(id, o.serverKey!, { command, args: f.args, cwd, env })
+          sp = startSpawn({ ...f, cwd }, command, send, o.spawnGuard, sup)
+        } else sp = startSpawn({ ...f, cwd }, command, send, o.spawnGuard)
+      } catch (e) { o.spawnGuard?.exited(id); throw e }
       spawns.set(id, sp)
       sp.setLink(link)
       inflight.set(id, sp.cancel)
       for (const c of early.get(id) ?? []) sp.ctl(c) // the first stdin write (the SDK's initialize) usually lands here
       early.delete(id)
-      try { await sp.done } finally { spawns.delete(id) }
+      try { await sp.done } finally { spawns.delete(id); o.supervisor?.done(id) }
       return
       } finally { early.delete(id) }
     }
@@ -300,7 +313,18 @@ export function createExecutor(o: ExecutorOpts) {
     }
   }
 
+  // Supervised spawns a previous daemon left running for this server: taken over before the first hello, so the server finds them in liveSpawns and attaches at its offset.
+  const adopted: Promise<void> = o.supervisor && o.serverKey ? o.supervisor.adopt(o.serverKey).then((list) => {
+    for (const a of list) {
+      const sp = startSpawn({ type: 'spawn', requestId: a.id, command: '', args: [], cwd: '/', authorizedBy: 'approval', replay: true }, '', send, o.spawnGuard, { child: a.child, base: a.base, adopt: true })
+      spawns.set(a.id, sp); sp.setLink(link); inflight.set(a.id, sp.cancel)
+      void sp.done.finally(() => { spawns.delete(a.id); o.supervisor?.done(a.id) })
+    }
+  }).catch(() => {}) : Promise.resolve()
   return {
+    adopted,
+    /** This daemon is going away: supervised spawns keep running, the rest are killed. */
+    detachAll(): void { for (const sp of spawns.values()) sp.detach() },
     get inflight() { return inflight.size },
     /** requestIds of spawns running (or resolving their command) now: sent in hello so the server can reconcile. */
     liveSpawns: (): string[] => [...new Set([...spawns.keys(), ...early.keys()])],
