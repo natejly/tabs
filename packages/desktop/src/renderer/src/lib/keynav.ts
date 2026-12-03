@@ -4,6 +4,13 @@ import { inEditor } from './inEditor'
 /** Keyboard navigation: pure key -> action mapping and list helpers. KeyNav.tsx dispatches the actions. */
 export type KeyLike = { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; target: EventTarget | null }
 
+/**
+ * Is this the press of the letter `l`? The typed letter wins (Dvorak, Colemak: the key that types "i" is not at KeyI), and only when the layout types no Latin letter
+ * (Russian, Greek) does the key's place stand in for it, so Mod+I still works there.
+ */
+export const isKeyLetter = (e: { key: string; code?: string }, l: string): boolean =>
+  /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === l : e.code === `Key${l.toUpperCase()}`
+
 /** Anything the user types into: single-letter shortcuts must never fire here. */
 export const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], .cm-editor, [data-md-editor], .xterm, .screen-frame'
 /** Widgets that use arrows themselves. */
