@@ -13,6 +13,8 @@ import { botRoot, homeOf, logsOf, scrubbedEnv } from './home.js'
 export interface ProcRec {
   id: string; agentId: string; pid: number; command: string; cwd: string; startedAt: number; endedAt?: number
   exitCode?: number | null; status: 'running' | 'exited' | 'stopped'; bg: boolean; sandbox: 'bwrap' | 'none'; timedOut?: boolean
+  /** The linked computer (peer id) this process runs on, when the Bot's computer is not this server. Its pid belongs to that machine. */
+  host?: string
 }
 export const procsOf = (ctx: Ctx) => ctx.store<ProcRec>('botprocs')
 
@@ -76,7 +78,12 @@ export function tailOf(file: string, bytes = LIMITS.tailBytes): string {
 }
 export const logFile = (ctx: Ctx, rec: ProcRec): string => path.join(logsOf(ctx, rec.agentId), `${rec.id}.log`)
 
+/** Set by remote.ts: where a Bot whose computer lives on another linked computer runs and stops things. Absent means every Bot is local. */
+export const remote: { via?: (ctx: Ctx, agentId: string) => string | undefined; run?: (ctx: Ctx, host: string, o: RunOpts, signal?: AbortSignal) => Promise<RunResult>; stop?: (ctx: Ctx, rec: ProcRec, why: string) => boolean } = {}
+
 export async function run(ctx: Ctx, o: RunOpts, signal?: AbortSignal): Promise<RunResult> {
+  const host = remote.via?.(ctx, o.agentId)
+  if (host && remote.run) return remote.run(ctx, host, o, signal)
   const home = homeOf(ctx, o.agentId)
   const id = uid()
   const logPath = path.join(logsOf(ctx, o.agentId), `${id}.log`)
@@ -117,6 +124,7 @@ export function stopProc(ctx: Ctx, id: string, why = 'stop'): boolean {
   const rec = procsOf(ctx).get(id)
   if (!rec || rec.status !== 'running') return false
   procsOf(ctx).put({ ...rec, status: 'stopped' })
+  if (rec.host) return remote.stop?.(ctx, rec, why) ?? false
   signalGroup(rec.pid, 'SIGTERM')
   const t = setTimeout(() => { if (alive(rec.pid)) signalGroup(rec.pid, 'SIGKILL') }, 3000)
   t.unref()
@@ -130,6 +138,7 @@ export const running = (ctx: Ctx, agentId: string): ProcRec[] => procsOf(ctx).li
 /** Boot and every few minutes: a record whose process is gone (a restart, a crash) is closed; oversized logs are emptied. */
 export function reconcile(ctx: Ctx): void {
   for (const r of procsOf(ctx).list()) {
+    if (r.host) continue // its pid is on another computer; remote.ts syncs it
     if (r.status === 'running' && !alive(r.pid)) procsOf(ctx).put({ ...r, status: 'exited', endedAt: r.endedAt ?? Date.now() })
     const f = logFile(ctx, r)
     try { if (fs.statSync(f).size > LIMITS.logBytes) fs.truncateSync(f, 0) } catch { /* no log */ }
