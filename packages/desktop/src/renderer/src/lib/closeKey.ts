@@ -3,8 +3,9 @@
  *  2. the current Stage item (then the Stage hides when none are left; components/Stage.tsx)
  *  Nothing else: the key never closes the window (the Electron menu gave up Cmd+W; the pop-out window closes itself). */
 
-/** Anything that sits above the page and answers Esc. The dock panel is a dialog too but is not dismissed by it. */
-export const LAYER = '[role="dialog"], [role="menu"], [role="listbox"]'
+/** Anything that sits above the page and answers Esc. The dock panel is a dialog too but is not dismissed by it.
+ *  A listbox counts only as a popover (ui/Popover.tsx marks it data-ui-layer): one that is page content (the New tab's choices, a Library file list) is always on screen and would swallow ⌘W as an Esc aimed at the composer. */
+export const LAYER = '[role="dialog"], [role="menu"], [role="listbox"][data-ui-layer]'
 
 
 export const isCloseKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }, mac: boolean): boolean =>
