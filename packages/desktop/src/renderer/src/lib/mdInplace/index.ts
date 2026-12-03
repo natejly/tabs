@@ -8,6 +8,7 @@ import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
+import { remarkPandocMath } from './pandocMath'
 import { block, Unsupported, type MdNode } from './fromMdast'
 import { toMdast } from './toMdast'
 import { detectStyle, print } from './style'
@@ -17,14 +18,23 @@ export interface MdMeta { eol: '\n' | '\r\n'; lead: string; trail: string; /** T
 export const SOURCE_ATTRS = ['_src', '_sig', '_gap'] as const
 export const isRawTypeNode = (n: JSONContent): boolean => n.type === 'rawBlock'
 
-const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath)
-const parse = (text: string): MdNode => parser.parse(text) as unknown as MdNode
+// Stock remark-math keeps `$$` only; a lone `$` is Pandoc-style inline math (pandocMath.ts), so currency is never math.
+const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath, { singleDollarTextMath: false }).use(remarkPandocMath)
+
+// Inline math keeps its delimiter run (`$` or `$$`) so it prints back the way it was written.
+function fences(n: MdNode, text: string): void {
+  if (n.type === 'inlineMath') n.fence = /^\$+/.exec(text.slice(n.position!.start.offset))![0].length
+  for (const c of n.children ?? []) fences(c, text)
+}
+const parse = (text: string): MdNode => { const root = parser.parse(text) as unknown as MdNode; fences(root, text); return root }
 
 // mdast with formatting-only differences erased (markers, looseness, positions) for the load-time equivalence check.
 function norm(n: MdNode): unknown {
   const o: Record<string, unknown> = { type: n.type }
   switch (n.type) {
     case 'text': case 'inlineCode': case 'html': return { type: n.type, value: n.value }
+    case 'inlineMath': return { type: n.type, value: n.value, fence: n.fence ?? 1 }
+    case 'math': return { type: n.type, value: n.value, meta: n.meta ?? null }
     case 'heading': o.depth = n.depth; break
     case 'list': o.ordered = !!n.ordered; o.start = n.ordered ? n.start ?? 1 : null; break
     case 'listItem': o.checked = n.checked ?? null; break
@@ -75,12 +85,17 @@ function rawNode(srcLf: string, srcRaw: string, gap: string): JSONContent {
   return { type: 'rawBlock', attrs: { source: srcLf, _src: srcRaw, _sig: srcLf, _gap: gap } }
 }
 
+const dollars = (ns: MdNode[]): number => ns.reduce((c, m) => c + (m.type === 'text' ? (m.value!.match(/\$/g) ?? []).length : dollars(m.children ?? [])), 0)
+
 /** Serialize one top-level node to canonical LF markdown ('' for an empty paragraph). */
 function serializeBlock(n: JSONContent): string {
   if (isRawTypeNode(n)) return String(n.attrs?.source ?? '').replace(/\r\n/g, '\n')
   const src = n.attrs?._src as string | null | undefined
   const style = detectStyle(src ? src.replace(/\r\n/g, '\n') : src)
-  return toMdast(n, style).map((m) => print({ type: 'root', children: [m] }, style)).join('\n\n')
+  const nodes = toMdast(n, style)
+  // Currency typed in the editor: escape the dollars only when a pair could be read as math, so a lone `$5` stays as typed.
+  const esc = dollars(nodes) > 1
+  return nodes.map((m) => print({ type: 'root', children: [m] }, style, esc)).join('\n\n')
 }
 
 function convertBlock(node: MdNode, srcLf: string, srcRaw: string, gap: string): JSONContent {

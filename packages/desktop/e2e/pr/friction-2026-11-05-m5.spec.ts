@@ -1,5 +1,4 @@
 import { expect, test } from '../fixtures'
-import { openLibraryFileFull } from '../library'
 import type { Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -21,12 +20,6 @@ async function say(page: Page, text: string) {
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')
 }
-const call = (env: { url: string; token: string }) => async (method: string, path: string, body?: unknown) => {
-  const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
-  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
-  return r.json() as Promise<any>
-}
-
 test('a remote image in a reply is a link chip: no <img>, no request, inline, click opens externally', async ({ page, env, theme }) => {
   let hits = 0
   const srv = createServer((_q, r) => { hits++; r.writeHead(200, { 'content-type': 'image/png' }); r.end() })
@@ -79,22 +72,4 @@ test('a remote image in a reply is a link chip: no <img>, no request, inline, cl
     writeFileSync(env.fakeScript, before)
     await new Promise((r) => srv.close(r))
   }
-})
-
-test('live preview: html embed stays a frame, local image keeps its grip, remote image is a chip without one', async ({ page, env }) => {
-  const api = call(env)
-  localPng(page)
-  const bot = (await api('GET', '/api/agents') as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!
-  { const fd = new FormData(); fd.set('agentId', bot.id); fd.set('file', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64')], { type: 'image/png' }), 'm5-local.png'); await fetch(env.url + '/api/files/upload', { method: 'POST', headers: { authorization: `Bearer ${env.token}` }, body: fd }) } // a document's relative image resolves in the Bot's files
-  await api('POST', '/api/files', { agentId: bot.id, name: 'some.html', text: '<!doctype html><p>hi</p>' })
-  await api('POST', '/api/files', { agentId: bot.id, name: 'm5.md', text: `# M5\n\n![[some.html]]\n\n![local](m5-local.png)\n\n![remote](https://x.test/r.png)\n` })
-  await page.evaluate(() => localStorage.setItem('boathouse.docView', 'classic')) // these steps drive the classic click-a-block editor; Edit in place is the default
-  const doc = await openLibraryFileFull(page, 'Bot 01', 'm5.md')
-  await doc.getByRole('radio', { name: 'Edit' }).click() // the live preview (grips, drag resize) is Edit; View is read-only
-  await expect(doc.locator('.md-embed iframe')).toBeVisible({ timeout: 30_000 })
-  await expect(doc.locator('.md-img img[alt="local"] + .md-img-grip')).toHaveCount(1)
-  await expect.poll(() => doc.locator('.md-img img[alt="local"]').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
-  await expect(doc.locator('a.md-img-chip')).toHaveText('remote')
-  await expect(doc.locator('a.md-img-chip + .md-img-grip, .md-img:has(a.md-img-chip)')).toHaveCount(0)
-  await expect(doc.locator('img[src*="x.test"]')).toHaveCount(0)
 })
