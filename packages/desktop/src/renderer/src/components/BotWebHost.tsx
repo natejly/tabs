@@ -48,20 +48,30 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
     return () => { el.removeEventListener('dom-ready', ready); for (const n of evs) el.removeEventListener(n, title); off() }
   }, [e.key, id])
   // Follow the pane's stage (it moves with the Stage's divider and split, so poll the frame; two rect reads per frame at most).
+  // Per frame only while something moves or the pointer/keys are busy; a still page is checked 4x a second, and not at all while the window is hidden.
   useEffect(() => {
-    let raf = 0, last: Box | null = null
+    let raf = 0, timer = 0, still = 0, last: Box | null = null
     const tick = () => {
+      raf = timer = 0
+      if (document.hidden) return // visibilitychange wakes it
+      const before = last
       const slot = botWebSlot(e.key)
       if (!slot || !layer || slot.closest('.kept, .stage.off')) { last = null; setBox((b) => (b ? null : b)) } // parked: a held page stays mounted while its item is not on show
       else {
         const b = inLayer(slot.getBoundingClientRect(), layer)
-        if (wv.current && !sameBox(last, b)) { last = b; Object.assign(wv.current.style, { left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` }) } // straight to the element: waiting on a React render left the page one frame behind its pane while the divider moved
+        if (wv.current && !sameBox(last, b)) { last = b; Object.assign(wv.current.style, { left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` }) } // straight to the element: waiting on a React render left the page one frame
         setBox((p) => (sameBox(p, b) ? p : b))
       }
-      raf = requestAnimationFrame(tick)
+      still = sameBox(before, last) ? still + 1 : 0
+      if (still < 30) raf = requestAnimationFrame(tick)
+      else timer = window.setTimeout(tick, 250)
     }
+    const wake = () => { still = 0; if (timer) { clearTimeout(timer); timer = 0 } if (!raf) raf = requestAnimationFrame(tick) }
+    const evs = ['pointermove', 'pointerup', 'keydown', 'resize', 'transitionrun', 'animationstart'] as const
+    for (const n of evs) window.addEventListener(n, wake, { capture: true, passive: true })
+    document.addEventListener('visibilitychange', wake)
     raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+    return () => { cancelAnimationFrame(raf); clearTimeout(timer); for (const n of evs) window.removeEventListener(n, wake, true); document.removeEventListener('visibilitychange', wake) }
   }, [e.key, layer])
   const mine = !!held[e.key]
   // "Point at" on a Bot page or Preview (the owner looking at it): the layer catches the owner's pointer in the app window, so the page (and the Bot driving it) never sees the picking click. The result goes only to this Bot's composer, as a chip the owner sends or removes.
