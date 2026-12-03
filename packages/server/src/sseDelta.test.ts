@@ -61,3 +61,14 @@ test('coalescing alone (no opt-in) sends the newest full entry and never an old 
   r.release(); await tick(); r.release(); await tick()
   assert.deepEqual(r.wrote.map((w) => w.data.updatedSeq), [1, 3])
 })
+
+test('a replaced entry frame moves to the tail so updatedSeq never goes backwards on the wire', async () => {
+  const r = rig(false, true)
+  r.entry(e(1, 'x', {}, 'hold')); await tick() // occupies the writer
+  r.entry(e(5, 'a', {}, 'A'))
+  r.entry(e(6, 'b', {}, 'B'))
+  r.entry(e(7, 'aa', {}, 'A')) // supersedes A@5
+  assert.equal(r.send.pendingFrames, 3)
+  for (let i = 0; i < 3; i++) { r.release(); await tick() }
+  assert.deepEqual(r.wrote.map((w) => w.data.updatedSeq), [1, 6, 7])
+})
