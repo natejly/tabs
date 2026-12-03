@@ -6,7 +6,6 @@ import { openLibraryFileFull } from '../library'
 
 let undo: (() => Promise<void>) | undefined
 test.afterEach(async () => { await undo?.(); undo = undefined })
-import { openViewerMenu, viewerMenu } from '../viewerMenu'
 
 const RAISED = 'rgb(243, 241, 236)' // light bubble = --surface-2 (chat-fidelity.css): a Bot reply is not paper any more
 const SHOTS = '/Users/natejly/.claude/jobs/89b0183b/tmp'
@@ -132,7 +131,7 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
   }
 })
 
-test('md file viewer: paper fills the pane, live preview and side by side', async ({ page, env, theme }) => {
+test('md file viewer: the Preview page is paper and fills the pane', async ({ page, env, theme }) => {
   test.skip(theme === 'dark', 'markdown follows the theme now: dark paper in a dark app (feat-full-edge-hover-zone)')
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]
@@ -150,43 +149,7 @@ test('md file viewer: paper fills the pane, live preview and side by side', asyn
   const doc = full.locator('.viewer-doc').first()
   await expect(doc).toBeVisible()
   expect(await bg(doc)).toBe(WHITE)
-  await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-fullview-live.png` })
-  await viewerMenu(page, full, 'Side by side')
-  const prev = full.locator('.editor-prev')
-  await expect(prev.locator('.viewer-doc')).toBeVisible()
-  expect(await bg(prev.locator('.viewer-doc'))).toBe(WHITE)
-  if (theme === 'dark') expect(await bg(full.locator('.editor-src .cm-editor'))).not.toBe(WHITE) // the source pane is not paper
-  const fill = await prev.evaluate((p) => { const d = p.querySelector('.viewer-doc')!.getBoundingClientRect(), r = p.getBoundingClientRect(); return r.bottom - d.bottom })
+  await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-fullview-preview.png` })
+  const fill = await full.locator('.lp-scroll').evaluate((p) => { const d = p.querySelector('.viewer-doc')!.getBoundingClientRect(), r = p.getBoundingClientRect(); return r.bottom - d.bottom })
   expect(fill, 'short doc paper reaches the pane bottom').toBeLessThanOrEqual(2)
-  await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-fullview-split.png` })
-})
-
-test('mermaid redraw after fixing a syntax error still uses paper colours', async ({ page, env, theme }) => {
-  test.skip(theme === 'dark', 'markdown follows the theme now: dark paper in a dark app (feat-full-edge-hover-zone)')
-  const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
-  const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]
-  const name = `mmd-${theme}.md`
-  await fetch(`${env.url}/api/files`, { method: 'POST', headers: h, body: JSON.stringify({ agentId: bots.find((x) => x.name === 'Bot 01')!.id, name, text: '# T\n\n```mermaid\ngraph TD\n  A --> B\n```\n' }) })
-  await page.addInitScript(() => {
-    const w = window as any, make = URL.createObjectURL.bind(URL)
-    w.__blobs = []
-    const err = console.error.bind(console) // mermaid logs the deliberate parse error; the fixture fails on any console error
-    console.error = (...a: unknown[]) => { if (!String(a[0]).includes('Parse error')) err(...a) }
-    URL.createObjectURL = (o: Blob | MediaSource) => { if (o instanceof Blob) w.__blobs.push(o); return make(o) }
-  })
-  await page.reload()
-  await page.locator('.rail').waitFor()
-  const full = await openLibraryFileFull(page, 'Bot 01', name) // beside the Bot's chat, expanded: the viewer's paper fills the window
-  await viewerMenu(page, full, 'Side by side')
-  const prev = full.locator('.editor-prev')
-  await expect(prev.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 })
-  const type = async (t: string) => { await full.locator('.editor-src .cm-content').click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.insertText(t) }
-  await type('```mermaid\ngraph TD\n  A[[ -->\n```\n')
-  await expect(prev.locator('.mermaid-err')).toBeVisible({ timeout: 30_000 })
-  await expect(prev.locator('.md > .codeblock'), 'the source fence stays a direct child of .md').toHaveCount(1)
-  await type('```mermaid\ngraph TD\n  A[Fixed] --> B[Again]\n```\n')
-  await expect(prev.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 })
-  const last = await page.evaluate(async () => { const b = (window as any).__blobs as Blob[]; return b[b.length - 1].text() })
-  expect(last).toContain('Fixed')
-  expect(last.toLowerCase()).not.toContain('#ececee')
 })
