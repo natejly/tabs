@@ -2,7 +2,7 @@
 // A new window-level shortcut is added here and nowhere else. Composer-scoped keys (⌘⇧M/P/L) are not here: they act on the message box, which a page never replays into.
 // "Mod" is ⌘ on macOS and Ctrl elsewhere; "Ctrl" is always Control. Letters, digits and , . match e.key; [ ] \ (and a letter with Option held, and a digit with Shift or Option held) match e.code, since Shift and Option change e.key.
 export const APP_CHORDS: Record<string, string> = {
-  new: 'Mod+N', open: 'Mod+K', settings: 'Mod+,', stop: 'Mod+.', stage: 'Mod+I', chatkey: 'Mod+U', fullkey: 'Mod+O', details: 'Mod+Shift+I', dev: 'Mod+Alt+Shift+D', files: 'Mod+Shift+E', newnote: 'Mod+Shift+N', code: 'Mod+Shift+C',
+  new: 'Mod+N', open: 'Mod+K', settings: 'Mod+,', stop: 'Mod+.', stage: 'Mod+I', chatkey: 'Mod+U', fullkey: 'Mod+O', details: 'Mod+Shift+I', dev: 'Mod+Alt+Shift+D', files: 'Mod+Shift+E', newnote: 'Mod+Shift+N', approval: 'Mod+Shift+A', code: 'Mod+Shift+C',
   composer: 'Mod+L', sidebar: 'Mod+B', hidesidebar: 'Mod+\\', find: 'Mod+F', thread: 'Mod+T', reopen: 'Mod+Shift+T', close: 'Mod+W',
   layout: 'Mod+Shift+B', chatonly: 'Mod+Alt+1', splitlayout: 'Mod+Alt+2', fulllayout: 'Mod+Alt+3', split: 'Mod+Shift+\\', splitright: 'Mod+Alt+\\', splitdown: 'Mod+Alt+Shift+\\', prevpane: 'Mod+Alt+[', nextpane: 'Mod+Alt+]',
   back: 'Mod+[', forward: 'Mod+]', prevtab: 'Mod+Shift+[', nexttab: 'Mod+Shift+]', ctrltab: 'Ctrl+Tab', ctrltabback: 'Ctrl+Shift+Tab', prevbot: 'Mod+Alt+ArrowUp', nextbot: 'Mod+Alt+ArrowDown',

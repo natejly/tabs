@@ -104,6 +104,8 @@ test('every app shortcut leaves a page for the app, from the one list in shared/
   // What the layout, tab and Details keys really send: Shift turns 1 into ! and [ into {, Option+Shift+D into a symbol.
   for (const [key, code] of [['{', 'BracketLeft'], ['}', 'BracketRight'], ['T', 'KeyT'], ['I', 'KeyI'], ['C', 'KeyC'], ['E', 'KeyE'], ['B', 'KeyB']]) assert.equal(press(key!, code!, { meta: true, shift: true }), true, `⌘⇧${code}`)
   assert.equal(press('Î', 'KeyD', { meta: true, shift: true, alt: true }), true, '⌘⌥⇧D Dev mode')
+  assert.equal(press('A', 'KeyA', { meta: true, shift: true }), true, '⌘⇧A jumps to the waiting approval from a page too (KeyNav focus-approval)')
+  assert.equal(press('A', 'KeyA', { control: true, shift: true }, false), true, 'Ctrl+Shift+A off the Mac')
   assert.equal(press('D', 'KeyD', { meta: true, shift: true }), false, '⌘⇧D is the coding tab\'s diff, not the app\'s')
   assert.equal(press('Tab', 'Tab', { control: true, shift: true }), true, 'Ctrl+Shift+Tab')
   for (const [key, code] of [['¡', 'Digit1'], ['™', 'Digit2'], ['£', 'Digit3'], ['[', 'BracketLeft'], [']', 'BracketRight']]) assert.equal(press(key!, code!, { meta: true, alt: code.startsWith('Digit') }), true, `⌘${code} (⌥ on the digits): layouts, back, forward`)
