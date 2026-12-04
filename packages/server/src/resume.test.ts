@@ -304,3 +304,23 @@ test('memory: a stated preference is saved once and shown in a later chat', asyn
     assert.equal((await lines()).filter((l) => /oat milk/i.test(l.text)).length, 1)
   } finally { cleanup() }
 })
+
+test('boot: a resumed turn waits for holdResumes() to open, so it never reaches a model client that plugins have not registered yet', async () => {
+  const claude = new FakeClaude([[text('picked up')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const s = main.currentSessionId
+    ctx.msgs.append(s, { role: 'user', content: 'resume me' })
+    kvSet(ctx.db, `inflight:${main.id}`, JSON.stringify({ session: s, source: 'user' }))
+    ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' })
+    const open = ctx.loop.holdResumes()
+    ctx.loop.resume()
+    assert.equal(ctx.loop.hasActiveRun(main.id), true) // registered at once: nothing can replace its Run
+    await new Promise((r) => setTimeout(r, 100))
+    assert.equal(claude.calls.length, 0)
+    open()
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 1)
+  } finally { cleanup() }
+})
