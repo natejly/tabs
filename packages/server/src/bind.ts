@@ -57,6 +57,9 @@ export function closeExtra(): void {
 export function listenExtra(host: string | null): Promise<{ restartRequired: boolean }> {
   return outsideActor(() => listen(host)) // the listener outlives the request that set it: every connection it accepts would inherit that request's device
 }
+/** What to tell whoever started a server on a port something else already holds. */
+export const busyPortText = (port: number): string => `Port ${port} is already in use, so this server did not start. Another Tabs server (the installed app, or an earlier pnpm dev) is probably running on it; quit it, or give this one its own PORT and BOATHOUSE_DATA_ROOT.`
+
 function listen(host: string | null): Promise<{ restartRequired: boolean }> {
   if (!reqListener || !port) return Promise.resolve({ restartRequired: host !== null })
   if (host !== null && !isTailnetBindHost(host)) return Promise.resolve({ restartRequired: true })
