@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import local, { localEmbedCold, setRuntimeForTest } from './index.js'
 import { setLlamaPath } from '../retrieval/llama.js'
-import { classify8080, detectRuntime, listAt, localQuickReady, setCachedStatus, pickRuntime, type RuntimeRow } from './runtime.js'
+import { classify8080, detectRuntime, embedAt, listAt, localQuickReady, setCachedStatus, pickRuntime, type RuntimeRow } from './runtime.js'
 import type { LocalRuntime } from '../../slots.js'
 
 const row = (id: string, p: Partial<RuntimeRow> = {}): RuntimeRow => ({ id, installed: false, running: false, logprobs: true, embeddings: true, ...p })
@@ -97,4 +97,11 @@ test('listAt reads each model\'s window: Ollama /api/show (num_ctx wins over the
   assert.deepEqual(await listAt('http://127.0.0.1:11434/v1', f), [{ id: 'a', label: 'a', contextWindow: 16384 }, { id: 'b', label: 'b', contextWindow: 40960 }, { id: 'c', label: 'c' }])
   const g = (async () => json({ data: [{ id: 'vllm', max_model_len: 32768 }, { id: 'lms', max_context_length: 8192 }, { id: 'llama', meta: { n_ctx_train: 4096 } }, { id: 'plain' }] })) as unknown as typeof fetch
   assert.deepEqual(await listAt('http://x/v1', g), [{ id: 'vllm', label: 'vllm', contextWindow: 32768 }, { id: 'lms', label: 'lms', contextWindow: 8192 }, { id: 'llama', label: 'llama', contextWindow: 4096 }, { id: 'plain', label: 'plain' }])
+})
+
+test('embedAt: a 404 from the server says which model is missing, not just "local model 404"', async () => {
+  const f = (async () => new Response('no', { status: 404 })) as unknown as typeof fetch
+  await assert.rejects(embedAt('http://x/v1', ['a'], { model: 'embeddinggemma' }, 'local', f), /local model 404: the server has no model "embeddinggemma" for \/embeddings/)
+  const g = (async () => new Response('no', { status: 500 })) as unknown as typeof fetch
+  await assert.rejects(embedAt('http://x/v1', ['a'], undefined, 'local', g), /^Error: local model 500$/)
 })
