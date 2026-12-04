@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readIntent } from './intent.js'
+import { pickSession, readIntent } from './intent.js'
+
+test('pickSession: a unique id prefix (the short id a Bot quotes) picks that session; an ambiguous or too short one does not', () => {
+  const mk = (id: string, title: string) => ({ id, title, repoId: 'r', state: 'idle', createdAt: 1, discardedAt: undefined }) as never
+  const pool = [mk('5d751e69-67a6-4ff6-95a0-aa237621dfba', 'A'), mk('5d751e70-0000-4000-8000-000000000000', 'B'), mk('78e65393-f0ce-415d-8142-9ea802962bbe', 'C')]
+  const pick = (w: string) => pickSession({} as never, 'bot', w, { pool })
+  assert.equal((pick('78e65393') as { s: { title: string } }).s.title, 'C')
+  assert.equal((pick('5d751e69') as { s: { title: string } }).s.title, 'A')
+  assert.match((pick('5d751e') as { ask: string }).ask, /No session matches/) // two ids share it
+  assert.match((pick('78e6') as { ask: string }).ask, /No session matches/) // too short to trust
+})
 
 const r = (i: Record<string, string>, on: 'claude-code' | 'codex' = 'claude-code') => readIntent(i, on)
 
