@@ -157,13 +157,13 @@ for (const ctx of CTXS) {
     const KNOWN_NONE: Record<string, string[]> = {
       'editor-md': ['settings', 'bot-1'], // Mod+, and Mod+1-9 are held back in a document editor by appKey (inEditor) although no editor binds them: left open, owner's call
       'web-plain': ['tab-right', 'tab-left'], // Mod+Left/Right are not in APP_CHORDS: a focused page keeps them (main cannot tell a caret field from a bare page)
-      terminal: MAC ? ['tab-right', 'tab-left'] : ['sidebar-b', 'sidebar-bs', 'palette', 'bot-down', 'composer', 'tab-right', 'tab-left'], // off the Mac xterm turns Ctrl+B/K/L/backslash and Ctrl+Alt+Down into shell input and stops them; Mac Cmd chords pass
+      terminal: MAC ? ['tab-right', 'tab-left'] : ['sidebar-b', 'sidebar-bs', 'palette', 'composer', 'tab-right', 'tab-left'], // off the Mac plain Ctrl+B/K/L/backslash are shell input (readline), while Ctrl+Shift and Ctrl+Alt app chords bubble out (coding/termKeys.ts); Mac Cmd chords pass
     }
     const expected = (p: Probe): Outcome => {
       if (KNOWN_NONE[ctx.id]?.includes(p.id)) return 'none'
       if (ctx.typing && ['tab-right', 'tab-left'].includes(p.id)) return 'none' // a field with text keeps its caret motion
       if (ctx.id === 'editor-md' && ['layout-chat', 'layout-split', 'layout-cycle', 'sidebar-b', 'palette', 'library', 'tab-right', 'tab-left', 'next-bracket', 'prev-bracket', 'composer', 'bot-down'].includes(p.id)) return 'none' // held back for the editor (bold, italic, underline, link, find, caret motion): keynav.ts inEditor, Stage.tsx
-      if (ctx.id === 'palette-open' && ['sidebar-b', 'sidebar-bs', 'library', 'tab-right', 'tab-left', 'bot-down', 'composer'].includes(p.id)) return 'none' // KeyNav and the tab arrows stand down for an open dialog (keynav.ts MODAL)
+      if (ctx.id === 'palette-open' && ['sidebar-b', 'sidebar-bs', 'tab-right', 'tab-left', 'bot-down', 'composer', 'layout-chat', 'layout-chat2', 'layout-split', 'layout-split2', 'layout-full', 'layout-full2', 'layout-cycle', 'settings', 'details', 'ctrl-tab', 'ctrl-shift-tab', 'next-bracket', 'prev-bracket'].includes(p.id)) return 'none' // KeyNav, the Stage's layout and tab chords and Mod+, stand down for an open dialog (keynav.ts MODAL). 'library' reads as fired here only because Library is already the front tab: the dedicated palette test below pins it
       if (p.id === 'composer') return ctx.id.startsWith('composer') || ctx.web ? 'none' : 'fires' // Mod L leaves the box when it is in it (dedicated test); in a web tab it is the address (dedicated test)
       return 'fires'
     }
@@ -393,7 +393,29 @@ test('tab lifecycle: Mod+T / N, Mod+W, Mod+Shift+T, last tab, dialogs first', as
   mark('Mod+Shift+T from Chat only reopens the last closed tab', s3.tabs >= 1, JSON.stringify({ tabs: s3.tabs, layout: s3.layout }))
 })
 
-test('split keys: Mod+Shift+\\, Mod+Opt+\\, Mod+Opt+Shift+\\, Mod+Opt+[ ], Esc', async ({ page, env, size }) => {
+test('layout, tab and Settings chords stand down while the palette is open, and work again after Esc', async ({ page, env, size }) => {
+  test.setTimeout(240_000)
+  test.skip(size.width < 1000, 'wide layouts')
+  await selectBot(page, env.throwaway)
+  await openStagePanel(page, 'Details'); await setLayout(page, 'split'); await toBody(page)
+  await page.keyboard.press(`${MOD}+k`); await expect(page.locator('.palette')).toBeVisible()
+  const before = JSON.stringify({ ...(await snap(page)), focus: '', cmText: '' })
+  const bad: string[] = []
+  for (const k of ['Shift+b', 'u', 'o', 'Alt+1', 'Alt+3', 'Shift+]', 'Shift+[', 'Shift+t', 'Shift+i', 'Shift+e', 't', 'n', ',', 'Alt+Backslash', 'Shift+Backslash']) {
+    await page.keyboard.press(`${MOD}+${k}`); await page.waitForTimeout(150)
+    if (JSON.stringify({ ...(await snap(page)), focus: '', cmText: '' }) !== before) { bad.push(k); break }
+  }
+  await page.keyboard.press('Control+Tab'); await page.waitForTimeout(150)
+  if (JSON.stringify({ ...(await snap(page)), focus: '', cmText: '' }) !== before) bad.push('Ctrl+Tab')
+  mark('with the palette open no layout, tab or Settings chord acts', bad.length === 0, bad.join(' '))
+  expect.soft(bad, `chords that acted under the palette: ${bad.join(' ')}`).toEqual([])
+  await page.keyboard.press('Escape'); await expect(page.locator('.palette')).toHaveCount(0)
+  await toBody(page); await page.keyboard.press(`${MOD}+u`); await page.waitForTimeout(300)
+  mark('after Esc Mod+U (Chat only) acts again', (await snap(page)).layout === 'hidden', JSON.stringify((await snap(page)).layout))
+  expect.soft((await snap(page)).layout).toBe('hidden')
+})
+
+test('split keys: Mod+Shift+\\,Mod+Opt+\\, Mod+Opt+Shift+\\, Mod+Opt+[ ], Esc', async ({ page, env, size }) => {
   test.setTimeout(300_000)
   test.skip(size.width < 1000, 'wide layouts')
   await selectBot(page, env.throwaway)
