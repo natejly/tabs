@@ -5,6 +5,7 @@ import type { PluginManifest } from '../types.js'
 import { opened } from '../manifest.js'
 import { dataTitle } from '../versioned.js'
 import { clearRefresh, decorate, routineRemoved, setPinned, setRefresh, transferCanvas, LINKS } from './live.js'
+import { exportCanvasPdf } from './pdf.js'
 import { canvases, canvasRoutes, writeVersion, canvasTools, CANVAS_GUIDE, deleteCanvas, migrateCanvas, STATE_MAX } from './tools.js'
 import { canvasTrashItems, purgeTrashedCanvas, restoreCanvas, sweepCanvasTrash, TRASH, trashedCanvases } from './trash.js'
 
@@ -110,6 +111,14 @@ const canvas: PluginManifest = {
       if (!title.trim()) throw new HttpError(400, 'Give a title')
       const { html: _h, ...meta } = writeVersion(ctx, { ...cv, title: title.trim() }, 'owner')
       return c.json(meta)
+    })
+    // The owner's Export as PDF: same renderer as the Bot's canvas_export_pdf; the PDF is saved into the canvas's Bot's files.
+    app.post('/api/canvases/:id/export-pdf', async (c) => {
+      const cv = canvas(c.req.param('id'))
+      try {
+        const f = await exportCanvasPdf(ctx, cv, { signal: c.req.raw.signal, ...(cv.source ? { source: cv.source } : {}) })
+        return c.json({ id: f.id, name: f.name, version: f.version, agentId: f.agentId, ...(f.pages ? { pages: f.pages } : {}) })
+      } catch (e) { throw new HttpError(500, e instanceof Error ? e.message : 'Could not export the PDF') }
     })
     canvasRoutes(app, ctx, '/api/canvases')
   },
