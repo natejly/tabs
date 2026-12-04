@@ -5,13 +5,13 @@
 export type ShortcutRow = [keys: string, desc: string, short?: string]
 export const CHEAT_SHEET: { group: string; rows: ShortcutRow[] }[] = [
   { group: 'Go to', rows: [
-    ['Mod 1-9', 'Open the Nth Bot in the sidebar', 'Open the Nth Bot in the sidebar'], ['Mod Opt Up / Mod Opt Down', 'Previous / next Bot in the sidebar'], ['Mod K', 'Open anything (a Bot, an old thread, file, canvas or local page). Also creates things (type new), runs commands (> prefix) and searches chats, files and memory. Prefixes: @Bot, ? ask, / file, # old thread, > commands. Shift Enter opens beside, Opt Enter opens in the background, Tab changes the target', 'Open anything, or run a command'],
-    ['Mod Shift E', 'Library tab'], ['Mod Shift I', 'Details tab'], ['Mod ,', 'Settings'], ['Ctrl 1-3', 'Chat, Library, Settings (Mac only)'],
+    ['Mod 1-9', 'Open the Nth Bot in the sidebar, then the pinned sites', 'Open the Nth Bot or pinned site in the sidebar'], ['Mod Opt Up / Mod Opt Down', 'Previous / next Bot in the sidebar'], ['Mod K', 'Open anything (a Bot, an old thread, file, canvas or local page). Also creates things (type new), runs commands (> prefix) and searches chats, files and memory. Prefixes: @Bot, ? ask, / file, # old thread, > commands. Shift Enter opens beside, Opt Enter opens in the background, Tab changes the target', 'Open anything, or run a command'],
+    ['Mod Shift E', 'Library tab'], ['Mod Shift I', 'Details tab'], ['Mod ,', 'Settings'], ['Ctrl 1-3', 'Chat, Library, Settings (Mac only; Ctrl 4-9 stay with a web page)'],
   ] },
   { group: 'Tabs', rows: [
     ['Mod T / Mod N', 'New tab: type a web address or a search, or pick a Library file, a Bot screen, a coding session or a favorite; type > for commands, or / for shortcuts (/c coding session, /t terminal, /l Library, /comp the Bot\'s computer)', 'New tab: a web address, search, file or Bot screen'], ['Mod Shift T', 'Reopen the last closed tab (this Bot, up to 10)'],
     ['Mod W', 'Close the current tab (a file with unsaved changes asks). With no tabs left, the right pane hides: Chat only. First closes an open menu, dialog, Quick Look or expanded viewer', 'Close the current tab'],
-    ['Ctrl Tab / Ctrl Shift Tab', 'Next / previous tab, in strip order'], ['Mod Shift ] / Mod Shift [', 'Next / previous tab (same as Ctrl Tab)'], ['Mod [ / Mod ]', 'Back / forward in a web tab (nothing in other tabs)'],
+    ['Ctrl Tab / Ctrl Shift Tab', 'Next / previous tab, in strip order'], ['Mod Left / Mod Right', 'Previous / next tab (same as Ctrl Tab); in a text field with text it moves the caret'], ['Mod Shift ] / Mod Shift [', 'Next / previous tab (same as Ctrl Tab)'], ['Mod [ / Mod ]', 'Back / forward in a web tab (nothing in other tabs)'],
     ['Mod Shift \\', 'Split the current tab with the previous one, or unsplit'], ['Mod Opt \\', 'Split right: add an empty pane beside the current one (up to four panes)'], ['Mod Opt Shift \\', 'Split below: add an empty pane under the current one'], ['Mod Opt [ / Mod Opt ]', 'Focus the previous / next pane of a split'], ['Mod F', 'Find in page (web tabs only)'], ['Mod L', 'Web tab: focus the address. Anywhere else: focus or leave the message box'], ['Mod Shift C', 'Start a coding session', 'Start a coding session'],
   ] },
   { group: 'Layout', rows: [
@@ -19,12 +19,13 @@ export const CHEAT_SHEET: { group: string; rows: ShortcutRow[] }[] = [
     ['Mod Shift B', 'Cycle Split, Full and Chat only', 'Cycle Split, Full and Chat only'], ['Mod B / Mod \\', 'Hide or show the sidebar (bold wins inside a document editor or the message-body box)', 'Hide or show the sidebar'],
   ] },
   { group: 'Chat', rows: [
-    ['Mod Shift N', 'New note'], ['Mod Shift A', 'Jump to the approval card that is waiting (then Mod Enter approves, Esc says not now). Tab from an empty message box does the same', 'Jump to the approval waiting; Mod Enter approves'], ['Esc', 'Leave the message box'],
+    ['Mod Shift N', 'New note'], ['Mod Shift A', 'Jump to the approval card that is waiting (then Mod Enter approves, Esc says not now). Tab from an empty message box does the same', 'Jump to the approval waiting; Mod Enter approves'], ['Esc', 'Leave the message box; while a turn is running, interrupt it instead (the text stays)'],
     ['Mod Shift M', 'Cycle Ask first, Auto and Act on its own in the message box (Plan first is Mod Shift P; Skip permissions is picked from the mode menu). Shift Tab only moves focus', 'Cycle Ask first, Auto and Act on its own'], ['Mod .', 'Stop the current run (in every layout and in coding sessions)', 'Stop the current run'], ['Mod Opt Shift .', 'Stop all'],
   ] },
   { group: 'Coding session (the tab in front)', rows: [
     ['/', 'Focus the message box (nothing typed in)'], ['Mod Shift A', 'Focus the pending request (Mod Enter approves, Esc says not now)'], ['Mod Shift .', 'Stop the current turn (the session stays)'],
     ['Mod Opt Left / Mod Opt Right', 'Previous / next coding session tab'], ['Mod Shift D', 'Open the diff'], ['Mod Shift O', 'Open the files'], ['Mod J', 'Show or hide the terminal docked under the tab, in this session\'s folder'], ['Mod Shift J', 'Open the terminal view (Dev mode only)'],
+    ['Ctrl Shift C / Ctrl Shift V', 'In a terminal off the Mac: copy the selection / paste. Other Ctrl letters go to the shell, while Ctrl Shift and Ctrl Alt app chords (Ctrl Shift E, Ctrl Shift T, Ctrl Alt Up) still reach the app'],
   ] },
   { group: 'Dev mode', rows: [['Mod Opt Shift D', 'Turn Dev mode on or off']] },
   { group: 'Read and scroll (nothing typed in)', rows: [
@@ -32,7 +33,7 @@ export const CHEAT_SHEET: { group: string; rows: ShortcutRow[] }[] = [
   ] },
   { group: 'Lists (nothing typed in)', rows: [['J / K', 'Next / previous item'], ['Enter', 'Open the item'], ['Backspace', 'Back'], ['?', 'This list']] },
   { group: 'Regions (sidebar, chat)', rows: [
-    ['Left / Right', 'Move to the region on the left / right (not in text)'], ['Mod Left / Mod Right', 'Same, also from an empty message box; with text it moves the caret'],
+    ['Left / Right', 'Move to the region on the left / right (not in text)'],
     ['Up / Down', 'Previous / next Bot, chat or item in the sidebar'], ['Home / End', 'First / last item'],
   ] },
 ]

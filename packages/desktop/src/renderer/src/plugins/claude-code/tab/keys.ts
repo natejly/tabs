@@ -1,4 +1,4 @@
-import { isTypingTarget, type KeyLike } from '../../../lib/keynav'
+import { isKeyLetter, isTypingTarget, type KeyLike } from '../../../lib/keynav'
 
 /**
  * Keys of the coding session tab. "Mod" is ⌘ on the Mac and Ctrl elsewhere. Every chord has Shift or Alt on top of Mod, or is a bare `/`, so none of them is a key the app already
@@ -36,8 +36,19 @@ export function codeKey(e: KeyLike & { code?: string; isComposing?: boolean; rep
     return null
   }
   if (e.altKey) return e.shiftKey ? null : c === 'ArrowRight' ? 'next' : c === 'ArrowLeft' ? 'prev' : null
-  if (!e.shiftKey) return c === 'KeyJ' ? 'dock' : null
-  return c === 'KeyA' ? 'ask' : c === 'Period' ? 'stop' : c === 'KeyD' ? 'diff' : c === 'KeyJ' ? 'terminal' : c === 'KeyO' ? 'files' : null
+  if (!e.shiftKey) return isKeyLetter(e, 'j') ? 'dock' : null
+  return isKeyLetter(e, 'a') ? 'ask' : c === 'Period' ? 'stop' : isKeyLetter(e, 'd') ? 'diff' : isKeyLetter(e, 'j') ? 'terminal' : isKeyLetter(e, 'o') ? 'files' : null
+}
+
+/**
+ * Does a key from `target` belong to this session tab? From inside it, from nowhere (body) while it is the front tab, or while its own Diff/Files view is in front. A chord (anything but the bare `/`)
+ * also reaches the front tab from a place that isn't a field: after a strip click, Ctrl+Tab or the palette focus sits on a strip button or the previous element, not in the tab. A text field of another surface keeps its keys.
+ */
+export function keyReaches(k: CodeKey, t: HTMLElement | null, o: { inside: boolean; front: boolean; sibling: boolean; body: boolean }): boolean {
+  if (!t) return false
+  if (o.inside || (o.body && o.front)) return true
+  if (isTypingTarget(t) && !(o.front && k !== 'composer' && t.closest('.top-rail'))) return false // the address bar belongs to the strip, not to another surface
+  return o.sibling || (o.front && k !== 'composer')
 }
 
 /** The id of the session tab `dir` steps from `cur` among the open session tabs (wrapping), or null when there is nowhere to go. */
