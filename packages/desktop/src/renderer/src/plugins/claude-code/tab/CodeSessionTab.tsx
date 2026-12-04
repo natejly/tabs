@@ -46,6 +46,8 @@ import { registerPeerApproval } from '../../../lib/peerApprovals'
 import { useStreamActive, useViewActive } from '../../../components/KeepAlive'
 
 /** Frame width (px) under which Details does not sit beside the transcript (transcript 420 + panel 292, less a little). */
+/** The request this tab is waiting on (approval, plan or question): what ⌘⇧A focuses. */
+const ASK_CARD = '.ct-ask :is(.approval.pending, .ct-askroot)'
 const DETAILS_MIN = 712
 const PAGE = 500
 const status = (e: unknown): number | undefined => (e as { status?: number } | null)?.status
@@ -162,21 +164,34 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     if (stageGet().current === tab.id && !modalOpen()) keyAct.current('stop')
   }), [tab.id])
   useEffect(() => { // the tab's keys: only while this tab is on screen and the key came from inside it (or from nowhere, while it is the front tab); never from another tab, the chat or a dialog
-    const onKey = (e: KeyboardEvent) => {
+    // The tab key this press means for this tab, or null (not a tab key, not for this tab, or a dialog is open).
+    const keyOf = (e: KeyboardEvent): CodeKey | null => {
       const el = root.current
-      if (!el || e.defaultPrevented) return
+      if (!el || e.defaultPrevented) return null
       const st = stageGet()
-      if (!shownIds(st).includes(tab.id)) return
+      if (!shownIds(st).includes(tab.id)) return null
       const t = e.target as HTMLElement | null
       const cur = st.items.find((i) => i.id === st.current)
       const sibling = cur?.kind === 'codeview' && cur.ref.endsWith(`:${id}`) // this session's Diff or Files view is the front tab: its chords are still this session's
       const k = codeKey(e, mac)
-      if (!k || !keyReaches(k, t, { inside: !!t && el.contains(t), front: st.current === tab.id, sibling: !!sibling, body: t === document.body }) || modalOpen()) return
+      if (!k || !keyReaches(k, t, { inside: !!t && el.contains(t), front: st.current === tab.id, sibling: !!sibling, body: t === document.body }) || modalOpen()) return null
+      return k
+    }
+    const onKey = (e: KeyboardEvent) => {
+      const k = keyOf(e)
+      if (!k) return
       e.preventDefault()
       keyAct.current(k)
     }
+    // ⌘⇧A is also the app's jump to the waiting approval (KeyNav). When it reaches this tab and the tab has a request of its own, the tab answers it first (capture, then KeyNav sees it handled); otherwise KeyNav acts.
+    const onAsk = (e: KeyboardEvent) => {
+      if (keyOf(e) !== 'ask' || !root.current?.querySelector(ASK_CARD)) return
+      e.preventDefault()
+      keyAct.current('ask')
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onAsk, true)
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keydown', onAsk, true) }
   }, [tab.id, mac, id])
   const escAct = useRef<() => void>(() => {})
   useEffect(() => { // Esc interrupts the running turn from anywhere in this tab (Claude Code's Esc), not only from the message box. Everything that owns Esc keeps it: open layers, any field or terminal, an edit in progress, the pending request. Registered after the Details handler, so the overlay closes first.
@@ -342,7 +357,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   keyAct.current = (k) => {
     if (k === 'dock') setDock((o) => !o)
     else if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
-    else if (k === 'ask') root.current?.querySelector<HTMLElement>('.ct-ask :is(.approval.pending, .ct-askroot)')?.focus() // the request's card itself (approval, plan, question), never a button inside it; focus only: answering is ⌘↵ on the card, so a stray key never approves
+    else if (k === 'ask') root.current?.querySelector<HTMLElement>(ASK_CARD)?.focus() // the request's card itself (approval, plan, question), never a button inside it; focus only: answering is ⌘↵ on the card, so a stray key never approves
     else if (k === 'stop') { if (s.live && (s.state === 'running' || s.state === 'waiting')) (unresponsive ? end() : stopTurn()) }
     else if (k === 'next' || k === 'prev') { const to = stepSession(stageGet().items, tab.id, k === 'next' ? 1 : -1); if (to) stageDispatch({ t: 'focus', id: to }) }
     else if (k === 'diff' || k === 'terminal' || k === 'files') { const v = secondaryViews.find((x) => x.id === k && hasView(k)); if (v) openView(s, v.id, v.label); else if (k === 'terminal') toast('The terminal is part of Dev mode. Turn Dev mode on in Settings to open it.') }
