@@ -85,3 +85,55 @@ test('Mod+J toggles the docked terminal of the front coding tab after every way 
     await expect(tab.locator('.ct-composer textarea'), `${name}: focus back in the message box`).toBeFocused()
   }
 })
+
+// Mod+Shift+A is the app's jump to the waiting approval (KeyNav) and the coding tab's "focus the pending request". When the key reaches the tab and the tab has a request, the tab wins; else the app's jump acts.
+// The cards are stand-ins (same classes the two handlers look for) so the order is what is tested, not a session's approval flow.
+test('Mod+Shift+A in a coding tab focuses that tab\'s own request over the app-wide one; without one the app-wide jump acts', async ({ page, env }) => {
+  test.setTimeout(180_000)
+  test.info().annotations.push({ type: 'allow-console-error', description: 'WebSocket connection' })
+  const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
+  await stub(page, env.throwaway, agents.find((a) => a.id === env.throwaway)!.currentSessionId)
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  await openSessions(page)
+  await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
+  const tab = page.getByTestId('code-session')
+  await expect(tab).toBeVisible()
+  await page.evaluate(() => {
+    const mk = (id: string) => { const d = document.createElement('div'); d.className = 'approval pending'; d.tabIndex = 0; d.id = id; return d }
+    const own = document.createElement('div'); own.className = 'ct-ask'; own.id = 'own-ask'; own.appendChild(mk('tab-card'))
+    document.querySelector('[data-testid="code-session"]')!.appendChild(own)
+    document.body.appendChild(mk('global-card')) // last in the document: what the app-wide jump takes
+  })
+  const focused = () => page.evaluate(() => document.activeElement?.id ?? '')
+  await tab.locator('.ct-composer textarea').focus()
+  await page.keyboard.press('ControlOrMeta+Shift+a')
+  await expect.poll(focused).toBe('tab-card')
+  await page.evaluate(() => document.getElementById('own-ask')!.remove())
+  await tab.locator('.ct-composer textarea').focus()
+  await page.keyboard.press('ControlOrMeta+Shift+a')
+  await expect.poll(focused).toBe('global-card')
+})
+
+// A Dvorak keyboard: the key that types "j" sits at the C place. Mod+J must follow the letter.
+test('Mod+J follows the typed letter (Dvorak: key "j" at KeyC) in a coding tab', async ({ page, env }) => {
+  test.setTimeout(180_000)
+  test.info().annotations.push({ type: 'allow-console-error', description: 'WebSocket connection' })
+  const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
+  await stub(page, env.throwaway, agents.find((a) => a.id === env.throwaway)!.currentSessionId)
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  await openSessions(page)
+  await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
+  const dock = page.getByTestId('ct-dock')
+  await expect(page.getByTestId('code-session')).toBeVisible()
+  const press = (key: string, code: string) => page.evaluate(([key, code, mac]) => {
+    (document.activeElement as HTMLElement | null)?.blur()
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true, [mac ? 'metaKey' : 'ctrlKey']: true }))
+  }, [key, code, process.platform === 'darwin'] as const)
+  await press('c', 'KeyJ') // the J place types "c" there: not the dock key
+  await page.waitForTimeout(400)
+  await expect(dock).toBeHidden()
+  await press('j', 'KeyC')
+  await expect(dock).toBeVisible()
+})
