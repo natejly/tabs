@@ -110,6 +110,9 @@ export const isMark = (b: any): boolean => b.type === 'text' && /^<m id="[^"]*"\
 export const resultText = (b: any): string => (typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x: any) => (x.type === 'text' ? x.text : x.type === 'image' ? '[image]' : '')).join('\n') : '')
 export const defang = (s: string): string => s.replace(/<(\/?)(prior_conversation|system-context)>/g, '‹$1$2›')
 
+/** The CLI lists Tabs tools as `mcp__boathouse__<name>`, but prompts and tool_search results say `<name>`; a bare call is answered "No such tool" by the CLI. */
+export const TOOL_NAMES_NOTE = `\n\nTool names: every Tabs tool is called by its full name, ${PREFIX}<name>. Wherever these instructions or a tool result name a tool (for example host_shell), call ${PREFIX}host_shell. Never call a bare name.`
+
 /** Earlier conversation as one text block. Taint stays enforced by the loop's TurnState; this is only context for the model. */
 /** Continuation lines are indented, so no text (a tool result, a web page) can start a line that reads like `Owner:`. */
 const ind = (s: string): string => s.replace(/\r\n|[\n\r\u2028\u2029]/g, '\n  ')
@@ -122,7 +125,7 @@ export function flatten(msgs: Msg[], cur = msgs.length): string {
     const cap = n >= cur ? TURN_CAP : RESULT_CAP
     for (const b of blocksOf(m)) {
       if (b.type === 'text' && b.text && !isMark(b)) lines.push(ind(`${who}: ${b.text}`))
-      else if (b.type === 'tool_use') { names.set(b.id, b.name); lines.push(ind(`[called tool ${b.name} with ${JSON.stringify(b.input ?? {}).slice(0, cap)}]`)) }
+      else if (b.type === 'tool_use') { names.set(b.id, PREFIX + b.name); lines.push(ind(`[called tool ${PREFIX}${b.name} with ${JSON.stringify(b.input ?? {}).slice(0, cap)}]`)) }
       else if (b.type === 'tool_result') lines.push(ind(`[result of ${names.get(b.tool_use_id) ?? 'a tool'}${b.is_error ? ' (error)' : ''}: ${resultText(b).slice(0, cap)}]`))
       else if (b.type === 'image') lines.push(`[${who} sent an image]`)
       else if (b.type === 'document') lines.push(`[${who} sent a file]`)
@@ -473,7 +476,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     fs.chmodSync(dir, 0o700)
     const sys = path.join(dir, 'sys.txt')
     const cwd = path.join(dir, 'cwd')
-    fs.writeFileSync(sys, system, { mode: 0o600 })
+    fs.writeFileSync(sys, system + TOOL_NAMES_NOTE, { mode: 0o600 })
     fs.mkdirSync(cwd)
     return { dir, sys, cwd }
   }
