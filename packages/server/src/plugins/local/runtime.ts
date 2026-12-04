@@ -143,7 +143,7 @@ async function post(base: string, path: string, body: unknown, key: string, f: t
     method: 'POST', headers: { authorization: `Bearer ${key || 'local'}`, 'content-type': 'application/json' },
     body: JSON.stringify(body), signal,
   })
-  if (!res.ok) throw new Error(`local model ${res.status}`)
+  if (!res.ok) throw new Error(res.status === 404 ? `local model 404: the server has no model ${JSON.stringify((body as { model?: string }).model ?? '')} for ${path}; pull or load it` : `local model ${res.status}`)
   return res.json()
 }
 

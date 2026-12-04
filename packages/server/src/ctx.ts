@@ -153,6 +153,7 @@ export async function recover(ctx: Ctx): Promise<void> {
   const step = (name: string, fn: () => void) => { try { fn() } catch (e) { log.error('recover', `[recover] ${name}:`, { extra: errMsg(e) }) } }
   step('closeStreaming', () => ctx.tx.closeStreaming())
   step('approvals', () => ctx.approvals.recover())
+  const openResumes = ctx.loop.holdResumes()
   step('loop.resume', () => ctx.loop.resume()) // P6; runs first, before tasks.recover or catch-up routines can start a fresh Run, which would drop the persisted queue and the interrupted-turn marker
   step('tasks', () => ctx.tasks.recover())
   ctx.agents.resetStatuses()
@@ -173,7 +174,7 @@ export async function recover(ctx: Ctx): Promise<void> {
     }
   }
   ctx.plugins.syncInstalled() // installed apps default to on for every Bot
-  ctx.plugins.start()
+  try { ctx.plugins.start() } finally { openResumes() } // a plugin's model client exists from here on, so resumed turns may call the model
   ctx.inbox.reconcile() // after start: sources have settled, re-publish what still waits and drop the stale
   ctx.agents.ensureMain()
   for (const p of ctx.plugins.list()) {
