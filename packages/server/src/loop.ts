@@ -1106,7 +1106,7 @@ export class Loop {
     }
   }
 
-  /** Resumed turns are registered at once (so nothing replaces their Run) but only start once the returned `open` is called: a plugin's model client (Claude plan) exists only after plugins start, and a turn resumed before that failed with "Turn on Claude plan". */
+  /** Resumed turns are registered at once (so nothing replaces their Run) but only start once the returned `open` is called: a plugin's model client exists only after plugins start, and a turn resumed before that failed for want of a model client. */
   private bootGate?: Promise<void>
   holdResumes(): () => void {
     let open!: () => void
