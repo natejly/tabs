@@ -4,14 +4,13 @@ import { notifyError, useApp, type View } from '../context'
 import { emit, on } from '../lib/bus'
 import { openPanel } from '../lib/stage'
 import { toggleRail } from '../lib/railHidden'
-import { keyAction, listIndex, msgStep, regionKey, sectionIndex, stepId } from '../lib/keynav'
+import { keyAction, listIndex, MODAL, msgStep, regionKey, sectionIndex, stepId } from '../lib/keynav'
 import { itemIndex, orderRegions, stepRegion } from '../lib/regions'
 import { ShortcutGroups } from './ShortcutList'
 import { VIEWS } from '../lib/nav'
 import { untitledNote } from '../lib/library'
 import { Modal } from '../ui'
 
-const MODAL = '[aria-modal="true"]:not(.fullview), [role="menu"]'
 const canScroll = (el: Element) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)
 /** The scroller of the current view: an open full-screen viewer, else the chat / page (transcript and .page first). */
 function scrollTarget(turns = false): HTMLElement | null {

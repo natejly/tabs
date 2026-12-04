@@ -21,4 +21,6 @@ test('appKey: Cmd+I (and the other global Cmd keys) reach the app outside an edi
   assert.equal(appKey(key('i', el(false), { metaKey: false, ctrlKey: true }), false), 'i') // Ctrl off the Mac
   assert.equal(appKey(key('i', el(false), { shiftKey: true }), true), null)
   assert.equal(appKey(key('i', el(false), { altKey: true }), true), null)
+  assert.equal(appKey(key('i', el(false), { ctrlKey: true }), true), null) // Ctrl+Cmd on the Mac: the other platform's modifier is mixed in
+  assert.equal(appKey(key('i', el(false), { ctrlKey: true, metaKey: true }), false), null) // Ctrl+Meta off the Mac
 })

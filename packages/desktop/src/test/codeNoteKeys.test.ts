@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseCodeTarget, viewingCodeIds } from '../renderer/src/lib/codeNote'
 import { stageInit, stageReducer } from '../renderer/src/lib/stage'
-import { codeKey, stepSession, CODE_KEYS } from '../renderer/src/plugins/claude-code/tab/keys'
+import { codeKey, keyReaches, stepSession, CODE_KEYS } from '../renderer/src/plugins/claude-code/tab/keys'
 
 const k = (o: Partial<Parameters<typeof codeKey>[0]> & { target?: EventTarget | null }) => ({ key: '', code: '', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, target: null as EventTarget | null, ...o })
 const typing = { closest: (s: string) => (/textarea/.test(s) ? {} : null) } as unknown as EventTarget
@@ -76,4 +76,42 @@ test('viewing: the session tab or one of its views, on screen, with the chat vie
 test('a click target from the main process parses; anything else does not', () => {
   assert.deepEqual(parseCodeTarget('code:a1/s1'), { agentId: 'a1', sessionId: 's1' })
   for (const bad of ['code:a1', 'code:/s1', 'code:a1/s1/x', 'chat:a1', 'code:a b/s1']) assert.equal(parseCodeTarget(bad), null, bad)
+})
+
+test('⌘J (the dock) reaches the front tab from a strip button, but a field of another surface and a background tab keep it; the bare slash stays inside fields', () => {
+  const button = { closest: () => null } as unknown as HTMLElement
+  const field = typing as unknown as HTMLElement
+  const o = { inside: false, front: true, sibling: false, body: false }
+  assert.equal(codeKey(k({ metaKey: true, key: 'j', code: 'KeyJ' }), true), 'dock')
+  assert.equal(codeKey(k({ ctrlKey: true, key: 'j', code: 'KeyJ' }), false), 'dock', 'Ctrl+J off the Mac')
+  assert.equal(codeKey(k({ ctrlKey: true, metaKey: true, key: 'j', code: 'KeyJ' }), false), null)
+  assert.equal(keyReaches('dock', button, o), true, 'focus on a strip button after a click')
+  assert.equal(keyReaches('dock', field, o), false, 'the chat composer beside it')
+  assert.equal(keyReaches('dock', button, { ...o, front: false }), false, 'a tab that is shown but not in front')
+  assert.equal(keyReaches('dock', field, { ...o, inside: true }), true, 'its own message box or terminal')
+  const addressBar = { closest: (q: string) => (/textarea|top-rail/.test(q) ? {} : null) } as unknown as HTMLElement
+  assert.equal(keyReaches('dock', addressBar, o), true, 'focus left in the strip address bar after Ctrl+Tab')
+  assert.equal(keyReaches('dock', addressBar, { ...o, front: false }), false)
+  assert.equal(keyReaches('composer', addressBar, o), false)
+  assert.equal(keyReaches('dock', null, o), false)
+  assert.equal(keyReaches('dock', button, { ...o, front: false, body: true }), false)
+  assert.equal(keyReaches('dock', button, { ...o, body: true }), true)
+  assert.equal(keyReaches('composer', button, o), false, '/ is not a chord: only from inside, the body or its own view')
+  assert.equal(keyReaches('composer', button, { ...o, sibling: true }), true)
+  assert.equal(keyReaches('diff', field, { ...o, sibling: true }), false)
+})
+
+test('the letter chords follow the typed letter, not the key place (Dvorak: the "j" is at KeyC)', () => {
+  assert.equal(codeKey(k({ metaKey: true, key: 'j', code: 'KeyC' }), true), 'dock')
+  assert.equal(codeKey(k({ metaKey: true, key: 'c', code: 'KeyJ' }), true), null, 'the key at the J place that types "c" is not the dock key')
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'J', code: 'KeyC' }), true), 'terminal')
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'A', code: 'KeyQ' }), true), 'ask')
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'D', code: 'KeyE' }), true), 'diff')
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'O', code: 'KeyS' }), true), 'files')
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'e', code: 'KeyD' }), true), null)
+  // a layout with no Latin letters (Russian): the place stands in
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'в', code: 'KeyD' }), true), 'diff')
+  // stop stays on the Period place: Shift changes the typed key ('>' on US) and the key moves between layouts
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: '>', code: 'Period' }), true), 'stop')
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'ю', code: 'Period' }), true), 'stop')
 })

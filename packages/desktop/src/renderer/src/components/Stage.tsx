@@ -12,6 +12,7 @@ import { keyDriven, motionMs, motionToken, withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
 import { clampRatio, cycleLayout, focusedPane, frontCount, stageGet as stageGetNow, itemOf, layoutOf, openPanel, setLayout, shownIds, shownPanes, stageDispatch, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { gridSizes, rects, splitEdgeFor, stackedRects, streamPanes, type PaneRect, type SplitGroup } from '../lib/splitGrid'
+import { isKeyLetter, MODAL, tabArrow } from '../lib/keynav'
 import { isPage, layoutFor, pickActive, rememberActive, rememberLayout, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
 import { useBotWeb } from '../lib/botWeb'
@@ -194,18 +195,20 @@ export function ChatStage() {
     if (known.size) stageDispatch({ t: 'keep', keep: (i) => known.has(i.botId) || (i.kind === 'web' && !i.botId) })
   }, [agents, crews.crews, st.items])
 
-  // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘U/⌘I/⌘O (or ⌘⌥1/2/3) pick Chat only, Split or Full (each only switches to it; pressed again, nothing happens) and ⌘⇧B cycles them; ⌘⇧[ ⌘⇧] and Ctrl+Tab step through the tabs in strip order; ⌘⇧T reopens the last closed tab; ⌘⇧I Details; ⌘⇧C a coding session; Esc leaves a split; ⌘W (close-focus) closes the current tab.
+  // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘U/⌘I/⌘O (or ⌘⌥1/2/3) pick Chat only, Split or Full (each only switches to it; pressed again, nothing happens) and ⌘⇧B cycles them; ⌘⇧[ ⌘⇧], ⌘← ⌘→ (not in a field with text) and Ctrl+Tab step through the tabs in strip order; ⌘⇧T reopens the last closed tab; ⌘⇧I Details; ⌘⇧C a coding session; Esc leaves a split; ⌘W (close-focus) closes the current tab.
   const codeOn = useDesktopPlugins().enabled.includes('coding')
   const X = useRef({ owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }); X.current = { owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!V.current) return
       const s = S.current
-      const mod = (MAC ? e.metaKey : e.ctrlKey) && !(MAC ? e.ctrlKey : e.metaKey)
+      const modal = !!document.querySelector(MODAL) // a dialog, menu or the palette is open: the layout and tab chords stand down for it (KeyNav does too); ⌘W and Esc close the layer elsewhere
+      const mod = (MAC ? e.metaKey : e.ctrlKey) && !(MAC ? e.ctrlKey : e.metaKey) && !modal
       const eat = () => { e.preventDefault(); e.stopImmediatePropagation() }
       // ⌘U Chat only, ⌘I Split, ⌘O Full; ⌘⌥1/2/3 are the same three. They never toggle: pressed again in that layout, nothing changes. ⌘U and ⌘I stay out of the editors (underline, italic).
-      const pick = mod && !e.shiftKey && (e.altKey ? ({ Digit1: 'hidden', Digit2: 'split', Digit3: 'full' } as const)[e.code as 'Digit1'] : ({ KeyU: 'hidden', KeyI: 'split', KeyO: 'full' } as const)[e.code as 'KeyU'])
-      if (pick && !(!e.altKey && e.code !== 'KeyO' && (e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]'))) { eat(); if (!e.repeat) setLayout(pick); return }
+      const letter = (['u', 'i', 'o'] as const).find((l) => isKeyLetter(e, l)) // the typed letter, not the key's place: on Dvorak or Colemak the place of ⌘I is ⌘C
+      const pick = mod && !e.shiftKey && (e.altKey ? ({ Digit1: 'hidden', Digit2: 'split', Digit3: 'full' } as const)[e.code as 'Digit1'] : letter && ({ u: 'hidden', i: 'split', o: 'full' } as const)[letter])
+      if (pick && !(!e.altKey && letter !== 'o' && (e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]'))) { eat(); if (!e.repeat) setLayout(pick); return }
       if (mod && e.altKey && s.shown) { // ⌘⌥\ split right (an empty pane to pick into), ⌘⌥⇧\ split below; ⌘⌥[ ⌘⌥] focus the previous / next pane
         if (e.code === 'Backslash') {
           eat()
@@ -217,10 +220,10 @@ export function ChatStage() {
       }
       if (mod && e.shiftKey && !e.altKey) {
         if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
-        if ((e.code === 'KeyB') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
-        if (e.code === 'KeyT') { eat(); if (!e.repeat) stageDispatch({ t: 'reopen', own: (i) => X.current.bots.has(i.botId) }); return }
-        if (e.code === 'KeyI') { eat(); const o = X.current.owner; if (o && !e.repeat) openPanel(X.current.crew ?? o.id, 'Details'); return } // a crew's Details (its members), not its first Bot's
-        if (e.code === 'KeyC' && X.current.codeOn && X.current.owner?.kind === 'bot' && !X.current.crew) { eat(); if (!e.repeat) requestCodeComposer(X.current.owner.id); return }
+        if (isKeyLetter(e, 'b') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
+        if (isKeyLetter(e, 't')) { eat(); if (!e.repeat) stageDispatch({ t: 'reopen', own: (i) => X.current.bots.has(i.botId) }); return }
+        if (isKeyLetter(e, 'i')) { eat(); const o = X.current.owner; if (o && !e.repeat) openPanel(X.current.crew ?? o.id, 'Details'); return } // a crew's Details (its members), not its first Bot's
+        if (isKeyLetter(e, 'c') && X.current.codeOn && X.current.owner?.kind === 'bot' && !X.current.crew) { eat(); if (!e.repeat) requestCodeComposer(X.current.owner.id); return }
         if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) {
           eat()
           const to = s.shown ? stepTab(T.current.map((t) => t.id), F.current, e.code === 'BracketLeft' ? -1 : 1) : undefined
@@ -243,7 +246,13 @@ export function ChatStage() {
         e.preventDefault(); withMotion(() => stageDispatch(s.pane !== null ? { t: 'cancelPane', index: s.pane } : { t: 'unsplit' })) // Esc on the empty pane removes it; otherwise leaves the split
         return
       }
-      if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey) { // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab in strip order, wherever focus is
+      const arrow = tabArrow(e, MAC, modal) // ⌘←/⌘→: same step as Ctrl+Tab, but a field with text keeps its caret motion (nothing eaten)
+      if (arrow && !e.defaultPrevented) {
+        const to = s.shown ? stepTab(T.current.map((t) => t.id), F.current, arrow) : undefined
+        if (to) { eat(); stageDispatch({ t: 'focus', id: to }) } // no strip or no tab: the key stays with the page (caret, scroll)
+        return
+      }
+      if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey && !modal) { // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab in strip order, wherever focus is
         eat()
         const to = s.shown ? stepTab(T.current.map((t) => t.id), F.current, e.shiftKey ? -1 : 1) : undefined
         if (to) stageDispatch({ t: 'focus', id: to })

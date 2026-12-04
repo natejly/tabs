@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { choiceIndex } from '../renderer/src/lib/choiceKeys'
+import { choiceIndex, enterSend, isApproveKey } from '../renderer/src/lib/choiceKeys'
 
 test('number keys answer a choice card: 1 is the first option, never while typing, with a modifier, or past the list', () => {
   assert.equal(choiceIndex({ key: '1' }, 3, false), 0)
@@ -13,4 +13,29 @@ test('number keys answer a choice card: 1 is the first option, never while typin
   assert.equal(choiceIndex({ key: '2', ctrlKey: true }, 3, false), null)
   assert.equal(choiceIndex({ key: '2', altKey: true }, 3, false), null)
   assert.equal(choiceIndex({ key: '2', isComposing: true }, 3, false), null)
+})
+
+test('isApproveKey: Cmd+Enter on the Mac, Ctrl+Enter elsewhere, never the other platform\'s modifier', () => {
+  const k = (o: Partial<{ key: string; metaKey: boolean; ctrlKey: boolean }>) => ({ key: 'Enter', metaKey: false, ctrlKey: false, ...o })
+  assert.equal(isApproveKey(k({ metaKey: true }), true), true)
+  assert.equal(isApproveKey(k({ ctrlKey: true }), true), false) // Ctrl+Enter on a Mac is not it
+  assert.equal(isApproveKey(k({ metaKey: true, ctrlKey: true }), true), false)
+  assert.equal(isApproveKey(k({ ctrlKey: true }), false), true)
+  assert.equal(isApproveKey(k({ metaKey: true }), false), false) // Super+Enter elsewhere
+  assert.equal(isApproveKey(k({}), true), false)
+  assert.equal(isApproveKey(k({ key: 'a', metaKey: true }), true), false)
+})
+
+test('enterSend: only the platform\'s own modifier sends now; the other one is a plain Enter', () => {
+  const e = (o: object) => ({ key: 'Enter', metaKey: false, ctrlKey: false, altKey: false, ...o })
+  assert.equal(enterSend(e({}), true, false), 'steer')
+  assert.equal(enterSend(e({ metaKey: true }), true, false), 'now')
+  assert.equal(enterSend(e({ ctrlKey: true }), true, false), 'steer', 'Ctrl+Enter on a Mac is not send-now')
+  assert.equal(enterSend(e({ ctrlKey: true }), false, false), 'now')
+  assert.equal(enterSend(e({ metaKey: true }), false, false), 'steer', 'Super+Enter off the Mac is not send-now')
+  assert.equal(enterSend(e({ metaKey: true, altKey: true }), true, false), 'parallel')
+  assert.equal(enterSend(e({ ctrlKey: true, altKey: true }), false, false), 'parallel')
+  assert.equal(enterSend(e({ ctrlKey: true, altKey: true }), true, true), 'queue', 'a wrong-platform Ctrl with Alt in dev mode is just Alt+Enter')
+  assert.equal(enterSend(e({ altKey: true }), true, true), 'queue')
+  assert.equal(enterSend(e({ altKey: true }), true, false), 'steer')
 })

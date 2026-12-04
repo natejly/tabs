@@ -1,3 +1,4 @@
+import { modOnly } from './keynav'
 /** ⌘W / Ctrl+W, the close key. One place decides what it closes; the order is the same everywhere:
  *  1. a popover, menu or modal that is open (this includes Quick Look and an expanded viewer: both are dialogs)
  *  2. the current Stage item (then the Stage hides when none are left; components/Stage.tsx)
@@ -9,7 +10,7 @@ export const LAYER = '[role="dialog"], [role="menu"], [role="listbox"][data-ui-l
 
 
 export const isCloseKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }, mac: boolean): boolean =>
-  (mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'w'
+  modOnly(e, mac) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'w'
 
 /** The topmost open layer (the last one in the document), or null. */
 export const topLayer = (root: ParentNode = document): HTMLElement | null => {

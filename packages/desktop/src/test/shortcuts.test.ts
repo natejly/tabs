@@ -38,6 +38,9 @@ test('every app chord has a description in the one registry the sheet, Settings,
     assert.ok(keys.has(sheetKey(c)), `${id} (${c}) has no row in CHEAT_SHEET`)
   }
   assert.ok(keys.has('Mod 1-9') && keys.has('Ctrl 1-3'))
+  const { VIEWS } = await import('../renderer/src/lib/nav')
+  assert.deepEqual(Object.keys(APP_CHORDS).filter((id) => id.startsWith('section:')), VIEWS.map((_, i) => `section:${i + 1}`), 'one Ctrl+digit chord per section, no more')
+  assert.equal(Object.keys(APP_CHORDS).filter((id) => id.startsWith('agent:')).length, 9)
   for (const g of CHEAT_SHEET) for (const [k, d] of g.rows) assert.ok(k && d.trim().length >= 4, `${g.group} / ${k} needs a description`)
 })
 
