@@ -134,6 +134,8 @@ test('Mod+J follows the typed letter (Dvorak: key "j" at KeyC) in a coding tab',
   await press('c', 'KeyJ') // the J place types "c" there: not the dock key
   await page.waitForTimeout(400)
   await expect(dock).toBeHidden()
+  const wsFailed = page.waitForEvent('console', { predicate: (m) => m.text().includes('WebSocket connection'), timeout: 15_000 })
   await press('j', 'KeyC')
   await expect(dock).toBeVisible()
+  await wsFailed // the stub has no shell socket: its failure must land inside this test, not in the next spec's console check
 })
