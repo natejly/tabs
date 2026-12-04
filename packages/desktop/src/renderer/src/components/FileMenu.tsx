@@ -11,7 +11,7 @@ import { Icon } from './icons'
 import { usePopOut } from './PopOutButton'
 
 export interface FileRef { type: 'file' | 'canvas' | 'doc'; id: string; name: string; version?: number; agentId?: string; ownerKind?: 'crew' | 'section'; kind?: string }
-export type FileAction = 'open' | 'popout' | 'rename' | 'duplicate' | 'move' | 'download' | 'export' | 'copy' | 'reveal' | 'history' | 'delete'
+export type FileAction = 'open' | 'popout' | 'rename' | 'duplicate' | 'move' | 'download' | 'export' | 'exportPdf' | 'copy' | 'reveal' | 'history' | 'delete'
 type Dialog = 'rename' | 'delete' | 'move' | 'history' | null
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 const canExport = () => typeof window !== 'undefined' && typeof window.desktop?.exportDoc === 'function'
@@ -21,7 +21,7 @@ const CREW = ' (crew)'
 export function FileMenu({ f, hide = [], onChanged, onRenamed, onDeleted, button = true, children }: {
   f: FileRef; hide?: FileAction[]; onChanged?(): void; onRenamed?(name: string): void; onDeleted?(): void; button?: boolean; children?: ReactNode
 }) {
-  const { openBeside } = useApp()
+  const { openBeside, toast } = useApp()
   const pop = usePopOut({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind })
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const [dlg, setDlg] = useState<Dialog>(null)
@@ -44,6 +44,13 @@ export function FileMenu({ f, hide = [], onChanged, onRenamed, onDeleted, button
     const ok = await exportMarkdown({ name: f.name, text: d ? d.content : (await api.file(f.id)).text, agentId: f.agentId, ownerKind: f.ownerKind === 'crew' ? 'crew' : undefined }, format)
     if (ok) setMsg('Exported')
   }
+  // A canvas is printed by the server (every section open, light theme) and lands in the Bot's files; open it beside the chat when done.
+  const exportCanvasPdf = async () => {
+    setMsg('Making the PDF…')
+    const r = await api.exportCanvasPdf(f.id).finally(() => setMsg(null))
+    toast(`Saved ${r.name} to Library`)
+    openBeside({ type: 'file', id: r.id, title: r.name, version: r.version }, r.agentId)
+  }
   const place = async () => { const l = await api.fileLocation(f.id); return l.file ?? l.dir }
   const items = (): MenuItem[] => {
     const all: [FileAction, MenuItem | false][] = [
@@ -54,6 +61,7 @@ export function FileMenu({ f, hide = [], onChanged, onRenamed, onDeleted, button
       ['move', isFile && { label: 'Move to…', icon: 'folder', onSelect: () => setDlg('move') }],
       ['download', f.type !== 'doc' && { label: 'Download', icon: 'arrowIn', onSelect: () => void download().catch(fail) }],
       ['export', (f.type === 'doc' || (isFile && markdownNotes(f.kind, f.name))) && canExport() && { label: 'Export', icon: 'arrowIn', sub: ([['md', 'Markdown'], ['pdf', 'PDF'], ['html', 'HTML']] as const).map(([fmt, label]) => ({ label: `Export as ${label}`, onSelect: () => void exportAs(fmt).catch(fail) })) }],
+      ['exportPdf', f.type === 'canvas' && { label: 'Export as PDF', icon: 'arrowIn', onSelect: () => void exportCanvasPdf().catch(fail) }],
       ['copy', isFile && { label: 'Copy path', icon: 'copy', onSelect: () => void place().then((p) => navigator.clipboard.writeText(p)).then(() => setMsg('Path copied')).catch(fail) }],
       ['reveal', isFile && canReveal() && { label: 'Reveal in Finder', icon: 'folder', onSelect: () => void place().then((p) => window.desktop.revealPath(p)).catch(fail) }],
       ['history', f.type !== 'doc' && { label: 'Version history', icon: 'activity', onSelect: () => setDlg('history') }],

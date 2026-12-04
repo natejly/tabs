@@ -9,6 +9,8 @@ import { parseFrontmatter } from '../../skills.js'
 import { resourcePath } from '../../resources.js'
 import { compiledFor, compileCanvas } from './compile.js'
 import { changeField, unavailable } from '../files/change.js'
+import { card as fileCard, taint } from '../files/tools.js'
+import { exportCanvasPdf } from './pdf.js'
 import { MAX_OPS, versioned, type Op } from '../versioned.js'
 
 export const MAX_HTML = 1_048_576
@@ -35,7 +37,7 @@ export function canvasStyle(ctx: Ctx): string {
   return `${custom}\n\n${kept.length ? kept.join('\n') : `# Baseline rules (owner's style above takes precedence)\n\n${base}`}`
 }
 
-export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside the chat (canvas_create; canvas_edit loads on demand). Dashboards, trackers, live views, "make me a page" and anything interactive or visual are canvases, never markdown files; use write_document for prose.
+export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside the chat (canvas_create; canvas_edit loads on demand; canvas_export_pdf saves one as a PDF in Files). Dashboards, trackers, live views, "make me a page" and anything interactive or visual are canvases, never markdown files; use write_document for prose.
 - One self-contained TSX module: \`export default function Canvas()\`. Import only from "react" and "boathouse/canvas"; no network. Embed data inline.
 - Kit: <Section id title defaultOpen?>, <Checkbox id label>, <Checklist id items>, <Table columns rows>, <BarChart data>, <LineChart data|series>, <Math tex block?>, useCanvasState(key, initial) (persists; stateful components need a stable \`id\`).
 - Compile errors come back with line:col; fix and retry. Change a canvas with canvas_edit str_replace, not by recreating it.
@@ -129,6 +131,25 @@ export const canvasTools: ToolDef[] = [
     required: [],
     summary: () => 'Read dashboard style',
     async run(_i, c) { return canvasStyle(c.ctx) },
+  },
+  {
+    name: 'canvas_export_pdf',
+    description: 'Export one of your canvases to a PDF in your files (named after the canvas; every section expanded, light theme). Needs Chrome, Chromium, Edge or Brave on this computer.',
+    properties: { id: S('Canvas id') },
+    required: ['id'],
+    summary: (i) => `Export canvas ${i.id} to PDF`,
+    async present(ctx, i, o) {
+      const cv = canvases(ctx).get(String(i.id ?? ''))
+      return { title: `Export canvas ${cv && cv.agentId === o.agent.id ? cv.title : String(i.id ?? '')} to PDF?` }
+    },
+    async run(i, c) {
+      const cv = find(c, i.id)
+      taint(c, cv.source)
+      const source = [...c.turn.sources][0] ?? cv.source
+      const saved = await exportCanvasPdf(c.ctx, cv, { signal: c.signal, ...(source ? { source } : {}) })
+      fileCard(c, saved)
+      return `Exported canvas ${cv.id} to ${saved.path ?? saved.name} (file id ${saved.id}, version ${saved.version}${saved.pages ? `, ${saved.pages} pages` : ''}).`
+    },
   },
   {
     name: 'canvas_list',
