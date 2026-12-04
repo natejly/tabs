@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew
 import { setDevModeLocal } from './lib/devMode'
 import { toggleRail } from './lib/railHidden'
 import { scoped } from './lib/workspace'
+import { hotStable, type HotData } from './lib/hotStable'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { isAuthExpired, subscribeAuth } from './lib/authState'
 import { kickOutbox } from './lib/chatSend'
@@ -129,7 +130,7 @@ interface AppState {
   agentName(id?: string): string
 }
 
-const Ctx = createContext<AppState | null>(null)
+const Ctx = hotStable((import.meta as unknown as { hot?: HotData }).hot, 'AppCtx', () => createContext<AppState | null>(null)) // one identity across HMR re-runs of this file
 /** The doc/canvas/file currently shown in this Bot's side panel; the composer sends it with each message as "owner is viewing X vN". */
 export const useActivePanelItem = (agentId: string): PanelItem | null => {
   return viewingItem(useStage(), agentId)
