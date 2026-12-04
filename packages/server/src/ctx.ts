@@ -174,7 +174,7 @@ export async function recover(ctx: Ctx): Promise<void> {
     }
   }
   ctx.plugins.syncInstalled() // installed apps default to on for every Bot
-  try { ctx.plugins.start() } finally { openResumes() } // model clients (Claude plan) exist from here on, so resumed turns may call the model
+  try { ctx.plugins.start() } finally { openResumes() } // a plugin's model client exists from here on, so resumed turns may call the model
   ctx.inbox.reconcile() // after start: sources have settled, re-publish what still waits and drop the stale
   ctx.agents.ensureMain()
   for (const p of ctx.plugins.list()) {
