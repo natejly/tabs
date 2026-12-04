@@ -24,6 +24,7 @@ import { askConfirm, BoathouseMark, modalOpen, Button } from './ui'
 import { useEvents } from './useEvents'
 import { dismissLayer, isCloseKey } from './lib/closeKey'
 import { appKey, inEditor } from './lib/inEditor'
+import { MODAL } from './lib/keynav'
 import { refetchThreads, setThreads } from './lib/threads'
 import { aimSettings } from './lib/botSettings'
 import { htmlPageItem } from './lib/htmlPage'
@@ -422,12 +423,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (e.key.toLowerCase() === 'k' && !inEditor(e)) { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘K: open anything (components/Omnibox.tsx)
       else if (e.key.toLowerCase() === 'k') return // ⌘K is the link key inside an editor
       else if (e.key.toLowerCase() === 't' || e.key.toLowerCase() === 'n') { // ⌘T and ⌘N: the New tab
+        if (document.querySelector(MODAL)) return // a dialog, menu or the palette is open: stand down like KeyNav
         e.preventDefault()
         if (e.repeat) return
         if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-tab'), 50) }
         else emit('new-tab')
       }
-      else if (k === ',') { e.preventDefault(); setView('settings') }
+      else if (k === ',') { if (document.querySelector(MODAL)) return; e.preventDefault(); setView('settings') }
       else if (k === '.') { e.preventDefault(); emit('stop-run') }
     }
     window.addEventListener('keydown', onKey)
