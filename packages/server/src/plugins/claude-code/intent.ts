@@ -88,6 +88,9 @@ export function pickSession(ctx: Ctx, agentId: string, words: string | undefined
   if (w) {
     const exact = all.find((s) => s.id === w)
     if (exact) return { s: exact }
+    // The Bot quotes the short id (8 hex) it saw in a card or list; 5 of 8 code/code_status failures were such a prefix, even though the error then listed that session.
+    const byId = /^[0-9a-f][0-9a-f-]{5,}$/i.test(w) ? all.filter((s) => s.id.toLowerCase().startsWith(w.toLowerCase())) : []
+    if (byId.length === 1) return { s: byId[0]! }
     const q = norm(w)
     const fits = (s: Rec): boolean => norm(`${s.title} ${s.repoId} ${s.branch ?? ''} ${engineLabel(s)}`).includes(q) || q.split(' ').filter((x) => x.length > 2).every((x) => norm(`${s.title} ${s.repoId} ${s.branch ?? ''}`).includes(x))
     const hit = all.filter(fits)
