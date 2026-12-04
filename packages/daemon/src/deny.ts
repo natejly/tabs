@@ -4,7 +4,8 @@ import { basename, join, sep } from 'node:path'
 import { dataRoot } from './settings.js'
 
 export const DENIED_PATH = 'Tabs never touches that location'
-export const DENIED_COMMAND = 'That command is blocked on this computer'
+/** Said for the other tripwires; 19 of the week's host_shell errors were this bare text and the Bot retried variants, so it names what is blocked and says not to. */
+export const DENIED_COMMAND = 'That command is blocked on this computer (sudo, .env files, credential and browser-data folders, keychain access, disk erase, a recursive delete of home or /). Do not retry a variant; do it another way, or tell the owner what you need.'
 /** Said when a command names Tabs' own data folder: tells the Bot what to do instead of leaving it to retry. */
 export const DENIED_DATA_ROOT = "Tabs' data folder is off-limits to commands; use library_export to get a copy of a Library file."
 

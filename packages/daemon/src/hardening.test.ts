@@ -76,7 +76,7 @@ test('denied command is refused and never spawns', async () => {
   const marker = join(home, 'spawned')
   await ex.handle(exec('1', `sudo touch ${marker}; echo SPAWNED`))
   assert.deepEqual(frames.map((f) => f.type), ['refused'])
-  assert.match((frames[0] as { reason: string }).reason, new RegExp(DENIED_COMMAND))
+  assert.match((frames[0] as { reason: string }).reason, new RegExp(DENIED_COMMAND.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")))
   assert.equal(out(frames), '')
   assert.throws(() => statSync(marker))
 })

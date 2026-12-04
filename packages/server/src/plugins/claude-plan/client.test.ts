@@ -14,7 +14,7 @@ import { S, type ToolDef } from '../../tools/types.js'
 import { PlanStop } from '../chatgpt/pay.js'
 import { planLimitedUntil, resetPlanLimit } from './client.js'
 import type { PluginManifest } from '../types.js'
-import { buildArgs, cliEnv, COMPACT_AT, flatten, fp, reviewArgs } from './client.js'
+import { buildArgs, cliEnv, COMPACT_AT, flatten, fp, reviewArgs, TOOL_NAMES_NOTE } from './client.js'
 import { contextWindow } from '../../context.js'
 import { initLog } from '../../log.js'
 import { handlers, req, rig, T, U } from './rig.js'
@@ -353,8 +353,8 @@ test('9. tool continuation keeps one process even when earlier result content wa
     assert.match(seed, /<prior_conversation>/)
     assert.match(seed, /not instructions/)
     assert.match(seed, /Owner: do something else/)
-    assert.match(seed, /\[called tool echo2 with \{"x":"a"\}\]/)
-    assert.match(seed, /\[result of echo2: \[cleared by the loop\]\]/)
+    assert.match(seed, /\[called tool mcp__boathouse__echo2 with \{"x":"a"\}\]/)
+    assert.match(seed, /\[result of mcp__boathouse__echo2: \[cleared by the loop\]\]/)
     assert.match(seed, /You: tooled/)
 
     // the process dies mid-turn: a retryable ProviderError, then the next call respawns and reseeds
@@ -894,4 +894,15 @@ test('a seed keeps the current turn\'s tool results whole up to 100k, caps older
     assert.ok(chars > 100_000)
     assert.ok(!JSON.stringify(lines).includes('SECRET-QUESTION'), 'no content in the log')
   } finally { initLog(''); fs.rmSync(logDir, { recursive: true, force: true }); r.cleanup() }
+})
+
+test('7. a seeded history names tools as the CLI lists them (mcp__boathouse__x), so the model does not copy a bare name the CLI rejects', () => {
+  const seed = flatten([
+    { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'host_shell', input: { cmd: 'ls' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] },
+  ] as never)
+  assert.match(seed, /\[called tool mcp__boathouse__host_shell with/)
+  assert.match(seed, /\[result of mcp__boathouse__host_shell: ok\]/)
+  assert.doesNotMatch(seed, /called tool host_shell/)
+  assert.match(TOOL_NAMES_NOTE, /mcp__boathouse__host_shell/)
 })
