@@ -213,7 +213,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   useEffect(() => { // ⌘J: focus follows the dock, and the choice survives the tab remounting
     setDockOpen(id, dock)
     if (dockFirst.current) { dockFirst.current = false; return }
-    if (!dock) requestAnimationFrame(() => root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus())
+    if (!dock) root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus() // not in a frame callback: a window that is not painting (background, occluded) holds those back and the focus lands seconds late
   }, [dock, id])
   const botName = useCallback((bid: string) => agents.find((a) => a.id === bid)?.name ?? 'Your Bot', [agents])
   const [partial, setPartial] = useState<string | null>(null) // the turn's text streaming in (never stored); the finished text event replaces it
