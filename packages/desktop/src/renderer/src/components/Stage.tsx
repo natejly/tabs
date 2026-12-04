@@ -202,7 +202,8 @@ export function ChatStage() {
     const onKey = (e: KeyboardEvent) => {
       if (!V.current) return
       const s = S.current
-      const mod = (MAC ? e.metaKey : e.ctrlKey) && !(MAC ? e.ctrlKey : e.metaKey)
+      const modal = !!document.querySelector(MODAL) // a dialog, menu or the palette is open: the layout and tab chords stand down for it (KeyNav does too); ⌘W and Esc close the layer elsewhere
+      const mod = (MAC ? e.metaKey : e.ctrlKey) && !(MAC ? e.ctrlKey : e.metaKey) && !modal
       const eat = () => { e.preventDefault(); e.stopImmediatePropagation() }
       // ⌘U Chat only, ⌘I Split, ⌘O Full; ⌘⌥1/2/3 are the same three. They never toggle: pressed again in that layout, nothing changes. ⌘U and ⌘I stay out of the editors (underline, italic).
       const letter = (['u', 'i', 'o'] as const).find((l) => isKeyLetter(e, l)) // the typed letter, not the key's place: on Dvorak or Colemak the place of ⌘I is ⌘C
@@ -245,13 +246,13 @@ export function ChatStage() {
         e.preventDefault(); withMotion(() => stageDispatch(s.pane !== null ? { t: 'cancelPane', index: s.pane } : { t: 'unsplit' })) // Esc on the empty pane removes it; otherwise leaves the split
         return
       }
-      const arrow = tabArrow(e, MAC, !!document.querySelector(MODAL)) // ⌘←/⌘→: same step as Ctrl+Tab, but a field with text keeps its caret motion (nothing eaten)
+      const arrow = tabArrow(e, MAC, modal) // ⌘←/⌘→: same step as Ctrl+Tab, but a field with text keeps its caret motion (nothing eaten)
       if (arrow && !e.defaultPrevented) {
         const to = s.shown ? stepTab(T.current.map((t) => t.id), F.current, arrow) : undefined
         if (to) { eat(); stageDispatch({ t: 'focus', id: to }) } // no strip or no tab: the key stays with the page (caret, scroll)
         return
       }
-      if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey) { // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab in strip order, wherever focus is
+      if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey && !modal) { // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab in strip order, wherever focus is
         eat()
         const to = s.shown ? stepTab(T.current.map((t) => t.id), F.current, e.shiftKey ? -1 : 1) : undefined
         if (to) stageDispatch({ t: 'focus', id: to })
