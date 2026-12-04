@@ -1077,6 +1077,7 @@ export class Loop {
    */
   resume(): void {
     const { ctx } = this
+    const gate = this.bootGate
     for (const agent of ctx.agents.list()) {
       if (this.hasActiveRun(agent.id)) continue
       const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat' && (!q.sid || q.sid === agent.currentSessionId)) // a message queued in another chat is not run again from here
@@ -1101,8 +1102,16 @@ export class Loop {
       }
       if (left) { if (held) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: 'The app restarted while the Bot was working. That turn was interrupted and is waiting for you.' }); else emitNotice(ctx, agent.id, agent.currentSessionId, 'The app restarted while the Bot was working. That turn was interrupted; the Bot is picking it up again.') } // waiting on the owner stays in the chat; the rest is a toast
       ctx.audit.log('resume', agent.id, { queued: queue.length, inflight: left?.kind === 'turn', held })
-      for (const run of this.runsOf(agent.id)) run.done = this.drain(agent.id, run)
+      for (const run of this.runsOf(agent.id)) run.done = gate ? gate.then(() => this.drain(agent.id, run)) : this.drain(agent.id, run)
     }
+  }
+
+  /** Resumed turns are registered at once (so nothing replaces their Run) but only start once the returned `open` is called: a plugin's model client (Claude plan) exists only after plugins start, and a turn resumed before that failed with "Turn on Claude plan". */
+  private bootGate?: Promise<void>
+  holdResumes(): () => void {
+    let open!: () => void
+    this.bootGate = new Promise<void>((r) => { open = () => { this.bootGate = undefined; r() } })
+    return open
   }
 
   /** What a restart left unfinished for a Bot: an unanswered turn, or a checkpoint plan with a next step. */
