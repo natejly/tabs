@@ -155,7 +155,6 @@ for (const ctx of CTXS) {
     }
     // KNOWN OPEN (see the audit report): documented chords that a surface keeps for itself. Asserted as `none` so any change shows up here.
     const KNOWN_NONE: Record<string, string[]> = {
-      'editor-md': ['settings', 'bot-1'], // Mod+, and Mod+1-9 are held back in a document editor by appKey (inEditor) although no editor binds them: left open, owner's call
       'web-plain': ['tab-right', 'tab-left'], // Mod+Left/Right are not in APP_CHORDS: a focused page keeps them (main cannot tell a caret field from a bare page)
       terminal: MAC ? ['tab-right', 'tab-left'] : ['sidebar-b', 'sidebar-bs', 'palette', 'composer', 'tab-right', 'tab-left'], // off the Mac plain Ctrl+B/K/L/backslash are shell input (readline), while Ctrl+Shift and Ctrl+Alt app chords bubble out (coding/termKeys.ts); Mac Cmd chords pass
     }
