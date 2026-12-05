@@ -14,7 +14,6 @@ import { changeField, unavailable } from '../files/change.js'
 import { dataTitle, MAX_OPS, versioned, type Op } from '../versioned.js'
 import { card as fileCard, taint } from '../files/tools.js'
 import { exportCanvasPdf } from './pdf.js'
-import { exportCanvasPdf } from './pdf.js'
 
 export const MAX_HTML = 1_048_576
 const V = versioned<Canvas>({ noun: 'canvas', items: 'canvases', vers: 'canvas_versions', body: 'html', title: 'title', titleOp: 'set_title', idKey: 'canvasId', maxBody: MAX_HTML, readTool: 'canvas_read', extra: ['format'], trash: (ctx, id) => trashCanvas(ctx, id), versionOut: (v) => (v.format === 'tsx' ? { format: 'tsx', js: compiledFor(v.canvasId as string, v.version as number, v.html as string) } : { format: 'html' }), onRemove: (ctx, id) => { ctx.store('canvas_state').del(id); clearRefresh(ctx, id) } })
