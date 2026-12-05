@@ -483,16 +483,27 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 [data-sileo-viewport] { z-index: 150; }
 html [data-sileo-viewport][data-position^='bottom'] { bottom: var(--toast-lift, 0px); } /* lib/toast.tsx measures the composer in front ([data-toast-clear]): a toast stacks above it, never over Send, mic or Stop */
 /* One card, not sileo's goo blob: its pill and expanded body are two shapes (the "Open" ended up alone in a detached box). The goo canvas is hidden and the toast paints a single rounded surface; title row on top, text and Open inside it, full width at every size. */
+[data-sileo-viewport] { --sileo-width: 380px; }
 [data-sileo-viewport] [data-sileo-canvas] { display: none; }
-[data-sileo-viewport] [data-sileo-toast]::before { content: ''; position: absolute; inset: 0; border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-2); }
-html [data-sileo-viewport] [data-sileo-header] { top: 0; bottom: auto; left: 0; right: 0; max-width: none; transform: none; padding: 0 var(--s-3); }
+/* Card geometry: sileo hardcodes 40 for the collapsed height and 40 + content when open, so the card adds 22 (20px top and bottom padding around a 22px title line); the body starts 12px above the 62px header's end. */
+html [data-sileo-viewport] [data-sileo-toast] { height: calc(var(--_h) + 22px); }
+[data-sileo-viewport] [data-sileo-toast]::before { content: ''; position: absolute; inset: 0; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-2); }
+html [data-sileo-viewport] [data-sileo-header] { top: 0; bottom: auto; left: 0; right: 0; height: 62px; max-width: none; transform: none; padding: 0 20px; pointer-events: none; }
 [data-sileo-viewport] [data-sileo-header-stack], [data-sileo-viewport] [data-sileo-header-inner] { min-width: 0; max-width: 100%; }
-html [data-sileo-viewport] [data-sileo-content] { top: var(--sileo-height); }
-html [data-sileo-viewport] [data-sileo-description] { padding: 0 var(--s-3) var(--s-3); overflow-wrap: anywhere; }
-[data-sileo-viewport] [data-sileo-title] { text-transform: none; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* sentence case survives; tone stays on the badge */
-html [data-sileo-viewport] [data-sileo-description] { color: var(--text-2); }
-/* Action button: a neutral pill, not sileo's full-width state-tinted bar. */
-[data-sileo-viewport] [data-sileo-button][data-state] { display: inline-flex; --sileo-btn-color: var(--text); --sileo-btn-bg: var(--surface); --sileo-btn-bg-hover: var(--surface-hover); border: 1px solid var(--border-strong); text-decoration: none; font-weight: 600; margin: 0 0 0 var(--s-2); vertical-align: middle; }
+[data-sileo-viewport] [data-sileo-header-inner] { gap: 10px; }
+html [data-sileo-viewport] [data-sileo-content] { top: 50px; }
+html [data-sileo-viewport] [data-sileo-description] { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 20px 8px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; color: var(--text-2); }
+[data-sileo-viewport] [data-sileo-title] { text-transform: none; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; line-height: 22px; font-weight: 600; } /* sentence case survives; tone stays on the dot */
+/* No icon: only an error keeps a small --bad dot before the title. */
+[data-sileo-viewport] [data-sileo-badge] { display: none; }
+[data-sileo-viewport] [data-sileo-badge][data-state='error'] { display: block; width: 8px; height: 8px; padding: 0; background: var(--bad); color: transparent; font-size: 0; }
+[data-sileo-viewport] [data-sileo-badge] > * { display: none; }
+.bh-toast-body { flex: 0 0 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-bottom: 6px; }
+/* Actions: the sileo action is the filled accent pill, Dismiss the faint one beside it. */
+[data-sileo-viewport] [data-sileo-button][data-state] { display: inline-flex; order: 1; --sileo-btn-color: var(--accent-fg); --sileo-btn-bg: var(--accent); --sileo-btn-bg-hover: var(--accent-hover); height: 36px; padding: 0 18px; margin: 0; border: 0; border-radius: var(--radius-full); font-size: 14px; font-weight: 500; text-decoration: none; }
+.bh-toast-dismiss { order: 2; height: 36px; padding: 0 18px; border: 0; border-radius: var(--radius-full); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-2); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.bh-toast-dismiss:hover { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+.bh-toast-dismiss:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
 
 /* ---------- identity ---------- */
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st-idle); display: inline-block; flex: none; }
@@ -727,19 +738,20 @@ button.sysline:hover { color: var(--text-2); }
 .thinking-preview { min-width: 0; opacity: .75; font-style: italic; }
 .thinking-body { margin-top: var(--s-1); padding-left: var(--s-3); border-left: 2px solid var(--border); color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-1); }
 .tool-row { border-radius: var(--radius-md); min-width: 0; }
-.tool-row.open { background: var(--surface); border: 1px solid var(--border); }
 .tool-head, .tool-group-head { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: 28px; padding: 2px var(--s-2); border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); font-size: var(--fs-1); text-align: left; transition: background var(--dur-1) var(--ease); }
 .tool-head > :is(.hint, .badge) { flex: none; white-space: nowrap; } /* the truncating preview gives way, never the duration ("2.4 / s" wrapped) */
-.tool-head:hover, .tool-group-head:hover { background: var(--surface-hover); }
+.tool-head:hover, .tool-group-head:hover { background: none; color: var(--text-2); }
 .tool-ico { color: var(--text-3); display: grid; place-content: center; }
-.tool-label { flex: none; font-weight: 500; color: var(--text-2); }
-.tool-preview { color: var(--text-3); font-size: var(--fs-0); flex: 0 1 auto; }
+.tool-label { flex: 0 0 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--text-3); } /* the description outranks the command: it shrinks only past half the line */
+.tool-preview { color: var(--text-3); font-size: var(--fs-0); flex: 0 1 auto; min-width: 0; }
+.tool-where { flex: 0 0 auto; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-0); } /* plain faint "on <device>", no chip */
+.tool-group-failed { min-width: 0; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bad); font-size: var(--fs-1); } /* plain red text, no pill */
 .tool-tail { margin: 0 0 var(--s-1) var(--s-6); padding: var(--s-2) var(--s-3); max-height: 84px; overflow: hidden; border-left: 2px solid var(--border-strong); color: var(--text-3); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-body { padding: 0 var(--s-3) var(--s-3); display: flex; flex-direction: column; gap: var(--s-1); }
 .tool-sect { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-0); font-weight: 500; color: var(--text-3); margin-top: var(--s-2); }
 .tool-sect .copy-chip { height: 24px; min-height: 0; padding: 0 var(--s-2); font-size: var(--t-12); color: var(--text-3); }
 .tool-sect .copy-chip.copied { color: var(--ok); }
-.tool-body pre { margin: 0; padding: var(--s-2) var(--s-3); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); font: 12px/1.5 var(--mono); max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-body pre { margin: 0; padding: var(--s-2) var(--s-3); background: none; border: 0; border-radius: var(--radius-sm); font: 12px/1.5 var(--mono); max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-group-head { width: auto; display: inline-flex; color: var(--text-3); }
 .tool-group-head:hover { color: var(--text-2); }
 .tool-note { padding-left: var(--s-2); color: var(--text-3); font-size: var(--fs-1); }
@@ -1350,7 +1362,6 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .rail-dot.live { background: var(--st-working); }
 .proactive-why { cursor: pointer; }
 .chat-head { border-bottom: 0; position: relative; z-index: 3; background: var(--bg); } /* opaque so the transcript never reads through it; z 3 sits under chat-float (5) */
-.tool-row.open { border: 0; }
 .tool-body pre { border: 0; background: var(--surface); }
 .codeblock { border: 0; }
 .codeblock-head { border: 0; }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { hasOpenLayer } from '../ui/hooks'
 import { sileo, Toaster, type SileoOptions } from 'sileo'
@@ -29,6 +29,15 @@ function clearComposers() {
     document.documentElement.style.setProperty('--toast-lift', lift > 0 ? `${lift + 12}px` : '0px')
   } catch { /* no layout (tests) */ }
 }
+/** The card body: the text (clamped to 3 lines in CSS) and, when the toast has an action or stays until dismissed, a Dismiss pill beside the action. */
+function body(id: string, text: string | undefined, dismiss: boolean): ReactNode {
+  if (!text && !dismiss) return undefined
+  return <>
+    {text && <span className="bh-toast-body">{text}</span>}
+    {/* pointerdown must not reach sileo's swipe handler: its pointer capture would turn this click into a click on the toast */}
+    {dismiss && <button type="button" className="bh-toast-dismiss" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); take(id) }}>Dismiss</button>}
+  </>
+}
 // sileo only auto-expands a description when the toast has a duration, and collapses it at duration - 2 s. So the description gets expand 150 ms and collapse at the end,
 // and an error gets a ~24-day duration (a setTimeout's ceiling) instead of null: with null a long error would stay a bare "Failed" until hovered.
 const FOREVER = 2_147_000_000
@@ -41,7 +50,7 @@ export function showToast(msg: string, opts?: { /** A stable id: showing it agai
   if (!dedupe.admit({ ...(opts?.id ? { id: opts.id } : {}), words: `${title}\n${description ?? ''}`, plain: !opts?.undo && !opts?.action })) return
   const ms = opts?.ms ?? (description ? 8000 : 4000) // a long message needs reading time
   put(opts?.undo ? 'success' : 'info', {
-    id, title, description, duration: ms, autopilot: { expand: 150, collapse: ms }, styles: { title: ID_CLASS + encodeURIComponent(id) },
+    id, title, description: body(id, description, !!(opts?.undo ?? opts?.action)), duration: ms, autopilot: { expand: 150, collapse: ms }, styles: { title: ID_CLASS + encodeURIComponent(id) },
     button: (opts?.undo ?? opts?.action) && { title: (opts.undo ?? opts.action)!.label, onClick: () => { take(id); (opts.undo ?? opts.action)!.run() } },
   })
 }
@@ -57,7 +66,7 @@ export function showError(text: string, opts?: { /** A one-click fix (Try again,
   const id = showing || `e${++seq}:${key}`
   const { title, description } = toastParts(text, 'error')
   if (!dedupe.admit({ id: `err:${key}`, words: `${title}\n${description ?? ''}`, plain: false }) && showing) return // the same error, still up: no second pop, no second announcement
-  put('error', { id, title, description, duration: FOREVER, autopilot: { expand: 150, collapse: FOREVER }, styles: { title: ID_CLASS + encodeURIComponent(id) },
+  put('error', { id, title, description: body(id, description, true), duration: FOREVER, autopilot: { expand: 150, collapse: FOREVER }, styles: { title: ID_CLASS + encodeURIComponent(id) },
     button: opts?.action && { title: opts.action.label, onClick: () => { take(id); opts.action!.run() } } })
   alertSink?.(text)
 }
