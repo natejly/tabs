@@ -253,18 +253,17 @@ struct UserBubble: View {
                 }.buttonStyle(.plain)
             }
             if !m.text.isEmpty {
-                // Owner bubbles are neutral (card + hairline) with a small tail corner at bottom right; a message from another Bot sits left on surface2.
-                if let run, fromBot == nil {
-                    // Texting UI (desktop `.bubbles .bub-user .bubble.user`): accent-tinted, 4pt corners where a run joins.
-                    let r = Theme.radiusBubble
-                    let shape = UnevenRoundedRectangle(topLeadingRadius: r, bottomLeadingRadius: r, bottomTrailingRadius: run.tail ? r : 4, topTrailingRadius: run.joinsPrevious ? 4 : r, style: .continuous)
+                // Owner bubbles are filled with the accent (iMessage style); a message from another Bot sits left on surface2.
+                if fromBot == nil {
                     Text(m.text).font(.system(size: 15)).lineSpacing(3).padding(.horizontal, 14).padding(.vertical, 9)
-                        .foregroundStyle(Theme.text).background(Theme.userBubble, in: shape)
+                        .foregroundStyle(Theme.accentFg) // the theme's contrast-checked foreground on the accent (white on standard accents)
+                        .background(Theme.accent, in: OwnerBubble.shape(run: run))
+                        .frame(maxWidth: OwnerBubble.maxWidth, alignment: .trailing)
                 } else {
-                let shape = UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: fromBot == nil ? 18 : 4, bottomTrailingRadius: fromBot == nil ? 4 : 18, topTrailingRadius: 18, style: .continuous)
+                let shape = UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 4, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous)
                 Text(m.text).font(.system(size: 15)).lineSpacing(3).padding(.horizontal, 14).padding(.vertical, 10)
                     .foregroundStyle(Theme.text)
-                    .background(fromBot == nil ? Theme.card : Theme.surface2, in: shape)
+                    .background(Theme.surface2, in: shape)
                     .overlay(shape.strokeBorder(Theme.border, lineWidth: 1))
                 }
             }
@@ -273,6 +272,18 @@ struct UserBubble: View {
         .frame(maxWidth: .infinity, alignment: fromBot == nil ? .trailing : .leading)
         .padding(.leading, fromBot == nil ? 48 : 0)
         .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
+    }
+}
+
+/// The owner's sent-bubble look, shared with the unsent (outbox) bubble so they are identical.
+enum OwnerBubble {
+    /// About 75% of the screen, so the bubble never runs the full width.
+    static var maxWidth: CGFloat { UIScreen.main.bounds.width * 0.75 }
+    /// 4pt corners where a run joins; the last of a run (and a lone message) has the tail corner at bottom right.
+    static func shape(run: Bubbles.Mark?) -> UnevenRoundedRectangle {
+        let r = Theme.radiusBubble
+        guard let run else { return UnevenRoundedRectangle(topLeadingRadius: r, bottomLeadingRadius: r, bottomTrailingRadius: 4, topTrailingRadius: r, style: .continuous) }
+        return UnevenRoundedRectangle(topLeadingRadius: r, bottomLeadingRadius: r, bottomTrailingRadius: run.tail ? r : 4, topTrailingRadius: run.joinsPrevious ? 4 : r, style: .continuous)
     }
 }
 
