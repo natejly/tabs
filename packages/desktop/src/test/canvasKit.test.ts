@@ -32,3 +32,21 @@ test('state loaded by the host wins over initial values', () => {
   assert.match(renderToStaticMarkup(React.createElement(kit.Checkbox, { id: 'a', label: 'x' })), /checked=""/)
   kit.loadState({})
 })
+
+test('export mode renders every Section open and never posts state back', () => {
+  const posted: unknown[] = []
+  kit.onSet((k, v) => posted.push([k, v]))
+  kit.loadState({ 'section:a': false })
+  const sec = () => renderToStaticMarkup(React.createElement(kit.Section, { id: 'a', title: 'Sec', defaultOpen: false }, React.createElement('p', null, 'hidden text')))
+  assert.doesNotMatch(sec(), /hidden text/)
+  kit.setExporting(true)
+  try {
+    assert.match(sec(), /hidden text/)
+    assert.match(sec(), /aria-expanded="true"/)
+    let set: ((v: boolean) => void) | undefined
+    const Probe = () => { set = kit.useCanvasState('section:b', true)[1]; return null }
+    renderToStaticMarkup(React.createElement(Probe))
+    set!(false)
+    assert.deepEqual(posted, [], 'nothing is posted to the host in export mode')
+  } finally { kit.setExporting(false); kit.onSet(() => {}); kit.loadState({}) }
+})
