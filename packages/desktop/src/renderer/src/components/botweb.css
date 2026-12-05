@@ -1,5 +1,5 @@
 .bw-layer { position: absolute; inset: 0; overflow: clip; /* clip, not hidden: hidden is still a scroll container, and a focus or scrollIntoView on a parked 1280x800 page (wider than the window) scrolls it, moving every page with it */ pointer-events: none; z-index: 4; }
-.bw-view { position: absolute; border: 0; background: #fff; pointer-events: auto; }
+.bw-view { position: absolute; border: 0; background: #fff; /* white canvas behind web content, as in Chrome: a page opts into dark with color-scheme */ pointer-events: auto; }
 .bw-view[inert] { pointer-events: none; }
 
 /* What the Bot is doing, drawn above the page (BotWebHost Overlay). Ring: 2px in the Bot's color; the caption is one short line. */
