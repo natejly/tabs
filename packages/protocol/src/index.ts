@@ -2902,3 +2902,4 @@ export interface CodeBrowseRes { path: string; parent?: string; home: string; di
 
 /** A Tabs server on another computer this server is linked to (`GET /api/claude-code/peers`). It owns the sessions started there; this server lists, starts, steers and stops them through it. Never carries the token. */
 export interface CodePeer { id: string; name: string; url: string; online: boolean; pairedAt: number; lastOkAt?: number; error?: string; /** The computer that server runs on. */ machineId?: string; machineLabel?: string; sessions?: number }
+export * from './sseDelta.js'

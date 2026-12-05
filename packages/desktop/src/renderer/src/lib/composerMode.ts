@@ -1,3 +1,5 @@
+import type { Agent } from '@boathouse/protocol'
+import type { AgentPatch } from '../api'
 import { chatStep, chatStepPatch, PERMISSION_STEPS, skipPatch, type Autonomy, type PermissionStep } from '@boathouse/protocol'
 import type { MenuEntry } from '../ui/Menu'
 
@@ -43,4 +45,17 @@ export function codeModeEntries(mode: ComposerMode, pick: (m: ComposerMode) => v
     ...LEVEL_ITEMS.map((l): MenuEntry => ({ label: l.label, desc: l.desc, checked: mode === l.id, onSelect: () => pick(l.id) })),
     ...(withSkip ? ['sep' as const, { label: MODE_LABEL.skip, desc: SKIP_DESC, icon: 'warn' as const, danger: true, checked: mode === 'skip', onSelect: () => pick('skip') }] : []),
   ]
+}
+
+/** PATCH a Bot with the change showing at once: the fields apply locally first, the server's list reconciles, a failure puts the old values back and rethrows. */
+export async function updateAgentOptimistic(
+  agent: Partial<Agent> | undefined,
+  id: string,
+  patch: AgentPatch,
+  io: { patchAgent(id: string, p: Partial<Agent>): void; update(id: string, p: AgentPatch): Promise<unknown>; refresh(): Promise<void> },
+): Promise<void> {
+  const prev: Record<string, unknown> = {}
+  for (const k of Object.keys(patch)) prev[k] = (agent as Record<string, unknown> | undefined)?.[k]
+  io.patchAgent(id, patch as Partial<Agent>)
+  try { await io.update(id, patch); await io.refresh() } catch (e) { io.patchAgent(id, prev as Partial<Agent>); throw e }
 }

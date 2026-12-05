@@ -5,7 +5,8 @@ import { scoped } from './workspace'
 /** Recent chats, newest last: switching Bots renders from here at once, then revalidates. */
 export interface ChatSnap { entries: Entry[]; hasMore: boolean; hasPrev: boolean; scrollTop: number; atBottom: boolean; fetchedAt: number }
 
-const MAX_CHATS = 10
+const MAX_CHATS = 12
+const MAX_ENTRIES = 400 // per chat in memory: a long chat streams into the cache while hidden without growing it unbounded
 const PERSIST_ENTRIES = 50
 const PERSIST_BYTES = 1_500_000
 const KEY = 'boathouse.chatCache'
@@ -15,6 +16,7 @@ let mem = new Map<string, ChatSnap>()
 let hydrated = false
 let timer: ReturnType<typeof setTimeout> | undefined
 const inflight = new Set<string>()
+const pinned = new Map<string, number>() // chats on screen: never evicted
 
 /** Scoped to the server this run uses; local keeps the plain key, so entries saved before this stay local. */
 export const chatKey = (agentId: string, sessionId: string) => scoped(`${agentId}:${sessionId}`)
@@ -42,6 +44,29 @@ function persist() {
   } catch { /* quota or private mode */ }
 }
 
+function evict() {
+  for (const k of mem.keys()) { if (mem.size <= MAX_CHATS) break; if (!pinned.has(k)) mem.delete(k) } // oldest first, skipping what is on screen
+}
+
+/** Mark a chat as on screen (ref-counted: split tiles can show several). Returns the unpin. */
+export function pinChat(key: string): () => void {
+  pinned.set(key, (pinned.get(key) ?? 0) + 1)
+  return () => { const n = (pinned.get(key) ?? 1) - 1; if (n > 0) pinned.set(key, n); else pinned.delete(key); evict() }
+}
+
+/** An entry from the always-open global stream. Only chats already cached take it (a partial chat must not look loaded); no LRU touch, so a busy hidden Bot cannot push out the chats the owner opened. */
+export function applyLive(key: string, entry: Entry) {
+  hydrate()
+  const s = mem.get(key)
+  if (!s) return
+  const entries = mergeEntries(s.entries, [entry])
+  if (entries === s.entries) return // older or duplicate update
+  const over = entries.length > MAX_ENTRIES
+  s.entries = over ? entries.slice(-MAX_ENTRIES) : entries
+  if (over) s.hasMore = true
+  if (!timer) timer = setTimeout(persist, 800)
+}
+
 export function getChat(key: string): ChatSnap | undefined {
   hydrate()
   const s = mem.get(key)
@@ -54,8 +79,9 @@ export function putChat(key: string, p: { entries: Entry[]; hasMore: boolean; ha
   hydrate()
   const prev = mem.get(key)
   mem.delete(key)
-  mem.set(key, { scrollTop: 0, atBottom: true, ...prev, ...p, fetchedAt: fresh ? Date.now() : prev?.fetchedAt ?? 0 })
-  while (mem.size > MAX_CHATS) mem.delete(mem.keys().next().value!)
+  const over = p.entries.length > MAX_ENTRIES
+  mem.set(key, { scrollTop: 0, atBottom: true, ...prev, ...p, ...(over ? { entries: p.entries.slice(-MAX_ENTRIES), hasMore: true } : {}), fetchedAt: fresh ? Date.now() : prev?.fetchedAt ?? 0 })
+  evict()
   if (!timer) timer = setTimeout(persist, 800)
 }
 
@@ -86,5 +112,5 @@ export async function prefetchChat(agentId: string, sessionId: string, fetchPage
 }
 
 /** Test hook. */
-export function resetChatCache() { mem = new Map(); hydrated = false; if (timer) clearTimeout(timer); timer = undefined; inflight.clear() }
+export function resetChatCache() { mem = new Map(); pinned.clear(); hydrated = false; if (timer) clearTimeout(timer); timer = undefined; inflight.clear() }
 export const flushChatCache = () => { if (timer) clearTimeout(timer); persist() }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FC, type ReactNode } from 'react'
 import { useApp } from '../../context'
 import { api } from '../../api'
-import { refreshPending, usePendingApprovals } from '../../lib/botApprovals'
+import { dropPending, refreshPending, usePendingApprovals } from '../../lib/botApprovals'
 import { showError } from '../../lib/toast'
 import { Icon } from '../../components/icons'
 import { Button, PopoverTrigger, useNow } from '../../ui'
@@ -10,6 +10,7 @@ import './waiting.css'
 
 /** In-place answer, same endpoint and action hash as the card. Only asks the server marked `inline` (not Touch ID, not forced) get the buttons; the rest need the card. */
 async function answer(i: { id: string; actionHash: string }, r: 'allow-once' | 'deny') {
+  dropPending(i.id)
   try { await api.resolveApproval(i.id, r, i.actionHash) } catch { showError('Could not answer that. Open the chat to see why.') }
   refreshPending()
 }
