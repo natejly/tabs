@@ -40,7 +40,7 @@ test('canvas: Export as PDF saves a PDF with the collapsed section, math and cha
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  const box = page.locator('.composer textarea')
+  const box = page.locator(`.composer textarea[placeholder^="Message ${name}"]`)
   await expect(box).toBeVisible()
   await box.fill(PROMPT)
   await box.press('Enter')
@@ -53,11 +53,11 @@ test('canvas: Export as PDF saves a PDF with the collapsed section, math and cha
   const [cv] = await call('GET', `/api/canvases?agentId=${agent.id}`)
   await call('PUT', `/api/canvases/${cv.id}/state`, { state: { 'check:done': true, 'section:appendix': false } })
 
-  await card.getByRole('button', { name: 'Open in panel' }).click()
-  await page.getByRole('button', { name: `More for ${TITLE}` }).click()
+  await card.getByRole('button', { name: 'Open in new tab' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   // dispatchEvent, not a pointer click: on a bare X display (no window manager) the window blurs and the menu closes before a pointer click lands.
   await page.getByRole('menuitem', { name: 'Export as PDF' }).dispatchEvent('click')
-  await expect(page.getByRole('status').filter({ hasText: `Saved ${TITLE}.pdf to Library` })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText(`Saved ${TITLE}.pdf to Library`)).toBeVisible({ timeout: 60_000 })
 
   const list = (await call('GET', `/api/files?agentId=${agent.id}`)) as { files?: { id: string; name: string }[] } | { id: string; name: string }[]
   const pdfRow = (Array.isArray(list) ? list : list.files ?? []).find((f) => f.name === `${TITLE}.pdf`)
