@@ -232,6 +232,27 @@ test('after a restart a persisted queued or steering message runs at once and it
   } finally { cleanup() }
 })
 
+test('after a restart a waiting bubble no restored queue holds (another chat, or lost before it was saved) is Not sent, never left Queued', async () => {
+  const claude = new FakeClaude([[text('ok')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const add = (id: string, extra: Record<string, unknown>) => ctx.tx.add(main.id, main.currentSessionId, { kind: 'user_message', text: id, initiator: 'user', ...extra }, undefined, id)
+    add('other', { queued: true }); add('lost', { steering: true }); add('kept', { queued: true })
+    const at = Date.now()
+    kvSet(ctx.db, `queue:${main.id}`, JSON.stringify([
+      { messageId: 'other', text: 'other', initiator: 'user', at, held: true, sid: 'an-older-chat' }, // filtered out by resume: nothing will ever run it
+      { messageId: 'kept', text: 'kept', initiator: 'user', at, held: true, sid: main.currentSessionId },
+    ]))
+    ctx.loop.resume()
+    await ctx.loop.idle(main.id)
+    for (const id of ['other', 'lost']) { const b = flags(ctx, id); assert.ok(!b.queued && !b.steering && b.unsent === true, id) }
+    const k = flags(ctx, 'kept')
+    assert.ok(!k.queued && !k.unsent) // the restored one still runs and reads as delivered
+    assert.match(JSON.stringify(claude.calls[0].messages.at(-1)), /kept/)
+  } finally { cleanup() }
+})
+
 test('edit/remove a waiting message: withdrawn from the queue and the kv copy; refused ("already sent") once the model read it', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'acme_slow', {})], [text('done')]])
   const { ctx, cleanup } = makeCtx(claude, new FakeBox(), [slowTool(400) as never])
