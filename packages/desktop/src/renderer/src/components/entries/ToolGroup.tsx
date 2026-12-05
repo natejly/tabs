@@ -45,7 +45,7 @@ export function ToolGroup({ entries, summary }: { entries: Entry[]; summary: str
         <span className="tool-group-label">{summary}</span>
         {running && <span className="spinner sm" role="img" aria-label="Running" />}
         {waiting && <span className="dot waiting" role="img" aria-label="Waiting for approval" />}
-        {failed > 0 && <span className="badge bad tool-group-failed" title={failedText}>{failedText}</span>}
+        {failed > 0 && <span className="tool-group-failed" title={failedText}>{failedText}</span>}
         {state && <Trail open={open} />}
       </button>
       <Collapse open={open} lazy id={bodyId} className={opening}><div className="tool-group-body">{entries.map((e) => e.body.kind === 'tool_call' ? <ToolCard key={e.entryId} tool={e.body} entryId={e.entryId} agentId={e.agentId} retried={recovered.has(e.entryId)} />
