@@ -24,6 +24,12 @@
   --dur-reveal: 240ms;
   --dur-tile: 180ms;
 
+  /* Panels (sidebar, Stage) and exits. Layout changes land at once; only transform/opacity move. --ease-in is for exits. */
+  --dur-panel: 200ms;
+  --dur-exit: 150ms;
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --shift-panel: 32px;
+
   /* Existing transitions read these. Point them at the Grain curve. */
   --ease: var(--ease-out);
   --dur-1: var(--dur-hover);
@@ -33,6 +39,7 @@
 @media (prefers-reduced-motion: reduce) {
   :root {
     --dur-press: 0.01ms; --dur-hover: 0.01ms; --dur-snap: 0.01ms; --dur-spring: 0.01ms; --dur-window: 0.01ms;
+    --dur-panel: 0.01ms; --dur-exit: 0.01ms; --shift-panel: 0px; /* styles.css also kills every transition: panels and tabs just appear */
     --dur-btn-press: 0.01ms; --dur-btn-release: 0.01ms; --dur-btn-launch: 0.01ms;
     --press-sink: 0px;
     --dur-pop: 120ms; --dur-reveal: 120ms; --dur-tile: 120ms; /* gentler, not zero: the fades stay */
@@ -133,3 +140,42 @@ html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: o
 html[data-input='pointer'] .fullview { animation: fade var(--dur-window) var(--ease-out); }
 html[data-input='pointer'] .sel-bar { animation: pop-in var(--dur-pop) var(--ease-out); }
 .viewer-state { animation: fade var(--dur-reveal) var(--ease-out); }
+
+/* ---------- Panels, tabs, list rows ----------
+ * Nothing here moves width/height/left/top: the layout change is instant and the visual is transform (translate/scale) + opacity.
+ * Resting state is `translate: none` and opacity 1 so no containing block or stacking context is left behind.
+ * Exits only exist where the element stays mounted (rail, Stage); the rest unmount at once. Reduced motion: styles.css kills transitions and animations.
+ * Keyboard: panels and tab fades stay on (a short spatial cue for a persistent change); popovers and dialogs follow html[data-input]. */
+
+/* Sidebar (data-rail-hidden on <html>, set by lib/railHidden.ts for the button, ⌘B, the menu and any auto-hide). Slides out by its own width and fades; visibility flips after the exit and pointer-events are off at once, so the hidden rail never takes a click or focus. */
+.rail { transition: translate var(--dur-panel) var(--ease-out), opacity var(--dur-panel) var(--ease-out), visibility 0s; }
+html[data-rail-hidden] .rail { translate: calc(-1 * var(--rail-w)) 0; opacity: 0; transition: translate var(--dur-exit) var(--ease-in), opacity var(--dur-exit) var(--ease-in), visibility 0s linear var(--dur-exit); }
+
+/* Right side panel (the Stage): kept mounted when hidden (.stage.off), so it can leave. It drifts toward its edge and fades. */
+.stage { transition: translate var(--dur-panel) var(--ease-out), opacity var(--dur-panel) var(--ease-out), visibility 0s; }
+.stage.off { translate: var(--shift-panel) 0; opacity: 0; transition: translate var(--dur-exit) var(--ease-in), opacity var(--dur-exit) var(--ease-in), visibility 0s linear var(--dur-exit); }
+.chat-stage[data-side='left'] .stage.off { translate: calc(-1 * var(--shift-panel)) 0; }
+
+/* Tab content: the page that becomes visible fades in (a parked tab is .kept; leaving .kept starts the animation, a re-render does not). */
+@keyframes tab-in { from { opacity: 0; } }
+.stage-item:not(.kept, .pane-empty) { animation: tab-in var(--dur-snap) var(--ease-out); }
+
+/* Tab chips: a new chip rises out of the strip (its scroller clips it) while fading in. A transition from @starting-style, so only a mount plays it. */
+.top-rail .bs-tab { transition: background var(--dur-reveal) var(--ease-out), opacity var(--dur-snap) var(--ease-out), translate var(--dur-snap) var(--ease-out); }
+@starting-style { .top-rail .bs-tab { opacity: 0; translate: 0 8px; } }
+
+/* A Bot that joined the sidebar list after it first showed (lib/useEnterIds.ts); the opening list never has .enter. */
+@keyframes row-rise { from { opacity: 0; translate: 0 6px; } }
+.rail-tile.enter { animation: row-rise var(--dur-reveal) var(--ease-out) backwards; }
+
+/* Popovers and dialogs from the shared primitives (ui/Popover, Menu, Select, Dialog): pointer-opened ones scale out of the side they hang from, like .thread-menu above. Entry only (they unmount on close). */
+.ui-pop { transform-origin: top center; }
+.ui-pop[data-side='top'] { transform-origin: bottom center; }
+.ui-pop[data-side='left'] { transform-origin: center right; }
+.ui-pop[data-side='right'] { transform-origin: center left; }
+html[data-input='pointer'] .ui-pop { transition: opacity var(--dur-pop) var(--ease-out), scale var(--dur-pop) var(--ease-out); }
+html[data-input='pointer'] .ui-dialog { transition: opacity var(--dur-window) var(--ease-out), scale var(--dur-window) var(--ease-out); }
+@starting-style {
+  html[data-input='pointer'] .ui-pop { opacity: 0; scale: 0.96; }
+  html[data-input='pointer'] .ui-dialog { opacity: 0; scale: 0.98; }
+}
