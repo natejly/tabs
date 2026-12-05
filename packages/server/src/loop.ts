@@ -1104,6 +1104,9 @@ export class Loop {
       ctx.audit.log('resume', agent.id, { queued: queue.length, inflight: left?.kind === 'turn', held })
       for (const run of this.runsOf(agent.id)) run.done = gate ? gate.then(() => this.drain(agent.id, run)) : this.drain(agent.id, run)
     }
+    // A bubble still marked waiting that no restored queue holds (queued in another chat, or the restart hit before it was saved) will never be read: say so instead of leaving it Queued for ever.
+    const held = new Set([...this.runs.values()].flatMap((r) => r.queue.map((q) => q.messageId)))
+    for (const e of ctx.tx.waitingMessages()) if (!held.has(e.entryId)) ctx.tx.update(e.entryId, { queued: false, steering: false, unsent: true })
   }
 
   /** Resumed turns are registered at once (so nothing replaces their Run) but only start once the returned `open` is called: a plugin's model client exists only after plugins start, and a turn resumed before that failed for want of a model client. */
