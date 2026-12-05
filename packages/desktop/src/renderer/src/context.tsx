@@ -35,6 +35,8 @@ import { failedAfter, type FailedChat } from './lib/failedChats'
 import { prefetchStartCoding, revalidateStartCoding } from './lib/startCoding'
 import { hereMachineId } from './plugins/claude-code/FolderBrowser'
 import { showError, showToast, ToastLayer } from './lib/toast'
+import { applyLive, chatKey } from './lib/chatCache'
+import { replacePreviews, setPreview } from './lib/previews'
 import { planEntryToast, planNoticeEvent, type ToastPlan } from './lib/chatToasts'
 
 
@@ -95,8 +97,6 @@ interface AppState {
   /** When this Bot last had any entry, delta or activity event on the live stream (client clock). Read it on a timer; it never re-renders. */
   eventAt(agentId: string): number | undefined
   unread: Set<string>
-  /** Raw newest owner/assistant text per Bot (expanded sidebar preview); live from 'entry' events. */
-  previews: Record<string, string>
   /** agent id -> session id of a chat whose newest outcome is an error (cleared by any later reply or message). */
   failedChats: Record<string, FailedChat>
   /** Transient live line per working Bot (server `activity` events); absent = none yet. */
@@ -125,6 +125,8 @@ interface AppState {
   editor: BotEditorState
   setEditor(e: BotEditorState): void
   refreshAgents(): Promise<void>
+  /** Apply fields to one Bot in local state at once (optimistic); the caller sends the PATCH, reconciles with refreshAgents and undoes it on error. */
+  patchAgent(id: string, patch: Partial<Agent>): void
   refreshRoutines(): Promise<void>
   removeAgent(id: string): void
   agentName(id?: string): string
@@ -213,7 +215,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
   const subscribeCanvas = useCallback<AppState['subscribeCanvas']>((cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } }, []) // stable: a new identity per render would resubscribe every canvas hook and reset its presence chip
   const [editor, setEditorState] = useState<BotEditorState>(null)
-  const [previews, setPreviews] = useState<Record<string, string>>({})
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
   const [failedChats, setFailedChats] = useState<Record<string, FailedChat>>({})
   const [activity, setActivity] = useState<Record<string, string>>({})
@@ -241,7 +242,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAgents(a); setTasks((cur) => t.map((x) => { const c = cur.find((y) => y.id === x.id); return c && x.status === 'running' && c.status !== 'running' ? c : x }).concat(cur.filter((c) => !t.some((x) => x.id === c.id)))); // a slow snapshot must not turn a task the stream already finished back into running
     setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
     api.instance().then((i) => { setInstance(i); setModelsHost(i.name) }).catch(() => {}) // an older server has none: copy falls back to "this computer"
-    api.agentPreviews().then(setPreviews).catch(() => {}) // older servers have none
+    api.agentPreviews().then(replacePreviews).catch(() => {}) // older servers have none
     api.failedChats().then(setFailedChats).catch(() => {})
     const first = !savedSelection.current
     let saved: string | null = null
@@ -457,7 +458,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const connected = useEvents({
     getSince: () => watcher.current.since(),
     activity: !devMode, // Dev mode shows real thinking; telling the server saves the summary calls
-    onOpen: () => { void load().catch(() => {}); refetchThreads(); kickOutbox() }, // not gated on `ready`: a reconnect during boot must still refetch what the stream does not replay
+    onOpen: () => { void load().catch(() => {}); refetchThreads(); kickOutbox(); refreshPending() }, // not gated on `ready`: a reconnect during boot must still refetch what the stream does not replay
     onMessage: (m) => {
       if (m.channel === 'entry') {
         const e = m.data
@@ -465,11 +466,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (b.kind === 'approval' || (b.kind === 'widget' && b.pluginId === 'claude-code')) emit('code:update', { agentId: e.agentId }) // a coding card or approval changed: the open coding tab re-reads
         if (b.kind === 'approval') refreshPending() // an ask arrived or was answered (here or elsewhere): the Waiting list and bell follow the event, not the 1.5 s poll
         moments.current.entry(e)
+        applyLive(chatKey(e.agentId, e.sessionId), e) // a hidden chat shows this at once when it comes back (lib/chatCache); no React state
         const { view: v, selectedId: sel } = viewRef.current
         const flag = watcher.current.flags(e, v === 'chat' ? sel : null)
         seenAt.current[e.agentId] = seenAt.current[e.authorAgentId ?? e.agentId] = Date.now()
         const pv = b.kind === 'assistant_text' ? replyText(b) : b.kind === 'user_message' ? b.text : ''
-        if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && pv) setPreviews((p) => ({ ...p, [e.agentId]: pv.slice(0, 400) }))
+        if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && pv) setPreview(e.agentId, pv.slice(0, 400)) // lib/previews: not context state, it changes per frame
         setFailedChats((m) => failedAfter(m, e))
         if (b.kind === 'user_message' && b.initiator === 'user' && b.text.trim()) lastUser.current[e.agentId] = b.text
         showPlan(planEntryToast(e, { viewed: onScreen(e.agentId), startedAt: startedAt.current, dev: advRef.current, canRetry: !!lastUser.current[e.agentId] }), e.agentId)
@@ -499,50 +501,57 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t)
   }, [connected, ready])
 
+  const patchSettings = useCallback<AppState['patchSettings']>(async (patch) => { // sends only the patch: a whole-object PUT would revert writes other clients/endpoints made meanwhile
+    setSettings(mergeSettingsPatch(settingsRef.current, patch))
+    patching.current++
+    try {
+      const s = await api.patchSettings(patch)
+      if (patching.current === 1) setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...s })) // the last in flight carries every earlier patch
+    } catch (e) { missed.current = true; throw e } // optimistic state may be wrong: resync below, callers still see the failure
+    finally {
+      if (!--patching.current && missed.current) { missed.current = false; void refreshSettings().catch(() => {}) }
+    }
+  }, [refreshSettings])
+
+  const openTab = useCallback<AppState['openTab']>((item, agentId, opts) => {
+    const id = agentId ?? selectedIdRef.current ?? (agentsRef.current.find((a) => a.isMain) ?? agentsRef.current[0])?.id
+    if (!id) return
+    openItem(htmlPageItem(item, id) ?? itemFor(item, id), opts) // an HTML file opens as a web page (lib/htmlPage.ts)
+    if (opts?.focus !== false) select(id)
+  }, [select]) // stable: effects that depend on it (SessionAutoOpen) must not re-run on every context change
+  const openBeside = useCallback<AppState['openBeside']>((item, agentId) => openTab(item, agentId), [openTab])
+  const openInLibrary = useCallback<AppState['openInLibrary']>((item, agentId, opts) => openTab({ ...item, version: undefined }, agentId, opts), [openTab])
+  const eventAt = useCallback((id: string) => seenAt.current[id], [])
+  const refreshAgents = useCallback(async () => setAgents(await api.agents()), [])
+  const refreshRoutines = useCallback(async () => setRoutines(await api.routines()), [])
+  const patchAgent = useCallback((id: string, patch: Partial<Agent>) => setAgents((l) => l.map((a) => (a.id === id ? { ...a, ...patch } : a))), [])
+  const removeAgent = useCallback((id: string) => setAgents((l) => l.filter((a) => a.id !== id)), [])
+
   const value = useMemo<AppState>(() => ({
     toast: showToast,
     agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, instance, settings,
     reloadSettings: refreshSettings,
-    patchSettings: async (patch) => { // sends only the patch: a whole-object PUT would revert writes other clients/endpoints made meanwhile
-      setSettings(mergeSettingsPatch(settingsRef.current, patch))
-      patching.current++
-      try {
-        const s = await api.patchSettings(patch)
-        if (patching.current === 1) setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...s })) // the last in flight carries every earlier patch
-      } catch (e) { missed.current = true; throw e } // optimistic state may be wrong: resync below, callers still see the failure
-      finally {
-        if (!--patching.current && missed.current) { missed.current = false; void refreshSettings().catch(() => {}) }
-      }
-    },
+    patchSettings,
     activity, devMode, setDevMode, page, setPage,
     focusEntry, setFocusEntry, openHref,
     halted: settings.halted === true,
     stopAll, resume,
-    offline, authExpired, eventAt: (id) => seenAt.current[id],
-    unread, previews, failedChats, markRead, navigate,
+    offline, authExpired, eventAt,
+    unread, failedChats, markRead, navigate,
     selectedId,
     selected: agents.find((a) => a.id === selectedId) ?? null,
     selectedCrew: crews.crews.find((c) => c.id === selectedId),
     select,
     view, setView,
-    openTab: (item, agentId, opts) => {
-      const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
-      if (!id) return
-      openItem(htmlPageItem(item, id) ?? itemFor(item, id), opts) // an HTML file opens as a web page (lib/htmlPage.ts)
-      if (opts?.focus !== false) select(id)
-    },
-    openBeside: (item, agentId) => value.openTab(item, agentId),
-    openInLibrary: (item, agentId, opts) => value.openTab({ ...item, version: undefined }, agentId, opts),
+    openTab, openBeside, openInLibrary,
     subscribeCanvas,
     editor, setEditor,
-    refreshAgents: async () => setAgents(await api.agents()),
-    refreshRoutines: async () => setRoutines(await api.routines()),
-    removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
+    refreshAgents, refreshRoutines, removeAgent, patchAgent,
     agentName: (id) => nameForId(agents, crews.crews, id),
-  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas])
-  besideRef.current = value.openBeside
+  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas, patchSettings, openTab, openBeside, openInLibrary, eventAt, refreshAgents, refreshRoutines, removeAgent, patchAgent, refreshSettings])
+  besideRef.current = openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
-  useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
+  useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = openBeside }, [openBeside])
 
   if (error) {
     return (

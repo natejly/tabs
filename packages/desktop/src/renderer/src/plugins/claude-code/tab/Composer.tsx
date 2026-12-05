@@ -6,7 +6,7 @@ import { emit, on } from '../../../lib/bus'
 import { confirmCodeMode } from '../../../lib/codeMode'
 import { getDraft, setDraft } from '../../../lib/composerDrafts'
 import { sessionDraftKey } from './draftKey'
-import { codeModeEntries, MODE_LABEL, modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
+import { codeModeEntries, MODE_LABEL, modeOf, modePatch, updateAgentOptimistic, type ComposerMode } from '../../../lib/composerMode'
 import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
 import { Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { ComposerShell } from '../../../components/ComposerShell'
@@ -28,7 +28,7 @@ import { useEngineCommands } from './useCommands'
 
 /** Permission chip: the session's own mode when the owner started it with one (then Skip permissions is offered too), else the owning Bot's three steps (the gate reads the Bot's autonomy). An engine that cannot enforce Ask shows who decides instead. `open` is held by the composer so `/mode` can open it. */
 function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; setOpen(v: boolean): void }) {
-  const { agents, settings, refreshAgents } = useApp()
+  const { agents, settings, refreshAgents, patchAgent } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const btn = useRef<HTMLButtonElement>(null)
   const [picked, setPicked] = useState<CodeMode | undefined>() // the answer to our own change, until the session read catches up
@@ -43,7 +43,7 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
     if (!(await confirmCodeMode(mode, m))) return
     try {
       if (own) setPicked((await tabApi.setMode(s.id, m)).startMode)
-      else { await api.updateAgent(s.agentId, modePatch(m)); await refreshAgents() }
+      else await updateAgentOptimistic(me, s.agentId, modePatch(m), { patchAgent, update: api.updateAgent, refresh: refreshAgents })
       setErr(null)
     } catch (e) { setErr(errText(e)) }
   }
