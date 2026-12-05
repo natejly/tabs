@@ -74,6 +74,7 @@ anything interactive from now on.
   Each successful edit adds a transcript entry `{kind: 'artifact', type: 'canvas', id, title, version}`.
 - `canvas_read {id}` → `{version, html}`.
 - `canvas_list {}` → id, title, version, updatedAt for this Bot.
+- `canvas_export_pdf {id}` → prints the canvas (sections forced open in export mode, saved state read-only, light print stylesheet) in a local Chromium over CDP and saves `<title>.pdf` into the Bot's files; the owner's "Export as PDF" calls `POST /api/canvases/:id/export-pdf`, same code (`plugins/canvas/pdf.ts`).
 
 The prompt guidance (in the plugin's prompt snippet) tells the agent: build one self-contained html file; load
 libraries only from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com with pinned exact versions; use `canvas_edit`

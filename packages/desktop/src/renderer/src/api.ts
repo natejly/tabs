@@ -333,6 +333,7 @@ export const api = {
   canvasVersion: (id: string, v: number) => req<{ version: number; html: string; title: string; format?: string; js?: string }>('GET', `/api/canvases/${id}/versions/${v}`),
   canvasState: (id: string) => req<{ state: Record<string, unknown> }>('GET', `/api/canvases/${id}/state`),
   putCanvasState: (id: string, state: Record<string, unknown>) => req<unknown>('PUT', `/api/canvases/${id}/state`, { state }),
+  exportCanvasPdf: (id: string) => req<{ id: string; name: string; version: number; agentId: string; pages?: number }>('POST', `/api/canvases/${id}/export-pdf`),
   restoreCanvas: (id: string, version: number) => req<unknown>('POST', `/api/canvases/${id}/restore`, { version }),
   deleteCanvas: (id: string) => req<void>('DELETE', `/api/canvases/${id}`),
   pinCanvas: (id: string, pinned: boolean) => req<unknown>('POST', `/api/canvases/${id}/pin`, { pinned }),
