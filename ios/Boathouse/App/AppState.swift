@@ -79,6 +79,10 @@ final class AppState {
     }
     func machineName(_ id: String?) -> String { MachineNames.name(for: id, machines: [], devices: devices, instance: instance) }
     var outbox: [OutboxItem] = []
+    /// Message ids with a request in flight (the bubble says "Sending" only for these).
+    var outboxSending: Set<String> = []
+    @ObservationIgnored private var outboxVersion = -1
+    @ObservationIgnored private var outboxToken = UUID()
     /// Per chat, bumped the moment the owner sends (before any upload or network), so the chat jumps to the bottom at once.
     var sends: [String: Int] = [:]
     var toast: String?
@@ -181,9 +185,41 @@ final class AppState {
             locked = lockEnabled
             api = BoathouseAPI(baseURL: c.url, token: c.token)
         }
+        watchOutbox()
     }
 
     // MARK: lifecycle
+
+    /// Takes a snapshot only if it is from the current store and newer than what is shown, so late deliveries cannot go backwards.
+    private func applyOutbox(_ s: OutboxSnapshot, token: UUID) {
+        guard token == outboxToken, s.version > outboxVersion else { return }
+        outboxVersion = s.version
+        if outbox != s.items { outbox = s.items }
+        if outboxSending != s.sending { outboxSending = s.sending }
+    }
+
+    /// Reads the store and applies it; the token is taken before the await so a server switch in between discards the result.
+    private func refreshOutbox() async {
+        let token = outboxToken, store = outboxStore
+        applyOutbox(await store.snapshot(), token: token)
+    }
+
+    /// Follows the current outbox store; call again whenever the store is re-created.
+    private func watchOutbox() {
+        let token = UUID()
+        outboxToken = token
+        outboxVersion = -1
+        let store = outboxStore
+        Task { await store.observe { [weak self] snap in Task { @MainActor in self?.applyOutbox(snap, token: token) } } }
+    }
+
+    /// The server stores an owner message under its message id, so any copy (stream, REST page, cache) clears it from the outbox.
+    private func reconcileOutbox(_ entries: [Entry]) {
+        let users = entries.filter { if case .userMessage = $0.body { return true }; return false }
+        if users.isEmpty { return }
+        let store = outboxStore
+        Task { await store.reconcile(with: users) }
+    }
 
     func launch() {
         Notify.install(self)
@@ -212,7 +248,7 @@ final class AppState {
             if let c = snap.1, crews.crews.isEmpty { crews = c }
             for (id, list) in snap.2 { entries[id] = upsertEntries(list, entries[id] ?? []) }
             if snap.0.isEmpty { cursor.reset(); sinceSnapshot = 0 } // no offline copy to be contiguous with
-            outbox = await outboxStore.items()
+            reconcileOutbox(snap.2.values.flatMap { $0 })
             if let r = await outboxStore.recovery() {
                 Self.log.error("outbox.json was damaged: kept \(r.recovered), lost \(r.lost), backup \(r.backup.lastPathComponent)")
                 show("Some unsent messages could not be read. A copy was saved on this phone.")
@@ -546,13 +582,14 @@ final class AppState {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         cache = Cache(directory: dir.appendingPathComponent("cache"))
         outboxStore = Outbox(directory: dir.appendingPathComponent("outbox"))
+        watchOutbox()
     }
 
     /// Makes `c` the active server (nil = none). Each backend keeps its own cache and unsent messages, so switching discards nothing; `keepData` (same server) also keeps what is on screen.
     private func activate(_ c: Credentials?, _ list: SavedServers, keepData: Bool = false) {
         background()
         if !keepData {
-            agents = []; crews = CrewsState(); crewFloors = [:]; entries = [:]; activity = [:]; outbox = []; pendingList = []; previews = [:]
+            agents = []; crews = CrewsState(); crewFloors = [:]; entries = [:]; activity = [:]; outbox = []; outboxSending = []; pendingList = []; previews = [:]
             instance = nil; devices = []; isOwner = false
             cursor.reset(); sinceSnapshot = 0; staleChats.clear()
             path = []
@@ -779,6 +816,7 @@ final class AppState {
             // After a resync the cached list may have a hole; the fresh page then replaces what is not contiguous with it.
             if staleChats.consume(id) { entries[id] = TranscriptSync.reload(existing: entries[id] ?? [], page: page) } else { merge(page, into: id) }
             dirty.insert(id); scheduleSave()
+            reconcileOutbox(page)
             transcriptErrors[id] = nil
         } catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
         catch { transcriptErrors[id] = error.localizedDescription }
@@ -793,7 +831,7 @@ final class AppState {
     func loadOlder(_ id: String) async {
         guard let api, !loadingOlder.contains(id), let first = entries[id]?.first?.seq else { return }
         loadingOlder.insert(id); defer { loadingOlder.remove(id) }
-        if let page = try? await api.transcript(id, before: first, limit: 100) { merge(page, into: id) }
+        if let page = try? await api.transcript(id, before: first, limit: 100) { merge(page, into: id); reconcileOutbox(page) }
     }
 
     /// Applies entries to a chat. Does NOT move the stream cursor: a REST page for one Bot says nothing about what the
@@ -861,8 +899,7 @@ final class AppState {
         // These came from the stream and are applied: resume after them. (Only here, never from a REST page.)
         if cursor.advance(toAtLeast: batch.map(\.updatedSeq).max() ?? 0) { sinceSnapshot = cursor.value }
         // A user message the server now holds is no longer "unsent": its entry id is the message id.
-        let landed = batch.compactMap { en -> String? in if case .userMessage = en.body, outbox.contains(where: { $0.messageId == en.entryId }) { return en.entryId }; return nil }
-        if !landed.isEmpty { Task { for id in landed { await outboxStore.remove(messageId: id) }; outbox = await outboxStore.items() } }
+        reconcileOutbox(batch)
         for en in batch {
             var preview: String?
             switch en.body {
@@ -959,18 +996,18 @@ final class AppState {
         let bg = BackgroundTask.begin("boathouse.send")
         defer { bg.end() }
         await outboxStore.add(agentId: agentId, text: text, images: images, files: files.map { ($0.name, $0.mime, $0.url) }, messageId: messageId, replyTo: replyTo, mode: mode)
-        outbox = await outboxStore.items()
+        await refreshOutbox()
         defer { kickOutboxTimer() }
         guard let api, banner.canWrite else { return true } // offline: it waits in the outbox and goes out when the link is back
         switch await outboxStore.deliver(messageId: messageId, using: api) {
         case .sent, .queued: break
         case .unauthorized: unauthorized = true; recomputeBanner()
         case .refused(let why):
-            outbox = await outboxStore.items()
+            await refreshOutbox()
             show(why) // the server's own sentence ("That file type isn't supported...", "Image is too large..."), not a bare "Something went wrong"
             return false
         }
-        outbox = await outboxStore.items()
+        await refreshOutbox()
         return true
     }
 
@@ -984,7 +1021,7 @@ final class AppState {
         guard let api else { return }
         // Unstructured on purpose: cancelling the timer task must not cancel a request that is already on the wire.
         let report = await Task { await outboxStore.run(using: api, respectBackoff: respectBackoff) }.value
-        outbox = await outboxStore.items()
+        await refreshOutbox()
         if report.unauthorized { unauthorized = true; recomputeBanner() }
     }
 
@@ -1005,7 +1042,7 @@ final class AppState {
     }
 
     func retryOutbox(_ id: String) async { await outboxStore.retry(messageId: id); await replayOutbox() }
-    func deleteOutbox(_ id: String) async { await outboxStore.remove(messageId: id); outbox = await outboxStore.items(); kickOutboxTimer() }
+    func deleteOutbox(_ id: String) async { await outboxStore.remove(messageId: id); await refreshOutbox(); kickOutboxTimer() }
 
     func interrupt(_ agentId: String, messageId: String? = nil) async {
         do { _ = try await api?.interrupt(agentId: agentId, messageId: messageId) } catch { show(Visibility.surfaceError(error.localizedDescription)) }

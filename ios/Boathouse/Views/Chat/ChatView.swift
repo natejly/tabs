@@ -96,7 +96,9 @@ struct ChatView: View {
                         ForEach(visible) { e in
                             entryRow(e, raw: raw, marks: marks, run: runs[e.entryId], stamp: breaks[e.entryId], rise: entering.contains(e.entryId), proxy: proxy).id(e.entryId)
                         }
-                        ForEach(queued) { OutboxBubble(item: $0) }
+                        ForEach(Array(queued.enumerated()), id: \.element.messageId) { i, item in
+                            OutboxBubble(item: item, sending: state.outboxSending.contains(item.messageId)).padding(.top, i > 0 ? -10 : 0) // 2pt apart, like a run of bubbles
+                        }
                         ForEach(typers, id: \.self) { who in typingRow(who) }
                         ForEach(statusers, id: \.self) { who in statusRow(who) }
                         // Desktop drops in the row at once and fades it out when the turn ends.
@@ -476,21 +478,35 @@ private struct PinBottomOnResize: ViewModifier {
 struct OutboxBubble: View {
     @Environment(AppState.self) private var state
     let item: OutboxItem
-    /// Every message sits here from the moment it is sent until the server has it, so most of the time this reads "Sending".
-    private var status: String {
-        if let e = item.lastError { return Visibility.surfaceError(e) }
-        if item.failures > 0 { return "Not sent yet. Trying again." }
-        return state.banner.canWrite ? "Sending…" : "Waiting for a connection"
-    }
+    let sending: Bool
     var body: some View {
+        let bubble = OutboxReconcile.state(item, sending: sending, canWrite: state.banner.canWrite)
         VStack(alignment: .trailing, spacing: 4) {
-            Text(item.text.isEmpty ? "(attachment)" : item.text)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(Theme.userBubble.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.radiusLg)).foregroundStyle(Theme.text3)
-            HStack(spacing: 12) {
-                Text(status).font(.caption).foregroundStyle(item.lastError == nil ? Theme.text3 : Theme.bad)
-                if item.lastError != nil || item.failures > 0 { Button("Retry") { Task { await state.retryOutbox(item.messageId) } }.font(.caption.weight(.semibold)) }
-                Button("Delete", role: .destructive) { Task { await state.deleteOutbox(item.messageId) } }.font(.caption.weight(.semibold))
+            HStack(spacing: 6) {
+                if case .failed = bubble { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.bad) }
+                Text(item.text.isEmpty ? "(attachment)" : item.text)
+                    .font(.system(size: 15)).lineSpacing(3).padding(.horizontal, 14).padding(.vertical, 9)
+                    .foregroundStyle(Theme.accentFg)
+                    .background(Theme.accent, in: OwnerBubble.shape(run: nil))
+                    .frame(maxWidth: OwnerBubble.maxWidth, alignment: .trailing)
+                    .opacity(0.75)
+            }
+            switch bubble {
+            case .sending:
+                Text("Sending…").font(.caption).foregroundStyle(Theme.text3)
+            case .waiting(let msg):
+                Text(msg).font(.caption).foregroundStyle(Theme.text3)
+            case .failed(let reason):
+                HStack(spacing: 6) {
+                    Text("Not delivered").font(.caption).foregroundStyle(Theme.bad)
+                    Text("·").font(.caption).foregroundStyle(Theme.text3)
+                    Button("Retry") { Task { await state.retryOutbox(item.messageId) } }.font(.caption.weight(.semibold))
+                    Text("·").font(.caption).foregroundStyle(Theme.text3)
+                    Button("Delete", role: .destructive) { Task { await state.deleteOutbox(item.messageId) } }.font(.caption.weight(.semibold))
+                }
+                if let reason {
+                    Text(Visibility.surfaceError(reason)).font(.caption2).foregroundStyle(Theme.text3).lineLimit(2).multilineTextAlignment(.trailing)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
