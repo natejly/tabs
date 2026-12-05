@@ -19,6 +19,7 @@ const style = document.createElement('style')
 style.textContent = __KATEX_CSS__ + kit.CSS
 document.head.append(style)
 
+let started = false
 const mods: Record<string, unknown> = { react: React, 'boathouse/canvas': kit }
 const mount = () => {
   try {
@@ -31,9 +32,25 @@ const mount = () => {
   } catch (e) { fail(e) }
 }
 
+// PDF export (server-side headless print): state is embedded in the page, rendering starts at once, and window.__canvasReady / __canvasError tell the printer when to go.
+declare global { interface Window { __canvasReady?: boolean; __canvasError?: string } }
+const frames = (n: number) => new Promise<void>((r) => { const f = (k: number) => (k ? requestAnimationFrame(() => f(k - 1)) : r()); f(n) })
+const exporting = document.getElementById('cv-export')
+if (exporting) {
+  kit.setExporting(true)
+  try { kit.loadState((JSON.parse(exporting.textContent || '{}') as { state?: Record<string, unknown> }).state ?? {}) } catch { /* no saved state */ }
+  started = true
+  mount()
+  const imgs = () => Promise.all([...document.images].map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r }))))
+  void frames(2).then(() => document.fonts.ready).then(imgs).then(() => frames(2)).then(() => {
+    const err = root.querySelector('.bh-err')
+    if (err) window.__canvasError = err.textContent || 'The canvas failed to render'
+    window.__canvasReady = true
+  })
+}
+
 // Persisted state lives in the host (the iframe is sandboxed with an opaque origin): ask for it, then render; changes are posted back.
-kit.onSet((key, value) => parent.postMessage({ t: 'canvas-set', key, value }, '*'))
-let started = false
+if (!exporting) kit.onSet((key, value) => parent.postMessage({ t: 'canvas-set', key, value }, '*'))
 const start = () => { if (!started) { started = true; mount() } }
 addEventListener('message', (e) => {
   if (e.source !== parent) return

@@ -10,6 +10,9 @@ const notify = () => subs.forEach((f) => f())
 export const loadState = (s: Record<string, unknown>) => { for (const k of Object.keys(state)) delete state[k]; Object.assign(state, s); notify() }
 let post: (key: string, value: unknown) => void = () => {}
 export const onSet = (f: typeof post) => { post = f }
+/** Export (PDF) mode: the page renders everything expanded and is read-only toward the host. Sections ignore their saved open state here, and nothing is posted back, so the saved state is never overwritten. */
+let exporting = false
+export const setExporting = (v: boolean) => { exporting = v }
 
 /** Like useState, but persisted per canvas (survives reloads and new versions). `value` must be JSON-serialisable. */
 export function useCanvasState<T>(key: string, initial: T): [T, (v: T | ((p: T) => T)) => void] {
@@ -18,14 +21,15 @@ export function useCanvasState<T>(key: string, initial: T): [T, (v: T | ((p: T) 
   const set = (v: T | ((p: T) => T)) => {
     const next = typeof v === 'function' ? (v as (p: T) => T)((state[key] === undefined ? initial : state[key]) as T) : v
     state[key] = next
-    post(key, next)
+    if (!exporting) post(key, next)
     notify()
   }
   return [val, set]
 }
 
 export function Section({ id, title, defaultOpen = true, children }: { id: string; title: ReactNode; defaultOpen?: boolean; children?: ReactNode }) {
-  const [open, setOpen] = useCanvasState(`section:${id}`, defaultOpen)
+  const [saved, setOpen] = useCanvasState(`section:${id}`, defaultOpen)
+  const open = exporting || saved
   return (
     <section className="bh-section">
       <button className="bh-section-head" aria-expanded={open} onClick={() => setOpen(!open)}><span className="bh-caret">{open ? '▾' : '▸'}</span>{title}</button>

@@ -173,7 +173,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     mkdirSync(root, { recursive: true })
     const fakeScript = join(root, 'fake-script.json')
     writeFakeScript(fakeScript) // the scripted model answers the genui golden prompts with ui_render; any other prompt gets the usual echo
-    const server: ChildProcess = spawnServer(serverDir, { PORT: String(port), BOATHOUSE_E2E_CLEANUP: root, BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_BROWSER_TEST_LOOPBACK: loopback ? '1' : '', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_CODE_MEM_LEVEL: '100', ...keyEnv(keys) })
+    const server: ChildProcess = spawnServer(serverDir, { PORT: String(port), BOATHOUSE_E2E_CLEANUP: root, BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_BROWSER_TEST_LOOPBACK: loopback ? '1' : '', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_CODE_MEM_LEVEL: '100', BOATHOUSE_CANVAS_KIT: join(desktopDir, 'out/canvas-kit/runtime.js'), ...keyEnv(keys) })
     let app: ElectronApplication | undefined
     try {
       for (let i = 0; ; i++) {
