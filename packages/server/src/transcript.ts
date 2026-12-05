@@ -72,6 +72,11 @@ export class Transcript {
     return r ? row(r) : undefined
   }
 
+  /** Owner messages still marked waiting (`queued` behind a turn, `steering` into one): boot reconcile finds the ones no queue holds. */
+  waitingMessages(): Entry[] {
+    return this.db.prepare("SELECT data FROM entries WHERE kind='user_message' AND (json_extract(data,'$.body.queued')=1 OR json_extract(data,'$.body.steering')=1)").all().map(row)
+  }
+
   /** Every entry of `kind` whose body.status is one of `statuses`, any age (boot reconcile; no paging window). */
   byStatus(kind: string, statuses: string[]): Entry[] {
     return this.db.prepare(`SELECT data FROM entries WHERE kind=? AND json_extract(data,'$.body.status') IN (${statuses.map(() => '?').join(',')})`).all(kind, ...statuses).map(row)
