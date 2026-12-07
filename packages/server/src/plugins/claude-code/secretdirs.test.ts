@@ -89,3 +89,28 @@ test('coding-agent sign-in folders are secret: .cursor, .codex, .claude (credent
   // the worktree's own .claude folder (hooks, settings, worktrees) is the project's
   assert.equal(classify(pi('Read', { file_path: path.join(wt, '.claude/settings.json') })).r, 'allow')
 })
+
+test('~/.cursor/projects (the CLI\'s own transcripts) is open to read; the rest of ~/.cursor stays secret', () => {
+  const tr = path.join(home, '.cursor', 'projects', 'foo', 'agent-transcripts')
+  for (const p of [tr, `~/.cursor/projects/foo/agent-transcripts`]) {
+    assert.notEqual(classify(pi('Read', { file_path: p })).r, 'ask', `Read ${p}`)
+    assert.notEqual(classify(pi('Glob', { pattern: '*', path: p })).r, 'ask', `Glob ${p}`)
+  }
+  asks(pi('Read', { file_path: path.join(home, '.cursor', 'sdk', 'auth.json') }))
+  asks(pi('Glob', { pattern: '*', path: path.join(home, '.cursor') }))
+  asks(pi('Write', { file_path: path.join(tr, 'x.md'), content: 'x' })) // a write outside the worktree still asks
+})
+
+test('Cursor\'s own mcp__cursor__ tools are judged by the paths they name; other mcp__ tools stay unknown', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const cur = newRec(ctx.agents.ensureMain().id, wt, { engine: 'cursor-cli' })
+    const other = newRec(ctx.agents.ensureMain().id, wt)
+    const tool = 'mcp__cursor__getMcpTools'
+    assert.equal(needsHuman(ctx, cur, tool, { server: 'cursor', toolName: 'Task' }), undefined)
+    assert.match(needsHuman(ctx, cur, tool, { server: 'cursor', paths: [path.join(home, '.ssh', 'id_rsa')] }) ?? '', /rule asks/)
+    assert.match(needsHuman(ctx, cur, tool, { args: { file: path.join(home, '.ssh') } }) ?? '', /rule asks/)
+    assert.match(needsHuman(ctx, other, tool, { server: 'cursor', toolName: 'Task' }) ?? '', /does not know/)
+    assert.match(needsHuman(ctx, cur, 'mcp__github__create_issue', { title: 'x' }) ?? '', /does not know/)
+  } finally { cleanup() }
+})

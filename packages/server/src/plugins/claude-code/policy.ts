@@ -34,10 +34,12 @@ const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ 
 
 /** Parts of ~/.claude that are shared content, not sign-in: a session may read the skills, commands, agents and plugins it was given. */
 const OPEN_UNDER_CLAUDE = ['skills', 'commands', 'agents', 'plugins'].map((d) => path.join(os.homedir(), '.claude', d))
+/** The Cursor CLI's own session state (transcripts per project), not sign-in: open to read like the shared ~/.claude folders. The rest of ~/.cursor stays secret. */
+const OPEN_UNDER_CURSOR = [path.join(os.homedir(), '.cursor', 'projects')]
 /** The secret folder this path is, or is under, by its plain or its real (symlink-resolved) spelling. A path inside the task's own worktree is the worktree's, even when the data folder happens to contain it. */
 function secretDirOf(i: PolicyInput, abs: string, rl: string): string | undefined {
   const own = real(path.resolve(i.cwd))
-  const open = OPEN_UNDER_CLAUDE.flatMap((d) => [d, real(d)]).some((d) => under(rl, d) || under(abs, d))
+  const open = [...OPEN_UNDER_CLAUDE, ...OPEN_UNDER_CURSOR].flatMap((d) => [d, real(d)]).some((d) => under(rl, d) || under(abs, d))
   if (open) return undefined
   // The owner's credential folders under home win over "inside the worktree": a session whose folder is HOME (or holds one of them) still asks for `.codex/auth.json`. Only the data root (a worktree that sits inside it) is the worktree's own.
   const home = HOME_SECRET_DIRS.flatMap((d) => { const f = path.join(os.homedir(), d); return [f, real(f)] }).find((d) => (under(abs, d) || under(rl, d)) && !(own !== d && under(own, d) && under(rl, own))) // a session whose own folder is inside one (worktrees under ~/.codex/worktrees) owns what is under that folder, but nothing else in it
