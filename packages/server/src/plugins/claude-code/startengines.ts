@@ -9,6 +9,7 @@ import { onEngineChange } from './clistate.js'
 import { registeredEngines } from './engines.js'
 import { engineView, engineViews, isShortList, ownerEnv, TOO_SLOW, type EngineView } from './ownerstart.js'
 import { isServerMachine } from './machines.js'
+import { peerForMachine, relayJson } from './peers.js'
 import { env as runnerEnv } from './runner.js'
 import { config } from './store.js'
 
@@ -98,8 +99,17 @@ export function startEnginesRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/start-engines', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const m = c.req.query('machineId')
-    // Another computer: no probes (Claude Code only, short model list), so there is nothing to cache.
-    if (m && !isServerMachine(ctx, m)) return c.json({ engines: await Promise.all(CODE_ENGINES.map((id) => engineView(ctx, id, true))), at: Date.now(), stale: false } satisfies StartEnginesRes)
+    if (m && !isServerMachine(ctx, m)) {
+      // A computer with a Tabs server of its own starts the session there (ownerstart.ts), so its own list is what a start will run.
+      const peer = peerForMachine(ctx, m)
+      if (peer) {
+        const r = await relayJson(ctx, peer, 'GET', '/api/claude-code/start-engines', undefined, 15_000)
+        const b = r.body as StartEnginesRes | null
+        if (r.ok && b && Array.isArray(b.engines)) return c.json(b satisfies StartEnginesRes)
+      } // not reachable: the daemon's own view below, rather than a hang
+      // A computer driven through its daemon: one short probe per engine there, so there is nothing to cache.
+      return c.json({ engines: await Promise.all(CODE_ENGINES.map((id) => engineView(ctx, id, true, false, m))), at: Date.now(), stale: false } satisfies StartEnginesRes)
+    }
     return c.json(await startEngines(ctx))
   })
 }

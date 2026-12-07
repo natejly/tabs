@@ -12,6 +12,8 @@ export interface RemoteSpawnOpts {
   cwd: string
   env: Record<string, string | undefined>
   lookup?: boolean
+  /** false: a plain child that dies with the link and is never taken over after a restart (no replay buffer, nothing for the server to commit). Default true: the stream a coding session's `claude` is adopted from. */
+  replay?: boolean
   pty?: { cols: number; rows: number }
   authorizedBy: AuthorizedBy
   signal?: AbortSignal
@@ -220,7 +222,7 @@ export function spawnRemote(bridge: Bridge, o: RemoteSpawnOpts): RemoteProcess {
     o.signal?.addEventListener('abort', onAbort, { once: true })
     const frame: RequestFrame = o.adopt
       ? { type: 'spawn_ctl', requestId: rid, spawnId: rid, op: 'attach', off: o.adopt.from }
-      : { type: 'spawn', requestId: rid, command: o.command, args: o.args, cwd: o.cwd, env: Object.fromEntries(Object.entries(o.env).filter((e): e is [string, string] => e[1] !== undefined)), ...(o.lookup ? { lookup: true } : {}), ...(o.pty ? { pty: o.pty } : {}), authorizedBy: o.authorizedBy, ...(o.pty ? {} : { replay: true as const }) }
+      : { type: 'spawn', requestId: rid, command: o.command, args: o.args, cwd: o.cwd, env: Object.fromEntries(Object.entries(o.env).filter((e): e is [string, string] => e[1] !== undefined)), ...(o.lookup ? { lookup: true } : {}), ...(o.pty ? { pty: o.pty } : {}), authorizedBy: o.authorizedBy, ...(o.pty || o.replay === false ? {} : { replay: true as const }) }
     bridge.request(frame, { onFrame, timeoutMs: LONG_MS, machineId: o.machineId, signal: abortReq.signal, ...(o.adopt ? { adopt: true as const } : {}) })
       .then((f) => { if (!st.finished) onFrame(f) }, (e: Error) => fail(e))
   }

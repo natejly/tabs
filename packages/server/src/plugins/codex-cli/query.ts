@@ -11,9 +11,11 @@ import { toCodexInput } from '../claude-code/attachmap.js'
 import { profileEnv } from '../claude-code/profiles.js'
 import { real } from '../claude-code/realpath.js'
 import { gitDirOf, isScratchDir } from '../claude-code/scratch.js'
+import { machineLabel } from '../claude-code/machines.js'
+import { dropRemoteTmp, remoteBinPath, remoteDirs, remoteEnv, startRemoteEngine } from '../claude-code/remoteengine.js'
 import { config, originOf, type Rec } from '../claude-code/store.js'
 import { Chan } from './chan.js'
-import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
+import { appServerArgs, codexEnv, NOT_INSTALLED, notInstalledOn, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
 import { matchListedModel, type Listed } from './models.js'
 import { mcpApprovalCall, asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse, type GateCall, type RawTurn } from './perm.js'
 import { PROFILE, profileConfig } from './profile.js'
@@ -56,6 +58,8 @@ export function failure(e: { message?: string; codexErrorInfo?: unknown } | null
 
 /** Test seam: where the CLI is looked up and how the server starts. */
 export const deps = { resolve: resolveCodex, start: startServer }
+/** What the RPC layer and the session need of a server process: a local `codex app-server` or one on another computer. */
+type Wire = Pick<Server, 'exited' | 'kill' | 'write' | 'onLine'> & { pid?: number }
 
 /**
  * The Codex engine as an SDK-shaped query: one `codex app-server` per session, its notifications turned into the messages the runner already reads.
@@ -70,7 +74,9 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   const raw = new Map<string, RawTurn>() // turn id -> what the model's own tool calls showed (only a thread started by us streams them)
   const byRequest = new Map<string, AbortController>() // request id -> its open gate ask
   const approved = new Map<string, string>() // approval id -> the gate calls the owner allowed, so a request that is asked twice shows one card
-  let server: Server | undefined
+  let server: Wire | undefined
+  const away = rec.remote ? rec.machineId : undefined // the computer this runs on, when it is not the server
+  let awayHome: string | undefined // that computer's HOME: where the deny list's secret folders are
   let oursOn = false // our `boathouse` browser server is in this thread's config (else a server of that name is the owner's)
   let tmp = ''
   let rpc: Rpc | undefined
@@ -99,7 +105,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     lastText = ''
   }
   /** Everything that holds a process or a decision: the server (SIGKILL: it and the commands it started), the gate asks in flight. */
-  const teardown = (): void => { for (const c of asks) c.abort(); server?.kill(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }) }
+  const teardown = (): void => { for (const c of asks) c.abort(); server?.kill(); if (tmp) { if (away) dropRemoteTmp(ctx, away, tmp); else fs.rmSync(tmp, { recursive: true, force: true }) } }
   // fatal: a deliberate stop (gate integrity, sign-in, unreadable output); the runner must not restart it. Only `crash` (the process died) may be restarted.
   const fail = (e: unknown, crash = false): void => { if (closed) return; closed = true; rpc?.failAll(new Error('closed')); out.fail(Object.assign(e instanceof Error ? e : new Error(errMsg(e)), crash ? {} : { fatal: true })); teardown() } // the runner does not close a query that threw: its server must not outlive it
 
@@ -302,22 +308,34 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   }
 
   async function boot(): Promise<void> {
-    const bin = deps.resolve()
-    if (!bin) throw new Error(NOT_INSTALLED)
     const useGlobal = config(ctx).codexGlobalSetup === true
-    tmp = path.join(ctx.cfg.dataRoot, 'codex-tmp', rec.id) // private to this session, deleted with it
-    fs.rmSync(tmp, { recursive: true, force: true })
-    fs.mkdirSync(tmp, { recursive: true, mode: 0o700 })
-    server = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
-    rec.pid = server.pid
-    if (closed) return void server.kill() // Stop came while it was starting: teardown ran before there was a server to kill
-    void server.exited.then((code) => { rpc?.failAll(new Error('Codex exited')); fail(new Error(`Codex exited unexpectedly (status ${code})`), true) })
-    rpc = new Rpc(server)
+    let srv: Wire
+    if (away) {
+      // Another computer: its own `codex`, its own sign-in, its own HOME. Only the folder (cwd) and the Tabs profile are ours.
+      const label = machineLabel(ctx, away)
+      if (!(await remoteBinPath(ctx, away, 'codex'))) throw new Error(notInstalledOn(label))
+      const d = await remoteDirs(ctx, away, rec.id)
+      tmp = d.tmp!; awayHome = d.home
+      if (closed) return void dropRemoteTmp(ctx, away, tmp)
+      srv = await startRemoteEngine(ctx, rec, { command: 'codex', args: appServerArgs(!useGlobal), cwd, env: remoteEnv(codexEnv, d), ...(options.stderr ? { onStderr: options.stderr } : {}) })
+    } else {
+      const bin = deps.resolve()
+      if (!bin) throw new Error(NOT_INSTALLED)
+      tmp = path.join(ctx.cfg.dataRoot, 'codex-tmp', rec.id) // private to this session, deleted with it
+      fs.rmSync(tmp, { recursive: true, force: true })
+      fs.mkdirSync(tmp, { recursive: true, mode: 0o700 })
+      srv = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
+      rec.pid = srv.pid
+    }
+    server = srv
+    if (closed) { if (away && tmp) dropRemoteTmp(ctx, away, tmp); return void srv.kill() } // Stop came while it was starting: teardown ran before there was a server to kill
+    void srv.exited.then((code) => { rpc?.failAll(new Error('Codex exited')); fail(new Error(`Codex exited unexpectedly (status ${code})`), true) })
+    rpc = new Rpc(srv)
     rpc.onNotification = onNote
     rpc.onRequest = onRequest
     await handshake(rpc, '1', true)
     const acct = (await rpc.request<{ account: { type: string; planType?: string } | null }>('account/read', {})).account
-    if (!acct) throw new Error(SIGNED_OUT)
+    if (!acct) throw new Error(away ? `${SIGNED_OUT} That is ${machineLabel(ctx, away)}'s own sign-in: run it there, not here.` : SIGNED_OUT)
     // A ChatGPT plan is the owner's own subscription: attended chats only. An API key is metered and runs anywhere.
     if (acct.type === 'chatgpt' && rec.source !== 'user') throw new ConfigError(ATTENDED_ONLY)
     const listed = ((await rpc.request<{ data?: Listed[] }>('model/list', {}).catch(() => ({ data: [] }))).data ?? [])
@@ -341,11 +359,11 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     let browser = true // dropped for the session when the owner's own Codex config has a stdio server named `boathouse` (Codex cannot unset its command, so ours would be refused)
     const start = async (): Promise<Started> => {
       // Boathouse's own browser (browsermcp.ts): the only MCP server on (it replaces an owner's HTTP server of the same name). Read per start: a resumed or forked thread gets the current host, never a stale one.
-      const bs = options.mcpServers?.[BROWSER_SERVER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers): the header names the env var that holds the bearer
+      const bs = away ? undefined : options.mcpServers?.[BROWSER_SERVER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers): the header names the env var that holds the bearer
       const bh = browser && bs?.url ? { url: bs.url, http_headers: Object.fromEntries(Object.entries(bs.headers ?? {}).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => options.env?.[n] ?? '')])) } : undefined
       oursOn = !!bh
       const servers = { ...Object.fromEntries(off.filter((n) => !bh || n !== BROWSER_SERVER).map((n) => [n, { enabled: false }])), ...(bh ? { [BROWSER_SERVER]: { ...bh, enabled: true } } : {}) }
-      const tc = { ...profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : []), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) }
+      const tc = { ...(away ? profileConfig(ctx.cfg.dataRoot, awayHome, [], true) : profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : [])), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) }
       const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, developerInstructions: originOf(rec) === 'user' ? OWNER_GIT_NOTE : GIT_NOTE, config: tc, ...(pick.model ? { model: pick.model } : {}) }
       // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
       // An adopted session (forkOnResume) forks: its own history stays as it is.
