@@ -48,6 +48,8 @@ const WORKSPACES = [{ value: 'current', label: 'Current checkout' }, { value: 'n
 const newStage = (): string => `st-${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')}`
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 const CC_FIX = 'Fix the Claude Code options first'
+/** The last list each other computer gave (this window's session): the box opens on it and refreshes in place. */
+const awayEngines = new Map<string, CodeEngineView[]>()
 
 /** A quiet chip above the card: a label, a chevron, and a menu. `name` is the accessible name. */
 function CtxChip({ text, name, icon, items, side = 'bottom' }: { text: string; name: string; icon?: IconName; items: MenuEntry[]; side?: 'bottom' | 'top' }) {
@@ -164,8 +166,9 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   // Engines, folders and computers come from the shared cache (lib/startCoding.ts): the box renders at once from what the app prefetched, and updates in place when the quiet refresh differs.
   const cfgC = useCell(startConfig)
   const engC = useCell(startEngines)
+  const [remoteTick, setRemoteTick] = useState(0) // a refused start: ask the computer again
   const cfg = cfgC.value ?? (cfgC.error ? ({ repos: [] } as unknown as CodeConfig) : null)
-  const engines = engC.value ?? (engC.error ? [] : null)
+  const serverEngines = engC.value ?? (engC.error ? [] : null)
   const setCfg = startConfig.set
   const [prefs, setPrefs] = useState<Prefs>(load)
   const [picked, setPicked] = useState<CodeMode | undefined>() // this box's own pick; a repo change drops it so a trusted project can default to Act
@@ -194,6 +197,19 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const [pickedMachine, setPickedMachine] = useState<string | undefined>() // this box's own pick; otherwise the computer this app is on, so a folder is chosen there
   const machineId = env.machines.length ? chooseMachine(env.machines, pickedMachine, env.defaultId, here) : undefined // none listed (an older server): every repo, no machine sent
   const machine = env.machines.find((m) => m.id === machineId)
+  const away = !!machine && !machine.server // another computer: its own CLIs, and the folder itself (no worktree is made there)
+  const awayId = away ? machine.id : undefined
+  // Another computer has its own engines (what it can run and whether its CLI is there): asked of it, never read from this server's cached list. The server's own list stays the app-load prefetch.
+  const [theirs, setTheirs] = useState<{ id: string; list: CodeEngineView[] } | null>(() => (awayId && awayEngines.get(awayId) ? { id: awayId, list: awayEngines.get(awayId)! } : null))
+  useEffect(() => {
+    if (!awayId) { setTheirs(null); return }
+    let dead = false
+    const cached = awayEngines.get(awayId)
+    setTheirs(cached ? { id: awayId, list: cached } : null)
+    void codeApi.engines(awayId).then((list) => { awayEngines.set(awayId, list); if (!dead) setTheirs({ id: awayId, list }) }).catch(() => undefined) // not answered: Claude Code only, below
+    return () => { dead = true }
+  }, [awayId, remoteTick])
+  const engines = useMemo(() => (awayId ? (theirs?.id === awayId ? theirs.list : (serverEngines ?? []).filter((e) => e.id === 'claude-code')) : serverEngines), [awayId, theirs, serverEngines]) // until it answers (or when it cannot): Claude Code, which runs there as is
   const repos = cfg ? (machineId ? reposOn(cfg.repos, machineId, env.machines) : cfg.repos) : null
   const folder = useFolderPicker(machine)
   useEffect(() => { void revalidateStartCoding() }, [])
@@ -213,7 +229,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const ccErrs = useMemo(() => (ccOn ? checkCc(cc) : {}), [ccOn, cc])
   const ccBad = Object.keys(ccErrs).length > 0
   const continuing = ccOn && cc.continueLatest && !scratch // the latest conversation lives in the checkout itself (the server refuses a new worktree)
-  const workspace = effectiveWorkspace(repo, continuing ? 'current' : pickedWs ?? engine?.defaultWorkspace ?? 'current')
+  const workspace = away ? 'current' : effectiveWorkspace(repo, continuing ? 'current' : pickedWs ?? engine?.defaultWorkspace ?? 'current')
   const lastModel = engine ? prefs.models?.[engine.id] : undefined
   const model = engine ? (engine.models.find((m) => m.id === lastModel) ?? engine.models.find((m) => m.isDefault) ?? engine.models[0])?.id : undefined
   const effortPref = engine ? prefs.efforts?.[engine.id] : undefined
@@ -279,7 +295,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
       onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
       setText(''); setPlan(false); setBusy(false); att.clear(); att.setNotice(null); stage.current = newStage() // the files went with the session
       setCc(EMPTY_CC); setCcOpen(false) // like Plan first, the options were for that start
-    } catch (e) { setErr(errText(e)); setBusy(false); void revalidateStartCoding(true) } // a refused start (an engine that is no longer ready) also means the list shown was old: refresh it now
+    } catch (e) { setErr(errText(e)); setBusy(false); void revalidateStartCoding(true); setRemoteTick((t) => t + 1) } // a refused start (an engine that is no longer ready) also means the list shown was old: refresh it now
   }
   /** One command, from the menu or typed whole. Boathouse's own act here; the engine's own and skills start the session with `/<name> args` as its first message. */
   const run = async (c: CodeCommand, arg: string, typed: string): Promise<void> => {
@@ -334,6 +350,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   ]
   const whereItems: MenuEntry[] = scratch
     ? [{ label: 'Scratch folder', desc: 'A fresh folder of its own, no worktree', checked: true, onSelect: () => undefined }]
+    : away ? [{ label: 'Current folder', desc: `Runs in the folder itself on ${machine.label}: a worktree is made on the server only`, checked: true, onSelect: () => undefined }]
     : plain ? [{ label: 'Current folder', desc: PLAIN_NOTE, checked: true, onSelect: () => undefined }] // a plain folder has no worktree option
     : continuing ? [{ label: 'Current checkout', desc: 'Continuing the most recent conversation runs where it was', checked: true, onSelect: () => undefined }]
     : WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Start in the repo folder; Claude Code makes its own worktree to edit', checked: w.value === workspace, onSelect: () => setWorkspace(w.value as 'new' | 'current') }))

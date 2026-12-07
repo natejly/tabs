@@ -13,7 +13,8 @@ import { SCRATCH_REPO } from '@boathouse/protocol'
 import { create, defaultWorkspace, liveRec, save } from './runner.js'
 import { approveSkipped } from './prompts.js'
 import { redactSecrets } from '../../redact.js'
-import { isServerMachine, resolveMachine } from './machines.js'
+import { isServerMachine, machineLabel, resolveMachine } from './machines.js'
+import { missingOn, remoteBinOf, remoteBinPath } from './remoteengine.js'
 import { linkMachine } from './autolink.js'
 import { confirmLink } from './automove.js'
 import { peerForMachine, startOnPeer } from './peers.js'
@@ -56,13 +57,30 @@ async function discoveredModels(ctx: Ctx): Promise<EngineStatus['models']> {
 export const TOO_SLOW = 'The check took too long. Try again.'
 const within = <T extends EngineStatus>(p: Promise<T>, ms: number): Promise<EngineStatus> => Promise.race([p, new Promise<EngineStatus>((r) => setTimeout(() => r({ ready: false, hint: TOO_SLOW, models: [] }), ms).unref())])
 
-/** `remote`: the session runs on another computer, whose own Claude login is not checked from here (a failed sign-in shows up in the session's output). Only Claude Code runs there. */
-export async function engineView(ctx: Ctx, id: CodeEngineId, remote = false, discover = false): Promise<EngineView> {
+/** The short model list for an engine on another computer: its own CLI picks the model (`default`); the real list is that computer's to give. */
+const REMOTE_MODELS: Partial<Record<CodeEngineId, EngineStatus['models']>> = { codex: [{ id: 'default', label: 'Default', isDefault: true }], 'cursor-cli': [{ id: 'auto', label: 'Auto', isDefault: true }] }
+
+/**
+ * `remote`: the session runs on another computer, whose own Claude login is not checked from here (a failed sign-in shows up in the session's output).
+ * Claude Code runs there as is. An engine that `runsRemote` (Codex, Cursor) is ready when its plugin is on and its CLI is on that computer (`machineId`, probed through its daemon); its sign-in is that computer's and is not checked from here.
+ * Any other engine only runs on the server.
+ */
+export async function engineView(ctx: Ctx, id: CodeEngineId, remote = false, discover = false, machineId?: string): Promise<EngineView> {
   {
     const e = registeredEngine(id)
-    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'claude-code' ? { efforts: [...EFFORTS] } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true, defaultWorkspace: defaultWorkspace(ctx, id) }
+    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'claude-code' ? { efforts: [...EFFORTS] } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true, defaultWorkspace: remote && id !== 'claude-code' ? 'current' as const : defaultWorkspace(ctx, id) } // a session on another computer works in the folder itself
     try {
-      if (remote) return id === 'claude-code' ? { ...base, ready: true, models: CLAUDE_MODELS } : { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} can only run on the server for now.`, models: [] }
+      if (remote && id === 'claude-code') return { ...base, ready: true, models: CLAUDE_MODELS }
+      if (remote) {
+        const bin = remoteBinOf(e)
+        if (!e || !bin) return { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} can only run on the server for now.`, models: [] }
+        e.admit(ctx, { remote: true }) // plugin off: its own sentence
+        if (!machineId) return { ...base, ready: false, hint: `Pick the computer ${CODE_ENGINE_LABELS[id]} should run on first.`, models: [] }
+        const found = await Promise.race([remoteBinPath(ctx, machineId, bin), new Promise<'slow'>((r) => setTimeout(() => r('slow'), probeLimit.ms).unref())])
+        if (found === 'slow') return { ...base, ready: false, hint: TOO_SLOW, models: [] }
+        if (!found) return { ...base, ready: false, hint: missingOn(e, ctx, machineId), models: [] }
+        return { ...base, ready: true, hint: `Uses ${machineLabel(ctx, machineId)}'s own ${CODE_ENGINE_LABELS[id]} sign-in.`, models: REMOTE_MODELS[id] ?? [] }
+      }
       if (id !== 'claude-code') {
         if (!e) return { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} is not available.`, models: [] }
         e.admit(ctx) // plugin off, CLI missing or no agent set up: its own sentence
@@ -103,7 +121,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const repo = b.scratch ? undefined : b.path && !b.repoId ? (await addRepo(ctx, b.path, undefined, resolveMachine(ctx, b.machineId).server ? undefined : resolveMachine(ctx, b.machineId).id)).repo : b.repoId ? repoOf(ctx, b.repoId) : undefined
     if (!repo && !b.scratch) throw new HttpError(400, b.repoId ? 'That folder is not an approved repo. Add it first.' : 'Pick a folder to work in.')
     const mach = resolveMachine(ctx, b.machineId ?? (repo ? repoMachine(repo) : undefined))
-    const eng = await engineView(ctx, b.engine, !mach.server) // only the chosen engine is probed
+    const eng = await engineView(ctx, b.engine, !mach.server, false, mach.id) // only the chosen engine is probed (on another computer: through its daemon)
     if (!eng.ready) { engineChanged(); throw new HttpError(409, `${eng.label} is not ready any more, so nothing was started. ${eng.hint ?? 'Set it up in Settings → Models.'}`.trim()) } // the New tab's list showed it ready: refresh that list too
     // The start box listed Claude Code's own models, but that list is cached 10 minutes and a remote computer only has the short list: any alias or claude-* id is still one Claude Code takes.
     if (b.model && !eng.models.some((m) => m.id === b.model) && !(b.engine === 'claude-code' && isClaudeModel(b.model))) throw new HttpError(400, `${eng.label} has no model "${b.model.slice(0, 60)}".`)

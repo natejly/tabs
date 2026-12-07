@@ -15,7 +15,8 @@ import { HOME_SECRET_DIRS } from '../claude-code/secretpaths.js'
 export const PROFILE = 'boathouse'
 
 /** Absolute and realpath'd, once each: the owner's secrets (the shared HOME_SECRET_DIRS), the data root and every .env Boathouse loads (a file, not its folder: the repo can live in that folder). */
-export function denyPaths(dataRoot: string, home = os.homedir()): string[] {
+export function denyPaths(dataRoot: string, home = os.homedir(), remote = false): string[] {
+  if (remote) return [...new Set(HOME_SECRET_DIRS.map((d) => path.posix.join(home, d)))] // another computer: only its own home's secret folders (nothing of this server's, no local realpath)
   const all = [dataRoot, path.join(dataRoot, 'code-scratch-git'), path.join(dataRoot, 'engine-profiles'), ...HOME_SECRET_DIRS.map((d) => path.join(home, d)), ...envPaths()].map((p) => path.resolve(p))
   return [...new Set(all.flatMap((p) => [p, real(p)]))]
 }
@@ -24,9 +25,9 @@ export function denyPaths(dataRoot: string, home = os.homedir()): string[] {
  * The thread `config` that defines and selects the profile. `readable`: paths inside a denied folder that stay readable (never writable), the scratch session's own git dir: its `.git` is a gitfile
  * into <dataRoot>/code-scratch-git, and Codex's `git status` needs to read it. A more specific path wins over its denied parent (verified live). The scratch root itself is not denied: a scratch session's folder is its project root.
  */
-export function profileConfig(dataRoot: string, home?: string, readable: string[] = []): Record<string, unknown> {
+export function profileConfig(dataRoot: string, home?: string, readable: string[] = [], remote = false): Record<string, unknown> {
   return {
     default_permissions: PROFILE,
-    permissions: { [PROFILE]: { filesystem: { ':root': 'read', ':project_roots': { '.': 'write' }, ':tmpdir': 'write', ...Object.fromEntries(denyPaths(dataRoot, home).map((p) => [p, 'none'])), ...Object.fromEntries(readable.flatMap((p) => [p, real(p)]).map((p) => [p, 'read'])) } } },
+    permissions: { [PROFILE]: { filesystem: { ':root': 'read', ':project_roots': { '.': 'write' }, ':tmpdir': 'write', ...Object.fromEntries(denyPaths(dataRoot, home, remote).map((p) => [p, 'none'])), ...Object.fromEntries(readable.flatMap((p) => [p, real(p)]).map((p) => [p, 'read'])) } } },
   }
 }
