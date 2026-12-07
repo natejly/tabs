@@ -1,0 +1,143 @@
+import path from 'node:path'
+import type { Ctx } from '../../ctx.js'
+import { real } from '../claude-code/realpath.js'
+import { under } from '../claude-code/secretpaths.js'
+import { botRoot, homeOf, ownerSecret } from './home.js'
+
+/** How much a Bot may do on its own computer. The owner sets it; no tool the Bot has can change it. */
+export type Autonomy = 'report' | 'workspace' | 'full'
+export const AUTONOMY: Record<Autonomy, { label: string; says: string }> = {
+  report: { label: 'Report only', says: 'Watches and summarizes. It can read and look around its computer but not change anything.' },
+  workspace: { label: 'Act within its computer', says: 'Edits, runs, tests and commits on branches in its own clones. Nothing leaves its computer without your OK.' },
+  full: { label: 'Full (still gated)', says: 'Also installs tools and uses the network on its own. Anything risky still waits for you.' },
+}
+
+/** run: go ahead. queue: park it as an approval card the owner answers whenever. deny: never, with the reason (and what to do instead). */
+export type Verdict = { v: 'run' } | { v: 'queue'; kind: RiskKind; why: string } | { v: 'deny'; why: string }
+export type RiskKind = 'push_protected' | 'send_message' | 'delete_outside' | 'spend' | 'credentials' | 'network' | 'untrusted_code' | 'other'
+
+export const PROTECTED_DEFAULT = ['main', 'master', 'build', 'trunk', 'develop', 'production', 'prod', 'release', 'stable']
+export const isProtectedBranch = (b: string, extra: string[] = []): boolean => {
+  const n = b.replace(/^refs\/heads\//, '').replace(/^\+/, '')
+  return [...PROTECTED_DEFAULT, ...extra].includes(n) || /^(release|releases|hotfix|prod|production)[/-]/.test(n)
+}
+
+const READONLY = new Set(['ls', 'cat', 'head', 'tail', 'grep', 'rg', 'wc', 'sort', 'uniq', 'stat', 'du', 'df', 'echo', 'pwd', 'diff', 'jq', 'tree', 'file', 'basename', 'dirname', 'date', 'true', 'false', 'cut', 'tr', 'less', 'which', 'test', '[', 'printf', 'sed', 'awk', 'find'])
+const READONLY_GIT = new Set(['log', 'show', 'diff', 'status', 'branch', 'rev-parse', 'ls-files', 'blame', 'ls-remote', 'remote', 'describe', 'shortlog', 'config', 'cat-file', 'rev-list', 'fetch', 'clone', 'tag', 'grep', 'stash'])
+const NETWORK = /^(curl|wget|nc|ncat|netcat|socat|telnet|ssh|scp|sftp|ftp|rsync|nmap|dig|nslookup|ping|http|httpie|aria2c)$/
+const MAIL = /^(sendmail|mail|mailx|msmtp|mutt|swaks|osascript|imsg|ssmtp|postfix|slackcat|telegram-send)$/
+const MONEY = /^(stripe|aws|gcloud|az|doctl|flyctl|fly|heroku|vercel|netlify|terraform|pulumi|kubectl|eksctl|railway|wrangler|ibmcloud)$/
+const DESTRUCTIVE = /^(rm|rmdir|mv|dd|truncate|shred|chmod|chown|chgrp|ln|unlink|cp|install|rsync)$/
+const NEVER = /^(sudo|su|doas|pkexec|crontab|at|batch|systemctl|launchctl|service|docker|podman|nsenter|chroot|mount|umount|kill|pkill|killall|setsid|nohup-root|passwd|useradd|visudo|iptables|ufw|tmux|screen|reboot|shutdown|halt)$/
+const WRAPPERS = /^(env|nohup|time|timeout|nice|ionice|command|exec|xargs|stdbuf|watch|busybox)$/
+
+/** Split a command line on its separators so each simple command is judged alone. Quoting is respected well enough to keep `;` inside a quoted string whole. */
+export function segments(cmd: string): string[][] {
+  const out: string[][] = []
+  let cur: string[] = [], tok = '', q = '', has = false
+  const push = () => { if (has) cur.push(tok); tok = ''; has = false }
+  const end = () => { push(); if (cur.length) out.push(cur); cur = [] }
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i]!
+    if (q) { if (c === q) q = ''; else if (c === '\\' && q === '"' && i + 1 < cmd.length) tok += cmd[++i]; else tok += c; continue }
+    if (c === '"' || c === "'") { q = c; has = true; continue }
+    if (c === '\\' && i + 1 < cmd.length) { tok += cmd[++i]; has = true; continue }
+    if (c === ';' || c === '|' || c === '&' || c === '\n' || c === '(' || c === ')') { end(); continue }
+    if (/\s/.test(c)) { push(); continue }
+    tok += c; has = true
+  }
+  end()
+  return out
+}
+
+const word = (t: string): string => path.basename(t.replace(/^[A-Za-z_]\w*=.*/, ''))
+const PATHISH = /^(~|\/|\.\.?\/|\.\.$)/
+
+export interface PolicyInput { ctx: Ctx; agentId: string; command: string; cwd: string; autonomy: Autonomy; tainted: boolean; extraProtected?: string[]; gitBranch?: (cwd: string) => string | undefined }
+
+/** Command policy for a Bot's shell. A tripwire on top of the sandbox, not a replacement for it: where the process is not sandboxed (see `sandboxAvailable`), a script the Bot writes and runs can do what a command here could not. */
+export function classify(i: PolicyInput): Verdict {
+  const { ctx, command } = i
+  const home = real(homeOf(ctx, i.agentId))
+  const botsDir = real(path.join(ctx.cfg.dataRoot, 'bots'))
+  if (/\$\(|`|<\(|>\(|\beval\b|\bsource\b|\|\s*(sh|bash|zsh|dash)\b|base64\s+(-d|--decode)/.test(command)) {
+    return i.autonomy === 'report' ? { v: 'deny', why: 'Indirect commands ($(...), eval, piping into a shell) are not allowed while you only report.' } : { v: 'queue', kind: 'untrusted_code', why: 'Runs a command built at run time, which cannot be checked first' }
+  }
+  let worst: Verdict = { v: 'run' }
+  const rank = (v: Verdict) => (v.v === 'deny' ? 2 : v.v === 'queue' ? 1 : 0)
+  const set = (v: Verdict) => { if (rank(v) > rank(worst)) worst = v }
+  if (i.autonomy === 'report' && />/.test(command.replace(/2>&1|>\s*\/dev\/null/g, ''))) set({ v: 'deny', why: 'Writing files is not allowed while you only report.' })
+  for (const seg of segments(command)) {
+    const toks = [...seg]
+    while (toks.length && /^[A-Za-z_]\w*=/.test(toks[0]!)) toks.shift()
+    const head = toks[0] ? word(toks[0]) : ''
+    if (!head) continue
+    const args = toks.slice(1)
+    if (NEVER.test(head)) { set({ v: 'deny', why: `"${head}" is not available on your computer. To run something on a schedule, use a watch; to stop a process, use computer_stop.` }); continue }
+    if (WRAPPERS.test(head)) { // judge what the wrapper runs, as one more command
+      const inner = args.filter((a) => !a.startsWith('-') && !/^\d+[smhd]?$/.test(a)).join(' ')
+      if (inner) set(classify({ ...i, command: inner }))
+      continue
+    }
+    if (/^(sh|bash|zsh|dash|ksh|fish)$/.test(head) && args.includes('-c')) { set({ v: 'queue', kind: 'untrusted_code', why: 'Runs a nested shell command' }); continue }
+    // Paths: the Bot's own folder is home; anything else is the owner's or another Bot's.
+    for (const a of args.concat(head.includes('/') ? [toks[0]!] : [])) {
+      const m = /^(?:--?[\w-]+=)?(.+)$/.exec(a)
+      const p = m?.[1] ?? a
+      if (!PATHISH.test(p) || /^[a-z]+:\/\//i.test(p)) continue
+      if (/(^|\/)\.\.(\/|$)/.test(p)) { set({ v: 'deny', why: 'Paths with ".." are not allowed; stay inside your home folder.' }); continue }
+      const abs = p.startsWith('~') ? (p === '~' || p.startsWith('~/') ? path.join(home, p.slice(1)) : p) : path.resolve(i.cwd, p)
+      if (under(abs, home)) continue
+      if (under(abs, botsDir) || ownerSecret(ctx, abs)) { set({ v: 'deny', why: `${abs} belongs to the owner or to another Bot. Your computer is ${home}.` }); continue }
+      if (SYSTEM_READ.some((s) => under(abs, s))) { if (DESTRUCTIVE.test(head)) set({ v: 'queue', kind: 'delete_outside', why: `"${head}" on ${abs}, outside your computer` }); continue }
+      if (DESTRUCTIVE.test(head)) set({ v: 'queue', kind: 'delete_outside', why: `"${head}" on ${abs}, outside your computer` })
+      else set({ v: 'deny', why: `${abs} is outside your computer (${home}).` })
+    }
+    if (MAIL.test(head)) { set({ v: 'queue', kind: 'send_message', why: `"${head}" sends a message` }); continue }
+    if (MONEY.test(head)) { set({ v: 'queue', kind: 'spend', why: `"${head}" can spend money or change cloud resources` }); continue }
+    if (NETWORK.test(head)) {
+      const posts = args.some((a) => /^(-d|--data\S*|-F|--form\S*|-T|--upload-file|--post\S*|-X|--request|--json)$/.test(a) || /^-X(POST|PUT|PATCH|DELETE)$/i.test(a))
+      if (posts) set({ v: 'queue', kind: 'send_message', why: `"${head}" sends data to a server` })
+      else if (i.autonomy === 'report') set({ v: 'deny', why: 'No network access while you only report. Use a watch to read a page.' })
+      else if (i.autonomy === 'workspace' || i.tainted) set({ v: 'queue', kind: 'network', why: i.tainted ? `"${head}" after reading untrusted content could carry data out` : `"${head}" reaches the network` })
+      continue
+    }
+    if (head === 'gh') {
+      const sub = args.filter((a) => !a.startsWith('-'))
+      const readonly = (sub[0] === 'pr' || sub[0] === 'issue' || sub[0] === 'run' || sub[0] === 'repo') && ['list', 'view', 'status', 'diff', 'checks', 'watch'].includes(sub[1] ?? '')
+      if (!readonly) set({ v: 'queue', kind: 'credentials', why: `"gh ${sub.slice(0, 2).join(' ')}" acts with GitHub credentials` })
+      continue
+    }
+    if (head === 'git') {
+      const sub = args.find((a) => !a.startsWith('-')) ?? ''
+      const subArgs = args.slice(args.indexOf(sub) + 1)
+      if (sub === 'push') {
+        const refs = subArgs.filter((a) => !a.startsWith('-'))
+        const remote = refs[0], specs = refs.slice(1)
+        const force = subArgs.some((a) => /^(-f|--force.*|--mirror|--all|--delete|-d|--prune|--tags)$/.test(a) || a.startsWith('+'))
+        const targets = specs.map((s) => s.split(':').pop() ?? s)
+        const cur = i.gitBranch?.(i.cwd)
+        const hitsProtected = targets.length ? targets.some((t) => t === 'HEAD' ? (cur ? isProtectedBranch(cur, i.extraProtected) : true) : isProtectedBranch(t, i.extraProtected)) : cur ? isProtectedBranch(cur, i.extraProtected) : true
+        if (force || hitsProtected) set({ v: 'queue', kind: 'push_protected', why: force ? 'A forced or bulk push' : `A push that updates ${targets.join(', ') || cur || 'the current branch'}, which is a protected branch` })
+        else if (i.autonomy === 'report') set({ v: 'deny', why: 'Pushing is not allowed while you only report.' })
+        else if (i.autonomy === 'workspace') set({ v: 'queue', kind: 'credentials', why: `Pushes ${targets.join(', ') || cur || 'the current branch'} to ${remote ?? 'its remote'}` })
+        continue
+      }
+      if (i.autonomy === 'report' && !READONLY_GIT.has(sub)) set({ v: 'deny', why: `"git ${sub}" changes things; while you only report you can read (log, show, diff, status, fetch, clone).` })
+      if (i.autonomy === 'report' && sub === 'config' && !subArgs.includes('--get')) set({ v: 'deny', why: 'git config can only be read while you only report.' })
+      if (/^(clone|fetch|pull|ls-remote|submodule)$/.test(sub) && i.tainted && subArgs.some((a) => /^(https?|ssh|git):\/\//.test(a) || /^[\w.-]+@[\w.-]+:/.test(a))) set({ v: 'queue', kind: 'network', why: 'A new remote after reading untrusted content could carry data out' })
+      continue
+    }
+    if (i.autonomy === 'report') {
+      if (!READONLY.has(head)) { set({ v: 'deny', why: `"${head}" is not allowed while you only report. You can read: ls, cat, grep, git log, and similar.` }); continue }
+      if (head === 'find' && args.some((a) => /^-(delete|exec|execdir|ok|fprint\w*)$/.test(a))) set({ v: 'deny', why: 'find -delete and -exec are not allowed while you only report.' })
+      if ((head === 'sed' && args.some((a) => /^-[a-zA-Z]*i/.test(a))) || (head === 'awk' && /system\(|print\s*>/.test(args.join(' ')))) set({ v: 'deny', why: 'Editing in place is not allowed while you only report.' })
+    }
+  }
+  return worst
+}
+
+/** Read-only system locations a command may name. Not the owner's home, not /etc (users, keys). */
+export const SYSTEM_READ = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/opt', '/dev/null', '/dev/stdin', '/dev/stdout', '/dev/stderr', '/tmp']
+
+export const scopeOf = (ctx: Ctx, agentId: string): { home: string; root: string } => ({ home: homeOf(ctx, agentId), root: botRoot(ctx, agentId) })

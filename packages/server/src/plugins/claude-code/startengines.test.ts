@@ -1,0 +1,125 @@
+// The New tab's cached engine list: served at once, refreshed in the background, invalidated by what changes the answer, never waits on a slow probe once cached.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { Hono } from 'hono'
+import { FakeClaude, makeCtx } from '../../testutil.js'
+import { engineChanged } from './clistate.js'
+import { registerEngine, type EngineStatus } from './engines.js'
+import { FakeQuery, Gate, init } from './fakesdk.js'
+import { probeLimit, setClaudeCliState } from './ownerstart.js'
+import { checkStartEngines, startEngines, startEnginesRoutes, watchStartEngines } from './startengines.js'
+
+type Cx = ReturnType<typeof makeCtx>['ctx']
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+const gate = <T>() => { let ok!: (v: T) => void; const p = new Promise<T>((a) => { ok = a }); return { p, ok } }
+const S = { calls: 0, status: async (): Promise<EngineStatus> => ({ ready: true, models: [{ id: 'm1', label: 'M1' }] }), fp: 'v1' }
+registerEngine({ id: 'codex', enforcesAsk: true, hint: 'h', admit: () => {}, isProcess: () => false, fingerprint: () => S.fp, status: () => { S.calls++; return S.status() }, query: (_c, _r, o) => new FakeQuery(o.prompt, o.options, [init('x'), { wait: new Gate().promise }]).asQuery() as never })
+
+async function world(fn: (ctx: Cx) => Promise<void>): Promise<void> {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  setClaudeCliState(async () => true)
+  Object.assign(S, { calls: 0, fp: 'v1', status: async (): Promise<EngineStatus> => ({ ready: true, models: [{ id: 'm1', label: 'M1' }] }) })
+  const stop = watchStartEngines(ctx)
+  try { await fn(ctx) } finally { stop(); cleanup() }
+}
+const codex = async (ctx: Cx) => (await startEngines(ctx)).engines.find((e) => e.id === 'codex')!
+
+test('the first ask loads; every later ask is served from memory without probing again', () => world(async (ctx) => {
+  assert.equal((await codex(ctx)).ready, true)
+  const n = S.calls
+  for (let i = 0; i < 5; i++) await codex(ctx)
+  assert.equal(S.calls, n)
+}))
+
+test('a slow probe never blocks once a value is cached: the old list comes back at once, the new one lands later', () => world(async (ctx) => {
+  await codex(ctx)
+  const g = gate<EngineStatus>()
+  S.status = () => g.p
+  engineChanged() // a login ended: refresh now
+  const t0 = Date.now()
+  const r = await startEngines(ctx)
+  assert.ok(Date.now() - t0 < 100, 'answered from the cache')
+  assert.equal(r.stale, true)
+  assert.equal(r.engines.find((e) => e.id === 'codex')!.ready, true)
+  g.ok({ ready: false, hint: 'signed out', models: [] })
+  await tick(20)
+  const c = await codex(ctx)
+  assert.deepEqual([c.ready, c.hint], [false, 'signed out'])
+}))
+
+test('an engine binary change (path or mtime) refreshes the list', () => world(async (ctx) => {
+  await codex(ctx)
+  S.status = async () => ({ ready: true, models: [{ id: 'm2', label: 'M2' }] })
+  S.fp = 'v2'
+  checkStartEngines(ctx, true)
+  await tick(20)
+  assert.deepEqual((await codex(ctx)).models.map((m) => m.id), ['m2'])
+}))
+
+test('a settings event re-checks the fingerprint, and an unrelated one probes nothing', () => world(async (ctx) => {
+  await codex(ctx)
+  const n = S.calls
+  ctx.hub.publish('settings', {} as never)
+  await tick(20)
+  assert.equal(S.calls, n, 'nothing the list depends on changed')
+  S.status = async () => ({ ready: false, hint: 'off', models: [] })
+  S.fp = 'v3' // stands for a plugin switch or the CLI path setting
+  ctx.hub.publish('settings', {} as never)
+  await tick(20)
+  assert.equal((await codex(ctx)).ready, false)
+}))
+
+test('a computer going online or offline refreshes the list; its first sighting does not', () => world(async (ctx) => {
+  await codex(ctx)
+  const n = S.calls
+  ctx.hub.publish('machine', { machineId: 'm', online: true } as never)
+  await tick(20)
+  assert.equal(S.calls, n)
+  ctx.hub.publish('machine', { machineId: 'm', online: true } as never)
+  await tick(20)
+  assert.equal(S.calls, n, 'same state again: nothing changed')
+  ctx.hub.publish('machine', { machineId: 'm', online: false } as never)
+  await tick(20)
+  assert.equal(S.calls, n + 1)
+}))
+
+test('a sign-in or account change (engineChanged) refreshes the list', () => world(async (ctx) => {
+  await codex(ctx)
+  S.status = async () => ({ ready: false, hint: 'signed out', models: [] })
+  engineChanged()
+  await tick(20)
+  assert.equal((await codex(ctx)).ready, false)
+}))
+
+test('simultaneous asks and invalidations share one probe', () => world(async (ctx) => {
+  const g = gate<EngineStatus>()
+  S.status = () => g.p
+  const asks = Promise.all([startEngines(ctx), startEngines(ctx), startEngines(ctx)])
+  engineChanged(); engineChanged()
+  await tick(10)
+  assert.equal(S.calls, 1)
+  g.ok({ ready: true, models: [] })
+  await asks
+}))
+
+test('a probe that hangs is cut off: the engine reads as not ready with a short retry, the rest of the list is unaffected', () => world(async (ctx) => {
+  const keep = setTimeout(() => {}, 2000)
+  const was = probeLimit.ms
+  probeLimit.ms = 30
+  try {
+    S.status = () => new Promise(() => {})
+    const t0 = Date.now()
+    const r = await startEngines(ctx)
+    assert.ok(Date.now() - t0 < 1000)
+    assert.equal(r.engines.find((e) => e.id === 'codex')!.ready, false)
+    assert.match(r.engines.find((e) => e.id === 'codex')!.hint ?? '', /too long/)
+    assert.equal(r.engines.find((e) => e.id === 'claude-code')!.ready, true)
+  } finally { probeLimit.ms = was; clearTimeout(keep) }
+}))
+
+test('the route is owner only and returns the list with when it was measured', () => world(async (ctx) => {
+  const as = (kind: string): Hono => { const a = new Hono(); a.use('*', async (c, next) => { (c as unknown as { set(k: string, v: unknown): void }).set('principal', { kind }); await next() }); startEnginesRoutes(a, ctx); return a }
+  assert.equal((await as('device').request('/api/claude-code/start-engines')).status, 403)
+  const j = (await (await as('owner').request('/api/claude-code/start-engines')).json()) as { engines: unknown[]; at: number; stale: boolean }
+  assert.ok(j.engines.length >= 2 && j.at > 0 && typeof j.stale === 'boolean')
+}))
