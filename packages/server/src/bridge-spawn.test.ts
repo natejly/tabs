@@ -163,3 +163,21 @@ test('machine goes offline mid-run: the process is not given up; the stream wait
     assert.deepEqual(await exited(p), [null, 'SIGKILL'])
   } finally { r.done() }
 })
+
+test('replay: false sends a plain spawn (nothing for the server to commit, no resume point), and the process still streams and exits', async () => {
+  const r = rig()
+  try {
+    const asked: RequestFrame[] = []
+    const request = r.b.request.bind(r.b)
+    r.b.request = ((f: RequestFrame, o: never) => { asked.push(f); return request(f, o) }) as never
+    const plain = node(r, 'process.stdout.write("hi\\n")', { replay: false })
+    const kept = node(r, 'process.stdout.write("hi\\n")')
+    await Promise.all([plain.ready, kept.ready])
+    const frames = asked.filter((f) => f.type === 'spawn') as { replay?: boolean }[]
+    assert.deepEqual(frames.map((f) => f.replay), [undefined, true])
+    const end = exited(plain), keptEnd = exited(kept)
+    assert.equal(await read(plain), 'hi\n')
+    assert.deepEqual(await end, [0, null])
+    await read(kept); await keptEnd
+  } finally { r.done() }
+})

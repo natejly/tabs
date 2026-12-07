@@ -3,7 +3,7 @@ import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import { registerEngine } from '../claude-code/engines.js'
 import type { PluginManifest } from '../types.js'
-import { codexFingerprint, killGroup, NOT_INSTALLED, resolveCodex } from './cli.js'
+import { codexFingerprint, killGroup, NOT_INSTALLED, notInstalledOn, resolveCodex } from './cli.js'
 import { codexQuery } from './query.js'
 import { cancelLogin, loginState, startLogin } from './login.js'
 import { codexStatus } from './status.js'
@@ -18,9 +18,12 @@ registerEngine({
   enforcesAsk: true,
   attendedOnly: async (ctx) => (await codexStatus(ctx)).auth !== 'apiKey', // a ChatGPT sign-in (or one we cannot read) is the owner's subscription: owner-sent turns only, checked on every message (claude-code/attended.ts)
   hint: 'Tabs asks the owner before each shell command and each file edit, so every shell call is a separate approval card. Combine related checks into ONE shell command instead of several.',
-  admit(ctx) {
+  runsRemote: true, // on another paired computer: its own `codex` and sign-in, started over the bridge (claude-code/remoteengine.ts)
+  remoteBin: 'codex',
+  remoteMissing: notInstalledOn,
+  admit(ctx, o) {
     if (ctx.plugins.isOff('codex-cli')) throw new HttpError(409, 'Codex is off. Turn it on from Settings > Connections > Apps, or change the coding engine.')
-    if (!resolveCodex()) throw new HttpError(409, NOT_INSTALLED)
+    if (!o?.remote && !resolveCodex()) throw new HttpError(409, NOT_INSTALLED) // a session on another computer needs the CLI there, not here
   },
   fingerprint: codexFingerprint,
   shipsItself: false, // sandbox profile: .git read-only, network off

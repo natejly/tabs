@@ -36,7 +36,8 @@ export const codeApi = {
   /** The repo's origin branches (`origin/main`), for the Base select. */
   branches: async (repoId: string) => (await req<{ branches: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/branches`)).branches,
   /** The engines the New tab's coding composer offers, each with its readiness and models. */
-  engines: async () => (await req<{ engines: CodeEngineView[] }>('GET', `${B}/start-engines`)).engines,
+  /** `machineId`: a computer other than the server: Claude Code, Codex and Cursor as that computer (or its own Tabs server) can run them. Omitted: this server's own list (the cached one). */
+  engines: async (machineId?: string) => (await req<{ engines: CodeEngineView[] }>('GET', `${B}/start-engines${machineId ? `?machineId=${encodeURIComponent(machineId)}` : ''}`)).engines,
   /** The "/" menu's skills and commands for a repo (and the owner's own): names and one-line descriptions, read-only. */
   commands: (repoId?: string) => req<CodeCommandsRes>('GET', `${B}/commands${repoId ? `?repoId=${encodeURIComponent(repoId)}` : ''}`),
   /** The "@" list on the start page: files of a repo's checkout, secrets never in it. */

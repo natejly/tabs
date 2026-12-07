@@ -16,6 +16,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
 import { adoptRemote, remoteSpawner } from './remotespawn.js'
+import { missingOn, remoteBinOf, remoteBinPath } from './remoteengine.js'
 import type { RemoteProcess } from '../../bridge-spawn.js'
 import { isServerMachine, machineLabel, remoteExec, resolveMachine, setLastMachine, shq } from './machines.js'
 import { redetect, repoMachine, vcsOf } from './repos.js'
@@ -1199,7 +1200,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   budgetGate(ctx, s, s.model ?? c.model)
   const remote = !!s.remote // runs on another computer: its folder and its `claude` are there, not here
   if (!remote && !fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
-  try { eng?.admit(ctx) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  try { eng?.admit(ctx, { remote }) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let sdkEnv: Record<string, string | undefined>
   // Background tasks stay on for every session: a turn end waits for them (turnEnded). A server started inside a Claude Code session may carry the switch in its env, so it is dropped here.
   try { sdkEnv = remote ? {} : eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } : { ...buildEnv(ctx, c.auth), ...(s.cc?.env ?? {}), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } } catch (e) { return failNow(ctx, s, errMsg(e)) }
@@ -1568,8 +1569,25 @@ export async function create(ctx: Ctx, o: { agentId: string; /** The computer to
   if (forceId && sessions(ctx).get(forceId)) throw new HttpError(409, 'This server already has that session')
   return createAdmitted(ctx, o, id)
 }
+/** Codex and Cursor on another computer: its own CLI and sign-in, started through its daemon. Refused plainly when the engine cannot run there, is off, has an account (a server-side home), or its CLI is not on that computer. */
+async function admitRemoteEngine(ctx: Ctx, engine: CodeEngineId, machine: { id: string; label: string }, profile?: string): Promise<void> {
+  const e = registeredEngine(engine)
+  const bin = remoteBinOf(e)
+  if (!e || !bin) throw new HttpError(400, `Only Claude Code can run on ${machine.label} for now. Pick ${CODE_ENGINE_LABELS['claude-code']}, or run on the server.`)
+  if (profile && profile !== 'default') throw new HttpError(400, `An engine account lives on this server. A ${CODE_ENGINE_LABELS[engine]} session on ${machine.label} uses that computer's own sign-in, so pick no account, or run on the server.`)
+  e.admit(ctx, { remote: true }) // plugin off: refused whatever is installed there
+  const found = await remoteBinPath(ctx, machine.id, bin).catch((x) => { throw new HttpError(409, errMsg(x)) })
+  if (!found) throw new HttpError(409, missingOn(e, ctx, machine.id))
+}
+/** Will this start run on another computer? Asked before the engine is picked (a Bot's own engine is checked for where it runs). */
+function startsAway(ctx: Ctx, o: { machineId?: string; repoId: string; scratch?: boolean }): boolean {
+  try {
+    const repo = o.scratch ? undefined : repoOf(ctx, o.repoId)
+    return !resolveMachine(ctx, o.machineId ?? (repo ? repoMachine(repo) : undefined)).server
+  } catch { return false } // the real resolution below says why
+}
 async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: string): Promise<Rec> {
-  const engine = o.engine ?? pickEngine(ctx, o.agentId) // throws when the chosen engine is not available
+  const engine = o.engine ?? pickEngine(ctx, o.agentId, { remote: startsAway(ctx, o) }) // throws when the chosen engine is not available (on another computer: when its plugin is off)
   const prof = o.profile && o.profile !== 'default' ? getProfile(ctx, engine, o.profile) : undefined
   if (o.profile && o.profile !== 'default' && !prof) throw new HttpError(400, `No such ${CODE_ENGINE_LABELS[engine]} account`)
   let repo = o.scratch ? undefined : repoOf(ctx, o.repoId)
@@ -1585,7 +1603,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   const remote = !machine.server
   if (o.bypass) { const why = bypassProblem(ctx, { engine, remote, tainted: o.tainted }); if (why) throw new HttpError(403, `Not started: ${why}`) }
   if (remote && o.scratch) throw new HttpError(400, `A scratch folder lives on the server, so it cannot run on ${machine.label}. Pick a project there, or run on the server.`)
-  if (remote && engine !== 'claude-code') throw new HttpError(400, `Only Claude Code can run on ${machine.label} for now. Pick ${CODE_ENGINE_LABELS['claude-code']}, or run on the server.`)
+  if (remote && engine !== 'claude-code') await admitRemoteEngine(ctx, engine, machine, o.profile)
   if (remote && !plain && (o.worktree === 'new')) throw new HttpError(400, `A task worktree is made on the server, so a session on ${machine.label} works in the folder itself. Choose "Current folder".`)
   const wt = plain ? 'none' : o.worktree || (remote || o.resume || o.scratch || (o.origin === 'user' && defaultWorkspace(ctx, engine) === 'current') ? 'none' : 'new') // a resume names its own folder
   let cwd = repo?.path ?? ''
@@ -1973,9 +1991,11 @@ export function recoverSessions(ctx: Ctx): { rec: Rec; cut: boolean }[] {
 }
 
 /** One live record whose process is gone with the server: idle, not live, Resume continues it. */
-function settleCutOff(ctx: Ctx, s: Rec): { rec: Rec; cut: boolean } {
+function settleCutOff(ctx: Ctx, s: Rec, remoteDone = false): { rec: Rec; cut: boolean } {
   s.live = false
-  if (s.pid && pidAlive(s.pid) && (engineFor(s)?.isProcess(s.pid) ?? env.isClaude(s.pid))) { (engineFor(s)?.kill ?? env.kill)(s.pid); sayLog(ctx, s, `Stopped the ${engineLabel(s)} process left over from before the restart`) }
+  // A session on another computer has no process of ours to signal: `pid` is never a local pid there. What it left running is stopped through its daemon (it is not taken over: only Claude Code's stream is).
+  if (s.remote) { if (s.remoteRun && !remoteDone) ctx.bridge.stopSpawn(s.remoteRun.machineId, s.remoteRun.rid) }
+  else if (s.pid && pidAlive(s.pid) && (engineFor(s)?.isProcess(s.pid) ?? env.isClaude(s.pid))) { (engineFor(s)?.kill ?? env.kill)(s.pid); sayLog(ctx, s, `Stopped the ${engineLabel(s)} process left over from before the restart`) }
   delete s.pid
   delete s.remoteRun
   const cut = s.state === 'running' || s.state === 'waiting'
@@ -2073,7 +2093,7 @@ function giveUpAdopting(ctx: Ctx, s: Rec, why: string, kill: boolean): void {
   if (held.length) (s.held ??= []).push(...held)
   if (s.notice?.kind === 'info' && s.notice.text.startsWith(RECONNECT)) delete s.notice
   log.warn('claude-code', `[claude-code] session ${s.id}: not taken over (${why}); resuming it`)
-  const job = settleCutOff(ctx, s)
+  const job = settleCutOff(ctx, s, true) // the stop above already went out (or the process is gone there)
   void measureRecovered(ctx, [job]) // facts, then the restart note and an automatic resume if a turn was cut
 }
 

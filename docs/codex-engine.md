@@ -108,6 +108,16 @@ The plugin is **`codex-cli`**, the engine **`codex`**. A plugin called `codex` w
 - Settings > Models: a Codex status card (installed, version, signed in); the "Coding engine" default and the Bot editor's select list Codex.
 - Connections > Apps: a **Codex** tile (the standard on/off) opening the Codex page: status and sign-in, defaults (use Codex for new sessions, model, approvals), its sessions (engine `codex`), and the repos and permissions shared with Claude Code (`ReposSettings`, reused as is).
 
+## On another computer
+
+Codex can run on a paired computer (the coding start box's Computer picker, or a Bot's `code start` with a `machine`). `codex app-server` is spawned through that computer's daemon, and speaks the same JSON-RPC over the bridge; the CLI, its sign-in and its HOME are that computer's.
+
+- Needs `codex` on that computer (probed with `command -v`; refused naming the computer if missing). Models: one entry (`default`), the CLI picks.
+- The server's `OPENAI_*`, `CODEX_HOME`, PATH and any KEY/TOKEN/SECRET never reach it: the env is scrubbed and the server's own sign-in is not used; the isolated per-session HOME is under that computer's `~/.cache/tabs-codex/<id>` and is removed at the end.
+- The same `boathouse` profile and `canUseTool` mapping apply; the deny list is built from that computer's home, not the server's. The ChatGPT-sign-in rule is checked against that computer's real account (`account/read`): a ChatGPT sign-in over there is attended only. Signed out over there reads "that is <computer>'s own sign-in".
+- A Bot whose coding engine is Codex spawns `codex` there when the start names no engine, with a `standing` authorization (an owner start is `approval`).
+- A server restart stops the remote process and the session reads as idle; Resume starts a new one. Engine accounts, scratch folders and new worktrees stay server-only; the in-app browser MCP is not wired for a remote session.
+
 ## Not supported
 
 The owner's MCP servers beyond per-call gating, `acceptForSession`, steering priority (`next`), a USD budget, the Codex desktop app's daemon, and anything needing a real sign-in was untested (see below).
@@ -116,5 +126,6 @@ The owner's MCP servers beyond per-call gating, `acceptForSession`, steering pri
 
 - `plugins/codex-cli/codex.test.ts`: message translation, the approval mapping, deny runs nothing, approve runs, the escalation floor card (a reasonless raw escalation, a reason, Skip, the permission list, a standing allow, `always`, a resumed thread, no raw events), patch gating, Skip permissions, permission list, taint, Stop kills the server and the command, boot recovery, resume, failure and sign-in messages, the attended-only refusal, admit errors, in-app sign-in. All against `fakecodex.mjs` (also: `SPAWN` sub-agent script, cumulative token totals, rate-limit snapshots, the total replayed on resume), a scripted stand-in speaking the app-server shapes (no network, no Codex config).
 - `plugins/codex-cli/parity.test.ts`: the sub-agent linking, token deltas, reset time and turn config as pure units; `claude-code/modelswitch.test.ts`: the Claude switch through the fake SDK.
+- `claude-code/remoteengine.test.ts`: Codex and Cursor on another computer (probe, gates, spawn opts and env, Bot `codingEngine`, attended-only, restart); `e2e/pr/feat-remote-codex-cursor.spec.ts`: the start box asks that computer for its engines.
 - `e2e/pr/feat-codex-engine.spec.ts`: tile, app page, Models card, Bot editor, session, approval card, streamed output, Computer tab, Stop.
 - Live probe (opt in): `BOATHOUSE_LIVE_CODEX=1 npx tsx --test src/plugins/codex-cli/live.test.ts` from `packages/server`. Needs no login: isolated HOME and CODEX_HOME, `initialize`, `account/read` and `model/list` against the real `codex`. It does not start a turn.

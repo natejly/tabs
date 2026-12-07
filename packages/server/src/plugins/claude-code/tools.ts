@@ -337,13 +337,15 @@ export const codeTools: ToolDef[] = [
       const scratch = scratchAsked(c.ctx, q)
       const r0 = scratch ? ({} as { repo?: undefined }) : await resolveBotRepo(c.ctx, c.t.agent, opt(q.repo), opt(q.machine))
       if ('ask' in r0) throw new Error(`Not started: ${r0.ask}`)
+      const placed = 'machine' in r0 ? r0.machine : 'repo' in r0 ? r0.repo?.machineId : undefined
+      const away = !!placed && !isServerMachine(c.ctx, placed) // runs on another computer: its own CLI is checked at create, not this server's
       let dflt: ReturnType<typeof pickEngine> = 'claude-code'
-      try { dflt = pickEngine(c.ctx, c.t.agent.id) } catch (e) { if (!opt(q.engine)) throw new Error(`Not started: ${errMsg(e)}`) }
+      try { dflt = pickEngine(c.ctx, c.t.agent.id, { remote: away }) } catch (e) { if (!opt(q.engine)) throw new Error(`Not started: ${errMsg(e)}`) }
       const it = readIntent({ engine: opt(q.engine), model: opt(q.model), effort: opt(q.effort) }, dflt)
       const eng = it.engine ?? dflt
       if (it.engine && it.engine !== 'claude-code') { // asked for by name: it must really be there, never silently swapped for another engine
         const e = engineFor({ engine: it.engine })
-        try { if (!e) throw new HttpError(409, `${CODE_ENGINE_LABELS[it.engine]} is not available`); e.admit(c.ctx) } catch (x) { throw new Error(`Not started: ${errMsg(x)} Ask the owner whether to use ${CODE_ENGINE_LABELS[dflt]} instead.`) }
+        try { if (!e) throw new HttpError(409, `${CODE_ENGINE_LABELS[it.engine]} is not available`); e.admit(c.ctx, { remote: away }) } catch (x) { throw new Error(`Not started: ${errMsg(x)} Ask the owner whether to use ${CODE_ENGINE_LABELS[dflt]} instead.`) }
       }
       let prof: EngineProfile | undefined
       let m = matchProfile(c.ctx, eng, opt(q.profile))
@@ -422,6 +424,7 @@ export const codeTools: ToolDef[] = [
       if (cmd) throw new Error(`Not started: ${cmd}`)
       const engine = opt(i.engine) as CodeEngineId | undefined // already mapped by prepare; a direct call (owner click, test) is read the same way
       const eff = engine ?? pickEngine(c.ctx, c.t.agent.id)
+      await assertAttended(c.ctx, c.source, { engine: eff } as Rec).catch((e: unknown) => { throw new Error(`Not started: ${errMsg(e)}`) }) // a routine, heartbeat or agent turn never starts work on a subscription sign-in (Cursor, Codex with ChatGPT), whatever engine the Bot's setting picked
       if (engineFor({ engine: eff })?.enforcesAsk === false && !answered(c)) return `Not started: ${decidesSentence(opt(i.model) ?? CODE_ENGINE_LABELS[eff])} Starting it needs the owner's approval card. Ask again to raise it.` // proof the loop's card was approved, never a flag prepare set
       const pm = opt(i.profile) ? matchProfile(c.ctx, eff, opt(i.profile)) : undefined // prepare already mapped it to an id; a direct call (owner click, test) is read the same way
       if (pm && !('id' in pm)) return `Not started: no ${CODE_ENGINE_LABELS[eff]} account is called "${String(i.profile).slice(0, 40)}". Ask the owner which one to use.`

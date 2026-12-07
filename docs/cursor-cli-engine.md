@@ -91,6 +91,16 @@ For every started `tool_call` the engine calls `afterTheFact.needsHuman(ctx, rec
 - Sessions run on the owner's Cursor sign-in, never an API key (`CURSOR_*`, and anything with KEY or TOKEN in its name, is stripped from the child env); hence `attendedOnly`.
 - The start card ("agent decides") is the app's one consent for this engine (`enforcesAsk: false`).
 
+## On another computer
+
+Cursor can run on a paired computer (the Computer picker in the coding start box, or a Bot's `code start` with a `machine`), through that computer's Boathouse daemon over the bridge. Tabs on this server still decides and gates; the CLI and its sign-in are that computer's.
+
+- Needs `cursor-agent` on that computer (probed with `command -v`; the start is refused naming the computer if it is missing). Start-engines asks that computer (its own server when linked, else the daemon probe); models come from `cursor-agent models` run there, flags from its own `--help`.
+- Each turn is a `remote.spawn` of `cursor-agent` with `lookup: true` and no replay; the env is scrubbed (no PATH, no `CURSOR_*`, no KEY/TOKEN/SECRET) and uses that computer's HOME and TMPDIR. Authorization is `approval` for an owner start and `standing` for a Bot start (source `user`).
+- The tripwire is the same as here (after the fact); a trip kills the REMOTE process. There is no pre-approval hook there either.
+- A Bot whose coding engine is Cursor (`Agent.codingEngine`, or the global default) spawns `cursor-agent` there when the start names no engine. Attended-only is unchanged: a routine, heartbeat or agent turn cannot start or message it.
+- A server restart stops the remote process (the daemon kills spawns no server wants) and the session reads as idle; Resume starts a new process. An engine account (`profile`) lives on this server and is refused for a remote start, and scratch folders and new worktrees stay server-only: the session runs in the folder itself.
+
 ## Verified live and still unverified
 
 A real `cursor-agent` 2026.12.02 was installed on the dev machine, so these were checked against it (read-only calls and a handful of tiny runs in throwaway folders and a throwaway git repo, on the owner's sign-in):
