@@ -1,0 +1,167 @@
+import { spawn, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import type { Ctx } from '../../ctx.js'
+import { redactSecrets } from '../../redact.js'
+import { uid } from '../../util.js'
+import { real } from '../claude-code/realpath.js'
+import { secretRoots, under } from '../claude-code/secretpaths.js'
+import { botRoot, homeOf, logsOf, scrubbedEnv } from './home.js'
+
+/** One process a Bot started on its computer. Spawned detached in its own process group, so closing the app, another session or a server restart never kills it; only Stop, Wipe or its own timeout does. */
+export interface ProcRec {
+  id: string; agentId: string; pid: number; command: string; cwd: string; startedAt: number; endedAt?: number
+  exitCode?: number | null; status: 'running' | 'exited' | 'stopped'; bg: boolean; sandbox: 'bwrap' | 'none'; timedOut?: boolean
+  /** The linked computer (peer id) this process runs on, when the Bot's computer is not this server. Its pid belongs to that machine. */
+  host?: string
+}
+export const procsOf = (ctx: Ctx) => ctx.store<ProcRec>('botprocs')
+
+export const LIMITS = { bgPerBot: 8, logBytes: 20 * 1024 * 1024, keepRecords: 60, tailBytes: 12_000, fgMaxSec: 540 }
+
+let bwrapOk: boolean | undefined
+/** Real filesystem isolation (owner's home and the data root are replaced by empty folders for the process) where bubblewrap works unprivileged; otherwise only the command policy applies. */
+export function sandboxAvailable(): boolean {
+  if (bwrapOk !== undefined) return bwrapOk
+  try { bwrapOk = spawnSync('bwrap', ['--ro-bind', '/', '/', '--tmpfs', '/tmp', 'true'], { timeout: 5000 }).status === 0 } catch { bwrapOk = false }
+  return bwrapOk
+}
+export const resetSandboxProbe = (v?: boolean): void => { bwrapOk = v }
+
+function toolchainBinds(ownerHome: string): string[] {
+  const out: string[] = []
+  const secrets = secretRoots({})
+  for (const e of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (!e || !under(e, ownerHome) || !fs.existsSync(e) || secrets.some((s) => under(real(e), s))) continue
+    out.push(e)
+    const parent = path.dirname(e)
+    if (path.basename(e) === 'bin' && /^v?\d/.test(path.basename(parent))) out.push(parent) // a versioned install (nvm): its lib/ next to bin/
+  }
+  return [...new Set(out)]
+}
+
+/** argv that runs `command` in a sandbox around the Bot's own folder, or undefined when there is none. */
+export function sandboxArgv(ctx: Ctx, agentId: string, command: string, cwd: string): string[] | undefined {
+  if (!sandboxAvailable()) return undefined
+  const ownerHome = real(os.homedir()), data = real(ctx.cfg.dataRoot), root = real(botRoot(ctx, agentId))
+  const hide = [ownerHome, data].filter((p) => p !== '/')
+  const a = ['--ro-bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp']
+  for (const h of hide) a.push('--tmpfs', h)
+  for (const b of toolchainBinds(ownerHome)) a.push('--ro-bind', b, b)
+  a.push('--bind', root, root, '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL', '--chdir', cwd, '--', '/bin/sh', '-c', command)
+  return ['bwrap', ...a]
+}
+
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' } }
+/** Signal the whole group (a detached child leads its own). Only Windows needs another API. */
+export function signalGroup(pid: number, sig: NodeJS.Signals): void {
+  try {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(pid), '/T', ...(sig === 'SIGKILL' ? ['/F'] : [])])
+    else process.kill(-pid, sig)
+  } catch { /* already gone */ }
+}
+
+/** `noSandbox`: trusted server-built commands (a clone from a path the owner named). `ownerEnv`: an action the owner approved, which may need their git/gh sign-in (still no Tabs secrets in the env). */
+export interface RunOpts { agentId: string; command: string; cwd: string; bg?: boolean; timeoutMs?: number; noSandbox?: boolean; ownerEnv?: boolean }
+export interface RunResult { rec: ProcRec; output: string; exitCode: number | null; timedOut: boolean }
+
+export function tailOf(file: string, bytes = LIMITS.tailBytes): string {
+  try {
+    const fd = fs.openSync(file, 'r')
+    try {
+      const size = fs.fstatSync(fd).size, n = Math.min(size, bytes), buf = Buffer.alloc(n)
+      fs.readSync(fd, buf, 0, n, size - n)
+      return redactSecrets((size > n ? '[earlier output cut]\n' : '') + buf.toString('utf8'))
+    } finally { fs.closeSync(fd) }
+  } catch { return '' }
+}
+export const logFile = (ctx: Ctx, rec: ProcRec): string => path.join(logsOf(ctx, rec.agentId), `${rec.id}.log`)
+
+/** Set by remote.ts: where a Bot whose computer lives on another linked computer runs and stops things. Absent means every Bot is local. */
+export const remote: { via?: (ctx: Ctx, agentId: string) => string | undefined; run?: (ctx: Ctx, host: string, o: RunOpts, signal?: AbortSignal) => Promise<RunResult>; stop?: (ctx: Ctx, rec: ProcRec, why: string) => boolean } = {}
+
+export async function run(ctx: Ctx, o: RunOpts, signal?: AbortSignal): Promise<RunResult> {
+  const host = remote.via?.(ctx, o.agentId)
+  if (host && remote.run) return remote.run(ctx, host, o, signal)
+  const home = homeOf(ctx, o.agentId)
+  const id = uid()
+  const logPath = path.join(logsOf(ctx, o.agentId), `${id}.log`)
+  const fd = fs.openSync(logPath, 'a', 0o600)
+  const argv = o.noSandbox || o.ownerEnv ? undefined : sandboxArgv(ctx, o.agentId, o.command, o.cwd)
+  const env = o.ownerEnv ? { ...scrubbedEnv(home), HOME: os.homedir(), USERPROFILE: os.homedir(), GIT_CONFIG_GLOBAL: undefined, XDG_CONFIG_HOME: undefined, GIT_TERMINAL_PROMPT: '0' } : scrubbedEnv(home)
+  const clean = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined)) as NodeJS.ProcessEnv
+  const opts = { cwd: argv ? undefined : o.cwd, env: clean, detached: true, stdio: ['ignore', fd, fd] as ['ignore', number, number], windowsHide: true }
+  const child = argv ? spawn(argv[0]!, argv.slice(1), opts) : spawn(o.command, { ...opts, shell: true })
+  fs.closeSync(fd)
+  const rec: ProcRec = { id, agentId: o.agentId, pid: child.pid ?? 0, command: redactSecrets(o.command).slice(0, 2000), cwd: o.cwd, startedAt: Date.now(), status: 'running', bg: !!o.bg, sandbox: argv ? 'bwrap' : 'none' }
+  procsOf(ctx).put(rec)
+  let timedOut = false
+  const finish = (code: number | null, status: ProcRec['status']): ProcRec => {
+    const cur = procsOf(ctx).get(id) ?? rec
+    if (cur.endedAt) return cur
+    return procsOf(ctx).put({ ...cur, status: cur.status === 'stopped' ? 'stopped' : status, exitCode: code, endedAt: Date.now(), ...(timedOut ? { timedOut } : {}) })
+  }
+  const exited = new Promise<number | null>((res) => {
+    child.on('error', () => res(null))
+    child.on('exit', (code) => res(code))
+  })
+  exited.then((code) => { try { finish(code, 'exited'); prune(ctx, o.agentId) } catch { /* the server is shutting down */ } }, () => {})
+  if (o.bg) { child.unref(); return { rec: procsOf(ctx).get(id)!, output: '', exitCode: null, timedOut: false } }
+  const limit = Math.min(o.timeoutMs ?? 120_000, LIMITS.fgMaxSec * 1000)
+  const timer = setTimeout(() => { timedOut = true; stopProc(ctx, id, 'timeout') }, limit)
+  const onAbort = () => stopProc(ctx, id, 'aborted')
+  signal?.addEventListener('abort', onAbort, { once: true })
+  const code = await exited
+  clearTimeout(timer)
+  signal?.removeEventListener('abort', onAbort)
+  const done = finish(code, 'exited')
+  return { rec: done, output: tailOf(logPath), exitCode: code, timedOut }
+}
+
+/** Explicit stop (the owner's Stop, Wipe, a foreground timeout or the Bot's own computer_stop): TERM to the group, KILL after a grace. */
+export function stopProc(ctx: Ctx, id: string, why = 'stop'): boolean {
+  const rec = procsOf(ctx).get(id)
+  if (!rec || rec.status !== 'running') return false
+  procsOf(ctx).put({ ...rec, status: 'stopped' })
+  if (rec.host) return remote.stop?.(ctx, rec, why) ?? false
+  signalGroup(rec.pid, 'SIGTERM')
+  const t = setTimeout(() => { if (alive(rec.pid)) signalGroup(rec.pid, 'SIGKILL') }, 3000)
+  t.unref()
+  ctx.audit.log('botcomputer_stop', rec.agentId, { procId: id, why, command: rec.command.slice(0, 200) })
+  return true
+}
+export const stopAll = (ctx: Ctx, agentId: string, why: string): number => procsOf(ctx).list(agentId).filter((r) => stopProc(ctx, r.id, why)).length
+
+export const running = (ctx: Ctx, agentId: string): ProcRec[] => procsOf(ctx).list(agentId).filter((r) => r.status === 'running')
+
+/** Boot and every few minutes: a record whose process is gone (a restart, a crash) is closed; oversized logs are emptied. */
+export function reconcile(ctx: Ctx): void {
+  for (const r of procsOf(ctx).list()) {
+    if (r.host) continue // its pid is on another computer; remote.ts syncs it
+    if (r.status === 'running' && !alive(r.pid)) procsOf(ctx).put({ ...r, status: 'exited', endedAt: r.endedAt ?? Date.now() })
+    const f = logFile(ctx, r)
+    try { if (fs.statSync(f).size > LIMITS.logBytes) fs.truncateSync(f, 0) } catch { /* no log */ }
+  }
+}
+function prune(ctx: Ctx, agentId: string): void {
+  const done = procsOf(ctx).list(agentId).filter((r) => r.status !== 'running').sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+  for (const r of done.slice(LIMITS.keepRecords)) { procsOf(ctx).del(r.id); try { fs.rmSync(logFile(ctx, r), { force: true }) } catch { /* gone */ } }
+}
+
+/** A short read-only command whose output is wanted, not kept: no record, no log file. Same sandbox and env as `run`; killed with its group on timeout. */
+export function execQuiet(ctx: Ctx, o: { agentId: string; command: string; cwd: string; timeoutMs?: number; maxBytes?: number }): Promise<{ output: string; exitCode: number | null; timedOut: boolean }> {
+  const argv = sandboxArgv(ctx, o.agentId, o.command, o.cwd)
+  const clean = Object.fromEntries(Object.entries(scrubbedEnv(homeOf(ctx, o.agentId))).filter(([, v]) => v !== undefined)) as NodeJS.ProcessEnv
+  const opts = { cwd: argv ? undefined : o.cwd, env: clean, detached: true, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'], windowsHide: true }
+  const child = argv ? spawn(argv[0]!, argv.slice(1), opts) : spawn(o.command, { ...opts, shell: true })
+  const max = o.maxBytes ?? 64 * 1024
+  let out = '', timedOut = false
+  const add = (b: Buffer) => { if (out.length < max) out += b.toString('utf8').slice(0, max - out.length) }
+  child.stdout.on('data', add); child.stderr.on('data', add)
+  const timer = setTimeout(() => { timedOut = true; signalGroup(child.pid ?? 0, 'SIGKILL') }, o.timeoutMs ?? 30_000)
+  return new Promise((res) => {
+    child.on('error', () => { clearTimeout(timer); res({ output: '', exitCode: null, timedOut }) })
+    child.on('exit', (code) => { clearTimeout(timer); res({ output: redactSecrets(out), exitCode: code, timedOut }) })
+  })
+}

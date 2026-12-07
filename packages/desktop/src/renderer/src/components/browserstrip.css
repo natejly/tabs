@@ -1,0 +1,75 @@
+/* The Browser segment's tab strip (BrowserStrip.tsx). Tabs 32px, radius 8 on top; 200px down to 64px, then the strip scrolls. */
+.bs { flex: none; height: 40px; box-sizing: border-box; display: flex; align-items: flex-end; gap: var(--s-1); padding: var(--s-2) var(--s-2) 0; background: var(--surface); }
+.bs-list { display: flex; min-width: 0; flex: 0 1 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.bs-list::-webkit-scrollbar { display: none; }
+.bs-tab { position: relative; flex: 0 1 200px; min-width: 64px; width: 200px; height: 32px; box-sizing: border-box; display: flex; align-items: center; border-radius: var(--radius-sm) var(--radius-sm) 0 0; color: var(--text-3); }
+.bs-tab:hover { background: var(--tab-hover-bg); }
+.bs-tab.on { background: var(--tab-raised-bg); color: var(--text); }
+.bs-body { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-8) 0 var(--s-3); border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--t-13); font-weight: 500; text-align: left; cursor: pointer; border-radius: inherit; }
+.bs-ico > :is(img, svg, .bs-ft) { border-radius: 4px; }
+.bs-ft { width: 16px; height: 16px; box-sizing: border-box; display: grid; place-items: center; font: 700 6.5px/1 var(--mono); letter-spacing: 0; color: var(--tint); background: color-mix(in srgb, var(--tint) 18%, var(--surface-2)); }
+.bs-ft.t-blue { --tint: var(--gc-blue); } .bs-ft.t-orange { --tint: var(--gc-orange); } .bs-ft.t-amber { --tint: var(--gc-amber); } .bs-ft.t-green { --tint: var(--gc-green); } .bs-ft.t-purple { --tint: var(--gc-purple); } .bs-ft.t-red { --tint: var(--gc-red); } .bs-ft.t-gray { --tint: var(--text-2); }
+.bs-ico { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
+.bs-title { flex: 1; min-width: 0; }
+.bs-lock { flex: none; display: inline-flex; color: var(--text-3); }
+.bs-x { position: absolute; right: var(--s-1); top: 6px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-3); display: grid; place-items: center; cursor: pointer; opacity: 0; }
+.bs-tab:hover .bs-x, .bs-tab.on .bs-x, .bs-x:focus-visible { opacity: 1; }
+.bs-x:hover { background: var(--glass-fill-hover); color: var(--text); }
+.bs-under { position: absolute; left: var(--s-2); right: var(--s-2); bottom: 0; height: 2px; border-radius: 1px; background: var(--bot); animation: bs-pulse 1.6s ease-in-out infinite; }
+@keyframes bs-pulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+.bs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .bs-under { animation: none; } }
+/* States: Needs you (amber dot, amber underline), Done (check), Unread (blue dot, hidden while the × shows). */
+.bs-ico { position: relative; }
+.bs-dot { position: absolute; right: -5px; top: -5px; width: 8px; height: 8px; box-sizing: content-box; border: 2px solid var(--surface); border-radius: var(--radius-full); display: grid; place-items: center; }
+.bs-tab.on .bs-dot { border-color: var(--bg); }
+.bs-dot.needs { background: var(--warn); }
+.bs-dot.driving { background: var(--bot); animation: bs-pulse 1.6s ease-in-out infinite; }
+.bs-dot.yours { background: var(--text); }
+@media (prefers-reduced-motion: reduce) { .bs-dot.driving { animation: none; } }
+.bs-dot.done { width: 12px; height: 12px; right: -7px; top: -7px; background: var(--ok); color: #0b0b10; }
+.bs-under.needs { background: var(--warn); }
+.bs-ud { position: absolute; right: 8px; top: 12px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--info); transition: opacity var(--dur-hover) var(--ease); }
+.bs-tab:hover .bs-ud, .bs-tab.on .bs-ud { opacity: 0; }
+.bs-new { position: absolute; right: 8px; top: 12px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--accent); pointer-events: none; transition: opacity var(--dur-hover) var(--ease); }
+.bs-tab:hover .bs-new { opacity: 0; }
+.bs-menu { width: 220px; box-sizing: border-box; max-height: calc(100vh - 80px); overflow-y: auto; overscroll-behavior: contain; padding: var(--s-2); border-radius: var(--radius-lg); background: var(--overlay-bg); border: 1px solid var(--overlay-border); box-shadow: var(--overlay-shadow); display: flex; flex-direction: column; }
+.bs-menu-head { padding: var(--s-2) var(--s-3) var(--s-1); font-size: var(--t-12); font-weight: 600; color: var(--text-3); }
+.bs-menu-item { height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); font-weight: 500; display: flex; align-items: center; gap: var(--s-3); text-align: left; cursor: pointer; }
+.bs-menu-item:hover, .bs-menu-item:focus-visible { background: var(--glass-fill-hover); }
+.bs-menu-item:disabled { color: var(--text-3); cursor: default; background: transparent; }
+.bs-menu-kbd { margin-left: auto; font-size: var(--t-12); font-weight: 400; color: var(--text-3); white-space: nowrap; }
+.bs-menu-sep { height: 1px; margin: var(--s-1) 0; background: var(--border); }
+
+.bs-sep { flex: none; align-self: center; width: 1px; height: 16px; margin: 0 var(--s-1); background: var(--border-strong, var(--border)); }
+/* A split is one joined group of two chips (Chrome's split tabs): the group is raised while the split shows, the focused half is the stronger chip. */
+.bs-group { position: relative; flex: 0 1 400px; min-width: 0; display: flex; border-radius: var(--radius-sm) var(--radius-sm) 0 0; box-shadow: inset 0 0 0 1px var(--border-strong, var(--border)); background: var(--tab-hover-bg); }
+.bs-group .bs-tab { flex: 1 1 0; width: auto; min-width: 64px; }
+.bs-group .bs-tab.peer { background: transparent; color: var(--text-2, var(--text-3)); }
+.bs-group .bs-tab + .bs-tab::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--border-strong, var(--border)); }
+.bs-group .bs-tab.on + .bs-tab::before, .bs-group .bs-tab.peer + .bs-tab.on::before { display: none; }
+
+/* Chrome-style chips. Every chip is one fixed-basis box that only shrinks with the strip: its width never depends on what it holds, which tab is active or hovered, or whether the address field is showing. Inside, the chip is a size container: the title goes at 72px (the strip never shrinks a chip below its own 128px min: it scrolls instead, so that threshold is only met inside a split group), the × of an inactive chip at 64px (the favicon is left alone, as in Chrome). */
+.top-rail .bs-tab { container-type: inline-size; position: relative; }
+.top-rail .bs-x { opacity: .55; } /* always there, dimmer on a chip that is not active */
+.top-rail .bs-tab.on .bs-x, .top-rail .bs-tab:hover .bs-x, .top-rail .bs-tab:has(:focus-visible) .bs-x, .top-rail .bs-x:focus-visible { opacity: 1; }
+@container (max-width: 72px) { .top-rail .bs-tab .bs-title, .top-rail .bs-tab .bs-site { display: none; } .top-rail .bs-tab .bs-body { justify-content: center; } }
+@container (max-width: 64px) { .top-rail .bs-tab:not(.on) .bs-x { display: none; } .top-rail .bs-tab:not(.on) .bs-body { padding: 0; } }
+/* A thin separator after every chip that is not active, hovered, or next to one that is (and not after the last). */
+.top-rail .bs-tab::after { content: ''; position: absolute; right: -3px; top: 6px; bottom: 6px; width: 1px; background: var(--border-strong, var(--border)); pointer-events: none; }
+.top-rail .bs-tab.on::after, .top-rail .bs-tab:hover::after, .top-rail .bs-tab:last-child::after, .top-rail .bs-tab:has(+ .bs-tab:hover)::after, .top-rail .bs-tab:has(+ .bs-tab.on)::after, .top-rail .bs-tab:has(+ .bs-group)::after { opacity: 0; }
+.top-rail .bs-tab:has(+ .bs-tab.on)::after { opacity: 0; }
+.bs-group .bs-tab::after { display: none; }
+
+/* Drop indicator while a tab is dragged along the strip */
+.bs-tab[data-drop="before"] { box-shadow: inset 2px 0 0 var(--accent, currentColor); }
+.bs-tab[data-drop="after"] { box-shadow: inset -2px 0 0 var(--accent, currentColor); }
+
+/* The Bot's own browser: a group after yours that never scrolls off. Yours compress (then scroll) first; the group only gives up a little, never below its chips' minimum. */
+.bs-bot { flex: 0 8 auto; display: flex; align-items: flex-end; min-width: 0; }
+.bs-bot-list { display: flex; align-items: flex-end; min-width: 0; flex: 1 1 auto; }
+/* A tab that opened in the background (⌘-click, middle-click on a link): it rises in and holds a soft accent wash for a moment (BrowserStrip.tsx, FRESH_MS). Under 300ms; reduced motion keeps the wash, drops the movement. */
+.bs-tab[data-fresh] { background: var(--accent-soft); animation: rise-in var(--dur-reveal, 240ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
+html[data-input='key'] .bs-tab[data-fresh] { animation: none; }
+.bs-tab { transition: background var(--dur-reveal, 240ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
+@media (prefers-reduced-motion: reduce) { .bs-tab[data-fresh] { animation: none; } }
