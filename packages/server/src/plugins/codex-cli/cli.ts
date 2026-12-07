@@ -34,6 +34,8 @@ export function killGroup(pid: number): void {
  * the owner's ~/.codex (config, sign-in, sessions).
  */
 export const NOT_INSTALLED = 'Codex is not installed. Install it with `brew install codex` (or `npm i -g @openai/codex`), then run `codex login` in Terminal.'
+/** The same, for a paired computer: the CLI and its sign-in are that computer's own. */
+export const notInstalledOn = (machine: string): string => `Codex is not installed on ${machine}. Install it there with \`brew install codex\` (or \`npm i -g @openai/codex\`), then run \`codex login\` in Terminal on ${machine}.`
 export const SIGN_IN_HINT = 'Run `codex login` in Terminal.'
 export const SIGNED_OUT = `Codex isn't signed in. ${SIGN_IN_HINT}`
 export const TEST_BIN = 'BOATHOUSE_CODEX_BIN'
@@ -102,6 +104,8 @@ export function codexVersion(bin: string, env: Record<string, string | undefined
 
 /** Codex 0.164 feature switches (`--disable`): the plugin-provided tools (computer use among them), the connector apps and hook scripts of the owner's setup. */
 export const ISOLATE = ['--disable', 'plugins', '--disable', 'apps', '--disable', 'hooks']
+/** The app-server command line, here and on another computer. */
+export const appServerArgs = (isolate?: boolean): string[] => [...(isolate ? ISOLATE : []), 'app-server', '-c', 'analytics.enabled=false', '-c', 'check_for_update_on_startup=false']
 
 export interface Server { pid: number; proc: ChildProcess; /** Resolves when the process has exited. */ exited: Promise<number | null>; kill(): void; write(line: string): void; onLine(f: (l: string) => void): void }
 const live = new Set<Server>()
@@ -116,7 +120,7 @@ export function startServer(bin: string, cwd: string, env: Record<string, string
   const e = codexEnv(env)
   if (o.tmpdir) e.TMPDIR = o.tmpdir
   if (o.home) e.CODEX_HOME = o.home
-  const proc = spawn(bin, [...(o.isolate ? ISOLATE : []), 'app-server', '-c', 'analytics.enabled=false', '-c', 'check_for_update_on_startup=false'], { cwd, env: e, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const proc = spawn(bin, appServerArgs(o.isolate), { cwd, env: e, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
   proc.on('error', (e) => o.onStderr?.(`Codex: ${e.message}\n`)) // a spawn failure (missing binary or folder, out of file handles) is an `error` event, not a throw: unhandled, it takes the whole server down
   const pid = proc.pid
   if (!pid) throw new Error(`Codex could not be started. Check that ${bin} runs and that the folder ${cwd} exists.`)

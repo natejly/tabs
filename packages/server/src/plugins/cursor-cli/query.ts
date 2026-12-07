@@ -6,14 +6,30 @@ import { errMsg } from '../../util.js'
 import { afterTheFact } from '../claude-code/engines.js'
 import type { Rec } from '../claude-code/store.js'
 import { Chan } from '../codex-cli/chan.js'
+import { machineLabel } from '../claude-code/machines.js'
+import { remoteDirs, remoteEnv, startRemoteEngine } from '../claude-code/remoteengine.js'
 import { buildArgs, cannotRunReadOnly, type Access } from './args.js'
-import { cursorEnv, helpFlags, killGroup, NOT_INSTALLED, resolveCursor, SIGN_IN_HINT } from './cli.js'
+import { cursorEnv, helpFlags, killGroup, NOT_INSTALLED, notInstalledOn, resolveCursor, SIGN_IN_HINT } from './cli.js'
+import { remoteFacts } from './remote.js'
 import { matchCursorModel } from './models.js'
 import { MAX_LINE, newParseState, parseLine, type Msg } from './parse.js'
 import { cursorStatus, SIGNED_OUT_TEXT } from './status.js'
 
 /** Test seam: where the CLI is looked up and how a turn's process starts. */
 export const deps = { resolve: resolveCursor, spawn }
+
+/** One turn's process, local or on another computer: all the turn reads and does with it. */
+interface Run { pid: number | undefined; exited: Promise<number | null>; onData(f: (s: string) => void): void; onStderr(f: (s: string) => void): void; kill(): void }
+/** The local child as a Run: its process group is killed here; the group of a process on another computer never is (that kill goes over the bridge). */
+function localRun(child: ChildProcess): Run {
+  return {
+    pid: child.pid,
+    exited: new Promise<number | null>((r) => child.once('exit', (c) => r(c)).once('error', () => r(null))),
+    onData: (f) => void child.stdout!.on('data', (b: Buffer) => f(b.toString())),
+    onStderr: (f) => void child.stderr!.on('data', (b: Buffer) => f(b.toString())),
+    kill: () => { if (child.pid) killGroup(child.pid) },
+  }
+}
 
 const STDERR_KEEP = 8000
 const AUTH = /not\s+(logged|signed)\s+in|log\s*in\s+required|unauthori[sz]ed|unauthenticated|authentication (failed|required)|invalid api key|please (log|sign)\s*in/i
@@ -50,7 +66,9 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
   const cwd = options.cwd ?? rec.cwd
   let chatId: string | undefined = options.resume
   let announced: string | undefined // the chat id the runner has seen in an init message
-  let proc: ChildProcess | undefined
+  let proc: Run | undefined
+  const away = rec.remote ? rec.machineId : undefined // the computer this runs on, when it is not the server
+  let awayHome: string | undefined
   let closed = false
   let interrupting = false
   let tripped: string | undefined
@@ -66,7 +84,7 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
   const result = (o: { error?: string; empty?: boolean; text?: string }): void => {
     msg({ type: 'result', subtype: o.error || o.empty ? 'error_during_execution' : 'success', is_error: false, ...(o.error ? { errors: [o.error] } : {}), result: o.text ?? '', num_turns: o.empty ? 0 : 1, total_cost_usd: 0, duration_ms: Date.now() - turnAt, modelUsage: {}, usage: {} })
   }
-  const kill = (): void => { const p = proc?.pid; if (p) killGroup(p) }
+  const kill = (): void => proc?.kill()
   const fail = (e: unknown): void => { if (closed) return; closed = true; kill(); out.fail(Object.assign(e instanceof Error ? e : new Error(errMsg(e)), { fatal: true })) }
 
   /** One user message = one process. Resolves when it has exited and its result (or failure) is out. */
@@ -74,28 +92,46 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     turnAt = Date.now()
     interrupting = false
     tripped = undefined
-    const bin = deps.resolve()
+    const bin = away ? 'cursor-agent' : deps.resolve() // on another computer the daemon looks the name up there
     if (!bin) { init(false); return result({ error: NOT_INSTALLED }) }
     const access = accessOf(rec, options)
     const force = access === 'force'
     let listed: Awaited<ReturnType<typeof cursorStatus>>['models'] = []
-    try { listed = (await cursorStatus(ctx)).models } catch { /* the model list is a convenience */ }
+    let help: Awaited<ReturnType<typeof helpFlags>>
+    const env = options.env ?? process.env
+    if (away) {
+      // That computer's own CLI answers: its flags and its models (asked once, cached; a slow answer falls back to the documented flags and the short list).
+      try {
+        const f = await remoteFacts(ctx, away)
+        if (!f.path) { init(false); return result({ error: notInstalledOn(machineLabel(ctx, away)) }) }
+        listed = f.models; help = f.help
+        awayHome ??= (await remoteDirs(ctx, away)).home
+      } catch (e) { init(false); return result({ error: `Cursor could not be started on ${machineLabel(ctx, away)}: ${errMsg(e)}` }) }
+    } else {
+      try { listed = (await cursorStatus(ctx)).models } catch { /* the model list is a convenience */ }
+      help = await helpFlags(bin, env)
+    }
     const pick = matchCursorModel(listed, options.model ?? ctx.agents.get(rec.agentId)?.model)
     if (pick.model) curModel = pick.model
     if (pick.wanted && !pick.fromBot) options.stderr?.(`Cursor does not offer ${pick.wanted}; using its own default\n`)
-    const env = options.env ?? process.env
-    const help = await helpFlags(bin, env)
     if (force && help && !help.force && !help.yolo) options.stderr?.('This Cursor version lists neither --force nor --yolo, so it runs without Skip permissions\n')
     if (cannotRunReadOnly(help, access)) { init(false); return result({ error: 'This session is read-only, but this Cursor version has no read-only mode (--mode ask), so Cursor would write files. Update Cursor (`cursor-agent update`).' }) }
     if (closed) return
     const argv = buildArgs({ prompt: words, ...(pick.model ? { model: pick.model } : {}), ...(chatId ? { resumeId: chatId } : {}), access, ...(help ? { help } : {}), cwd })
-    let child: ChildProcess
-    try { child = deps.spawn(bin, argv, { cwd, env: cursorEnv(env), detached: true, stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { return result({ error: `Cursor could not be started: ${errMsg(e)}` }) }
-    proc = child
-    child.on('error', (e) => options.stderr?.(`Cursor: ${e.message}\n`)) // a spawn failure is an `error` event, not a throw: unhandled, it takes the whole server down
-    if (!child.pid) return result({ error: `Cursor could not be started. Check that ${bin} runs and that the folder ${cwd} exists.` })
-    rec.pid = child.pid
-    const exited = new Promise<number | null>((r) => child.once('exit', (c) => r(c)).once('error', () => r(null)))
+    let run: Run
+    if (away) {
+      try { run = await startRemoteEngine(ctx, rec, { command: bin, args: argv, cwd, env: remoteEnv(cursorEnv, { home: awayHome! }), closeStdin: true, ...(options.stderr ? { onStderr: options.stderr } : {}) }) } catch (e) { return result({ error: `Cursor could not be started on ${machineLabel(ctx, away)}: ${errMsg(e)}` }) }
+      if (closed) return void run.kill()
+    } else {
+      let child: ChildProcess
+      try { child = deps.spawn(bin, argv, { cwd, env: cursorEnv(env), detached: true, stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { return result({ error: `Cursor could not be started: ${errMsg(e)}` }) }
+      child.on('error', (e) => options.stderr?.(`Cursor: ${e.message}\n`)) // a spawn failure is an `error` event, not a throw: unhandled, it takes the whole server down
+      if (!child.pid) return result({ error: `Cursor could not be started. Check that ${bin} runs and that the folder ${cwd} exists.` })
+      rec.pid = child.pid
+      run = localRun(child)
+    }
+    proc = run
+    const exited = run.exited
     const st = newParseState()
     let buf = ''
     let tail = '' // stderr and non-JSON lines, capped
@@ -140,12 +176,12 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
       rec.tokens = { input: r.input + t.input, output: r.output + t.output, cacheRead: r.cacheRead + t.cacheRead, cacheWrite: r.cacheWrite + t.cacheWrite }
       try { ctx.usage.record({ agentId: rec.agentId, source: 'cursor', model: curModel, tokens: { ...t, serverTools: 0 }, billing: 'subscription', sessionId: rec.id }) } catch { /* the ledger never fails a turn */ }
     }
-    child.stdout!.on('data', (b: Buffer) => {
-      buf += b.toString()
+    run.onData((t) => {
+      buf += t
       for (let i; (i = buf.indexOf('\n')) >= 0;) { const line = buf.slice(0, i); buf = buf.slice(i + 1); handleLine(line) }
       if (buf.length > MAX_LINE) { buf = ''; overflow() } // an unterminated line this long is not stream-json
     })
-    child.stderr!.on('data', (b: Buffer) => note(b.toString()))
+    run.onStderr(note)
     const code = await exited
     if (buf.trim()) handleLine(buf)
     kill() // a leftover shell or helper of this run must not outlive it
@@ -168,7 +204,7 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
   }
 
   async function interrupt(): Promise<void> {
-    if (!proc?.pid || interrupting) return
+    if (!proc || interrupting) return
     interrupting = true
     kill()
   }
