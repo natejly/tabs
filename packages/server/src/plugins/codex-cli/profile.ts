@@ -24,10 +24,12 @@ export function denyPaths(dataRoot: string, home = os.homedir(), remote = false)
 /**
  * The thread `config` that defines and selects the profile. `readable`: paths inside a denied folder that stay readable (never writable), the scratch session's own git dir: its `.git` is a gitfile
  * into <dataRoot>/code-scratch-git, and Codex's `git status` needs to read it. A more specific path wins over its denied parent (verified live). The scratch root itself is not denied: a scratch session's folder is its project root.
+ * `~/.codex/tmp` is the one exception inside the denied `~/.codex`: it must be `write` (not `read`, verified live on 0.174) because Codex execs its sandbox helper from there.
  */
 export function profileConfig(dataRoot: string, home?: string, readable: string[] = [], remote = false): Record<string, unknown> {
+  const codexTmp = remote ? path.posix.join(home ?? '', '.codex', 'tmp') : path.join(home ?? os.homedir(), '.codex', 'tmp')
   return {
     default_permissions: PROFILE,
-    permissions: { [PROFILE]: { filesystem: { ':root': 'read', ':project_roots': { '.': 'write' }, ':tmpdir': 'write', ...Object.fromEntries(denyPaths(dataRoot, home, remote).map((p) => [p, 'none'])), ...Object.fromEntries(readable.flatMap((p) => [p, real(p)]).map((p) => [p, 'read'])) } } },
+    permissions: { [PROFILE]: { filesystem: { ':root': 'read', ':project_roots': { '.': 'write' }, ':tmpdir': 'write', ...Object.fromEntries(denyPaths(dataRoot, home, remote).map((p) => [p, 'none'])), [codexTmp]: 'write', ...Object.fromEntries(readable.flatMap((p) => [p, real(p)]).map((p) => [p, 'read'])) } } },
   }
 }
