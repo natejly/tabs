@@ -15,6 +15,8 @@ export { killGroup }
  */
 export const INSTALL_HINT = 'curl https://cursor.com/install -fsS | bash'
 export const NOT_INSTALLED = `Cursor is not installed. Install it with \`${INSTALL_HINT}\` in Terminal, then run \`cursor-agent login\`.`
+/** The same, for a paired computer: the CLI and its sign-in are that computer's own. */
+export const notInstalledOn = (machine: string): string => `Cursor is not installed on ${machine}. Install it there with \`${INSTALL_HINT}\` in Terminal, then run \`cursor-agent login\` there.`
 export const SIGN_IN_HINT = 'Run `cursor-agent login` in Terminal.'
 export const SIGNED_OUT = `Cursor isn't signed in. ${SIGN_IN_HINT}`
 export const TEST_BIN = 'BOATHOUSE_CURSOR_BIN'

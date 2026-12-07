@@ -27,8 +27,13 @@ export interface CodeEngine {
   status?(ctx: Ctx): Promise<EngineStatus>
   /** Cheap and sync (stat only): which binary would run and when it changed. When it differs from the last look the start box's cached engine list is refreshed (an engine installed, removed or updated). */
   fingerprint?(ctx: Ctx): string
-  /** Throws an HttpError when the engine cannot take a session right now (plugin off, CLI missing). Sync and cheap. */
-  admit(ctx: Ctx): void
+  /** The CLI can also run on another paired computer (daemon over the bridge, remoteengine.ts): that computer's own binary and sign-in. */
+  runsRemote?: boolean
+  /** The binary's bare name on that computer (never user input: it goes into a probe script) and the sentence for when it is not there. */
+  remoteBin?: string
+  remoteMissing?(machine: string): string
+  /** Throws an HttpError when the engine cannot take a session right now (plugin off, CLI missing). Sync and cheap. `remote`: it runs on another computer, so only the plugin switch is checked here (the CLI is not looked for on this server). */
+  admit(ctx: Ctx, o?: { remote?: boolean }): void
   /** `options.canUseTool` is the approval gate and must be asked before any tool runs. */
   query(ctx: Ctx, rec: Rec, o: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): Query
   /** Is this pid one of the engine's own processes? Guards pid reuse when boot recovery reaps what a crashed server left behind. */
@@ -59,12 +64,12 @@ export const defaultEngine = (ctx: Ctx): CodeEngineId | undefined => readEngine(
 export const setDefaultEngine = (ctx: Ctx, e: CodeEngineId): void => kvSet(ctx.db, DEFAULT_KEY, JSON.stringify(e))
 
 /** The Bot's own choice, else the global default, else Claude Code. Throws when the chosen engine is not available: a session never silently runs on another engine. */
-export function pickEngine(ctx: Ctx, agentId: string): CodeEngineId {
+export function pickEngine(ctx: Ctx, agentId: string, o?: { remote?: boolean }): CodeEngineId {
   const id = knownEngine(ctx.agents.get(agentId)?.codingEngine) ?? defaultEngine(ctx) ?? 'claude-code'
   if (id === 'claude-code') return id
   const e = engines.get(id)
   if (!e) throw new HttpError(409, `The ${id} engine is not available. Change this Bot's coding engine (Bot settings), or the default in Settings > Models.`)
-  e.admit(ctx)
+  e.admit(ctx, o) // `remote`: the session will run on another computer, where the CLI is checked instead
   return id
 }
 
