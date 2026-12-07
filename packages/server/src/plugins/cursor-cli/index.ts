@@ -3,7 +3,7 @@ import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import { registerEngine } from '../claude-code/engines.js'
 import type { PluginManifest } from '../types.js'
-import { cursorFingerprint, killGroup, NOT_INSTALLED, resolveCursor } from './cli.js'
+import { cursorFingerprint, killGroup, NOT_INSTALLED, notInstalledOn, resolveCursor } from './cli.js'
 import { cursorQuery } from './query.js'
 import { cursorStatus } from './status.js'
 
@@ -17,9 +17,12 @@ registerEngine({
   enforcesAsk: false, // print mode has no approval hook: the agent decides, and the app shows its one owner card at start
   attendedOnly: true, // runs on the owner's own `cursor-agent login`; an API key is never passed
   hint: "Tabs cannot ask the owner before Cursor edits a file or runs a command; it can only check afterwards and stop the run. Say in one line what you are about to do before you do it. A shell command is rejected unless the owner's Cursor settings allow it: if a call is rejected, say so plainly.",
-  admit(ctx) {
+  runsRemote: true, // on another paired computer: its own `cursor-agent` and sign-in, started over the bridge (claude-code/remoteengine.ts)
+  remoteBin: 'cursor-agent',
+  remoteMissing: notInstalledOn,
+  admit(ctx, o) {
     if (ctx.plugins.isOff('cursor-cli')) throw new HttpError(409, 'Cursor is off. Turn it on from Settings > Connections > Apps, or change the coding engine.')
-    if (!resolveCursor()) throw new HttpError(409, NOT_INSTALLED)
+    if (!o?.remote && !resolveCursor()) throw new HttpError(409, NOT_INSTALLED) // a session on another computer needs the CLI there, not here
   },
   fingerprint: cursorFingerprint,
   shipsItself: false, // Tabs commits, pushes and opens the PR (shipself.ts)
