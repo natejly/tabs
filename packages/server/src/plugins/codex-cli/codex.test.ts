@@ -772,6 +772,12 @@ test('denyPaths: the data root, the owner secret folders, the coding CLIs and th
   assert.equal(c.default_permissions, 'boathouse')
   assert.deepEqual([fs_[':root'], fs_[':project_roots'], fs_[':tmpdir']], ['read', { '.': 'write' }, 'write'])
   assert.equal(fs_[path.join(home, '.ssh')], 'none')
+  assert.equal(fs_[path.join(home, '.codex')], 'none')
+  assert.equal(fs_[path.join(home, '.codex', 'tmp')], 'write') // the sandbox helper's dir: the one exception inside the denied .codex
+  const rc = profileConfig(data, '/Users/nate', [], true) as typeof c
+  const rfs = rc.permissions.boathouse!.filesystem
+  assert.equal(rfs['/Users/nate/.codex'], 'none')
+  assert.equal(rfs['/Users/nate/.codex/tmp'], 'write')
   assert.equal(fs_[':minimal'], undefined)
   fs.rmSync(root, { recursive: true, force: true })
 })
