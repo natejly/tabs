@@ -292,6 +292,28 @@ test('query: one turn is one process in the session folder; messages arrive SDK-
   } finally { p.end(); await q.return?.(); cleanup(); delete process.env.CURSOR_API_KEY }
 })
 
+test('query: the model is the start\'s own, else the Bot\'s coding model, else its chat model, and only one Cursor lists', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const rec = recOf(ctx)
+  const bot = ctx.agents.ensureMain().id
+  const model = async (o: { start?: string; coding?: string }): Promise<string | undefined> => {
+    fs.rmSync(logFile, { force: true })
+    ctx.agents.update(bot, { codingModel: o.coding ?? '' })
+    const a = start(ctx, rec, o.start ? { model: o.start } : {})
+    a.p.say('go')
+    await turn(a.q)
+    a.p.end(); await a.q.return?.()
+    const argv = runs()[0]!.argv
+    return argv.includes('--model') ? argv[argv.indexOf('--model') + 1] : undefined
+  }
+  try {
+    assert.equal(await model({ coding: 'gpt-5' }), 'gpt-5')
+    assert.equal(await model({ start: 'sonnet-4', coding: 'gpt-5' }), 'sonnet-4')
+    assert.equal(await model({ coding: 'grok-4.7-high' }), undefined) // not in this CLI's list
+    assert.equal(await model({}), undefined)
+  } finally { cleanup() }
+})
+
 test('query: a record that already has a Cursor chat id (a restart) resumes it on the first turn', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const { p, q } = start(ctx, recOf(ctx), { resume: 'chat-old' })

@@ -111,7 +111,8 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
       try { listed = (await cursorStatus(ctx)).models } catch { /* the model list is a convenience */ }
       help = await helpFlags(bin, env)
     }
-    const pick = matchCursorModel(listed, options.model ?? ctx.agents.get(rec.agentId)?.model)
+    const bot = ctx.agents.get(rec.agentId)
+    const pick = matchCursorModel(listed, options.model ?? bot?.codingModel ?? bot?.model) // the start's own model, else the Bot's coding model, else its chat model (which falls through unless Cursor lists it)
     if (pick.model) curModel = pick.model
     if (pick.wanted && !pick.fromBot) options.stderr?.(`Cursor does not offer ${pick.wanted}; using its own default\n`)
     if (force && help && !help.force && !help.yolo) options.stderr?.('This Cursor version lists neither --force nor --yolo, so it runs without Skip permissions\n')

@@ -34,7 +34,7 @@ const HALTED_MESSAGE = 'Tabs is stopped. Resume in Settings.'
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
 /** E22: fields a paired device reads but never writes (autonomy, grants, skills, which engine/computer/plugins a Bot runs with). */
-const AGENT_OWNER_FIELDS = ['skills', 'skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy', 'autonomyOverride', 'agentBox', 'runOn', 'plugins', 'codeRunsOn', 'codingEngine']
+const AGENT_OWNER_FIELDS = ['skills', 'skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy', 'autonomyOverride', 'agentBox', 'runOn', 'plugins', 'codeRunsOn', 'codingEngine', 'codingModel']
 /** proactivity.heartbeat.decisionsGate is owner-only, compared to the stored value because iOS sends the whole `proactivity`. */
 const gateOf = (p: unknown): unknown => ((p as { heartbeat?: { decisionsGate?: unknown } } | undefined)?.heartbeat)?.decisionsGate
 const touchesOwnerFields = (raw: unknown, cur?: Agent) => !!raw && typeof raw === 'object' && (AGENT_OWNER_FIELDS.some((k) => k in raw) || (gateOf((raw as Record<string, unknown>).proactivity) !== undefined && !!gateOf((raw as Record<string, unknown>).proactivity) !== !!gateOf(cur?.proactivity)))
@@ -80,6 +80,7 @@ const agentPatch = z.object({
   planMode: z.boolean(),
   codeRunsOn: z.enum(CODE_RUNS_ON),
   codingEngine: z.enum(['', ...CODE_ENGINES]),
+  codingModel: z.string().max(120),
   skipPermissions: z.boolean(),
   autonomy: z.enum(AUTONOMY_LEVELS),
   autoMode: z.boolean(),
