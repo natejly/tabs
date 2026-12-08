@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","apiKeySource":"login","cwd":"/tmp/cursorlive-xgqOki/repo","session_id":"c95c9432-dd0d-475e-919d-1e235f15b88c","model":"Gemini 4 Hydrogen 300K High","permissionMode":"default"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Reply with exactly the single word PINEAPPLE and nothing else. Do not use any tools."}]},"session_id":"c95c9432-dd0d-475e-919d-1e235f15b88c"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"PINEAPPLE"}]},"session_id":"c95c9432-dd0d-475e-919d-1e235f15b88c"}
+{"type":"result","subtype":"success","duration_ms":2155,"duration_api_ms":2155,"is_error":false,"result":"PINEAPPLE","session_id":"c95c9432-dd0d-475e-919d-1e235f15b88c","request_id":"b10fa850-ac81-493c-9d5d-0a42b19f6607","usage":{"inputTokens":14048,"outputTokens":3,"cacheReadTokens":0,"cacheWriteTokens":0}}
