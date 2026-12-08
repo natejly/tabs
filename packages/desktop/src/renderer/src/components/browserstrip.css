@@ -53,7 +53,7 @@
 .top-rail .bs-tab { container-type: inline-size; position: relative; }
 .top-rail .bs-x { opacity: .55; } /* always there, dimmer on a chip that is not active */
 .top-rail .bs-tab.on .bs-x, .top-rail .bs-tab:hover .bs-x, .top-rail .bs-tab:has(:focus-visible) .bs-x, .top-rail .bs-x:focus-visible { opacity: 1; }
-@container (max-width: 72px) { .top-rail .bs-tab .bs-title, .top-rail .bs-tab .bs-site { display: none; } .top-rail .bs-tab .bs-body { justify-content: center; } }
+@container (max-width: 72px) { .top-rail .bs-tab .bs-title { display: none; } .top-rail .bs-tab .bs-body { justify-content: center; } }
 @container (max-width: 64px) { .top-rail .bs-tab:not(.on) .bs-x { display: none; } .top-rail .bs-tab:not(.on) .bs-body { padding: 0; } }
 /* A thin separator after every chip that is not active, hovered, or next to one that is (and not after the last). */
 .top-rail .bs-tab::after { content: ''; position: absolute; right: -3px; top: 6px; bottom: 6px; width: 1px; background: var(--border-strong, var(--border)); pointer-events: none; }
