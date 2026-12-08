@@ -3,10 +3,10 @@ import { test } from 'node:test'
 import { repoFromCwd, sessionTabName, sessionTabTip } from '../renderer/src/plugins/claude-code/tab/tabName'
 import { isSleepNote } from '../renderer/src/plugins/claude-code/tab/clean'
 
-test('a real title is the name; a long one is cut at a word with its full text kept for the tooltip', () => {
+test('a real title is the name, whole (no cut, no ellipsis); the tooltip is the same full title', () => {
   assert.equal(sessionTabName({ title: 'Fix queued messages' }), 'Fix queued messages')
   const long = 'Refactor the settings page to use the new form kit'
-  assert.equal(sessionTabName({ title: long }), 'Refactor the settings…')
+  assert.equal(sessionTabName({ title: long }), long)
   assert.equal(sessionTabTip({ title: long }), long)
 })
 

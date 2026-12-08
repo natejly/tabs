@@ -39,7 +39,9 @@
 .top-rail .bs-tab { container-type: inline-size; isolation: isolate; position: relative; flex: 0 1 200px; width: 200px; min-width: 128px; max-width: 200px; height: 28px; margin: 0 0 3px; padding: 0; box-sizing: border-box; border-radius: 8px; background: transparent; box-shadow: none; color: var(--text-3); } /* a resting tab is dimmed, the selected one is full strength (below), so the selected one reads without colour */
 .top-rail .bs-tab:hover { background: var(--tab-hover-bg); color: var(--text); }
 .top-rail .bs-tab .bs-body { padding: 0 4px 0 12px; gap: 8px; font-size: var(--t-12); font-weight: 500; }
-.top-rail .bs-title, .top-rail .bs-site { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; } /* a cut title ends in an ellipsis; the icon (.bs-ico) never shrinks */
+.top-rail .bs-title { white-space: nowrap; overflow: hidden; min-width: 0; text-overflow: clip; } /* the icon (.bs-ico) and the × never shrink; the label gives way */
+/* Chrome's FADE_TAIL: the tail fades only when the text does not fit (BrowserStrip.tsx sets data-fade from a measurement); a name that fits has no mask and no ellipsis. */
+.top-rail .bs-title[data-fade] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
 .top-rail .bs-ico { flex: none; }
 /* An overflowing strip fades the edge that is cut (BrowserStrip.tsx marks data-cut-l / -r) and snaps to chip starts, so a half chip never sits at the edge looking broken. */
 .top-rail .bs-scroll[data-cut-l] { -webkit-mask-image: linear-gradient(to right, transparent 24px, #000 56px); mask-image: linear-gradient(to right, transparent 24px, #000 56px); }
@@ -48,13 +50,11 @@
 .top-rail .bs-scroll { scroll-snap-type: x proximity; }
 .top-rail .bs-scroll :is(.bs-tab, .bs-group) { scroll-snap-align: start; }
 .top-rail .bs-body, .top-rail .bs-title { flex: 1 1 auto; }
-.top-rail .bs-site { display: block; flex: 1 1 auto; min-width: 0; }
-.top-rail .bs-title:has(+ .bs-site) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } /* a web chip shows the site's name; the title stays in the DOM and the tooltip */
 /* The close ×: a 16px circle, there on the active tab and on hover or focus, never on a resting one (its title takes the room). */
 .top-rail .bs-x { position: static; flex: none; width: 16px; min-width: 16px; height: 16px; margin: 0 8px 0 0; padding: 0; border-radius: var(--radius-full); opacity: 1; }
 .top-rail .bs-tab:not(.on):not(:hover):not(:has(:focus-visible)) .bs-x { display: none; }
 .top-rail .bs-x:hover { background: var(--tab-hover-bg); }
-@container (max-width: 72px) { .top-rail .bs-tab .bs-title, .top-rail .bs-tab .bs-site { display: none; } .top-rail .bs-tab .bs-body { justify-content: center; } }
+@container (max-width: 72px) { .top-rail .bs-tab .bs-title { display: none; } .top-rail .bs-tab .bs-body { justify-content: center; } }
 @container (max-width: 64px) { .top-rail .bs-tab:not(.on) .bs-x { display: none; } .top-rail .bs-tab:not(.on) .bs-body { padding: 0; } }
 .top-rail .bs-tab::before, .top-rail .bs-tab::after { content: none; }
 /* Chrome's thin divider after a resting tab; none beside the active tab, a hovered one, or the last. */

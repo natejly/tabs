@@ -1,4 +1,4 @@
-/** A coding session's tab name: short and meaningful. The session's own title when it is a real one, else "repo · branch", else "New session". The full title belongs in the tooltip. */
+/** A coding session's tab name. The session's own title, whole, when it is a real one, else "repo · branch", else "New session". The full title belongs in the tooltip. */
 export interface SessionNameInfo { title?: string; cwd?: string; branch?: string; /** The repo's label when known; otherwise it comes from the folder. */ repo?: string; scratch?: boolean }
 
 const MAX = 24
@@ -31,8 +31,7 @@ function fromTitle(raw: string | undefined): string | undefined {
   const t = (raw ?? '').replace(/\s+/g, ' ').replace(/(\.{2,}|…)$/, '').trim()
   if (!t || PLACEHOLDER.test(t) || RAW_ID.test(t) || t.startsWith('term:')) return undefined
   if (!/\s/.test(t) && /^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+$/.test(t)) return humanize(t) // a slug, not a sentence
-  const c = cut(t.split(' '))
-  return c.cut ? `${c.text}…` : c.text
+  return t // a real title is the name, whole; the chip fades its tail when it does not fit
 }
 
 /** The repo's folder name from a session folder; a worktree gives its repo, never the worktree's own hashed name. */
@@ -49,8 +48,7 @@ function branchLabel(b: string | undefined): string | undefined {
   if (!s || DEFAULT_BRANCH.test(s)) return undefined
   const parts = s.split('-')
   while (parts.length > 1 && hashy(parts[parts.length - 1]!)) parts.pop()
-  const out = parts.join('-')
-  return out.length > MAX ? `${out.slice(0, MAX - 1)}…` : out
+  return parts.join('-')
 }
 
 export function sessionTabName(i: SessionNameInfo): string {
