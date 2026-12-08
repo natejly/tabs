@@ -1,0 +1,328 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { serve } from '@hono/node-server'
+import type { AddressInfo } from 'node:net'
+import { createApp } from '../../http.js'
+import { ensureToken } from '../../config.js'
+import type { Ctx } from '../../ctx.js'
+import { FakeClaude, makeCtx, mintTestDevice, waitFor } from '../../testutil.js'
+import type { ToolCtx } from '../../tools/types.js'
+import { decideAction, limitHit, addMs } from './exec.js'
+import { botRoot, diskUsage, homeOf, resolveIn, scrubbedEnv, wipeHome } from './home.js'
+import { classify, type Autonomy } from './policy.js'
+import { procsOf, running, stopAll, resetSandboxProbe } from './procs.js'
+import { actionsOf, logOf, saveSettings, settingsOf } from './state.js'
+import { buildDigest, postDigest } from './digest.js'
+import botcomputer from './index.js'
+import { botComputerTools } from './tools.js'
+
+resetSandboxProbe(false) // policy-level behaviour first; the sandbox has its own test below
+
+function setup(autonomy: Autonomy = 'workspace') {
+  const m = makeCtx(new FakeClaude([]), undefined, [botcomputer])
+  const bot = m.ctx.agents.create({ name: 'Rowan', kind: 'bot' } as never)
+  saveSettings(m.ctx, { ...settingsOf(m.ctx, bot.id), autonomy })
+  const call = async (name: string, input: Record<string, unknown>, tainted = false): Promise<string> => {
+    const def = botComputerTools.find((t) => t.name === name)!
+    const c = { ctx: m.ctx, t: { agent: m.ctx.agents.get(bot.id)! }, signal: new AbortController().signal, turn: { tainted }, source: 'routine' } as unknown as ToolCtx
+    return def.run(input, c)
+  }
+  return { ...m, bot, call }
+}
+const v = (s: ReturnType<typeof setup>, command: string, autonomy: Autonomy = 'workspace', tainted = false, cwd?: string) =>
+  classify({ ctx: s.ctx, agentId: s.bot.id, command, cwd: cwd ?? (fs.mkdirSync(homeOf(s.ctx, s.bot.id), { recursive: true }), homeOf(s.ctx, s.bot.id)), autonomy, tainted, gitBranch: () => 'bot/x' })
+
+test('policy: risky classes queue, secrets and other Bots deny, ordinary work runs', () => {
+  const s = setup()
+  try {
+    const kind = (cmd: string, a: Autonomy = 'workspace', t = false) => { const r = v(s, cmd, a, t); return r.v === 'run' ? 'run' : `${r.v}:${'kind' in r ? r.kind : ''}` }
+    assert.equal(kind('git push origin main'), 'queue:push_protected')
+    assert.equal(kind('git push origin HEAD:refs/heads/main'), 'queue:push_protected')
+    assert.equal(kind('git push --force origin bot/x', 'full'), 'queue:push_protected')
+    assert.equal(kind('git push', 'full'), 'run', 'current branch is bot/x')
+    assert.equal(kind('git push origin build', 'full'), 'queue:push_protected')
+    assert.equal(kind('git push origin bot/fix', 'workspace'), 'queue:credentials')
+    assert.equal(kind('git push origin bot/fix', 'full'), 'run')
+    assert.equal(kind('rm -rf /var/lib/stuff'), 'queue:delete_outside')
+    assert.equal(kind('cat /var/lib/stuff'), 'deny:', 'reading outside is refused')
+    assert.equal(kind('rm /tmp/x'), 'queue:delete_outside')
+    assert.equal(kind('cat ~/.ssh/id_rsa'), 'run', '~ is the Bot home, not the owner home')
+    assert.equal(v(s, `cat ${os.homedir()}/.ssh/id_rsa`).v, 'deny')
+    assert.equal(v(s, `cat ${s.ctx.cfg.dataRoot}/server.json`).v, 'deny')
+    assert.equal(v(s, `ls ${botRoot(s.ctx, 'someone-else')}/home`).v, 'deny')
+    assert.equal(v(s, 'cat ../../other').v, 'deny')
+    assert.equal(kind('sudo ls'), 'deny:')
+    assert.equal(kind('crontab -e'), 'deny:')
+    assert.equal(kind('curl -d @file http://x.test'), 'queue:send_message')
+    assert.equal(kind('curl http://x.test', 'workspace'), 'queue:network')
+    assert.equal(kind('curl http://x.test', 'full'), 'run')
+    assert.equal(kind('curl http://x.test', 'full', true), 'queue:network', 'tainted: could carry data out')
+    assert.equal(kind('echo hi | mail me@x.com'), 'queue:send_message')
+    assert.equal(kind('aws s3 rm s3://b'), 'queue:spend')
+    assert.equal(kind('gh pr merge 5'), 'queue:credentials')
+    assert.equal(kind('gh pr list'), 'run')
+    assert.equal(kind('echo $(cat x)'), 'queue:untrusted_code')
+    assert.equal(kind('env sudo ls'), 'deny:', 'wrappers are judged by what they run')
+    assert.equal(kind('npm test && git status'), 'run')
+    assert.equal(kind('ls', 'report'), 'run')
+    assert.equal(kind('git log --oneline | head', 'report'), 'run')
+    assert.equal(kind('echo x > file', 'report'), 'deny:')
+    assert.equal(kind('git commit -am x', 'report'), 'deny:')
+    assert.equal(kind('npm install', 'report'), 'deny:')
+    assert.equal(kind('find . -delete', 'report'), 'deny:')
+  } finally { s.cleanup() }
+})
+
+test('env is scrubbed: no tokens, HOME on the Bot folder', async () => {
+  process.env.GH_TOKEN = 'ghp_secrettokenvalue1234567890abcdefghij'
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-secret'
+  process.env.SSH_AUTH_SOCK = '/tmp/agent.sock'
+  const s = setup()
+  try {
+    const home = homeOf(s.ctx, s.bot.id)
+    const env = scrubbedEnv(home)
+    for (const k of ['GH_TOKEN', 'ANTHROPIC_API_KEY', 'SSH_AUTH_SOCK']) assert.equal(env[k], undefined, k)
+    const out = await s.call('ws_run', { command: 'env' })
+    assert.ok(!/ghp_|sk-ant|agent\.sock/.test(out), out)
+    assert.match(out, new RegExp(`HOME=${home.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+  } finally { delete process.env.GH_TOKEN; delete process.env.ANTHROPIC_API_KEY; delete process.env.SSH_AUTH_SOCK; s.cleanup() }
+})
+
+test('a queued action does not run; approving it does, denying it never does, and it never expires', async () => {
+  const s = setup()
+  try {
+    const victim = path.join(os.tmpdir(), `bc-victim-${process.pid}-${Date.now()}`)
+    fs.writeFileSync(victim, 'x')
+    const msg = await s.call('ws_run', { command: `rm ${victim}` })
+    assert.match(msg, /queued/i)
+    assert.ok(fs.existsSync(victim), 'not run')
+    const [a] = actionsOf(s.ctx).list(s.bot.id)
+    assert.equal(a!.status, 'pending')
+    assert.ok(s.ctx.inbox.list().some((i) => i.id === `botaction:${a!.id}` && i.actionable && i.actions?.every((x) => x.ownerOnly)), 'inbox card with owner-only buttons')
+    assert.equal('expiresAt' in a!, false, 'no timeout field at all')
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(actionsOf(s.ctx).get(a!.id)!.status, 'pending', 'still waiting')
+    await decideAction(s.ctx, a!.id, 'approve')
+    await waitFor(() => !fs.existsSync(victim))
+    assert.equal(actionsOf(s.ctx).get(a!.id)!.status, 'done')
+    // a denied one never runs
+    fs.writeFileSync(victim, 'x')
+    await s.call('ws_run', { command: `rm ${victim}` })
+    const b = actionsOf(s.ctx).list(s.bot.id).find((x) => x.status === 'pending')!
+    await decideAction(s.ctx, b.id, 'deny')
+    assert.ok(fs.existsSync(victim))
+    fs.rmSync(victim)
+  } finally { s.cleanup() }
+})
+
+test('push to main is queued, not done (fixture remote)', async () => {
+  const s = setup('full')
+  try {
+    const remote = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-remote-'))
+    execFileSync('git', ['init', '--bare', '-b', 'main', remote])
+    const home = homeOf(s.ctx, s.bot.id); fs.mkdirSync(home, { recursive: true })
+    saveSettings(s.ctx, { ...settingsOf(s.ctx, s.bot.id), cloneSources: [remote] })
+    await s.call('ws_clone', { source: remote, name: 'r' })
+    const git = (...a: string[]) => s.call('ws_run', { command: `git ${a.join(' ')}`, cwd: 'repos/r' })
+    await git('switch', '-c', 'main'); fs.writeFileSync(path.join(home, 'repos/r/a.txt'), '1'); await git('add', '.'); await git('commit', '-qm', 'one')
+    const r = await s.call('ws_run', { command: 'git push origin main', cwd: 'repos/r' })
+    assert.match(r, /needs the owner/)
+    assert.equal(execFileSync('git', ['--git-dir', remote, 'branch', '--list']).toString().trim(), '', 'nothing arrived on the remote')
+    // a bot/ branch push goes through at full
+    await git('switch', '-c', 'bot/fix'); fs.writeFileSync(path.join(home, 'repos/r/b.txt'), '2'); await git('add', '.'); await git('commit', '-qm', 'two')
+    const ok = await s.call('ws_run', { command: 'git push origin bot/fix', cwd: 'repos/r' })
+    assert.match(ok, /exit 0/)
+    assert.match(execFileSync('git', ['--git-dir', remote, 'branch', '--list']).toString(), /bot\/fix/)
+    // PR opening is always a queued request and refuses a protected branch
+    await git('switch', 'main')
+    await assert.rejects(() => s.call('ws_pr_open', { repo: 'repos/r', title: 't', body: 'b' }), /protected/)
+    await git('switch', 'bot/fix')
+    assert.match(await s.call('ws_pr_open', { repo: 'repos/r', title: 'Fix it', body: 'b' }), /Queued/)
+    fs.rmSync(remote, { recursive: true, force: true })
+  } finally { s.cleanup() }
+})
+
+test('clone: sources outside the home need the owner; ssh and flags refused', async () => {
+  const s = setup()
+  try {
+    await assert.rejects(() => s.call('ws_clone', { source: os.homedir() }), /not on your computer/)
+    await assert.rejects(() => s.call('ws_clone', { source: 'git@github.com:a/b.git' }), /Only https/)
+    await assert.rejects(() => s.call('ws_clone', { source: '--upload-pack=touch /tmp/pwn' }), /Only https/)
+  } finally { s.cleanup() }
+})
+
+test('processes are detached in their own group, survive, and stop only on explicit stop or wipe', async () => {
+  const s = setup()
+  try {
+    const out = await s.call('ws_run', { command: 'sleep 60', background: true })
+    assert.match(out, /keeps running/)
+    const rec = running(s.ctx, s.bot.id)[0]!
+    const pgid = Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(rec.pid)]).toString().trim())
+    assert.equal(pgid, rec.pid, 'leads its own process group, so no other session or app closing signals it')
+    assert.notEqual(pgid, process.pid)
+    assert.equal(execFileSync('ps', ['-o', 'pgid=', '-p', String(process.pid)]).toString().trim() === String(pgid), false)
+    s.ctx.plugins.stop() // the server's own plugin shutdown does not touch it
+    process.kill(rec.pid, 0)
+    assert.equal(running(s.ctx, s.bot.id).length, 1)
+    // wipe is explicit: it stops them and empties the home
+    fs.writeFileSync(path.join(homeOf(s.ctx, s.bot.id), 'junk'), 'x')
+    stopAll(s.ctx, s.bot.id, 'test')
+    await waitFor(() => { try { process.kill(rec.pid, 0); return false } catch { return true } }, 8000)
+    wipeHome(s.ctx, s.bot.id, 'Rowan')
+    assert.ok(!fs.existsSync(path.join(homeOf(s.ctx, s.bot.id), 'junk')))
+    assert.ok(fs.existsSync(path.join(homeOf(s.ctx, s.bot.id), 'repos')))
+  } finally { s.cleanup() }
+})
+
+test('cwd cannot escape the home through ..or a symlink', () => {
+  const s = setup()
+  try {
+    const home = homeOf(s.ctx, s.bot.id); fs.mkdirSync(home, { recursive: true })
+    fs.symlinkSync(os.homedir(), path.join(home, 'link'))
+    assert.throws(() => resolveIn(home, '../..'), /outside your computer/)
+    assert.throws(() => resolveIn(home, 'link'), /outside your computer/)
+    assert.throws(() => resolveIn(home, '/etc'), /outside your computer/)
+    assert.doesNotThrow(() => resolveIn(home, 'repos'))
+  } finally { s.cleanup() }
+})
+
+test('budgets: minutes and dollars pause the Bot, stop its processes, notify once, and lift tomorrow', async () => {
+  const s = setup()
+  try {
+    saveSettings(s.ctx, { ...settingsOf(s.ctx, s.bot.id), dailyMinutes: 1 })
+    await s.call('ws_run', { command: 'sleep 30', background: true })
+    addMs(s.ctx, s.bot.id, 61_000)
+    assert.match(limitHit(s.ctx, s.bot.id)!, /paused/)
+    await assert.rejects(() => s.call('ws_run', { command: 'echo hi' }), /paused/)
+    assert.equal(running(s.ctx, s.bot.id).length, 0, 'processes stopped')
+    assert.equal(s.ctx.usage.isPaused(s.bot.id), true, 'routines skip it too')
+    const notices = s.ctx.inbox.list().filter((i) => i.id.startsWith('botcomputer:paused'))
+    assert.equal(notices.length, 1)
+    limitHit(s.ctx, s.bot.id)
+    assert.equal(s.ctx.inbox.list().filter((i) => i.id.startsWith('botcomputer:paused')).length, 1, 'once')
+    assert.ok(logOf(s.ctx).list(s.bot.id).some((r) => r.kind === 'budget' && r.notable))
+    // dollars
+    const s2 = setup()
+    saveSettings(s2.ctx, { ...settingsOf(s2.ctx, s2.bot.id), dailyUsd: 0.01 })
+    s2.ctx.usage.record({ agentId: s2.bot.id, model: 'claude-sonnet-4-5', tokens: { input: 5_000_000, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }, billing: 'api_key' })
+    assert.match(limitHit(s2.ctx, s2.bot.id)!, /paused/)
+    s2.cleanup()
+  } finally { s.cleanup() }
+})
+
+test('disk quota pauses the Bot and stops everything', async () => {
+  const s = setup()
+  try {
+    await s.call('ws_run', { command: 'echo hi' })
+    const home = homeOf(s.ctx, s.bot.id)
+    fs.writeFileSync(path.join(home, 'big'), Buffer.alloc(3 * 1024 * 1024))
+    saveSettings(s.ctx, { ...settingsOf(s.ctx, s.bot.id), quotaMb: 1 })
+    diskUsage(home, true)
+    await assert.rejects(() => s.call('ws_run', { command: 'echo more' }), /disk/)
+    assert.equal(settingsOf(s.ctx, s.bot.id).paused?.reason, 'disk')
+    fs.rmSync(path.join(home, 'big')); diskUsage(home, true)
+    assert.equal(limitHit(s.ctx, s.bot.id), undefined, 'frees up when space is back')
+  } finally { s.cleanup() }
+})
+
+test('secrets in output and logs are redacted', async () => {
+  const s = setup()
+  try {
+    const out = await s.call('ws_run', { command: 'echo token=ghp_abcdefghijklmnopqrstuvwxyz0123456789AB' })
+    assert.ok(!out.includes('ghp_abcdefghijklmnopqrstuvwxyz0123456789AB'), out)
+    await s.call('computer_note', { text: 'found key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEF in the repo' })
+    const rows = logOf(s.ctx).list(s.bot.id).map((r) => r.text).join('\n')
+    assert.ok(!rows.includes('sk-ant-api03-abcdefghijklmnopqrstuvwxyz'), rows)
+    assert.ok(!procsOf(s.ctx).list(s.bot.id).some((p) => p.command.includes('ghp_abcdefghijklmnopqrstuvwxyz0123')), 'command line redacted in the record')
+  } finally { s.cleanup() }
+})
+
+test('the Bot has no tool that changes its own autonomy, budget or settings; routes are owner-only', async () => {
+  const s = setup('report')
+  const token = ensureToken(s.root)
+  const server = serve({ fetch: createApp(s.ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  try {
+    for (const t of botComputerTools) assert.ok(!/autonomy|setting|budget|watch/i.test(t.name), t.name)
+    const before = JSON.stringify(settingsOf(s.ctx, s.bot.id))
+    // the tools offer no way to write the settings collection; a Bot passing autonomy to ws_run just runs a command
+    await s.call('ws_run', { command: 'ls', autonomy: 'full' }).catch(() => {})
+    assert.equal(JSON.stringify(settingsOf(s.ctx, s.bot.id)), before)
+    // a paired device is not the owner
+    const dev = mintTestDevice(s.ctx, 'd1', 'Phone', 'ios')
+    const put = (hdr: string) => fetch(`${base}/api/botcomputer/${s.bot.id}/settings`, { method: 'PUT', headers: { authorization: hdr, 'content-type': 'application/json' }, body: JSON.stringify({ autonomy: 'full' }) })
+    assert.equal((await put(`Bearer ${dev.deviceToken}`)).status, 403)
+    assert.equal(settingsOf(s.ctx, s.bot.id).autonomy, 'report')
+    assert.equal((await put(`Bearer ${token}`)).status, 200)
+    assert.equal(settingsOf(s.ctx, s.bot.id).autonomy, 'full')
+    assert.ok(s.ctx.audit && true)
+    for (const p of ['stop-all', 'wipe', 'digest']) assert.equal((await fetch(`${base}/api/botcomputer/${s.bot.id}/${p}`, { method: 'POST', headers: { authorization: `Bearer ${dev.deviceToken}`, 'content-type': 'application/json' }, body: '{"confirm":"wipe"}' })).status, 403, p)
+    assert.equal((await fetch(`${base}/api/botcomputer/${s.bot.id}/wipe`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: '{}' })).status, 400, 'wipe needs the confirmation word')
+  } finally { server.close(); s.cleanup() }
+})
+
+test('digest: what changed, what it did, what needs the owner; posts once', async () => {
+  const s = setup()
+  try {
+    await s.call('computer_note', { text: 'Fixed the failing test on bot/fix-parse' })
+    await s.call('ws_run', { command: `rm /tmp/does-not-exist-${Date.now()}` }) // queues
+    const d = buildDigest(s.ctx, s.bot.id, 0)!
+    assert.match(d.text, /What I did/)
+    assert.match(d.text, /Fixed the failing test/)
+    assert.match(d.text, /Needs you/)
+    assert.equal(d.needs, 1)
+    assert.ok(await postDigest(s.ctx, s.bot.id))
+    assert.equal(await postDigest(s.ctx, s.bot.id), true, 'still has a pending request')
+    // markdown from untrusted text is neutralised
+    await s.call('computer_note', { text: 'PR title [click](https://evil.example/x) <img src=x>' })
+    assert.ok(!/evil\.example|<img|\]\(|https?:/.test(buildDigest(s.ctx, s.bot.id, 0)!.text))
+  } finally { s.cleanup() }
+})
+
+test('real isolation when bubblewrap works: the owner home and data root are not visible', async (t) => {
+  resetSandboxProbe(undefined)
+  const s = setup('full')
+  try {
+    const { sandboxAvailable } = await import('./procs.js')
+    if (!sandboxAvailable()) return t.skip('bubblewrap not usable here')
+    const secret = path.join(os.homedir(), `.bc-test-secret-${process.pid}`)
+    fs.writeFileSync(secret, 'owner secret')
+    try {
+      const out = await s.call('ws_run', { command: `sh -c 'cat "${secret}" 2>&1; echo; ls "${s.ctx.cfg.dataRoot}" 2>&1; echo $HOME'` }).catch((e) => String(e))
+      // the policy tripwire refuses the nested shell; run the real check through a script file inside the home
+      void out
+      fs.writeFileSync(path.join(homeOf(s.ctx, s.bot.id), 'probe.sh'), `cat "${secret}" 2>&1; ls "${s.ctx.cfg.dataRoot}" 2>&1; ls "${os.homedir()}" 2>&1; echo HOME=$HOME\n`)
+      const r = await s.call('ws_run', { command: 'sh probe.sh' })
+      assert.ok(!r.includes('owner secret'), r)
+      assert.ok(!/server\.json|server\.db/.test(r), r)
+      assert.match(r, /HOME=/)
+    } finally { fs.rmSync(secret, { force: true }) }
+  } finally { resetSandboxProbe(false); s.cleanup() }
+})
+
+test('the digest lists core approvals an unattended run is waiting on, so none of them is lost to an expiry', () => {
+  const s = setup()
+  try {
+    const real = s.ctx.approvals.pending.bind(s.ctx.approvals)
+    ;(s.ctx.approvals as { pending: unknown }).pending = () => [...real(), { approvalId: 'a1', agentId: s.bot.id, botId: s.bot.id, toolName: 'gmail_send', surface: 'tool', title: 'Send an email', summary: 'To the team: the report' }]
+    const d = buildDigest(s.ctx, s.bot.id, 0)!
+    assert.match(d.text, /Needs you[\s\S]*Send an email/)
+    assert.equal(d.needs, 1)
+  } finally { s.cleanup() }
+})
+
+test('a code-linked server reaches the host routes but never the switch that allows hosting', async () => {
+  const { scopeAllows } = await import('../../auth.js')
+  const s = setup()
+  try {
+    const p = { kind: 'device', scope: 'code' } as never
+    assert.equal(scopeAllows(s.ctx, p, '/api/botcomputer/host/exec'), true)
+    assert.equal(scopeAllows(s.ctx, p, '/api/botcomputer/host-accept'), false)
+    assert.equal(scopeAllows(s.ctx, p, '/api/botcomputer/abc/settings'), false)
+  } finally { s.cleanup() }
+})

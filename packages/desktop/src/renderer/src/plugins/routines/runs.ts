@@ -1,0 +1,21 @@
+import { formatRelative } from '../../lib/format'
+
+/** One entry of GET /api/routines/:id/runs (newest first). */
+export interface RoutineRun { id: string; startedAt: number; endedAt?: number; status: 'running' | 'ok' | 'failed' | 'skipped'; summary?: string; entryId?: string }
+
+const WORD = { running: 'Running', ok: 'Done', failed: 'Failed', skipped: 'Skipped' } as const
+export const runWord = (r: RoutineRun): string => WORD[r.status]
+
+/** "Failed · 3m ago · Quota hit" */
+export function runLine(r: RoutineRun, now: number): string {
+  return [runWord(r), formatRelative(r.startedAt, now), r.summary].filter(Boolean).join(' · ')
+}
+
+/** The run a "Run now" click at `since` started, or undefined while the server has not logged one yet. 5 s of slack for clock rounding. */
+export const runSince = (runs: RoutineRun[], since: number): RoutineRun | undefined => runs.find((r) => r.startedAt >= since - 5000)
+
+/** The toast when a run finishes: a run that made a chat entry offers Open. */
+export function finishedToast(name: string, r: RoutineRun): { text: string } {
+  const what = r.status === 'ok' ? 'ran' : r.status === 'skipped' ? 'was skipped' : 'failed'
+  return { text: `${name} ${what}${r.summary ? `: ${r.summary}` : ''}` }
+}
