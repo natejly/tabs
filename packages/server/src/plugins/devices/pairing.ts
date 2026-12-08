@@ -1,0 +1,80 @@
+import crypto from 'node:crypto'
+import type { PairScope } from '@boathouse/protocol'
+
+const TTL_MS = 5 * 60_000
+const MAX_WRONG = 3
+const REPLAY_MS = 2 * 60_000
+const LIMIT = 10 // attempts per IP per minute
+
+export type Grant = 'device' | 'owner'
+export interface Pending { code: string; url: string; expiresAt: number; grant: Grant; secrets: boolean }
+interface Minted { grant: Grant; secrets: boolean; scope?: PairScope; label?: string; /** The owner-grant device whose token minted the code; absent for the real owner token. */ by?: string }
+
+/** In-memory pairing codes (one live code at a time, single use) and a per-IP attempt limiter. Lost on restart, which is fine: codes live 5 minutes. */
+export class Pairing {
+  private cur?: Pending & { wrong: number; label?: string; by?: string; scope?: PairScope }
+  private done = new Map<string, { key: string; result: unknown; until: number }>() // in memory only: the result holds a token
+  private hits = new Map<string, number[]>()
+  constructor(private now: () => number = () => Date.now()) {} // late-bound so tests can move the clock
+
+  /** What the code grants is fixed here and read back only when it is redeemed (`minted`). */
+  start(url: string, grant: Grant = 'device', secrets = false, label?: string, by?: string, scope?: PairScope): Pending {
+    const digits = grant === 'owner' ? 8 : 6 // full control gets a longer code: 10^8 against 3 tries a code and 10 tries a minute
+    const code = String(crypto.randomInt(0, 10 ** digits)).padStart(digits, '0')
+    this.cur = { code, url, expiresAt: this.now() + TTL_MS, grant, secrets, ...(label ? { label } : {}), ...(by ? { by } : {}), ...(scope ? { scope } : {}), wrong: 0 }
+    return { code, url, expiresAt: this.cur.expiresAt, grant, secrets }
+  }
+
+  /** The live code's grant. Call after `check` said ok and before `complete` burns it. */
+  minted(): Minted | undefined {
+    return this.cur && { grant: this.cur.grant, secrets: this.cur.secrets, ...(this.cur.scope ? { scope: this.cur.scope } : {}), ...(this.cur.label ? { label: this.cur.label } : {}), ...(this.cur.by ? { by: this.cur.by } : {}) }
+  }
+
+  /** Burns the code on success and after 3 wrong guesses. */
+  complete(code: string): 'ok' | 'expired' | 'wrong' {
+    const r = this.check(code)
+    if (r === 'ok') this.cur = undefined
+    return r
+  }
+
+  /** Same answer and attempt counting as `complete`, but a right code is not spent: lets the caller refuse for another reason first. */
+  check(code: string): 'ok' | 'expired' | 'wrong' {
+    const c = this.cur
+    if (!c) return 'wrong'
+    if (this.now() > c.expiresAt) return (this.cur = undefined), 'expired'
+    const a = Buffer.from(code), b = Buffer.from(c.code)
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return 'ok'
+    if (++c.wrong >= MAX_WRONG) this.cur = undefined
+    return 'wrong'
+  }
+
+  private static digest = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
+  private static keyOf = (b: { label: string; platform: string; machineId?: string; ip?: string }) => JSON.stringify([b.label, b.platform, b.machineId ?? null, b.ip ?? null]) // the caller's address is part of it: a guessed burned code from elsewhere gets nothing
+
+  /** Remembers a successful redemption for 2 minutes so a retry after a lost response gets the same answer. */
+  remember<T>(code: string, body: { label: string; platform: string; machineId?: string; ip?: string }, result: T): void {
+    this.purge()
+    this.done.set(Pairing.digest(code), { key: Pairing.keyOf(body), result, until: this.now() + REPLAY_MS })
+  }
+
+  /** The remembered result for this exact code and request body, if still in the window. */
+  replayOf<T = any>(code: string, body: { label: string; platform: string; machineId?: string; ip?: string }): T | undefined { // eslint-disable-line @typescript-eslint/no-explicit-any
+    this.purge()
+    const e = this.done.get(Pairing.digest(code))
+    return e && e.key === Pairing.keyOf(body) ? (e.result as T) : undefined
+  }
+
+  private purge(): void {
+    const t = this.now()
+    for (const [k, e] of this.done) if (e.until <= t) this.done.delete(k)
+  }
+
+  /** Sliding window; false = over the limit. */
+  allow(ip: string): boolean {
+    const t = this.now()
+    const h = (this.hits.get(ip) ?? []).filter((x) => t - x < 60_000)
+    if (h.length >= LIMIT) return this.hits.set(ip, h), false
+    this.hits.set(ip, [...h, t])
+    return true
+  }
+}

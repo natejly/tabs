@@ -1,0 +1,29 @@
+/* Rail per the App-Rail mockup. Doubled/compound selectors beat styles.css and openbot.css whatever the import order.
+   --tile-bot is each tile's own Bot color (set inline from its Crewmate), never the selected Bot's; falls back to --bot, then the accent. */
+.rail { --rail-ground: var(--glass-rail-bg, var(--surface)); }
+.rail-scroll { gap: 8px; }
+/* No scroll-cue gradient on the rail: its cover layers painted --surface over the glass ground, a dark band at the top and bottom of a rail that is not even scrolled. */
+
+/* Tile: 52px, radius 16 (size comes from rail-bots.css). Selected = a soft Bot-tinted rounded square (the light look the owner likes), same in dark; no outline, no glow, no bar. */
+.rail-tile.rail-bot, .rail-tile.rail-folder { border-radius: 16px; }
+.rail-tile.rail-bot.active:not([data-drop]) {
+  --halo: var(--tile-bot, var(--bot, var(--accent)));
+  background: color-mix(in srgb, var(--halo) 14%, transparent);
+  box-shadow: none;
+}
+
+/* Count bubble: approvals pending, or a plain dot for unread. Ink on the Bot color, ringed in the rail ground. */
+.rail-count {
+  position: absolute; right: -2px; top: -2px; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 3px;
+  border-radius: 9px; border: 2px solid var(--rail-ground); background: var(--tile-bot, var(--bot, var(--accent))); color: var(--bot-contrast);
+  font-size: 11px; font-weight: 600; line-height: 14px; text-align: center; pointer-events: none;
+}
+.rail-count.dot { min-width: 0; width: 14px; height: 14px; padding: 0; border-radius: 7px; }
+
+
+/* Bottom nav: 44px tiles, radius 14, two-tone 22px icons, no divider. */
+.rail-nav { gap: 4px; padding: 0 0 12px; }
+.rail .rail-nav .rail-tile { width: 44px; height: 44px; border-radius: 14px; }
+
+/* Crew tiles: no tinted ring or fill, selected or hovered; the avatar's own border marks selection. */
+.rail-tile.rail-folder, .rail-tile.rail-folder:hover, .rail-tile.rail-folder.active { background: none; box-shadow: none; }
