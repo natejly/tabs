@@ -156,7 +156,7 @@ async function runTurn(text) {
     if (/\bOPEN\b/.test(text)) { msg('m0', `got: ${said}`); await new Promise(() => {}) } // stays running after the steer: only an interrupt ends it
     msg('m1', `folded: ${said}`); usage(); return done('completed')
   }
-  if (/\bLIMIT\b/.test(text)) { process.env.FAKE_CODEX_USED = '100'; usage(); return done('failed', { message: 'You hit your usage limit', codexErrorInfo: 'usageLimitExceeded', additionalDetails: null, misalignment: null }) }
+  if (/\bLIMIT\b/.test(text)) { process.env.FAKE_CODEX_USED = '100'; usage(); return done('failed', { message: "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 6:30 PM.", codexErrorInfo: 'usageLimitExceeded', additionalDetails: null, misalignment: null }) }
   if (/FAIL/.test(text)) return done('failed', { message: 'The model provider refused the sign-in', codexErrorInfo: 'unauthorized', additionalDetails: null, misalignment: null })
   msg('m1', `echo: ${text}`); usage(); done('completed')
 }

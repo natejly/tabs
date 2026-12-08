@@ -47,12 +47,17 @@ export const ATTENDED_ONLY = 'Codex with a ChatGPT sign-in only runs attended ch
 const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
 const promptText = (m: SDKUserMessage): string => text(m.message.content)
 
+/** The sentence the owner sees for a usage limit: one short line without the word "error" (the desktop shows any stored error over 160 characters, or one with that word, as "Something went wrong."). Codex's own long text goes to stderr. */
+export const USAGE_LIMIT = 'Codex usage limit reached.'
+/** `Codex usage limit reached. Resets at <ISO>` (the runner's limit wait reads that shape, retry.ts resetAt). */
+export const usageLimitLine = (at?: number): string => (at && Number.isFinite(at) ? `${USAGE_LIMIT} Resets at ${new Date(at).toISOString()}` : USAGE_LIMIT)
+
 /** A turn failure in plain words; an auth failure also says how to sign in. */
 export function failure(e: { message?: string; codexErrorInfo?: unknown } | null | undefined): string {
   const info = typeof e?.codexErrorInfo === 'string' ? e.codexErrorInfo : ''
   const msg = e?.message || 'Codex failed'
   if (info === 'unauthorized') return `${msg}. ${SIGN_IN_HINT}`
-  if (info === 'usageLimitExceeded') return `Codex usage limit reached: ${msg}`
+  if (info === 'usageLimitExceeded') return USAGE_LIMIT // Codex's own text (often 150+ characters) goes to stderr at the call site
   return msg
 }
 
@@ -298,7 +303,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         for (const it of items.values()) if (it.type === 'commandExecution' && it.status === 'inProgress') { it.status = 'blocked'; toolResult(it.id, 'Blocked by the sandbox', true) }
         if (t.status === 'failed') { // a usage limit also says when it lifts (an ISO time the runner's usage-limit wait reads, retry.ts resetAt)
           const at = t.error?.codexErrorInfo === 'usageLimitExceeded' ? resetAtOf(rec.id) : undefined
-          result({ subtype: 'error_during_execution', error: failure(t.error) + (at ? ` Resets at ${new Date(at).toISOString()}` : '') })
+          if (t.error?.codexErrorInfo === 'usageLimitExceeded' && t.error.message) options.stderr?.(`Codex: ${String(t.error.message).replace(/\s+/g, ' ').slice(0, 2000)}\n`)
+          result({ subtype: 'error_during_execution', error: t.error?.codexErrorInfo === 'usageLimitExceeded' ? usageLimitLine(at) : failure(t.error) })
         }
         else if (t.status === 'interrupted') result({ subtype: 'error_during_execution', empty: true }) // the owner's own interrupt: the runner reads it as one
         else result({ subtype: 'success' })
@@ -341,7 +347,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     const listed = ((await rpc.request<{ data?: Listed[] }>('model/list', {}).catch(() => ({ data: [] }))).data ?? [])
     offered = listed
     billing = acct.type === 'chatgpt' ? 'subscription' : 'api_key'
-    const pick = matchListedModel(listed, options.model ?? ctx.agents.get(rec.agentId)?.model)
+    const bot = ctx.agents.get(rec.agentId)
+    const pick = matchListedModel(listed, options.model ?? bot?.codingModel ?? bot?.model) // the start's own model, else the Bot's coding model, else its chat model
     if (pick.model) curModel = pick.model
     if (pick.wanted && !pick.fromBot) options.stderr?.(`Codex does not offer ${pick.wanted}; using its own default\n`)
     // Not "Use my global Codex setup": every MCP server the owner configured is switched off by name (the plugin-provided ones are already gone, see ISOLATE).

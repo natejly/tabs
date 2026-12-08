@@ -20,7 +20,7 @@ import { matchListedModel } from './models.js'
 import { switchModel } from '../claude-code/modelswitch.js'
 import { limitsOf, resetAtOf } from './usage.js'
 import { asksEscalation, commandCall, mcpApprovalCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
-import { APPROVAL_POLICY, OWNER_GIT_NOTE, PROFILE_REFUSED } from './query.js'
+import { APPROVAL_POLICY, failure, OWNER_GIT_NOTE, PROFILE_REFUSED, usageLimitLine } from './query.js'
 import { denyPaths, PROFILE, profileConfig } from './profile.js'
 import { patchOutside } from './perm.js'
 import { contractFor } from '../claude-code/ship.js'
@@ -1082,6 +1082,17 @@ t('token deltas: a turn adds only its own spend to the session and to the usage 
   assert.equal(calls().length, 3)
 })
 
+t('the Bot\'s coding model is what Codex runs when the start names none, only when Codex lists it (the chat model is the fallback after it)', async (x) => {
+  const sent = (): unknown => lines().find((l) => l['thread/start'])?.['thread/start']?.model
+  x.ctx.agents.update(x.agentId, { codingModel: 'fake-codex-1' })
+  await idle(x, await x.start({ prompt: 'say hello' }))
+  assert.equal(sent(), 'fake-codex-1')
+  fs.rmSync(logFile, { force: true })
+  x.ctx.agents.update(x.agentId, { codingModel: 'grok-4.7-high' }) // a Cursor id: not in Codex's list, so Codex runs its own default
+  await idle(x, await x.start({ prompt: 'say hello' }))
+  assert.equal(sent(), undefined)
+})
+
 t('rate limits: the newest snapshot per session is kept, with when it resets', async (x) => {
   const id = await x.start({ prompt: 'say hello' })
   await idle(x, id)
@@ -1114,8 +1125,23 @@ t('model switch: Codex gets the new model and effort on the next turn/start only
 t('a usage-limit failure carries when the limit lifts, from the rate-limit snapshot, in the form the runner\'s limit wait reads', async (x) => {
   const id = await x.start({ prompt: 'LIMIT now' })
   await idle(x, id)
-  assert.match(x.get(id).error ?? '', /usage limit reached.*Resets at 2033-05-18T03:33:20\.000Z/)
+  const err = x.get(id).error ?? ''
+  assert.match(err, /usage limit reached.*Resets at 2033-05-18T03:33:20\.000Z/)
+  // the owner-visible sentence: one line, at most 160 characters, no "error" (the desktop shows anything else as "Something went wrong.")
+  assert.ok(err.length <= 160 && !/[\r\n]|error/i.test(err), err)
   assert.equal(resetAtOf(id), 2_000_000_000_000)
+})
+
+test('the usage-limit sentence is short, one line and free of the word error, whatever Codex says; the long text is not part of it', () => {
+  const long = `You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 6:30 PM.\nerror: rate_limit_error ${'x'.repeat(100)}`
+  assert.ok(long.length > 196)
+  const s = failure({ message: long, codexErrorInfo: 'usageLimitExceeded' })
+  assert.equal(s, 'Codex usage limit reached.')
+  const at = Date.parse('2033-05-18T03:33:20.000Z')
+  for (const line of [s, usageLimitLine(), usageLimitLine(at)]) assert.ok(line.length <= 160 && !/[\r\n]|error/i.test(line) && /usage limit reached/.test(line), line)
+  assert.equal(usageLimitLine(at), 'Codex usage limit reached. Resets at 2033-05-18T03:33:20.000Z')
+  assert.equal(usageLimitLine(undefined), 'Codex usage limit reached.')
+  assert.equal(failure({ message: 'boom' }), 'boom') // other failures are unchanged
 })
 
 /** Fails the test if the process gets an uncaught exception while `fn` runs (an unhandled `error` event is one). */
