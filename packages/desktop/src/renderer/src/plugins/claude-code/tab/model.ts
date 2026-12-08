@@ -15,8 +15,8 @@ export function phaseOf(s: Pick<CodeSession, 'phase' | 'state' | 'live' | 'files
   return s.files.length ? 'ready' : 'no_changes'
 }
 
-/** Claude Code and Codex enforce Ask first; Cursor's print mode has no approval hook, so the agent decides. Mirrors the server's `enforcesAsk` capability. */
-export const enforcesAsk = (s: Pick<CodeSession, 'engine'>): boolean => s.engine !== 'cursor-cli'
+/** Claude Code and Codex enforce Ask first; Cursor's print mode and Grok's headless mode have no approval hook, so the agent decides. Mirrors the server's `enforcesAsk` capability. */
+export const enforcesAsk = (s: Pick<CodeSession, 'engine'>): boolean => s.engine !== 'cursor-cli' && s.engine !== 'grok'
 
 /** A session is needs-you when it waits on an approval, a question or a post-restart resume. */
 export const needsYou = (s: Pick<CodeSession, 'waiting' | 'state'>): boolean => s.state === 'waiting' && !!s.waiting

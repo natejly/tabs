@@ -115,6 +115,39 @@ test('Cursor\'s own mcp__cursor__ tools are judged by the paths they name; other
   } finally { cleanup() }
 })
 
+test('a prompt that mentions a folder and holds backticks or $ is prose, not a path: only path tokens are judged (mcp__cursor__ and mcp__grok__)', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const prose = 'Make the title page red. Add `\\usepackage{xcolor}` and `\\definecolor{red}{rgb}{1,0,0}` to the preamble. Do not touch /.claude or /.cursor or /.codex or /.ssh or /.aws folders; cost is $5 and `echo $HOME` is not needed.'
+    for (const [engine, tool] of [['cursor-cli', 'mcp__cursor__task'], ['grok', 'mcp__grok__task']] as const) {
+      const rec = newRec(ctx.agents.ensureMain().id, wt, { engine })
+      assert.equal(needsHuman(ctx, rec, tool, { prompt: prose, description: 'LaTeX' }), undefined, `${tool} prose`)
+      assert.equal(needsHuman(ctx, rec, tool, { prompt: [prose], nested: { a: prose } }), undefined, `${tool} nested prose`)
+      // a path token that is itself a secret, or that holds a variable, a substitution or a backtick, still asks
+      assert.match(needsHuman(ctx, rec, tool, { prompt: `Open /home/nate/Thesis/.env.mac and \`summarize\` it.` }) ?? '', /rule asks/, `${tool} .env.mac`)
+      assert.match(needsHuman(ctx, rec, tool, { prompt: 'Do not read /.boathouse/server.json today' }) ?? '', /rule asks/, `${tool} .boathouse token`)
+      assert.match(needsHuman(ctx, rec, tool, { prompt: 'Read ${HOME}/.ssh/id_rsa please' }) ?? '', /rule asks/, `${tool} \${HOME}/.ssh`)
+      assert.match(needsHuman(ctx, rec, tool, { prompt: 'Run it in /tmp/$(id)/x now' }) ?? '', /rule asks/, `${tool} substitution`)
+      assert.match(needsHuman(ctx, rec, tool, { prompt: 'Run it in /tmp/`id`/x now' }) ?? '', /rule asks/, `${tool} backtick in path`)
+      assert.match(needsHuman(ctx, rec, tool, { prompt: 'Look at `~/.ssh/id_rsa`.' }) ?? '', /rule asks/, `${tool} code-span secret`)
+      assert.match(needsHuman(ctx, rec, tool, { path: '~/.aws/credentials' }) ?? '', /rule asks/, `${tool} single path`)
+      assert.match(needsHuman(ctx, rec, tool, { path: '/tmp/$X/y' }) ?? '', /shell variable/, `${tool} single path with $`)
+    }
+    // the other engine's prefix is not its own tool
+    assert.match(needsHuman(ctx, newRec(ctx.agents.ensureMain().id, wt, { engine: 'grok' }), 'mcp__cursor__task', { prompt: 'x' }) ?? '', /does not know/)
+    assert.match(needsHuman(ctx, newRec(ctx.agents.ensureMain().id, wt, { engine: 'cursor-cli' }), 'mcp__grok__task', { prompt: 'x' }) ?? '', /does not know/)
+    assert.match(needsHuman(ctx, newRec(ctx.agents.ensureMain().id, wt, { engine: 'grok' }), 'mcp__github__create_issue', { title: 'x' }) ?? '', /does not know/)
+  } finally { cleanup() }
+})
+
+test('Reads and commands that name a real secret still ask', () => {
+  asks(pi('Read', { file_path: '/home/nate/Thesis/.env.mac' }))
+  assert.match(classify(pi('Read', { file_path: '/home/nate/Thesis/.env.mac' })).why, /secrets or credentials/)
+  asks(pi('Read', { file_path: 'x/.env.mac' }))
+  asks(bash('cat ${HOME}/.ssh/id_rsa'))
+  asks(bash('cat "${HOME}/.ssh/id_rsa"'))
+})
+
 const cur = { engine: 'cursor-cli' }
 const notAsk = (x: PolicyInput, label = JSON.stringify(x.toolInput)) => assert.notEqual(classify(x).r, 'ask', label)
 

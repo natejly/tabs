@@ -98,13 +98,13 @@ export interface ClaudePlanSignin { phase: 'idle' | 'waiting' | 'done' | 'failed
 export interface PlanWindow { kind: string; label?: string; percent?: number; resetsAt?: number }
 export interface ClaudePlanWindow { kind: string; status: string; percent?: number; resetsAt?: number; label?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean; /** Every window the plan reports (the CLI's usage answer), else the last rate_limit_event per window. */ windows?: ClaudePlanWindow[] }
-/** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli and Cursor (the `cursor-agent` CLI) is plugins/cursor-cli. Records from the removed OpenCode, SDK-based Cursor (`cursor`) and ACP engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
-export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli'] as const
+/** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli and Cursor (the `cursor-agent` CLI) is plugins/cursor-cli and Grok (the `grok` CLI, engine id `grok`) is plugins/grok-cli. Records from the removed OpenCode, SDK-based Cursor (`cursor`) and ACP engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
+export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok'] as const
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
 /** Git hosts a coding session can open a pull/merge request on, each through its own official CLI (plugins/claude-code/forge). */
 export type CodeForge = 'github' | 'gitlab' | 'bitbucket' | 'azure' | 'forgejo'
 export const CODE_FORGE_LABELS: Record<CodeForge, string> = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket', azure: 'Azure DevOps', forgejo: 'Forgejo / Gitea' }
-export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'cursor-cli': 'Cursor' }
+export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'cursor-cli': 'Cursor', grok: 'Grok' }
 /** What a session's engine is called in copy; a record from before engines has none, and a removed engine (opencode, cursor, acp) shows its raw id. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code'] ?? String(s.engine)
 /** The stored engine as a current one: a removed engine's id reads as unset (Claude Code's built-in path). */
@@ -113,6 +113,8 @@ export const knownEngine = (e: unknown): CodeEngineId | undefined => ((CODE_ENGI
 export interface CodexStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** How Codex is signed in. A ChatGPT sign-in only runs attended chats. */ auth?: 'chatgpt' | 'apiKey'; plan?: string; /** The ChatGPT plan's rate-limit windows (5-hour, weekly), when signed in with ChatGPT and Codex reported them. */ windows?: PlanWindow[]; enabled: boolean; /** The models Codex offers (empty until it is installed). Ids are Codex's own, e.g. `gpt-5.1-codex`. */ models: { id: string; label: string; isDefault?: boolean }[] }
 /** What Settings shows about the Cursor CLI (`cursor-agent`). `ready` = installed and signed in with the owner's own Cursor login. */
 export interface CursorStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** The signed-in account's email, when `cursor-agent status` shows one. */ account?: string; enabled: boolean; /** The models the CLI lists (`auto` when it lists none). */ models: { id: string; label: string; isDefault?: boolean }[] }
+/** What Settings shows about the Grok CLI (`grok`). The same shape as the Cursor one: `ready` = installed and signed in with the owner's own login. */
+export type GrokStatus = CursorStatus
 /** In-app Codex sign-in (device code): the owner opens `url`, enters `code`, and Codex stores its own login. Boathouse never sees the token. */
 export interface CodexLogin { phase: 'idle' | 'waiting' | 'done' | 'failed'; url?: string; code?: string; error?: string }
 export type BillingSource = 'subscription' | 'api_key' | 'local'
@@ -536,6 +538,8 @@ export interface Agent {
   runOn?: RunOn | null
   /** Which coding engine this Bot's coding sessions run on. Missing = the global default (Settings > Models). */
   codingEngine?: CodeEngineId
+  /** The model this Bot's coding sessions use when the start names none: one the coding engine's own CLI lists. Missing = the engine's default (a chat `model` is only a fallback). */
+  codingModel?: string
   /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
   skipPermissions?: boolean
   /** This chat's permission step as an Autonomy level (`chatStepPatch`); overrides the global level for this chat only. Cleared by a new chat. */
@@ -610,7 +614,7 @@ export const ATTENDED_APPROVAL_TTL_MS = 43_200_000
 export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
 export type AgentInput = Partial<
   Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'runOn' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'codeRunsOn' | 'skipPermissions' | 'autonomy' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
-> & { /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto'; /** '' clears it (back to the global default). */ codingEngine?: CodeEngineId | '' }
+> & { /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto'; /** '' clears it (back to the global default). */ codingEngine?: CodeEngineId | ''; /** '' clears it (back to the engine's own default model). */ codingModel?: string }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
 export const CREW_COLORS = ['blue', 'green', 'amber', 'red', 'violet', 'gray'] as const

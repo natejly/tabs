@@ -1,6 +1,7 @@
 import { CODE_ENGINES, CODE_ENGINE_LABELS, type CodeEngineId } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { joinable, visibleTo } from './control.js'
+import { CLAUDE_ID, isClaudeModel } from './claudemodel.js'
 import { originOf, type Rec } from './store.js'
 
 /** The owner's words for how a session should run, mapped to values the engines know. Nothing here throws: a word we do not know falls back to the default with one line saying so. */
@@ -12,6 +13,7 @@ const has = (w: string, re: RegExp): boolean => re.test(w)
 
 const mapEngine = (w: string): CodeEngineId | undefined =>
   has(w, /\bcursor\b/) ? 'cursor-cli' // "cursor", "cursor cli", "cursor agent", "cursor-agent" (the hyphen is a space after norm)
+  : has(w, /\bgrok\b/) ? 'grok' // the `grok` CLI; never cursor (a Cursor session can pick a grok model by its own id)
   : has(w, /\bcodex\b|\bopenai\b|\bchatgpt\b|\bgpt\b/) ? 'codex'
   : has(w, /\bclaude\b|\banthropic\b|^cc$/) ? 'claude-code'
   : undefined
@@ -26,10 +28,8 @@ const mapEffort = (w: string): Effort | 'default' | undefined =>
   : undefined
 
 const ALIAS = /^(opus|sonnet|haiku|fable|best|default)$/
-const CLAUDE_ID = /^claude-[\w.-]{2,60}(\[1m\])?$/
 const MODEL_ID = /^[\w.:/#-]{2,80}$/
-/** Words Claude Code takes as a model whether or not the last probe listed it: an alias or a full claude-* id. */
-export const isClaudeModel = (id: string): boolean => /^(opus|sonnet|haiku|fable)(\[1m\])?$/.test(id) || CLAUDE_ID.test(id)
+export { isClaudeModel }
 /** Claude Code's "fable" alias can trail the newest Fable, so a named version becomes its full id ("fable 5.2" -> claude-fable-5-2). */
 const fableId = (m: string): string | undefined => { const v = /\b(fable|mythos)-?(\d{1,2})(?:[.-](\d{1,2}))?\b/.exec(m); return v ? `claude-${v[1]}-${v[2]}${v[3] ? `-${v[3]}` : ''}` : /\bfable\b/.test(m) ? 'fable' : undefined }
 
