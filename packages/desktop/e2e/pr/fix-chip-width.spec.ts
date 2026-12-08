@@ -5,11 +5,11 @@ import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 import { openNewTab, openStagePanel } from '../stage'
 
-// Inactive chips show their full site name while the strip has room; they shrink to a 128px floor (truncated name) as it runs out, then the strip scrolls. Fixture pages on *.localhost (loopback).
+// Inactive chips show the page's own title (as Chrome does, never a brand) while the strip has room; they shrink to a 128px floor (the tail fades) as it runs out, then the strip scrolls. Fixture pages on *.localhost (loopback); each host's document title is its host label.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/chip-width'
 let srv: http.Server, port = 0
 test.beforeAll(async () => {
-  srv = http.createServer((_q, res) => { res.setHeader('content-type', 'text/html'); res.end('<title>Fixture</title><body style="margin:0;background:#fff"><h1>page</h1>') })
+  srv = http.createServer((q, res) => { const host = (q.headers.host ?? '').replace(/:\d+$/, ''); res.setHeader('content-type', 'text/html'); res.end(`<title>${host}</title><body style="margin:0;background:#fff"><h1>page</h1>`) })
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
   port = (srv.address() as { port: number }).port
 })
@@ -27,9 +27,13 @@ test('inactive chips show their full names while there is room, then hold a 128p
   await page.mouse.move(400, 500); await page.waitForTimeout(400)
   const idle = rail.locator('.bs-tab:not(.on)')
   await expect(idle).toHaveCount(2)
-  const names = await idle.locator('.bs-site').allInnerTexts()
-  expect(names).toEqual(['YouTube', 'GitHub'])
-  for (const site of await idle.locator('.bs-site').all()) expect(await site.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true) // not truncated
+  const names = await idle.locator('.bs-title').allInnerTexts()
+  expect(names).toEqual(['youtube.localhost', 'github.localhost']) // the page titles, unmodified: no brand, no ellipsis
+  for (const t of await idle.locator('.bs-title').all()) {
+    expect(await t.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true) // fits
+    expect(await t.evaluate((e) => getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage || 'none'), 'a name that fits has no fade').toBe('none')
+  }
+  await expect(idle.locator('.bs-site')).toHaveCount(0)
   for (const c of await idle.all()) expect((await c.boundingBox())!.width).toBeLessThanOrEqual(160)
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-three-chips-${theme}.png` })
   // many more tabs: chips keep a 128px floor (a title stays readable) and the strip scrolls instead of shrinking them to a favicon; the chevron lists them
@@ -76,7 +80,7 @@ test('every tab kind keeps its label out of the × slot: new tab, file, subagent
     const cb = (await chip.boundingBox())!, x = await chip.locator('.bs-x').boundingBox()
     if (!x || x.width < 1) { expect(cb.width, `${kind} chip without a × is a favicon`).toBeLessThan(64); continue }
     expect(x.width, kind ?? '').toBeLessThanOrEqual(20.5)
-    for (const lab of await chip.locator('.bs-title:visible, .bs-site:visible').all()) { const lb = (await lab.boundingBox())!; expect(lb.x + lb.width, `${kind}: the label ends before the ×`).toBeLessThanOrEqual(x.x + 0.5) }
+    for (const lab of await chip.locator('.bs-title:visible').all()) { const lb = (await lab.boundingBox())!; expect(lb.x + lb.width, `${kind}: the label ends before the ×`).toBeLessThanOrEqual(x.x + 0.5) }
     expect(cb.x + cb.width - (x.x + x.width), `${kind}: the × is inside the chip`).toBeGreaterThanOrEqual(0)
   }
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-all-kinds-${theme}.png` })
