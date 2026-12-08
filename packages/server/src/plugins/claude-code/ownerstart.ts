@@ -58,7 +58,7 @@ export const TOO_SLOW = 'The check took too long. Try again.'
 const within = <T extends EngineStatus>(p: Promise<T>, ms: number): Promise<EngineStatus> => Promise.race([p, new Promise<EngineStatus>((r) => setTimeout(() => r({ ready: false, hint: TOO_SLOW, models: [] }), ms).unref())])
 
 /** The short model list for an engine on another computer: its own CLI picks the model (`default`); the real list is that computer's to give. */
-const REMOTE_MODELS: Partial<Record<CodeEngineId, EngineStatus['models']>> = { codex: [{ id: 'default', label: 'Default', isDefault: true }], 'cursor-cli': [{ id: 'auto', label: 'Auto', isDefault: true }] }
+const REMOTE_MODELS: Partial<Record<CodeEngineId, EngineStatus['models']>> = { codex: [{ id: 'default', label: 'Default', isDefault: true }], 'cursor-cli': [{ id: 'auto', label: 'Auto', isDefault: true }], grok: [{ id: 'default', label: 'Default', isDefault: true }] }
 
 /**
  * `remote`: the session runs on another computer, whose own Claude login is not checked from here (a failed sign-in shows up in the session's output).
