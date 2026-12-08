@@ -1,6 +1,6 @@
 import { fileSourceOf, fileTitle, isFileRef } from '../lib/htmlPage'
 import type { ReactNode, WheelEvent } from 'react'
-import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Agent } from '@boathouse/protocol'
 import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
@@ -24,7 +24,6 @@ import { isPinned, pinItemId, usePinnedSites } from '../lib/pinnedSites'
 import { pinTab } from '../lib/pinnedActions'
 import { Avatar } from '../ui'
 import { api } from '../api'
-import { tabSite } from '../../../shared/siteName'
 import { Favicon } from './Favicon'
 import { LayerPortal } from './BotWebHost'
 import { Icon, type IconName } from './icons'
@@ -84,12 +83,21 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   const isNew = useUnseenTabs().has(item.id) // opened in the background and not looked at yet
   const pending = usePendingApprovals()
   const needs = !!bot && !!pendingForTab(pending, item.botId, entry?.wc !== undefined ? `t${entry.wc}` : undefined, acted) // the Bot is waiting on you in this tab
-  const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
   useTabMeta() // a coding session's name and logo arrive after the tab opens
   const title = tabTitle(item)
   const owner = bot && item.kind === 'web' ? `Driven by ${bot.name}, in ${bot.name}'s browser` : ownerLine(item, bot?.name)
   const tip = [tabTip(item) ?? item.hint ?? title, owner].filter(Boolean).join('\n')
-  const site = url ? tabSite(url) : ''
+  const label = grouped && item.kind === 'codeview' ? title.split(' \u00b7 ')[0]! : title
+  const labelEl = useRef<HTMLSpanElement>(null)
+  const [fade, setFade] = useState(false) // the label's text does not fit: its tail fades (Chrome's FADE_TAIL); a name that fits is whole
+  useLayoutEffect(() => {
+    const el = labelEl.current
+    if (!el) return
+    const measure = () => setFade(el.scrollWidth > el.clientWidth)
+    measure()
+    const ro = new ResizeObserver(measure); ro.observe(el)
+    return () => ro.disconnect()
+  }, [label])
   const [fresh, setFresh] = useState(() => isFresh(item.id)) // a tab that just opened in the background shows for a moment
   useEffect(() => { if (!fresh) return; const t = setTimeout(() => setFresh(false), FRESH_MS); return () => clearTimeout(t) }, [fresh])
   const [mark, setMark] = useState<'before' | 'after' | null>(null) // the drop indicator: which edge the dragged tab would land on
@@ -103,7 +111,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose() } }}>
       <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={tip} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
         <span className="bs-ico"><TabGlyph item={item} bot={bot} size={16} />{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
-        <span className="bs-title truncate">{grouped && item.kind === 'codeview' ? title.split(' \u00b7 ')[0] : title}</span>{site && <span className="bs-site truncate">{site}</span>}
+        <span ref={labelEl} className="bs-title" data-fade={fade || undefined}>{label}</span>
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button>
       <button type="button" className="bs-x" aria-label={`Close tab ${title}`} tabIndex={on ? 0 : -1} onClick={onClose}><Icon name="x" size={10} /></button>
