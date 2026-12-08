@@ -1,0 +1,92 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Agent } from '@boathouse/protocol'
+import { useApp } from '../context'
+import { botStyleOf } from '../lib/botColor'
+import { webTarget } from '../../../shared/webUrl'
+import { Avatar, Button, MenuTrigger, type MenuEntry } from '../ui'
+import { Icon } from './icons'
+import { DownloadsButton } from './DownloadsButton'
+import { AddressBar, addressPlaceholder } from './AddressBar'
+import { useAddressSuggest } from './AddressSuggest'
+import './addressbar.css'
+
+/**
+ * The web tab's one toolbar row (as Chrome's): back, forward and reload, the address and search pill filling the rest, then the agent button.
+ * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
+ * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
+ */
+export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+  /** A pinned site's workspace: only back, forward, reload, the address, Find and the ⋯ menu (no Bot chip, point-at or downloads). */
+  slim?: boolean
+  onFind?(): void
+  /** The page's ⋯ menu (back, find, Chrome, sign-ins...). */
+  more: MenuEntry[]
+  /** The page tried to open a popup with no click behind it: a "Popup blocked" chip beside the address, answered with Allow once, Always allow this site, or Keep blocking. */
+  blocked?: { site: string; count: number; answer(a: boolean | null): void }
+  /** An HTML file shown as a page: a read-only "file" chip with its name stands where the address is, and View source swaps the page for the text. */
+  file?: { name: string; viewing: boolean; toggle(): void }
+  /** The tab's own Bot scope: a file opened from Downloads lands beside this tab. */
+  botId: string
+  /** The Stage item this toolbar belongs to. */
+  tabId: string
+  url: string
+  loading: boolean
+  nav: { back: boolean; fwd: boolean }
+  /** Bump to focus and select the address (⌘L, a new blank page). */
+  focusToken: number
+  bots: Agent[]
+  bot?: Agent
+  driver?: Agent
+  /** The owner is using the tab right now: the mark reads "You're driving". */
+  paused?: boolean
+  act: { back(): void; forward(): void; reload(): void; stop(): void; go(url: string): void }
+  /** Point-at mode is on. */
+  picking?: boolean
+  onPick(): void
+  onAsk(): void
+  onHand(): void
+  onTakeBack(): void
+}) {
+  const { settings } = useApp()
+  const input = useRef<HTMLInputElement>(null)
+  const [text, setText] = useState(url)
+  useEffect(() => { if (document.activeElement !== input.current) setText(url) }, [url]) // a page that navigates on its own updates the field, never what is being typed
+  useEffect(() => { if (focusToken) input.current?.focus() }, [focusToken])
+  // Typed text or a chosen row: webTarget says whether it is an address or a search.
+  const go = (v: string) => { const t = webTarget(v, settings.searchEngine); if (t) act.go(t.url) }
+  const sug = useAddressSuggest({ enabled: !driver, text, setText, url, tabId, ...(settings.searchEngine ? { engine: settings.searchEngine } : {}), input, go })
+  const items: MenuEntry[] = bot ? [
+    { label: `Ask ${bot.name} about this page`, icon: 'chat', disabled: !url, onSelect: onAsk },
+    ...(file ? [] : [{ label: `Hand this tab to ${bot.name}`, icon: 'share', disabled: !url, onSelect: onHand } as MenuEntry]),
+  ] : []
+  return (
+    <div className="wtb" role="toolbar" aria-label="Browser">
+      <Button variant="ghost" icon="chevron" className="wtb-back" aria-label="Back" tip="Back" disabled={!nav.back} onClick={act.back} />
+      <Button variant="ghost" icon="chevron" className="wtb-fwd" aria-label="Forward" tip="Forward" disabled={!nav.fwd} onClick={act.forward} />
+      <Button variant="ghost" icon={loading ? 'x' : 'routines'} aria-label={loading ? 'Stop loading' : 'Reload'} tip={loading ? 'Stop loading' : 'Reload'} disabled={!url} onClick={loading ? act.stop : act.reload} />
+      {file
+        ? <div className="wtb-file" role="group" aria-label="File page" title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />File</span><span className="wtb-file-name truncate">{file.name}</span></div>
+        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} page={url || undefined} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
+      {blocked && (
+        <MenuTrigger label="Popup blocked" side="bottom" align="end" items={[
+          { label: 'Allow this popup', icon: 'check', onSelect: () => blocked.answer(false) },
+          { label: `Always allow popups from ${blocked.site}`, icon: 'check', onSelect: () => blocked.answer(true) },
+          { label: 'Keep blocking', icon: 'x', onSelect: () => blocked.answer(null) },
+        ]}>{(p) => <Button {...p} variant="secondary" size="sm" className="wtb-popup" icon="warn" aria-label={`Popup blocked${blocked.count > 1 ? ` (${blocked.count})` : ''}: allow`} tip="This site tried to open a popup. Allow it?">Popup blocked{blocked.count > 1 ? ` (${blocked.count})` : ''} &mdash; Allow</Button>}</MenuTrigger>
+      )}
+      {file && <Button variant={file.viewing ? 'secondary' : 'ghost'} icon="code" className="wtb-source" aria-pressed={file.viewing} onClick={file.toggle}>{file.viewing ? 'View page' : 'View source'}</Button>}
+      {!slim && <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label="Point at an element" aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />}
+      {!slim && <DownloadsButton botId={botId} />}
+      {slim && <Button variant="ghost" icon="search" aria-label="Find in page" tip="Find in page" disabled={!url} onClick={onFind} />}
+      <MenuTrigger label="More" items={more} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" aria-label="More" tip="More" />}</MenuTrigger>
+      {!slim && (driver
+        ? <div className="wtb-drive bot-scope" style={botStyleOf(driver)} role="status" aria-label={paused ? `You are driving, ${driver.name} is paused` : `${driver.name} is driving`}>
+            <Avatar agent={driver} size={20} /><span className="wtb-drive-t truncate" title={paused ? `You're driving. ${driver.name} is paused.` : undefined}>{paused ? `You're driving. ${driver.name} is paused.` : `${driver.name} is driving`}</span>
+            <Button size="sm" onClick={onTakeBack}>Take back</Button>
+          </div>
+        : bot && <MenuTrigger label={`${bot.name}: hand off or ask about this page`} items={items} side="bottom" align="end">{(p) => (
+            <Button {...p} variant="ghost" className="wtb-agent bot-scope" style={botStyleOf(bot)} aria-label={`${bot.name}: hand off or ask about this page`} tip={`${bot.name}: hand off or ask about this page`}><Avatar agent={bot} size={20} /><span className="wtb-agent-t truncate">{bot.name}</span></Button>
+          )}</MenuTrigger>)}
+    </div>
+  )
+}
