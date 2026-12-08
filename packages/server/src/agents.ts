@@ -75,6 +75,7 @@ export class Agents {
     if (input.ambition) agent.ambition = input.ambition
     if (input.codeRunsOn === 'box' || input.codeRunsOn === 'mac') agent.codeRunsOn = input.codeRunsOn
     if (input.codingEngine && (CODE_ENGINES as readonly string[]).includes(input.codingEngine)) agent.codingEngine = input.codingEngine
+    if (typeof input.codingModel === 'string' && input.codingModel.trim()) agent.codingModel = input.codingModel.trim().slice(0, 120)
     if (input.agentBox) agent.agentBox = input.agentBox
     if (input.runOn === 'cloud' || input.runOn === 'local') agent.runOn = input.runOn
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
@@ -107,6 +108,7 @@ export class Agents {
     if (patch.ambition !== undefined) next.ambition = patch.ambition
     if (patch.planMode !== undefined) patch.planMode ? (next.planMode = true) : delete next.planMode
     if (patch.codingEngine !== undefined) patch.codingEngine && (CODE_ENGINES as readonly string[]).includes(patch.codingEngine) ? (next.codingEngine = patch.codingEngine) : delete next.codingEngine // '' = the global default
+    if (patch.codingModel !== undefined) typeof patch.codingModel === 'string' && patch.codingModel.trim() ? (next.codingModel = patch.codingModel.trim().slice(0, 120)) : delete next.codingModel // '' = the engine's own default
     if (patch.codeRunsOn !== undefined) patch.codeRunsOn === 'box' || patch.codeRunsOn === 'mac' ? (next.codeRunsOn = patch.codeRunsOn) : delete next.codeRunsOn // unset = the server's default (its sandbox on a Mac, the Bot's computer elsewhere)
     if (patch.autoMode !== undefined) next.autoMode = !!patch.autoMode // explicit false = the owner chose Normal; the migration and fresh() keep it
     if (patch.skipPermissions !== undefined) patch.skipPermissions ? (next.skipPermissions = true) : delete next.skipPermissions

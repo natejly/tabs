@@ -19,6 +19,9 @@ import { Crewmate } from './crewmate/Crewmate'
 import { MOOD_IDS, seedFromId, type Mood } from './crewmate/geometry'
 import { askConfirm, Field, Modal, Spinner, Switch, Button, Tip, Checkbox, Tabs } from '../ui'
 import { ModelField } from './ModelSelect'
+import { revalidateStartCoding, startEngines } from '../lib/startCoding'
+import { useCell } from '../lib/swrCell'
+import { codingModelOptions, keepCodingModel } from '../lib/codingModel'
 import { overrideOf } from '../lib/context'
 import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
 import { MemoryPage } from '../plugins/memory/SettingsMemory'
@@ -182,6 +185,10 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
   const [ambition, setAmbition] = useState<AmbitionLevel>(existing?.ambition ?? 'high')
   const [codeRunsOn, setCodeRunsOn] = useState<CodeRunsOn>(existing?.codeRunsOn ?? instance?.codeRunsOn ?? 'mac')
   const [codingEngine, setCodingEngine] = useState<CodeEngineId | ''>(existing?.codingEngine ?? '')
+  const [codingModel, setCodingModel] = useState(existing?.codingModel ?? '')
+  const engines = useCell(startEngines) // the New tab's start-engines list: each engine's own models (the CLI's, once it is ready)
+  useEffect(() => { void revalidateStartCoding() }, [])
+  const engineModels = codingEngine ? engines.value?.find((e) => e.id === codingEngine)?.models : undefined
   const [hbOn, setHbOn] = useState(initialPro.heartbeat.enabled)
   const [hbGate, setHbGate] = useState(!!initialPro.heartbeat.decisionsGate)
   const [hbMin, setHbMin] = useState(initialPro.heartbeat.everyMinutes)
@@ -265,9 +272,9 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
         ...roleFields({ value: role, owner: roleOwner, regen, creating: !existing }),
       }
       let saved
-      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(ambition !== (existing.ambition ?? 'high') ? { ambition } : {}), ...(codeRunsOn !== (existing.codeRunsOn ?? instance?.codeRunsOn ?? 'mac') ? { codeRunsOn } : {}), ...(codingEngine !== (existing.codingEngine ?? '') ? { codingEngine } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
+      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(ambition !== (existing.ambition ?? 'high') ? { ambition } : {}), ...(codeRunsOn !== (existing.codeRunsOn ?? instance?.codeRunsOn ?? 'mac') ? { codeRunsOn } : {}), ...(codingEngine !== (existing.codingEngine ?? '') ? { codingEngine } : {}), ...(codingModel !== (existing.codingModel ?? '') ? { codingModel } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
       else {
-        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(codeRunsOn !== (instance?.codeRunsOn ?? 'mac') ? { codeRunsOn } : {}), ...(codingEngine ? { codingEngine } : {}) })
+        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(codeRunsOn !== (instance?.codeRunsOn ?? 'mac') ? { codeRunsOn } : {}), ...(codingEngine ? { codingEngine } : {}), ...(codingModel ? { codingModel } : {}) })
         const plugins = applyToolChoices(saved.plugins ?? [], shownTools)
         if (JSON.stringify(plugins) !== JSON.stringify(saved.plugins ?? [])) saved = await api.updateAgent(saved.id, { plugins })
         if (proChanged) {
@@ -491,7 +498,8 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
                   </div>
                 </fieldset>
                 <Field setting="models.per-bot" label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
-                <Field setting="models.per-bot-coding-engine" label="Coding engine">{(id) => <><select id={id} value={codingEngine} onChange={(e) => setCodingEngine(e.target.value as CodeEngineId | '')}><option value="">Use default</option>{CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}</select><span className="hint desc">Which CLI runs this Bot's coding sessions. The default is in {SETTINGS_PATHS.codingAgents}.</span></>}</Field>
+                <Field setting="models.per-bot-coding-engine" label="Coding engine">{(id) => <><select id={id} value={codingEngine} onChange={(e) => { const next = e.target.value as CodeEngineId | ''; setCodingEngine(next); setCodingModel((m) => keepCodingModel(m, next ? engines.value?.find((x) => x.id === next)?.models : undefined)) }}><option value="">Use default</option>{CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}</select><span className="hint desc">Which CLI runs this Bot's coding sessions. The default is in {SETTINGS_PATHS.codingAgents}.</span></>}</Field>
+                <Field setting="models.per-bot-coding-model" label="Coding model">{(id) => <><select id={id} value={codingModel} disabled={!codingEngine} onChange={(e) => setCodingModel(e.target.value)}><option value="">Engine default</option>{codingModelOptions(codingModel, engineModels).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select><span className="hint desc">{codingEngine ? "The model this engine's CLI uses for this Bot's coding sessions, from the models it lists. A session started with its own model keeps that one." : 'Pick a coding engine first: each engine lists its own models.'}</span></>}</Field>
                 <Field label="Ambition">{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.</span></>}</Field>
                 <Field label="Code mode runs on">{(id) => <><select id={id} value={codeRunsOn} onChange={(e) => setCodeRunsOn(e.target.value as CodeRunsOn)}><option value="mac">Server sandbox ({instanceLabel(instance)})</option><option value="box">Bot's computer</option></select><span className="hint desc">Where the Bot's scripts run. The server sandbox works for every Bot, with no network, files or secrets, when {instanceLabel(instance)} supports it. Bot's computer needs Bot computers turned on for this Bot. If the first is not available the other is used.</span></>}</Field>
                 {existing && <BotPermissions agent={agents.find((a) => a.id === existing.id) ?? existing} devMode={devMode} onSaved={refreshAgents} />} {/* live row: the editor's own copy is from when it opened, so a Remove would not show */}

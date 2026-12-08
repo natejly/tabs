@@ -63,7 +63,7 @@ const codexServer = (acct: 'apiKey' | 'chatgpt' | null = 'apiKey') => (m: Record
   }
 }
 
-function world(have = { codex: true, cursor: true }, acct: 'apiKey' | 'chatgpt' | null = 'apiKey') {
+function world(have: { codex: boolean; cursor: boolean; grok?: boolean } = { codex: true, cursor: true }, acct: 'apiKey' | 'chatgpt' | null = 'apiKey') {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   setClaudeCliState(async () => true)
   setup(ctx, CWD, { repos: [{ id: 'r1', label: 'Repo', path: CWD, base: 'origin/main', machineId: 'mac' }] })
@@ -76,6 +76,7 @@ function world(have = { codex: true, cursor: true }, acct: 'apiKey' | 'chatgpt' 
     let out = '', code = 0
     if (/command -v codex/.test(cmd)) { if (have.codex) out = '/opt/homebrew/bin/codex'; else code = 1 }
     else if (/command -v cursor-agent/.test(cmd)) { if (have.cursor) out = '/Users/nate/.local/bin/cursor-agent'; else code = 1 }
+    else if (/command -v grok/.test(cmd)) { if (have.grok !== false) out = '/Users/nate/.local/bin/grok'; else code = 1 }
     else if (/tabs-codex/.test(cmd) && /mkdir/.test(cmd)) out = `${HOME}\n${HOME}/.cache/tabs-codex/${/tabs-codex\/([\w-]+)/.exec(cmd)![1]}\n`
     else if (cmd === 'printf %s "$HOME"') out = HOME
     else if (/--help/.test(cmd)) out = HELP
@@ -114,7 +115,7 @@ function world(have = { codex: true, cursor: true }, acct: 'apiKey' | 'chatgpt' 
   }
 }
 type W = ReturnType<typeof world>
-const owner = (w: W, engine: 'codex' | 'cursor-cli', extra: Record<string, unknown> = {}) => create(w.ctx, { agentId: w.agentId, source: 'user', origin: 'user', repoId: 'r1', prompt: 'do it', machineId: 'mac', worktree: 'none', engine, ...extra }) as Promise<Rec>
+const owner = (w: W, engine: 'codex' | 'cursor-cli' | 'grok', extra: Record<string, unknown> = {}) => create(w.ctx, { agentId: w.agentId, source: 'user', origin: 'user', repoId: 'r1', prompt: 'do it', machineId: 'mac', worktree: 'none', engine, ...extra }) as Promise<Rec>
 const hasEnvLeak = (env: Record<string, string | undefined>): string[] => Object.keys(env).filter((k) => /^(PATH|USER|CODEX_HOME|OPENAI_.*|CODEX_API_KEY|CURSOR_.*|XDG_.*)$/.test(k) || /(KEY|TOKEN|SECRET)/i.test(k))
 
 afterEach(() => { for (const e of ['codex', 'cursor-cli'] as const) registeredEngine(e)!.runsRemote = true })
@@ -176,7 +177,7 @@ test('start-engines for another computer: its own server\'s list when linked, th
     startEnginesRoutes(app, w.ctx)
     const get = async (q: string) => (await (await app.request(`/api/claude-code/start-engines${q}`)).json()) as StartEnginesRes
     const probed = await get('?machineId=mac')
-    assert.deepEqual(probed.engines.map((e) => [e.id, e.ready]), [['claude-code', true], ['codex', true], ['cursor-cli', true]])
+    assert.deepEqual(probed.engines.map((e) => [e.id, e.ready]), [['claude-code', true], ['codex', true], ['cursor-cli', true], ['grok', true]])
     assert.ok(w.cmds.some((c) => /command -v codex/.test(c)))
     // linked: the peer's own list is what a start will run
     w.ctx.store<PeerRow>('claude_code_peers').put({ id: 'p1', name: 'mac-server', url: 'http://127.0.0.1:1', tokenSealed: seal(w.ctx.cfg.dataRoot, 'tok'), pairedAt: 1, machine: { id: 'mac', label: MAC, platform: 'darwin' }, bound: true })
@@ -272,6 +273,22 @@ test('owner start: Cursor runs print mode there, flags from that computer\'s own
     assert.equal(o.args.at(-1), 'do it')
     assert.ok(w.cmds.some((c) => /cursor-agent' --help/.test(c)) && w.cmds.some((c) => /cursor-agent' models/.test(c)), 'help and models asked of that computer, not read here')
     assert.deepEqual(sessions(w.ctx).get(rec.id)!.remoteRun, { rid: 'rid-1', machineId: 'mac', off: 0 })
+  } finally { await w.done() }
+})
+
+test('owner start: Grok runs headless there (its own `grok`, HOME only, stdin closed, the prompt after `--`), models asked of that computer', async () => {
+  const w = world()
+  try {
+    const rec = await owner(w, 'grok')
+    assert.deepEqual([rec.remote, rec.machineId, rec.engine], [true, 'mac', 'grok'])
+    await waitFor(() => w.spawned.length === 1)
+    const o = w.spawned[0]!
+    assert.deepEqual([o.machineId, o.command, o.lookup, o.cwd, o.authorizedBy, o.replay], ['mac', 'grok', true, CWD, 'approval', false])
+    assert.deepEqual(o.args.slice(0, 3), ['-p', '--output-format', 'streaming-messages-json'])
+    assert.ok(o.args.includes('--allow') && !o.args.includes('--always-approve') && !o.args.includes('--yolo'))
+    assert.deepEqual(o.env, { HOME, GROK_DISABLE_AUTOUPDATER: '1' })
+    assert.deepEqual(o.args.slice(-2), ['--', 'do it'])
+    assert.ok(w.cmds.some((c) => /grok' models/.test(c)), 'models asked of that computer, not read here')
   } finally { await w.done() }
 })
 

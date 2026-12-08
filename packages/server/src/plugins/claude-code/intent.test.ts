@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { pickSession, readIntent } from './intent.js'
+import { pickSession, readIntent, switchPhrase } from './intent.js'
 
 test('pickSession: a unique id prefix (the short id a Bot quotes) picks that session; an ambiguous or too short one does not', () => {
   const mk = (id: string, title: string) => ({ id, title, repoId: 'r', state: 'idle', createdAt: 1, discardedAt: undefined }) as never
@@ -16,6 +16,10 @@ const r = (i: Record<string, string>, on: 'claude-code' | 'codex' = 'claude-code
 
 test('engine words: names, spellings and brands map; an unknown word is a note, never an error', () => {
   for (const [w, id] of [['codex', 'codex'], ['Use Codex', 'codex'], ['OpenAI', 'codex'], ['chatgpt', 'codex'], ['claude', 'claude-code'], ['Claude Code', 'claude-code']] as const) assert.equal(r({ engine: w }).engine, id, w)
+  for (const [w, id] of [['grok', 'grok'], ['Grok CLI', 'grok'], ['grok-cli', 'grok'], ['cursor', 'cursor-cli'], ['Cursor agent', 'cursor-cli'], ['cursor-agent', 'cursor-cli']] as const) assert.equal(r({ engine: w }).engine, id, w) // grok is its own engine; cursor stays cursor-cli
+  assert.equal(r({ engine: 'grok', model: 'grok-4.7' }).model, 'grok-4.7')
+  assert.deepEqual(switchPhrase('continue this on grok'), { engine: 'grok' })
+  assert.deepEqual(switchPhrase('switch it to cursor with grok-4.7'), { engine: 'cursor', model: 'grok-4.7' })
   for (const w of ['default', 'whatever', '']) assert.deepEqual([r({ engine: w }).engine, r({ engine: w }).notes], [undefined, []], w)
   const u = r({ engine: 'windsurf' })
   assert.equal(u.engine, undefined)

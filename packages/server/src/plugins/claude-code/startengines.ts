@@ -37,7 +37,7 @@ const entries = new WeakMap<Ctx, Entry>()
 function fingerprint(ctx: Ctx): string {
   const claude = (() => { try { const p = runnerEnv.resolveCli(config(ctx).cliPath); return p ? `${p}:${fs.statSync(p).mtimeMs}` : 'sdk' } catch { return 'missing' } })()
   const others = registeredEngines().map((e) => { try { return `${e.id}=${e.fingerprint?.(ctx) ?? ''}` } catch { return `${e.id}=?` } }).join(',')
-  return [claude, others, `off:${['claude-code', 'codex-cli', 'cursor-cli'].filter((id) => ctx.plugins.isOff(id)).join('+')}`, `cli:${config(ctx).cliPath ?? ''}`].join('|')
+  return [claude, others, `off:${['claude-code', 'codex-cli', 'cursor-cli', 'grok-cli'].filter((id) => ctx.plugins.isOff(id)).join('+')}`, `cli:${config(ctx).cliPath ?? ''}`].join('|')
 }
 
 function entry(ctx: Ctx): Entry {

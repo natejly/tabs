@@ -48,7 +48,7 @@ export const dayOf = (ms: number, timeZone: string): string => {
 
 /** Who paid: the ChatGPT or Claude plan, Claude Code, local, or an API key of the model's provider. */
 export const payerOf = (billing: BillingSource, model: string, source: string): string =>
-  source === 'claude-code' ? 'claude_code' : source === 'codex' || source === 'cursor' ? source : billing === 'subscription' ? (providerOf(model) === 'claude-cli' ? 'claude_plan' : 'chatgpt_plan') : billing === 'local' ? 'local' : `${providerOf(model)}_key`
+  source === 'claude-code' ? 'claude_code' : source === 'codex' || source === 'cursor' || source === 'grok' ? source : billing === 'subscription' ? (providerOf(model) === 'claude-cli' ? 'claude_plan' : 'chatgpt_plan') : billing === 'local' ? 'local' : `${providerOf(model)}_key`
 
 const usd = (n: number) => `$${n.toFixed(2)}`
 
