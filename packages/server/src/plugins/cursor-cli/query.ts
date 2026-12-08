@@ -157,8 +157,10 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
       let why: string | undefined
       try { why = afterTheFact.needsHuman?.(ctx, rec, name, input) } catch { why = undefined }
       if (!why) return false
-      tripped = `Stopped: Cursor started a call Tabs would have asked about (${why}). Tabs killed it as soon as it noticed, but the call may already have run. Check the folder and git status.`
-      options.stderr?.(`${tripped}\n`)
+      const long = `Stopped: Cursor started a call Tabs would have asked about (${why}). Tabs killed it as soon as it noticed, but the call may already have run. Check the folder and git status.`
+      const short = `Cursor stopped this turn: ${why}.` // one short line without the word "error": the Mac app hides any error over 160 characters
+      tripped = short.length <= 160 && !/[\r\n]|error/i.test(short) ? short : 'Cursor stopped this turn.'
+      options.stderr?.(`${long}\n`)
       kill()
       return true
     }
