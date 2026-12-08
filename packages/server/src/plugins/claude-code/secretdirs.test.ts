@@ -114,3 +114,30 @@ test('Cursor\'s own mcp__cursor__ tools are judged by the paths they name; other
     assert.match(needsHuman(ctx, cur, 'mcp__github__create_issue', { title: 'x' }) ?? '', /does not know/)
   } finally { cleanup() }
 })
+
+const cur = { engine: 'cursor-cli' }
+const notAsk = (x: PolicyInput, label = JSON.stringify(x.toolInput)) => assert.notEqual(classify(x).r, 'ask', label)
+
+test('cursor-cli reads its own ~/.cursor state, but sign-in files, writes and other secret folders still ask', () => {
+  for (const sp of ['~/.cursor', `${home}/.cursor`, '~/.cursor/', path.relative(wt, path.join(home, '.cursor'))]) { notAsk(pi('Glob', { pattern: '**/*grok*', path: sp }, cur), `Glob ${sp}`); notAsk(pi('LS', { path: sp }, cur), `LS ${sp}`) }
+  for (const f of ['~/.cursor/cli-config.json', path.join(home, '.cursor', 'cli-config.json')]) notAsk(pi('Read', { file_path: f }, cur), `Read ${f}`)
+  for (const f of ['~/.cursor/sdk/auth.json', path.join(home, '.cursor', 'auth.json'), '~/.cursor/credentials.json', '~/.cursor/x/credentials.json']) asks(pi('Read', { file_path: f }, cur), `Read ${f}`)
+  asks(pi('Write', { file_path: '~/.cursor/projects/x/notes.md', content: 'x' }, cur), 'Write under ~/.cursor/projects')
+  asks(pi('Write', { file_path: '~/.cursor/cli-config.json', content: 'x' }, cur), 'Write ~/.cursor/cli-config.json')
+  asks(bash('cat ~/.ssh/id_rsa'), 'Bash cat id_rsa'); asks(pi('Bash', { command: 'cat ~/.ssh/id_rsa' }, cur), 'cursor Bash cat id_rsa')
+  for (const d of ['.ssh', '.aws', '.codex', '.claude', '.config/gh']) asks(pi('Read', { file_path: `~/${d}/x` }, cur), `cursor Read ~/${d}/x`)
+  // the exception is the Cursor engine's alone
+  for (const sp of ['~/.cursor', '~/.cursor/cli-config.json']) { asks(pi('Glob', { pattern: '*', path: sp }), `no engine ${sp}`); asks(pi('Read', { file_path: sp }, { engine: 'claude-code' }), `claude ${sp}`); asks(pi('Read', { file_path: sp }, { engine: 'codex-cli' }), `codex ${sp}`) }
+})
+
+test('the after-the-fact check lets a cursor-cli search of ~/.cursor run, and still flags it for other engines', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const input = { pattern: '**/*grok*', path: path.join(home, '.cursor') }
+    const rec = newRec(ctx.agents.ensureMain().id, wt)
+    assert.match(needsHuman(ctx, rec, 'Glob', input) ?? '', /rule asks/)
+    assert.match(needsHuman(ctx, { ...rec, engine: 'claude-code' }, 'Glob', input) ?? '', /rule asks/)
+    assert.equal(needsHuman(ctx, { ...rec, engine: 'cursor-cli' }, 'Glob', input), undefined)
+    assert.match(needsHuman(ctx, { ...rec, engine: 'cursor-cli' }, 'Read', { file_path: path.join(home, '.cursor', 'sdk', 'auth.json') }) ?? '', /rule asks/)
+  } finally { cleanup() }
+})

@@ -20,7 +20,7 @@ import { fetchNeedsAsk, pii, trustedUrl, urlParts } from '../web/gate.js'
 import { raceAbort, triage } from '../../decisions.js'
 import { forgeRule } from './forge/index.js'
 
-export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string; /** The HOME the session's shell really sees, when an engine gives it a private one (`~` and $HOME resolve here, not to the owner's). */ home?: string; /** The server's data folder (server.json holds the owner token). */ dataRoot?: string; /** Where relative paths resolve from when a `cd` earlier in the command moved away from `cwd`. */ from?: string }
+export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string; /** The HOME the session's shell really sees, when an engine gives it a private one (`~` and $HOME resolve here, not to the owner's). */ home?: string; /** The server's data folder (server.json holds the owner token). */ dataRoot?: string; /** Where relative paths resolve from when a `cd` earlier in the command moved away from `cwd`. */ from?: string; /** The session's engine: cursor-cli reads its own ~/.cursor state (secretDirOf). Unset = no engine exception. */ engine?: string }
 export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string; /** Judge's plain-English what/why. */ intent?: string }
 type Rule = 'allow' | 'gray' | 'ask' | 'deny'
 type R = { r: Rule; why: string; /** Sends data off this machine (network, deploy, push, remote copy). */ out?: boolean; /** Sends data out only in a tainted session (gh pr create, publish, a socket one-liner): a Skip floor there. */ ts?: boolean }
@@ -36,11 +36,15 @@ const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ 
 const OPEN_UNDER_CLAUDE = ['skills', 'commands', 'agents', 'plugins'].map((d) => path.join(os.homedir(), '.claude', d))
 /** The Cursor CLI's own session state (transcripts per project), not sign-in: open to read like the shared ~/.claude folders. The rest of ~/.cursor stays secret. */
 const OPEN_UNDER_CURSOR = [path.join(os.homedir(), '.cursor', 'projects')]
+/** The Cursor CLI session's own folder: it reads its own state there (a search of ~/.cursor), which no other engine may. Sign-in files still ask, and writes still ask (outside the worktree). */
+const CURSOR_HOME = path.join(os.homedir(), '.cursor')
+const CURSOR_CRED = /^(auth|credentials)\.json$/
 /** The secret folder this path is, or is under, by its plain or its real (symlink-resolved) spelling. A path inside the task's own worktree is the worktree's, even when the data folder happens to contain it. */
 function secretDirOf(i: PolicyInput, abs: string, rl: string): string | undefined {
   const own = real(path.resolve(i.cwd))
   const open = [...OPEN_UNDER_CLAUDE, ...OPEN_UNDER_CURSOR].flatMap((d) => [d, real(d)]).some((d) => under(rl, d) || under(abs, d))
   if (open) return undefined
+  if (i.engine === 'cursor-cli' && [abs, rl].every((x) => [CURSOR_HOME, real(CURSOR_HOME)].some((d) => under(x, d))) && ![abs, rl].some((x) => CURSOR_CRED.test(path.basename(x)))) return undefined
   // The owner's credential folders under home win over "inside the worktree": a session whose folder is HOME (or holds one of them) still asks for `.codex/auth.json`. Only the data root (a worktree that sits inside it) is the worktree's own.
   const home = HOME_SECRET_DIRS.flatMap((d) => { const f = path.join(os.homedir(), d); return [f, real(f)] }).find((d) => (under(abs, d) || under(rl, d)) && !(own !== d && under(own, d) && under(rl, own))) // a session whose own folder is inside one (worktrees under ~/.codex/worktrees) owns what is under that folder, but nothing else in it
   const hit = home ?? (under(rl, own) ? undefined : secretRoots(i).find((d) => under(abs, d) || under(rl, d)))
@@ -853,7 +857,7 @@ export const namesProfileVar = (input: Record<string, unknown>): boolean => {
   const re = new RegExp(`\\b(${PROFILE_VARS.join('|')})\\b`)
   return Object.entries(input).some(([k, v]) => typeof v === 'string' && !(fileTool && FILE_TEXT.has(k)) && re.test(k === 'command' ? stripInertHeredocs(v) : v)) // the name anywhere, `$` or not: ${CODEX_HOME%/}, ${!v}, $(printenv CODEX_HOME)
 }
-export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput: withProfileVars(ctx, rec, toolInput), cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch, ...(ctx.cfg.dataRoot ? { dataRoot: ctx.cfg.dataRoot } : {}), ...(rec.privateHome ? { home: rec.privateHome } : {}) })
+export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput: withProfileVars(ctx, rec, toolInput), cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch, ...(ctx.cfg.dataRoot ? { dataRoot: ctx.cfg.dataRoot } : {}), ...(rec.privateHome ? { home: rec.privateHome } : {}), ...(rec.engine ? { engine: rec.engine } : {}) })
 const ANSWERED = new Set(['AskUserQuestion', 'ExitPlanMode']) // only PreToolUse can answer these
 
 /**
