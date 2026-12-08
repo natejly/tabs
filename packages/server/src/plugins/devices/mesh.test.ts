@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import type { AddressInfo } from 'node:net'
+import path from 'node:path'
+import { test } from 'node:test'
+import { serve } from '@hono/node-server'
+import type { MeshJoinResponse, MeshView } from '@boathouse/protocol'
+import { ensureToken } from '../../config.js'
+import { createApp } from '../../http.js'
+import { open } from '../../secrets.js'
+import { addMac, FakeClaude, makeCtx } from '../../testutil.js'
+import { flushMeshOutbox, meshIdle, setMeshEnv } from './mesh.js'
+
+type Node = Awaited<ReturnType<typeof node>>
+/** One in-process server on 127.0.0.1; `stop`/`start` take it offline and bring it back on the same port. */
+async function node(name: string) {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.settings.put({ instanceName: name }, 'owner')
+  const token = ensureToken(root)
+  const app = createApp(ctx, token)
+  let server: import('node:http').Server
+  let port = 0
+  const start = async () => { server = serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }) as import('node:http').Server; await new Promise((r) => server.once('listening', r)); port = (server.address() as AddressInfo).port }
+  await start()
+  const n = {
+    ctx, root, token, get base() { return `http://127.0.0.1:${port}` },
+    stop: async () => { server.closeAllConnections(); await new Promise((r) => server.close(r)) },
+    start,
+    close: () => { server.closeAllConnections(); server.close(); cleanup() },
+    req: (method: string, p: string, body?: unknown, tok: string | null = token) => fetch(n.base + p, { method, headers: { 'content-type': 'application/json', ...(tok ? { authorization: `Bearer ${tok}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
+    json: async <T = any>(method: string, p: string, body?: unknown, tok: string | null = token): Promise<{ status: number; body: T }> => { const r = await n.req(method, p, body, tok); return { status: r.status, body: (await r.json().catch(() => null)) as T } }, // eslint-disable-line @typescript-eslint/no-explicit-any
+  }
+  return n
+}
+const seen = new Set<string>() // every token and code the tests handle, for the audit check at the end
+
+async function code(n: Node, o: { grant?: 'owner' | 'device'; scope?: 'code' | 'mesh' } = {}): Promise<string> {
+  const r = await n.json<{ code: string }>('POST', '/api/devices/pair/start', { url: 'http://100.64.0.9', grant: o.grant ?? 'device', ...(o.scope ? { scope: o.scope } : {}) })
+  assert.equal(r.status, 200)
+  seen.add(r.body.code)
+  return r.body.code
+}
+async function pair(n: Node, platform = 'ios', o: { grant?: 'owner' | 'device'; scope?: 'code' | 'mesh' } = {}): Promise<{ deviceId: string; deviceToken: string }> {
+  const r = await fetch(n.base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: await code(n, o), label: 'Nate phone', platform }) })
+  assert.equal(r.status, 200)
+  const b = (await r.json()) as { deviceId: string; deviceToken: string }
+  seen.add(b.deviceToken)
+  return b
+}
+const link = async (a: Node, b: Node) => a.json<{ id: string; name: string }>('POST', '/api/mesh/peers', { url: b.base, code: await code(b, { grant: 'owner', scope: 'mesh' }), reverseUrl: a.base })
+/** Our token for the peer, opened from the sealed record (what the server itself would send). */
+const tokenFor = (a: Node, peerId: string): string => { const t = open(a.ctx.cfg.dataRoot, a.ctx.store<{ id: string; tokenSealed: string }>('mesh_peers').get(peerId)!.tokenSealed); seen.add(t); return t }
+const idOf = async (n: Node) => ((await n.json<MeshView>('GET', '/api/mesh')).body.serverId)
+const live = (n: Node) => n.ctx.store<{ id: string; revokedAt?: number; meshOrigin?: unknown }>('devices').list().filter((r) => !r.revokedAt)
+
+test('link: only a mesh code links; a mesh token reaches only the peer routes; other tokens get nothing new', async () => {
+  const a = await node('mac'), b = await node('sliger')
+  try {
+    const bId = await idOf(b)
+    // a plain owner code and a code-scoped one are refused, and the token they minted on B is released
+    const plain = await a.json('POST', '/api/mesh/peers', { url: b.base, code: await code(b, { grant: 'owner' }) })
+    assert.equal(plain.status, 400)
+    assert.match(plain.body.error, /pnpm pair --link/)
+    const scoped = await a.json('POST', '/api/mesh/peers', { url: b.base, code: await code(b, { grant: 'owner', scope: 'code' }) })
+    assert.equal(scoped.status, 400)
+    assert.equal(live(b).length, 0)
+    assert.equal((await b.json('POST', '/api/devices/pair/start', { url: 'http://100.64.0.9', grant: 'device', scope: 'mesh' })).status, 400) // a link code is an owner code
+    assert.equal((await a.json('POST', '/api/mesh/peers', { url: 'http://example.com', code: '1' })).status, 400) // http outside loopback and the tailnet
+    assert.equal((await a.json('POST', '/api/mesh/peers', { url: b.base, code: '00000000' })).status, 400) // wrong code
+
+    const ok = await link(a, b)
+    assert.equal(ok.status, 200, JSON.stringify(ok.body))
+    assert.deepEqual([ok.body.id, ok.body.name], [bId, 'sliger'])
+    assert.equal(JSON.stringify(ok.body).includes('tokenSealed'), false)
+    assert.equal((await a.json<unknown[]>('GET', '/api/mesh/peers')).body.length, 1)
+    const back = await b.json<{ id: string }[]>('GET', '/api/mesh/peers') // B holds a token for A too (hello)
+    assert.deepEqual(back.body.map((p) => p.id), [await idOf(a)])
+    assert.equal((await a.json('POST', '/api/mesh/peers', { url: a.base, code: await code(a, { grant: 'owner', scope: 'mesh' }) })).status, 400) // not itself
+
+    // A's link token for B: reaches /api/mesh/self and nothing else
+    const lt = tokenFor(a, bId)
+    assert.equal((await b.json('GET', '/api/mesh/self', undefined, lt)).status, 200)
+    for (const p of ['/api/agents', '/api/settings', '/api/mesh', '/api/mesh/peers', '/api/devices']) assert.ok([401, 403].includes((await b.json('GET', p, undefined, lt)).status), p)
+    assert.equal((await b.json('POST', '/api/mesh/join', {}, lt)).status, 403)
+    assert.equal((await b.json('POST', '/api/mesh/peers', { url: a.base, code: '1' }, lt)).status, 403)
+    assert.equal((await b.json('GET', '/api/devices/me', undefined, lt)).status, 200) // its own upkeep
+    // no token, and a code-scoped token
+    assert.equal((await b.json('GET', '/api/mesh', undefined, null)).status, 401)
+    assert.equal((await b.json('GET', '/api/mesh/self', undefined, null)).status, 401)
+    const cs = await pair(b, 'linux', { grant: 'owner', scope: 'code' })
+    for (const p of ['/api/mesh', '/api/mesh/self', '/api/mesh/peers']) assert.equal((await b.json('GET', p, undefined, cs.deviceToken)).status, 403, p)
+    // an unlinked owner-grant device with no scope is not a peer either
+    const og = await pair(b, 'linux', { grant: 'owner' })
+    assert.equal((await b.json('GET', '/api/mesh/self', undefined, og.deviceToken)).status, 403)
+    // a phone cannot link or unlink
+    const ph = await pair(a)
+    assert.equal((await a.json('POST', '/api/mesh/peers', { url: b.base, code: '1' }, ph.deviceToken)).status, 403)
+    assert.equal((await a.json('DELETE', `/api/mesh/peers/${bId}`, undefined, ph.deviceToken)).status, 403)
+    assert.equal((await a.json('PUT', '/api/mesh/self', { main: true }, ph.deviceToken)).status, 403)
+    // main flag
+    assert.equal((await a.json('PUT', '/api/mesh/self', { main: true })).body.main, true)
+    assert.equal((await b.json<MeshView>('GET', '/api/mesh')).body.servers[0]!.main, false)
+  } finally { a.close(); b.close() }
+})
+
+test('discovery and join: the phone sees both servers, joins once, and revoking on either side kills every token', async () => {
+  const a = await node('mac'), b = await node('sliger')
+  try {
+    const aId = await idOf(a), bId = await idOf(b)
+    assert.equal((await link(a, b)).status, 200)
+    addMac(b.ctx, 'srv-box')
+    setMeshEnv(b.ctx, { dns: 'sliger.tail1234.ts.net', tailnetIp: '100.64.1.2', port: 4100 })
+    setMeshEnv(a.ctx, { dns: null, tailnetIp: null })
+    const phone = await pair(a)
+    const view = (await a.json<MeshView>('GET', '/api/mesh', undefined, phone.deviceToken)).body
+    assert.equal(view.serverId, aId)
+    assert.deepEqual(view.servers.map((s) => [s.id, s.self, s.online, s.kind]), [[aId, true, true, 'server'], [bId, false, true, 'server']])
+    const sb = view.servers[1]!
+    assert.deepEqual(sb.addresses.map((x) => [x.kind, x.url]), [['magicdns', 'http://sliger.tail1234.ts.net:4100'], ['tailnet', 'http://100.64.1.2:4100']])
+    assert.deepEqual([sb.magicDns, sb.tailnetIp, sb.port], ['sliger.tail1234.ts.net', '100.64.1.2', 4100])
+    assert.deepEqual(sb.computers.map((x) => [x.id, x.kind, x.online]), [['srv-box', 'computer', true]])
+    assert.ok(view.servers.every((s) => s.addresses.every((x) => !/127\.0\.0\.1|localhost/.test(x.url)))) // never loopback
+
+    // owner token has no device: nothing to vouch for
+    const own = await a.json('POST', '/api/mesh/join', {})
+    assert.equal(own.status, 400)
+    assert.match(own.body.error, /Pair this client first/)
+    assert.equal((await a.json('POST', '/api/mesh/join', {}, null)).status, 401)
+
+    const join = (await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, phone.deviceToken)).body
+    assert.equal(join.serverId, aId)
+    assert.equal(join.servers[0]!.deviceToken, undefined) // the self entry carries no token
+    const jb = join.servers[1]!
+    assert.ok(jb.deviceToken && jb.deviceId && jb.expiresAt && !jb.error)
+    seen.add(jb.deviceToken!)
+    const me = await b.json('GET', '/api/devices/me', undefined, jb.deviceToken!)
+    assert.deepEqual([me.status, me.body.label], [200, 'Nate phone'])
+    assert.equal((await b.json('GET', '/api/agents', undefined, jb.deviceToken!)).status, 200) // an ordinary device on B
+    assert.equal((await b.json('POST', '/api/mesh/join', {}, jb.deviceToken!)).status, 409) // join goes through the origin
+    // idempotent: a second join rotates the token on the same row
+    const again = (await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, phone.deviceToken)).body.servers[1]!
+    seen.add(again.deviceToken!)
+    assert.equal(again.deviceId, jb.deviceId)
+    assert.equal((await b.json('GET', '/api/devices/me', undefined, jb.deviceToken!)).status, 401)
+    assert.equal((await b.json('GET', '/api/devices/me', undefined, again.deviceToken!)).status, 200)
+    assert.equal(live(b).filter((r) => r.meshOrigin).length, 1)
+
+    // owner revokes the phone on A -> the token on B is dead
+    assert.equal((await a.json('DELETE', `/api/devices/${phone.deviceId}`)).status, 200)
+    await meshIdle(a.ctx)
+    assert.equal((await b.json('GET', '/api/devices/me', undefined, again.deviceToken!)).status, 401)
+    assert.equal((await a.json('GET', '/api/devices/me', undefined, phone.deviceToken)).status, 401)
+
+    // the other way: revoke the issued row on B -> the phone's token on A is dead too
+    const phone2 = await pair(a)
+    const j2 = (await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, phone2.deviceToken)).body.servers[1]!
+    seen.add(j2.deviceToken!)
+    assert.equal((await b.json('DELETE', `/api/devices/${j2.deviceId}`)).status, 200)
+    await meshIdle(b.ctx)
+    assert.equal((await a.json('GET', '/api/devices/me', undefined, phone2.deviceToken)).status, 401)
+    assert.equal((await b.json('GET', '/api/devices/me', undefined, j2.deviceToken!)).status, 401)
+    assert.equal(a.ctx.store('mesh_outbox').list().length + b.ctx.store('mesh_outbox').list().length, 0)
+    // a peer cannot revoke what it holds no token for
+    const own2 = await pair(a)
+    assert.equal((await a.json('POST', '/api/mesh/revoke', { server: aId, deviceId: own2.deviceId }, tokenFor(b, aId))).status, 404)
+    assert.equal((await a.json('GET', '/api/devices/me', undefined, own2.deviceToken)).status, 200)
+  } finally { a.close(); b.close() }
+})
+
+test('revoke while a server is offline waits in the outbox; unlinking cascades', async () => {
+  const a = await node('mac'), b = await node('sliger')
+  try {
+    const bId = await idOf(b)
+    assert.equal((await link(a, b)).status, 200)
+    const phone = await pair(a)
+    const jb = (await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, phone.deviceToken)).body.servers[1]!
+    seen.add(jb.deviceToken!)
+    // offline peer: GET /api/mesh says so, from what A last knew
+    await b.stop()
+    const down = (await a.json<MeshView>('GET', '/api/mesh', undefined, phone.deviceToken)).body.servers[1]!
+    assert.deepEqual([down.id, down.online, down.name], [bId, false, 'sliger'])
+    assert.equal((await a.json('DELETE', `/api/devices/${phone.deviceId}`)).status, 200)
+    await meshIdle(a.ctx)
+    assert.deepEqual(a.ctx.store<{ peer: string; deviceId: string }>('mesh_outbox').list().map((e) => [e.peer, e.deviceId]), [[bId, phone.deviceId]])
+    await flushMeshOutbox(a.ctx) // still down: it stays queued
+    assert.equal(a.ctx.store<{ tries: number }>('mesh_outbox').list()[0]!.tries >= 1, true)
+    await b.start()
+    await flushMeshOutbox(a.ctx)
+    assert.equal(a.ctx.store('mesh_outbox').list().length, 0)
+    assert.equal((await b.json('GET', '/api/devices/me', undefined, jb.deviceToken!)).status, 401)
+
+    // unlink: B's rows issued for A's clients die with the link
+    const p2 = await pair(a)
+    const j2 = (await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, p2.deviceToken)).body.servers[1]!
+    seen.add(j2.deviceToken!)
+    assert.equal((await b.json('GET', '/api/devices/me', undefined, j2.deviceToken!)).status, 200)
+    assert.equal((await a.json('DELETE', `/api/mesh/peers/${bId}`)).status, 200)
+    assert.equal((await b.json('GET', '/api/devices/me', undefined, j2.deviceToken!)).status, 401)
+    assert.equal((await a.json<unknown[]>('GET', '/api/mesh/peers')).body.length, 0)
+    assert.equal((await b.json<unknown[]>('GET', '/api/mesh/peers')).body.length, 0)
+    assert.equal((await a.json('GET', '/api/devices/me', undefined, p2.deviceToken)).status, 200) // the phone stays paired with A
+    assert.equal((await a.json<MeshView>('GET', '/api/mesh', undefined, p2.deviceToken)).body.servers.length, 1)
+    assert.equal((await a.json('DELETE', `/api/mesh/peers/${bId}`)).status, 404)
+
+    // tokens and codes never reach the audit log or the peer table in the clear
+    for (const n of [a, b]) {
+      const audit = fs.readFileSync(path.join(n.root, 'audit.jsonl'), 'utf8')
+      const peersJson = JSON.stringify(n.ctx.store('mesh_peers').list())
+      for (const s of seen) { assert.equal(audit.includes(s), false, 'audit'); assert.equal(peersJson.includes(s), false, 'peers') }
+      assert.match(audit, /mesh_linked|mesh_hello/)
+    }
+  } finally { a.close(); b.close() }
+})
+
+test('hello cannot take over another peer: a link row speaks only for its own server', async () => {
+  const a = await node('mac'), b = await node('sliger'), c = await node('evil')
+  try {
+    const bId = await idOf(b), cId = await idOf(c)
+    assert.equal((await link(a, b)).status, 200)
+    assert.equal((await link(a, c)).status, 200)
+    const cTokenForA = tokenFor(c, await idOf(a)) // what C presents to A
+    const hello = (server: { id: string; name: string }) => a.json('POST', '/api/mesh/hello', { server, urls: [c.base], token: 'x'.repeat(40), expiresAt: Date.now() + 1e6 }, cTokenForA)
+    assert.equal((await hello({ id: bId, name: 'sliger' })).status, 409) // claiming B
+    assert.equal((await hello({ id: 'someone-else', name: 'renamed' })).status, 409) // C's own link row re-labelled
+    assert.equal((await hello({ id: cId, name: 'evil' })).status, 200) // its own refresh is fine
+    const phone = await pair(a)
+    const join = (await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, phone.deviceToken)).body
+    const jb = join.servers.find((s) => s.id === bId)!
+    assert.ok(jb.deviceToken && !jb.error)
+    assert.equal((await b.json('GET', '/api/devices/me', undefined, jb.deviceToken!)).status, 200) // issued by the real B
+    assert.equal((await c.json('GET', '/api/devices/me', undefined, jb.deviceToken!)).status, 401)
+  } finally { a.close(); b.close(); c.close() }
+})
