@@ -441,8 +441,11 @@ test('tripwire: in every mode a call the policy would have asked about kills the
         a.p.say('TRIPWIRE')
         const r = (await turn(a.q)).at(-1)!
         assert.equal(r.subtype, 'error_during_execution', String(startMode))
-        assert.match(String(r.errors[0]), /may already have run/)
-        assert.match(String(r.errors[0]), /force push/)
+        const e = String(r.errors[0])
+        assert.equal(e, 'Cursor stopped this turn: a force push or hard reset.')
+        assert.ok(e.includes('force push'))
+        assert.ok(e.length <= 160 && !/[\r\n]/.test(e), 'one short line')
+        assert.doesNotMatch(e, /error/i)
         assert.deepEqual(asked, [['Bash', { command: 'git push --force origin main' }]])
         const pid = runs()[0]!.pid
         for (let i = 0; i < 50 && alive(pid); i++) await new Promise((x) => setTimeout(x, 50))
