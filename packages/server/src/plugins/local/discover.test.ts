@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createRouter } from '../../providers/router.js'
-import { discoverLocal } from './runtime.js'
+import { discoverLocal, listAt } from './runtime.js'
 
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status })
 /** llama.cpp on 8080, Ollama on 11434, LM Studio down, a custom server on 9090 that repeats a llama model id. */
@@ -47,4 +47,10 @@ test('the router sends a local model to the base chosen for that model id', asyn
   const req = (model: string) => ({ model, system: 's', user: 'u', schema: {} }) as never
   for (const m of ['local:qwen4', 'local:phi4:latest']) await router.review(req(m)).catch(() => {})
   assert.deepEqual(hit, ['http://127.0.0.1:8080/v1/chat/completions', 'http://127.0.0.1:11434/v1/chat/completions'])
+})
+
+test('llama-server rows: the loaded window (n_ctx) beats the trained one, and a file path becomes a short label', async () => {
+  const f = (async () => json({ data: [{ id: '/Users/me/models/Qwen4/UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf', meta: { n_ctx: 32768, n_ctx_train: 1048576 } }] })) as typeof fetch
+  const rows = await listAt('http://127.0.0.1:8080/v1', f)
+  assert.deepEqual(rows, [{ id: '/Users/me/models/Qwen4/UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf', label: 'Qwen4-35B-A3B-UD-IQ2_M', contextWindow: 32768 }])
 })
