@@ -4,7 +4,7 @@ import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, REMOVED_THEMES, m
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
-import { isBuiltin, migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
+import { isBuiltin, isCliChat, migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
 import { customProvider as configuredCustomProvider, setModelConfig } from './providers/registry.js'
 import { SETTINGS_SAFETY } from './plugins/scope.js'
 import { normDomains } from './trusted.js'
@@ -19,7 +19,7 @@ const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIM
 const autonomyOf = (value: unknown): Autonomy => (AUTONOMY_LEVELS as readonly unknown[]).includes(value) ? value as Autonomy : 'high'
 const knownModelProvider = (model: string): boolean => {
   const provider = providerOf(model)
-  return isBuiltin(provider) || !!configuredCustomProvider(provider)
+  return isBuiltin(provider) || isCliChat(provider) || !!configuredCustomProvider(provider)
 }
 /** Every Dev mode › Context field, bounded; also validates a Bot's overrides. */
 export const contextFields = z.object({
@@ -33,7 +33,7 @@ const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVI
 /** http(s) only: the server calls this URL for the owner (documented, owner-only routes), never a file:/ftp:/data: URL. */
 const httpUrl = z.string().trim().max(500).refine((u) => { try { return /^https?:$/.test(new URL(u).protocol) } catch { return false } }, 'must be an http or https URL')
 const customProvider = z.object({
-  id: z.string().regex(CUSTOM_ID_RE, 'lowercase letters, digits and dashes, 2-31 characters').refine((i) => !(PROVIDER_IDS as string[]).includes(i) && i !== 'custom', 'collides with a built-in provider'),
+  id: z.string().regex(CUSTOM_ID_RE, 'lowercase letters, digits and dashes, 2-31 characters').refine((i) => !(PROVIDER_IDS as string[]).includes(i) && !isCliChat(i) && i !== 'custom', 'collides with a built-in provider'),
   name: z.string().trim().min(1).max(60),
   baseUrl: httpUrl,
   keyRef: z.string().max(80),

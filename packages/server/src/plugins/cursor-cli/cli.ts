@@ -118,7 +118,7 @@ export async function cursorVersion(bin: string, env: Record<string, string | un
 const helpMemo = new Map<string, HelpFlags>()
 // A flag counts only where an option is listed (a line starting with it, or `-x, --flag`): another flag's description may mention it ("--yolo: alias for --force").
 const listed = (text: string, flag: string): boolean => new RegExp(`^\\s*(?:-\\w,?\\s+)?${flag}\\b`, 'm').test(text)
-export const parseHelp = (text: string): HelpFlags => ({ trust: listed(text, '--trust'), workspace: listed(text, '--workspace'), force: listed(text, '--force'), yolo: listed(text, '--yolo'), mode: listed(text, '--mode') })
+export const parseHelp = (text: string): HelpFlags => ({ trust: listed(text, '--trust'), workspace: listed(text, '--workspace'), force: listed(text, '--force'), yolo: listed(text, '--yolo'), mode: listed(text, '--mode'), approveMcps: listed(text, '--approve-mcps') })
 export async function helpFlags(bin: string, env: Record<string, string | undefined> = process.env): Promise<HelpFlags | undefined> {
   const key = cursorFingerprint()
   const hit = helpMemo.get(key)

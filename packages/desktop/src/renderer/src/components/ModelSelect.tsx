@@ -10,6 +10,8 @@ export const setModelsHost = (name: string): void => { host.name = name }
 const PAY = {
   plan: { label: 'Your ChatGPT plan', tag: 'ChatGPT plan' },
   claude: { label: 'Your Claude plan', tag: 'Claude plan' },
+  cursor: { label: 'Cursor', tag: 'Cursor' }, // a coding CLI on its own sign-in: no plan row of ours, so never under "Your ChatGPT plan" or "API key"
+  grok: { label: 'Grok', tag: 'Grok' },
   key: { label: 'API key (pay per use)', tag: 'API key' },
   get local() { return { label: `On ${host.name} (free)`, tag: `On ${host.name}` } }, // models run on the server's computer
 } as const
@@ -18,9 +20,16 @@ type Pay = keyof typeof PAY
 export const isLocalTag = (tag?: string): boolean => tag === PAY.local.tag
 export const hostName = (): string => host.name
 
+/** The composer's rail route of a picker row. A `cursor:` or `grok:` id runs its own CLI: the id decides, whatever the tag says, so it never lands on the ChatGPT or API-key route. */
+export function routeOf(o: ModelPickerOption): string {
+  const prefix = o.id.slice(0, o.id.indexOf(':'))
+  if (prefix === 'cursor' || prefix === 'grok') return prefix
+  return o.tag === PAY.claude.tag ? 'claude-cli' : o.tag === PAY.plan.tag ? 'chatgpt' : isLocalTag(o.tag) ? 'local' : prefix
+}
+
 /** One row per model. A model on both the plan and a key is listed once, under the plan. */
 export function groupModels(list: ProviderInfo[], price = false): { label: string; options: ModelPickerOption[] }[] {
-  const buckets: Record<Pay, ModelPickerOption[]> = { plan: [], claude: [], key: [], local: [] }
+  const buckets: Record<Pay, ModelPickerOption[]> = { plan: [], claude: [], cursor: [], grok: [], key: [], local: [] }
   const seen = new Set<string>()
   const take = (id: string, label: string, group: Pay, priceText?: string) => {
     if (!id || seen.has(id)) return
@@ -33,10 +42,10 @@ export function groupModels(list: ProviderInfo[], price = false): { label: strin
     if (p.id === 'local' && !p.connected) continue
     for (const m of p.models) {
       if (m.pays === 'plan') continue
-      take(m.id, m.label, p.id === 'local' || m.pays === 'local' ? 'local' : 'key', m.price)
+      take(m.id, m.label, p.id === 'cursor' || p.id === 'grok' ? p.id : p.id === 'local' || m.pays === 'local' ? 'local' : 'key', m.price)
     }
   }
-  return (['plan', 'claude', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
+  return (['plan', 'claude', 'cursor', 'grok', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
 }
 
 /** Friendly name for a stored id, including models the owner cannot use right now (for "(not connected)"). */
