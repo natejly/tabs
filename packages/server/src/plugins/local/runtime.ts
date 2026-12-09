@@ -159,3 +159,29 @@ export async function embedAt(base: string, texts: string[], o: { model?: string
   if (data.length !== input.length) throw new Error(`embeddings returned ${data.length} for ${input.length}`)
   return [...data].sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).map((d) => d.embedding)
 }
+
+/** Servers probed on every picker read, in order after the owner's pick. LiteLLM is left out: its port is the tabs server's own. */
+export const AUTO_RUNTIMES: RuntimeId[] = ['llama', 'ollama', 'lmstudio', 'mlx', 'openai-compat']
+export interface Discovered { id: string; label: string; contextWindow?: number; base: string; runtime: RuntimeId }
+
+/**
+ * Every model that every running local server offers, so the picker can show them all at once.
+ * The owner's pick is asked first and wins a duplicate id; a server that is down or errors adds nothing.
+ */
+export async function discoverLocal(o: { chosen?: string; endpoint?: string; fetch?: typeof fetch } = {}): Promise<{ models: Discovered[]; status: Map<RuntimeId, RuntimeStatus> }> {
+  const f = o.fetch ?? fetch
+  const first = RUNTIME_IDS.includes(o.chosen as RuntimeId) ? [o.chosen as RuntimeId] : []
+  const ids = [...new Set<RuntimeId>([...first, ...AUTO_RUNTIMES])].filter((id) => id !== 'openai-compat' || !!o.endpoint)
+  const status = new Map<RuntimeId, RuntimeStatus>()
+  const found = await Promise.all(ids.map(async (id) => {
+    const st = await detectRuntime(id, { endpoint: o.endpoint, fetch: f })
+    status.set(id, st)
+    if (!st.running) return [] as Discovered[]
+    const base = baseFor(id, o.endpoint)
+    const rows = await listAt(base, f).catch(() => [])
+    return rows.map((m) => ({ ...m, base, runtime: id }))
+  }))
+  const seen = new Set<string>()
+  const models = found.flat().filter((m) => !seen.has(m.id) && !!seen.add(m.id))
+  return { models, status }
+}
