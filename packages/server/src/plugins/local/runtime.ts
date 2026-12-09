@@ -106,9 +106,9 @@ export function baseFor(id: RuntimeId, endpoint = ''): string {
 
 const SKIP = /embed|whisper|tts|audio|rerank/i
 const positive = (n: unknown): number | undefined => (typeof n === 'number' && Number.isFinite(n) && n >= 1000 ? Math.round(n) : undefined)
-/** What an OpenAI-compatible /models row says about its window: vLLM max_model_len, LM Studio max_context_length, OpenRouter-style context_length, llama.cpp meta.n_ctx_train. */
+/** What an OpenAI-compatible /models row says about its window: llama.cpp meta.n_ctx (the loaded window, before the trained one), vLLM max_model_len, LM Studio max_context_length, OpenRouter-style context_length, llama.cpp meta.n_ctx_train. */
 const reported = (m: Record<string, unknown>): number | undefined =>
-  positive(m.max_model_len) ?? positive(m.max_context_length) ?? positive(m.context_length) ?? positive(m.context_window) ?? positive((m.meta as Record<string, unknown> | undefined)?.n_ctx_train)
+  positive((m.meta as Record<string, unknown> | undefined)?.n_ctx) ?? positive(m.max_model_len) ?? positive(m.max_context_length) ?? positive(m.context_length) ?? positive(m.context_window) ?? positive((m.meta as Record<string, unknown> | undefined)?.n_ctx_train)
 /**
  * Ollama /api/show: the context actually loaded (`num_ctx` in the parameters text, Ollama's own default is far below the model's maximum),
  * else the architecture's `<arch>.context_length`. The window the server will really use is what context management needs.
@@ -124,6 +124,8 @@ async function ollamaWindow(origin: string, name: string, f: typeof fetch): Prom
     return key ? positive(j.model_info![key]) : undefined
   } catch { return undefined }
 }
+/** llama-server names its model by file path: show the file name without the folder, `.gguf` and the `-00001-of-0000N` shard suffix. */
+export const niceLabel = (id: string): string => (id.includes('/') ? id.slice(id.lastIndexOf('/') + 1).replace(/\.gguf$/i, '').replace(/-0*1-of-\d+$/, '') : id)
 export async function listAt(base: string, f: typeof fetch = fetch): Promise<{ id: string; label: string; contextWindow?: number }[]> {
   if (!base) return []
   const origin = base.replace(/\/v1$/, '')
@@ -135,7 +137,7 @@ export async function listAt(base: string, f: typeof fetch = fetch): Promise<{ i
   const res = await getJson(`${base}/models`, f)
   if (!res || res.status !== 200) return []
   const data = (JSON.parse(res.text) as { data?: ({ id?: string } & Record<string, unknown>)[] }).data ?? []
-  return data.flatMap((m) => { if (!m.id || SKIP.test(m.id)) return []; const contextWindow = reported(m); return [{ id: m.id, label: m.id, ...(contextWindow ? { contextWindow } : {}) }] })
+  return data.flatMap((m) => { if (!m.id || SKIP.test(m.id)) return []; const contextWindow = reported(m); return [{ id: m.id, label: niceLabel(m.id), ...(contextWindow ? { contextWindow } : {}) }] })
 }
 
 async function post(base: string, path: string, body: unknown, key: string, f: typeof fetch, signal?: AbortSignal): Promise<unknown> {
