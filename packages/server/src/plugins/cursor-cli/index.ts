@@ -1,7 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { denyNonOwner } from '../../auth.js'
+import { setProviderClient } from '../../providers/cliclient.js'
 import { HttpError } from '../../util.js'
 import { registerEngine } from '../claude-code/engines.js'
+import { createChatClient } from '../cli-chat/client.js'
+import { cursorChat } from '../cli-chat/clis.js'
 import type { PluginManifest } from '../types.js'
 import { cursorFingerprint, killGroup, NOT_INSTALLED, notInstalledOn, resolveCursor } from './cli.js'
 import { cursorQuery } from './query.js'
@@ -32,6 +35,9 @@ registerEngine({
   isProcess: (pid) => { try { const c = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' }); return /(cursor-agent|(^|[\s/])agent(\s|$))/.test(c) && /(\s-p(\s|$)|--print)/.test(c) && /stream-json/.test(c) } catch { return false } },
 })
 
+/** The same plugin also answers chat: `cursor:<id>` models run this CLI through the chat client (cli-chat), registered here so the router can reach it. */
+let chat: ReturnType<typeof createChatClient> | undefined
+
 const cursor: PluginManifest = {
   id: 'cursor-cli',
   name: 'Cursor',
@@ -43,6 +49,13 @@ const cursor: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
+  halt: () => chat?.stopAll() ?? 0,
+  start: () => {
+    const c = createChatClient(cursorChat)
+    chat = c
+    setProviderClient('cursor', c)
+    return () => { c.stopAll(); if (chat === c) chat = undefined; setProviderClient('cursor', undefined) }
+  },
   // Status stays ready: a needs-setup plugin would put a "connect Cursor" note in every Bot's prompt. The app page shows the real state.
   routes: (app, ctx) => {
     app.get('/api/cursor/status', async (c) => {
