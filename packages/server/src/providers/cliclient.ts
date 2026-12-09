@@ -6,3 +6,5 @@ export const setProviderClient = (id: string, c: ClaudeClient | undefined): void
 export const providerClient = (id: string): ClaudeClient | undefined => cur.get(id)
 export const setCliClient = (c: ClaudeClient | undefined): void => setProviderClient('claude-cli', c)
 export const cliClient = (): ClaudeClient | undefined => providerClient('claude-cli')
+/** Chats the owner is sitting at. A CLI-driven model (Claude plan, Cursor, Grok) runs these only: it is the owner's own sign-in. */
+export const ATTENDED = new Set<string>(['user', 'task', 'triage'])

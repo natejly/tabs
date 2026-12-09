@@ -2,8 +2,10 @@ import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { AnyProviderId, ClaudePlanStatus, ModelInfo, ProviderId, ProviderInfo } from '@boathouse/protocol'
 import { PROVIDER_IDS } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
+import { cursorStatus } from '../plugins/cursor-cli/status.js'
+import { grokStatus } from '../plugins/grok-cli/status.js'
 import { listedLocal } from '../plugins/local/index.js'
-import { describeModel } from './models.js'
+import { describeModel, type CliChatProvider } from './models.js'
 import { noteModels } from './registry.js'
 
 export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'ChatGPT', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan' }
@@ -18,6 +20,25 @@ const CLI_WHY = { off: `Turn on Claude plan in ${SETTINGS_PATHS.claudePlan}`, no
 let planModels: (ctx: Ctx) => Promise<ModelInfo[]> = async () => []
 export const setPlanModels = (fn: (ctx: Ctx) => Promise<ModelInfo[]>): void => { planModels = fn }
 
+
+/**
+ * The Cursor and Grok CLIs as chat models: no key, no model call. The rows come from the status the coding engines already keep (`cursor-agent models`, `grok models`, cached 60 s there),
+ * so this adds no process of its own. `pays` stays unset on purpose: an older desktop dumps every `pays: 'plan'` row into the ChatGPT bucket, and unset gives it a rail named after the provider.
+ */
+const CLI_CHAT: Record<CliChatProvider, { name: string; status: typeof cursorStatus; skip: string; sample: ModelInfo; off: string; missing: string; signedOut: string }> = {
+  cursor: { name: 'Cursor', status: cursorStatus, skip: 'auto', sample: { id: 'cursor:auto', label: 'Auto' }, off: 'Cursor is off: turn it on in Settings > Connections > Apps', missing: 'Cursor is not installed', signedOut: 'Cursor is not signed in: run cursor-agent login in Terminal' },
+  grok: { name: 'Grok', status: grokStatus, skip: 'default', sample: { id: 'grok:default', label: 'Default' }, off: 'Grok is off: turn it on in Settings > Connections > Apps', missing: 'The grok CLI is not installed', signedOut: 'Grok is not signed in: run grok login in Terminal' },
+}
+const oneLine = (t: string): string => t.replace(/\s+/g, ' ').trim().slice(0, 140)
+
+async function cliChatInfo(ctx: Ctx, p: CliChatProvider): Promise<ProviderInfo> {
+  const c = CLI_CHAT[p]
+  const st = await c.status(ctx).catch(() => undefined)
+  const rows = (st?.models ?? []).filter((m) => m.id !== c.skip || p === 'cursor').map((m): ModelInfo => ({ id: `${p}:${m.id}`, label: m.label || m.id, ...(m.isDefault && p === 'grok' ? { hint: 'Default' } : {}) }))
+  if (st?.enabled && st.state === 'ready') return { id: p, name: c.name, connected: true, source: null, models: rows }
+  const why = !st ? c.missing : !st.enabled ? c.off : st.state === 'not_installed' ? c.missing : st.state === 'signed_out' ? c.signedOut : oneLine(st.hint ?? c.signedOut)
+  return { id: p, name: c.name, connected: false, source: null, models: [], unavailable: (rows.length ? rows : [c.sample]).map((m) => ({ ...m, unavailable: why })) }
+}
 
 export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): Promise<ProviderInfo> {
   if (p === 'local') {
@@ -45,7 +66,13 @@ export async function usableModels(ctx: Ctx, f?: typeof fetch): Promise<string[]
   for (const p of list) for (const m of p.models) if (m.pays === 'plan' || p.connected) ids.add(m.id)
   return [...ids]
 }
-export const allProviders = (ctx: Ctx, f?: typeof fetch): Promise<ProviderInfo[]> => Promise.all(PROVIDER_IDS.filter((p) => p === 'openai' || p === 'local' || p === 'claude-cli').map((p) => providerInfo(ctx, p, f)))
+export const allProviders = async (ctx: Ctx, f?: typeof fetch): Promise<ProviderInfo[]> => {
+  const [builtin, cli] = await Promise.all([
+    Promise.all(PROVIDER_IDS.filter((p) => p === 'openai' || p === 'local' || p === 'claude-cli').map((p) => providerInfo(ctx, p, f))),
+    Promise.all((['cursor', 'grok'] as const).map((p) => cliChatInfo(ctx, p))),
+  ])
+  return [...builtin, ...cli]
+}
 /** Model ids last listed for a provider, or undefined when nothing is cached. */
 export const cachedModels = (ctx: Ctx, p: AnyProviderId): string[] | undefined => cache.get(cacheKey(ctx, p))?.models?.map((m) => m.id)
 const changed = new Set<(ctx: Ctx) => void>()

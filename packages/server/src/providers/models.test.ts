@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { estimateUsd } from '../usage.js'
-import { FIREWORKS_LOW, describeModel, migrateOpenAi, normModel, priceOf, splitModel, tierModel } from './models.js'
+import { FIREWORKS_LOW, describeModel, migrateOpenAi, normModel, priceOf, providerOf, splitModel, tierModel } from './models.js'
 
 const t = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6, serverTools: 0 }
 
@@ -50,3 +50,24 @@ test('migrateOpenAi: removed ids -> gpt-6.1-terra, old cheap slots -> gpt-6.1-te
   for (const m of ['openai:gpt-4.1', 'openai:gpt-5-nano']) assert.equal(migrateOpenAi(migrateOpenAi(m, true), true), migrateOpenAi(m, true))
 })
 
+
+test('splitModel keeps cursor: and grok: (an unknown prefix means the Claude plan, so these must not fall through); normModel and providerOf agree', () => {
+  assert.deepEqual(splitModel('cursor:grok-4.7-high'), { provider: 'cursor', id: 'grok-4.7-high' })
+  assert.deepEqual(splitModel('grok:grok-4.7'), { provider: 'grok', id: 'grok-4.7' })
+  assert.deepEqual(splitModel('cursor:auto'), { provider: 'cursor', id: 'auto' })
+  assert.deepEqual(splitModel('cursor:claude-opus-5-thinking-high'), { provider: 'cursor', id: 'claude-opus-5-thinking-high' }, 'a Claude model Cursor serves is still Cursor')
+  assert.deepEqual(splitModel('grok:vendor/model:tag'), { provider: 'grok', id: 'vendor/model:tag' })
+  for (const m of ['cursor:grok-4.7-high', 'grok:grok-4.7', 'cursor:auto']) {
+    assert.equal(normModel(m), m)
+    assert.equal(normModel(normModel(m)), m)
+    assert.equal(providerOf(m), m.split(':')[0])
+  }
+  // the neighbours are unchanged
+  assert.equal(providerOf('claude-opus-5-5'), 'claude-cli')
+  assert.equal(providerOf('anthropic:claude-opus-5-5'), 'claude-cli')
+  assert.equal(providerOf('cursors:x'), 'claude-cli')
+  assert.equal(providerOf('groks:x'), 'claude-cli')
+  assert.equal(providerOf('Cursor:x'), 'claude-cli', 'the prefix is exact')
+  assert.equal(providerOf('openai:gpt-5'), 'openai')
+  assert.equal(tierModel('cursor', 'low', 'cursor:auto'), 'cursor:auto', 'no cheaper sibling to guess')
+})
