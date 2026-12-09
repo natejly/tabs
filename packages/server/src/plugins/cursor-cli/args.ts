@@ -1,5 +1,5 @@
 /** The flags `cursor-agent --help` lists (cli.ts helpFlags); undefined = unknown, so the documented flags go through as they are. */
-export interface HelpFlags { trust: boolean; workspace: boolean; force: boolean; yolo: boolean; /** `--mode ask|plan`: the read-only modes. */ mode: boolean }
+export interface HelpFlags { trust: boolean; workspace: boolean; force: boolean; yolo: boolean; /** `--mode ask|plan`: the read-only modes. */ mode: boolean; /** `--approve-mcps`: only chat reads it (the Tabs MCP server of a chat turn); the coding engine never passes it. */ approveMcps?: boolean }
 
 /** `ask`: read-only (`--mode ask`). `default`: Cursor's own print-mode default (no --mode, no --force): edits apply, shell is rejected unless the owner's own Cursor allowlist permits it. `force`: runs everything. */
 export type Access = 'ask' | 'default' | 'force'

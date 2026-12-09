@@ -9,7 +9,7 @@ import { Button, Popover, Tip } from '../ui'
 import { Icon } from './icons'
 import { ProviderLogo } from './ProviderLogo'
 import { RouteMeter } from './PluginSurfaces'
-import { groupModels, hostName, isLocalTag, modelName, useProviders } from './ModelSelect'
+import { groupModels, hostName, modelName, routeOf, useProviders } from './ModelSelect'
 import './modelpicker.css'
 
 /** Neutral monochrome glyphs on the 16px grid (drawn here, not vendor logos). */
@@ -20,6 +20,8 @@ const MARK: Record<string, string> = {
   openai: 'M8 2l5 3v6l-5 3-5-3V5z',
   fireworks: 'M8 2v3M8 11v3M2 8h3M11 8h3M3.8 3.8l2 2M10.2 10.2l2 2M12.2 3.8l-2 2M5.8 10.2l-2 2',
   local: 'M8 2l5 2.5v7L8 14l-5-2.5v-7zM3 4.5l5 2.5 5-2.5M8 7v7',
+  cursor: 'M8 2l5 3v6l-5 3-5-3V5zM3 5l5 3 5-3M8 8v6',
+  grok: 'M3 13L13 3M5.5 3H13v7.5',
   custom: 'M5.5 2v3.5M10.5 2v3.5M3.5 5.5h9v2.5a4.5 4.5 0 0 1-9 0zM8 12.5V14.5',
 }
 const Mark = ({ id, size = 16 }: { id: string; size?: number }) => (
@@ -29,7 +31,7 @@ const Mark = ({ id, size = 16 }: { id: string; size?: number }) => (
 )
 
 /** Rail routes whose maker we have a logo for (ProviderLogo resolves these names); others keep their glyph. */
-const RAIL_LOGO: Record<string, string> = { 'claude-cli': 'claude', anthropic: 'claude', chatgpt: 'openai', openai: 'openai' }
+const RAIL_LOGO: Record<string, string> = { 'claude-cli': 'claude', anthropic: 'claude', chatgpt: 'openai', openai: 'openai', grok: 'grok' }
 interface Route { key: string; mark: string; title: string; tip: string; pays: string }
 const FIXED: Route[] = [
   { key: 'claude-cli', mark: 'claude-cli', title: 'Claude', tip: 'Claude plan', pays: 'Claude plan' },
@@ -37,6 +39,8 @@ const FIXED: Route[] = [
   { key: 'chatgpt', mark: 'chatgpt', title: 'ChatGPT', tip: 'ChatGPT plan', pays: 'ChatGPT plan' },
   { key: 'openai', mark: 'openai', title: 'OpenAI', tip: 'Your OpenAI key', pays: 'Your OpenAI key' },
   { key: 'fireworks', mark: 'fireworks', title: 'Fireworks', tip: 'Your Fireworks key', pays: 'Your Fireworks key' },
+  { key: 'cursor', mark: 'cursor', title: 'Cursor', tip: 'Cursor CLI', pays: 'Cursor CLI' },
+  { key: 'grok', mark: 'grok', title: 'Grok', tip: 'Grok CLI', pays: 'Grok CLI' },
   { key: 'local', mark: 'local', title: 'Local', tip: 'On the server', pays: 'On the server' }, // named after the server in rowsAndRoutes
 ]
 interface Row { id: string; label: string; route: string }
@@ -47,9 +51,7 @@ const full = (id: string) => (id && !id.includes(':') ? `anthropic:${id}` : id)
 /** Which route a row from groupModels belongs to; availability itself stays groupModels' job. */
 function rowsAndRoutes(list: ProviderInfo[], devMode: boolean): { rows: Row[]; routes: Route[] } {
   const rows: Row[] = groupModels(list, devMode).flatMap((g) => g.options.map((o): Row => {
-    const prefix = o.id.slice(0, o.id.indexOf(':'))
-    const route = o.tag === 'Claude plan' ? 'claude-cli' : o.tag === 'ChatGPT plan' ? 'chatgpt' : isLocalTag(o.tag) ? 'local' : prefix
-    return { id: o.id, label: o.label, route }
+    return { id: o.id, label: o.label, route: routeOf(o) }
   }))
   const used = new Set(rows.map((r) => r.route))
   const custom = [...used].filter((k) => !FIXED.some((f) => f.key === k)).map((k): Route => {

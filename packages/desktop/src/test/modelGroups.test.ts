@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ProviderInfo } from '@boathouse/protocol'
-import { groupModels, modelName, modelOptions } from '../renderer/src/components/ModelSelect'
+import { groupModels, modelName, modelOptions, routeOf } from '../renderer/src/components/ModelSelect'
 import { pickerState } from '../renderer/src/components/ModelPicker'
 import { shownError } from '../renderer/src/lib/visibility'
 
@@ -59,4 +59,22 @@ test('the local group is named after the server, and its tag is recognised throu
     assert.ok(isLocalTag(groups[0]!.options[0]!.tag))
     assert.ok(!isLocalTag('Claude plan'))
   } finally { setModelsHost('the server') }
+})
+
+test('Cursor and Grok get their own groups and rail routes, never the ChatGPT plan or API-key ones', () => {
+  const groups = groupModels([
+    provider('openai', true, [row('openai:gpt-5', 'plan')]),
+    provider('claude-cli', true, [{ ...row('claude-cli:claude-opus-5-5', 'plan'), label: 'Claude Opus 5.5' }]),
+    provider('cursor', true, [row('cursor:auto'), row('cursor:grok-4.7-high'), row('cursor:gpt-5')]),
+    provider('grok', true, [row('grok:grok-4.7')]),
+    provider('anthropic', true, [row('anthropic:claude-sonnet', 'key')]),
+  ])
+  assert.deepEqual(groups.map((g) => g.label), ['Your ChatGPT plan', 'Your Claude plan', 'Cursor', 'Grok', 'API key (pay per use)'])
+  assert.deepEqual(groups[2]!.options.map((o) => [o.id, o.tag]), [['cursor:auto', 'Cursor'], ['cursor:grok-4.7-high', 'Cursor'], ['cursor:gpt-5', 'Cursor']])
+  assert.deepEqual(groups[3]!.options.map((o) => [o.id, o.tag]), [['grok:grok-4.7', 'Grok']])
+  // the composer's rail: the id picks the route, even for a model another provider also sells (`gpt-5` under Cursor is not the ChatGPT plan)
+  assert.deepEqual(groups.flatMap((g) => g.options).map((o) => [o.id, routeOf(o)]), [['openai:gpt-5', 'chatgpt'], ['claude-cli:claude-opus-5-5', 'claude-cli'], ['cursor:auto', 'cursor'], ['cursor:grok-4.7-high', 'cursor'], ['cursor:gpt-5', 'cursor'], ['grok:grok-4.7', 'grok'], ['anthropic:claude-sonnet', 'anthropic']])
+  // not signed in: the provider is not connected and lists no model, so no group appears
+  assert.deepEqual(groupModels([{ ...provider('cursor', false, []), unavailable: [{ ...row('cursor:auto'), unavailable: 'Cursor is not signed in' }] }]), [])
+  assert.equal(modelName([{ ...provider('cursor', false, []), unavailable: [{ ...row('cursor:auto'), label: 'Auto', unavailable: 'x' }] }])('cursor:auto'), 'Auto')
 })

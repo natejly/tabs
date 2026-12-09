@@ -1,7 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { denyNonOwner } from '../../auth.js'
+import { setProviderClient } from '../../providers/cliclient.js'
 import { HttpError } from '../../util.js'
 import { registerEngine } from '../claude-code/engines.js'
+import { createChatClient } from '../cli-chat/client.js'
+import { grokChat } from '../cli-chat/clis.js'
 import type { PluginManifest } from '../types.js'
 import { grokFingerprint, killGroup, NOT_INSTALLED, notInstalledOn, resolveGrok } from './cli.js'
 import { grokQuery } from './query.js'
@@ -31,6 +34,9 @@ registerEngine({
   isProcess: (pid) => { try { const c = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' }); return /(^|[\s/])grok(\s|$)/.test(c) && /(\s-p(\s|$)|--single)/.test(c) && /streaming-messages-json/.test(c) } catch { return false } },
 })
 
+/** The same plugin also answers chat: `grok:<id>` models run this CLI through the chat client (cli-chat), registered here so the router can reach it. */
+let chat: ReturnType<typeof createChatClient> | undefined
+
 const grok: PluginManifest = {
   id: 'grok-cli',
   name: 'Grok',
@@ -42,6 +48,13 @@ const grok: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
+  halt: () => chat?.stopAll() ?? 0,
+  start: () => {
+    const c = createChatClient(grokChat)
+    chat = c
+    setProviderClient('grok', c)
+    return () => { c.stopAll(); if (chat === c) chat = undefined; setProviderClient('grok', undefined) }
+  },
   // Status stays ready: a needs-setup plugin would put a "connect Grok" note in every Bot's prompt. The app page shows the real state.
   routes: (app, ctx) => {
     app.get('/api/grok/status', async (c) => {
