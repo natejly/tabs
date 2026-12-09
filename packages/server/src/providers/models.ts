@@ -3,6 +3,10 @@ import { customProvider, listedModel, overrideOf } from './registry.js'
 
 /** True for a built-in provider id. */
 export const isBuiltin = (p: string): p is ProviderId => (PROVIDER_IDS as string[]).includes(p)
+/** Chat models that run on a coding CLI's own sign-in (`cursor-agent`, `grok`): not in PROVIDER_IDS, so no Record<ProviderId> grows a row, but splitModel must keep their prefix. */
+export const CLI_CHAT_PROVIDERS = ['cursor', 'grok'] as const
+export type CliChatProvider = (typeof CLI_CHAT_PROVIDERS)[number]
+export const isCliChat = (p: string): p is CliChatProvider => (CLI_CHAT_PROVIDERS as readonly string[]).includes(p)
 /**
  * '<provider>:<id>'; a bare id is anthropic's (back-compat). A slug-shaped prefix that is neither built-in nor a configured
  * custom provider is returned as-is, so the router can refuse it by name instead of silently calling Anthropic.
@@ -11,6 +15,7 @@ export function splitModel(m: string): { provider: AnyProviderId; id: string } {
   const i = m.indexOf(':')
   const p = i > 0 ? m.slice(0, i) : ''
   if (isBuiltin(p) && p !== 'anthropic' && p !== 'fireworks') return { provider: p, id: m.slice(i + 1) }
+  if (isCliChat(p)) return { provider: p, id: m.slice(i + 1) } // an unknown prefix means the Claude plan below: `cursor:` / `grok:` must never silently run Claude
   // Old rows (anthropic:, fireworks:, custom slugs, bare ids): API keys are gone, so they run on the Claude plan.
   const id = p === 'anthropic' ? m.slice(i + 1) : i < 0 ? m : ''
   return { provider: 'claude-cli', id: /^claude-/.test(id) ? id : 'claude-opus-5-5' }

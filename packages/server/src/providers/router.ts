@@ -2,15 +2,27 @@ import type { AnyProviderId } from '@boathouse/protocol'
 import { ConfigError, type BetaMessage, type ClaudeClient } from '../claude.js'
 import type { PlanSource } from '../plugins/chatgpt/pay.js'
 import { createFireworks } from './fireworks.js'
-import { splitModel } from './models.js'
+import { ATTENDED, providerClient } from './cliclient.js'
+import { isCliChat, splitModel, type CliChatProvider } from './models.js'
 import { createOpenAI } from './openai.js'
 
-/** Picks the client by the model's `provider:` prefix. Only the Claude plan, the ChatGPT login (openai:) and local models exist; old anthropic:/fireworks:/custom prefixes are mapped to the plan by splitModel. */
-export function createRouter(key: (p: AnyProviderId) => string | undefined, f?: typeof fetch, localBase?: () => string, plan?: () => PlanSource | undefined, cli?: () => ClaudeClient | undefined): ClaudeClient {
+/** What a `cursor:` / `grok:` model says when its plugin has registered no client (the plugin is off, or the CLI is missing): never the Claude plan's "turn it on". */
+const CLI_CHAT_MISSING: Record<CliChatProvider, string> = { cursor: 'Cursor is not signed in. Run cursor-agent login in Terminal.', grok: 'Grok is not signed in. Run grok login in Terminal.' }
+
+/**
+ * Picks the client by the model's `provider:` prefix. The Claude plan, the ChatGPT login (openai:), local models and the Cursor / Grok CLIs (`chat`, registered by their plugins) exist; old anthropic:/fireworks:/custom prefixes are mapped to the plan by splitModel.
+ * A `cursor:` or `grok:` model is never handed to the Claude client.
+ */
+export function createRouter(key: (p: AnyProviderId) => string | undefined, f?: typeof fetch, localBase?: () => string, plan?: () => PlanSource | undefined, cli?: () => ClaudeClient | undefined, chat: (p: CliChatProvider) => ClaudeClient | undefined = providerClient): ClaudeClient {
   const openai = createOpenAI({ key: () => undefined, fetch: f, plan })
   const local = createFireworks({ name: 'Local', key: () => key('local') || 'local', fetch: f, base: () => localBase?.() || (() => { throw new Error('No local model server is running') })() })
   const pick = (m: string) => {
     const { provider } = splitModel(m)
+    if (isCliChat(provider)) {
+      const c = chat(provider)
+      if (!c) throw new ConfigError(CLI_CHAT_MISSING[provider])
+      return { client: c, provider }
+    }
     const client = provider === 'openai' ? openai : provider === 'local' ? local : cli?.()
     if (!client) throw new ConfigError('Turn on Claude plan in Settings → Models first.')
     return { client, provider }
@@ -25,6 +37,7 @@ export function createRouter(key: (p: AnyProviderId) => string | undefined, f?: 
     /** No client for a CLI-driven provider means pick() would throw, so it cannot run. */
     runsUnattended(model, source) {
       const p = splitModel(model).provider
+      if (isCliChat(p)) { const c = chat(p); return ATTENDED.has(source) && !!c && c.runsUnattended?.(model, source) !== false } // the owner's own CLI sign-in: only chats they are in
       if (p !== 'claude-cli') return true
       const c = cli?.()
       return !!c && c.runsUnattended?.(model, source) !== false
