@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,7 +12,6 @@ import { openSettingsPage } from '../settingsNav'
 // boathouse-daemon CLI against this throwaway server, so it needs Tailscale on this computer (the listener binds the tailnet address); without it the spec skips.
 const run = promisify(execFile)
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '../../../../bin/boathouse-daemon')
-const SHOTS = join(dirname(fileURLToPath(import.meta.url)), '../artifacts/pairing')
 
 async function openAddComputer(page: Page): Promise<boolean> {
   await openSettingsPage(page, 'backends')
@@ -40,8 +39,7 @@ test.describe('Add a computer', () => {
     await expect(dlg.getByText(/Works once · expires in \d+:\d\d/)).toBeVisible()
     await dlg.getByRole('button', { name: 'Copy' }).click()
     await expect(dlg.getByRole('button', { name: 'Copied' })).toBeVisible()
-    mkdirSync(SHOTS, { recursive: true })
-    await dlg.screenshot({ path: join(SHOTS, `${info.project.name}-waiting.png`) })
+    await dlg.screenshot({ path: info.outputPath('waiting.png') })
 
     const [, addr, code] = (await cmd.textContent())!.match(/join (\S+) (\d+)/)!
     const root = mkdtempSync(join(tmpdir(), 'bh-pair-e2e-'))
@@ -52,7 +50,7 @@ test.describe('Add a computer', () => {
       await expect(dlg.getByText('is connected. It can now run tools for this server.')).toBeVisible({ timeout: 15_000 })
       await expect(dlg.getByText('e2e-box', { exact: true })).toBeVisible()
       await expect(dlg.getByRole('button', { name: 'Done' })).toBeVisible()
-      await dlg.screenshot({ path: join(SHOTS, `${info.project.name}-connected.png`) })
+      await dlg.screenshot({ path: info.outputPath('connected.png') })
     } finally {
       await run(CLI, ['stop'], { env, timeout: 30_000 }).catch(() => {})
       rmSync(root, { recursive: true, force: true })
