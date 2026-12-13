@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,6 +23,9 @@ export function serviceSpec(dataRoot: string, env: NodeJS.ProcessEnv = process.e
   return { label: isDefault ? 'com.boathouse.daemon' : `com.boathouse.daemon.${dataRootId(dataRoot)}`, cmd, dataRoot, logFile: join(dataRoot, 'logs', 'daemon-service.log'), explicitRoot: !isDefault }
 }
 
+/** In every file this writes: a service file without it was made by hand (sliger's boathouse-daemon.service) and is never overwritten. */
+export const MARKER = 'Written by boathouse-daemon service install'
+
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 /** KeepAlive only on a crash: a clean exit (superseded by another daemon, `boathouse-daemon stop`) stays down instead of fighting the other one. */
@@ -30,6 +33,7 @@ export function launchdPlist(s: ServiceSpec): string {
   const env: Record<string, string> = { ...(s.explicitRoot ? { BOATHOUSE_DATA_ROOT: s.dataRoot } : {}) }
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- ${MARKER} -->
 <plist version="1.0">
 <dict>
   <key>Label</key><string>${xml(s.label)}</string>
@@ -55,7 +59,8 @@ ${Object.entries(env).map(([k, v]) => `    <key>${xml(k)}</key><string>${xml(v)}
 
 const q = (a: string) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `"${a.replace(/(["\\$`])/g, '\\$1')}"`)
 export function systemdUnit(s: ServiceSpec): string {
-  return `[Unit]
+  return `# ${MARKER}
+[Unit]
 Description=Boathouse daemon (runs tools for your Boathouse servers)
 After=network-online.target
 Wants=network-online.target
@@ -90,6 +95,7 @@ export interface ServiceResult { ok: boolean; file?: string; message: string }
 export function installService(s: ServiceSpec, r: Run = run, platform = process.platform, home = homedir()): ServiceResult {
   const file = serviceFile(s, platform, home)
   if (!file) return { ok: false, message: `No background service on ${platform}. Start the daemon by hand: boathouse-daemon start` }
+  if (handMade(file)) return { ok: false, file, message: `${file} already exists and was not written by boathouse-daemon, so it is left alone. If it runs the daemon, joined servers are picked up without it; restart that service to apply a change.` }
   mkdirSync(join(s.dataRoot, 'logs'), { recursive: true, mode: 0o700 })
   mkdirSync(join(file, '..'), { recursive: true })
   if (platform === 'darwin') {
@@ -113,10 +119,13 @@ export function installService(s: ServiceSpec, r: Run = run, platform = process.
 export function uninstallService(s: ServiceSpec, r: Run = run, platform = process.platform, home = homedir()): ServiceResult {
   const file = serviceFile(s, platform, home)
   if (!file || !existsSync(file)) return { ok: true, message: 'No background service is installed.' }
+  if (handMade(file)) return { ok: false, file, message: `${file} was not written by boathouse-daemon; remove it yourself if you mean to.` }
   if (platform === 'darwin') tryRun(r, 'launchctl', ['bootout', `gui/${userInfo().uid}/${s.label}`])
   else { tryRun(r, 'systemctl', ['--user', 'disable', '--now', unitName(s)]); tryRun(r, 'systemctl', ['--user', 'daemon-reload']) }
   rmSync(file, { force: true })
   return { ok: true, file, message: `Removed ${file}; the service's daemon stopped.` }
 }
+
+const handMade = (file: string): boolean => { try { return !readFileSync(file, 'utf8').includes(MARKER) } catch { return false } }
 
 export const serviceInstalled = (s: ServiceSpec, platform = process.platform, home = homedir()): boolean => { const f = serviceFile(s, platform, home); return !!f && existsSync(f) }

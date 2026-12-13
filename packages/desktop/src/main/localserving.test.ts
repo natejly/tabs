@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { enableServing, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
+import { enableServing, localComputers, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
 
 function rig(o: { ts?: { installed: boolean; ip?: string }; bind?: { hosts: string[]; tailnetIp?: string; restartRequired?: boolean } | 'down'; reachable?: boolean } = {}) {
   const calls: { m: string; url: string; auth: string; body?: any }[] = []
@@ -15,6 +15,7 @@ function rig(o: { ts?: { installed: boolean; ip?: string }; bind?: { hosts: stri
       if (bind === 'down') throw new Error('ECONNREFUSED')
       if (path === '/api/bind' && init.method === 'PUT') bind = { hosts: ['127.0.0.1', JSON.parse(init.body as string).host], tailnetIp: JSON.parse(init.body as string).host }
       if (path === '/api/bind') return new Response(JSON.stringify(bind))
+      if (path === '/api/devices') return new Response(JSON.stringify([{ id: 'home', label: 'Mac', kind: 'home', online: true }, { id: 'p', label: 'Phone', kind: 'phone', online: true }, { id: 'm-box', label: 'sliger', kind: 'computer', online: false, platform: 'linux' }]))
       return new Response(JSON.stringify({ code: '12345678', url: 'x', expiresAt: 99, grant: 'owner', secrets: false }))
     }) as unknown as typeof fetch,
   }
@@ -43,4 +44,10 @@ test('mintComputerCode: owner grant, no secrets, a ready command; refuses while 
   const c = await mintComputerCode(r.d)
   assert.equal(c.command, 'boathouse-daemon join http://100.64.0.9:4000 12345678')
   assert.deepEqual(r.calls.find((x) => x.url.includes('pair/start'))!.body, { url: 'http://100.64.0.9:4000', grant: 'owner', secrets: false })
+})
+
+test('localComputers: only paired computers (no phones, not home), with the LOCAL owner token', async () => {
+  const r = rig()
+  assert.deepEqual(await localComputers(r.d), [{ id: 'm-box', label: 'sliger', online: false }])
+  assert.deepEqual(r.calls.at(-1), { m: 'GET', url: '/api/devices', auth: 'Bearer owner' })
 })
