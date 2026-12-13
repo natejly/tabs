@@ -14,6 +14,7 @@ import { clearBounces, dismissAll, dismissHandled, notifyCode, notifyEntry } fro
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
 import { parseChatLink, parsePairLink } from './remote'
+import { joinNodes } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
 import { createQuickEntry } from './quick-entry'
 import { createPopOuts } from './popout'
@@ -188,6 +189,19 @@ async function handlePairLink(p: { url: string; code: string }) {
   if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response === 0) navigate('settings:connections')
 }
 
+// boathouse://join?v=1&n=… clicked anywhere (pnpm pair and Add a computer print one): joinNodes asks first, then offers to switch.
+let pendingJoin: string | null = null
+async function handleJoinLink(link: string) {
+  if (!app.isReady()) return void (pendingJoin = link)
+  showMain()
+  const r = await joinNodes(link)
+  const failed = r.results?.filter((x) => !x.ok) ?? []
+  if (r.error === 'Cancelled' || (r.ok && !failed.length)) return
+  const detail = r.error ?? failed.map((x) => `${x.name}: ${x.error ?? 'failed'}`).join('\n')
+  const msg = { type: 'warning' as const, message: 'Could not join from that link', detail }
+  await (mainWindow ? dialog.showMessageBox(mainWindow, msg) : dialog.showMessageBox(msg))
+}
+
 disableDnsPrefetch() // before ready: see previewGuard.ts BLINK_SETTINGS
 if (!e2e && !app.requestSingleInstanceLock()) {
   app.quit()
@@ -198,6 +212,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const p = parsePairLink(url)
     const inbox = ['boathouse://inbox', 'grokbot-clone://inbox'].find((s) => url.startsWith(s)) // retired: an old push opens the chat
     if (p) void handlePairLink(p)
+    else if (url.startsWith('boathouse://join?')) void handleJoinLink(url)
     else if (parseChatLink(url)) navigate(clickTarget({ agentId: parseChatLink(url)! }))
     else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`)
     else if (inbox) navigate('chat')
@@ -229,6 +244,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const win = open()
     if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
     if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
+    if (pendingJoin) (void handleJoinLink(pendingJoin), (pendingJoin = null))
     createTray(showMain, quit)
     // Dev mode in the View menu. registerAccelerator:false only displays the shortcut; the renderer's keydown (or this click) is the single toggle path.
     const menu = Menu.getApplicationMenu()
