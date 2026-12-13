@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { encodeJoin } from '@boathouse/protocol/joinlink'
+import { describeError, explain } from './errors.js'
+import { enroll, parseTargets, verifyConnected } from './join.js'
+import { machineId } from './machine-id.js'
+import { loadServers, removeServer, saveServer, serversFile } from './servers.js'
+import { claimDaemonState } from './state.js'
+import { createStatusWriter, readStatus, serverStatus } from './status.js'
+
+const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'gb-join-')))
+const body = (req: IncomingMessage) => new Promise<any>((res) => { let s = ''; req.on('data', (c) => (s += c)); req.on('end', () => res(s ? JSON.parse(s) : {})) })
+
+/** A stand-in Boathouse server: /health, /pair/complete (codes in `codes`), /api/devices/me (tokens in `tokens`, `online` per token). */
+async function fakeServer() {
+  const st = { codes: new Map<string, number>(), tokens: new Set<string>(), online: new Set<string>(), pairs: [] as any[], meCalls: 0 }
+  const srv = createServer(async (req, res: ServerResponse) => {
+    const json = (code: number, j: unknown) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(j))
+    if (req.url === '/health') return json(200, { ok: true })
+    if (req.url === '/api/devices/me') {
+      st.meCalls++
+      const t = req.headers.authorization?.replace(/^Bearer /, '') ?? ''
+      return st.tokens.has(t) ? json(200, { label: 'x', expiresAt: 1, online: st.online.has(t) }) : json(401, { error: 'unauthorized' })
+    }
+    if (req.url === '/pair/complete') {
+      const b = await body(req)
+      st.pairs.push(b)
+      const status = st.codes.get(b.code)
+      if (status === undefined) return json(400, { error: 'That code is wrong or was already used.', reason: 'wrong' })
+      if (status !== 200) return json(status, { error: status === 409 ? 'That computer is already paired.' : 'nope' })
+      st.codes.delete(b.code)
+      const deviceToken = `tok-${b.code}`
+      st.tokens.add(deviceToken)
+      return json(200, { deviceId: b.machineId, deviceToken, grant: 'owner', expiresAt: 1, secrets: false })
+    }
+    json(404, {})
+  })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  return { st, url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, close: () => { srv.closeAllConnections(); srv.close() } }
+}
+const deadUrl = async () => { const s = await fakeServer(); s.close(); return s.url }
+
+test('parseTargets: forgiving address and code, a join link; junk refused with a useful line', () => {
+  assert.deepEqual(parseTargets(['100.99.2.50:4000', '9221 3017']), [{ url: 'http://100.99.2.50:4000', code: '92213017' }])
+  assert.deepEqual(parseTargets(['http://100.64.1.2:4000/', '123-456']), [{ url: 'http://100.64.1.2:4000', code: '123456' }])
+  assert.deepEqual(parseTargets(['box.tail1.ts.net', '123456']), [{ url: 'https://box.tail1.ts.net', code: '123456' }])
+  const link = encodeJoin([{ name: 'Mac', url: 'http://100.64.1.2:4000', code: '12345678' }, { name: 'Box', url: 'https://box.ts.net', code: '654321' }])
+  assert.deepEqual(parseTargets([link]), [{ url: 'http://100.64.1.2:4000', code: '12345678', name: 'Mac' }, { url: 'https://box.ts.net', code: '654321', name: 'Box' }])
+  for (const bad of [[], ['http://100.64.1.2:4000'], ['http://example.com', '123456'], ['http://100.64.1.2:4000', 'abc'], ['boathouse://join?v=1&n=x'], [link, 'extra']]) assert.ok('error' in (parseTargets(bad) as object), bad.join(' '))
+  assert.match((parseTargets(['http://example.com', '123456']) as { error: string }).error, /Tailscale/)
+})
+
+test('enroll: redeems as this computer and writes daemon-servers.json (0600); one failure does not stop the rest; reasons are specific', async () => {
+  const s = await fakeServer(), dead = await deadUrl()
+  s.st.codes.set('12345678', 200)
+  const root = tmp()
+  try {
+    const res = await enroll({ dataRoot: root, label: 'sliger', targets: [{ url: s.url, code: '000000' }, { url: s.url, code: '12345678', name: 'Mac' }, { url: dead, code: '123456' }] })
+    assert.deepEqual(res.map((r) => r.ok), [false, true, false])
+    assert.match((res[0] as { error: string }).error, /wrong/)
+    assert.match((res[2] as { error: string }).error, /can't reach.*ECONNREFUSED/)
+    assert.match((res[2] as { hint: string }).hint, /Nothing is listening/)
+    const p = s.st.pairs.at(-1)
+    assert.deepEqual([p.machineId, p.label, p.platform], [machineId(root), 'sliger', process.platform]) // the same id the daemon says hello with
+    assert.deepEqual(loadServers(root), [{ url: s.url, deviceToken: 'tok-12345678', label: 'Mac' }])
+    assert.equal(statSync(serversFile(root)).mode & 0o777, 0o600)
+    assert.ok(!readFileSync(join(root, 'machine-id'), 'utf8').includes('tok-'))
+  } finally { s.close() }
+})
+
+test('enroll: already joined with a working token spends no code; a dead token re-pairs and replaces it (no duplicate); 409 says what to do', async () => {
+  const s = await fakeServer()
+  const root = tmp()
+  try {
+    saveServer(root, { url: s.url, deviceToken: 'tok-live' })
+    s.st.tokens.add('tok-live')
+    const again = await enroll({ dataRoot: root, label: 'x', targets: [{ url: `${s.url}/`, code: '111111' }] })
+    assert.deepEqual(again, [{ url: s.url, ok: true, already: true }])
+    assert.equal(s.st.pairs.length, 0, 'the code was not redeemed')
+
+    s.st.tokens.delete('tok-live') // removed on the server
+    s.st.codes.set('222222', 200)
+    const re = await enroll({ dataRoot: root, label: 'x', targets: [{ url: s.url, code: '222222' }] })
+    assert.equal(re[0]!.ok, true)
+    assert.deepEqual(loadServers(root).map((e) => e.deviceToken), ['tok-222222'])
+
+    s.st.tokens.clear(); s.st.codes.set('333333', 409)
+    const paired = await enroll({ dataRoot: root, label: 'x', targets: [{ url: s.url, code: '333333' }] })
+    assert.match((paired[0] as { hint: string }).hint, /Settings > Devices/)
+  } finally { s.close() }
+})
+
+test('servers: remove by any spelling of the address; others stay', () => {
+  const root = tmp()
+  saveServer(root, { url: 'http://100.64.0.1:4000', deviceToken: 'a' })
+  saveServer(root, { url: 'https://box.ts.net', deviceToken: 'b' })
+  saveServer(root, { url: 'http://100.64.0.1:4000/', deviceToken: 'a2' }) // same server: replaced, not duplicated
+  assert.deepEqual(loadServers(root).map((e) => e.deviceToken), ['b', 'a2'])
+  assert.equal(removeServer(root, 'HTTP://100.64.0.1:4000/')?.deviceToken, 'a2')
+  assert.equal(removeServer(root, 'http://nope'), undefined)
+  assert.deepEqual(loadServers(root).map((e) => e.url), ['https://box.ts.net'])
+})
+
+test('verifyConnected: connected per the daemon, online per the server, no daemon, token rejected, and a timeout that says why', async () => {
+  const s = await fakeServer()
+  s.st.tokens.add('t')
+  try {
+    // no daemon at all
+    const none = tmp()
+    assert.deepEqual(await verifyConnected({ dataRoot: none, url: s.url, token: 't', timeoutMs: 50, pollMs: 10 }), { ok: false, reason: 'no-daemon' })
+
+    // the daemon's status file says connected (and the server agrees)
+    const root = tmp()
+    claimDaemonState(root, process.pid, Date.now(), true)
+    const w = createStatusWriter(root, { pid: process.pid, startedAt: 0, supervised: false, machineId: 'm' }, 0)
+    w.set(s.url, { state: 'connected' }); w.flush()
+    assert.equal(serverStatus(readStatus(root), `${s.url}/`)?.state, 'connected')
+    s.st.online.add('t')
+    assert.deepEqual(await verifyConnected({ dataRoot: root, url: s.url, token: 't', timeoutMs: 50, pollMs: 10 }), { ok: true, via: 'daemon', serverOnline: true })
+
+    // an older daemon writes no status: the server's word is enough
+    const old = tmp()
+    claimDaemonState(old, process.pid, Date.now(), false)
+    assert.deepEqual(await verifyConnected({ dataRoot: old, url: s.url, token: 't', timeoutMs: 50, pollMs: 10 }), { ok: true, via: 'server', serverOnline: true })
+
+    // the daemon cannot reach the server: the reason comes through, with what to do
+    s.st.online.clear()
+    w.set(s.url, { state: 'error', error: 'ECONNREFUSED' }); w.flush()
+    const v = await verifyConnected({ dataRoot: root, url: s.url, token: 't', timeoutMs: 30, pollMs: 10 })
+    assert.equal(v.ok, false)
+    assert.deepEqual([(v as any).reason, (v as any).error], ['timeout', 'ECONNREFUSED'])
+    assert.match((v as any).hint, /Nothing is listening/)
+
+    // the server dropped this computer
+    assert.equal(((await verifyConnected({ dataRoot: root, url: s.url, token: 'gone', timeoutMs: 30, pollMs: 10 })) as any).reason, 'rejected')
+    // a dead pid in the state file is no daemon
+    assert.equal(((await verifyConnected({ dataRoot: root, url: s.url, token: 't', timeoutMs: 30, pollMs: 10, alive: () => false })) as any).reason, 'no-daemon')
+  } finally { s.close() }
+})
+
+test('status writer: coalesces, keeps `since` while the state holds, drops removed servers', async () => {
+  const root = tmp()
+  const w = createStatusWriter(root, { pid: 7, startedAt: 1, supervised: true, machineId: 'm' }, 5)
+  w.set('http://a:1', { state: 'connecting' })
+  w.set('http://a:1', { state: 'connected' })
+  w.set('http://b:1', { state: 'error', error: 'ECONNREFUSED' })
+  await new Promise((r) => setTimeout(r, 40))
+  const s1 = readStatus(root)!
+  assert.deepEqual(s1.servers.map((x) => [x.url, x.state, x.error]), [['http://a:1', 'connected', undefined], ['http://b:1', 'error', 'ECONNREFUSED']])
+  assert.equal(statSync(join(root, 'daemon-status.json')).mode & 0o777, 0o600)
+  const since = s1.servers[1]!.since
+  w.set('http://b:1', { state: 'error', error: 'ECONNREFUSED' }) // unchanged: no rewrite needed, same since
+  w.set('http://a:1', null)
+  w.flush()
+  const s2 = readStatus(root)!
+  assert.deepEqual(s2.servers.map((x) => x.url), ['http://b:1'])
+  assert.equal(s2.servers[0]!.since, since)
+})
+
+test('errors: causes become codes, and codes become advice', () => {
+  assert.equal(describeError(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })), 'ECONNREFUSED')
+  assert.equal(describeError(Object.assign(new Error('x'), { name: 'TimeoutError' })), 'timed out')
+  assert.match(explain('ETIMEDOUT', 'http://100.99.2.50:4000')!, /100\.99\.2\.50:4000.*Tailscale/)
+  assert.match(explain('credential mint failed: HTTP 401')!, /join again/)
+  assert.match(explain('/uc/hello -> HTTP 400')!, /versions/)
+  assert.equal(explain('something else'), undefined)
+})

@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 import type { CredentialResponse } from '@boathouse/protocol'
+import { describeError } from './errors.js'
 import { writePrivateText } from './state.js'
 
-/** A server this computer joined as a computer (`pnpm daemon-join`): its address and this computer's own device token there. */
+/** A server this computer joined as a computer (`boathouse-daemon join`): its address and this computer's own device token there. */
 /** `source: 'desktop'`: handed over by the Tabs app on this computer (its stored device token); the app owns and prunes these entries. */
 export interface ServerEntry { url: string; deviceToken: string; label?: string; source?: 'desktop' }
 
@@ -32,14 +34,42 @@ export function saveServer(root: string, e: ServerEntry): ServerEntry[] {
   return next
 }
 
+/** Removes the server (any spelling of its address). Returns the entry that went, or undefined when it was not there. */
+export function removeServer(root: string, url: string): ServerEntry | undefined {
+  const all = loadServers(root)
+  const gone = all.find((x) => urlKey(x.url) === urlKey(url))
+  if (gone) writePrivateText(serversFile(root), JSON.stringify(all.filter((x) => x !== gone), null, 2))
+  return gone
+}
+
+/** Short fingerprint of a token: a re-join that swaps the token for the same address reconnects (never the token itself in logs or specs). */
+export const tokenKey = (token: string): string => createHash('sha256').update(token).digest('hex').slice(0, 16)
+
+export type DeviceCheck =
+  | { ok: true; deviceId?: string; online?: boolean }
+  | { ok: false; status?: number; error: string }
+
+/** What the server thinks of this device token (GET /api/devices/me). Using it also slides the token's idle expiry, so a daemon that never re-mints stays paired. */
+export async function checkDevice(url: string, token: string, f: typeof fetch = fetch): Promise<DeviceCheck> {
+  try {
+    const r = await f(url.replace(/\/+$/, '') + '/api/devices/me', { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) })
+    if (!r.ok) { await r.body?.cancel().catch(() => {}); return { ok: false, status: r.status, error: `HTTP ${r.status}` } }
+    const j = (await r.json().catch(() => ({}))) as { deviceId?: string; online?: boolean }
+    return { ok: true, ...(typeof j.deviceId === 'string' ? { deviceId: j.deviceId } : {}), ...(typeof j.online === 'boolean' ? { online: j.online } : {}) }
+  } catch (e) { return { ok: false, error: describeError(e) } }
+}
+
 /** A device may mint only its own credential (the server checks the id), so this works with the device token alone. */
 export async function mintCredential(url: string, token: string, machineId: string, label = hostname(), f: typeof fetch = fetch): Promise<string> {
-  const r = await f(url.replace(/\/+$/, '') + '/api/uc/credential', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ machineId, label }),
-    signal: AbortSignal.timeout(15_000),
-  })
+  let r: Response
+  try {
+    r = await f(url.replace(/\/+$/, '') + '/api/uc/credential', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ machineId, label }),
+      signal: AbortSignal.timeout(15_000),
+    })
+  } catch (e) { throw new Error(`credential mint failed: ${describeError(e)}`) }
   if (!r.ok) throw Object.assign(new Error(`credential mint failed: HTTP ${r.status}`), { status: r.status })
   return ((await r.json()) as CredentialResponse).credential
 }

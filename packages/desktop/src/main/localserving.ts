@@ -39,11 +39,11 @@ export async function enableServing(d: ServingDeps): Promise<LocalServing> {
   return servingStatus(d)
 }
 
-const CODE_LABEL = 'Computer'
 /** A one-time owner-grant code (never secrets) for another computer's daemon, with the command to run there. Refuses unless the server is reachable on the tailnet. */
 export async function mintComputerCode(d: ServingDeps): Promise<ComputerCode> {
   const s = await servingStatus(d)
   if (s.state !== 'on' || !s.address) throw new Error('Turn on "Let other computers use this server" first.')
-  const c = await call<PairStartResponse>(d, 'POST', '/api/devices/pair/start', { url: s.address, grant: 'owner', secrets: false, label: CODE_LABEL })
-  return { address: s.address, code: c.code, expiresAt: c.expiresAt, command: `pnpm daemon-join ${s.address} ${c.code}` }
+  // No label: the computer names itself (its host name, or join --label), not "Computer" for every one.
+  const c = await call<PairStartResponse>(d, 'POST', '/api/devices/pair/start', { url: s.address, grant: 'owner', secrets: false })
+  return { address: s.address, code: c.code, expiresAt: c.expiresAt, command: `boathouse-daemon join ${s.address} ${c.code}` }
 }
