@@ -10,7 +10,7 @@ import { normalizePairUrl } from '@boathouse/protocol/joinlink'
 import { runningDaemon, startDaemon, stopDaemon, waitForDaemon, type RunningDaemon } from './control.js'
 import { explain } from './errors.js'
 import { enroll, parseTargets, verifyConnected, type JoinResult } from './join.js'
-import { checkDevice, loadServers, removeServer, serversFile, urlKey, type ServerEntry } from './servers.js'
+import { checkDevice, describeCheck, loadServers, removeServer, serversFile, urlKey, type ServerEntry } from './servers.js'
 import { installService, serviceInstalled, serviceSpec, uninstallService } from './service.js'
 import { readStatus, serverStatus } from './status.js'
 
@@ -163,13 +163,17 @@ function describeLine(f: Flags, e: ServerEntry, d: RunningDaemon | null): string
   return `not connected: ${s.error ?? 'unknown'} (since ${ago(s.since)} ago)${hint ? `\n       ${hint}` : ''}`
 }
 
-function cmdList(f: Flags): number {
+async function cmdList(f: Flags): Promise<number> {
   const all = loadServers(f.dataRoot)
   if (!all.length) { out(`No servers joined yet (${serversFile(f.dataRoot)}).\nJoin one: boathouse-daemon join <server> <code>`); return 0 }
   const d = runningDaemon(f.dataRoot)
+  const st = d ? readStatus(f.dataRoot) : null
+  // A daemon that writes no status (the Tabs app's, before an update) says nothing here; the server still knows whether it connected.
+  const ask = !!d && (!st || st.pid !== d.pid)
+  const checks = ask ? await Promise.all(all.map((e) => checkDevice(e.url, e.deviceToken))) : []
   all.forEach((e, i) => {
     out(`${i + 1}. ${e.url}${e.label ? `  "${e.label}"` : ''}${e.source === 'desktop' ? '  (added by the Tabs app)' : ''}`)
-    out(`     ${describeLine(f, e, d)}`)
+    out(`     ${ask ? `daemon running; the server ${describeCheck(checks[i]!)}` : describeLine(f, e, d)}`)
   })
   return 0
 }
@@ -205,8 +209,8 @@ async function cmdStatus(f: Flags): Promise<number> {
     const c = checks[i]!
     out(`  ${i + 1}. ${e.url}${e.label ? `  "${e.label}"` : ''}`)
     out(`       here:   ${describeLine(f, e, d)}`)
-    const said = c.ok ? (c.online === undefined ? 'accepts this computer' : c.online ? 'lists this computer as online' : 'accepts this computer, shows it offline') : c.status === 401 || c.status === 403 ? 'no longer accepts this computer: join again with a new code' : `unreachable (${c.error})${explain(c.error, e.url) ? ` ${explain(c.error, e.url)}` : ''}`
-    out(`       server: ${said}`)
+    const hint = !c.ok && c.status !== 401 && c.status !== 403 ? explain(c.error, e.url) : undefined
+    out(`       server: ${describeCheck(c)}${hint ? ` ${hint}` : ''}`)
   })
   if (!d) howToStart(f)
   return d && checks.every((c) => c.ok) ? 0 : 1
