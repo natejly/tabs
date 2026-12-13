@@ -1010,7 +1010,7 @@ export interface JoinBundle { link: string; expiresAt: number; included: Array<{
 /** Result of redeeming a join link here, one row per node. */
 /** The local server as other computers see it. `on`: listening on the tailnet at `address`. */
 export interface LocalServing { state: 'no-tailscale' | 'no-address' | 'server-down' | 'off' | 'restart' | 'on'; ip?: string; address?: string; reachable?: boolean }
-/** A one-time code for another computer's daemon (`pnpm daemon-join`); `command` is ready to paste. */
+/** A one-time code for another computer's daemon (`boathouse-daemon join`); `command` is ready to paste. */
 export interface ComputerCode { address: string; code: string; expiresAt: number; command: string }
 export interface JoinResult { name: string; url: string; ok: boolean; error?: string }
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */

@@ -20,16 +20,9 @@ export function shareRefusal(remoteUrl: string | undefined): string | undefined 
   return remoteUrl && !remoteUrl.startsWith('https:') ? 'Your server is remote and not on https, so a login is not sent to it. Use an https address for it in Settings first.' : undefined
 }
 
-/** Pairing target: https anywhere, plain http only to loopback or a Tailscale (100.64.0.0/10) address. */
-export function isPairableUrl(raw: string): boolean {
-  let u: URL
-  try { u = new URL(raw) } catch { return false }
-  if (u.protocol === 'https:') return true
-  if (u.protocol !== 'http:') return false
-  if (LOCAL_HOSTS.has(u.hostname)) return true
-  const m = /^100\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(u.hostname)
-  return !!m && +m[1] >= 64 && +m[1] <= 127
-}
+/** Pairing target: https anywhere, plain http only to loopback or a Tailscale (100.64.0.0/10) address. Shared with the daemon CLI. */
+import { isPairableUrl } from '@boathouse/protocol/joinlink'
+export { isPairableUrl }
 
 /** Which server main talks to: the remote one when configured, else the local server and its server.json token. */
 export function resolveServer(remote: RemoteServer | null, localToken: () => string): RemoteServer {

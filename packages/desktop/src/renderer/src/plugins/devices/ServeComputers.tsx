@@ -61,9 +61,10 @@ function AddComputerDialog({ onClose }: { onClose(): void }) {
         {!c && busy && <Spinner />}
         {c && (left > 0 ? (
           <>
-            <p className="hint">On the other computer, in the Tabs folder, run this. That computer then appears under “Run on” here, and this server can run coding sessions and tools on it.</p>
+            <p className="hint">Run this on the other computer. It pairs, starts that computer’s daemon if needed (it offers to install it as a login service), and waits until it is connected. That computer then shows as online here and under “Run on”, and this server can run coding sessions and tools on it.</p>
             <pre className="mono" style={{ userSelect: 'all', whiteSpace: 'pre-wrap' }}>{c.command}</pre>
             <div className="row gap"><Button size="sm" onClick={copy}>{copied ? 'Copied' : 'Copy command'}</Button><span className="hint tnum">Works once · expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span></div>
+            <p className="hint">First time on that computer? It needs Node 22 and a copy of the Tabs code (<span className="mono">pnpm install</span> in it). Then, in that folder, run <span className="mono">./bin/boathouse-daemon install-cli</span> once, or use <span className="mono">./bin/boathouse-daemon</span> in place of <span className="mono">boathouse-daemon</span>.</p>
             <p className="hint">The code gives that computer full control of this server, the same as you. Only run it on a computer you own.</p>
           </>
         ) : <p className="hint">This code expired. Get a new code.</p>)}
