@@ -27,7 +27,7 @@ export const USAGE = `boathouse-daemon: connect this computer to your Boathouse 
   boathouse-daemon install-cli              put boathouse-daemon on your PATH (~/.local/bin)
 
   <server>  e.g. http://100.99.2.50:4000 (a Tailscale address; "100.99.2.50:4000" works too) or https://host.tailnet.ts.net
-  <code>    from the server: Settings > Devices > Let other computers use this server > Add a computer
+  <code>    on the server: Settings > Serving > Let other computers use this server > Add a computer
 
 Options for join:
   --service      no daemon running: install the login service (default when asked and you press enter)
@@ -147,7 +147,7 @@ async function cmdJoin(f: Flags): Promise<number> {
     if (v.hint) out(`    ${v.hint}`)
     if (v.reason === 'timeout' && d.standalone) out(`    Daemon log: ${serviceInstalled(serviceSpec(f.dataRoot)) ? serviceSpec(f.dataRoot).logFile : join(f.dataRoot, 'logs', 'daemon.log')}`)
   }
-  if (allOk) out(`\nDone. On the server, this computer is under Settings > Devices and can run tools (host_shell and the rest) and coding sessions.`)
+  if (allOk) out(`\nDone. On the server, this computer is listed in Settings > Connections > Paired devices and can run tools (host_shell and the rest) and coding sessions.`)
   return allOk ? 0 : 1
 }
 
@@ -186,8 +186,8 @@ async function cmdRemove(f: Flags): Promise<number> {
   try {
     const r = await fetch(`${e.url}/api/devices/me`, { method: 'DELETE', headers: { authorization: `Bearer ${e.deviceToken}` }, signal: AbortSignal.timeout(10_000) })
     await r.body?.cancel().catch(() => {})
-    out(r.ok ? 'The server forgot this computer.' : r.status === 401 ? 'The server had already forgotten this computer.' : `The server said HTTP ${r.status}; remove this computer there in Settings > Devices.`)
-  } catch { out(`Could not reach ${e.url} to tell it; remove this computer there in Settings > Devices.`) }
+    out(r.ok ? 'The server forgot this computer.' : r.status === 401 ? 'The server had already forgotten this computer.' : `The server said HTTP ${r.status}; remove this computer there in Settings > Connections > Paired devices.`)
+  } catch { out(`Could not reach ${e.url} to tell it; remove this computer there in Settings > Connections > Paired devices.`) }
   return 0
 }
 
@@ -216,6 +216,7 @@ async function cmdService(f: Flags): Promise<number> {
   const spec = serviceSpec(f.dataRoot)
   const sub = f.pos[1] ?? 'status'
   if (sub === 'install') {
+    if (nothingToServe(f)) { err(NOTHING); return 1 }
     const r = installService(spec)
     out(r.message)
     if (!r.ok) return 1
@@ -229,9 +230,14 @@ async function cmdService(f: Flags): Promise<number> {
   return 2
 }
 
+/** A daemon with no server to serve exits at once (a service would restart it forever): say so instead. */
+const nothingToServe = (f: Flags): boolean => !loadServers(f.dataRoot).length && !existsSync(join(f.dataRoot, 'server.json'))
+const NOTHING = 'Nothing to serve yet: no server is joined. Join one first: boathouse-daemon join <server> <code>'
+
 async function cmdStart(f: Flags): Promise<number> {
   const d = runningDaemon(f.dataRoot)
   if (d) { out(`Already running (${whoRuns(d)}).`); return 0 }
+  if (nothingToServe(f)) { err(NOTHING); return 1 }
   const spec = serviceSpec(f.dataRoot)
   if (serviceInstalled(spec)) return cmdService({ ...f, pos: ['service', 'install'] }) // restart the service rather than race it with a second daemon
   return (await ensureDaemon(f, 'start')) ? 0 : 1

@@ -91,7 +91,7 @@ test('enroll: already joined with a working token spends no code; a dead token r
 
     s.st.tokens.clear(); s.st.codes.set('333333', 409)
     const paired = await enroll({ dataRoot: root, label: 'x', targets: [{ url: s.url, code: '333333' }] })
-    assert.match((paired[0] as { hint: string }).hint, /Settings > Devices/)
+    assert.match((paired[0] as { hint: string }).hint, /Settings > Connections > Paired devices/)
   } finally { s.close() }
 })
 
