@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { enableServing, localComputers, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
+import { parseJoin } from '@boathouse/protocol/joinlink'
 
 function rig(o: { ts?: { installed: boolean; ip?: string }; bind?: { hosts: string[]; tailnetIp?: string; restartRequired?: boolean } | 'down'; reachable?: boolean } = {}) {
   const calls: { m: string; url: string; auth: string; body?: any }[] = []
@@ -43,6 +44,7 @@ test('mintComputerCode: owner grant, no secrets, a ready command; refuses while 
   const r = rig({ bind: { hosts: ['127.0.0.1', '100.64.0.9'], tailnetIp: '100.64.0.9' } })
   const c = await mintComputerCode(r.d)
   assert.equal(c.command, 'boathouse-daemon join http://100.64.0.9:4000 12345678')
+  assert.deepEqual(parseJoin(c.link)?.map((n) => [n.url, n.code]), [['http://100.64.0.9:4000', '12345678']]) // the same code, for the Tabs app over there
   assert.deepEqual(r.calls.find((x) => x.url.includes('pair/start'))!.body, { url: 'http://100.64.0.9:4000', grant: 'owner', secrets: false })
 })
 
