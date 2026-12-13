@@ -44,20 +44,19 @@ const STUCK_MS = 45_000 // paired but no connection this long: point at `boathou
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 /**
- * Mints a one-time code (owner grant, no secrets), shows the command to run on the other computer, and watches this server's
+ * Mints a one-time code (owner grant, no secrets), shows it as a join link (Tabs app) and a command (daemon only), and watches this server's
  * computer list: waiting, then "<name> joined, connecting", then connected. Failures on the other side are printed there by the command.
  */
 function AddComputerDialog({ onClose }: { onClose(): void }) {
   const [c, setC] = useState<ComputerCode | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [copied, setCopied] = useState(false)
   const [joined, setJoined] = useState<(LocalComputer & { at: number }) | null>(null)
   const before = useRef<Set<string> | null>(null) // computers already paired when this code was minted
   const watch = !!window.desktop.localComputers
 
   const mint = useCallback(() => {
-    setBusy(true); setErr(null); setCopied(false); setJoined(null); before.current = null
+    setBusy(true); setErr(null); setJoined(null); before.current = null
     const known = watch ? window.desktop.localComputers!().then((l) => new Set(l.map((x) => x.id))).catch(() => null) : Promise.resolve(null)
     Promise.all([window.desktop.mintComputerCode!(), known])
       .then(([code, ids]) => { before.current = ids; setC(code) })
@@ -81,7 +80,6 @@ function AddComputerDialog({ onClose }: { onClose(): void }) {
 
   const now = useNow(1000, !!c && !connected)
   const left = c ? Math.max(0, Math.ceil((c.expiresAt - now) / 1000)) : 0
-  const copy = () => { if (c) void navigator.clipboard.writeText(c.command).then(() => setCopied(true)).catch(() => {}) }
   const expired = !!c && left === 0 && !joined
 
   return (
@@ -93,11 +91,8 @@ function AddComputerDialog({ onClose }: { onClose(): void }) {
         {!c && busy && <div className="pair-status"><Spinner /> Getting a code…</div>}
         {c && !expired && (
           <>
-            <p className="hint">Run this on the other computer:</p>
-            <div className="cmd-box">
-              <code className="cmd-text">{c.command}</code>
-              <Button size="sm" icon="copy" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
-            </div>
+            <CopyBox key={`l${c.code}`} label="Tabs app on the other computer" text={c.link} hint="Click the link there, or paste it in Settings > Serving > Pair a new server." />
+            <CopyBox key={`c${c.code}`} label="Or a terminal there, no app needed" text={c.command} />
             {!joined && <span className="hint tnum">Works once · expires in {mmss(left)}</span>}
             {watch && <JoinStatus joined={joined} now={now} />}
           </>
@@ -105,12 +100,28 @@ function AddComputerDialog({ onClose }: { onClose(): void }) {
         {expired && <Banner kind="warn">This code expired before a computer used it. Get a new code.</Banner>}
         {!connected && (
           <>
-            <p className="hint">First time on that computer? It needs Node 22 and a copy of the Tabs code with <span className="mono">pnpm install</span> done. In that folder, run <span className="mono">./bin/boathouse-daemon install-cli</span> once.</p>
+            <p className="hint">First time using the terminal command on that computer? It needs Node 22 and a copy of the Tabs code with <span className="mono">pnpm install</span> done. In that folder, run <span className="mono">./bin/boathouse-daemon install-cli</span> once.</p>
             <p className="hint">The code gives that computer full control of this server, like you. Only use it on a computer you own.</p>
           </>
         )}
       </div>
     </Dialog>
+  )
+}
+
+/** A label, the text in a mono box, and one-click copy. Keyed by the code, so a new code resets "Copied". */
+function CopyBox({ label, text, hint }: { label: string; text: string; hint?: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = () => { void navigator.clipboard.writeText(text).then(() => setCopied(true)).catch(() => {}) }
+  return (
+    <div className="stack gap-1" role="group" aria-label={label}>
+      <span className="hint">{label}</span>
+      <div className="cmd-box">
+        <code className="cmd-text">{text}</code>
+        <Button size="sm" icon="copy" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
+      </div>
+      {hint && <span className="hint">{hint}</span>}
+    </div>
   )
 }
 
