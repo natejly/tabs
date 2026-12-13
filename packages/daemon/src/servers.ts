@@ -59,6 +59,13 @@ export async function checkDevice(url: string, token: string, f: typeof fetch = 
   } catch (e) { return { ok: false, error: describeError(e) } }
 }
 
+/** The server's view of this computer in one phrase (`list` and `status`). */
+export function describeCheck(c: DeviceCheck): string {
+  if (c.ok) return c.online === undefined ? 'accepts this computer' : c.online ? 'lists this computer as online' : 'accepts this computer, shows it offline'
+  if (c.status === 401 || c.status === 403) return 'no longer accepts this computer: join again with a new code'
+  return `unreachable (${c.error})`
+}
+
 /** A device may mint only its own credential (the server checks the id), so this works with the device token alone. */
 export async function mintCredential(url: string, token: string, machineId: string, label = hostname(), f: typeof fetch = fetch): Promise<string> {
   let r: Response

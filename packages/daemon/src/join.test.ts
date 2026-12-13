@@ -9,7 +9,7 @@ import { encodeJoin } from '@boathouse/protocol/joinlink'
 import { describeError, explain } from './errors.js'
 import { enroll, parseTargets, verifyConnected } from './join.js'
 import { machineId } from './machine-id.js'
-import { loadServers, removeServer, saveServer, serversFile } from './servers.js'
+import { describeCheck, loadServers, removeServer, saveServer, serversFile } from './servers.js'
 import { claimDaemonState } from './state.js'
 import { createStatusWriter, readStatus, serverStatus } from './status.js'
 
@@ -169,4 +169,12 @@ test('errors: causes become codes, and codes become advice', () => {
   assert.match(explain('credential mint failed: HTTP 401')!, /join again/)
   assert.match(explain('/uc/hello -> HTTP 400')!, /versions/)
   assert.equal(explain('something else'), undefined)
+})
+
+test('describeCheck: the server view list and status print when the daemon writes no status', () => {
+  assert.equal(describeCheck({ ok: true, online: true }), 'lists this computer as online')
+  assert.equal(describeCheck({ ok: true, online: false }), 'accepts this computer, shows it offline')
+  assert.equal(describeCheck({ ok: true }), 'accepts this computer')
+  assert.match(describeCheck({ ok: false, status: 401, error: 'HTTP 401' }), /join again/)
+  assert.equal(describeCheck({ ok: false, error: 'ECONNREFUSED' }), 'unreachable (ECONNREFUSED)')
 })
