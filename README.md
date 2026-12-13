@@ -83,7 +83,7 @@ Host (the machine that runs the agents):
 
 Another computer that should run tools for this server (it needs Node 22 and a checkout with `pnpm install` done):
 
-1. On the server: Settings > Devices > Let other computers use this server > Add a computer. It shows a one-time code and the command.
+1. On the server: Settings > Serving > Let other computers use this server > Add a computer. It shows a one-time code and the command.
 2. On the other computer, once: `./bin/boathouse-daemon install-cli` (links `boathouse-daemon` into `~/.local/bin`; no pnpm or Corepack involved at run time).
 3. Then, from any folder: `boathouse-daemon join http://100.99.2.50:4000 12345678`. It pairs, starts the daemon if none is running (offering a launchd or systemd login service), waits until the daemon is connected and prints the reason if it is not (unreachable address, wrong or expired code, daemon not running, version mismatch).
 4. `boathouse-daemon list | status | remove <server> | start | stop | restart | service install|uninstall` manage it afterwards. Joined servers live in `~/.boathouse/daemon-servers.json`; the daemon's live connection state is in `~/.boathouse/daemon-status.json`.
