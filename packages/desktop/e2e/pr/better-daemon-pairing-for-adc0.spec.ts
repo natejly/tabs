@@ -33,12 +33,13 @@ test.describe('Add a computer', () => {
   test('copyable command, then waiting, then connected once the CLI joins', async ({ page }, info) => {
     test.skip(!(await openAddComputer(page)), 'needs Tailscale on this computer')
     const dlg = page.getByRole('dialog', { name: 'Add a computer' })
-    const cmd = dlg.locator('.cmd-box code')
+    const term = dlg.getByRole('group', { name: 'Or a terminal there, no app needed' })
+    const cmd = term.locator('.cmd-box code')
     await expect(cmd).toHaveText(/^boathouse-daemon join http:\/\/100\.\d+\.\d+\.\d+:\d+ \d{8}$/)
     await expect(dlg.getByText('Waiting for the other computer…')).toBeVisible()
     await expect(dlg.getByText(/Works once · expires in \d+:\d\d/)).toBeVisible()
-    await dlg.getByRole('button', { name: 'Copy' }).click()
-    await expect(dlg.getByRole('button', { name: 'Copied' })).toBeVisible()
+    await term.getByRole('button', { name: 'Copy' }).click()
+    await expect(term.getByRole('button', { name: 'Copied' })).toBeVisible()
     await dlg.screenshot({ path: info.outputPath('waiting.png') })
 
     const [, addr, code] = (await cmd.textContent())!.match(/join (\S+) (\d+)/)!
