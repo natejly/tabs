@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -71,4 +71,14 @@ test('install/uninstall: writes the file, (re)loads it through launchctl or syst
   const failing: Run = (c) => { if (c === 'systemctl') throw Object.assign(new Error('x'), { stderr: 'Failed to connect to bus' }); return '' }
   assert.match(installService(s, failing, 'linux', h).message, /Failed to connect to bus/)
   assert.equal(installService(s, run, 'win32', h).ok, false)
+
+  // a unit someone wrote by hand under the same name (sliger's boathouse-daemon.service) is never replaced or removed
+  writeFileSync(lin.file!, '[Service]\nExecStart=/their/own\n')
+  calls.length = 0
+  const mine = installService(s, run, 'linux', h)
+  assert.equal(mine.ok, false)
+  assert.match(mine.message, /not written by boathouse-daemon/)
+  assert.equal(readFileSync(lin.file!, 'utf8'), '[Service]\nExecStart=/their/own\n')
+  assert.equal(uninstallService(s, run, 'linux', h).ok, false)
+  assert.ok(existsSync(lin.file!) && calls.length === 0)
 })
