@@ -80,7 +80,7 @@ test('an old daemon file without the flag is never treated as a standalone owner
 
 test('removing a backend prunes its entry; hand-joined entries and their tokens are untouched', () => {
   const r = root()
-  saveServer(r, { url: 'http://127.0.0.1:4100', deviceToken: 'mine' }) // pnpm daemon-join
+  saveServer(r, { url: 'http://127.0.0.1:4100', deviceToken: 'mine' }) // boathouse-daemon join
   writeHandoff(r, desktopEntries(backends))
   assert.deepEqual(loadServers(r).map((e) => e.url), ['http://127.0.0.1:4100', 'http://100.1.1.1:4000'])
   assert.equal(writeHandoff(r, desktopEntries(backends)), false, 'unchanged list: no write (the daemon polls the file)')

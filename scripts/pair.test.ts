@@ -65,6 +65,7 @@ test('mint: sets the bind when none is set, mints with the chosen grant, prints 
   assert.match(out, /Code:\s+123456/)
   assert.match(out, /Full control of this server.*can use saved secrets/)
   assert.match(out, /expires in 5 minutes/)
+  assert.match(out, /boathouse-daemon join http:\/\/100\.64\.1\.2:4000 123456/)
   assert.ok(!out.includes(TOKEN)) // the token is only ever sent, never printed
 })
 

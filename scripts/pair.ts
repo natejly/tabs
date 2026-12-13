@@ -135,6 +135,7 @@ export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
     '',
     `The code works once and expires in ${mins} minutes.`,
     o.link ? 'This code is for linking another Tabs server. On that server run: pnpm mesh-link <address above> <code> [--reverse <this server as that one sees it>]' : 'On the other computer: Settings > Devices > Connect to another Tabs. Enter the address and the code.',
+    ...(o.link ? [] : [`Or, in a terminal there (no app needed): bin/boathouse-daemon join ${address} ${code.code}`]),
     '',
   ]
 }
