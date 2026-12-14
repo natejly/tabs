@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
+import { freshSeqs } from '../renderer/src/plugins/claude-code/tab/fresh'
 import { streamBlocks } from '../renderer/src/plugins/claude-code/tab/streamBlocks'
 import { buildTimeline, callCount, changesOf, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
 
@@ -96,4 +97,19 @@ test('a live turn: no Changes card yet, and the live row clocks from the message
   const t2 = buildTimeline(held, { live: true })
   const live2 = t2.find((x) => x.kind === 'live') as Extract<Item, { kind: 'live' }>
   assert.equal(live2.since, held[1]!.at)
+})
+
+test('freshSeqs: nothing rises on the first draw; later arrivals do; paged-in older rows and in-place swaps never do', () => {
+  const it = (seq: number, kind = 'work', row?: string) => ({ seq, kind, ...(row ? { row: { kind: row } } : {}) })
+  const first = freshSeqs(null, [it(1), it(2), it(5)])
+  assert.deepEqual(first, { top: 5, fresh: [] })
+  const next = freshSeqs(first.top, [it(1), it(2), it(5), it(6, 'group'), it(7, 'changes'), it(8, 'row', 'turn')])
+  assert.deepEqual(next, { top: 8, fresh: [6, 7, 8] })
+  // "Show earlier" adds seqs below the top: they just appear.
+  assert.deepEqual(freshSeqs(8, [it(0), it(1), it(8)]).fresh, [])
+  // Text replaces its streamed partial and an owner bubble its outbox copy: no rise. The approval row's sentinel seq never moves the top.
+  const swap = freshSeqs(8, [it(9, 'row', 'text'), it(10, 'row', 'owner'), it(11, 'fold'), it(Number.MAX_SAFE_INTEGER, 'approval'), it(12, 'live')])
+  assert.deepEqual(swap, { top: 12, fresh: [12] })
+  // An empty first draw keeps waiting for the real first draw (history that loads late must not all rise).
+  assert.deepEqual(freshSeqs(null, []), { top: null, fresh: [] })
 })
