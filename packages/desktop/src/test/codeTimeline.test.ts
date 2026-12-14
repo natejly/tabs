@@ -181,7 +181,7 @@ test('Skip permissions notes fold into their calls, live or settled: 60 steps ar
   assert.match(all[2]!.audit![0]!, /^Skip permissions \u00b7 /)
   assert.equal(all[2]!.tone, 'search', 'the Grep stays a search whatever the note said')
   const settled = buildTimeline([...evs, text('Done.'), done()])
-  assert.deepEqual(kinds(settled), ['fold', 'row', 'row'])
+  assert.deepEqual(kinds(settled), ['fold', 'row', 'changes', 'row'], 'the 20 Writes are summed in a Changes card above the turn end')
 })
 
 test('Skip permissions note far from any call is dropped, not drawn; "approved <Tool>" only folds into that tool', () => {
