@@ -54,3 +54,10 @@ test('rangeReport reads the ledger: today by hour, previous period totals', () =
   assert.equal(usageRangeReport(ctx, '7d').buckets.length, 7)
   assert.equal(usageRangeReport(ctx, 'month').calls, 2)
 })
+
+test('fold: cache hit rate and savings', () => {
+  const f = foldRows([{ bucket: 'd1', agent_id: 'a', source: 'user', model: 'openai:gpt-6.1-sol', billing: 'api_key', n: 1, usd: 1, tokens: 1e6, inp: 250_000, cr: 750_000, cw: 0 }], ['d1'])
+  assert.equal(f.cache.hitRate, 0.75)
+  assert.ok(f.cache.savedUsd > 0)
+  assert.equal(foldRows([], []).cache.hitRate, 0)
+})

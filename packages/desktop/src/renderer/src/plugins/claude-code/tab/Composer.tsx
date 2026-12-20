@@ -17,6 +17,7 @@ import { showSuggestion, SuggestionChip } from './CcParts'
 import { bashCommand, bashLine, isClaude } from './claude'
 import { composerActions } from './index'
 import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerExtras'
+import { addReview, refOf, removeReview, useReviews, withReviews } from './reviewComments'
 import { tabApi } from './api'
 import { gitCommit, gitPr } from './gitCommands'
 import { ContinueDialog, openSession } from './Handoff'
@@ -101,6 +102,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const [picked, setPicked] = useState<{ id: string; token: string }[]>([])
   const [scratchDlg, setScratchDlg] = useState<{ kind: 'project'; name?: string } | { kind: 'discard' } | null>(null) // /project and /discard, scratch sessions only
   const att = useAttach(s)
+  const reviews = useReviews(s.id) // quoted lines and comments from the diff, files and transcript
   const area = useRef<HTMLTextAreaElement>(null)
   const pickFile = useRef<HTMLInputElement>(null)
   const found = useEngineCommands(s.scratch ? undefined : s.repoId, (s.engine ?? 'claude-code') === 'claude-code')
@@ -184,7 +186,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     setEditing(null)
     const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues
     const t = text.trim()
-    if ((!t && !att.ids.length) || att.busy) return
+    if ((!t && !att.ids.length && !reviews.length) || att.busy) return
     const bash = bashCommand(t, s)
     if (bash !== null) { // bash mode: runs now in the session's folder; Claude Code sees it with the next message
       if (gitBusy) return
@@ -196,19 +198,20 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     if (g && onGoal) { if (goalBusy.current) return; setText(''); if (!(await sendGoal(g.text))) setText((cur) => cur || t); return }
     const cmd = resolveCommand(t, all)
     if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { setText(''); setRefs([]) } return }
+    const msg = withReviews(t, reviews), sentReviews = reviews.length
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
     const others = keptSessions(t, picked)
     const models = keptModels(t, pickedModels), prNums = keptPrs(t, pickedPrs)
     // Words alone clear at once so the next message can be typed and sent while this one is in flight; a refusal puts them back unless something new was typed. Attachments keep the old order: cleared only once accepted.
     const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}), ...(models.length ? { models } : {}), ...(prNums.length ? { prs: prNums } : {}) }
-    if (att.ids.length) { if (await onSend(t, steer, extras)) { setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.clear(); att.setNotice(null) }; return }
+    if (att.ids.length) { if (await onSend(msg, steer, extras)) { removeReview(s.id); setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.clear(); att.setNotice(null) }; return }
     const [r0, p0] = [refs, picked]
-    setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.setNotice(null)
-    if (!(await onSend(t, steer, extras))) { setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } // the words stay in the transcript as a failed send with Retry
+    setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.setNotice(null); if (sentReviews) removeReview(s.id)
+    if (!(await onSend(msg, steer, extras))) { for (const { id: _id, ...r } of reviews) addReview(s.id, r); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } // the words stay in the transcript as a failed send with Retry
   }
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const ctx = { session: s }
-  const showStop = running && (unresponsive || (!text.trim() && !att.ids.length)) // Codex-style: Stop takes the send button's place until something is typed (Enter still sends)
+  const showStop = running && (unresponsive || (!text.trim() && !att.ids.length && !reviews.length)) // Codex-style: Stop takes the send button's place until something is typed (Enter still sends)
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
     <ComposerShell
@@ -218,6 +221,10 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}
       <AttachStrip items={att.items} onRemove={att.remove} />
+      {reviews.length > 0 && <ul className="ct-att" aria-label="Review comments" data-testid="ct-reviews">
+        {reviews.map((r) => <li key={r.id} className="ct-att-chip rc-chip" title={r.comment ? `${r.comment}\n\n${r.excerpt}` : r.excerpt}><span className="ct-att-name truncate"><span className="rc-ref">{refOf(r)}</span>{r.comment ? `: ${r.comment}` : ''}</span><Button size="sm" variant="ghost" icon="x" className="ct-att-x" aria-label={`Remove ${refOf(r)}`} onClick={() => removeReview(s.id, r.id)} /></li>)}
+        <li className="ct-att-chip rc-chip"><Button size="sm" variant="secondary" disabled={att.busy} onClick={() => void go(false)}>Send {reviews.length} {reviews.length === 1 ? 'comment' : 'comments'}</Button></li>
+      </ul>}
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       </>}
       left={<>
@@ -229,7 +236,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       </>}
       right={<><ContextDial context={s.context} /><ModelChip s={s} /></>}
       send={<>
-        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length) || att.busy} onClick={() => void go(false)} />}
+        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length && !reviews.length) || att.busy} onClick={() => void go(false)} />}
       </>}
     >
       <textarea

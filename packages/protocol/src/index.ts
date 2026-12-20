@@ -1549,6 +1549,8 @@ export interface UsageRangeResponse {
   routes: { route: string; usd: number; calls: number; included: boolean }[]
   /** True when some paid call has no known price (its usd is 0). */
   unpriced: boolean
+  /** Prompt-cache split: hitRate = cacheRead / (input + cacheRead); savedUsd = what the cache reads would have cost at the full input price, minus what they did (priced, non-plan calls only). */
+  cache: { input: number; cacheRead: number; cacheWrite: number; hitRate: number; savedUsd: number }
 }
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
 export interface CredentialRequest { machineId: string; label: string }
@@ -2606,7 +2608,9 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   /** Run the repo's git hooks on the owner's Commit and Push buttons in the coding tab. Default off: a hook a worker wrote would run with the owner's session. */
   gitHooks?: boolean
   /** The owner trusts this project: a session they start in it defaults to Act on its own (sending as you, payments and saved secrets still ask). Default off. */
-  trusted?: boolean }
+  trusted?: boolean
+  /** Run the project file's (.tabs/project.json) setup and settle actions by themselves for sessions the owner starts. Default off: the file is repo content. */
+  projectScripts?: boolean }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2644,6 +2648,10 @@ export interface CodeConfig {
   autoCleanup?: boolean
   /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
   autoPull?: boolean
+  /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */
+  commitStyle?: 'repo' | 'conventional'
+  /** Extra writing instructions for those messages (max 500 characters). */
+  commitNotes?: string
   /** More Claude Code deny rules (rule syntax, e.g. `Bash(rm -rf *)`), added to Tabs's fixed list on every session. */
   denyRules?: string[]
 }
@@ -2702,6 +2710,10 @@ import type { CodeCaps, CodeCcMode, CodeCcOptions, CodeElicit, CodeTask } from '
 export interface CodePage { id: string; kind: 'web' | 'preview'; title: string; url: string }
 export const CODE_NOTICE_KINDS = ['offline', 'restarting', 'crashed', 'failed', 'info'] as const
 export interface CodeNotice { kind: (typeof CODE_NOTICE_KINDS)[number]; /** Plain words, already cleaned of secrets. */ text: string; /** The computer it is about (its label). */ machine?: string; at: number }
+/** A pull request linked to a coding session by hand (the one Tabs opened rides `result.pr`). `watch`: poll it and wake the session's Bots on a failed check, a new comment or review, or a conflict (Settings-free, off until switched on). */
+export interface CodeLinkedPr { url: string; watch?: boolean }
+/** One source-control provider for Settings: its CLI and whether it can open and read change requests from here. `problem` absent = ready. */
+export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub only so far). */ watch: boolean }
 export interface CodeSession {
   /** Suspended for being stale (idle past the owner's limit): its process exited cleanly, the record and transcript stay, and the next message resumes it. */
   sleepingAt?: number
@@ -2718,6 +2730,8 @@ export interface CodeSession {
   /** Owned by another paired Tabs server (listed through it): every action goes to that server. */
   peer?: { id: string; label: string; online: boolean }
   branch?: string
+  /** Pull requests linked by hand, with their watch switch. */
+  linkedPrs?: CodeLinkedPr[]
   title: string
   prompt: string
   model?: string
@@ -2891,7 +2905,7 @@ export interface CodeCardData {
   discarded?: boolean
   mergedLocally?: boolean
 }
-export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }
+export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; error?: string }
 /** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
 export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
 export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number }

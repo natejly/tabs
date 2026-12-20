@@ -1,4 +1,4 @@
-import { existsSync, renameSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, renameSync, rmSync, statSync, truncateSync } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 import { Transform } from 'node:stream'
 import { redact } from '@boathouse/protocol/redact'
@@ -6,7 +6,8 @@ import { redact } from '@boathouse/protocol/redact'
 import { CODE_NOTE_KINDS, type CodeNote, type Entry } from '@boathouse/protocol'
 import { shownError } from '../renderer/src/lib/visibility'
 
-export function statusLabel(s: { halted: boolean; pending: number }): string {
+export function statusLabel(s: { halted: boolean; pending: number; stopFailed?: boolean }): string {
+  if (s.stopFailed) return 'Stop failed'
   if (s.halted) return 'Stopped'
   return s.pending > 0 ? `${s.pending} waiting for approval` : 'Running'
 }
@@ -194,6 +195,17 @@ export function rotateLog(file: string, max = 5 * 1024 * 1024): void {
     if (existsSync(`${file}.1`)) renameSync(`${file}.1`, `${file}.2`)
     renameSync(file, `${file}.1`)
   } catch { /* rotation must not block startup */ }
+}
+
+/** Rotate a log a running child still holds open (O_APPEND): copy to `.1` then truncate in place, so the child's next write lands at the start of the same file. Best effort. */
+export function rotateLogInPlace(file: string, max = 5 * 1024 * 1024): void {
+  try {
+    if (!existsSync(file) || statSync(file).size <= max) return
+    rmSync(`${file}.2`, { force: true })
+    if (existsSync(`${file}.1`)) renameSync(`${file}.1`, `${file}.2`)
+    copyFileSync(file, `${file}.1`)
+    truncateSync(file, 0)
+  } catch { /* rotation must not break the child */ }
 }
 
 /** Whether to adopt the server already answering on our port: it must serve the data root we expect. An old server (no id) is adopted with a warning. */
