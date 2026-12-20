@@ -2,7 +2,8 @@
 // macOS builds Tabs.app (arm64). Linux builds an unpacked, unsigned app for this machine's arch in release/linux-unpacked.
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
-import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { accessSync, chmodSync, constants, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { SANDBOX_FILES, findJunk, keepFile } from './bundle-clean.mjs'
@@ -21,6 +22,9 @@ const common = { bundle: true, platform: 'node', target: 'node22', format: 'esm'
 await build({ ...common, entryPoints: { server: 'packages/server/src/main.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
 await build({ ...common, entryPoints: { 'extract.worker': 'packages/server/src/uploads/extract.worker.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
 await build({ ...common, entryPoints: { daemon: 'packages/daemon/src/main.ts' }, outdir: `${stage}/daemon`, outExtension: { '.js': '.mjs' } })
+
+// The `tabs` command (Settings > About installs a launcher that runs this on the system Node).
+await build({ ...common, entryPoints: { tabs: 'packages/daemon/src/tabs/main.ts' }, outdir: `${stage}/tabs`, outExtension: { '.js': '.mjs' } })
 
 // better-sqlite3 13 and node-pty are N-API: one prebuilt binary per platform serves Node 22 and Electron (no per-ABI rebuild). The staged copy gets the target's binary only; the workspace copy is untouched.
 const bsqlDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('better-sqlite3/package.json'), '..')
@@ -101,3 +105,7 @@ if (mac && env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false') {
   for (const f of machos) if (/Mach-O/.test(execFileSync('file', [f], { encoding: 'utf8' }))) run('codesign', ['--verify', '--strict', f])
   run('codesign', ['--verify', '--deep', '--strict', app])
 }
+// The standalone `tabs` command for packaging/install.sh and the Homebrew cask: the same bundle the app carries, with its checksum. Release assets are published by hand (docs/cli.md).
+const rel = resolve(root, 'packages/desktop/release')
+copyFileSync(`${stage}/tabs/tabs.mjs`, `${rel}/tabs-cli.mjs`)
+writeFileSync(`${rel}/tabs-cli.mjs.sha256`, `${createHash('sha256').update(readFileSync(`${rel}/tabs-cli.mjs`)).digest('hex')}  tabs-cli.mjs\n`)

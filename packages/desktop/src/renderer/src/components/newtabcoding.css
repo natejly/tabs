@@ -28,6 +28,7 @@
 .ncs-bar .mode-more { display: none; }
 .ncs-bar .ncs-decides { cursor: default; }
 /* the round + (left) and send (right) */
+.ncs-mic:not(#x) { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; color: var(--text-2); }
 .ncs-send:not(#x) { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; }
 .ncs-plus:not(#x) { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: var(--surface-hover); color: var(--text-2); }
 .ncs-plus.on, .ncs-plus:hover:not(:disabled) { color: var(--text); }

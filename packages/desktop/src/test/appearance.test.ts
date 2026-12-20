@@ -20,7 +20,7 @@ test('look settings map to css vars', () => {
   assert.equal(v.zoom, '0.93', 'text size is a zoom, not fractional px')
   assert.ok(!('--fs-2' in v))
   assert.equal(v['--radius-md'], '4px')
-  assert.equal(v['--col-w'], '960px')
+  assert.equal(v['--col-w'], '1200px') // Wide: the wider preset (the stylesheet's own 960 is Comfortable)
   assert.match(v['--font'], /New York/)
 })
 
@@ -79,4 +79,13 @@ test('glassVars: on by default at 80, clamped, off emits nothing, and appearance
   assert.deepEqual(glassVars({ liquidGlass: false, glassOpacity: 60 }), { on: false, vars: {} })
   assert.equal(glassVars({ accent: 'green' }).vars['--glass-accent'], ACCENTS.green.l[0])
   assert.ok(!Object.keys(appearanceVars({}, dark)).some((k) => k.startsWith('--glass-p')))
+})
+
+test('panel animation: the default emits nothing, others set --panel-ms clamped', async () => {
+  const { appearanceVars } = await import('../renderer/src/lib/appearance')
+  const { themeById } = await import('@boathouse/protocol')
+  const def = themeById('dark')
+  assert.equal(appearanceVars({ panelAnimation: 200 }, def)['--panel-ms'], undefined)
+  assert.equal(appearanceVars({ panelAnimation: 0 }, def)['--panel-ms'], '0ms')
+  assert.equal(appearanceVars({ panelAnimation: 900 }, def)['--panel-ms'], '400ms')
 })
