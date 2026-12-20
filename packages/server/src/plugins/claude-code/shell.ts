@@ -171,7 +171,7 @@ export function shellStart(ctx: Ctx, o: StartOpts): OwnerShell {
     if (sh.text.length > SHELL_CAP) { const drop = sh.text.length - SHELL_CAP; sh.text = sh.text.slice(drop); sh.base += drop }
     saveShell(ctx, sh)
   })
-  pty.on('close', (code) => { sh.exitCode = code; sh.endedAt = Date.now(); sh.pty = undefined; for (const f of sh.subs) f(''); saveShell(ctx, sh) })
+  pty.on('close', (code) => { if (!o.script) { const note = '\r\n[terminal] Process exited\r\n'; sh.text += note; for (const f of sh.subs) f(note) } sh.exitCode = code; sh.endedAt = Date.now(); sh.pty = undefined; for (const f of sh.subs) f(''); saveShell(ctx, sh) })
   pty.on('error', () => { sh.endedAt ??= Date.now(); sh.pty = undefined })
   return sh
 }
@@ -184,7 +184,13 @@ export const shellsAll = (ctx: Ctx): OwnerShell[] => [...all(ctx).values()]
 export const shellPids = (ctx: Ctx): number[] => [...all(ctx).values()].flatMap((s) => (s.pty?.pid && !s.endedAt ? [s.pty.pid] : []))
 export const shellById = (ctx: Ctx, id: string): OwnerShell | undefined => all(ctx).get(id)
 export const shellLive = (s: OwnerShell): boolean => !!s.pty && !s.endedAt
-export function shellKill(ctx: Ctx, sh: OwnerShell): void { sh.pty?.kill(); all(ctx).delete(sh.id); everyone.delete(sh); dropFile(ctx, sh.id) }
+/** Closing a terminal hangs up its shell and background jobs (SIGHUP), then kills what is left after a second (T3). */
+export function hangUp(pty: PtyProc | undefined, graceMs = 1000): void {
+  if (!pty) return
+  pty.kill('SIGHUP')
+  setTimeout(() => { try { pty.kill('SIGKILL') } catch { /* already gone */ } }, graceMs).unref()
+}
+export function shellKill(ctx: Ctx, sh: OwnerShell): void { hangUp(sh.pty); all(ctx).delete(sh.id); everyone.delete(sh); dropFile(ctx, sh.id) }
 /** A deleted session's terminals go with it. */
 export function shellKillSession(ctx: Ctx, sessionId: string): void { for (const s of [...all(ctx).values()]) if (s.sessionId === sessionId) shellKill(ctx, s) }
 export const shellSnapshot = (sh: OwnerShell): { text: string; next: number } => ({ text: sh.text, next: sh.base + sh.text.length })
