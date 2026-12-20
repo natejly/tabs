@@ -24,6 +24,8 @@ export const state = {
   visibleChat: null as string | null,
   /** Coding sessions whose tab is on screen (the renderer reports it). */
   viewingCode: [] as string[],
+  /** Unread coding sessions (the renderer reports it): the dock badge shows it when no approval is pending. */
+  unreadCode: 0,
 }
 
 const listeners = new Set<() => void>()
