@@ -84,7 +84,7 @@ const run: ToolDef = {
   description: 'Run a Python 3 script on your files in a private sandbox: no network, no pip install, no shell, and no subprocess, multiprocessing, os.fork or shared memory (a script runs as one process). Libraries: Pillow (PIL), numpy, pandas, matplotlib (headless), pypdf, reportlab, openpyxl, XlsxWriter, python-docx, python-pptx, lxml, plus the standard library (zipfile, tarfile, csv, json, sqlite3...). '
     + 'The script runs in the folder files/runs/<job>/ (cwd); inputs are copied into its hidden .in/ subfolder, so open them by relative name (".in/photo.jpg"). Pass inputs as an attachment id (from an "attached file" or "image attachment" note) or a path in your files (e.g. "notes/a.csv"). '
     + 'The env var FILES is your whole files folder (read-only except the job folder); an attachment is also at $FILES/.attachments/<id>/<name>, but pass its id in inputs so it is certain to exist. '
-    + 'Everything the script writes (outside .in/) is added to your files as runs/<job>/<name>, ready for file_read or the owner to open; print results to stdout. '
+    + 'Everything the script writes (outside .in/) is added to your files as runs/<job>/<name>, ready for file_read or the owner to open; print results to stdout (returned whole). Limits: 120 s run time, 2 GB memory; a run that exceeds either is killed. '
     + 'Pass the same job again to keep working in the same folder: earlier inputs and outputs are still there, and a rewritten output becomes a new version of the same file.',
   properties: {
     script: S('The full Python script'),
@@ -110,9 +110,10 @@ const run: ToolDef = {
     noteJob(c, OUT, job) // after the inputs (they may taint) and before the run: a crash must not lose it
     const before = snapshotDir(outDir)
     atomicWrite(path.join(outDir, SCRIPT), script, files)
-    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: path.join(rt, 'venv', 'bin', 'python'), args: [SCRIPT], maxOutputBytes: OUT_CAP + staged.bytes, ...RUN_LIMITS })
+    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: path.join(rt, 'venv', 'bin', 'python'), args: [SCRIPT], maxOutputBytes: OUT_CAP + staged.bytes, signal: c.signal, ...RUN_LIMITS })
     const changed = changedSince(before, snapshotDir(outDir))
     const rm = (rel: string) => fs.rmSync(path.join(outDir, rel), { force: true })
+    if (r.killedFor === 'abort') { changed.forEach(rm); dropIfEmptyJob(outDir, true); throw new Error('The run was stopped') } // Stop: nothing is adopted and no card is posted
     if (r.killedFor === 'size') { changed.forEach(rm); throw failure('The script', r) } // a bomb's output is not kept
     // Whatever the run wrote is either added to the files now (with this turn's taint) or removed: nothing is left for the files scanner to adopt later as a clean file.
     const out: string[] = [], skipped: string[] = [], source = [...c.turn.sources][0], card: ReturnType<typeof deliveredFile>[] = []
@@ -138,8 +139,8 @@ const run: ToolDef = {
       wrote,
       notAdded,
       ...(r.removed.length ? [`Removed unsafe outputs: ${r.removed.join(', ')}`] : []),
-      r.stdout.trim() ? `stdout:\n${tail(r.stdout, 2000)}` : '',
-      r.stderr.trim() ? `stderr:\n${tail(r.stderr, 1000)}` : '',
+      r.stdout.trim() ? `stdout:\n${r.stdout.trim()}` : '',
+      r.stderr.trim() ? `stderr:\n${r.stderr.trim()}` : '',
     ].filter(Boolean).join('\n')
   },
 }

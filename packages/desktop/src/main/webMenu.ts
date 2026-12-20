@@ -1,7 +1,10 @@
-import { BrowserWindow, clipboard, dialog, Menu, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { BrowserWindow, clipboard, dialog, Menu, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { searchUrl } from '../shared/webUrl'
 import { serverToken, serverUrl } from './server'
-import { isDevToolsKey, webMenuItems, type MenuItem } from './webMenuLogic'
+import { devKeyAction, webMenuItems, type MenuItem } from './webMenuLogic'
 
 /** The engine the Open box uses (Settings, Browser); Google when the server cannot be asked. */
 const engine = async (): Promise<string | undefined> => {
@@ -11,6 +14,23 @@ const engine = async (): Promise<string | undefined> => {
 const showDevTools = (wc: WebContents): void => {
   wc.openDevTools({ mode: 'detach' })
   setTimeout(() => { if (!wc.isDestroyed() && !wc.isDevToolsOpened()) wc.openDevTools({ mode: 'detach' }) }, 700)
+}
+/** View source: the page's own HTML (refetched, so not the live DOM) saved to a temp .txt and opened in the default editor; Tabs tabs only load http(s), so there is no view-source: tab. */
+export async function viewSource(wc: WebContents): Promise<void> {
+  if (wc.isDestroyed() || !/^https?:/.test(wc.getURL())) return
+  const text = await wc.executeJavaScript('fetch(location.href).then((r)=>r.text())', true).catch(() => null) as string | null
+  if (text === null) return
+  const dir = join(tmpdir(), 'tabs-view-source')
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, `${new URL(wc.getURL()).hostname.replace(/[^\w.-]/g, '_')}-${Date.now()}.txt`)
+  writeFileSync(file, text)
+  void shell.openPath(file)
+}
+/** F12 / ⌥⌘I toggle, ⌥⌘J opens (and focuses) the console, ⌥⌘U view source. */
+export const devKey = (wc: WebContents, k: 'toggle' | 'console' | 'source'): void => {
+  if (k === 'toggle') toggleDevTools(wc)
+  else if (k === 'source') void viewSource(wc)
+  else { if (!wc.isDevToolsOpened()) showDevTools(wc); setTimeout(() => { if (!wc.isDestroyed() && wc.devToolsWebContents) void wc.devToolsWebContents.executeJavaScript('DevToolsAPI.showPanel("console")', true).catch(() => undefined) }, 800) }
 }
 export const toggleDevTools = (wc: WebContents): void => { if (wc.isDevToolsOpened()) wc.closeDevTools(); else showDevTools(wc) }
 
@@ -59,5 +79,5 @@ export function installWebMenu(wc: WebContents, bot: boolean): void {
     const tpl = (i: MenuItem): MenuItemConstructorOptions => i.separator ? { type: 'separator' } : { label: i.label, enabled: i.enabled !== false, ...(i.checked !== undefined ? { type: 'checkbox' as const, checked: i.checked } : {}), click: () => (i.id.startsWith('spell:') ? wc.replaceMisspelling(p.dictionarySuggestions[Number(i.id.slice(6))]!) : run[i.id]?.()) }
     Menu.buildFromTemplate(items.map(tpl)).popup({ window: win })
   })
-  wc.on('before-input-event', (e, input) => { if (isDevToolsKey(input, process.platform === 'darwin') && ownerHere(wc, bot)) { e.preventDefault(); toggleDevTools(wc) } })
+  wc.on('before-input-event', (e, input) => { const k = devKeyAction(input, process.platform === 'darwin'); if (k && ownerHere(wc, bot)) { e.preventDefault(); devKey(wc, k) } })
 }

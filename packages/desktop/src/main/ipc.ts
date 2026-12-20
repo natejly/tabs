@@ -34,7 +34,7 @@ import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
-import { ownerGoogleSignedIn, webFavicon, webPageIcon, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShare, webTake } from './web'
+import { ownerGoogleSignedIn, webFavicon, webPageIcon, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
 import { registerBotLoginCopy } from './botLoginCopy'
 import { sealer } from './seal'
@@ -106,6 +106,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!isPermission(p)) throw new Error('Invalid permission')
     setLocalToolPermission(p)
   })
+  handle('desktop:setGlass', (on) => deps.quick.setGlass(on === true))
   handle('desktop:setTheme', (t) => {
     if (!THEMES.some((x) => x.id === t)) throw new Error('Invalid theme')
     nativeTheme.themeSource = themeById(t).base // native chrome follows the theme's light/dark base
@@ -275,6 +276,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webPick', (guestId, x, y, commit) => webPick(Number(guestId), Number(x), Number(y), commit === true))
   handle('desktop:webPickWheel', (guestId, x, y, dx, dy) => webPickWheel(Number(guestId), Number(x), Number(y), Number(dx), Number(dy)))
   handle('desktop:webPageIcon', (guestId) => webPageIcon(Number(guestId)))
+  handle('desktop:webDev', (guestId, k) => webDev(Number(guestId), k === 'console' ? 'console' : 'source'))
   handle('desktop:webNavList', (guestId) => webNavList(Number(guestId)))
   handle('desktop:webGoToIndex', (guestId, i) => webGoToIndex(Number(guestId), Number(i)))
   handle('desktop:webPinned', (guestId, home) => webPinned(Number(guestId), typeof home === 'string' ? home : null))
