@@ -29,6 +29,7 @@ import { api } from '../api'
 import { Favicon } from './Favicon'
 import { LayerPortal } from './BotWebHost'
 import { Icon, type IconName } from './icons'
+import { popOutApp } from '../lib/popout'
 import { TabIcon } from './TabIcon'
 import { useCloseItem } from './useCloseItem'
 import './browserstrip.css'
@@ -282,6 +283,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onCloseMany }: { tab?
         </>}
         {mode && bots.some((b) => b.id !== tab.botId) && entry({ label: 'Send to…', run: () => setSub('send') })}
         {tab.kind === 'web' && !isFileRef(tab.ref) && webUrlOf(tab.ref) && !isPinned(tab.ref) && entry({ label: 'Pin to sidebar', run: () => { onClose(); if (!pinTab(tab)) toast('Could not pin this page') } })}
+        {window.desktop?.popOut && ((tab.kind === 'web' && !isFileRef(tab.ref)) || tab.kind === 'code') && entry({ label: 'Open in new window', run: () => { onClose(); popOutApp({ type: tab.kind as 'web' | 'code', id: tab.ref, kind: tab.botId, title: tab.title }, { onOpen: onCloseTab }) } })}
         {tab.preview && entry({ label: 'Keep open', run: () => { onClose(); stageDispatch({ t: 'pin', id: tab.id }) } })}
         {tab.kind === 'web' && <>
           {entry({ label: 'Reload', run: () => { onClose(); emit('web-reload', { id: tab.id, hard: false }) } })}
