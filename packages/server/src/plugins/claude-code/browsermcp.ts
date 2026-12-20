@@ -14,6 +14,7 @@ import { getSites } from '../web/gate.js'
 import { callOrch, canOrchestrate, ORCH, ORCH_READS, orchTools } from './delegate.js'
 import { engineFor } from './engines.js'
 import { callRename, RENAME_NAME, RENAME_TOOL, renameTool } from './renametool.js'
+import { callSecret, SECRET_NAME, SECRET_TOOL, secretTool } from './secrettool.js'
 import { callMedia, dropTemp, ensureTemp, mediaTool, SEND_NAME, SEND_TOOL } from './sendmedia.js'
 import { targetFor } from './perms.js'
 import { policyInput, webLeak } from './policy.js'
@@ -50,6 +51,8 @@ export const isOrchWrite = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): b
 export const isMediaCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === SEND_NAME && !!hosts(ctx).get(rec.id)?.media
 /** rename_session: no card, only while this session's own host serves it (every session with a host); the handler is scoped to that session and validates the title. */
 export const isRenameCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === RENAME_NAME && !!hosts(ctx).get(rec.id)
+/** request_secret: no engine card, only while this session's own host serves it; the handler asks the owner in a private card. */
+export const isSecretCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === SECRET_NAME && !!hosts(ctx).get(rec.id)
 /** The two read-only orchestration tools (list_engines, task_status): no card, only while this session's own host serves them. The mutating ones go through the session's own mode like any MCP tool. */
 export const isOrchRead = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => ORCH_READS.some((n) => toolName === `mcp__${SERVER}__${n}`) && !!hosts(ctx).get(rec.id)?.orch
 
@@ -94,9 +97,10 @@ export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
   const sig = (extra: { signal: AbortSignal }) => AbortSignal.any([extra.signal, h.ac!.signal])
   try {
     host = await startMcpHost({
-      list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools() : []), ...(media ? [mediaTool(s.id)] : []), renameTool()],
+      list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools() : []), ...(media ? [mediaTool(s.id)] : []), renameTool(), ...(!s.remote ? [secretTool()] : [])],
       call: (p, extra) => (browser && p.name === NAME ? park(p, extra, (done) => void callIn(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : orch && (ORCH as readonly string[]).includes(p.name) ? park(p, extra, (done) => void orchIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
+        : !s.remote && p.name === SECRET_TOOL ? park(p, extra, (done) => void callSecret(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : p.name === RENAME_TOOL ? Promise.resolve(callRename(ctx, s.id, p.arguments ?? {}))
         : media && p.name === SEND_TOOL ? Promise.resolve(callMedia(ctx, s.id, p.arguments ?? {}))
         : Promise.resolve(errResult(`Unknown tool "${p.name}"`))),

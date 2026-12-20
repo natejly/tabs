@@ -194,9 +194,21 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   const backend = o.backend ?? dockerBackend
   const memGb = (id: string): number => { const g = o.limits?.(id).memoryGb; return g !== undefined && MEMORY_GB.includes(g) ? g : 2 }
   const raw: DockerFn = o.docker ?? (backend.kind === 'apple-container' ? containerCli : dockerCli)
-  const run: DockerFn = wrapBackend(backend, raw)
+  const wrapped: DockerFn = wrapBackend(backend, raw)
+  // A frozen daemon must not hang a status read or a stop for ever; long jobs (volume copies, image pulls) pass their own limit.
+  const run: DockerFn = (args, ro) => wrapped(args, { killAfterMs: 30_000, ...ro })
   const base = run
   const START_MS = 120_000
+  const PULL_MS = 15 * 60_000
+  /** One job at a time per Bot across start, snapshot, restore, update and reset: a start must not race a volume copy. */
+  const locks = new Map<string, Promise<unknown>>()
+  function locked<T>(agentId: string, fn: () => Promise<T>): Promise<T> {
+    const p = (locks.get(agentId) ?? Promise.resolve()).catch(() => {}).then(fn)
+    locks.set(agentId, p)
+    return p.finally(() => { if (locks.get(agentId) === p) locks.delete(agentId) })
+  }
+  /** Bots whose box runs the plain node image: its display image may have been built since, so each start looks again. */
+  const onNode = new Set<string>()
   /** `docker exec` that failed to run (spawn error or no exit status). A command's own non-zero exit is not recorded. */
   const execRun = (agentId: string, args: string[], o?: RunOpts): Promise<RunResult> => run(args, o).then((r) => {
     if (r.code === null) recordError(new Error(r.stderr.trim() || 'container exec ended without a status'), { source: 'exec', scope: 'box', botId: agentId })
@@ -319,11 +331,12 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     if (s === 'unavailable') throw new Error('Docker is not available (is Docker running?). The box cannot start.')
     const mounts = o.mounts?.(agentId) ?? []
     // A box made from an older display image has no `box`/`chrome` users: it is replaced (volumes kept) once nothing runs in it.
-    if (s !== 'absent' && !mounted.has(agentId)) {
+    if (s !== 'absent' && (!mounted.has(agentId) || onNode.has(agentId))) {
       const want = await resolveImage(image, run)
       if (isDisplay(want)) {
         const have = await run(['inspect', '-f', '{{.Config.Image}}', name])
         const got = have.stdout.trim()
+        if (have.code === 0) { if (got === DEFAULT_BOX_IMAGE) onNode.add(agentId); else onNode.delete(agentId) }
         // (also a box that fell back to the plain node image before the display image was built: it never gets a screen otherwise)
         // Same tag, rebuilt image: compare image IDs too (a box keeps its old image's scripts forever otherwise).
         let differs = got !== want
@@ -333,7 +346,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
         }
         if (have.code === 0 && got && differs) {
           if (s === 'running' && (await running(name))) { stale.add(agentId); iso.delete(agentId); return }
-          await run(['rm', '-f', name]); s = 'absent'; iso.delete(agentId)
+          await run(['rm', '-f', name]); s = 'absent'; iso.delete(agentId); onNode.delete(agentId)
         }
       }
     }
@@ -351,35 +364,47 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     if (s === 'running') return
     iso.delete(agentId)
     // ponytail: counts via `docker ps` on every start (no registry); fine at this scale, cache the list if starts ever get hot.
+    // Without an explicit limit the cap is a memory budget in GB that the running boxes' memory limits must fit in; with one, it counts boxes.
+    const weighted = o.maxRunning === undefined
+    const w = (id: string): number => (weighted ? memGb(id) : 1)
     if (cap === undefined) {
       const mem = Number((await run(['info', '--format', '{{.MemTotal}}']).catch(() => undefined))?.stdout.trim())
-      cap = Number.isFinite(mem) && mem > 0 ? Math.min(6, Math.max(1, Math.floor((mem * (backend.kind === 'apple-container' ? 0.4 : 1)) / (2.5 * 1024 ** 3)))) : 3
+      cap = Number.isFinite(mem) && mem > 0 ? Math.min(12, Math.max(2, Math.floor((mem * (backend.kind === 'apple-container' ? 0.4 : 1)) / 1024 ** 3) - 1)) : 6
     }
     const others = new Set<string>()
     for (const label of ['boathouse.clone=1', 'grokbot.clone=1']) {
       for (const n of ((await run(['ps', '--filter', `label=${label}`, '--format', '{{.Names}}']).catch(() => undefined))?.stdout ?? '').split('\n').map((l) => l.trim()))
         if (BOX_PREFIXES.some((p) => n.startsWith(p)) && n !== name) others.add(n)
     }
-    if (others.size >= cap) {
-      const idOf = boxId
+    const idOf = boxId
+    const used = (names: string[]) => names.reduce((n, x) => n + w(idOf(x)), 0)
+    if (used([...others]) + w(agentId) > cap) {
       const list = [...others]
-      let evicted = 0
+      let freed = 0, freedN = 0
       for (const n of list.filter((n) => !inflight.get(idOf(n))).sort((a, b) => (lastTouch.get(idOf(a)) ?? 0) - (lastTouch.get(idOf(b)) ?? 0))) {
         if (await running(n)) continue
         lastTouch.delete(idOf(n)); clearTimeout(idle.get(idOf(n))); idle.delete(idOf(n))
         await preStop(idOf(n))
         await run(['stop', n])
-        if (list.length - ++evicted < cap) break
+        freed += w(idOf(n)); freedN++
+        if (used(list) - freed + w(agentId) <= cap) break
       }
-      if (list.length - evicted >= cap) throw new Error(`${list.length - evicted} desktops are running (limit ${cap}). Stop one from its Computer tab.`)
+      if (used(list) - freed + w(agentId) > cap) throw new Error(`${list.length - freedN} desktops are running (limit ${weighted ? Math.floor(cap / w(agentId)) : cap}${weighted ? `, ${cap} GB of memory` : ''}). Stop one from its Computer tab.`)
+    }
+    const img = s === 'stopped' ? undefined : await startImage()
+    // `docker run` pulls a missing image inside its 2 minute limit; pull first with a long one, and say so when it fails.
+    if (img && (await run(['image', 'inspect', '-f', '{{.Id}}', img]).catch(() => undefined))?.code !== 0) {
+      const pr = await base(['pull', img], { killAfterMs: PULL_MS })
+      if (pr.code !== 0) throw new Error(pr.code === null ? `Downloading the computer image (${img}) took longer than 15 minutes. Check the connection and try again.` : `Could not download the computer image (${img}): ${(pr.stderr || pr.stdout).trim().slice(-300)}`)
     }
     const homeVol = s === 'absent' ? await volumeFor(name, legacyBoxName(agentId)) : name
     const chromeVol = s === 'absent' ? await volumeFor(chromeVolume(agentId), `${legacyBoxName(agentId)}-chrome`) : chromeVolume(agentId)
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, '-v', `${chromeVol}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', `${memGb(agentId)}g`, '--cpus', '2', '--shm-size', '512m', '--init', ...HARDENING_FLAGS, await startImage(), 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, '-v', `${chromeVol}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', `${memGb(agentId)}g`, '--cpus', '2', '--shm-size', '512m', '--init', ...HARDENING_FLAGS, img!, 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
+    if (img === DEFAULT_BOX_IMAGE) onNode.add(agentId)
   }
 
   /**
@@ -400,7 +425,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
 
   /** Hand the volumes to the right users (as root, once per container start). Only an image with `box-provision` is isolated; failing to prepare one fails closed. */
   async function start(agentId: string): Promise<void> {
-    await start0(agentId)
+    await locked(agentId, () => start0(agentId))
     if (iso.has(agentId)) return
     const r = await execRun(agentId, ['exec', '-u', 'root', boxName(agentId), 'sh', '-c', PROVISION], { killAfterMs: START_MS })
     if (r.code !== 0 && r.code !== 3) throw new Error(`Could not prepare the computer: ${(r.stderr || r.stdout).trim().slice(-300)}`)
@@ -473,7 +498,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   /** Replace the contents of `to` with `from` using a throwaway container as root (the box must not be using them). */
   async function copyVol(from: string, to: string, strip = ''): Promise<void> {
     await run(['volume', 'create', to])
-    const r = await run(['run', '--rm', '-u', 'root', '-v', `${from}:/from`, '-v', `${to}:/to`, await startImage(), 'sh', '-c', `find /to -mindepth 1 -delete; cp -a /from/. /to/${strip}`])
+    const r = await run(['run', '--rm', '-u', 'root', '-v', `${from}:/from`, '-v', `${to}:/to`, await startImage(), 'sh', '-c', `find /to -mindepth 1 -delete; cp -a /from/. /to/${strip}`], { killAfterMs: 30 * 60_000 })
     if (r.code !== 0) throw new Error(`Could not copy the computer's files: ${(r.stderr || r.stdout).trim().slice(-300)}`)
   }
   /** A snapshot carries no logins: the sealed copy, and any cookie store (on disk or the dangling link to the RAM one). Restoring one leaves the grants "missing". */
@@ -483,9 +508,10 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     if (isPrivateBoxPath(p)) { o.onBlocked?.(agentId, tool, p); throw new PrivatePathError(`"${p}" is the browser's private data`) }
     return p
   }
-  const forget = (agentId: string) => { mounted.delete(agentId); stale.delete(agentId); iso.delete(agentId) }
+  const forget = (agentId: string) => { mounted.delete(agentId); stale.delete(agentId); iso.delete(agentId); onNode.delete(agentId) }
   /** Stop the box, then copy its home and browser volumes into `<volume>-snap` volumes. */
-  async function snapshot(agentId: string): Promise<void> {
+  const snapshot = (agentId: string): Promise<void> => locked(agentId, () => snapshot0(agentId))
+  async function snapshot0(agentId: string): Promise<void> {
     const s = await state(agentId)
     if (s === 'unavailable') throw new Error('Docker is not available')
     if (s === 'absent') throw new Error('This computer has not been started yet, so there is nothing to snapshot')
@@ -509,7 +535,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     writeFile: async (a, p, c, ro) => {
       await mustRun(a, ['sh', '-c', 't="$1.tmp.$$"; trap \'rm -f "$t"\' EXIT; trap \'exit 143\' INT TERM; mkdir -p "$(dirname "$1")" && cat > "$t" && mv -f "$t" "$1"', 'sh', normBox(deny(a, 'writeFile', p))], c, ro?.signal)
     },
-    list: async (a, p, ro) => mustRun(a, ['ls', '-la', '--', deny(a, 'list', p)], undefined, ro?.signal),
+    list: async (a, p, ro) => mustRun(a, ['ls', '-la', '--', normBox(deny(a, 'list', p))], undefined, ro?.signal),
     copyOut: (agentId, p, co = {}) =>
       busy(agentId, async () => {
         let abs: string
@@ -529,6 +555,12 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
         if (r.code !== 0) throw new Error(r.stderr.trim() || `Could not copy ${p}`)
         try { return untar1(r.stdout, max) } catch (e) { throw new Error(`${p}: ${(e as Error).message}`) }
       }),
+    /** App quit: stop every box that is running nothing but its screen daemons. Busy ones are left to finish. */
+    async stopIdle() {
+      for (const label of ['boathouse.clone=1', 'grokbot.clone=1'])
+        for (const n of ((await run(['ps', '--filter', `label=${label}`, '--format', '{{.Names}}']).catch(() => undefined))?.stdout ?? '').split('\n').map((l) => l.trim()))
+          if (BOX_PREFIXES.some((p) => n.startsWith(p)) && !(await running(n))) { await preStop(boxId(n)); await run(['stop', n]).catch(() => {}) }
+    },
     async adoptRunning() {
       for (const label of ['boathouse.clone=1', 'grokbot.clone=1'])
         for (const n of ((await run(['ps', '--filter', `label=${label}`, '--format', '{{.Names}}']).catch(() => undefined))?.stdout ?? '').split('\n').map((l) => l.trim()))
@@ -543,19 +575,19 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
       iso.delete(agentId)
       lastTouch.delete(agentId)
     },
-    async update(agentId) {
-      await snapshot(agentId)
+    update: (agentId) => locked(agentId, async () => {
+      await snapshot0(agentId)
       await run(['rm', '-f', boxName(agentId), legacyBoxName(agentId)])
       forget(agentId)
-    },
+    }),
     snapshot,
-    async restore(agentId) {
+    restore: (agentId) => locked(agentId, async () => {
       const pairs = await volumes(agentId)
       for (const [, snap] of pairs) if (!(await has(snap))) throw new Error('No snapshot yet for this computer')
       await run(['rm', '-f', boxName(agentId), legacyBoxName(agentId)])
       forget(agentId)
       for (const [vol, snap] of pairs) await copyVol(snap, vol)
-    },
+    }),
     async stats(agentId) {
       if ((await state(agentId)) !== 'running') return undefined
       const name = boxName(agentId)
@@ -578,24 +610,25 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
       // Same line box-display uses; as chrome, on the screen's DISPLAY.
       await run(['exec', '-u', 'chrome', name, 'sh', '-c', DOCK_UP])
     },
-    async removeOrphans(keep) {
+    async removeOrphans(keep, o2) {
       const r = await run(['volume', 'ls', '-q'])
       const removed: string[] = []
       for (const v of r.stdout.split('\n').map((l) => l.trim()).filter(Boolean)) {
         const id = boxVolumeId(v)
-        if (id === undefined || keep.has(id)) continue
+        if (id === undefined || keep.has(id) || (o2?.snapOnly && !v.endsWith('-snap'))) continue
         if ((await run(['volume', 'rm', v])).code === 0) removed.push(v)
       }
       return removed
     },
-    async reset(agentId) {
+    reset: (agentId) => locked(agentId, async () => {
       const name = boxName(agentId)
       const prev = legacyBoxName(agentId)
       clearTimeout(idle.get(agentId))
       idle.delete(agentId)
       await run(['rm', '-f', name, prev]).catch((e) => log.warn('box', '[box] rm failed:', { extra: errMsg(e) }))
-      iso.delete(agentId)
-      for (const v of [name, prev, chromeVolume(agentId), `${prev}-chrome`]) await run(['volume', 'rm', '-f', v]).catch(() => {})
-    },
+      forget(agentId)
+      // The snapshot volumes go too: a reset that left them would keep the Bot's old files (and logins) on disk.
+      for (const v of [name, prev, chromeVolume(agentId), `${prev}-chrome`, `${name}-snap`, `${chromeVolume(agentId)}-snap`, `${prev}-snap`, `${prev}-chrome-snap`]) await run(['volume', 'rm', '-f', v]).catch(() => {})
+    }),
   }
 }
