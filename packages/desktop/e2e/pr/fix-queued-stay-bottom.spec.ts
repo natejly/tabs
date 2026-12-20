@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import { devOn } from '../devMode'
 import { openNewTab, openSessions } from '../stage'
 
@@ -98,15 +98,15 @@ test.describe('Bot chat', () => {
     await box.fill('qag slow calendar'); await box.press('Enter')
     await expect(page.locator('.presence')).toBeVisible() // a turn is running, so Alt+Enter really queues
     await box.fill('qag the queued one'); await box.press('Alt+Enter')
-    const queued = page.locator('.bubble.user.queued', { hasText: 'qag the queued one' })
+    const queued = page.locator(`${SHOWN_CHAT} .bubble.user.queued`, { hasText: 'qag the queued one' })
     await expect(queued).toBeVisible()
     // Nothing in the transcript column sits below the queued bubble.
     const below = () => queued.evaluate((el) => { const col = el.closest('.transcript-col')!; const r = el.getBoundingClientRect().bottom; return [...col.children].filter((c) => c.getBoundingClientRect().top >= r - 1 && c.getBoundingClientRect().height > 0 && !c.contains(el)).length })
     expect(await below()).toBe(0)
     await expect(page.getByText('qag slow reply finished')).toBeVisible({ timeout: 60_000 })
-    await expect(page.locator('.bubble.user.queued')).toHaveCount(0, { timeout: 60_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`)).toHaveCount(0, { timeout: 60_000 })
     // Delivered: it sits after the reply that finished before it was taken up.
-    const texts = await page.locator('.transcript-col .bubble').evaluateAll((els) => els.map((e) => e.textContent ?? ''))
+    const texts = await page.locator(`${SHOWN_CHAT} .transcript-col .bubble`).evaluateAll((els) => els.map((e) => e.textContent ?? ''))
     expect(texts.findIndex((t) => t.includes('qag the queued one'))).toBeGreaterThan(texts.findIndex((t) => t.includes('qag slow reply finished')))
   })
 })

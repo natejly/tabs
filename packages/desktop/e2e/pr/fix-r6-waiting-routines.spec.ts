@@ -1,4 +1,4 @@
-import { deleteBotsItCreates, expect, test } from '../fixtures'
+import { deleteBotsItCreates, expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -19,7 +19,7 @@ test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
 }
 const openDetails = async (page: Page) => {
   const pane = page.getByRole('region', { name: 'Details' })
@@ -39,7 +39,7 @@ test('the morning check no longer posts a checklist card: the Bot says it in wor
   // Setup-type findings wait on a fresh install until someone has written to a Bot (health forOwner): write to one before the daily check, 15 s after the server starts.
   await api(env)('POST', '/api/sendPrompt', { agentId: env.throwaway, messageId: crypto.randomUUID(), text: 'hello' })
   await page.waitForTimeout(25_000) // the daily check runs 15 s after the server starts
-  await expect(page.locator('.wg-items')).toHaveCount(0) // findings have no buttons: no card, the Bot is woken with them
+  await expect(page.locator(`${SHOWN_CHAT} .wg-items`)).toHaveCount(0) // findings have no buttons: no card, the Bot is woken with them
   await expect(page.getByText('Mac daemon')).toHaveCount(0)
 })
 

@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat } from '../fixtures'
 import { currentLayout } from '../stage'
 
 // Full (⌘O): the edge tab is a click toggle for the chat window. It never opens or closes by hover, a press outside leaves it up, its header drags it (kept on screen), Expand gives the chat the whole window, Close folds it back into the tab.
@@ -74,7 +74,7 @@ test('the edge tab toggles the chat; outside presses keep it; drag, Expand and C
   await page.locator('.top-rail').click({ position: { x: 5, y: 5 } }).catch(() => {})
   await page.keyboard.press('Escape'); await page.waitForTimeout(300)
   await expect(drawer(page)).toHaveCount(1)
-  const box = page.locator('.cs-chat-in textarea[aria-label="Message"]').first()
+  const box = shownChat(page).box
   await box.fill('draft'); await page.keyboard.press('Escape'); await page.waitForTimeout(300)
   await expect(drawer(page)).toHaveCount(1)
   await box.fill(''); await page.keyboard.press('Escape')

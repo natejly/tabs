@@ -1,7 +1,7 @@
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat } from '../fixtures'
 
 test('an @Bot request in the main chat runs in that Bot\'s own chat, marked Delegated, with links both ways', async ({ page }) => {
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await expect(box).toBeVisible()
   await box.fill('@Bot 02 delegate-thread-test')
   await box.press('Enter')

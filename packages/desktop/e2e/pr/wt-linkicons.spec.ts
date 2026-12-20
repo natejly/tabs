@@ -1,15 +1,15 @@
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
 test('chat shows a brand icon on a known link and no icon when there is none', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   // The fake model keeps only the last 200 characters of the wrapped user message, so each check is one short send.
   const send = async (text: string, needle: string) => {
     await box.fill(text)
     await box.press('Enter')
-    const reply = page.locator('.assistant', { hasText: needle }).last()
+    const reply = page.locator(`${SHOWN_CHAT} .assistant`, { hasText: needle }).last()
     await expect(reply).toBeVisible({ timeout: 20_000 })
     return reply
   }

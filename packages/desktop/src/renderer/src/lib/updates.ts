@@ -1,6 +1,7 @@
 import type { DesktopUpdateStatus, ProviderUpdateRow, ProviderUpdateState } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
-import { api } from '../api'
+import { api, req } from '../api'
+import { outdated, type SshEnvView } from '../plugins/sshenv/ssh'
 
 /** One line for the About page under "Check for updates". */
 export function updateLine(s: DesktopUpdateStatus | null): string {
@@ -17,13 +18,13 @@ export function updateLine(s: DesktopUpdateStatus | null): string {
   }
 }
 
-export interface Summary { show: boolean; app: boolean; /** CLIs Tabs can update. */ updatable: ProviderUpdateRow[]; /** Outdated CLIs Tabs does not own: a command to copy. */ skipped: ProviderUpdateRow[] }
-/** What the sidebar Update button offers: the app's own update (available, downloading or ready) and the outdated coding CLIs. Shows when either has something. */
-export function summarize(app: DesktopUpdateStatus | null, p: ProviderUpdateState | null): Summary {
+export interface Summary { show: boolean; app: boolean; /** Remote servers (SSH environments) running an older runtime than this Mac builds. */ remote: SshEnvView[]; /** CLIs Tabs can update. */ updatable: ProviderUpdateRow[]; /** Outdated CLIs Tabs does not own: a command to copy. */ skipped: ProviderUpdateRow[] }
+/** What the sidebar Update button offers: the app's own update (available, downloading or ready), the outdated coding CLIs and the remote servers behind this Mac's runtime. Shows when any has something. */
+export function summarize(app: DesktopUpdateStatus | null, p: ProviderUpdateState | null, remote: SshEnvView[] = []): Summary {
   const a = !!app && (app.phase === 'available' || app.phase === 'downloading' || app.phase === 'ready')
   const out = (p?.rows ?? []).filter((r) => r.installed && r.outdated)
   const updatable = out.filter((r) => !r.manual), skipped = out.filter((r) => r.manual)
-  return { show: a || updatable.length > 0, app: a, updatable, skipped }
+  return { show: a || updatable.length > 0 || remote.length > 0, app: a, remote, updatable, skipped }
 }
 
 export function useDesktopUpdate(): DesktopUpdateStatus | null {
@@ -46,4 +47,17 @@ export function useProviderUpdates(enabled = true): { state: ProviderUpdateState
   const running = !!state?.job && !state.job.done
   useEffect(() => { if (!running) return; const t = setInterval(() => void reload(), 1000); return () => clearInterval(t) }, [running, reload])
   return { state, reload, set, error }
+}
+
+export interface RemoteState { envs: SshEnvView[]; latest?: string }
+/** SSH environments that run an older runtime than this Mac builds and are idle (a busy or failed-to-add one is left alone). */
+export const remoteBehind = (s: RemoteState | null): SshEnvView[] => (s?.envs ?? []).filter((e) => !e.busy && e.stage !== 'error' && outdated(e, s?.latest))
+
+/** The remote servers (SSH environments), read once when `enabled` (Settings > Connections switch on) and again on `reload`; every second while `poll` is true. A failed read is "none": the Update button then simply has no remote rows. */
+export function useRemoteServers(enabled: boolean, poll = false): { state: RemoteState | null; reload(): Promise<void> } {
+  const [state, set] = useState<RemoteState | null>(null)
+  const reload = useCallback(async () => { try { const r = await req<RemoteState & { enabled?: boolean }>('GET', '/api/ssh/state'); set(r.enabled === false ? null : r) } catch { set(null) } }, [])
+  useEffect(() => { if (enabled) void reload() }, [enabled, reload])
+  useEffect(() => { if (!enabled || !poll) return; const t = setInterval(() => void reload(), 1000); return () => clearInterval(t) }, [enabled, poll, reload])
+  return { state, reload }
 }

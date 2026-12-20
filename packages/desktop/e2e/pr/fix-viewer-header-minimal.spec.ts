@@ -3,7 +3,7 @@ import { inflateSync } from 'node:zlib'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { shotPath } from '../shot'
 import { dismissAddress, openNewTab, setLayout } from '../stage'
@@ -23,7 +23,7 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
   const box = page.locator('.composer textarea[placeholder^="Message Bot 02"]')
   await box.fill('make the sunset canvas'); await box.press('Enter')
-  const card = page.locator('.transcript .canvas-card:has(iframe)').first()
+  const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   await card.getByRole('button', { name: 'Open in new tab' }).click()
   const pane = page.locator('[aria-label="Bot 02 canvas"]')
