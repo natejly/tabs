@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		E0A1C0DE00000000000000F2 /* WorkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0A1C0DE00000000000000F1 /* WorkView.swift */; };
 		E0A1C0DE00000000000000F4 /* QuickComposeSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0A1C0DE00000000000000F3 /* QuickComposeSheet.swift */; };
+		E0A1C0DE05B0000000000002 /* CodeReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0A1C0DE05B0000000000001 /* CodeReviewView.swift */; };
 		E0A1C0DE05A0000000000002 /* CodeRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0A1C0DE05A0000000000001 /* CodeRowView.swift */; };
 		255C65AA6A3E5F780DC84FC9 /* NotificationActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 741BF5C8E928E3CED6C12427 /* NotificationActions.swift */; };
 		E92BF2F8794F797FD02F8012 /* ApprovalSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 692E01F8346A687C11165C58 /* ApprovalSheet.swift */; };
@@ -63,6 +64,7 @@
 /* Begin PBXFileReference section */
 		E0A1C0DE00000000000000F1 /* WorkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkView.swift; sourceTree = "<group>"; };
 		E0A1C0DE00000000000000F3 /* QuickComposeSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickComposeSheet.swift; sourceTree = "<group>"; };
+		E0A1C0DE05B0000000000001 /* CodeReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeReviewView.swift; sourceTree = "<group>"; };
 		E0A1C0DE05A0000000000001 /* CodeRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeRowView.swift; sourceTree = "<group>"; };
 		741BF5C8E928E3CED6C12427 /* NotificationActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationActions.swift; sourceTree = "<group>"; };
 		692E01F8346A687C11165C58 /* ApprovalSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApprovalSheet.swift; sourceTree = "<group>"; };
@@ -156,6 +158,7 @@
 				E0A1C0DE00000000000000F1 /* WorkView.swift */,
 				E0A1C0DE00000000000000F3 /* QuickComposeSheet.swift */,
 				E0A1C0DE05A0000000000001 /* CodeRowView.swift */,
+				E0A1C0DE05B0000000000001 /* CodeReviewView.swift */,
 			);
 			path = Work;
 			sourceTree = "<group>";
@@ -449,6 +452,7 @@
 				E0A1C0DE00000000000000F2 /* WorkView.swift in Sources */,
 				E0A1C0DE00000000000000F4 /* QuickComposeSheet.swift in Sources */,
 				E0A1C0DE05A0000000000002 /* CodeRowView.swift in Sources */,
+				E0A1C0DE05B0000000000002 /* CodeReviewView.swift in Sources */,
 				E0A1C0DE00000000000000D2 /* DevicesView.swift in Sources */,
 				F11E0002A1B2C3D4E5F60718 /* FilesView.swift in Sources */,
 				EDB6EA3E2A4199C2B5DC4F18 /* AppState.swift in Sources */,

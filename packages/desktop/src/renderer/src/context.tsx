@@ -20,7 +20,8 @@ import { mergeExchanges, type Muted } from './lib/exchanges'
 import { parseHref } from './lib/href'
 import { isMock } from './lib/mock'
 import type { PanelItem } from './lib/panel'
-import { VIEWS, botTabOf, parseConnect, resolvePage, settingsPage, viewTarget, type BotTab, type SettingsPage, type View } from './lib/nav'
+import { flashSetting } from './lib/settingsFocus'
+import { VIEWS, botTabOf, parseConnect, resolvePage, settingsPage, settingsRow, viewTarget, type BotTab, type SettingsPage, type View } from './lib/nav'
 import { askConfirm, BoathouseMark, modalOpen, Button } from './ui'
 import { useEvents } from './useEvents'
 import { dismissLayer, isCloseKey } from './lib/closeKey'
@@ -374,7 +375,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return bot ? setEditor({ agent: bot, tab }) : undefined
     }
     const p = settingsPage(target)
-    if (p) { setPage(p); return setView('settings') }
+    if (p) { setPage(p); const row = settingsRow(target); if (row) flashSetting(row); return setView('settings') }
     if ((VIEWS as readonly string[]).includes(target)) setView(target as View)
   }, [select, setPage, openCodeSession, setEditor])
   const navRef = useRef(navigate)
