@@ -10,7 +10,7 @@ const fmt = (r: LogRow[]): string => r.slice(-8).map((x) => `- ${clean(x.text)}`
 export function buildDigest(ctx: Ctx, agentId: string, since: number): { text: string; needs: number; count: number } | undefined {
   const rows = logOf(ctx).list(agentId).filter((r) => r.at > since && r.kind !== 'digest')
   // Core tool approvals an unattended run is waiting on (they never expire) are the owner's to answer too.
-  const core = ctx.approvals.pending().filter((a) => a.botId === agentId).map((a) => ({ title: a.title, why: a.summary || 'Waiting for your OK' }))
+  const core = ctx.gate.pendingFor(agentId).map((a) => ({ title: a.title, why: a.summary || 'Waiting for your OK' }))
   const pending = [...actionsOf(ctx).list(agentId).filter((a) => a.status === 'pending'), ...core]
   const notable = rows.filter((r) => r.notable)
   if (!notable.length && !pending.length) return undefined

@@ -4,7 +4,7 @@ import { machineCanSpawn, SPAWN_UNSUPPORTED } from '../../bridge.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { HttpError, uid } from '../../util.js'
-import { linkConfirmed } from './automove.js'
+import { linkConfirmed } from './linkok.js'
 import { PEER_PREFIX, peerMachines } from './peers.js'
 import { sessions } from './store.js'
 

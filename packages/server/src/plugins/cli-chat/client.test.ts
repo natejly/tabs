@@ -6,6 +6,7 @@ import { after, afterEach, before, beforeEach, describe, test } from 'node:test'
 import { ConfigError, NeedsUnattendedModel, type Msg, type TurnRequest } from '../../claude.js'
 import { providerClient } from '../../providers/cliclient.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import type { Tokens } from '../../usage.js'
 import { PlanStop } from '../chatgpt/pay.js'
 import { forgetHelp, TEST_BIN as CURSOR_BIN, TEST_HOME as CURSOR_HOME } from '../cursor-cli/cli.js'
 import cursorPlugin from '../cursor-cli/index.js'
@@ -45,8 +46,8 @@ after(() => {
 
 const h = () => {
   const seen: string[] = []
-  const used: Record<string, number>[] = []
-  return { seen, used, h: { start: (k: string) => void seen.push(`start:${k}`), delta: (k: string, t: string) => void seen.push(`${k}:${t}`), tool: (n: string) => void seen.push(`tool:${n}`), usage: (t: Record<string, number>) => void used.push(t) } }
+  const used: Tokens[] = []
+  return { seen, used, h: { start: (k: string) => void seen.push(`start:${k}`), delta: (k: string, t: string) => void seen.push(`${k}:${t}`), tool: (n: string) => void seen.push(`tool:${n}`), usage: (t: Tokens) => void used.push(t) } }
 }
 const echo = { name: 'echo', description: 'Echo a message back.', input_schema: { type: 'object', properties: { msg: { type: 'string' } }, required: ['msg'] } }
 const base = (model: string, o: Partial<TurnRequest> = {}): TurnRequest => ({

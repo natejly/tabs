@@ -7,7 +7,6 @@ import { open, seal } from '../../secrets.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { instanceName } from '../../instance.js'
 import { repoOf, sessions } from './store.js'
-import { machineLabel } from './machines.js'
 
 // Another computer's own Tabs server owns the sessions started on it. This server links to it (a paired token, owner grant, scope `code`) and acts as a control plane:
 // it lists, starts, watches, steers, approves and stops those sessions THROUGH that server. Nothing of this server's provider credentials or logins is ever sent; the session uses the other computer's own.
@@ -194,7 +193,7 @@ function pathOnPeer(ctx: Ctx, p: PeerRow, repoId: string): string {
   if (!repo) throw new HttpError(400, 'That folder is not an approved repo. Add it first.')
   const m = repo.machineId // undefined: this server's own computer
   if (m && (m === `${PEER_PREFIX}${p.id}` || (p.machine && p.machine.id !== 'local' && m === p.machine.id))) return repo.path
-  throw new HttpError(400, `"${repo.label}" is a folder on ${m ? machineLabel(ctx, m) : 'this computer'}, not on ${p.name}. Pick a folder on ${p.name} (browse it).`)
+  throw new HttpError(400, `"${repo.label}" is a folder on ${m ? peerForMachine(ctx, m)?.name ?? 'another computer' : 'this computer'}, not on ${p.name}. Pick a folder on ${p.name} (browse it).`)
 }
 
 /** Start a session on the linked server (it creates and owns it, with its own Claude login). Only the fields the start box sets travel; Bots, staged files and this server's repo ids do not exist there. */

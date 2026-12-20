@@ -1,7 +1,8 @@
 import type { Ctx } from '../../ctx.js'
-import { kvGet, kvSet } from '../../db.js'
+import { CtxWeakMap } from '../../rawctx.js'
 import { errMsg } from '../../util.js'
 import { linkMachine } from './autolink.js'
+import { linkConfirmed } from './linkok.js'
 import { isServerMachine } from './machines.js'
 import { moveSession } from './move.js'
 import { peerForMachine } from './peers.js'
@@ -13,14 +14,12 @@ import { sessions, type Rec } from './store.js'
  * computer. The first time per computer pair there is one confirmation (the owner's button, or starting a session there, which is the same yes); after that linking and moving need no one.
  * Only a quiet session moves: a turn that is running, a pending card, a question or queued words wait until it is idle. Each move is audited (`claude_code_session_moved`, by `auto`).
  */
-const key = (machineId: string): string => `claude_code.link_ok:${machineId}`
-export const linkConfirmed = (ctx: Ctx, machineId: string): boolean => kvGet(ctx.db, key(machineId)) === '1'
-export const confirmLink = (ctx: Ctx, machineId: string): void => { if (!linkConfirmed(ctx, machineId)) { kvSet(ctx.db, key(machineId), '1'); ctx.audit.log('peer_autolink_confirmed', undefined, { machineId }) } }
+export { confirmLink, linkConfirmed } from './linkok.js'
 
 const RETRY_MS = 5 * 60_000
 const EVERY_MS = 30_000
-const moving = new WeakMap<Ctx, Set<string>>()
-const later = new WeakMap<Ctx, Map<string, number>>()
+const moving = new CtxWeakMap<Set<string>>()
+const later = new CtxWeakMap<Map<string, number>>()
 const setOf = (ctx: Ctx) => moving.get(ctx) ?? (moving.set(ctx, new Set()), moving.get(ctx)!)
 const laterOf = (ctx: Ctx) => later.get(ctx) ?? (later.set(ctx, new Map()), later.get(ctx)!)
 

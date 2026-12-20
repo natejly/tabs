@@ -48,7 +48,10 @@ const IMPORTS: Record<string, string[]> = {
 
 /** file -> built-in plugin id -> number of comparisons. Many are provider ids or card kinds that happen to equal a plugin id; they still pin plugin knowledge in core. */
 const IDS: Record<string, Record<string, number>> = {
-  'approvals.ts': { 'canvas': 1, 'files': 1, 'mac': 1 },
+  // 'local' / 'mac' below are enum values (Bot.runOn, Bot.codeRunsOn, the host-tool target, the provider id), not a branch on a plugin.
+  'agents.ts': { 'local': 2, 'mac': 2 },
+  'approvals.ts': { 'canvas': 1, 'files': 1, 'mac': 2 },
+  'bridgePlacement.ts': { 'local': 1 },
   'claude.ts': { 'activity': 1 },
   'context.ts': { 'files': 1, 'memory': 2 },
   'feel.ts': { 'computer': 1 },
@@ -57,6 +60,7 @@ const IDS: Record<string, Record<string, number>> = {
   'main.ts': { 'local': 1 },
   'plugins/registry.ts': { 'computer': 1, 'mcp': 3 },
   'plugins/scope.ts': { 'agents': 1, 'vault': 1 },
+  'providers/caps.ts': { 'local': 1 },
   'providers/keys.ts': { 'local': 2 },
   'providers/router.ts': { 'local': 1 },
   'search.ts': { 'canvas': 1, 'memory': 1 },
@@ -67,13 +71,15 @@ const IDS: Record<string, Record<string, number>> = {
   'usage.ts': { 'claude-code': 1, 'local': 3 },
 }
 
+// cli-chat is plugin code, not core: the chat client shared by the cursor-cli and grok-cli plugins (only they import it), so like a plugin folder it may import other plugins.
 const skipDir = new Set(['node_modules', 'eval', 'chaos', 'fixtures'])
+const pluginLib = new Set(['cli-chat'])
 const skipFile = (f: string) => /\.(test|helper)\.ts$/.test(f) || f === 'ragtest.ts' || f === 'testutil.ts' || f === path.join('plugins', 'builtin.ts')
 
 function scanFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name)
-    if (e.isDirectory()) return (dir === plugins && ids.includes(e.name)) || skipDir.has(e.name) ? [] : scanFiles(p)
+    if (e.isDirectory()) return (dir === plugins && (ids.includes(e.name) || pluginLib.has(e.name))) || skipDir.has(e.name) ? [] : scanFiles(p)
     return e.name.endsWith('.ts') && !skipFile(path.relative(src, p)) ? [p] : []
   })
 }

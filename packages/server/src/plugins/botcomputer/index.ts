@@ -25,7 +25,7 @@ const botcomputer: PluginManifest = {
   hot: ['computer_status', 'ws_run', 'ws_clone', 'ws_pr_open', 'computer_note'],
   outbound: [],
   collections: ['botcomputer', 'botactions', 'botlog', 'botprocs'],
-  capabilities: ['host_shell'], // the linked-computer list (hosts.ts); no host_* tool
+  capabilities: ['host_shell', 'gate'], // host_shell: the linked-computer list (hosts.ts), no host_* tool. gate: the digest lists the Bot's pending cards (ctx.gate.pendingFor, read-only; ctx.approvals is kernel-only)
   defaultEnabled: false,
   guide: GUIDE,
   // Stop all does not kill a Bot's processes: they are the Bot's own and end only with an explicit Stop or Wipe.

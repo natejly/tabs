@@ -58,7 +58,7 @@ const prepare: NonNullable<ToolDef['prepare']> = async (raw, c) => {
   const secret = !!JSON.stringify(input).match(new RegExp(PLACEHOLDER.source))
   const explicit = typeof ref === 'string' && ref.trim() ? ctx.bridge.named(ref).machineId : undefined // unknown, unpaired or offline: a plain error that lists what is there
   const interactive = c.turn.source === 'user'
-  let needsLocal = ctx.approvals.ownerSaidLocal(c.t.mSessionId) ? 'you asked for it' : undefined
+  let needsLocal = ctx.gate.ownerSaidLocal(c.t.mSessionId) ? 'you asked for it' : undefined
   if (!needsLocal && [input.path, input.cwd].some((p) => typeof p === 'string' && LOCAL_PATH.test(p))) {
     const would = ctx.bridge.cloudMachine(ctx.bridge.localMachine(c.t.agent.id, interactive))
     if (would && (would.platform ?? 'darwin') !== 'darwin') needsLocal = 'a /Users path exists only on a Mac'

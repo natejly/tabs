@@ -44,6 +44,7 @@ const codex: PluginManifest = {
   tools: [],
   hot: [],
   outbound: [],
+  capabilities: ['host_shell'], // ctx.bridge only: a session on a paired computer starts its CLI through the daemon (claude-code/remoteengine.ts); no host_* tool surface, so the gate is unchanged
   defaultEnabled: true,
   // Status stays ready: a needs-setup plugin would put a "connect Codex" note in every Bot's prompt. The app page shows the real state.
   routes: (app, ctx) => {

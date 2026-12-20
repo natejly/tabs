@@ -20,6 +20,42 @@ import { putRun } from './plugins/routines/runs.js'
 type Class = 'owner' | 'device' | 'mixed' | 'public'
 const CLASS: Record<string, Class> = {
   // owner
+  'DELETE /api/claude-code/cli/marketplaces/:name': 'owner',
+  'DELETE /api/claude-code/cli/mcp/:name': 'owner',
+  'DELETE /api/claude-code/peers/:id': 'owner',
+  'DELETE /api/claude-code/sessions/:id/shells/:sid/bots/:botId': 'owner',
+  'DELETE /api/devices/:id/machine': 'owner',
+  'POST /api/claude-code/accept-session': 'owner',
+  'POST /api/claude-code/cli/agents/:id/:action': 'owner',
+  'POST /api/claude-code/cli/auth/logout': 'owner',
+  'POST /api/claude-code/cli/doctor': 'owner',
+  'POST /api/claude-code/cli/jobs/:id/input': 'owner',
+  'POST /api/claude-code/cli/marketplaces': 'owner',
+  'POST /api/claude-code/cli/mcp': 'owner',
+  'POST /api/claude-code/cli/mcp/:name/login': 'owner',
+  'POST /api/claude-code/cli/mcp/:name/logout': 'owner',
+  'POST /api/claude-code/cli/plugins': 'owner',
+  'POST /api/claude-code/cli/setup-token': 'owner',
+  'POST /api/claude-code/machines/:id/confirm-link': 'owner',
+  'POST /api/claude-code/peers': 'owner',
+  'POST /api/claude-code/sessions/:id/bash': 'owner',
+  'POST /api/claude-code/sessions/:id/clear': 'owner',
+  'POST /api/claude-code/sessions/:id/control': 'owner',
+  'POST /api/claude-code/sessions/:id/elicit': 'owner',
+  'POST /api/claude-code/sessions/:id/move': 'owner',
+  'POST /api/claude-code/sessions/:id/queued/:seq': 'owner',
+  'POST /api/claude-code/sessions/:id/shells/:sid/bots': 'owner',
+  'POST /api/files/folder/rename': 'owner',
+  'PUT /api/claude-code/machine': 'owner',
+  'PUT /api/claude-code/sessions/:id/memory': 'owner',
+  'PUT /api/devices/:id/commands': 'owner',
+  'PUT /api/devices/:id/name': 'owner',
+  // device (added 12-19; the rest of the table follows)
+  'POST /api/canvases/:id/export-pdf': 'device',
+  'POST /api/canvases/:id/transfer': 'device',
+  'POST /api/queued/:messageId': 'device',
+  'POST /api/sendNow': 'device',
+  'PUT /api/files/:id/office': 'device',
   'POST /api/botcomputer/host/exec': 'owner', // a linked server runs a Bot's command here (also refused unless this owner allowed hosting)
   'POST /api/botcomputer/host/stop': 'owner',
   'POST /api/botcomputer/host/wipe': 'owner',
@@ -390,7 +426,7 @@ const IOS: Record<string, string> = {
 }
 /** The iOS app calls these but an earlier change (E22) already made them owner-only. Not touched here: owner call whether the phone should get them back. */
 const IOS_ALREADY_OWNER: Record<string, string> = {
-  'PUT /api/plugins/:id/enabled': 'Parity.swift:382', 'POST /api/approvals/:id/rule': 'API.swift:219',
+  'PUT /api/devices/:id/name': 'Delegation.swift:233', 'PUT /api/plugins/:id/enabled': 'Parity.swift:382', 'POST /api/approvals/:id/rule': 'API.swift:219',
   'POST /api/coding/terminals/:id/input': 'Terminal.swift:146', 'POST /api/coding/terminals/:id/resize': 'Terminal.swift:149',
 }
 

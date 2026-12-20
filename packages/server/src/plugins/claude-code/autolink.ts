@@ -2,7 +2,7 @@ import type { CodeMachine, CodePeer } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { errMsg, uid } from '../../util.js'
-import { linkConfirmed } from './automove.js'
+import { linkConfirmed } from './linkok.js'
 import { isPeerUrl, pairPeer, peerForMachine, peerView, setPeerMachine, type PeerRow } from './peers.js'
 
 /**

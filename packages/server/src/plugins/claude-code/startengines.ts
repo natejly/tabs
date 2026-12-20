@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import { CODE_ENGINES } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { denyNonOwner } from '../../auth.js'
+import { CtxWeakMap } from '../../rawctx.js'
 import type { Ctx } from '../../ctx.js'
 import { swr, type Swr } from '../../swr.js'
 import { forgetProbes } from './caps.js'
@@ -31,7 +32,7 @@ export interface StartEnginesRes { engines: EngineView[]; /** When this list was
 
 const degraded = (v: EngineView[]): boolean => v.some((e) => e.hint === TOO_SLOW || (!ownerEnv.fake && e.id === 'claude-code' && e.ready && isShortList(e.models)))
 interface Entry { cache: Swr<EngineView[]>; fp: string; fpAt: number; online: Map<string, boolean> }
-const entries = new WeakMap<Ctx, Entry>()
+const entries = new CtxWeakMap<Entry>()
 
 /** What the answer depends on that is cheap to read: the binaries (path + mtime), the plugin switches and the CLI path setting. */
 function fingerprint(ctx: Ctx): string {

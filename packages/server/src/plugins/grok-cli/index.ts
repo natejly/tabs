@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { denyNonOwner } from '../../auth.js'
 import { setProviderClient } from '../../providers/cliclient.js'
+import { setChatStatus } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import { registerEngine } from '../claude-code/engines.js'
 import { createChatClient } from '../cli-chat/client.js'
@@ -47,13 +48,15 @@ const grok: PluginManifest = {
   tools: [],
   hot: [],
   outbound: [],
+  capabilities: ['host_shell'], // ctx.bridge only: a session on a paired computer starts its CLI through the daemon (claude-code/remoteengine.ts); no host_* tool surface, so the gate is unchanged
   defaultEnabled: true,
   halt: () => chat?.stopAll() ?? 0,
   start: () => {
     const c = createChatClient(grokChat)
     chat = c
     setProviderClient('grok', c)
-    return () => { c.stopAll(); if (chat === c) chat = undefined; setProviderClient('grok', undefined) }
+    setChatStatus('grok', grokStatus)
+    return () => { c.stopAll(); if (chat === c) chat = undefined; setProviderClient('grok', undefined); setChatStatus('grok', undefined) }
   },
   // Status stays ready: a needs-setup plugin would put a "connect Grok" note in every Bot's prompt. The app page shows the real state.
   routes: (app, ctx) => {

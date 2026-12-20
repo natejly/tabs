@@ -234,7 +234,7 @@ test('device settings writes: plugin fields are owner-only unless the schema say
     // Every plugin schema on build: the unmarked ones are refused for a device by plugins[id][key], and by the flat alias where there is one.
     const claude = { plugins: { 'claude-code': { cliPath: '/tmp/evil' } } }
     for (const body of [
-      claude, { plugins: { 'claude-code': { maxSessions: 3 } } }, { plugins: { computer: { agentDesktop: true } } }, { plugins: { meetings: { questionCheck: 'openai' } } },
+      claude, { plugins: { 'claude-code': { globalSetup: true } } }, { plugins: { computer: { agentDesktop: true } } }, { plugins: { meetings: { questionCheck: 'openai' } } },
       { plugins: { 'boathouse-browser': { window: 'hidden' } } }, { plugins: { retrieval: { rerank: true } } }, { plugins: { canvas: { dashboardStylePrompt: 'x' } } }, { plugins: { docs: { docDiffs: false } } },
       { rerank: true }, { dashboardStyle: 'terminal' }, { dashboardStylePrompt: 'x' }, { docDiffs: false }, // flat aliases mirror into plugins[id]
       { ...s0, plugins: { ...s0.plugins, 'claude-code': { cliPath: '/tmp/evil' } } }, // whole object back with one plugin value changed

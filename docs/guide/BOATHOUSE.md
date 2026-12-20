@@ -50,7 +50,8 @@ Type `/` in the composer to see them. Use `/help` to list them.
 - `/knowledge`: open the Knowledge tab (instructions and files).
 - `/code [prompt|stop]`: run a Claude Code session.
 - `/library`: open the Library tab (this Bot's canvases).
-- `/computer`: open the Computer tab (the Bot's computer).
+- `/screen` (alias `/computer`): open the Computer tab (the Bot's computer).
+- `/btw <text>`: add a side note without derailing the current work (mid-turn it is steered into the running turn or answered in a side turn; idle, it is an ordinary message).
 - `/edit`: edit this Bot.
 - `/model <model|default>`: set this Bot's model. Dev mode only.
 - `/dev`: turn Dev mode on or off (also Cmd+Shift+T, or View > Dev mode).

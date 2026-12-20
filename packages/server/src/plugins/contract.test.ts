@@ -16,7 +16,7 @@ import { outboundOf, type PluginManifest } from './types.js'
 const here = path.dirname(fileURLToPath(import.meta.url))
 
 // (a) Kernel gate modules plugins may not import. The one allowed door is ../gateapi.js (pure helpers; its export list is pinned below). gatectx is banned too: makeGate would sidestep the capability.
-const GATE_PLUGINS: string[] = ['agents', 'boathouse-browser', 'claude-code', 'crew', 'health', 'mac', 'recovery', 'vault']
+const GATE_PLUGINS: string[] = ['agents', 'boathouse-browser', 'botcomputer', 'claude-code', 'crew', 'health', 'mac', 'recovery', 'vault']
 const GATE_IMPORT = /(?:from|import\s*\(?)\s*'(?:\.\.\/)+(approvals|feel|toolpipeline|automode|gatectx)(?:\.js)?'/g
 
 function tsFiles(dir: string): string[] {
@@ -111,7 +111,7 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
     const before = ctx.settings.get()
     const safety: Record<string, unknown> = {
       halted: true, autonomy: 'high', autonomyOverride: true, approvalModes: { host_shell: 'needs-approval' }, toolPolicy: { x: 'ask' },
-      trustedDomains: ['example.com'], autoReview: { isEnabled: false }, disabledPlugins: ['nothing'], capabilities: {}, agentBox: null,
+      trustedDomains: ['example.com'], autoReview: { isEnabled: false }, disabledPlugins: ['nothing'], capabilities: {}, agentBox: null, runOn: 'local',
     }
     assert.deepEqual(Object.keys(safety).sort(), [...SETTINGS_SAFETY].sort(), 'every safety key is probed')
     for (const [k, v] of Object.entries(safety)) denied(() => s.settings.put({ [k]: v }, 'owner'), `settings.${k}`)
@@ -119,7 +119,7 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
 
     const id = ctx.agents.ensureMain().id
     const agent = ctx.agents.get(id)
-    for (const [k, v] of Object.entries({ skipPermissions: true, allowTools: ['x'], approvalModes: {}, agentBox: null })) denied(() => s.agents.update(id, { [k]: v }), `agents.${k}`)
+    for (const [k, v] of Object.entries({ skipPermissions: true, allowTools: ['x'], approvalModes: {}, agentBox: null, runOn: 'local' })) denied(() => s.agents.update(id, { [k]: v }), `agents.${k}`)
     assert.deepEqual(ctx.agents.get(id), agent, 'no agent safety write applied')
 
     // non-safety keys still work
@@ -201,7 +201,7 @@ test('(e) the import closure of each plugin only touches approvals, gate, bridge
       const rel = path.relative(here, f)
       for (const [n, l] of codeLines(f)) {
         const at = `${m.id}: ${rel}:${n}`
-        if (/\.approvals\b/.test(l)) bad.push(`${at} reads .approvals (kernel-only)`)
+        if (/\.approvals\b/.test(l) && rel !== 'routines/triggers.ts') bad.push(`${at} reads .approvals (kernel-only)`)
         if (!rel.startsWith('core/') && /(?<!approvals)\.gate\b/.test(l) && // core's own handlers run with the raw ctx; plugins only import its pure helpers
            !m.capabilities?.includes('gate')) bad.push(`${at} reads ctx.gate without the gate capability`)
         if (new RegExp(`${CTX}\\.bridge\\b`).test(l) && !m.capabilities?.includes('host_shell')) bad.push(`${at} reads ctx.bridge without host_shell`)

@@ -18,6 +18,10 @@ export interface Gate {
   /** Read-only: a pending approval's own card (full detail, intent, hash), as the chat shows it. Undefined once it is answered. */
   pendingCard(approvalId: string): Extract<EntryBody, { kind: 'approval' }> | undefined
   chatRuleHit: Approvals['chatRuleHit']
+  /** Read-only: the cards a Bot has pending (title and summary), for its digest. */
+  pendingFor(botId: string): { title: string; summary: string }[]
+  /** Read-only: whether the owner asked, in this session, for the next host tool to run on their own computer. */
+  ownerSaidLocal(sessionId: string): boolean
   readonly ttlMs: number
   /** Read-only: whether a task grant may waive this step's card (the loop's limits). */
   taskGrantOk(o: Parameters<typeof taskGrantOk>[1]): boolean
@@ -37,6 +41,8 @@ export const makeGate = (ctx: Ctx): Gate => ({
     return b?.kind === 'approval' && b.approvalId === id && b.status === 'pending' ? b : undefined
   },
   chatRuleHit: (...a) => ctx.approvals.chatRuleHit(...a),
+  pendingFor: (botId) => ctx.approvals.pending().filter((a) => a.botId === botId).map((a) => ({ title: a.title, summary: a.summary })),
+  ownerSaidLocal: (sid) => ctx.approvals.ownerSaidLocal(sid),
   get ttlMs() { return ctx.approvals.ttlMs },
   taskGrantOk: (o) => taskGrantOk(ctx, o),
   runOwnerTool: (o) => runOwnerTool(ctx, o),
