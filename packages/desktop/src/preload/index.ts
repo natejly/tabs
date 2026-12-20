@@ -94,6 +94,7 @@ const api: DesktopApi = {
     pick: (guestId, x, y, commit) => ipcRenderer.invoke('desktop:webPick', guestId, x, y, commit),
     shot: (guestId, x, y, w, h) => ipcRenderer.invoke('desktop:webShot', guestId, x, y, w, h),
     pickWheel: (guestId, x, y, dx, dy) => void ipcRenderer.invoke('desktop:webPickWheel', guestId, x, y, dx, dy),
+    style: (guestId, mode, selector, property, value) => ipcRenderer.invoke('desktop:webStyle', guestId, mode, selector, property, value),
     onPermission: (cb) => sub('web:permission', cb),
     onPermissionEnd: (cb) => sub('web:permission-end', cb),
     onPointerLock: (cb) => sub('web:pointer-lock', cb),
