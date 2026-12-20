@@ -1,6 +1,6 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { emitNotice } from '../../notices.js'
-import { isSensitiveSite, parsePreviewUrl, registrableDomain } from '@boathouse/protocol'
+import { isSensitiveSite, parsePreviewUrl, registrableDomain, urlPort } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { cap } from '../../util.js'
@@ -150,15 +150,15 @@ async function prepareOwnerTab(ctx: Ctx, id: string, action: string, input: Reco
 
 /** Boathouse's own server (the relay is on it) and the loopback hosts of coding sessions' browser MCP: a preview must never be pointed at either. Desktop main refuses the same ports. */
 const internalPorts = (ctx: Ctx): number[] => [Number(ctx.cfg.port), ...mcpHostPorts()]
-const isInternalPort = (ctx: Ctx, port: string): boolean => internalPorts(ctx).includes(Number(port))
-/** preview_open: only what parsePreviewUrl accepts (http on localhost, 127.0.0.1, [::1]); never a public address and never Boathouse's own port. The first open of a host:port in a run is a card (Skip waives it, no floor); approving or Skip grants that host:port for the run only. A tainted run asks every time. */
+const isInternalPort = (ctx: Ctx, port: number): boolean => internalPorts(ctx).includes(port)
+/** preview_open: only what parsePreviewUrl accepts (http or https on localhost, *.localhost, 127.0.0.1, [::1]); never a public address and never Boathouse's own port. The first open of a host:port in a run is a card (Skip waives it, no floor); approving or Skip grants that host:port for the run only. A tainted run asks every time. */
 async function preparePreview(c: Prep, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const raw = typeof input.url === 'string' && input.url ? input.url : Number.isInteger(input.port) ? String(input.port) : ''
   if (!raw) throw new Error('Name the dev server: port (like 3000) or url (like http://localhost:3000).')
   const p = parsePreviewUrl(raw)
   if (!p.ok) throw new Error(p.reason)
   const u = new URL(p.url)
-  if (isInternalPort(c.ctx, u.port || '80')) throw new Error('That is Tabs itself, not a dev server.')
+  if (isInternalPort(c.ctx, urlPort(u))) throw new Error('That is Tabs itself, not a dev server.')
   if (!relayOf(c.ctx).connected()) throw new Error('Previews open as tabs in the Tabs app, and it is not connected.')
   { // re-pointing a preview tab the owner holds with Take over is an act on it: refused before any card (run() checks again)
     const s = B.browsersOf(c.ctx).sessions.get(c.t.agent.id), cur = typeof input.tabId === 'string' ? input.tabId : B.keeping() ? undefined : s?.current
@@ -315,8 +315,29 @@ export const browserTool: ToolDef = {
     if (why) return why // a held call is no step
     const refName = typeof input.ref === 'string' ? B.browsersOf(c.ctx).sessions.get(id)?.snap?.refs.get(input.ref)?.name : undefined
     const end = stepsFor(c.ctx).begin(id, stepText(act, { url: input._url, _site: input._site, _target: refName }))
-    try { const r = await withRelayRecovery(c.ctx, id, () => runAction(input, c), READ_ONLY.has(act)); end(/^The page (could not|moved)/.test(r) ? 'error' : 'done'); return r } catch (e) { end('error'); throw e }
+    try { const r = (await withRelayRecovery(c.ctx, id, () => runAction(input, c), READ_ONLY.has(act))) + (await newsOf(c.ctx, id, act, input, c.signal)); end(/^The page (could not|moved)/.test(r) ? 'error' : 'done'); return r } catch (e) { end('error'); throw e }
   },
+}
+
+/**
+ * What the desktop saw outside this call, appended to its result: a download the owner was asked about, declined or that was refused (it never says so otherwise: the click just returns Done),
+ * and a popup the click opened, which is now a tab of this Bot. A popup is judged like a page the click navigated to (landing): one that is not a trusted site is closed again.
+ */
+export async function newsOf(ctx: Ctx, id: string, act: string, meta: Record<string, unknown>, signal: AbortSignal): Promise<string> {
+  const s = B.browsersOf(ctx).sessions.get(id)
+  if (!s?.l.desktop || !relayOf(ctx).connected()) return ''
+  const r = await relayOf(ctx).call(id, 'Boathouse.notes', {}).catch(() => undefined) as { notes?: unknown; popups?: unknown } | undefined
+  const lines = (Array.isArray(r?.notes) ? r.notes : []).filter((x): x is string => typeof x === 'string')
+  for (const tid of (Array.isArray(r?.popups) ? r.popups : []).filter((x): x is string => typeof x === 'string' && /^t\d{1,9}$/.test(x))) {
+    for (let i = 0; i < 15 && !signal.aborted && ((await B.pageState(s, tid).catch(() => ({ loading: false }))).loading || isBlank((await B.pages(s).catch(() => [])).find((p) => p.targetId === tid)?.url)); i++) await sleep(200) // let it load before judging where it went
+    const blocked = await landing(ctx, s, tid, act, meta).catch(() => undefined)
+    const at = (await B.pages(s).catch(() => [])).find((p) => p.targetId === tid)
+    if (blocked) {
+      await s.cdp.send('Target.closeTarget', { targetId: tid }).catch(() => undefined); release(ctx, tid); s.sids.delete(tid)
+      lines.push(`A popup opened and was closed: ${blocked.replace('the tab was blanked', 'the popup was closed')}`)
+    } else lines.push(`A popup opened as tab ${tid}${at?.url ? ` (${siteOf(at.url) ?? 'a page that is not a website'})` : ''}. It is one of your tabs now: pass tabId ${tid} to read it or work in it (a sign-in popup closes itself when it is done), or close it with tab_close.`)
+  }
+  return lines.length ? `\n${lines.join('\n')}` : ''
 }
 
 /** Polls the page until every condition holds (all of text, element, address), or the timeout (default 10 s, at most 15). Stops at once when the owner takes the tab, and says so when a dialog would block the page. */

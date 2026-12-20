@@ -10,11 +10,11 @@ import type { AppRow } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
-import { checkIss, guardedFetch } from './oauth.js'
+import { checkIss, cimdClientId, cimdDocument, guardedFetch } from './oauth.js'
 import { servers } from './servers.js'
 
 // ---- fixture: an OAuth-protected MCP server (SDK Streamable HTTP transport) and its authorization server, on two loopback ports ----
-interface Opts { iss?: 'advertise' | 'omit-advertised' | 'wrong' | 'plain'; ttl?: number; prmResource?: string; issuerLies?: boolean; dcr?: boolean }
+interface Opts { iss?: 'advertise' | 'omit-advertised' | 'wrong' | 'plain'; ttl?: number; prmResource?: string; issuerLies?: boolean; dcr?: boolean; cimd?: boolean }
 async function listen(h: http.RequestListener): Promise<{ s: http.Server; port: number }> {
   const s = http.createServer(h)
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
@@ -39,6 +39,7 @@ async function fixture(o: Opts = {}) {
       return json(res, {
         issuer: o.issuerLies ? 'http://127.0.0.1:1' : issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, revocation_endpoint: `${issuer}/revoke`,
         ...(o.dcr === false ? {} : { registration_endpoint: `${issuer}/register` }), response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], grant_types_supported: ['authorization_code', 'refresh_token'],
+        ...(o.cimd ? { client_id_metadata_document_supported: true } : {}),
         ...(o.iss === 'advertise' || o.iss === 'omit-advertised' ? { authorization_response_iss_parameter_supported: true } : {}),
       })
     }
@@ -329,4 +330,64 @@ test('a server that does not ask for a sign-in is not offered one', async () => 
   const r = await s.post('/api/apps/mcp/connect', { name: 'x', url: `http://127.0.0.1:${open.port}/mcp`, step: 'start', redirectUri: REDIRECT })
   assert.equal(r.status, 400)
   assert.match(((await r.json()) as { error: string }).error, /does not ask/)
+})
+
+const CIMD = 'https://tabs.example.com/oauth/client.json'
+const setCimd = (s: S, v: string) => s.ctx.settings.put({ plugins: { mcp: { clientMetadataUrl: v } } } as never, 'owner')
+
+test('CIMD url validation: only an https URL with a path and nothing else is accepted; empty is off', () => {
+  assert.equal(cimdClientId(''), undefined)
+  assert.equal(cimdClientId(CIMD), CIMD)
+  for (const bad of ['http://tabs.example.com/c.json', 'https://tabs.example.com/', 'https://tabs.example.com', 'https://u:p@tabs.example.com/c.json', 'https://tabs.example.com/c.json#x', 'https://tabs.example.com/c.json?a=1', 'https://tabs.example.com/a/../c.json', 'https://tabs.example.com/a/%2e%2e/c.json', 'not a url']) assert.throws(() => cimdClientId(bad), /client metadata URL/, bad)
+  assert.equal(cimdDocument(CIMD).client_id, CIMD)
+})
+
+test('live CIMD: used when set and the server advertises support; no registration happens', async () => {
+  const f = await fixture({ cimd: true })
+  cleanups.push(f.close)
+  const s = mk()
+  setCimd(s, CIMD)
+  await addSigned(s, f)
+  assert.equal(f.st.authorizes[0]!.searchParams.get('client_id'), CIMD)
+  assert.equal(f.st.registered.length, 0)
+  assert.equal(f.st.tokens[0]!.get('client_id'), CIMD)
+  assert.equal(f.st.tokens[0]!.get('client_secret'), null)
+})
+
+test('CIMD still gated: unset, or a server that does not advertise it, falls back to DCR; a typed client id wins; a bad URL refuses', async () => {
+  const cases: [Parameters<typeof fixture>[0], string, Record<string, unknown>][] = [[{ cimd: true }, '', {}], [{}, CIMD, {}]]
+  for (const [o, url, extra] of cases) {
+    const f = await fixture(o)
+    cleanups.push(f.close)
+    const s = mk()
+    setCimd(s, url)
+    await addSigned(s, f, extra)
+    assert.equal(f.st.registered.length, 1)
+    assert.notEqual(f.st.authorizes[0]!.searchParams.get('client_id'), CIMD)
+  }
+  const f = await fixture({ cimd: true })
+  cleanups.push(f.close)
+  const s = mk()
+  setCimd(s, CIMD)
+  await addSigned(s, f, { clientId: 'typed-id' })
+  assert.equal(f.st.authorizes[0]!.searchParams.get('client_id'), 'typed-id')
+  const g = await fixture({ cimd: true })
+  cleanups.push(g.close)
+  const s2 = mk()
+  setCimd(s2, 'http://tabs.example.com/c.json')
+  const base = { name: 'Fixture', url: g.url }
+  const r = await s2.post('/api/apps/mcp/connect', { ...base, step: 'start', redirectUri: REDIRECT })
+  assert.equal(r.status, 400)
+  assert.equal(g.st.authorizes.length, 0)
+})
+
+test('the metadata document route is owner-only and empty until the setting is set', async () => {
+  const s = mk()
+  const get = () => s.app.request('/api/apps/mcp/client-metadata', { headers: H })
+  assert.deepEqual(await (await get()).json(), { url: null })
+  setCimd(s, CIMD)
+  const j = (await (await get()).json()) as { url: string; document: { client_id: string; redirect_uris: string[] }; unverified: boolean }
+  assert.equal(j.document.client_id, CIMD)
+  assert.equal(j.unverified, true)
+  assert.equal((await s.app.request('/api/apps/mcp/client-metadata')).status, 401)
 })

@@ -7,6 +7,7 @@ import { NotifySettings } from './NotifySettings'
 import { RowLayoutSettings } from './RowLayoutSettings'
 import { ThreadsSettings } from './ThreadsSettings'
 import { WorktreeSettings } from './WorktreeSettings'
+import { PullsSettings } from '../pulls/PullsSettings'
 import { OutsideAgents } from './OutsideAgents'
 import { ClaudeSetupCard } from './ClaudeSetupCard'
 
@@ -35,6 +36,7 @@ export function CodeAppPage({ devMode, summary }: { devMode: boolean; summary: C
       <RowLayoutSettings />
       <ThreadsSettings />
       <WorktreeSettings />
+      <PullsSettings />
       <OutsideAgents />
       <ReposSettings />
       <ClaudeSetupCard />

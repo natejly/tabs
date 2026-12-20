@@ -6,6 +6,7 @@ import { redactSecrets } from '../../redact.js'
 import { CODE_NOTIFY_HOW_LABELS, CODE_NOTIFY_HOWS, CODE_NOTIFY_LABELS, CODE_NOTIFY_MODES, DEFAULT_CODE_NOTIFY, DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
 import { codeEventText, termAppend, termIsPty } from './term.js'
 import type { SettingsSchema } from '@boathouse/protocol'
+import { setForgesOff } from './forge/offer.js'
 import type { CodeAttachmentRef, CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
@@ -56,6 +57,12 @@ export const CODE_SETTINGS: SettingsSchema = { fields: [
   { key: 'sendMedia', kind: 'toggle', label: 'Let coding agents send me files', desc: 'A session may show you screenshots, charts, recordings, PDFs and other files in its chat (its send_to_owner tool). Only files from its own folder, never secrets.', default: true },
   { key: 'mediaMaxMb', kind: 'number', label: 'Largest file an agent may send (MB)', desc: '0 uses the built-in limits (images 20, video 200, audio 50, PDF 50, text 5, other files 25).', min: 0, max: 2000, default: 0 },
   { key: 'staleAfter', kind: 'select', label: 'Put idle sessions to sleep after', desc: 'A session with no turn running, nothing waiting on you and no activity for this long has its process closed (never deleted). It shows as Sleeping and wakes with its next message. Closing a tab, quitting an app or a computer sleeping never stops a session.', options: STALE_OPTIONS, default: '24h' },
+  { key: 'diffLayout', kind: 'select', label: 'Diff layout', desc: 'How the Diff view lays out a file: one column, or old and new side by side (only when there is room).', options: [{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split' }], default: 'stacked' },
+  { key: 'diffWrap', kind: 'toggle', label: 'Wrap long lines in diffs', desc: 'Off (default): a long line scrolls sideways.', default: false },
+  { key: 'diffIgnoreWs', kind: 'toggle', label: 'Hide whitespace changes in diffs', desc: 'Off (default): a re-indented line shows as changed. On: it is left out (git diff -w).', default: false },
+  { key: 'diffContext', kind: 'select', label: 'Lines around each change', desc: 'Unchanged lines shown above and below a change in a diff.', options: [{ value: '3', label: '3 lines' }, { value: '10', label: '10 lines' }, { value: '25', label: '25 lines' }, { value: '100', label: '100 lines' }], default: '3' },
+  { key: 'diffHideTests', kind: 'toggle', label: 'Hide test files in diffs', desc: 'Off (default): test files are listed with the rest.', default: false },
+  { key: 'diffColorblind', kind: 'toggle', label: 'Colour-blind colours in diffs', desc: 'Blue and orange instead of green and red for added and removed lines.', default: false },
   { key: 'phoneReview', kind: 'toggle', label: 'Let a paired phone review code', desc: 'Off (default): only this computer reads a session\'s diff, commits and files. On: a paired iPhone may read them (never edit, and secret files stay blocked).', default: false },
   { key: 'globalSetup', kind: 'toggle', label: 'Use my global Claude Code setup', desc: 'Off (default): coding sessions ignore your own ~/.claude settings, hooks, plugins, MCP servers and CLAUDE.md, and use only the project\'s (project MCP servers are not loaded either). Your Claude login still works either way.', default: false },
 ] }
@@ -86,6 +93,7 @@ export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } 
   const { id: _id, interactiveV, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string; interactiveV?: number }
   if (interactiveV !== INTERACTIVE_V) delete c.interactive // saved while Live CLI was the default (and so persisted on every save): structured is the default now, an old value is not a choice
   const out = { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), repos: (c.repos ?? []).map((r) => ({ ...r, permissionMode: r.permissionMode === 'edits' ? 'edits' as const : 'ask' as const })), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
+  setForgesOff(out.forgesOff)
   for (const k of ['maxBudgetUsd', 'idleCloseMin', 'stallMin', 'turnCapMin', 'maxSessions']) delete (out as Record<string, unknown>)[k] // removed limits: an old saved config may still carry them
   return out
 }

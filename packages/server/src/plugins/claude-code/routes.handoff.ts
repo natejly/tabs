@@ -2,6 +2,7 @@ import { CODE_ENGINES, type CodeEngineId, type CodeEnginesRes, type CodeHandoffR
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
+import { ownerOrPhone } from './ownerphone.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { defaultEngine, setDefaultEngine } from './engines.js'
@@ -23,7 +24,7 @@ export function handoffRoutes(app: Hono, ctx: Ctx): void {
   const by = { source: 'user', origin: 'user', parent: { agentId: 'owner' } } as const
   const modelOk = async (engine: CodeEngineId, model?: string): Promise<void> => { const why = await modelProblem(ctx, engine, model); if (why) throw new HttpError(400, why) }
   app.get(`${B}/engines`, async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(ctx, c); if (no) return no
     return c.json({ engines: await engineOptions(ctx) } satisfies CodeEnginesRes)
   })
   // The global default coding engine (Settings > Models). Was PUT /api/opencode/default-engine.
