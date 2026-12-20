@@ -12,6 +12,7 @@ import { repoOf } from '../claude-code/store.js'
 import { actOn, liveItems } from './failures.js'
 import { outcomeContext, outcomeTools } from './outcomes.js'
 import { runWatches, watchRoutes } from './watch.js'
+import { hookConfigSchema, hookView, listDeliveries, putHookConfig } from './hookrules.js'
 import { closeStaleRuns, listRuns } from './runs.js'
 import { migrateRoutines, newSecret, pub, triggerSchema, webhookPath, type Stored } from './triggers.js'
 
@@ -37,7 +38,7 @@ const routines: PluginManifest = {
   version: '1.0.0',
   description: 'Recurring tasks on a schedule',
   tools: [...routineTools, ...outcomeTools],
-  collections: ['outcomes', 'pagewatch', 'routineruns'],
+  collections: ['outcomes', 'pagewatch', 'routineruns', 'routinehooks'],
   halt: () => 0, // the page-watch job's signal aborts on Stop all; nothing else of ours runs in the background
   jobs: [{ id: 'page-watch', every: 5 * 60_000, run: runWatches }],
   hot: [],
@@ -57,8 +58,8 @@ const routines: PluginManifest = {
     } catch (e) { return { text: `<notice>Could not create the routine: ${errMsg(e)}. Tell the owner.</notice>` } }
   },
   context: (ctx, agent) => outcomeContext(ctx, agent.id),
-  onAgentDelete: (ctx, id) => { ctx.store('outcomes').delByAgent(id); ctx.store('pagewatch').delByAgent(id); ctx.store('routineruns').delByAgent(id) },
-  onRoutineRemove: (ctx, id) => { ctx.store('routineruns').del(id) },
+  onAgentDelete: (ctx, id) => { ctx.store('outcomes').delByAgent(id); ctx.store('pagewatch').delByAgent(id); ctx.store('routineruns').delByAgent(id); ctx.store('routinehooks').delByAgent(id) },
+  onRoutineRemove: (ctx, id) => { ctx.store('routineruns').del(id); ctx.store('routinehooks').del(id) },
   migrate: (ctx) => { migrateRoutines(ctx); closeStaleRuns(ctx) },
   // Failure items stay while their routine exists; "Run now" runs it again.
   inbox: { act: (ctx, item, action) => actOn(ctx, item, action.id), reconcile: liveItems },
@@ -119,6 +120,17 @@ const routines: PluginManifest = {
     })
     // The secret URL path (owner auth). The desktop prefixes its own server address.
     app.get('/api/routines/:id/webhook', (c) => denyNonOwner(c) ?? c.json({ path: webhookPath(ctx, hook(c.req.param('id'))) }))
+    // Webhook hardening (P76): template, HMAC, filters, dedupe, coalescing, and the delivery log. Owner only: the log holds request bodies.
+    app.get('/api/routines/:id/webhook/config', (c) => denyNonOwner(c) ?? c.json(hookView(ctx, hook(c.req.param('id')).id)))
+    app.put('/api/routines/:id/webhook/config', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const r = hook(c.req.param('id'))
+      const { hmacSecret, ...cfg } = hookConfigSchema.parse(await c.req.json())
+      putHookConfig(ctx, r.id, r.agentId, cfg, hmacSecret)
+      ctx.audit.log('webhook_configured', r.agentId, { routineId: r.id })
+      return c.json(hookView(ctx, r.id))
+    })
+    app.get('/api/routines/:id/webhook/deliveries', (c) => denyNonOwner(c) ?? c.json(listDeliveries(ctx, hook(c.req.param('id')).id)))
     app.post('/api/routines/:id/webhook/regenerate', (c) => {
       const no = denyNonOwner(c); if (no) return no
       const r = hook(c.req.param('id'))
