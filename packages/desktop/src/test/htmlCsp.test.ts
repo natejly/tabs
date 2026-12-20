@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { NET_ALLOW_MAX, isPageHash, pageCsp, typeOf, withNetAllowed } from '../shared/htmlPage'
-import { SNIPPET_CSP, MAX_SNIPPET, parseSnippetUrl, registerSnippet, snippetHtml } from '../main/canvas'
+import { FILE_LINK_MAX, NET_ALLOW_MAX, fileLinkPrompt, isPageHash, mayServe, pageRequestVerdict, stillNet, pageCsp, typeOf, withNetAllowed } from '../shared/htmlPage'
+import { SNIPPET_CSP, MAX_SNIPPET, MAX_SNIPPET_TOTAL, parseSnippetUrl, registerSnippet, snippetHtml } from '../main/canvas'
 
 const directives = (csp: string): Map<string, string[]> => new Map(csp.split(';').map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map((d) => [d[0]!, d.slice(1)] as const))
 const LOCAL = new Set(["'self'", 'data:', 'blob:', "'unsafe-inline'", "'unsafe-eval'", "'none'"])
@@ -57,4 +57,43 @@ test('a preview block is registered once per content, refused when it is not tex
   for (const bad of ['canvas://s/abc/1', `${u}?x`, `${u}/..`, u.replace('/1', '/2'), u.toUpperCase()]) assert.equal(parseSnippetUrl(bad), null, bad)
   for (let i = 0; i < 120; i++) registerSnippet(`<p>${i}</p>`)
   assert.equal(snippetHtml(parseSnippetUrl(u)!), undefined) // the oldest fall out
+})
+
+// ---- the escape case: a page that read a sibling has nowhere to send it (fails if the filter, the entry-only rule or the hash check is removed) ----
+const tok = 'a'.repeat(32), known = (t: string) => t === tok
+const OUT = ['https://evil.test/?s=1', 'http://evil.test/', 'ws://evil.test/', 'wss://evil.test/', 'ftp://evil.test/', 'file:///etc/passwd', 'http://127.0.0.1:4000/api']
+test('the session filter: a page without the internet may only reach its own scheme, data: and blob:, by any request type', () => {
+  for (const u of OUT) assert.equal(pageRequestVerdict(u, false, known), 'cancel', u)
+  assert.equal(pageRequestVerdict('not a url', false, known), 'cancel')
+  assert.equal(pageRequestVerdict(`tabspage://${tok}/notes.md`, false, known), 'allow')
+  assert.equal(pageRequestVerdict(`tabspage://${'b'.repeat(32)}/x`, false, known), 'cancel') // another page's token, or none
+  assert.equal(pageRequestVerdict('tabspage://nope/x', true, known), 'cancel')
+  assert.equal(pageRequestVerdict('data:text/plain,hi', false, known), 'allow')
+  assert.equal(pageRequestVerdict('blob:tabspage://x/1', false, known), 'allow')
+})
+test('the session filter: the owner-allowed page reaches only the web, and still gets the lookup that refuses private addresses', () => {
+  for (const u of ['https://a.test/', 'http://a.test/', 'ws://a.test/', 'wss://a.test/']) assert.equal(pageRequestVerdict(u, true, known), 'check', u)
+  for (const u of ['ftp://a.test/', 'file:///etc/passwd']) assert.equal(pageRequestVerdict(u, true, known), 'cancel', u)
+})
+test('an internet page serves its entry file and nothing beside it (404 for a sibling)', () => {
+  assert.equal(mayServe(true, false), false)
+  assert.equal(mayServe(true, true), true)
+  assert.equal(mayServe(false, false), true) // a page without the internet may read its folder: it cannot send it out
+})
+test('an allowed page loses the internet the moment its bytes differ, and a non-page file never flips it', () => {
+  assert.equal(stillNet(true, true, true), true)
+  assert.equal(stillNet(true, true, false), false)
+  assert.equal(stillNet(true, false, false), true)
+  assert.equal(stillNet(false, true, true), false)
+})
+test('a file page link out is confirmed with its whole address, and an unreadably long one is refused', () => {
+  const u = 'https://evil.test/?d=' + 'x'.repeat(100)
+  assert.equal(fileLinkPrompt(u)?.detail, u)
+  assert.equal(fileLinkPrompt('https://evil.test/?' + 'x'.repeat(FILE_LINK_MAX)), null)
+})
+test('previews kept in main are capped in total bytes, newest kept', () => {
+  const each = 'x'.repeat(MAX_SNIPPET - 100), n = Math.floor(MAX_SNIPPET_TOTAL / each.length) + 3
+  const urls = Array.from({ length: n }, (_, i) => registerSnippet(`${i}${each}`)!)
+  assert.equal(snippetHtml(parseSnippetUrl(urls[0]!)!), undefined)
+  assert.ok(snippetHtml(parseSnippetUrl(urls[n - 1]!)!))
 })

@@ -4,6 +4,7 @@ import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { popupDecision, popupTitle } from './webGuard'
 import { isWebUrl, siteOfUrl } from '../shared/webUrl'
 import { isPromptableExternally } from './external'
+import { confirmFileLink } from './pageDialogs'
 import { POPUP_BAR_H, gestureActive, originStrip, popupAllowed, popupBounds, withPopupAllowed } from '../shared/popupPolicy'
 
 /**
@@ -135,7 +136,7 @@ export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: b
   wc.setWindowOpenHandler(({ url, disposition, features }) => {
     if (o.file) { // a link out of a file page opens as a Browser tab (the web, in the owner's session); a file page never opens a window
       const host = wc.hostWebContents
-      if (isWebUrl(url) && host && !host.isDestroyed() && takeGesture(wc)) host.send('web:open', { guestId: wc.id, url, ...(disposition === 'background-tab' ? { background: true } : {}) })
+      if (isWebUrl(url) && host && !host.isDestroyed() && takeGesture(wc)) confirmFileLink(wc, url, () => { if (!host.isDestroyed()) host.send('web:open', { guestId: wc.id, url, ...(disposition === 'background-tab' ? { background: true } : {}) }) }) // asked first, with the whole address
       return { action: 'deny' }
     }
     const tab = tabOf(wc), host = hostOf(wc)

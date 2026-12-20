@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { renderHtmlPng, withRenderCsp, type Runner } from '../../uploads/sandboxRender.js'
 import { canvases } from '../canvas/tools.js'
-import { createThumbs, MISS_MS, mdPlainLines, renderThumb, run, textSvg, thumbItem, type Out } from './thumb.js'
+import { createThumbs, fileThumbKey, MISS_MS, mdPlainLines, renderThumb, run, textSvg, thumbItem, type Out } from './thumb.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'thumbt-'))
 const svg = (n: string): Out => ({ bytes: Buffer.from(n), type: 'image/svg+xml' })
@@ -220,4 +220,11 @@ test('a failed thumbnail is retried after a minute, and a new version at once', 
   assert.equal(calls, 2, 'not yet')
   t += 2
   assert.equal((await th.get('f-1-1', src))!.bytes.toString(), 'fine')
+})
+
+test('an html file never reuses a thumbnail cached under the old key (Quick Look drew it)', () => {
+  const f = { id: 'a', version: 2, blobId: 'abcdef123456' }
+  assert.notEqual(fileThumbKey({ ...f, name: 'p.html' }), fileThumbKey({ ...f, name: 'p.pdf' }))
+  assert.match(fileThumbKey({ ...f, name: 'P.HTM' }), /^file4-/)
+  assert.match(fileThumbKey({ ...f, name: 'p.pdf' }), /^file3-/)
 })

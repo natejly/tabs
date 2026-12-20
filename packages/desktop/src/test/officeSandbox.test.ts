@@ -105,3 +105,11 @@ test('css: escaped and commented spellings of url(), @import, image-set, express
   const hostile = cleanCss('\\5c 5c 5c 5c 5c 5c 75rl(https://e.com/x) a{background:url(https://e.com/y)}')
   assert.ok(hostile.blocked > 0 && !/e\.com/.test(hostile.css))
 })
+
+test('css: src(), paint(), element() and cross-fade() are stripped too', () => {
+  for (const c of ['a{background:src("https://e.com/x")}', 'a{background:SRC(https://e.com/x)}', 'a{background:paint(x)}', 'a{background:element(#y)}', 'a{background:cross-fade(url(https://e.com/x), red)}', 'a{background:-webkit-cross-fade(red, blue)}']) {
+    const r = cleanCss(c)
+    assert.ok(r.blocked > 0 && !/e\.com/.test(r.css), c)
+  }
+  assert.equal(cleanCss('a{font-src:1;resource(2)}').blocked, 0)
+})
