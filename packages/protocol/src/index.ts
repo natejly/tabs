@@ -2344,6 +2344,8 @@ export interface DesktopApi {
     clearSiteData(origin: string, profile?: string): Promise<void>
     /** Empties a profile's HTTP cache (all sites: Chromium keeps one cache per profile). */
     clearCache(profile?: string): Promise<void>
+    /** Asks an open Browser tab whether Chromium offers a passkey platform authenticator (Touch ID needs a signed build). 'no-tab' when no https tab is open to ask. */
+    passkeyStatus(): Promise<'available' | 'unavailable' | 'unsupported' | 'no-tab'>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
   }
   /** Browser profiles (main/webProfiles.ts): the named ones and which one new tabs open in. Default and Private are built in and not in `list`. */

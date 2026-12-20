@@ -102,6 +102,7 @@ export function BrowserSettings() {
         )}
       </SettingRow>
       <DefaultBrowserRow />
+      <PasskeysRow />
       <BotTabsOn />
       <ProfilesBlock />
       <div className="bset-block">
@@ -204,6 +205,19 @@ function DefaultBrowserRow() {
   return (
     <SettingRow setting="general.default-browser" label="Default web browser" desc={on ? 'Tabs is your default browser. Links from other apps open as a Browser tab on your open chat.' : 'Make Tabs the browser that opens links from other apps and local HTML files. macOS asks you to confirm. Pick another browser in System Settings to undo.'}>
       {() => on ? <span className="hint">On</span> : <Button type="button" size="sm" onClick={() => void api.setDefault().then(() => api.isDefault()).then((v) => { setOn(v); if (!v) toast('Choose Tabs in the macOS prompt, or in System Settings > Desktop & Dock') }).catch(() => toast('Could not ask macOS'))}>Make default</Button>}
+    </SettingRow>
+  )
+}
+
+const PASSKEY_WORDS = { available: 'Available: this Mac can use Touch ID for passkeys.', unavailable: 'Not available. Passkeys with Touch ID need a signed build of Tabs; a security key may still work.', unsupported: 'This page cannot use passkeys.', 'no-tab': 'Open a Browser tab on an https site, then check.' } as const
+/** Whether pages in Browser tabs can sign in with a passkey. Unverified on a signed build: the answer is the page's own (WebAuthn availability), nothing is created. */
+function PasskeysRow() {
+  const web = window.desktop?.web
+  const [res, setRes] = useState<keyof typeof PASSKEY_WORDS | null>(null)
+  if (!web?.passkeyStatus) return null
+  return (
+    <SettingRow setting="general.passkeys" label="Passkeys" desc={res ? PASSKEY_WORDS[res] : 'Check whether sites in Browser tabs can sign in with a passkey (Touch ID). Unverified until a signed build.'}>
+      {() => <Button type="button" size="sm" onClick={() => void web.passkeyStatus().then(setRes).catch(() => setRes('unavailable'))}>Check</Button>}
     </SettingRow>
   )
 }
