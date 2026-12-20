@@ -9,7 +9,7 @@ import './dictate.css'
 export const useDictationOn = (): boolean => useDesktopPlugins().enabled.includes('voice')
 
 /** Puts dictated words at the caret of the box `target` owns. `apply` sets the box's text and caret. */
-export function useDictateInsert(target: string, area: { current: HTMLTextAreaElement | null }, apply: (value: string, caret: number) => void): void {
+export function useDictateInsert(target: string, area: { current: Pick<HTMLTextAreaElement, 'value' | 'selectionStart' | 'selectionEnd' | 'focus'> | null }, apply: (value: string, caret: number) => void): void {
   useEffect(() => on('dictate-insert', (d) => {
     const r = d as { agentId: string; text: string }
     const el = area.current
