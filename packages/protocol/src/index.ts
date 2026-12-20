@@ -552,7 +552,7 @@ export interface Agent {
   codingEngine?: CodeEngineId
   /** The model this Bot's coding sessions use when the start names none: one the coding engine's own CLI lists. Missing = the engine's default (a chat `model` is only a fallback). */
   codingModel?: string
-  /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
+  /** Skip permissions: every turn source (owner, routine, heartbeat, task, Bot-to-Bot) auto-approves gated tools and browser camera/microphone/location prompts; only the hard floors and blocked surfaces still ask or refuse. Cleared by a new chat and on server start. */
   skipPermissions?: boolean
   /** This chat's permission step as an Autonomy level (`chatStepPatch`); overrides the global level for this chat only. Cleared by a new chat. */
   autonomy?: Autonomy
@@ -737,6 +737,8 @@ export interface Task {
   boxAgentId?: string
   /** The Bot that owns a worker started in a scope (a run's `rt:<id>`) that may not outlive it: where a late result is reported. */
   homeAgentId?: string
+  /** Length of the Bot-to-Bot chain the starting turn belonged to; its finish wake carries it on. */
+  chain?: number
   /** Poll `pid` for exit. Off for in-process work and pids that are not on this machine. */
   watchPid?: boolean
   /** The owner of this task says how it ended in its own card: no "finished" or "failed" line of the generic task card (the start line stays). */
@@ -1900,7 +1902,8 @@ export type PermKind = 'mic' | 'notifications' | 'files'
 export type PermState = 'granted' | 'denied' | 'unknown'
 export type PermsStatus = Record<PermKind, PermState>
 /** What a pop-out window needs to know about its item (the main process re-validates it). */
-export interface PopOutItem { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'ui'; id: string; title: string; version?: number; kind?: string }
+/** `chat`: `id` is the Bot. `code`: `id` is the session, `kind` its Bot. `web`: `id` is the tab ref, `kind` its Bot. The other types are viewers. */
+export interface PopOutItem { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'ui' | 'chat' | 'code' | 'web'; id: string; title: string; version?: number; kind?: string }
 export type DownloadState = 'progress' | 'done' | 'failed' | 'cancelled' | 'deleted'
 /** One row of the owner's Downloads popover. No path: main keeps it. */
 export interface DownloadRow {
@@ -2010,6 +2013,10 @@ export interface DesktopApi {
     /** Developer menu: JavaScript console or view source for one owner tab (main/webMenu.ts). */
     dev(guestId: number, k: 'console' | 'source'): Promise<void>
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
+    /** Save the whole page as a PNG under browser-artifacts; its path, or null. */
+    capture(guestId: number): Promise<string | null>
+    /** Set the page's prefers-color-scheme (system clears it). */
+    appearance(guestId: number, mode: 'system' | 'light' | 'dark'): Promise<boolean>
     navList(guestId: number): Promise<{ entries: { title: string; url: string }[]; index: number }>
     /** Go to an entry of navList. */
     goToIndex(guestId: number, index: number): Promise<void>
@@ -2041,8 +2048,10 @@ export interface DesktopApi {
     onPermissionEnd(cb: (e: { reqId: string }) => void): () => void
     /** An owner page was granted pointer lock (no end signal exists for a webview): the host shows a timed "Press Esc to exit". */
     onPointerLock(cb: (e: { guestId: number }) => void): () => void
-    /** true/false = the owner chose (remembered); null = closed without choosing (denied once, not remembered). */
-    permissionAnswer(reqId: string, allow: boolean | null): Promise<void>
+    /** true/false = the owner chose (remembered); 'once' = allowed this time only (Allow this time); null = closed without choosing (denied once, not remembered). */
+    permissionAnswer(reqId: string, allow: boolean | 'once' | null): Promise<void>
+    /** Clears the cookies, storage and cache the owner's browser holds for one site (site-info bubble). */
+    clearSiteData(origin: string): Promise<void>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
   }
   /** The owner's Browser downloads (main/downloads.ts). Owner window only: a Bot has no way to list, open or reveal these. Rows carry no file path; every action names an id and main resolves it. */
