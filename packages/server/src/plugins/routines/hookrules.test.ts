@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { createApp } from '../../http.js'
 import { open } from '../../secrets.js'
 import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
-import { getPaths, neutralize, passes, putHookConfig, render, replayHeld, signatureOk, listDeliveries } from './hookrules.js'
+import { getPaths, handleDelivery, hookSecret, neutralize, passes, putHookConfig, render, replayHeld, signatureOk, listDeliveries } from './hookrules.js'
 
 test('render, filters and signature are exact', () => {
   const root = { body: { a: { b: 'x' }, n: 2 }, headers: { 'x-ev': 'push' } }
@@ -37,6 +37,7 @@ test('webhook: bad signature 401, filter and duplicate skipped, template reaches
     const log = listDeliveries(ctx, r.id)
     assert.deepEqual(log.map((d) => d.outcome), ['duplicate', 'accepted', 'filtered', 'rejected_signature'])
     assert.ok(!('authorization' in log[0]!.headers) && !('x-hub-signature-256' in log[0]!.headers))
+    await new Promise((r) => setTimeout(r, 150)) // let the run the webhook started finish its audit write before the database closes (the extra secret read changed the timing)
   } finally { cleanup() }
 })
 
@@ -59,9 +60,27 @@ test('held replay: expired skipped, others handled like live deliveries, coalesc
     putHookConfig(ctx, r.id, main, { skipOlderSec: 60, template: '{{body.n}}', dedupePath: 'body.id' })
     const got: string[] = []
     const mk = (n: number, receivedAt: number) => ({ routineId: r.id, receivedAt, headers: {}, body: JSON.stringify({ n, id: n }) })
-    const out = replayHeld(ctx, [mk(1, 0), mk(2, 990_000), mk(2, 995_000), { ...mk(3, 1_000_000), routineId: 'nope' }], (_i, t) => (got.push(t), true), 1_000_000)
+    const out = await replayHeld(ctx, [mk(1, 0), mk(2, 990_000), mk(2, 995_000), { ...mk(3, 1_000_000), routineId: 'nope' }], (_i, t) => (got.push(t), true), 1_000_000)
     assert.deepEqual(out.map((o) => o.outcome), ['expired', 'accepted', 'duplicate', 'unknown'])
     assert.equal(got.length, 1)
     assert.deepEqual(listDeliveries(ctx, r.id).map((d) => d.outcome), ['duplicate', 'accepted', 'expired'])
+  } finally { cleanup() }
+})
+
+test('webhook secret reference: resolved at use, an unreadable one or an empty one rejects, a pasted one still works', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([[text('x')]]))
+  try {
+    const main = ctx.agents.ensureMain().id
+    const r = ctx.scheduler.create(main, { name: 'H', prompt: 'p', trigger: { kind: 'webhook' } })
+    const sign = (k: string, raw: string) => 'sha256=' + crypto.createHmac('sha256', k).update(raw).digest('hex')
+    const raw = '{"a":1}'
+    const send = (secret: string | undefined, key: string) => handleDelivery(ctx, r, { headers: { 'x-hub-signature-256': sign(key, raw) }, query: {}, raw }, () => true, 1, secret).outcome
+    putHookConfig(ctx, r.id, main, {}, 'pasted-secret')
+    assert.equal(send(await hookSecret(ctx, r.id), 'pasted-secret'), 'accepted')
+    putHookConfig(ctx, r.id, main, {}, '{{secret:gone:op://v/i/f}}')
+    await assert.rejects(hookSecret(ctx, r.id)) // no such provider: the caller turns this into ''
+    assert.equal(send('', ''), 'rejected_signature') // an empty key never matches, even for a signature made with an empty key
+    assert.equal(send(undefined, 'x'), 'rejected_signature') // an unresolved reference fails closed
+    assert.equal(send('real-from-op', 'real-from-op'), 'accepted') // what the provider returned
   } finally { cleanup() }
 })

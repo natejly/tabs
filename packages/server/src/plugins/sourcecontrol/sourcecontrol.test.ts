@@ -153,6 +153,43 @@ test('origin: reads a pull request and merges with the expected head', async () 
   assert.equal(hits.find((h) => h.method === 'POST')!.body.expectedHeadSha, 'h5')
 })
 
+test('origin: failed checks with their title and link, diff, threads, reply, resolve and an inline comment (fake server)', async () => {
+  reset(); await save(ctx, { kind: 'origin', token: TOKEN })
+  const remote = { host: 'origin.cursor.com', path: '/o/r' }
+  const base = 'https://api.cursor.com/v1/origin/repos/o/r'
+  const hits = fake({
+    [`GET ${base}/pulls/5/files`]: { files: [{ filename: 'a.ts', status: 'modified', patch: '@@ -1 +1 @@\n-a\n+b' }, { filename: 'big.bin', status: 'added' }] },
+    [`GET ${base}/pulls/5/comments`]: { comments: [
+      { id: 'c1', body: 'rename this', author: { user: { handle: 'ann' } }, createdAt: 'x', thread: { id: 'th1', path: 'a.ts', endLine: 7, resolvedAt: 'z', version: { headSha: 'abcdef1' } } },
+      { id: 'c2', body: 'done', author: { user: { handle: 'bo' } }, createdAt: 'y', thread: { id: 'th1', path: 'a.ts', endLine: 7, resolvedAt: 'z' } },
+      { id: 'c3', body: 'general note', createdAt: 'z' },
+    ] },
+    [`GET ${base}/commits/abcdef1/check-runs`]: { checkRuns: [{ name: 'lint', conclusion: 'success' }, { name: 'unit', status: 'completed', conclusion: 'failure', output: { title: '3 tests failed' }, detailsUrl: 'https://cursor.com/runs/9' }] },
+    [`GET ${base}/pulls/5`]: { number: 5, state: 'open', title: 'T', head: { ref: 'feat', sha: 'abcdef1' } },
+    [`POST ${base}/pulls/5/comments`]: { ok: true },
+    [`PATCH ${base}/pulls/threads/th1`]: { ok: true },
+    [`POST ${base}/pulls/5/reviews`]: { ok: true },
+  })
+  const logs = await origin.ci!.logs('5', 50, undefined, remote)
+  assert.match(logs, /--- unit \(failure\) ---\n3 tests failed\nLog: https:\/\/cursor\.com\/runs\/9/)
+  assert.ok(!/lint/.test(logs))
+  assert.match(await origin.ci!.rerun('5', undefined, remote), /no endpoint/)
+  const diff = await origin.review!.diff('5', undefined, remote)
+  assert.match(diff, /diff --git a\/a\.ts b\/a\.ts\n--- a\/a\.ts\n\+\+\+ b\/a\.ts\n@@ -1 \+1 @@/)
+  assert.match(diff, /new file mode 100644\n\(too large to show/)
+  const th = await origin.review!.threads('5', undefined, remote)
+  assert.match(th, /^th1 · a\.ts:7 · resolved\n {2}ann: rename this\n {2}bo: done$/)
+  assert.ok(!th.includes('general note')) // only comments anchored to a file are thread comments
+  await origin.review!.reply('5', 'th1', 'ok', undefined, remote)
+  assert.deepEqual(hits.find((h) => h.method === 'POST' && h.url.endsWith('/comments'))!.body, { body: 'ok', threadId: 'th1' })
+  await origin.review!.resolve('5', 'th1', false, undefined, remote)
+  assert.deepEqual(hits.find((h) => h.method === 'PATCH')!.body, { resolved: false })
+  await origin.review!.lineComment('5', { path: 'a.ts', line: 3, body: 'hm' }, undefined, remote)
+  assert.deepEqual(hits.find((h) => h.url.endsWith('/reviews'))!.body.comments, [{ body: 'hm', inline: { path: 'a.ts', side: 'right', startLine: 3, endLine: 3 } }])
+  await assert.rejects(origin.review!.resolve('5', '../../x', true, undefined, remote), /thread/) // an id is plain characters only
+  assert.equal(matchTemplate('origin', 'PATCH', '/v1/origin/repos/o/r/pulls/threads/../x'), undefined)
+})
+
 test('issues: TanStack lists and files through the gateway; GitCafe is read-only', async () => {
   reset(); await save(ctx, { kind: 'tanstack', token: TOKEN }); await save(ctx, { kind: 'gitcafe', token: TOKEN })
   fake({

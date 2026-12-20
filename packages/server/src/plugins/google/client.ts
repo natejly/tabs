@@ -1,4 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { parseSecretRef, SETTINGS_PATHS } from '@boathouse/protocol'
+import { derefSecret, onProviderRemoved } from '../secrets/providers.js'
 import { createHash, randomBytes } from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
@@ -109,6 +110,11 @@ export const storeClient = (ctx: Ctx, clientId: string, secret: string): void =>
   clients(ctx).put({ id: 'google', clientId, enc: seal(ctx.cfg.dataRoot, secret) })
 }
 export const removeClient = (ctx: Ctx): void => void clients(ctx).del('google')
+/** Removing a secret provider drops a client secret that read from it. */
+onProviderRemoved((ctx, provider) => {
+  const r = clients(ctx).get('google')
+  try { if (r && parseSecretRef(open(ctx.cfg.dataRoot, r.enc))?.provider === provider) removeClient(ctx) } catch { /* unreadable row: leave it */ }
+})
 
 // ---- PKCE sign-in state (10 minutes, in memory: a restart just means signing in again) ----
 const pending = new CtxWeakMap<Map<string, { verifier: string; redirectUri: string; exp: number }>>()
@@ -171,7 +177,9 @@ const form = (o: Record<string, string>) => ({ method: 'POST', headers: { 'conte
 export async function tokenRequest(ctx: Ctx, o: Record<string, string>): Promise<TokenResp> {
   const c = creds(ctx)
   if (!c) throw new Error(NEED_CREDS)
-  const r = await call(TOKEN_URL, form({ client_id: c.id, client_secret: c.secret, ...o }), true)
+  const secret = await derefSecret(ctx, c.secret) // a secret-provider reference is read now, never stored
+  rememberSecret(secret)
+  const r = await call(TOKEN_URL, form({ client_id: c.id, client_secret: secret, ...o }), true)
   const j = (await r.json().catch(() => ({}))) as TokenResp
   if (!r.ok || j.error) throw Object.assign(new Error(`Google sign-in failed: ${j.error ?? r.status}${j.error_description ? ` (${j.error_description.slice(0, 200)})` : ''}`), { code: j.error })
   return j
