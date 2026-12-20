@@ -33,6 +33,8 @@ const SHAPES: Pat[][] = [
   ['for-each-ref', '--format=%(refname:short)', 'refs/heads/'], ['switch', branchArg], ['switch', '-c', branchArg], ['switch', '-c', branchArg, ref], ['for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin/'], ['merge', '--ff-only', ref], // the details panel's branch picker (never --force or --discard-changes: git refuses a switch that would lose work)
   ['worktree', 'remove', pathArg], ['branch', '-d', branchArg], // no --force / -D: only clean, merged leftovers go
   ['worktree', 'add', '-b', branchArg, pathArg, ref],
+  // worktree setup (wtsetup.ts): submodules (opt out per repo), and whether the folder is tracked at all (a project nested in an uncommitted parent repo is refused)
+  ['submodule', 'update', '--init', '--recursive'], ['submodule', 'update', '--init'], ['ls-files', '--', '.'], ['ls-files', '--others', '--exclude-standard', '--', '.'],
   // Session worktrees are locked so a plain `git worktree remove` or prune from outside the app cannot take them. Only the app's own cleanup unlocks (removeWorktree), and resume recreates a missing folder from its branch (wtsafe.ts). No --force anywhere.
   ['worktree', 'lock', '--reason', (a) => LOCK_REASON.test(a), pathArg], ['worktree', 'unlock', pathArg], ['worktree', 'add', pathArg, branchArg], ['worktree', 'prune'],
   ['check-ref-format', (a) => /^refs\/heads\/[\w./-]{1,130}$/.test(a)],
@@ -72,7 +74,10 @@ const CKPT_PREFIX = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/$/
 /** Index-writing git, allowed ONLY against a private temp index (GIT_INDEX_FILE): the owner's real index is never named. */
 const INDEX_SHAPES: Pat[][] = [['read-tree', ref], ['add', '-u'], ['write-tree'], ['checkout-index', '-f', '--', pathArg]]
 const isAddPaths = (a: string[]): boolean => a[0] === 'add' && a[1] === '--' && a.length > 2 && a.slice(2).every((x) => (pathArg as (a: string) => boolean)(x))
-const allowed = (args: string[]): boolean => SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!))))
+/** A sparse-checkout folder: repo-relative, no `..`, no leading dash, no glob characters (cone mode takes folders only). */
+export const SPARSE_PATH = /^(?!-)(?!\/)(?!(?:.*\/)?\.\.(?:\/|$))[\w@+=,. -]+(?:\/[\w@+=,. -]+)*$/
+const sparseSet = (a: string[]): boolean => a[0] === 'sparse-checkout' && a[1] === 'set' && a[2] === '--cone' && a.length > 3 && a.length <= 53 && a.slice(3).every((x) => x.length <= 200 && SPARSE_PATH.test(x))
+const allowed = (args: string[]): boolean => sparseSet(args) || SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!))))
 
 /** On every call: nothing a repo's own config can start (fsmonitor, hooks, a pager), as env config so the allowlisted argv is unchanged, and the credential-free environment of every agent child. An external diff program is dropped too (an empty `diff.external` makes git fail, so it is the env var that goes). */
 const SAFE: [string, string][] = [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['core.pager', 'cat']]
@@ -96,9 +101,9 @@ const snapshotArgs = (args: string[]): boolean => args[0] === 'hash-object' || a
 /** For a plain `git` spawn outside this wrapper (runner.ts evidenceOf): neither a filesystem monitor nor a hook a worker left in .git may run. */
 export const NO_EXEC = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
 /** Allowlisted git (see spec). Throws GitRefused before spawning anything not in SHAPES; returns stdout. */
-export async function git(cwd: string, args: string[], { timeout = 60_000, env: extra, maxBuffer = 8 * 1024 * 1024, literal }: { timeout?: number; /** The paths named after `--` are file names, never pathspec magic or globs (a worker's file can be called `:!x` or `c*`). Off by default: the checkpoint code names directories. */ literal?: boolean; env?: Record<string, string>; /** Raise only for a call whose output is a plain list (git's own ceiling is the memory it takes). */ maxBuffer?: number } = {}): Promise<string> {
+export async function git(cwd: string, args: string[], { timeout = 60_000, env: extra, maxBuffer = 8 * 1024 * 1024, literal, signal }: { timeout?: number; /** Abort the git child (a cancelled worktree setup). */ signal?: AbortSignal; /** The paths named after `--` are file names, never pathspec magic or globs (a worker's file can be called `:!x` or `c*`). Off by default: the checkpoint code names directories. */ literal?: boolean; env?: Record<string, string>; /** Raise only for a call whose output is a plain list (git's own ceiling is the memory it takes). */ maxBuffer?: number } = {}): Promise<string> {
   if (!allowed(args)) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer, env: safeEnv({ ...extra, ...(literal ? { GIT_LITERAL_PATHSPECS: '1' } : {}), ...(snapshotArgs(args) ? { GIT_ATTR_SOURCE: NO_ATTRS } : {}) }) })).stdout)
+  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer, ...(signal ? { signal } : {}), env: safeEnv({ ...extra, ...(literal ? { GIT_LITERAL_PATHSPECS: '1' } : {}), ...(snapshotArgs(args) ? { GIT_ATTR_SOURCE: NO_ATTRS } : {}) }) })).stdout)
 }
 /** `git(...)` for the index shapes, always with `indexFile` as GIT_INDEX_FILE (absolute path, never the repo's own). */
 export async function gitIndexed(cwd: string, indexFile: string, args: string[], extra: Record<string, string> = {}, timeout = 60_000): Promise<string> {
@@ -118,7 +123,7 @@ export async function worktrees(repoPath: string): Promise<{ path: string; branc
   return out
 }
 
-export interface WorktreeWhere { root?: string; /** Absolute folder that holds the worktree directly (overrides root). */ dir?: string }
+export interface WorktreeWhere { /** Abort the checkout (a cancelled setup). */ signal?: AbortSignal; root?: string; /** Absolute folder that holds the worktree directly (overrides root). */ dir?: string }
 /** Where a repo's task worktrees go. Folder modes without a usable folder fall back to the repo default. */
 export function worktreeParent(repo: { path: string; id: string; label: string; worktreeDir?: string }, c: { worktreeLocation?: string; worktreeFolder?: string }): string {
   const abs = (p?: string) => (p && path.isAbsolute(p) && !p.includes('\0') ? p : undefined)
@@ -143,7 +148,7 @@ export async function addWorktree(repoPath: string, name: string, base: string, 
   const remote = base.includes('/') ? base.split('/')[0]! : undefined
   if (fetchFirst && remote && (await git(repoPath, ['branch', '--list', '-r', `${remote}/*`])).trim()) await git(repoPath, ['fetch', remote]).catch(() => {})
   const dir = path.join(w.dir ?? path.join(repoPath, w.root ?? '.claude', 'worktrees'), leaf)
-  await git(repoPath, ['worktree', 'add', '-b', name, dir, base])
+  await git(repoPath, ['worktree', 'add', '-b', name, dir, base], { timeout: 600_000, ...(w.signal ? { signal: w.signal } : {}) })
   if (lockFor) await lockWorktree(repoPath, dir, lockFor)
   await excludeToolState(repoPath)
   return { path: dir, branch: name }
@@ -247,7 +252,7 @@ export async function diffCommit(cwd: string | GitRun, sha: string, only?: strin
 
 /** The base a new task branch starts from. With an `origin` remote: `origin/<branch>` after `git fetch origin <branch>`; a failed fetch (offline) keeps the local ref and sets `stale`. Never the checkout's HEAD. */
 export interface ResolvedBase { ref: string; /** e.g. origin/main, for display. */ base: string; sha?: string; stale?: boolean; hasOrigin: boolean }
-export async function resolveBase(repoPath: string, configured: string): Promise<ResolvedBase> {
+export async function resolveBase(repoPath: string, configured: string, signal?: AbortSignal): Promise<ResolvedBase> {
   const hasOrigin = await git(repoPath, ['remote', 'get-url', 'origin']).then(() => true, () => false)
   const slash = configured.indexOf('/')
   const remote = slash > 0 ? configured.slice(0, slash) : undefined
@@ -260,7 +265,7 @@ export async function resolveBase(repoPath: string, configured: string): Promise
   const name = remote ? configured.slice(slash + 1) : configured
   const ref = `origin/${name}`
   let stale = false
-  try { await git(repoPath, ['fetch', 'origin', name], { timeout: 30_000 }) } catch { stale = true }
+  try { await git(repoPath, ['fetch', 'origin', name], { timeout: 30_000, ...(signal ? { signal } : {}) }) } catch { if (signal?.aborted) throw new Error('Cancelled'); stale = true }
   const got = await sha(ref)
   if (got) return { ref, base: ref, sha: got, hasOrigin, ...(stale ? { stale } : {}) }
   const local = await sha(name) // the remote branch is unknown here (offline first run): the local branch of that name
