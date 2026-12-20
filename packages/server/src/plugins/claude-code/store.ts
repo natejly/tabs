@@ -71,6 +71,8 @@ export const CODE_SETTINGS: SettingsSchema = { fields: [
   { key: 'diffHideTests', kind: 'toggle', label: 'Hide test files in diffs', desc: 'Off (default): test files are listed with the rest.', default: false },
   { key: 'diffColorblind', kind: 'toggle', label: 'Colour-blind colours in diffs', desc: 'Blue and orange instead of green and red for added and removed lines.', default: false },
   { key: 'phoneReview', kind: 'toggle', label: 'Let a paired phone review code', desc: 'Off (default): only this computer reads a session\'s diff, commits and files. On: a paired iPhone may read them (never edit, and secret files stay blocked).', default: false },
+  { key: 'sharedTerminals', kind: 'toggle', label: 'Share terminals with a paired phone (unverified)', desc: 'Off (default): your terminals open only on this computer. On: a paired iPhone may watch them, read only. Several windows on one terminal share one size, and only one answers the shell\'s queries.', default: false },
+  { key: 'sharedTerminalsOperate', kind: 'toggle', label: 'Let a paired phone type in shared terminals (unverified)', desc: 'Needs the switch above. Off (default): a phone only watches. On: it may type into your shell, which can run anything as you.', default: false },
   { key: 'globalSetup', kind: 'toggle', label: 'Use my global Claude Code setup', desc: 'Off (default): coding sessions ignore your own ~/.claude settings, hooks, plugins, MCP servers and CLAUDE.md, and use only the project\'s (project MCP servers are not loaded either). Your Claude login still works either way.', default: false },
 ] }
 

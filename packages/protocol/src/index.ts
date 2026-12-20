@@ -1,6 +1,7 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 import type { BadgeId, BladePattern } from './botid.js'
 import type { AccentId, ThemeSetting } from './themes.js'
+import type { CustomTheme } from './customThemes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 import type { MissionView } from './missions.js'
@@ -190,6 +191,8 @@ export interface Settings {
   /** The themes System mode uses: the light one while the OS is light, the dark one while it is dark (a theme with that base). */
   themeLight: string
   themeDark: string
+  /** Themes the owner made or imported (Settings > Appearance > Create theme). Their ids (`custom-...`) are valid theme, themeLight and themeDark values. */
+  customThemes: CustomTheme[]
   /** Liquid Glass: frosted, reflective chrome (html.glass). Off keeps the classic look untouched. */
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
@@ -251,6 +254,8 @@ export interface Settings {
   pauseWhenLocked: boolean
   /** Pause background indexing while macOS Low Power Mode is on. */
   pauseWhenLowPower: boolean
+  /** Minutes between background checks of each coding engine's CLI (sign-in, version, models). The power profile scales it. */
+  providerCheckMinutes: 1 | 2 | 5 | 10 | 30
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
   /** The address of the "Custom" search engine, with `%s` for the query (http or https). Empty until set. */
@@ -618,6 +623,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   themeLight: 'light',
   themeDark: 'dark',
+  customThemes: [],
   liquidGlass: true,
   glassOpacity: 80,
   panelAnimation: 200,
@@ -652,6 +658,7 @@ export const DEFAULT_SETTINGS: Settings = {
   powerProfile: 'balanced',
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
+  providerCheckMinutes: 2,
   searchEngine: 'google',
   searchTemplate: '',
   searchSuggestions: false,
@@ -2022,7 +2029,9 @@ export interface UcHelloRequest {
   /** Protocol features this daemon speaks beyond `capabilities` (e.g. `CHUNKED_TRANSFER`). Absent on an older daemon. */
   caps?: string[]
 }
-export interface UcPollRequest { ackIds: string[]; limit: number }
+/** What a computer's daemon reports about its own load with each poll (host pressure, remote-devices-23). `agents` are its running coding processes, by the pid its `started` frame gave. */
+export interface HostLoad { memFreePct: number; diskFreeGb: number; cpuLoad: number; cores: number; agents?: { pid: number; rssMb: number; cpu: number }[] }
+export interface UcPollRequest { ackIds: string[]; limit: number; load?: HostLoad }
 export interface UcPollResponse { requests: { id: string; frame: RequestFrame; enqueuedAtMs: number }[] }
 export interface UcSubmitRequest {
   frames: ResponseFrame[]
@@ -2037,6 +2046,12 @@ export type UcWatchEvent =
   | { type: 'heartbeat'; pendingCount: number; permission?: PermissionLevel | null }
   /** The level the owner chose for this computer, sent when it connects and when it changes; null = use your own setting. The daemon's own ceiling still caps it. */
   | { type: 'config'; permission: PermissionLevel | null; /** The owner's name for this computer, for the daemon's refusals. */ name?: string }
+/** A machine's trouble, as the sidebar notice and the Details row show it (GET /api/health/pressure). */
+export type PressureKind = 'memory' | 'disk' | 'cpu' | 'io'
+export interface PressureIssue { kind: PressureKind; level: 'warn' | 'critical'; label: string }
+export interface HeavyAgent { sessionId: string; title: string; pid: number; rssMb: number; cpu: number; /** Another computer's agent: it is stopped through that computer's daemon. */ machineId?: string }
+export interface MachinePressure { machineId: string; label: string; local: boolean; issues: PressureIssue[]; heaviest: HeavyAgent[]; memFreePct: number; diskFreeGb: number; cpuLoad: number; at: number }
+export interface HostPressure { machines: MachinePressure[]; /** Another computer that is online and not in trouble: where Move can send a heavy session. */ roomy: { machineId: string; label: string }[] }
 export const UC_HEARTBEAT_MS = 10_000
 export const UC_SAFETY_POLL_MS = 15_000
 export const MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -2867,6 +2882,7 @@ export function isWidgetUrl(raw: unknown): raw is string {
 export * from './botid.js'
 export * from './shortcuts.js'
 export * from './themes.js'
+export * from './customThemes.js'
 export * from './avatar.js'
 export * from './archetypes.js'
 export * from './noreply/noReply.js'
