@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { openPdf, type PDFDocumentProxy } from '../docs/pdfjsLib'
 import { cachedPdf, hasCachedPdf } from './pdfCache'
+import { t } from '../../../../shared/i18n'
 
 export type SlidePdfState = { doc: PDFDocumentProxy | null; status: 'off' | 'loading' | 'ready' | 'failed'; aspect: number | null }
 
@@ -122,7 +123,7 @@ export function PresentMode({ doc, count, cur, aspect, go, onExit }: { doc: PDFD
   }, [])
   const w = Math.floor(Math.min(vp.w, vp.h * aspect)), h = Math.floor(w / aspect)
   return createPortal(
-    <div ref={el} className="pptx-present" role="dialog" aria-label="Presentation" aria-modal="true" data-present="1"
+    <div ref={el} className="pptx-present" role="dialog" aria-label={t('Presentation')} aria-modal="true" data-present="1"
       onClick={(e) => go(e.shiftKey ? Math.max(0, cur - 1) : Math.min(count - 1, cur + 1))}>
       <PageCanvas doc={doc} n={cur + 1} w={w} h={h} className="pptx-present-slide" />
       <span className="pptx-present-n tnum" role="status" aria-live="polite">{cur + 1} / {count}</span>

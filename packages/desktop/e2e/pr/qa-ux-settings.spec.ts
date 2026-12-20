@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test, openBotChat } from '../fixtures'
+import { expect, test, openBotChat, SHOWN_CHAT } from '../fixtures'
 
 const call = (env: { url: string; token: string }, method: string, path: string, body?: unknown) =>
   fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then((r) => r.json() as Promise<any>)
@@ -33,7 +33,7 @@ test('Auto check unavailable note sits in the approval card and fits', async ({ 
     const ta = page.getByRole('textbox', { name: 'Message' })
     await ta.fill('qus write'); await ta.press('Enter')
     // The note lives inside the approval card (#1177, d068906ff); the separate notice card and its Models-settings button are gone.
-    const note = page.locator('.approval.pending .approval-hint', { hasText: "Auto check couldn't run" })
+    const note = page.locator(`${SHOWN_CHAT} .approval.pending .approval-hint`, { hasText: "Auto check couldn't run" })
     await expect(note).toBeVisible({ timeout: 20_000 })
     await expect(note).not.toContainText('...')
     expect(await note.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true) // fits, no clipping

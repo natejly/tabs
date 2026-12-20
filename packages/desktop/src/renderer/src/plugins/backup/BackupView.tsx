@@ -6,6 +6,7 @@ import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { Banner, Field, Spinner, Switch, Button } from '../../ui'
 import { Sec } from '../../pages/common'
+import { t, localeTag, t as tl } from '../../../../shared/i18n'
 
 // Client types for /api/apps/backup. Kept in one place so they are easy to align with the server plugin.
 export type BackupTarget = 'local' | 'external' | 'cloud'
@@ -53,24 +54,24 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
   }
   return (
     <div className="stack">
-      <strong>{label} snapshots</strong>
+      <strong>{t('{label} snapshots', { label })}</strong>
       <ul className="stack">{snaps.map((s) => (
         <li key={`${s.repo}/${s.id}`} className="stack">
-          <span className="row gap"><span>{new Date(s.at).toLocaleString()}</span>{!s.current && <span className="badge">From another install</span>}
-            <Button onClick={() => { setPick(pick === s.id ? null : s.id); setDest(''); setPp('') }} size="sm">Restore</Button></span>
+          <span className="row gap"><span>{new Date(s.at).toLocaleString(localeTag())}</span>{!s.current && <span className="badge">{t('From another install')}</span>}
+            <Button onClick={() => { setPick(pick === s.id ? null : s.id); setDest(''); setPp('') }} size="sm">{t('Restore')}</Button></span>
           {pick === s.id && (
             <div className="card stack">
-              <Field label="Restore into a new folder (absolute path)">
-                {(id) => <input id={id} className="input mono" value={dest} placeholder="/Users/you/Tabs Restore" spellCheck={false} onChange={(e) => setDest(e.target.value)} />}
+              <Field label={t('Restore into a new folder (absolute path)')}>
+                {(id) => <input id={id} className="input mono" value={dest} placeholder={t('/Users/you/Tabs Restore')} spellCheck={false} onChange={(e) => setDest(e.target.value)} />}
               </Field>
               {(mode === 'passphrase' || !s.current) && (
-                <Field label="Passphrase (optional)">{(id) => <input id={id} type="password" className="input" autoComplete="off" value={pp} onChange={(e) => setPp(e.target.value)} />}</Field>
+                <Field label={t('Passphrase (optional)')}>{(id) => <input id={id} type="password" className="input" autoComplete="off" value={pp} onChange={(e) => setPp(e.target.value)} />}</Field>
               )}
               <span className="row gap">
-                <Button onClick={() => void window.desktop.pickFolder().then((p) => { if (p) setDest(p) }).catch(() => {})} size="sm">Choose folder</Button>
-                <Button disabled={busy || !dest.startsWith('/')} loading={busy} onClick={() => void restore(s)} variant="primary" size="sm">Restore here</Button>
+                <Button onClick={() => void window.desktop.pickFolder().then((p) => { if (p) setDest(p) }).catch(() => {})} size="sm">{t('Choose folder')}</Button>
+                <Button disabled={busy || !dest.startsWith('/')} loading={busy} onClick={() => void restore(s)} variant="primary" size="sm">{t('Restore here')}</Button>
               </span>
-              <span className="hint desc">The folder must be new or empty. Your live data is never overwritten.</span>
+              <span className="hint desc">{t('The folder must be new or empty. Your live data is never overwritten.')}</span>
             </div>
           )}
         </li>
@@ -95,7 +96,7 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
   const load = useCallback(() => backupApi.get().then((s) => { setSt(s); setCfg(s.config); setTick((t) => t + 1) }).catch((e) => setErr(errText(e))), [])
   useEffect(() => { void load() }, [load])
   useEffect(() => () => { setPass(''); setConfirm('') }, [])
-  if (!st || !cfg) return <Sec title="Backups" setting={setting}>{err ? <Banner kind="error" onRetry={() => { setErr(null); void load() }}>{err}</Banner> : <Spinner label="Loading…" />}</Sec>
+  if (!st || !cfg) return <Sec title={t('Backups')} setting={setting}>{err ? <Banner kind="error" onRetry={() => { setErr(null); void load() }}>{err}</Banner> : <Spinner label={t('Loading…')} />}</Sec>
 
   const pw = cfg.mode === 'passphrase'
   const passOk = !(pw && cfg.enabled) || (pass.length >= 8 && pass === confirm)
@@ -114,49 +115,49 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
   const cloud = cfg.targets.cloud?.path ?? ''
 
   return (
-    <Sec title="Backups" setting={setting}>
-      <p className="hint desc">Encrypted, versioned copies of your Tabs data (chats, memory, vault, files). Off by default.</p>
+    <Sec title={t('Backups')} setting={setting}>
+      <p className="hint desc">{t('Encrypted, versioned copies of your Tabs data (chats, memory, vault, files). Off by default.')}</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="stack gap-3">
-        <SettingRow label="Back up my data"><Switch label="Back up my data" checked={cfg.enabled} onChange={(v) => set({ enabled: v })} /></SettingRow>
-        <Field label="Protect backups with">
+        <SettingRow label={t('Back up my data')}><Switch label={t('Back up my data')} checked={cfg.enabled} onChange={(v) => set({ enabled: v })} /></SettingRow>
+        <Field label={t('Protect backups with')}>
           {(id) => <select id={id} className="select" value={cfg.mode} onChange={(e) => set({ mode: e.target.value as BackupConfig['mode'] })}>
-            <option value="keychain">Keychain on {server}</option><option value="passphrase">Passphrase</option></select>}
+            <option value="keychain">{t('Keychain on {server}', { server })}</option><option value="passphrase">{t('Passphrase')}</option></select>}
         </Field>
-        {!pw && <Banner kind="warn">With the keychain, you can't open these backups if {server} is lost, so a passphrase is safer.</Banner>}
+        {!pw && <Banner kind="warn">{t('With the keychain, you can\'t open these backups if {server} is lost, so a passphrase is safer.', { server })}</Banner>}
         {pw && (
           <>
-            <Field label="Passphrase (8+ characters)">{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />}</Field>
-            <Field label="Confirm passphrase" error={confirm && pass !== confirm ? 'Does not match' : undefined}>{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />}</Field>
-            <p className="hint">Keep this passphrase safe. Without it, a restore on a new Mac cannot open the backup. Tabs does not store it.</p>
+            <Field label={t('Passphrase (8+ characters)')}>{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />}</Field>
+            <Field label={t('Confirm passphrase')} error={confirm && pass !== confirm ? 'Does not match' : undefined}>{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />}</Field>
+            <p className="hint">{t('Keep this passphrase safe. Without it, a restore on a new Mac cannot open the backup. Tabs does not store it.')}</p>
           </>
         )}
-        <Field label="How often">
+        <Field label={t('How often')}>
           {(id) => <select id={id} className="select" value={cfg.intervalHours} onChange={(e) => set({ intervalHours: Number(e.target.value) })}>{INTERVALS.map(([h, l]) => <option key={h} value={h}>{l}</option>)}</select>}
         </Field>
-        <Field label="Backups to keep">
+        <Field label={t('Backups to keep')}>
           {(id) => <select id={id} className="select" value={cfg.keep} onChange={(e) => set({ keep: Number(e.target.value) })}>{[...new Set([...KEEPS, cfg.keep])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}</select>}
         </Field>
         <Field label={`On ${server}`}><div className="mono hint pre-wrap">{cfg.targets.local.path}</div></Field>
-        <Field label="External drive">
+        <Field label={t('External drive')}>
           {(id) => <select id={id} className="select" value={ext} onChange={(e) => setTargets({ external: e.target.value ? { volume: e.target.value } : undefined })}>
-            <option value="">None</option>{st.volumes.map((v) => <option key={v.path} value={v.path}>{v.name}</option>)}</select>}
+            <option value="">{t('None')}</option>{st.volumes.map((v) => <option key={v.path} value={v.path}>{v.name}</option>)}</select>}
         </Field>
-        <Field label="Cloud folder (iCloud, Dropbox, Drive, OneDrive)">
+        <Field label={t('Cloud folder (iCloud, Dropbox, Drive, OneDrive)')}>
           {(id) => <select id={id} className="select" value={cloud} onChange={(e) => setTargets({ cloud: e.target.value ? { path: e.target.value } : undefined })}>
-            <option value="">None</option>{st.cloudFolders.map((v) => <option key={v.path} value={v.path}>{v.name}</option>)}</select>}
+            <option value="">{t('None')}</option>{st.cloudFolders.map((v) => <option key={v.path} value={v.path}>{v.name}</option>)}</select>}
         </Field>
         <span className="row gap">
-          <Button disabled={busy || !passOk} loading={busy} onClick={() => void save()} variant="primary">Save</Button>
-          <Button disabled={busy || st.running || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.run(); setSt({ ...st, lastRuns: r.lastRuns }); setTick((t) => t + 1); return 'Backup finished.' })}>Back up now</Button>
-          <Button disabled={busy || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.verify(); await load(); if (!r.ok) throw new Error(r.message); return r.message })}>Verify</Button>
+          <Button disabled={busy || !passOk} loading={busy} onClick={() => void save()} variant="primary">{t('Save')}</Button>
+          <Button disabled={busy || st.running || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.run(); setSt({ ...st, lastRuns: r.lastRuns }); setTick((t) => t + 1); return 'Backup finished.' })}>{t('Back up now')}</Button>
+          <Button disabled={busy || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.verify(); await load(); if (!r.ok) throw new Error(r.message); return r.message })}>{t('Verify')}</Button>
         </span>
         {note && <span className="badge ok" role="status">{note}</span>}
       </div>
       <div className="stack">
-        <strong>Last run</strong>
+        <strong>{t('Last run')}</strong>
         {targetsOf(server).map(([t, l]) => { const r = st.lastRuns[t]; return (
-          <span key={t} className="row gap"><span>{l}</span>{r ? <><span className={`badge ${r.status === 'ok' ? 'ok' : 'bad'}`}>{r.status}</span><span className="hint">{formatRelative(r.at, Date.now())}{r.message ? ` - ${r.message}` : ''}</span></> : <span className="hint">never</span>}</span>
+          <span key={t} className="row gap"><span>{l}</span>{r ? <><span className={`badge ${r.status === 'ok' ? 'ok' : 'bad'}`}>{r.status}</span><span className="hint">{formatRelative(r.at, Date.now())}{r.message ? ` - ${r.message}` : ''}</span></> : <span className="hint">{tl('never')}</span>}</span>
         ) })}
       </div>
       {targetsOf(server).map(([t, l]) => <Snapshots key={t} target={t} label={l} refreshKey={tick} mode={st.config.mode} />)}

@@ -11,6 +11,7 @@ import { CONSENT_LINE, CONSENT_TEXT, NO_KEY_HINT } from './lib/text'
 import { pickUpcoming } from './lib/upcoming'
 import { Field, Modal, Button } from '../../ui'
 import { useRecorder } from './hooks'
+import { t } from '../../../../shared/i18n'
 
 export function StartMeetingDialog({ init }: { init: DialogInit }) {
   const { agents } = useApp()
@@ -56,10 +57,10 @@ export function StartMeetingDialog({ init }: { init: DialogInit }) {
   const copy = () => { void navigator.clipboard.writeText(CONSENT_LINE).then(() => setCopied(true)).catch(() => {}) }
 
   return (
-    <Modal title="Start a meeting" onClose={() => recorder.closeDialog()} footer={
+    <Modal title={t('Start a meeting')} onClose={() => recorder.closeDialog()} footer={
       <>
-        <Button onClick={() => recorder.closeDialog()} variant="ghost">Cancel</Button>
-        <Button disabled={blocked || !setup || !consent || starting} loading={starting} onClick={start} variant="primary">Start</Button>
+        <Button onClick={() => recorder.closeDialog()} variant="ghost">{t('Cancel')}</Button>
+        <Button disabled={blocked || !setup || !consent || starting} loading={starting} onClick={start} variant="primary">{t('Start')}</Button>
       </>
     }>
       <div className="mt-dialog">
@@ -68,28 +69,28 @@ export function StartMeetingDialog({ init }: { init: DialogInit }) {
           <div className="mt-consent" role="note">
             <p>{CONSENT_TEXT}</p>
             <div className="mt-actions">
-              <Button onClick={copy} size="sm">{copied ? 'Copied' : 'Copy a line to say'}</Button>
-              <Button onClick={gotIt} variant="primary" size="sm">Got it</Button>
+              <Button onClick={copy} size="sm">{copied ? t('Copied') : t('Copy a line to say')}</Button>
+              <Button onClick={gotIt} variant="primary" size="sm">{t('Got it')}</Button>
             </div>
           </div>
         )}
-        <Field label="Bot">
+        <Field label={t('Bot')}>
           {(id) => <select id={id} value={agentId} onChange={(e) => setAgentId(e.target.value)}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
         </Field>
-        <Field label="Title">{(id) => <input id={id} value={title} placeholder="Untitled meeting" onChange={(e) => setTitle(e.target.value)} />}</Field>
-        <Field label="System audio (what others say)">
+        <Field label={t('Title')}>{(id) => <input id={id} value={title} placeholder={t('Untitled meeting')} onChange={(e) => setTitle(e.target.value)} />}</Field>
+        <Field label={t('System audio (what others say)')}>
           {(id) => (
             <select id={id} value={pick} onChange={(e) => setPick(e.target.value as Pick)}>
-              <option value="auto">Auto ({auto?.label ?? 'Microphone only'})</option>
+              <option value="auto">{t('Auto ({v0})', { v0: auto?.label ?? 'Microphone only' })}</option>
               {rows.map((x) => <option key={x.id} value={x.id} disabled={!x.available}>{x.label}{x.available ? '' : ` (${x.reason})`}</option>)}
             </select>
           )}
         </Field>
-        <Field label="Microphone">
-          {(id) => <select id={id} value={mic} onChange={(e) => setMic(e.target.value)}><option value="">Default microphone</option>{devices.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select>}
+        <Field label={t('Microphone')}>
+          {(id) => <select id={id} value={mic} onChange={(e) => setMic(e.target.value)}><option value="">{t('Default microphone')}</option>{devices.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select>}
         </Field>
-        <Field label="System audio device (BlackHole, Loopback)">
-          {(id) => <select id={id} value={sys} onChange={(e) => setSys(e.target.value)}><option value="">None</option>{devices.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select>}
+        <Field label={t('System audio device (BlackHole, Loopback)')}>
+          {(id) => <select id={id} value={sys} onChange={(e) => setSys(e.target.value)}><option value="">{t('None')}</option>{devices.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select>}
         </Field>
         {(err || r.error) && <div className="error-text" role="alert">{err ?? errText(r.error)}</div>}
       </div>

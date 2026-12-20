@@ -6,7 +6,7 @@ import { liveRec } from './runner.js'
 import { sessions } from './store.js'
 import { issuesOf, linkIssue, sessionsLinking, unlinkIssue } from './issuelinks.js'
 
-const Link = z.object({ url: z.string().url().max(400), tracker: z.enum(['github', 'gitlab', 'forgejo', 'azure', 'linear', 'jira']), scope: z.string().min(1).max(200), key: z.string().min(1).max(60), displayKey: z.string().min(1).max(60), title: z.string().max(300).optional(), state: z.enum(['open', 'closed']).optional() })
+const Link = z.object({ url: z.string().url().max(400), tracker: z.enum(['github', 'gitlab', 'forgejo', 'azure', 'linear', 'jira', 'gitcafe', 'tanstack']), scope: z.string().min(1).max(200), key: z.string().min(1).max(60), displayKey: z.string().min(1).max(60), title: z.string().max(300).optional(), state: z.enum(['open', 'closed']).optional() })
 
 /** Linked issues of a session and the sessions that track an issue (git-review-64). Owner only. */
 export function issueLinkRoutes(app: Hono, ctx: Ctx): void {

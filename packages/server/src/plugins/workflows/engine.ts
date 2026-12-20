@@ -25,7 +25,14 @@ export interface AgentSpec {
   bot?: string
   /** Typed values the Bot must hand back: `{ count: 'number' }` or `['count:number']`. */
   returns?: Record<string, StepType> | string[]
-  mode?: 'ask' | 'read_only'
+  /** `auto_accept_edits` (needs `workspace`) and `full_access` need the owner: a file that asks for one raises an owner card first. */
+  mode?: 'ask' | 'read_only' | 'auto_accept_edits' | 'full_access'
+  /** Absolute directory the step works in; Auto-accept edits waives approval only for files inside it. */
+  workspace?: string
+  /** Run the step on this linked computer (its name or id in Your computers): its host tools are pinned there. */
+  environment?: string
+  /** An issue address: its title and body reach the step as untrusted text. */
+  issue?: string
   model?: string
   timeoutMin?: number
   /** Text from outside (earlier agents, the web). It is fenced as data and the turn starts tainted. */
@@ -252,14 +259,15 @@ export class Engine {
     return this.get(id)!
   }
   /** The owner's answer to an ask (`null` withdraws it). */
-  answer(id: string, name: string, choice: string | null): WorkflowRun {
+  answer(id: string, name: string, choice: string | null, reason?: string): WorkflowRun {
     const run = this.get(id)
     if (!run) throw new HttpError(404, 'No such workflow run')
     const w = run.waiting
     if (!w || w.kind !== 'ask' || w.name !== name) throw new HttpError(409, 'That question is not open.')
     if (choice !== null && w.options?.length && !w.options.includes(choice)) throw new HttpError(400, `Choose one of: ${w.options.join(', ')}.`)
-    this.put(id, name, 'ask', 'ok', { value: choice })
-    this.host.closeAsk(w.cardId, choice === null ? 'You withdrew the question' : `You answered: ${choice}`)
+    const why = reason?.trim().slice(0, 500)
+    this.put(id, name, 'ask', 'ok', { value: choice, ...(why ? { data: { reason: why } } : {}) }) // the workflow reads the choice; the reason is for the run log
+    this.host.closeAsk(w.cardId, choice === null ? 'You withdrew the question' : `You answered: ${choice}${why ? ` (${why})` : ''}`)
     void this.execute(id)
     return this.get(id)!
   }

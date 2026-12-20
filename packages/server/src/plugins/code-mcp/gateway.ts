@@ -6,7 +6,7 @@ import { CtxWeakMap } from '../../rawctx.js'
 import { rememberSecret } from '../../redact.js'
 import { errMsg } from '../../util.js'
 import { bearer, needsOwner } from '../mcp/oauth.js'
-import { approved, lookupEnv, shareOn, store, warmEnv, wireOf, type CodeMcp, type Wire } from './model.js'
+import { approved, lookupEnv, shareOn, store, warmEnv, warmCodeMcpRefs, wireOf, type CodeMcp, type Wire } from './model.js'
 
 /**
  * The MCP gateway (Labs, off by default; T3's `/mcp/up/<name>`): Tabs holds the sign-in and the stored headers of a URL server and the coding agent talks to
@@ -83,7 +83,7 @@ export function gatewayRoutes(app: Hono, ctx: Ctx): void {
 
 /** One request to the upstream with its own stored headers and (refreshed) OAuth token. A redirect is never followed: the token must not be bounced elsewhere. */
 async function forward(ctx: Ctx, r: CodeMcp, method: string, inHeaders: Headers, body: ArrayBuffer | undefined, signal: AbortSignal): Promise<Response> {
-  await warmEnv()
+  await warmEnv(); await warmCodeMcpRefs(ctx)
   const w = wireOf(ctx, { ...r, oauth: undefined, signInNeeded: false }, lookupEnv()) // the stored headers and the expanded URL, with no gateway and no token
   if (!w.wire || w.wire.type !== 'http') throw new Error(w.why ?? 'This server cannot start')
   const why = r.oauth ? needsOwner(r as never) : undefined

@@ -104,7 +104,7 @@ test('problems: a missing CLI and a missing login are plain words with the comma
     assert.equal(await forgeProblem('git@ssh.dev.azure.com:v3/o/p/r'), 'az is not installed. Install it with: brew install azure-cli')
     assert.equal(await forgeProblem('https://codeberg.org/o/r'), 'tea is not installed. Install it with: brew install tea')
     assert.equal(await forgeProblem('https://github.com/o/r'), 'gh is not installed') // GitHub's words are exactly what they were
-    assert.match((await forgeProblem('https://bitbucket.org/w/r'))!, /no official command-line tool/)
+    assert.match((await forgeProblem('https://bitbucket.org/w/r'))!, /needs a token/) // C1: Bitbucket opens and reads pull requests with a saved token now
   }, 'none')
   await withFake(async (f) => {
     assert.equal(await forgeProblem('https://gitlab.example.com/g/r'), undefined)
@@ -190,10 +190,11 @@ test('tea: PR found in the repo list by number, URL or branch; WIP titles are dr
   })
 })
 
-test('bitbucket: nothing is opened or checked from here, and the words say why', async () => {
-  const r = await viewPr('https://bitbucket.org/w/r/pull-requests/3', undefined, 'bitbucket')
-  assert.ok(!r.ok && !r.missing && /no official command-line tool/.test(r.why))
+// C1 changed this on purpose: Bitbucket was "no command line tool, nothing opened"; it now opens and reads pull requests with an owner token (sourcecontrol.test.ts runs the calls against a fake server).
+test('bitbucket: with no token nothing is opened or checked, and the words say why; Tabs opens it, never the worker', async () => {
+  assert.match((await FORGES.bitbucket.problem())!, /needs a token/)
   assert.equal(FORGES.bitbucket.create, undefined)
+  assert.equal(typeof FORGES.bitbucket.open, 'function')
   assert.equal(claimedPr('opened https://bitbucket.org/w/r/pull-requests/3', 'bitbucket'), 'https://bitbucket.org/w/r/pull-requests/3')
 })
 
@@ -295,7 +296,7 @@ test('resolveShip: the origin host picks the forge; missing CLI or login ends on
       assert.equal((await resolveShip({ ...o, forge: 'forgejo' })).mode, 'branch') // tea has no login for the host here
       gitIn(fx, 'remote', 'set-url', 'origin', 'https://bitbucket.org/w/r.git')
       const bb = await resolveShip(o)
-      assert.equal(bb.mode, 'branch'); assert.equal(bb.forge, 'bitbucket'); assert.match(bb.why!, /no official command-line tool/)
+      assert.equal(bb.mode, 'branch'); assert.equal(bb.forge, 'bitbucket'); assert.match(bb.why!, /needs a token/)
       assert.match(contractFor(bb, 'fix-ab12'), /Do not push\./)
       assert.doesNotMatch(contractFor(bb, 'fix-ab12'), /pr create|mr create/)
     })

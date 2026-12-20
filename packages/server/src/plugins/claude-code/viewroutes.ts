@@ -23,10 +23,12 @@ import { ensureFolder } from './wtsafe.js'
 import { claudeUnder, foregroundCommand, procEnv, type Proc } from './procs.js'
 import { join, leave, mayType, resized, shareRole, type Viewer } from './sharedterm.js'
 import { handTerminal, takeBackTerminal } from './termhand.js'
-import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
+import { shellGet, shellKill, shellRespawn, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
 import { allFiles } from './attach.js'
 import { MAX_INDEX } from './searchindex.js'
-import { rankMatches, searchContents } from './filesearch.js'
+import { rankMatches } from './filesearch.js'
+import { hostFolderRoutes } from './hostfolders.js'
+import { cancelGrep, moreGrep, startGrep } from './grepjob.js'
 import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, readRange, readRaw, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
 
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
@@ -38,13 +40,14 @@ const Msg = z.union([z.object({ t: z.literal('in'), d: z.string().min(1).max(655
 
 /** Not a session id (those are uuids): the New tab's terminal, a shell in the owner's home folder that belongs to no session. Only the shells routes know it; files, scripts and the rest still 404. */
 const HOME_SHELLS = 'home'
-const pubShell = (s: OwnerShell, t?: Proc[], readOnly?: boolean) => ({ ...(readOnly ? { readOnly: true as const } : {}), id: s.id, kind: s.kind, title: s.title, script: s.script, ...(s.machine ? { machineId: s.machine.id, machineLabel: s.machine.label } : {}), cwd: s.cwd, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null, ...(shellLive(s) && claudeUnder(s.pty?.pid, t) ? { claude: true as const } : {}), ...(shellLive(s) && foregroundCommand(s.pty?.pid, t) ? { running: foregroundCommand(s.pty?.pid, t) } : {}), ...(s.bots?.length ? { bots: s.bots } : {}) })
+const pubShell = (s: OwnerShell, t?: Proc[], readOnly?: boolean) => ({ ...(readOnly ? { readOnly: true as const } : {}), ...(s.restored && !s.pty ? { restored: true as const } : {}), id: s.id, kind: s.kind, title: s.title, script: s.script, ...(s.machine ? { machineId: s.machine.id, machineLabel: s.machine.label } : {}), cwd: s.cwd, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null, ...(shellLive(s) && claudeUnder(s.pty?.pid, t) ? { claude: true as const } : {}), ...(shellLive(s) && foregroundCommand(s.pty?.pid, t) ? { running: foregroundCommand(s.pty?.pid, t) } : {}), ...(s.bots?.length ? { bots: s.bots } : {}) })
 
 /**
  * The Terminal and Files views of the coding tab. every route here is owner-only (denyNonOwner: a paired phone gets 403) except the read-only GET files and GET file, which a paired iPhone may read (P05b).
  * They read and spawn in the session's worktree only; no tool, Bot or hook can reach them.
  */
 export function viewRoutes(app: Hono, ctx: Ctx): void {
+  hostFolderRoutes(app, ctx) // folders outside the workspace the owner approved: read only
   const exists = (id: string) => id === HOME_SHELLS || !!sessions(ctx).get(id)
   /** The session and its worktree, which must still exist and not be a place Boathouse refuses to work in. */
   const wt = (id: string, remoteOk = false) => {
@@ -117,12 +120,19 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const matches = await allFiles(s.cwd).then((a) => rankMatches(a.files.slice(0, MAX_INDEX), (c.req.query('q') ?? '').slice(0, 200), 200), () => [])
     return c.json({ files: matches.map((m) => m.path), ranges: matches.map((m) => m.ranges) })
   })
+  // Content search answers within 250 ms with what it has and keeps filling: the reply carries `job` until `done`; GET grep/:job?since=N returns the hits after N, DELETE ends it.
   app.get(`${base}/grep`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const s = wt(c.req.param('id'))
     const f = (k: string) => c.req.query(k) === '1'
-    return c.json(await searchContents(s.cwd, (c.req.query('q') ?? '').slice(0, 500), { matchCase: f('case'), word: f('word'), regex: f('regex') }))
+    return c.json(await startGrep(s.id, s.cwd, (c.req.query('q') ?? '').slice(0, 500), { matchCase: f('case'), word: f('word'), regex: f('regex') }))
   })
+  app.get(`${base}/grep/:job`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const r = await moreGrep(c.req.param('id'), c.req.param('job'), Math.max(0, Number(c.req.query('since')) || 0))
+    return r ? c.json(r) : c.json({ error: 'That search has ended' }, 404)
+  })
+  app.delete(`${base}/grep/:job`, (c) => { const no = denyNonOwner(c); if (no) return no; cancelGrep(c.req.param('id'), c.req.param('job')); return c.json({ ok: true }) })
   app.get(`${base}/file`, async (c) => {
     const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = wt(c.req.param('id'), true)
@@ -194,6 +204,18 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     if (!sh) throw new HttpError(404, 'No such terminal')
     return sh
   }
+  // A terminal restored after a server restart comes back only when the owner opens or focuses it (never at boot): a fresh login shell in the session's folder, the history kept above it.
+  app.post(`${base}/shells/:sid/respawn`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const p = z.object({ cols: z.number().int().min(10).max(500).optional(), rows: z.number().int().min(2).max(300).optional() }).safeParse(await c.req.json().catch(() => ({})))
+    if (!p.success) throw new HttpError(400, 'Bad request')
+    if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
+    const sh = one(c)
+    const home = c.req.param('id') === HOME_SHELLS
+    const s = home ? { id: HOME_SHELLS, cwd: os.homedir() } as ReturnType<typeof wt> : wt(c.req.param('id'), true)
+    const remote = onOtherComputer(ctx, s) ? { machineId: s.machineId!, label: machineLabel(ctx, s.machineId), bridge: ctx.bridge } : undefined
+    return c.json(pubShell(refuse(() => shellRespawn(ctx, sh, { cwd: s.cwd, remote, cols: p.data.cols, rows: p.data.rows, exists }))))
+  })
   app.delete(`${base}/shells/:sid`, (c) => { const no = denyNonOwner(c); if (no) return no; shellKill(ctx, one(c)); return c.json({ ok: true }) })
   // The owner hands a terminal to a Bot (or takes it back): the Bot then reads its output and types into it (termhand.ts).
   app.post(`${base}/shells/:sid/bots`, async (c) => {

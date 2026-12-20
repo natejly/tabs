@@ -6,6 +6,7 @@ import { popRefetch, type ViewerPop } from '../lib/popout'
 import { useEvents } from '../useEvents'
 import { Viewer } from './Viewer'
 import { Button } from '../ui'
+import { t } from '../../../shared/i18n'
 
 /** The root of a pop-out window (`#/pop/<type>/<id>`): just the Viewer, fed by its own event stream. No sidebar, no App. */
 export function PopOut({ item }: { item: ViewerPop }) {
@@ -28,7 +29,7 @@ export function PopOut({ item }: { item: ViewerPop }) {
   return (
     <PopOutProvider subscribeCanvas={subscribeCanvas}>
       <div className="fullview popout" role="main">
-        <Viewer item={item} actions={<Button type="button" onClick={() => void window.desktop.dock?.(item).catch(() => {})} variant="ghost" size="sm">Dock</Button>} />
+        <Viewer item={item} actions={<Button type="button" onClick={() => void window.desktop.dock?.(item).catch(() => {})} variant="ghost" size="sm">{t('Dock')}</Button>} />
       </div>
     </PopOutProvider>
   )

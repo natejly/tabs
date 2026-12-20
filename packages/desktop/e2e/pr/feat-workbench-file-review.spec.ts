@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -18,8 +18,8 @@ const call = async (env: Env, method: string, path: string, body?: unknown) => {
 const script = (env: Env, entries: Record<string, unknown>) => writeFileSync(env.fakeScript, JSON.stringify({ ...entries, ...JSON.parse(before) }, null, 2))
 const say = async (page: Page, text: string) => {
   await page.getByText('You were just created').first().waitFor({ timeout: 4000 }).catch(() => {}) // a new Bot starts its setup run; a message typed during it is lost
-  await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
-  const box = page.locator('.composer textarea'); await box.fill(text); await box.press('Enter') }
+  await expect(page.locator(`${SHOWN_CHAT} .composer`).getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
+  const box = shownChat(page).box; await box.fill(text); await box.press('Enter') }
 const approveIfAsked = async (page: Page) => {
   const ok = page.getByRole('button', { name: /^Approve/ }).first()
   if (await ok.waitFor({ timeout: 3000 }).then(() => true, () => false)) await ok.click()
@@ -52,7 +52,7 @@ test('review: diff on open, Keep, Revert, edit + Cmd+S, concurrent Bot write -> 
 
   // 1. A Bot edit opens on the diff
   await botSays('fr edit one', 2)
-  await page.locator('.transcript .doc-card:not(.gone)', { hasText: 'review.ts' }).last().click()
+  await page.locator(`${SHOWN_CHAT} .transcript .doc-card:not(.gone)`, { hasText: 'review.ts' }).last().click()
   const changes = page.locator('.fr-changes')
   await expect(changes).toBeVisible()
   await expect(changes.locator('.fr-row.del')).toContainText('line3 = 3')

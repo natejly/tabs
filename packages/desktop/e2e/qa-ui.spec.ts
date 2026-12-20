@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { deleteBotsItCreates, expect, test } from './fixtures'
+import { deleteBotsItCreates, expect, test, shownChat, SHOWN_CHAT } from './fixtures'
 import { openSettingsPage } from './settingsNav'
 import { openSessionTab, openStagePanel, panelNames } from './stage'
 
@@ -16,7 +16,7 @@ function script(file: string, extra: Record<string, { match: string; tool: strin
 }
 
 const send = async (page: Page, text: string) => {
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(text)
   await box.press('Enter')
 }
@@ -25,7 +25,7 @@ const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(shownChat(page).box).toBeVisible()
 }
 
 const simple = async (page: Page) => {
@@ -41,9 +41,9 @@ async function watch(page: Page, done: (s: Sample) => boolean, ms = 25_000): Pro
   const deadline = Date.now() + ms
   while (Date.now() < deadline) {
     const s = await page.evaluate(() => ({
-      working: document.querySelectorAll('.typing-row').length > 0,
+      working: document.querySelectorAll('.cs-chat .chat:not([hidden] *) .typing-row').length > 0,
       cursor: document.querySelectorAll('.md.caret').length,
-      texts: [...document.querySelectorAll('.assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean),
+      texts: [...document.querySelectorAll('.cs-chat .chat:not([hidden] *) .assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean),
     }))
     samples.push(s)
     if (done(s)) return samples
@@ -109,9 +109,9 @@ test('simple mode shows the working mark and each bubble arrives complete, one a
   await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as { name: string; status: string }[]).find((a) => a.name === 'Bot 01')?.status, { timeout: 60_000 }).toBe('idle')
   await page.waitForTimeout(1500) // its last reply reaches the transcript a beat after the status
   // A new Bot opens with no greeting any more (#828, starter cards), so there is nothing to wait for before `prior` is read.
-  await expect(page.locator('.typing-row')).toHaveCount(0)
+  await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toHaveCount(0)
   await expect(page.locator('.tool-line')).toHaveCount(0)
-  const prior = new Set(await page.evaluate(() => [...document.querySelectorAll('.assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean)))
+  const prior = new Set(await page.evaluate(() => [...document.querySelectorAll('.cs-chat .chat:not([hidden] *) .assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean)))
   const a = 'bubble-alpha-end'
   const b = 'bubble-beta-end'
   await send(page, a)
@@ -136,7 +136,7 @@ test('replies have no thumbs bar', async ({ page }) => {
   await simple(page)
   await openBot(page, 'Bot 04')
   await send(page, 'remember this reply')
-  const reply = page.locator('.assistant.msg').first()
+  const reply = page.locator(`${SHOWN_CHAT} .assistant.msg`).first()
   await expect(reply).toBeVisible({ timeout: 20_000 })
   await expect(reply.getByRole('group', { name: 'Reply feedback' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Thumbs up' })).toHaveCount(0)
@@ -167,14 +167,14 @@ test('Approvals & privacy shows the danger list, and a dangerous action still as
   })
   try {
     await send(page, 'please run the dangerous push')
-    const card = page.locator('.approval.pending') // earlier specs on this Bot may have left resolved cards
+    const card = page.locator(`${SHOWN_CHAT} .approval.pending`) // earlier specs on this Bot may have left resolved cards
     await expect(card).toBeVisible({ timeout: 20_000 })
     await expect(card).toContainText("Run a command on Bot 02's computer?") // the card is titled by what it asks (#957); the chat's "Needs you" wording is gone
     await expect(card).toContainText('Force-pushes (overwrites remote history)')
     await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
     await card.getByRole('button', { name: /^Not now/ }).click()
     await expect(card).toHaveCount(0)
-    await expect(page.locator('.approval.bad.resolved')).toHaveCount(0) // a card the owner answered leaves the chat
+    await expect(page.locator(`${SHOWN_CHAT} .approval.bad.resolved`)).toHaveCount(0) // a card the owner answered leaves the chat
   } finally { restore() }
 })
 
@@ -185,7 +185,7 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   await expect(page.locator('.chat-head [aria-haspopup="menu"]')).toHaveCount(0)
   await send(page, `${'Save this reply to the library. '.repeat(12)}`)
   // Pin the reply to the long answer: a reaction can start a hidden turn whose short reply would otherwise become `.last()`.
-  const reply = page.locator('.assistant.msg').filter({ hasText: 'Save this reply to the library' }).first()
+  const reply = page.locator(`${SHOWN_CHAT} .assistant.msg`).filter({ hasText: 'Save this reply to the library' }).first()
   await expect(reply).toContainText('Mock reply:', { timeout: 20_000 })
   await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0)
   await reply.hover()

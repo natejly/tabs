@@ -2,6 +2,8 @@ import type { ComputerCode, LocalComputer, LocalServing } from '@boathouse/proto
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
 import { Banner, Button, Dialog, Spinner, useNow } from '../../ui'
+import { t } from '../../../../shared/i18n'
+import { rich } from '../../lib/i18nRich'
 
 const WHY: Record<Exclude<LocalServing['state'], 'on'>, string> = {
   'no-tailscale': 'Tailscale is not installed on this computer.',
@@ -23,15 +25,15 @@ export function ServeComputers() {
   return (
     <div className="stack gap-2">
       <div className="row gap-3">
-        <strong>Let other computers use this server</strong>
+        <strong>{t('Let other computers use this server')}</strong>
         {!s && <Spinner />}
-        {s && s.state !== 'on' && <Button size="sm" disabled={busy || s.state === 'no-tailscale' || s.state === 'no-address' || s.state === 'server-down'} loading={busy} onClick={turnOn}>Turn on</Button>}
-        {s?.state === 'on' && <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>Add a computer</Button>}
-        <Button size="sm" variant="ghost" onClick={load}>Re-check</Button>
+        {s && s.state !== 'on' && <Button size="sm" disabled={busy || s.state === 'no-tailscale' || s.state === 'no-address' || s.state === 'server-down'} loading={busy} onClick={turnOn}>{t('Turn on')}</Button>}
+        {s?.state === 'on' && <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>{t('Add a computer')}</Button>}
+        <Button size="sm" variant="ghost" onClick={load}>{t('Re-check')}</Button>
       </div>
       <p className="hint">
-        {!s ? 'Checking…' : s.state === 'on'
-          ? <>On at <span className="mono">{s.address}</span>{s.reachable ? '' : ' (not reachable from here)'}. Computers you add can run Bots, tools and coding sessions for this server.</>
+        {!s ? t('Checking…') : s.state === 'on'
+          ? <>{rich('On at <c>{address}</c>', { c: (x) => <span className="mono">{x}</span> }, { address: s.address })}{s.reachable ? '' : ` ${t('(not reachable from here)')}`}. {t('Computers you add can run Bots, tools and coding sessions for this server.')}</>
           : WHY[s.state]}
       </p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
@@ -83,25 +85,25 @@ function AddComputerDialog({ onClose }: { onClose(): void }) {
   const expired = !!c && left === 0 && !joined
 
   return (
-    <Dialog title="Add a computer" size="md" onClose={onClose} footer={connected
-      ? <Button variant="primary" onClick={onClose}>Done</Button>
-      : <><Button variant="ghost" onClick={onClose}>Close</Button><Button variant={expired ? 'primary' : 'secondary'} disabled={busy} loading={busy} onClick={mint}>New code</Button></>}>
+    <Dialog title={t('Add a computer')} size="md" onClose={onClose} footer={connected
+      ? <Button variant="primary" onClick={onClose}>{t('Done')}</Button>
+      : <><Button variant="ghost" onClick={onClose}>{t('Close')}</Button><Button variant={expired ? 'primary' : 'secondary'} disabled={busy} loading={busy} onClick={mint}>{t('New code')}</Button></>}>
       <div className="stack gap">
         {err && <Banner kind="error" onRetry={mint} busy={busy}>{err}</Banner>}
-        {!c && busy && <div className="pair-status"><Spinner /> Getting a code…</div>}
+        {!c && busy && <div className="pair-status"><Spinner /> {t('Getting a code…')}</div>}
         {c && !expired && (
           <>
-            <CopyBox key={`l${c.code}`} label="Tabs app on the other computer" text={c.link} hint="Click the link there, or paste it in Settings > Serving > Pair a new server." />
-            <CopyBox key={`c${c.code}`} label="Or a terminal there, no app needed" text={c.command} />
-            {!joined && <span className="hint tnum">Works once · expires in {mmss(left)}</span>}
+            <CopyBox key={`l${c.code}`} label={t('Tabs app on the other computer')} text={c.link} hint={t('Click the link there, or paste it in Settings > Serving > Pair a new server.')} />
+            <CopyBox key={`c${c.code}`} label={t('Or a terminal there, no app needed')} text={c.command} />
+            {!joined && <span className="hint tnum">{t('Works once · expires in {v0}', { v0: mmss(left) })}</span>}
             {watch && <JoinStatus joined={joined} now={now} />}
           </>
         )}
-        {expired && <Banner kind="warn">This code expired before a computer used it. Get a new code.</Banner>}
+        {expired && <Banner kind="warn">{t('This code expired before a computer used it. Get a new code.')}</Banner>}
         {!connected && (
           <>
-            <p className="hint">First time using the terminal command on that computer? It needs Node 22 and a copy of the Tabs code with <span className="mono">pnpm install</span> done. In that folder, run <span className="mono">./bin/boathouse-daemon install-cli</span> once.</p>
-            <p className="hint">The code gives that computer full control of this server, like you. Only use it on a computer you own.</p>
+            <p className="hint">{t('First time using the terminal command on that computer? It needs Node 22 and a copy of the Tabs code with')} <span className="mono">{t('pnpm install')}</span> {t('done. In that folder, run')} <span className="mono">{t('./bin/boathouse-daemon install-cli')}</span> {t('once.')}</p>
+            <p className="hint">{t('The code gives that computer full control of this server, like you. Only use it on a computer you own.')}</p>
           </>
         )}
       </div>
@@ -118,7 +120,7 @@ function CopyBox({ label, text, hint }: { label: string; text: string; hint?: st
       <span className="hint">{label}</span>
       <div className="cmd-box">
         <code className="cmd-text">{text}</code>
-        <Button size="sm" icon="copy" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
+        <Button size="sm" icon="copy" onClick={copy}>{copied ? t('Copied') : t('Copy')}</Button>
       </div>
       {hint && <span className="hint">{hint}</span>}
     </div>
@@ -126,10 +128,10 @@ function CopyBox({ label, text, hint }: { label: string; text: string; hint?: st
 }
 
 function JoinStatus({ joined, now }: { joined: (LocalComputer & { at: number }) | null; now: number }) {
-  if (!joined) return <div className="pair-status" role="status"><Spinner label="Waiting" /> Waiting for the other computer…</div>
-  if (joined.online) return <div className="pair-status" role="status"><span className="dot ok" aria-hidden /> <span><strong>{joined.label}</strong> is connected. It can now run tools for this server.</span></div>
+  if (!joined) return <div className="pair-status" role="status"><Spinner label={t('Waiting')} /> {t('Waiting for the other computer…')}</div>
+  if (joined.online) return <div className="pair-status" role="status"><span className="dot ok" aria-hidden /> <span><strong>{joined.label}</strong> {t('is connected. It can now run tools for this server.')}</span></div>
   if (now - joined.at > STUCK_MS) return (
-    <Banner kind="warn"><strong>{joined.label}</strong> paired but has not connected. On that computer, <span className="mono">boathouse-daemon status</span> says why.</Banner>
+    <Banner kind="warn"><strong>{joined.label}</strong> {t('paired but has not connected. On that computer,')} <span className="mono">{t('boathouse-daemon status')}</span> {t('says why.')}</Banner>
   )
-  return <div className="pair-status" role="status"><Spinner label="Connecting" /> <span><strong>{joined.label}</strong> paired. Waiting for it to connect…</span></div>
+  return <div className="pair-status" role="status"><Spinner label={t('Connecting')} /> <span><strong>{joined.label}</strong> {t('paired. Waiting for it to connect…')}</span></div>
 }

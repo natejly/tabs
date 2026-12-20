@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const send = async (page: Page, text: string) => { await composer(page).fill(text); await composer(page).press('Enter') }
@@ -18,21 +18,21 @@ test.describe('timestamps + short-chat message nav', () => {
     try {
       await openBot(page, 'Short Chat Bot')
       await send(page, 'short chat ts')
-      await expect(page.locator('.assistant .md', { hasText: 'short chat ts' }).last()).toBeVisible({ timeout: 20_000 })
+      await expect(page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: 'short chat ts' }).last()).toBeVisible({ timeout: 20_000 })
       // no visible time; each message keeps it as a tooltip
-      await expect(page.locator('.msg-time')).toHaveCount(0)
+      await expect(page.locator(`${SHOWN_CHAT} .msg-time`)).toHaveCount(0)
       for (const row of [page.locator('[data-nav-msg]').filter({ hasText: 'short chat ts' }).first(), page.locator('[data-nav-msg]').filter({ hasText: 'short chat ts' }).last()]) {
         await expect(row).toHaveAttribute('title', /\d{1,2}:\d{2}/)
         await expect(row.locator('time')).toHaveCount(0) // the fake reply echoes a clock in its body, so check for the element, not text
       }
       // short chat: nothing scrolls
-      expect(await page.evaluate(() => { const t = document.querySelector<HTMLElement>('.transcript')!; return t.scrollHeight <= t.clientHeight + 1 })).toBe(true)
+      expect(await page.evaluate(() => { const t = document.querySelector<HTMLElement>('.cs-chat .chat:not([hidden] *) .transcript')!; return t.scrollHeight <= t.clientHeight + 1 })).toBe(true)
       await composer(page).click(); await composer(page).fill('')
       await page.keyboard.press('Alt+ArrowUp')
-      await expect(page.locator('.msg-flash')).toHaveCount(1)
+      await expect(page.locator(`${SHOWN_CHAT} .msg-flash`)).toHaveCount(1)
       await page.waitForTimeout(1300)
       await page.keyboard.press('Alt+ArrowDown')
-      await expect(page.locator('.msg-flash')).toHaveCount(1)
+      await expect(page.locator(`${SHOWN_CHAT} .msg-flash`)).toHaveCount(1)
     } finally { await fetch(`${env.url}/api/agents/${id}`, { method: 'DELETE', headers: h }) }
   })
 })

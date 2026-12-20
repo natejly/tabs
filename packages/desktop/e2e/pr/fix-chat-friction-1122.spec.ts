@@ -1,4 +1,4 @@
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -30,7 +30,7 @@ async function ask(page: Page, bot: string, text: string) {
 
 test('the send button becomes Stop while a reply runs, and typing turns it back into Send', async ({ page, size, theme }) => {
   await ask(page, 'Bot 10', 'ff hold calendar')
-  await expect(page.locator('.typing-row')).toContainText(/Reading your calendar/, { timeout: 20_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toContainText(/Reading your calendar/, { timeout: 20_000 })
   const stop = page.getByRole('button', { name: /^Stop \(/ })
   await expect(stop).toBeVisible()
   await expect(page.getByRole('button', { name: 'Stop this reply' })).toHaveCount(0) // the owner removed that button on purpose
@@ -41,22 +41,22 @@ test('the send button becomes Stop while a reply runs, and typing turns it back 
   const req = page.waitForRequest((r) => /\/api\/interrupt$/.test(r.url()) && r.method() === 'POST', { timeout: 5000 })
   await stop.click()
   await req
-  await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 15_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toHaveCount(0, { timeout: 15_000 })
 })
 
 test('a message sent while the Bot works shows with no Steered label, and a further Enter is not swallowed', async ({ page, size, theme }) => {
   await ask(page, 'Bot 11', 'ff hold calendar')
-  await expect(page.locator('.typing-row')).toContainText(/Reading your calendar/, { timeout: 20_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toContainText(/Reading your calendar/, { timeout: 20_000 })
   await box(page).fill('steer: actually do something else')
   await box(page).press('Enter')
-  const bubble = page.locator('.row-user', { hasText: 'steer: actually do something else' })
+  const bubble = page.locator(`${SHOWN_CHAT} .row-user`, { hasText: 'steer: actually do something else' })
   await expect(bubble).toBeVisible({ timeout: 10_000 })
   await expect(bubble.getByText('Steered')).toHaveCount(0) // a steer carries no label any more
   // Before: the second Enter returned early while the first send waited on the server's triage, and the text stayed in the box.
   await box(page).fill('second message')
   await box(page).press('Enter')
   await expect(box(page)).toHaveValue('', { timeout: 3000 })
-  await expect(page.locator('.row-user', { hasText: 'second message' })).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .row-user`, { hasText: 'second message' })).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/after-${tag(size, theme)}-steer-chip.png` })
   await page.keyboard.press(`${MOD}+.`)
 })
@@ -80,7 +80,7 @@ test('a denied approval reads as its own Bot and tool in the Needs you card', as
   await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: auth(env), body: JSON.stringify({ ...s, autonomyOverride: true, assistant: { ...s.assistant, decide: false }, approvalModes: Object.fromEntries(Object.keys(s.approvalModes).map((k) => [k, 'needs-approval'])) }) })
   try {
     await ask(page, 'Bot 06', 'ff write file')
-    const card = page.locator('.approval.pending')
+    const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
     await expect(card).toBeVisible({ timeout: 20_000 })
     // The ask is one card (no separate "Needs you" card since #1177); it names no other Bot.
     await expect(card).not.toContainText("Tabs's computer")
@@ -90,7 +90,7 @@ test('a denied approval reads as its own Bot and tool in the Needs you card', as
     await card.getByRole('button', { name: /Not now/ }).first().click()
     // Bot 02's chat does not get Bot 06's card
     await openBotChat(page, 'Bot 02')
-    await expect(page.locator('.approval.pending')).toHaveCount(0)
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toHaveCount(0)
   } finally {
     await fetch(`${env.url}/api/approvals/deny-all`, { method: 'POST', headers: auth(env) }).catch(() => {})
     await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: auth(env), body: JSON.stringify(s) })
@@ -99,7 +99,7 @@ test('a denied approval reads as its own Bot and tool in the Needs you card', as
 
 test('a code block wider than the bubble shows a scrollbar, not just a clipped line', async ({ page, size, theme }) => {
   await ask(page, 'Bot 07', 'ff wide code')
-  const pre = page.locator('.assistant .codeblock pre').last()
+  const pre = page.locator(`${SHOWN_CHAT} .assistant .codeblock pre`).last()
   await expect(pre).toBeVisible({ timeout: 15_000 })
   expect(await pre.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true)
   expect(await pre.evaluate((e) => getComputedStyle(e).scrollbarWidth)).toBe('thin')
