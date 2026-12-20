@@ -1,4 +1,5 @@
 import type { Routine } from '@boathouse/protocol'
+import { t, tn } from '../../../shared/i18n'
 import { api, errText } from '../api'
 import { showError, showToast } from './toast'
 import { deleteWithUndo, undoToken } from './undoDelete'
@@ -17,7 +18,7 @@ async function restoreAll(o: Owner, ids: string[], folder?: string, onRestored?:
 }
 
 const moved = (o: Owner, ids: string[], folder?: string, onRestored?: () => void) =>
-  showToast('Moved to Trash', { ms: 6000, parts: { title: 'Moved to Trash', description: 'Undo to put it back. It stays in Trash for 30 days.' }, undo: o.agentId ? { label: 'Undo', run: () => void restoreAll(o, ids, folder, onRestored) } : undefined })
+  showToast(t('Moved to Trash'), { ms: 6000, parts: { title: t('Moved to Trash'), description: t('Undo to put it back. It stays in Trash for 30 days.') }, undo: o.agentId ? { label: t('Undo'), run: () => void restoreAll(o, ids, folder, onRestored) } : undefined })
 
 /** Move one file to Trash with an Undo toast; `onRestored` runs after Undo has brought it back. Rejects with the server's message. */
 export async function trashFile(f: Owner & { id: string }, onRestored?: () => void): Promise<void> {

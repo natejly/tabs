@@ -5,6 +5,7 @@ import { ProviderLogo } from '../../../components/ProviderLogo'
 import { useApp } from '../../../context'
 import { Button, Popover } from '../../../ui'
 import { pickerSections, stepEngine, type PickerEngine, type PickerModel } from './modelPickerModel'
+import { t } from '../../../../../shared/i18n'
 
 export type { PickerModel } from './modelPickerModel'
 const mac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
@@ -59,7 +60,7 @@ export function ModelPicker({ anchor, models, current, engine, engines, canChang
   const row = (m: PickerModel, i: number) => (
     <div key={m.id} role="option" aria-selected={own && m.id === current} aria-disabled={locked || undefined} title={locked ? lockWhy : undefined} data-active={i === at || undefined} className="ui-menu-item ct-picker-row" onMouseEnter={() => setAt(i)} onClick={() => take(m)}>
       <span className="ui-menu-label truncate">{m.label}{m.id !== m.label && m.id !== 'default' && <span className="ct-picker-id"> {m.id}</span>}</span>
-      {own && m.id === current && <span className="ct-picker-now">Current</span>}
+      {own && m.id === current && <span className="ct-picker-now">{t('Current')}</span>}
       {own && <span className="ct-picker-acts" onClick={(e) => e.stopPropagation()}>
         {m.fav && !q && <Button variant="ghost" size="sm" aria-label={`Move ${m.label} up`} disabled={m === favs[0]} onClick={() => onMove(m.id, -1)}>↑</Button>}
         {m.fav && !q && <Button variant="ghost" size="sm" aria-label={`Move ${m.label} down`} disabled={m === favs[favs.length - 1]} onClick={() => onMove(m.id, 1)}>↓</Button>}
@@ -70,10 +71,10 @@ export function ModelPicker({ anchor, models, current, engine, engines, canChang
     </div>
   )
   return (
-    <Popover anchor={anchor} onClose={onClose} side="top" align="end" role="dialog" label="Choose the model" className="ct-picker ct-picker-wide" onKeyDown={key}>
-      <div className="ct-picker-rail" role="group" aria-label="Providers" data-testid="ct-picker-rail">
+    <Popover anchor={anchor} onClose={onClose} side="top" align="end" role="dialog" label={t('Choose the model')} className="ct-picker ct-picker-wide" onKeyDown={key}>
+      <div className="ct-picker-rail" role="group" aria-label={t('Providers')} data-testid="ct-picker-rail">
         {rail.map((e) => (
-          <Button key={e.id} variant="ghost" size="sm" className={`ct-picker-prov${e.id === shownId ? ' on' : ''}`} aria-pressed={e.id === shownId} aria-label={`${e.label}${e.ready ? '' : `, ${e.hint ?? 'not signed in'}`}`} title={e.ready ? e.label : (e.hint ?? 'Not signed in')} onClick={() => { setShownId(e.id); setQ('') }}>
+          <Button key={e.id} variant="ghost" size="sm" className={`ct-picker-prov${e.id === shownId ? ' on' : ''}`} aria-pressed={e.id === shownId} aria-label={`${e.label}${e.ready ? '' : `, ${e.hint ?? 'not signed in'}`}`} title={e.ready ? e.label : (e.hint ?? t('Not signed in'))} onClick={() => { setShownId(e.id); setQ('') }}>
             <ProviderLogo model={undefined} engine={e.id} size={16} fallback={<Icon name="code" size={16} />} />
             <span className="truncate">{e.label}</span>
             <span className={`ct-picker-dot${e.ready ? ' ok' : ''}`} aria-hidden="true" />
@@ -81,13 +82,13 @@ export function ModelPicker({ anchor, models, current, engine, engines, canChang
         ))}
       </div>
       <div className="ct-picker-main">
-        <input className="ct-picker-q" data-autofocus type="search" role="combobox" aria-expanded="true" aria-controls="ct-picker-list" aria-label="Search models" placeholder="Search models" value={q} onChange={(e) => { setQ(e.target.value); setAt(0) }} />
+        <input className="ct-picker-q" data-autofocus type="search" role="combobox" aria-expanded="true" aria-controls="ct-picker-list" aria-label={t('Search models')} placeholder={t('Search models')} value={q} onChange={(e) => { setQ(e.target.value); setAt(0) }} />
         {!own && <p className="ct-picker-note" role="status">{shownEng?.ready ? (canChangeProvider ? `Picking one moves this session to ${shownEng.label}.` : lockWhy) : `${shownEng?.label ?? ''}: ${shownEng?.hint ?? 'not signed in'}`}</p>}
-        <div ref={list} id="ct-picker-list" role="listbox" aria-label="Models" className="ct-picker-list">
+        <div ref={list} id="ct-picker-list" role="listbox" aria-label={t('Models')} className="ct-picker-list">
           {sec.main.map((m, i) => row(m, i))}
-          {sec.legacy.length > 0 && <Button variant="ghost" size="sm" className="ct-picker-fold" aria-expanded={legacyOpen} onClick={() => setLegacyOpen((o) => !o)}>Legacy ({sec.legacy.length})</Button>}
+          {sec.legacy.length > 0 && <Button variant="ghost" size="sm" className="ct-picker-fold" aria-expanded={legacyOpen} onClick={() => setLegacyOpen((o) => !o)}>{t('Legacy ({length})', { length: sec.legacy.length })}</Button>}
           {legacyOpen && sec.legacy.map((m, i) => row(m, sec.main.length + i))}
-          {!shown.length && <div className="ct-picker-none">{rows.length ? 'No model matches' : 'No models listed'}</div>}
+          {!shown.length && <div className="ct-picker-none">{rows.length ? t('No model matches') : t('No models listed')}</div>}
         </div>
       </div>
     </Popover>
