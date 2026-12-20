@@ -7,6 +7,7 @@ import { Tip, Button } from '../../ui'
 import { useCanvasPresence } from './CanvasLive'
 import { usePointAsk } from './CanvasPoint'
 import { ZOOM_FIT, ZOOM_MAX, ZOOM_MIN, zoomIn, zoomOut, zoomPct, zoomStyle } from '../../lib/canvasZoom'
+import { t } from '../../../../shared/i18n'
 
 /** The canvas body: the frame (or its source) edge to edge, with controls floating over it. Title, version and pop-out belong to the viewer header above. */
 export function CanvasSurface({ canvasId, agentId, frame, source, children, tools, version, title, routine }: {
@@ -36,21 +37,21 @@ export function CanvasSurface({ canvasId, agentId, frame, source, children, tool
       {presence && (
         <div className="canvas-chip" role="status" aria-label={`${bot?.name ?? 'A Bot'} is ${presence === 'refresh' ? 'updating' : 'editing'}`}>
           <BotCrewmate agent={bot ?? { id: agentId, name: 'Bot' }} mood="working" size={20} />
-          <span className="truncate">{presence === 'refresh' ? 'Updating…' : `${bot?.name ?? 'Bot'} is editing`}</span>
+          <span className="truncate">{presence === 'refresh' ? t('Updating…') : `${bot?.name ?? 'Bot'} is editing`}</span>
         </div>
       )}
-      <div className="canvas-tools" role="toolbar" aria-label="Canvas tools">
+      <div className="canvas-tools" role="toolbar" aria-label={t('Canvas tools')}>
         {tools.map((t) => (
           <Tip key={t.label} label={t.label}><Button type="button" aria-label={t.label} aria-pressed={t.pressed} onClick={t.onClick} variant="ghost" size="sm" className="icon"><Icon name={t.icon} size={14} /></Button></Tip>
         ))}
         {point}
       </div>
       {!source && (
-        <div className="canvas-zoom" role="group" aria-label="Zoom">
-          <Tip label="Zoom out"><Button type="button" aria-label="Zoom out" disabled={z <= ZOOM_MIN} onClick={() => setZ(zoomOut)} variant="ghost" size="sm" className="icon"><Icon name="minus" size={14} /></Button></Tip>
+        <div className="canvas-zoom" role="group" aria-label={t('Zoom')}>
+          <Tip label={t('Zoom out')}><Button type="button" aria-label={t('Zoom out')} disabled={z <= ZOOM_MIN} onClick={() => setZ(zoomOut)} variant="ghost" size="sm" className="icon"><Icon name="minus" size={14} /></Button></Tip>
           <span className="canvas-zoom-pct tnum" aria-live="polite">{zoomPct(z)}</span>
-          <Tip label="Zoom in"><Button type="button" aria-label="Zoom in" disabled={z >= ZOOM_MAX} onClick={() => setZ(zoomIn)} variant="ghost" size="sm" className="icon"><Icon name="plus" size={14} /></Button></Tip>
-          <Tip label="Fit to width (100%)"><Button type="button" aria-label="Fit" disabled={z === ZOOM_FIT} onClick={() => setZ(ZOOM_FIT)} variant="ghost" size="sm">Fit</Button></Tip>
+          <Tip label={t('Zoom in')}><Button type="button" aria-label={t('Zoom in')} disabled={z >= ZOOM_MAX} onClick={() => setZ(zoomIn)} variant="ghost" size="sm" className="icon"><Icon name="plus" size={14} /></Button></Tip>
+          <Tip label={t('Fit to width (100%)')}><Button type="button" aria-label={t('Fit')} disabled={z === ZOOM_FIT} onClick={() => setZ(ZOOM_FIT)} variant="ghost" size="sm">{t('Fit')}</Button></Tip>
         </div>
       )}
     </div>

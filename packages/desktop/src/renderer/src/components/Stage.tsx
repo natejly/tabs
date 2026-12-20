@@ -45,6 +45,7 @@ import { FloatingPreview } from './FloatingPreview'
 import { floatTab, unfloat, useFloat } from '../lib/floatPreview'
 import { useStageScope } from './useStageScope'
 import { useCloseItem } from './useCloseItem'
+import { t } from '../../../shared/i18n'
 import './tabKinds'
 import './stage.css'
 
@@ -99,7 +100,7 @@ export function ChatStage() {
   const ownerRef = useRef(ownerBot); ownerRef.current = ownerBot
   const vis = useViewActive(), V = useRef(vis); V.current = vis // the Stage stays mounted (hidden) in Settings: its window shortcuts and bus handlers sleep
   useEffect(() => on('new-tab', (d) => { if (V.current && ownerRef.current) openNewTab(ownerRef.current.id, (d as { profile?: string } | undefined)?.profile) }), [])
-  useEffect(() => on('new-window', (d) => { if (V.current && ownerRef.current && !openBrowserWindow(ownerRef.current.id, (d as { private?: boolean } | undefined)?.private === true)) toast('A new window needs the desktop app') }), []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => on('new-window', (d) => { if (V.current && ownerRef.current && !openBrowserWindow(ownerRef.current.id, (d as { private?: boolean } | undefined)?.private === true)) toast(t('A new window needs the desktop app')) }), []) // eslint-disable-line react-hooks/exhaustive-deps
   const half = st.half // the share of the Stage the left (stacked: top) of two items takes; persisted with the split
   const [body, bodyW, bodyH] = useBody()
   const stacked = bodyW > 0 && bodyW < STACK_BELOW
@@ -425,27 +426,27 @@ export function ChatStage() {
     <div className="chat-stage" ref={root} data-side={left ? 'left' : 'right'} data-stage={on_ ? 'on' : 'off'} data-narrow={narrow || undefined} data-full={strip || undefined}>
       <TopRail stageW={stageW} left={left} narrow={narrow} strip={strip} onChat={onChat} />
       <div className="cs-body">
-        <section className={`cs-chat${chatOver ? ' over' : ''}${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}${strip && expanded ? ' expanded' : ''}`} hidden={chatHidden} aria-label="Chat" style={strip && expanded ? { width: side.w } : undefined}>
+        <section className={`cs-chat${chatOver ? ' over' : ''}${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}${strip && expanded ? ' expanded' : ''}`} hidden={chatHidden} aria-label={t('Chat')} style={strip && expanded ? { width: side.w } : undefined}>
           <div className="cs-chat-in" ref={winRef} {...(strip && !drawer ? { inert: '' } : {})} style={strip && !expanded ? box.style : undefined} data-moved={strip && !expanded && box.moved ? '' : undefined}>
             {chat}{botChats}
             {strip && <div className="cr-h cr-l" data-testid="chat-resize-l" {...(expanded ? side.grab : box.grab({ l: true }))} />}
             {strip && ( // the window's header: drag it anywhere (not docked), Close folds it into the edge tab, Expand gives the chat the whole window (Chat only)
               <div className="cs-win-h" data-testid="chat-drag" {...(expanded ? {} : box.drag)}>
-                <Button type="button" variant="ghost" size="sm" icon={expanded ? 'collapse' : 'panel'} className="icon" data-testid="chat-expand" aria-label={expanded ? 'Collapse to window' : 'Dock as sidebar'} tip={expanded ? 'Collapse to window' : 'Dock as sidebar'} onClick={() => setExpand(!expanded)} />
-                <Button type="button" variant="ghost" size="sm" icon="expand" className="icon" data-testid="chat-full" aria-label="Expand chat" tip="Expand chat" onClick={() => { setDrawer(false); setLayout('hidden') }} />
-                <Button type="button" variant="ghost" size="sm" icon="x" className="icon" data-testid="chat-close" aria-label="Close chat" tip="Close chat" onClick={() => { if (expanded) setExpand(false); setDrawer(false) }} />
+                <Button type="button" variant="ghost" size="sm" icon={expanded ? 'collapse' : 'panel'} className="icon" data-testid="chat-expand" aria-label={expanded ? t('Collapse to window') : t('Dock as sidebar')} tip={expanded ? 'Collapse to window' : 'Dock as sidebar'} onClick={() => setExpand(!expanded)} />
+                <Button type="button" variant="ghost" size="sm" icon="expand" className="icon" data-testid="chat-full" aria-label={t('Expand chat')} tip="Expand chat" onClick={() => { setDrawer(false); setLayout('hidden') }} />
+                <Button type="button" variant="ghost" size="sm" icon="x" className="icon" data-testid="chat-close" aria-label={t('Close chat')} tip="Close chat" onClick={() => { if (expanded) setExpand(false); setDrawer(false) }} />
               </div>
             )}
           </div>
         </section>
-        {on_ && !narrow && !strip && <div className="stage-divider" role="separator" aria-orientation="vertical" aria-label="Resize Stage" aria-valuenow={Math.round(st.ratio * 100)} tabIndex={0} onPointerDown={divide} onKeyDown={divideKey} />}
-        <aside className={`stage${on_ ? '' : ' off'}`} aria-label="Stage" {...(on_ ? {} : { inert: '' })} style={on_ ? (narrow || strip ? undefined : { width: stageW }) : { width: stageW || 480 }}>
+        {on_ && !narrow && !strip && <div className="stage-divider" role="separator" aria-orientation="vertical" aria-label={t('Resize Stage')} aria-valuenow={Math.round(st.ratio * 100)} tabIndex={0} onPointerDown={divide} onKeyDown={divideKey} />}
+        <aside className={`stage${on_ ? '' : ' off'}`} aria-label={t('Stage')} {...(on_ ? {} : { inert: '' })} style={on_ ? (narrow || strip ? undefined : { width: stageW }) : { width: stageW || 480 }}>
           <div className="stage-body" ref={body} data-panes={panes.length || ids.length} data-stacked={stacked && panes.length >= 2 ? '' : undefined} data-flat={flat || undefined}>
             {mounted.map((i) => { const at = ids.includes(i.id) ? panes.indexOf(i.id) : -1; return <Item key={i.id} item={i} slot={at} count={panes.length} rect={at >= 0 ? paneRects[at] : undefined} focused={front === i.id && st.pane === null} stream={streams.has(i.id)} floating={i.id === floating} /> })}
             {panes.map((p, at) => p === null && paneRects[at] && <EmptyPane key="empty" slot={at} rect={paneRects[at]!} focused={st.pane === at} active={vis} bots={bots} shown={new Set(ids)} />)}
             {grid && real && ids.length === real.ids.filter((x) => x !== null).length && !flat && <GridDividers grid={grid} sizes={gridSizes(grid, half, st.rows)} bodyW={bodyW} bodyH={bodyH} />}
             {ids.length === 0 && panes.length === 0 && (
-              <div className="stage-empty"><p className="hint">Nothing open yet.</p><Button variant="ghost" icon="plus" onClick={() => emit('new-tab')}>New tab ({MAC ? '⌘' : 'Ctrl+'}T)</Button></div>
+              <div className="stage-empty"><p className="hint">{t('Nothing open yet.')}</p><Button variant="ghost" icon="plus" onClick={() => emit('new-tab')}>{t('New tab ({v0}T)', { v0: MAC ? '⌘' : 'Ctrl+' })}</Button></div>
             )}
           </div>
           {on_ && <NeedsToast chatShown={chatOver || !(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
@@ -482,7 +483,7 @@ const paneBox = (rect: PaneRect) => ({ style: { left: `${rect.left * 100}%`, top
 function EmptyPane({ slot, rect, focused, active, bots, shown }: { slot: number; rect: PaneRect; focused: boolean; active: boolean; bots: ReadonlySet<string>; shown: ReadonlySet<string> }) {
   const b = paneBox(rect)
   return (
-    <div className={`stage-item split pane-empty${focused ? ' focused' : ''}`} data-slot={slot} data-l={b['data-l']} data-t={b['data-t']} data-kind="picker" role="group" aria-label="Empty pane" style={b.style}
+    <div className={`stage-item split pane-empty${focused ? ' focused' : ''}`} data-slot={slot} data-l={b['data-l']} data-t={b['data-t']} data-kind="picker" role="group" aria-label={t('Empty pane')} style={b.style}
       onPointerDownCapture={() => { if (!focused) stageDispatch({ t: 'focusPane', index: slot }) }}>
       <PanePicker index={slot} focused={focused} active={active} bots={bots} shown={shown} />
     </div>
@@ -521,9 +522,9 @@ const Item = memo(function Item({ item, slot, count: panes, rect, focused, strea
       {count > 1 && !hidden && <div className="stage-item-head" data-focused={focused || undefined}>
         <span className="sih-ico" aria-hidden="true"><TabGlyph item={item} bot={item.kind === 'browser' || item.kind === 'botweb' ? bot : undefined} size={14} /></span>
         <span className="sih-title truncate">{tabTitle(item)}</span>
-        <Button variant="ghost" size="sm" icon="x" className="pane-x" data-testid="pane-close" aria-label="Close pane" tip="Close pane" onClick={() => withMotion(() => stageDispatch({ t: 'closePane', index: slot }))} />
+        <Button variant="ghost" size="sm" icon="x" className="pane-x" data-testid="pane-close" aria-label={t('Close pane')} tip="Close pane" onClick={() => withMotion(() => stageDispatch({ t: 'closePane', index: slot }))} />
       </div>}
-      {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>This could not be shown.</p></div>}><ViewActive.Provider value={parentLive && !hidden}><StreamSlot.Provider value={stream}><View {...props} /></StreamSlot.Provider></ViewActive.Provider></ErrorBoundary> : <div className="wb-empty" role="status"><p>This kind of item is not available.</p></div>}
+      {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>{t('This could not be shown.')}</p></div>}><ViewActive.Provider value={parentLive && !hidden}><StreamSlot.Provider value={stream}><View {...props} /></StreamSlot.Provider></ViewActive.Provider></ErrorBoundary> : <div className="wb-empty" role="status"><p>{t('This kind of item is not available.')}</p></div>}
     </div>
   )
   return floating ? (host ? createPortal(el, host) : null) : el
@@ -566,9 +567,9 @@ function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void 
   return (
     <div className="stage-toast bot-scope" style={botStyleOf(bot)} role="status" data-testid="needs-toast">
       <span className="stage-toast-face"><Avatar agent={bot} size={20} /><span className="stage-toast-dot" aria-hidden="true" /></span>
-      <span className="stage-toast-text truncate">{bot.name} needs you: {line}</span>
-      <Button size="sm" className="stage-toast-open" onClick={open}>Open</Button>
-      <Button variant="ghost" size="sm" icon="x" aria-label="Dismiss" onClick={() => setGone((g) => new Set([...g, hit.approvalId]))} />
+      <span className="stage-toast-text truncate">{t('{name} needs you: {line}', { name: bot.name, line })}</span>
+      <Button size="sm" className="stage-toast-open" onClick={open}>{t('Open')}</Button>
+      <Button variant="ghost" size="sm" icon="x" aria-label={t('Dismiss')} onClick={() => setGone((g) => new Set([...g, hit.approvalId]))} />
     </div>
   )
 }

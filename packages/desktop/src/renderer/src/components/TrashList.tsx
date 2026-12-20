@@ -4,7 +4,7 @@ import { kindIcon } from '../lib/thumb'
 import { displayName } from '../lib/uploads'
 import { Button, EmptyState, Modal } from '../ui'
 import { Icon } from './icons'
-import { t } from '../../../shared/i18n'
+import { t, t as tl } from '../../../shared/i18n'
 
 const DAY = 86_400_000
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
@@ -27,9 +27,9 @@ export function TrashList({ items, onRestore, onForever }: { items: TrashRow[] |
               <li key={`${t.owner ?? ''}${t.tid}`} className="item-col">
                 <span className="truncate item-title row gap"><Icon name={kindIcon(t.kind)} size={13} />{t.path}</span>
                 <span className="row gap">
-                  <span className="hint grow tnum">{t('{v0}{v1} · removed in {left} day{v3}', { v0: t.owner ? `${t.owner} · ` : '', v1: kb(t.size), left, v3: left === 1 ? '' : 's' })}</span>
-                  <Button type="button" onClick={() => onRestore(t)} size="sm">{t('Restore')}</Button>
-                  <Button type="button" onClick={() => setAsk(t)} variant="danger" size="sm">{t('Delete forever')}</Button>
+                  <span className="hint grow tnum">{tl('{v0}{v1} · removed in {left} day{v3}', { v0: t.owner ? `${t.owner} · ` : '', v1: kb(t.size), left, v3: left === 1 ? '' : 's' })}</span>
+                  <Button type="button" onClick={() => onRestore(t)} size="sm">{tl('Restore')}</Button>
+                  <Button type="button" onClick={() => setAsk(t)} variant="danger" size="sm">{tl('Delete forever')}</Button>
                 </span>
               </li>
             )

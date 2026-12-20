@@ -5,6 +5,7 @@ import { addrParts } from '../lib/browserTab'
 import { Icon } from './icons'
 import { Menu, type MenuEntry } from '../ui'
 import { SiteInfoButton } from './SiteInfo'
+import { t } from '../../../shared/i18n'
 import './addressbar.css'
 
 /** "Search Google or type a URL": names the engine the owner picked (Google when none, as webTarget does). */
@@ -62,12 +63,12 @@ export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdo
     const el = field.current, sel = !!el && el.selectionStart !== el.selectionEnd
     const insert = () => { el?.focus(); document.execCommand('insertText', false, clip) }
     return [
-      { label: 'Cut', disabled: !sel || readOnly, onSelect: () => { el?.focus(); document.execCommand('cut') } },
-      { label: 'Copy', disabled: !sel, onSelect: () => { el?.focus(); document.execCommand('copy') } },
-      { label: 'Paste', disabled: !clip || !!readOnly, onSelect: insert },
+      { label: t('Cut'), disabled: !sel || readOnly, onSelect: () => { el?.focus(); document.execCommand('cut') } },
+      { label: t('Copy'), disabled: !sel, onSelect: () => { el?.focus(); document.execCommand('copy') } },
+      { label: t('Paste'), disabled: !clip || !!readOnly, onSelect: insert },
       ...(onPasteGo ? [{ label: webTarget(clip)?.search === false ? 'Paste and go' : 'Paste and search', disabled: !clip, onSelect: () => onPasteGo(clip) } as MenuEntry] : []),
-      { label: 'Select all', onSelect: () => { el?.focus(); el?.select() } },
-      ...(onToggleFull ? ['sep' as const, { label: 'Always show full URLs', checked: !!fullUrls, onSelect: onToggleFull } as MenuEntry] : []),
+      { label: t('Select all'), onSelect: () => { el?.focus(); el?.select() } },
+      ...(onToggleFull ? ['sep' as const, { label: t('Always show full URLs'), checked: !!fullUrls, onSelect: onToggleFull } as MenuEntry] : []),
     ]
   }
   const dragUrl = (e: DragEvent<HTMLElement>) => { if (!page) return; e.dataTransfer.setData('text/uri-list', page); e.dataTransfer.setData('text/plain', page); e.dataTransfer.effectAllowed = 'copyLink' } // drag the site icon out as a link, as Chrome's lock icon does
@@ -76,7 +77,7 @@ export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdo
       {siteInfo && page && parts && !focus
         ? <span className="ab-drag" draggable onDragStart={dragUrl}><SiteInfoButton url={page} {...(prompt ? { prompt } : {})} /></span>
         : <span className={`ab-ico${parts?.secure && !focus ? ' ok' : ''}`} draggable={!!page && !!parts && !focus} onDragStart={dragUrl}><Icon name={parts && !focus ? (parts.secure ? 'lock' : 'info') : 'search'} size={16} /></span>}
-      {chip && <span className="ab-chip" data-testid="omnibox-chip">{chip.label}<button type="button" tabIndex={-1} aria-label="Leave search mode" onMouseDown={(e) => e.preventDefault()} onClick={chip.onExit}><Icon name="x" size={12} /></button></span>}
+      {chip && <span className="ab-chip" data-testid="omnibox-chip">{chip.label}<button type="button" tabIndex={-1} aria-label={t('Leave search mode')} onMouseDown={(e) => e.preventDefault()} onClick={chip.onExit}><Icon name="x" size={12} /></button></span>}
       <div className="ab-field">
         {idle && <span className="ab-shown truncate" aria-hidden="true">{fullUrls || !/^https?:/i.test(page ?? '') ? <><span>{parts.scheme}</span><strong>{parts.rawHost}</strong><span>{parts.rest}</span></> : <strong>{parts.host || page}</strong>}</span>}
         <input {...inputProps} ref={setField} onContextMenu={openMenu} className="ab-input" aria-label={label} value={value} placeholder={placeholder} readOnly={readOnly} spellCheck={false} autoComplete="off"
@@ -87,7 +88,7 @@ export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdo
       </div>
       {trailing}
       {dropdown}
-      {menu !== null && <Menu anchor={field as React.RefObject<HTMLElement>} label="Address bar" items={items(menu)} onClose={() => setMenu(null)} />}
+      {menu !== null && <Menu anchor={field as React.RefObject<HTMLElement>} label={t('Address bar')} items={items(menu)} onClose={() => setMenu(null)} />}
     </div>
   )
 }

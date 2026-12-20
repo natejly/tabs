@@ -34,7 +34,7 @@ import { pushUndo } from '../../../lib/undoStack'
 import './sessions.css'
 import { useViewActive } from '../../../components/KeepAlive'
 import { emit, on } from '../../../lib/bus'
-import { t, tn } from '../../../../../shared/i18n'
+import { t, tn, localeTag } from '../../../../../shared/i18n'
 
 /** Open a coding session as its own tab under `botId`, the Bot whose panel it is opened from, so the chat stays put (⌘-click opens it beside). The session's home Bot (`agentId`) is not used: opening a tab is a view, not a join. */
 export const openCode = (s: Pick<CodeSession, 'id' | 'title'>, botId: string, beside = false): void => openItem(itemFor({ type: 'code', id: s.id, title: s.title }, botId), beside ? { beside: true } : {})
@@ -177,7 +177,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     if (!done.length) return
     void load()
     const what = done.length === 1 ? `"${done[0]!.title}"` : `${done.length} sessions`
-    pushUndo(until === null ? t('Woke {what}', { what }) : until === SNOOZE_FOREVER ? t('Snoozed {what} until you wake it', { what }) : t('Snoozed {what} until {when}', { what, when: new Date(until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) }), async () => { await Promise.all(done.map((s) => codeApi.snooze(s.id, until === null ? (s.snoozedUntil ?? null) : null).catch(() => undefined))); await load() }, { kind: 'snooze' })
+    pushUndo(until === null ? t('Woke {what}', { what }) : until === SNOOZE_FOREVER ? t('Snoozed {what} until you wake it', { what }) : t('Snoozed {what} until {when}', { what, when: new Date(until).toLocaleString(localeTag(), { weekday: 'short', hour: 'numeric', minute: '2-digit' }) }), async () => { await Promise.all(done.map((s) => codeApi.snooze(s.id, until === null ? (s.snoozedUntil ?? null) : null).catch(() => undefined))); await load() }, { kind: 'snooze' })
   }
   const snoozeMenu = (ss: readonly CodeSession[]): MenuEntry[] => [
     ...presets.flatMap((sp): MenuEntry[] => (snoozeAt(sp, now) ? [{ label: snoozeLabel(sp), onSelect: () => void snooze(ss, snoozeAt(sp, Date.now()) ?? Date.now() + 60_000) }] : [])),

@@ -62,7 +62,7 @@ import './tab.css'
 import './view.css'
 import { registerPeerApproval } from '../../../lib/peerApprovals'
 import { useStreamActive, useViewActive } from '../../../components/KeepAlive'
-import { t } from '../../../../../shared/i18n'
+import { t, t as tl } from '../../../../../shared/i18n'
 
 /** Frame width (px) under which Details does not sit beside the transcript (transcript 420 + panel 292, less a little). */
 /** The request this tab is waiting on (approval, plan or question): what ⌘⇧A focuses. */
@@ -85,7 +85,7 @@ function InlineApproval({ s }: { s: CodeSession }) {
 function LivePlan({ s, askId, text, onDone }: { s: CodeSession; askId: string; text?: string; onDone(): void }) {
   const { data } = usePoll(() => (text ? Promise.resolve(null) : tabApi.approval(s.id)), 2000, askId)
   const t = text ?? data?.command ?? data?.detail
-  if (t === undefined) return <p className="hint">{t('Loading the plan…')}</p>
+  if (t === undefined) return <p className="hint">{tl('Loading the plan…')}</p>
   return <PlanCard key={askId} s={s} text={t} askId={askId} onDone={onDone} />
 }
 

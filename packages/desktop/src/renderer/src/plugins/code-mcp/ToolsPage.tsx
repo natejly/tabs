@@ -9,7 +9,7 @@ import { codeApi } from '../claude-code/api'
 import { useCodeConfig } from '../coding/hooks'
 import { schemaPatch } from '../SchemaSettings'
 import { codeMcpApi, formOf, type AgentSignIn, type Found, type McpForm, type McpRow, type Vars } from './api'
-import { t } from '../../../../shared/i18n'
+import { t, tn, t as tl } from '../../../../shared/i18n'
 
 type Data = Awaited<ReturnType<typeof codeMcpApi.list>>
 const sub = (r: McpRow): string => (r.type === 'stdio' ? [r.command, ...(r.args ?? [])].join(' ') : r.url ?? '')
@@ -105,7 +105,7 @@ function ApproveDialog({ row, onClose, onDone }: { row: McpRow; onClose(): void;
         {err && <Banner kind="error">{err}</Banner>}
         <p>{row.type === 'stdio' ? t('Sessions will start this program on this Mac, outside Tabs\'s sandbox:') : t('Sessions will connect to this address:')}</p>
         <p className="mono">{sub(row)}</p>
-        {tools === undefined ? <Skeleton lines={2} /> : tools ? <><p>{t('It offers {length} tool{v1}:', { length: tools.length, v1: tools.length === 1 ? '' : 's' })}</p><p className="mono">{tools.join(', ') || 'none'}</p></> : <p className="hint">{t('Tabs does not start a program just to list its tools. Each call still asks you while a session is in Normal mode, and a session that read untrusted content asks every time.')}</p>}
+        {tools === undefined ? <Skeleton lines={2} /> : tools ? <><p>{tn(tools.length, 'It offers {n} tool:', 'It offers {n} tools:')}</p><p className="mono">{tools.join(', ') || 'none'}</p></> : <p className="hint">{t('Tabs does not start a program just to list its tools. Each call still asks you while a session is in Normal mode, and a session that read untrusted content asks every time.')}</p>}
         <p className="hint">{t('If you change what it runs, you approve it again.')}</p>
       </div>
     </Modal>
@@ -129,13 +129,13 @@ function ThreadSwitches() {
   return (
     <div className="stack gap">
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <Select label={t('Coding session')} value={sid} placeholder={t('Choose a session')} options={list.map((s) => ({ value: s.id, label: s.label }))} onChange={setSid} />
+      <Select label={tl('Coding session')} value={sid} placeholder={tl('Choose a session')} options={list.map((s) => ({ value: s.id, label: s.label }))} onChange={setSid} />
       {t && t.servers.map((s) => (
-        <SettingRow key={s.id} label={s.name} desc={s.approved ? (s.own ? t('On for this project') : t('Off unless switched on here')) : t('Not approved yet')}>
-          <Select label={`${s.name} in this session`} value={s.on === null ? 'follow' : s.on ? 'on' : 'off'} options={[{ value: 'follow', label: t('Follow its setting') }, { value: 'on', label: t('On') }, { value: 'off', label: t('Off') }]} disabled={!s.approved} onChange={(v) => void patch({ servers: { [s.id]: v === 'follow' ? null : v === 'on' } })} />
+        <SettingRow key={s.id} label={s.name} desc={s.approved ? (s.own ? tl('On for this project') : tl('Off unless switched on here')) : tl('Not approved yet')}>
+          <Select label={`${s.name} in this session`} value={s.on === null ? 'follow' : s.on ? 'on' : 'off'} options={[{ value: 'follow', label: tl('Follow its setting') }, { value: 'on', label: tl('On') }, { value: 'off', label: tl('Off') }]} disabled={!s.approved} onChange={(v) => void patch({ servers: { [s.id]: v === 'follow' ? null : v === 'on' } })} />
         </SettingRow>
       ))}
-      {t && skills.length > 0 && <Field label={t('Skills this session can use')}>
+      {t && skills.length > 0 && <Field label={tl('Skills this session can use')}>
         <div className="stack">{skills.map((k) => <Checkbox key={k} checked={t.skills[k] !== false} label={k} onChange={(v) => void patch({ skills: { [k]: v ? null : false } })} />)}</div>
       </Field>}
     </div>

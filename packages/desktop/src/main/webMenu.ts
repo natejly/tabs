@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, nativeImage, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { t } from '../shared/i18n'
 import { searchUrl, setSearchTemplate } from '../shared/webUrl'
 import { serverToken, serverUrl } from './server'
 import { fetchMedia, isFetchableMedia } from './mediaFetch'
@@ -84,10 +85,10 @@ export function installAppTextMenu(wc: WebContents): void {
     const img = p.mediaType === 'image' && !!p.srcURL
     if (!win || (!p.isEditable && !p.selectionText.trim() && !p.linkURL && !img)) return
     const items = webMenuItems(p, { bot: true, canGoBack: false, canGoForward: false }).filter((i) => !['inspect', 'print', 'save-page'].includes(i.id))
-    if (img && isFetchableMedia(p.srcURL)) { const at = items.findIndex((i) => i.id === 'copy-image'); items.splice(at + 1, 0, { id: 'save-image', label: 'Save image as…' }) }
+    if (img && isFetchableMedia(p.srcURL)) { const at = items.findIndex((i) => i.id === 'copy-image'); items.splice(at + 1, 0, { id: 'save-image', label: t('Save image as…') }) }
     const tail = items.length && items[items.length - 1]!.separator ? items.slice(0, -1) : items
     const act: Record<string, () => void> = { copy: () => wc.copy(), cut: () => wc.cut(), paste: () => wc.paste(), 'paste-plain': () => wc.pasteAndMatchStyle(), undo: () => wc.undo(), redo: () => wc.redo(), 'select-all': () => wc.selectAll(), 'add-dict': () => { wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, 'copy-link': () => clipboard.writeText(p.linkURL), 'copy-email': () => clipboard.writeText(decodeURIComponent(p.linkURL.slice(7).split('?')[0]!)), 'copy-image': () => { void copyImage(wc, p) }, 'save-image': () => { void saveImage(wc, win, p.srcURL) }, 'copy-image-url': () => clipboard.writeText(p.srcURL) }
-    Menu.buildFromTemplate(tail.map((i): MenuItemConstructorOptions => i.separator ? { type: 'separator' } : { label: i.id === 'paste-plain' ? 'Paste as text' : i.label, enabled: i.enabled !== false, click: () => (i.id.startsWith('spell:') ? wc.replaceMisspelling(p.dictionarySuggestions[Number(i.id.slice(6))]!) : act[i.id]?.()) })).popup({ window: win })
+    Menu.buildFromTemplate(tail.map((i): MenuItemConstructorOptions => i.separator ? { type: 'separator' } : { label: i.id === 'paste-plain' ? t('Paste as text') : i.label, enabled: i.enabled !== false, click: () => (i.id.startsWith('spell:') ? wc.replaceMisspelling(p.dictionarySuggestions[Number(i.id.slice(6))]!) : act[i.id]?.()) })).popup({ window: win })
   })
 }
 
