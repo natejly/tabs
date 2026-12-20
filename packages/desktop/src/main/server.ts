@@ -13,6 +13,7 @@ import { sealedSpawn } from './spawnGuard'
 import { LOCAL_URL, resolveServer, type RemoteServer } from './remote'
 import { reportServerExit } from './crashes'
 import { AdaptiveProbe, classifyProbeError, type ProbeResult } from './probe'
+import { raceRoutes } from './connection'
 import { lifecycle } from './state'
 import { LAUNCH_WAIT_MS, retryDelayMs, startState, step, wantsLocal, workspaceInfo, type LaunchEvent, type LaunchState } from './workspace'
 
@@ -193,11 +194,21 @@ export async function homeAnswers(url: string, timeoutMs?: number): Promise<bool
   return (await probeHome(url, { timeoutMs })).ok
 }
 
+/** A backend with extra addresses: race them once at launch and use the fastest (the preferred one when it is close). The stored url never changes. */
+async function pickHomeRoute(): Promise<void> {
+  const r = homeServer()
+  const routes = getBackendState().backends.find((b) => b.id === homeId)?.routes
+  if (!r || !routes?.length || wantsLocal(process.argv)) return
+  const { best } = await raceRoutes([r.url, ...routes])
+  if (best && best !== r.url) remote = { ...r, url: best }
+}
+
 /**
  * Picks home or local for this run. Remote configured: probe home with exponential backoff for LAUNCH_WAIT_MS, then ask the owner ("Use local" or "Keep trying").
  * A relaunch from the prompt passes --workspace=local. The remote setting is never touched, so the next plain launch tries home again.
  */
 async function decideWorkspace(): Promise<void> {
+  await pickHomeRoute()
   const home = homeServer()
   const remoteOnly = getRemoteOnly()
   let s: LaunchState = startState({ configured: !!home, forceLocal: wantsLocal(process.argv), remoteOnly })
