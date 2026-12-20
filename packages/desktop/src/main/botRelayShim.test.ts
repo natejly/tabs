@@ -496,3 +496,15 @@ test('Boathouse.notes drains what the host kept, for that Bot only', async () =>
   assert.deepEqual(await shim.handle({ agentId: A, method: 'Boathouse.notes' }), { notes: [], popups: [] })
   assert.deepEqual(await shim.handle({ agentId: B, method: 'Boathouse.notes' }), { notes: [], popups: [] })
 })
+
+test('recStart and recStop run the recorder on the Bot\'s own tab only, and an error from it reaches the Bot', async () => {
+  const calls: string[] = []
+  const t = mk()
+  const host = (t.shim as unknown as { host: ShimHost }).host
+  host.recording = async (_a, _w, op) => { calls.push(op); return op === 'stop' ? { ok: true, path: '/x/r.mp4', bytes: 10, secs: 2 } : { ok: false, error: 'no video here' } }
+  const { targetId } = await t.shim.handle({ agentId: A, method: 'Target.createTarget' }) as { targetId: string }
+  await assert.rejects(t.shim.handle({ agentId: A, method: 'Boathouse.recStart', params: { targetId } }), /no video here/)
+  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Boathouse.recStop', params: { targetId } }), { ok: true, path: '/x/r.mp4', bytes: 10, secs: 2 })
+  assert.deepEqual(calls, ['start', 'stop'])
+  await assert.rejects(t.shim.handle({ agentId: B, method: 'Boathouse.recStart', params: { targetId } }), /No such|not/i, 'another Bot cannot record this tab')
+})
