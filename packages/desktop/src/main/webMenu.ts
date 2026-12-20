@@ -5,7 +5,7 @@ import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, nativeImage
 import { searchUrl, setSearchTemplate } from '../shared/webUrl'
 import { serverToken, serverUrl } from './server'
 import { fetchMedia, isFetchableMedia } from './mediaFetch'
-import { devKeyAction, fileNameOf, highlightUrl, isPrintKey, webMenuItems, type MenuItem, type WebDev } from './webMenuLogic'
+import { appTextItems, transformText, devKeyAction, fileNameOf, highlightUrl, isPrintKey, webMenuItems, type MenuItem, type WebDev } from './webMenuLogic'
 import { hostOf, tabOf } from './popups'
 import { DEFAULT_PROFILE, PRIVATE_PROFILE, isNamedProfileId } from '../shared/webProfiles'
 import { getProfiles, profileKnown, profileOfSession } from './webProfiles'
@@ -77,17 +77,25 @@ async function saveImage(wc: WebContents, win: BrowserWindow, url: string): Prom
   if (!r.canceled && r.filePath) writeFileSync(r.filePath, m.data)
 }
 
-/** The app's own windows (chat composer, Settings fields, chat images and links): spelling suggestions and Cut/Copy/Paste on an editable field or a selection, Copy link / Copy email address / Copy and Save image on those, nothing on blank space. Reuses the page menu with the Bot rules (no tabs, no search) and no Inspect. */
+/** Template for a described menu: system roles (Services, Share, Substitutions, Speech) stay roles, the rest are labelled items. `act` runs an item's id. */
+function toTemplate(items: MenuItem[], act: (i: MenuItem) => void): MenuItemConstructorOptions[] {
+  return items.map((i): MenuItemConstructorOptions => i.separator ? { type: 'separator' }
+    : i.role === 'shareMenu' ? { role: 'shareMenu', label: i.label, sharingItem: { texts: [i.share ?? ''] } }
+    : i.role ? { role: i.role as MenuItemConstructorOptions['role'], ...(i.label ? { label: i.label } : {}) }
+    : i.submenu ? { label: i.label, submenu: toTemplate(i.submenu, act) }
+    : { label: i.label, enabled: i.enabled !== false, ...(i.checked !== undefined ? { type: 'checkbox' as const, checked: i.checked } : {}), click: () => act(i) })
+}
+
+/** The app's own windows (chat composer, Settings fields, chat images and links): NSTextView's menu (Messages, Notes), Title Case: spelling, Look Up, Cut Copy Paste, Spelling, Substitutions, Speech, Services, Share; Copy Link / Copy Email Address / Copy and Save Image on those; nothing on blank space. The frame goes to popup so Writing Tools work. */
 export function installAppTextMenu(wc: WebContents): void {
   wc.on('context-menu', (_e, p) => {
     const win = BrowserWindow.fromWebContents(wc)
     const img = p.mediaType === 'image' && !!p.srcURL
     if (!win || (!p.isEditable && !p.selectionText.trim() && !p.linkURL && !img)) return
-    const items = webMenuItems(p, { bot: true, canGoBack: false, canGoForward: false }).filter((i) => !['inspect', 'print', 'save-page'].includes(i.id))
-    if (img && isFetchableMedia(p.srcURL)) { const at = items.findIndex((i) => i.id === 'copy-image'); items.splice(at + 1, 0, { id: 'save-image', label: 'Save image as…' }) }
-    const tail = items.length && items[items.length - 1]!.separator ? items.slice(0, -1) : items
-    const act: Record<string, () => void> = { copy: () => wc.copy(), cut: () => wc.cut(), paste: () => wc.paste(), 'paste-plain': () => wc.pasteAndMatchStyle(), undo: () => wc.undo(), redo: () => wc.redo(), 'select-all': () => wc.selectAll(), 'add-dict': () => { wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, 'copy-link': () => clipboard.writeText(p.linkURL), 'copy-email': () => clipboard.writeText(decodeURIComponent(p.linkURL.slice(7).split('?')[0]!)), 'copy-image': () => { void copyImage(wc, p) }, 'save-image': () => { void saveImage(wc, win, p.srcURL) }, 'copy-image-url': () => clipboard.writeText(p.srcURL) }
-    Menu.buildFromTemplate(tail.map((i): MenuItemConstructorOptions => i.separator ? { type: 'separator' } : { label: i.id === 'paste-plain' ? 'Paste as text' : i.label, enabled: i.enabled !== false, click: () => (i.id.startsWith('spell:') ? wc.replaceMisspelling(p.dictionarySuggestions[Number(i.id.slice(6))]!) : act[i.id]?.()) })).popup({ window: win })
+    const items = appTextItems(p, { spellEnabled: wc.session.spellCheckerEnabled })
+    if (img && isFetchableMedia(p.srcURL)) { const at = items.findIndex((i) => i.id === 'copy-image'); items.splice(at + 1, 0, { id: 'save-image', label: 'Save Image As…' }) }
+    const act: Record<string, () => void> = { copy: () => wc.copy(), cut: () => wc.cut(), paste: () => wc.paste(), 'paste-plain': () => wc.pasteAndMatchStyle(), 'select-all': () => wc.selectAll(), 'tx:upper': () => { void wc.insertText(transformText('upper', p.selectionText)) }, 'tx:lower': () => { void wc.insertText(transformText('lower', p.selectionText)) }, 'tx:capitalize': () => { void wc.insertText(transformText('capitalize', p.selectionText)) }, 'add-dict': () => { wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, 'spell-toggle': () => { wc.session.spellCheckerEnabled = !wc.session.spellCheckerEnabled }, lookup: () => wc.showDefinitionForSelection(), 'copy-link': () => clipboard.writeText(p.linkURL), 'copy-email': () => clipboard.writeText(decodeURIComponent(p.linkURL.slice(7).split('?')[0]!)), 'copy-image': () => { void copyImage(wc, p) }, 'save-image': () => { void saveImage(wc, win, p.srcURL) }, 'copy-image-url': () => clipboard.writeText(p.srcURL) }
+    Menu.buildFromTemplate(toTemplate(items, (i) => (i.id.startsWith('spell:') ? wc.replaceMisspelling(p.dictionarySuggestions[Number(i.id.slice(6))]!) : act[i.id]?.()))).popup({ window: win, frame: p.frame ?? undefined })
   })
 }
 
@@ -101,7 +109,7 @@ export function installWebMenu(wc: WebContents, bot: boolean): void {
     const host = hostOf(wc), win = host ? BrowserWindow.fromWebContents(host) : null // a popup's menu goes to the app window behind the tab that opened it
     if (!win || !ownerHere(wc, bot)) return
     const here = bot ? null : profileOfSession(wc.session), pl = getProfiles().list
-    const items = webMenuItems(p, { bot, incognito: here !== null && here !== PRIVATE_PROFILE, profiles: here === null || here === PRIVATE_PROFILE ? [] : [{ id: DEFAULT_PROFILE, name: 'Default' }, ...pl].filter((q) => q.id !== here), canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward(), spell: { enabled: wc.session.spellCheckerEnabled, active: wc.session.getSpellCheckerLanguages(), available: wc.session.availableSpellCheckerLanguages }, emoji: process.platform !== 'linux' })
+    const items = webMenuItems(p, { bot, incognito: here !== null && here !== PRIVATE_PROFILE, profiles: here === null || here === PRIVATE_PROFILE ? [] : [{ id: DEFAULT_PROFILE, name: 'Default' }, ...pl].filter((q) => q.id !== here), canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward(), spell: { enabled: wc.session.spellCheckerEnabled, active: wc.session.getSpellCheckerLanguages(), available: wc.session.availableSpellCheckerLanguages }, emoji: process.platform !== 'linux', mac: process.platform === 'darwin' })
     const open = (url: string, background = false, window = false, profile?: string) => { if (!host!.isDestroyed()) host!.send('web:open', { guestId: (tabOf(wc) ?? wc).id, url, ...(background ? { background: true } : {}), ...(window ? { window: true } : {}), ...(profile ? { profile } : {}) }) }
     const run: Record<string, () => void> = {
       'open-link': () => open(p.linkURL, true), // Chrome: "Open link in new tab" opens behind the current one
@@ -119,14 +127,15 @@ export function installWebMenu(wc: WebContents, bot: boolean): void {
       back: () => wc.navigationHistory.goBack(), forward: () => wc.navigationHistory.goForward(), reload: () => wc.reload(),
       print: () => wc.print(), inspect: () => { showDevTools(wc); wc.inspectElement(p.x, p.y) },
     }
-    const tpl = (i: MenuItem): MenuItemConstructorOptions => i.separator ? { type: 'separator' } : i.submenu ? { label: i.label, submenu: i.submenu.map(tpl) } : { label: i.label, enabled: i.enabled !== false, ...(i.checked !== undefined ? { type: 'checkbox' as const, checked: i.checked } : {}), click: () => {
+    const tpl = (list: MenuItem[]): MenuItemConstructorOptions[] => toTemplate(list, (i) => {
       if (i.id.startsWith('spell:')) wc.replaceMisspelling(p.dictionarySuggestions[Number(i.id.slice(6))]!)
       else if (i.id.startsWith('lang:')) { const c = i.id.slice(5), cur = wc.session.getSpellCheckerLanguages(); wc.session.setSpellCheckerLanguages(cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]) }
       else if (i.id.startsWith('open-link-as:')) { const id = i.id.slice(13); if (id === DEFAULT_PROFILE || (isNamedProfileId(id) && profileKnown(id))) open(p.linkURL, false, true, id) }
       else if (i.id.startsWith('dir:')) void wc.executeJavaScript(`(()=>{const e=document.activeElement;if(e){const d=${JSON.stringify(i.id.slice(4))};d==='auto'?e.removeAttribute('dir'):e.dir=d}})()`, true).catch(() => undefined)
+      else if (i.id === 'lookup') wc.showDefinitionForSelection()
       else run[i.id]?.()
-    } }
-    Menu.buildFromTemplate(items.map(tpl)).popup({ window: win })
+    })
+    Menu.buildFromTemplate(tpl(items)).popup({ window: win, frame: p.frame ?? undefined })
   })
   wc.on('before-input-event', (e, input) => {
     const mac = process.platform === 'darwin', k = devKeyAction(input, mac)

@@ -2,9 +2,9 @@ import { quitOnSignal } from './signalQuit'
 import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, MenuItem, protocol, shell, type MenuItemConstructorOptions } from 'electron'
-import { appendToMenu, moveCloseAccelerator, type MenuTpl } from './menuLogic'
-import { menuTpl } from './menuTpl'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, shell, systemPreferences, type MenuItemConstructorOptions } from 'electron'
+import { type MenuTpl } from './menuLogic'
+import { buildAppMenu } from './appMenu'
 import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell, withRtcStub } from './canvas'
 import { stopAll } from './control'
 import { installCrashReporting } from './crashes'
@@ -46,9 +46,9 @@ import { installWebGuard } from './web'
 import { installDownloads } from './downloads'
 import { confirmQuit, installAuthPrompt, quitState } from './pageDialogs'
 import { installHtmlPages } from './htmlPages'
-import { installAppKeys, installMenu, patchMenu } from './appKeys'
+import { effectiveChord, getMenuState, installAppKeys, installMenu, patchMenu, replayChord, setMenuState } from './appKeys'
 import { msg, t } from '../shared/i18n'
-import { BAR_ITEM, bookmarksSubmenu, withBookmarks } from './bookmarksMenuLogic'
+import { withBookmarks } from './bookmarksMenuLogic'
 import { startBotRelay } from './botRelay'
 
 /** `--user-data-dir` from argv. Chromium applies it before JS; `setName` then rewrites userData onto the owner's Boathouse folder. */
@@ -78,7 +78,7 @@ function pinUserData(): void {
   }
 }
 pinUserData()
-app.setAboutPanelOptions({ applicationName: 'Tabs', credits: 'Everything is a tab' })
+app.setAboutPanelOptions({ applicationName: 'Tabs', applicationVersion: app.getVersion(), version: app.getVersion(), copyright: 'Everything is a tab', credits: 'Everything is a tab', iconPath: join(__dirname, '../../build/icon.png') })
 
 /** Throwaway Electron (Playwright). Must not take the owner's instance lock or boathouse:// handler. */
 const e2e = process.env.BOATHOUSE_E2E === '1'
@@ -154,6 +154,8 @@ function open(): BrowserWindow {
   // An editor's beforeunload must not veto a real quit; its keepalive draft save runs during unload while the server is still up.
   win.webContents.on('will-prevent-unload', (e) => { if (lifecycle.isQuitting) e.preventDefault() })
   win.on('closed', () => { mainWindow = null })
+  win.on('enter-full-screen', () => setMenuState({ fullscreen: true }))
+  win.on('leave-full-screen', () => setMenuState({ fullscreen: false }))
   win.on('focus', dismissAll)
   return win
 }
@@ -253,7 +255,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     lockDownSession()
     installPreviewGuard(() => appOrigins(serverUrl()))
     installWebGuard(() => [serverUrl()])
-    installAppKeys()
+    installAppKeys(() => mainWindow)
     if (!e2e) installOnFirstLaunch(realDeps({ packaged: app.isPackaged, resources: process.resourcesPath, repoRoot: repoRoot() }), dataFile('cli-command-offered'))
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
@@ -275,110 +277,31 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     desktopPlugins.setEnabled('meetings', true)
     desktopPlugins.setEnabled('coding', true)
     void ready.then(() => syncDesktopPlugins())
+    if (process.platform === 'darwin') { try { systemPreferences.setUserDefault('NSWindowAllowsAutomaticTabbing', 'boolean', false as never) } catch { /* spike NM-016: the write is unverified, the Window menu's Show Tab Bar cannot be read from main */ } }
     const win = open()
     if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
     if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
     if (pendingJoin) (void handleJoinLink(pendingJoin), (pendingJoin = null))
     createTray(showMain, quit)
-    // Dev mode in the View menu. registerAccelerator:false only displays the shortcut; the renderer's keydown (or this click) is the single toggle path.
-    const menu = Menu.getApplicationMenu()
-    if (menu && appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ type: 'separator' }), () => new MenuItem({ label: msg('Dev mode'), accelerator: 'CmdOrCtrl+Alt+Shift+D', registerAccelerator: false, click: () => navigate('dev:toggle') }))) Menu.setApplicationMenu(menu)
-    // View > Toggle Sidebar: hides the rail (the renderer owns the state; the label can't track it).
-    if (menu && appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ label: msg('Toggle Sidebar'), accelerator: 'CmdOrCtrl+B', registerAccelerator: false, click: () => navigate('rail:toggle') }))) Menu.setApplicationMenu(menu)
-    // History menu (Chrome's): Back, Forward and the full History page (the renderer owns ⌘Y, so the accelerator is display only).
-    if (menu) {
-      const at = menu.items.findIndex((i) => i.role === 'window')
-      menu.insert(at < 0 ? menu.items.length : at, new MenuItem({ label: msg('History'), submenu: [
-        { label: msg('Back'), accelerator: 'CmdOrCtrl+[', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'back') },
-        { label: msg('Forward'), accelerator: 'CmdOrCtrl+]', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'forward') },
-        { type: 'separator' },
-        { label: msg('Show Full History'), accelerator: 'CmdOrCtrl+Y', registerAccelerator: false, click: () => navigate('history:open') },
-        { label: msg('Downloads'), accelerator: 'CmdOrCtrl+Shift+J', registerAccelerator: false, click: () => navigate('downloads:open') },
-      ] }))
-      Menu.setApplicationMenu(menu)
-    }
-    // Bookmarks menu (Chrome's), after History: the renderer sends its bookmarks and the bar state, and the submenu is rebuilt from them. Accelerators are display only (the renderer owns ⌘D, ⌘⇧D, ⌘⇧B, ⌘⌥B).
+    // The menu bar (appMenu.ts): one explicit template; chord items replay their key into the window, the rest send the same IPC the old appends did. Bookmarks and rebinds rebuild it (appKeys.ts).
     const bm = (act: string) => navigate(`bookmarks:${act}`)
-    if (menu) {
-      const at = menu.items.findIndex((i) => i.role === 'window')
-      menu.insert(at < 0 ? menu.items.length : at, new MenuItem({ label: msg('Bookmarks'), submenu: bookmarksSubmenu([], false, bm) as MenuItemConstructorOptions[] }))
-      appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ label: BAR_ITEM, type: 'checkbox', checked: false, accelerator: 'CmdOrCtrl+Shift+B', registerAccelerator: false, click: () => bm('bar') }))
-      Menu.setApplicationMenu(menu)
-    }
+    const web = (d: string) => mainWindow?.webContents.send('web:nav', d)
+    const quitItem: MenuItemConstructorOptions = process.platform === 'darwin'
+      ? holdToQuit({ label: msg('Quit Tabs'), accelerator: 'Command+Q' }, { enabled: () => state.warnBeforeQuit && !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !quitState.signal, hint: () => mainWindow?.webContents.send('desktop:quitHint'), quit: () => app.quit(), mode: () => state.quitMode })
+      : { role: 'quit' }
+    installMenu(buildAppMenu({
+      mac: process.platform === 'darwin', packaged: app.isPackaged, quit: quitItem, flags: state,
+      state: getMenuState, chord: (id) => { showMain(); replayChord(mainWindow, effectiveChord(id)) }, key: (c) => { showMain(); replayChord(mainWindow, c) },
+      nav: navigate, web, bookmark: bm, openFile: () => void openHtmlFile(),
+      updatesFromMenu: () => void checkFromMenu(mainWindow), updatesNow: () => void checkForUpdatesNow(mainWindow),
+      revealLogs: () => shell.showItemInFolder(logsDir()), reportIssue: () => void shell.openExternal('https://github.com/natejly/tabs/issues/new'), openHelp: () => void shell.openExternal('https://github.com/natejly/tabs#readme'),
+      toggleSpell: () => { const s = mainWindow?.webContents.session; if (s) s.spellCheckerEnabled = !s.spellCheckerEnabled }, emoji: () => app.showEmojiPanel(),
+      devReload: () => mainWindow?.webContents.reload(), devTools: () => mainWindow?.webContents.toggleDevTools(),
+    }) as MenuTpl[], app.isPackaged)
     ipcMain.on('bookmarks:menu', (e, items: unknown, bar: unknown) => {
       if (e.sender !== mainWindow?.webContents || !Array.isArray(items) || items.length > 20_000) return
       patchMenu((m) => withBookmarks(m, items as Parameters<typeof withBookmarks>[1], bar === true, bm))
     })
-    // Tab menu (Chrome's): acts on the front tab through the strip (BrowserStrip.tsx act); accelerators are display only (the renderer owns the keys).
-    if (menu) {
-      const tab = (a: string) => () => mainWindow?.webContents.send('web:nav', `tab:${a}`)
-      const t = (label: string, a: string, accelerator?: string) => ({ label, click: tab(a), ...(accelerator ? { accelerator, registerAccelerator: false } : {}) })
-      const at = menu.items.findIndex((i) => i.label === 'History')
-      menu.insert(at < 0 ? menu.items.length : at, new MenuItem({ label: msg('Tab'), submenu: [
-        t(msg('New Tab'), 'new', 'CmdOrCtrl+T'), t(msg('New Tab to the Right'), 'new-right'), t(msg('Reopen Closed Tab'), 'reopen', 'CmdOrCtrl+Shift+T'),
-        { type: 'separator' }, t(msg('Duplicate Tab'), 'duplicate'), t(msg('Pin Tab'), 'pin'), t(msg('Mute Site'), 'mute'), t(msg('Reload Tab'), 'reload'), t(msg('Hard Reload Tab'), 'hard-reload'),
-        { type: 'separator' }, t(msg('Select Next Tab'), 'next', 'CmdOrCtrl+Shift+]'), t(msg('Select Previous Tab'), 'prev', 'CmdOrCtrl+Shift+['), t(msg('Move Tab Left'), 'move-left', 'Ctrl+Shift+PageUp'), t(msg('Move Tab Right'), 'move-right', 'Ctrl+Shift+PageDown'),
-        { type: 'separator' }, t(msg('Close Tab'), 'close', 'CmdOrCtrl+W'), t(msg('Close Other Tabs'), 'close-others'), t(msg('Close Tabs to the Right'), 'close-right'),
-        { type: 'separator' }, t(msg('Clear Cookies for This Site'), 'clear-cookies'), t(msg('Clear Cache'), 'clear-cache'),
-        { type: 'separator' }, { label: msg('Home'), accelerator: 'CmdOrCtrl+Shift+H', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'home') },
-      ] }))
-      Menu.setApplicationMenu(menu)
-    }
-    // Chrome's File / View / Help / app-menu items. Page actions go to the front Browser tab over web:nav (WebTab.tsx); accelerators are display only (the renderer or the guest owns the keys).
-    const web = (d: string) => () => mainWindow?.webContents.send('web:nav', d)
-    const item = (label: string, click: () => void, accelerator?: string) => () => new MenuItem({ label, click, ...(accelerator ? { accelerator, registerAccelerator: false } : {}) })
-    const sep = () => new MenuItem({ type: 'separator' })
-    if (menu) {
-      appendToMenu(menu.items, 'fileMenu', sep, item(msg('New Window'), () => navigate('browser:window'), 'CmdOrCtrl+Alt+N'), item(msg('New Private Window'), () => navigate('browser:private-window'), 'CmdOrCtrl+Alt+Shift+N'), sep, item(msg('Open File…'), () => void openHtmlFile(), 'CmdOrCtrl+Alt+O'), item(msg('Open Location…'), web('open-location')), sep, item(msg('Save Page As…'), web('save-page')), item(msg('Save as PDF…'), web('save-pdf')), item(msg('Print…'), web('print'), 'CmdOrCtrl+P'))
-      const full = new MenuItem({ label: msg('Always Show Full URLs'), type: 'checkbox', checked: state.showFullUrls, click: () => navigate('pref:full-urls') })
-      appendToMenu(menu.items, 'viewMenu', sep, () => full)
-      appendToMenu(menu.items, 'viewMenu', sep, item(msg('Stop'), web('stop')), item(msg('Hard Reload'), web('hard-reload'), 'CmdOrCtrl+Shift+R'),
-        () => new MenuItem({ label: msg('Developer'), submenu: [
-          { label: msg('View Source'), accelerator: 'CmdOrCtrl+Alt+U', registerAccelerator: false, click: web('source') },
-          { label: msg('JavaScript Console'), accelerator: 'CmdOrCtrl+Alt+J', registerAccelerator: false, click: web('console') },
-          { label: msg('Inspect Elements'), accelerator: 'CmdOrCtrl+Alt+C', registerAccelerator: false, click: web('inspect-pick') },
-        ] }))
-      // Zoom is the page's, as Chrome's: Electron's own zoom roles resize the app, so they go and these step the front Browser tab (Chrome's list, per site). The accelerators work from anywhere in the window; with a page focused its own key handler runs first.
-      const viewItems = menu.items.find((i) => i.role?.toLowerCase() === 'viewmenu')?.submenu?.items ?? []
-      for (const i of viewItems) if (/^(zoomin|zoomout|resetzoom)$/i.test(i.role ?? '')) { i.visible = false; i.enabled = false }
-      appendToMenu(menu.items, 'viewMenu', sep, () => new MenuItem({ label: msg('Actual Size'), accelerator: 'CmdOrCtrl+0', click: web('zoom-reset') }), () => new MenuItem({ label: msg('Zoom In'), accelerator: 'CmdOrCtrl+Plus', click: web('zoom-in') }), () => new MenuItem({ label: msg('Zoom Out'), accelerator: 'CmdOrCtrl+-', click: web('zoom-out') }))
-      appendToMenu(menu.items, 'help', item('Report an Issue…', () => void shell.openExternal('https://github.com/natejly/tabs/issues/new')))
-      const app0 = menu.items[0]?.submenu
-      appendToMenu(menu.items, 'window', sep, item('Downloads', () => navigate('downloads:open'), 'CmdOrCtrl+Shift+J'), item('Task Manager', () => navigate('taskmanager:open')))
-      appendToMenu(menu.items, 'help', item('Check for Updates…', () => void checkForUpdatesNow(mainWindow)))
-      if (process.platform === 'darwin' && app0) {
-        const prefs = [new MenuItem({ type: 'separator' }), new MenuItem({ label: msg('Clear Browsing Data…'), accelerator: 'CmdOrCtrl+Shift+Backspace', registerAccelerator: false, click: () => navigate('settings:browser#general.browser-history') }), new MenuItem({ label: msg('Import Bookmarks and Settings…'), click: () => navigate('settings:browser') }), new MenuItem({ label: msg('Warn Before Quitting'), type: 'checkbox', checked: state.warnBeforeQuit, click: () => navigate('pref:warn-quit') })]
-        const at2 = app0.items.findIndex((i) => i.role === 'services')
-        prefs.forEach((m, n) => app0.insert(Math.max(at2, 1) + n, m))
-      }
-      if (process.platform === 'darwin' && app0) { const at = app0.items.findIndex((i) => i.role === 'services'); app0.insert(Math.max(at, 1) - 0, new MenuItem({ label: msg('Settings…'), accelerator: 'CmdOrCtrl+,', registerAccelerator: false, click: () => navigate('settings') })) }
-      // Check for Updates… in the Mac app menu (Help has it on every platform): one native dialog per outcome (updater.ts).
-      if (process.platform === 'darwin' && app0) { const at = app0.items.findIndex((i) => i.role === 'about'); app0.insert(Math.max(at + 1, 1), new MenuItem({ label: msg('Check for Updates…'), click: () => void checkFromMenu(mainWindow) })) }
-      Menu.setApplicationMenu(menu)
-    }
-    // Edit > Paste as Text (⌘⇧V): plain-text paste into the focused field (the role acts on whichever window has focus).
-    // Edit > Find (Chrome's): the front Browser tab's find bar; accelerators are display only (the tab and the chord table own the keys).
-    if (menu && appendToMenu(menu.items, 'editMenu', () => new MenuItem({ label: msg('Find'), submenu: [
-      { label: msg('Find…'), accelerator: 'CmdOrCtrl+F', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'find') },
-      { label: msg('Find Next'), accelerator: 'CmdOrCtrl+G', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'find-next') },
-      { label: msg('Find Previous'), accelerator: 'CmdOrCtrl+Shift+G', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'find-prev') },
-      { label: msg('Use Selection for Find'), accelerator: 'CmdOrCtrl+E', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'find-sel') },
-    ] }))) Menu.setApplicationMenu(menu)
-    if (menu && appendToMenu(menu.items, 'editMenu', () => new MenuItem({ label: msg('Paste as Text'), role: 'pasteAndMatchStyle', accelerator: 'CmdOrCtrl+Shift+V' }))) Menu.setApplicationMenu(menu)
-    // Help > Reveal logs: where server.log and the desktop log live, for bug reports.
-    const help = menu?.items.find((i) => i.role === 'help')?.submenu
-    if (menu && help) {
-      help.append(new MenuItem({ label: msg('Reveal logs'), click: () => shell.showItemInFolder(logsDir()) }))
-      Menu.setApplicationMenu(menu)
-    }
-    // Cmd+W belongs to the renderer (it closes the open chat thread, never the window): Close Window moves to Cmd+Shift+W. Rebuilt from the live menu so the Dev mode and Reveal logs items above survive.
-    const live = Menu.getApplicationMenu()
-    if (live) {
-      const tpl = (it: MenuItem): MenuItemConstructorOptions => it.role === 'quit' && process.platform === 'darwin'
-        ? holdToQuit({ label: it.label.replace(/Boathouse/g, 'Tabs'), accelerator: it.accelerator ?? 'Command+Q', role: 'quit' }, { enabled: () => state.warnBeforeQuit && !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !quitState.signal, hint: () => mainWindow?.webContents.send('desktop:quitHint'), quit: () => app.quit(), mode: () => state.quitMode })
-        : menuTpl(it)
-      installMenu(moveCloseAccelerator(live.items.map(tpl) as MenuTpl[]))
-    }
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll().catch(() => {}))
     const q = quick.start()
     if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
