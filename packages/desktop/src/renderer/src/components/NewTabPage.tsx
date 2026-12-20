@@ -141,6 +141,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     <div className="ntp" data-testid="newtab" onKeyDown={onKey}>
       <div className="ntp-col">
         <AddressBar value={text + comp} onChange={type} inputRef={input} label="Search or type an address" placeholder={addressPlaceholder(settings.searchEngine)}
+          onPasteGo={(t) => { const w = webTarget(t, settings.searchEngine); if (w) onPick({ do: 'web', url: w.url }, 'open') }}
           inputProps={{ autoFocus: true, role: 'combobox', 'aria-expanded': true, 'aria-controls': listId, 'aria-activedescendant': all.length ? `${listId}-${idx}` : undefined, 'aria-autocomplete': 'both' }} />
         <div id={listId} role="listbox" aria-label="Choices" className="ntp-sections">
           {sections.map((s) => (

@@ -148,6 +148,7 @@ const api: DesktopApi = {
     suggest: (t) => ipcRenderer.invoke('chromeOwner:suggest', t),
     clearHistory: () => ipcRenderer.invoke('chromeOwner:clearHistory'),
   },
+  omnibox: { suggest: (engine, q) => ipcRenderer.invoke('omnibox:suggest', engine, q), clipboardText: () => ipcRenderer.invoke('omnibox:clipboardText') },
   openWidgetUrl: (url) => ipcRenderer.invoke('desktop:openWidgetUrl', url),
   saveDelivered: (key, name, data) => ipcRenderer.invoke('desktop:saveDelivered', key, name, data),
   exportDoc: (name, format, payload, assets) => ipcRenderer.invoke('desktop:exportDoc', name, format, payload, assets),
