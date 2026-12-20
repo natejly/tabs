@@ -1,10 +1,11 @@
-import type { CursorStatus } from '@boathouse/protocol'
+import type { PlanWindow, CursorStatus } from '@boathouse/protocol'
+import { parseCliLimits } from '../usage/cliLimits.js'
 import type { Ctx } from '../../ctx.js'
 import { engineChanged } from '../claude-code/clistate.js'
 import { cursorVersion, forgetCursorLookup, forgetHelp, NOT_INSTALLED, resolveCursor, runCursor, SIGNED_OUT } from './cli.js'
 import { FALLBACK_MODELS, parseModels, type Listed } from './models.js'
 
-interface Raw { at: number; installed: boolean; version?: string; path?: string; signedIn?: boolean; account?: string; models?: Listed[]; error?: string }
+interface Raw { at: number; installed: boolean; version?: string; path?: string; signedIn?: boolean; account?: string; windows?: PlanWindow[]; models?: Listed[]; error?: string }
 const TTL = 60_000
 let raw: Raw | undefined
 let refreshing: Promise<void> | undefined
@@ -33,7 +34,8 @@ async function probe(): Promise<Raw> {
   if (st.failed) return { ...base, error: (text.trim().split('\n')[0] || 'Cursor did not answer `cursor-agent status`.').slice(0, 200) }
   let models = parseModels((await runCursor(bin, ['models'])).out)
   if (!models.length) models = parseModels((await runCursor(bin, ['--list-models'])).out)
-  return { ...base, signedIn: true, ...(s.account ? { account: s.account } : {}), models: models.length ? models : FALLBACK_MODELS }
+  const windows = parseCliLimits(text) // unverified: the CLI documents no usage readout, so this only fires when its status text carries a percentage line
+  return { ...base, signedIn: true, ...(s.account ? { account: s.account } : {}), ...(windows.length ? { windows } : {}), models: models.length ? models : FALLBACK_MODELS }
 }
 
 function derive(ctx: Ctx, r: Raw | undefined): CursorStatus {
@@ -43,7 +45,7 @@ function derive(ctx: Ctx, r: Raw | undefined): CursorStatus {
   if (!r.installed) return { state: 'not_installed', hint: NOT_INSTALLED, ...base }
   if (r.error) return { state: 'error', hint: r.error, ...more, ...base }
   if (!r.signedIn) return { state: 'signed_out', hint: SIGNED_OUT, ...more, ...base }
-  return { state: 'ready', ...more, ...(r.account ? { account: r.account } : {}), ...base, models: r.models ?? FALLBACK_MODELS }
+  return { state: 'ready', ...more, ...(r.account ? { account: r.account } : {}), ...(r.windows?.length ? { windows: r.windows } : {}), ...base, models: r.models ?? FALLBACK_MODELS }
 }
 
 const refresh = (): Promise<void> => (refreshing ??= probe().then((r) => { raw = r }).catch(() => {}).finally(() => { refreshing = undefined }))
