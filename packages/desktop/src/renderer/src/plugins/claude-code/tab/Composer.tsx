@@ -2,7 +2,9 @@ import { engineLabel, codeCommands, filterCommands, type CodeMentionModel, type 
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
-import { emit, on } from '../../../lib/bus'
+import { emit, on, requestCodeComposer } from '../../../lib/bus'
+import { sessionVariant } from '../../../lib/sendVariants'
+import { primeStartBox } from '../../../components/NewTabCoding'
 import { confirmCodeMode } from '../../../lib/codeMode'
 import { getDraft, setDraft } from '../../../lib/composerDrafts'
 import { sessionDraftKey } from './draftKey'
@@ -195,7 +197,9 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     if (c.action === 'goal') { if (!arg) { att.setNotice('Say what done looks like, like "/goal all tests pass". "/goal clear" removes it.'); return false } return sendGoal(/^(clear|off|none)$/i.test(arg) ? null : arg) }
     return onSend(typed, false) // the engine's own command or a skill: `/<name> args` as the message
   }
-  const go = async (steer0: boolean) => {
+  /** ⌘⌥↵ (or ⌘↵ while idle): after the message is accepted, open the start box on this session's project, engine and model for the next one. */
+  const openNext = () => { primeStartBox({ repoId: s.repoId, engine: s.engine, botId: s.agentId, ...(s.model ? { model: s.model } : {}) }); requestCodeComposer(s.agentId) }
+  const go = async (steer0: boolean, next = false) => {
     setEditing(null)
     const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues
     const t = text.trim()
@@ -220,10 +224,10 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     const models = keptModels(t, pickedModels), prNums = keptPrs(t, pickedPrs)
     // Words alone clear at once so the next message can be typed and sent while this one is in flight; a refusal puts them back unless something new was typed. Attachments keep the old order: cleared only once accepted.
     const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}), ...(models.length ? { models } : {}), ...(prNums.length ? { prs: prNums } : {}) }
-    if (att.ids.length) { if (await onSend(msg, steer, extras)) { clearSent(s.id); setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.clear(); att.setNotice(null) }; return }
+    if (att.ids.length) { if (await onSend(msg, steer, extras)) { if (next) openNext(); clearSent(s.id); setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.clear(); att.setNotice(null) }; return }
     const [r0, p0] = [refs, picked]
     setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.setNotice(null); if (sentReviews) clearSent(s.id)
-    if (!(await onSend(msg, steer, extras))) { for (const { id: _id, ...r } of reviews) addReview(s.id, r); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } // the words stay in the transcript as a failed send with Retry
+    if (!(await onSend(msg, steer, extras))) { for (const { id: _id, ...r } of reviews) addReview(s.id, r); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } else if (next) openNext() // the words stay in the transcript as a failed send with Retry
   }
   const stash = useComposerStash({
     mac,
@@ -290,7 +294,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
             e.preventDefault()
             const now = e.metaKey || e.ctrlKey
             if (now && !text.trim() && !att.ids.length) { if (running && (queued ?? 0) > 0) onSendQueued?.(); return } // Claude Code's chat:sendNow with nothing typed: flush what is queued; nothing to do while idle
-            void go(now)
+            void go(now, !!sessionVariant(e, mac, !!running))
           } }}
       />
       {scratchDlg?.kind === 'project' && <TurnIntoProjectDialog s={s} name={scratchDlg.name} onClose={() => setScratchDlg(null)} onDone={(line) => { setGit({ text: line }); emit('code:update', { sessionId: s.id }) }} />}
