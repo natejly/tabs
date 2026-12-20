@@ -13,6 +13,7 @@ import { RowSession } from './ToolThumbs'
 import { PartialRow } from './CcParts'
 import { collectImages, Lightbox, type LbItem } from './Lightbox'
 import { SentFile } from './ComposerExtras'
+import { ReviewSelection } from './ReviewSelection'
 import { MediaRow } from './MediaRow'
 import { McpAppCard } from '../../mcp/McpAppCard'
 import { PlainMarkdown } from './PlainMarkdown'
@@ -176,6 +177,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   [list, ranges, session, sessionId, hasBot, name, planDone, fresh, hasDiff, diff, known, hasQueued, queuedAct, fg, live, rw, cardBelow])
   return (
     <div className="ct-scroll-wrap">
+    {sessionId && <ReviewSelection root={box} sid={sessionId} mode="reply" />}
     <div className="ct-scroll" data-own-scroll ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40 }); lastTop.current = b.scrollTop; if (sessionId) keepScroll(sessionId, b.scrollTop, stick.current) }}>
       <RowSession.Provider value={sessionId}>
       <div className="ct-lane" ref={lane} onClick={(e) => { const c = lane.current && collectImages(lane.current, e.target); if (c) setLb(c) }} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
