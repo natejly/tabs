@@ -1,4 +1,4 @@
-import { deleteBotsItCreates, expect, openBotChat, test } from '../fixtures'
+import { deleteBotsItCreates, expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -34,7 +34,7 @@ test('todo dock: docked above the composer, collapsed by default, expands capped
   const box = page.getByRole('textbox', { name: 'Message' })
   for (let i = 0; i < 4; i++) {
     await box.fill('dock demo'); await box.press('Enter')
-    if (await page.locator('.bubble.user', { hasText: 'dock demo' }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
+    if (await page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: 'dock demo' }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
   }
   await expect(dock(page)).toBeVisible({ timeout: 20_000 })
 
@@ -43,7 +43,7 @@ test('todo dock: docked above the composer, collapsed by default, expands capped
     await expect(bar(page)).toContainText('Find venues near the office')
     await expect(bar(page)).toContainText('0 of 7')
     await expect(dock(page).locator('.sp-row')).toHaveCount(0)
-    const d = (await dock(page).boundingBox())!, c = (await page.locator('.composer').boundingBox())!, chat = (await page.locator('.chat').first().boundingBox())!
+    const d = (await dock(page).boundingBox())!, c = (await page.locator(`${SHOWN_CHAT} .composer`).boundingBox())!, chat = (await shownChat(page).root.first().boundingBox())!
     expect(d.y + d.height, 'above the composer').toBeLessThanOrEqual(c.y + 1)
     expect(d.y, 'inside the chat').toBeGreaterThanOrEqual(chat.y)
     expect(d.width, 'in the column').toBeLessThanOrEqual(960)
@@ -61,7 +61,7 @@ test('todo dock: docked above the composer, collapsed by default, expands capped
     expect(m.fs).toBe('13px'); expect(m.h).toBeGreaterThanOrEqual(28); expect(m.h).toBeLessThan(48)
     expect(m.body).toBeLessThanOrEqual(m.chat * 0.4 + 1)
     expect(m.radius).toBe('12px')
-    const d = (await dock(page).boundingBox())!, c = (await page.locator('.composer').boundingBox())!
+    const d = (await dock(page).boundingBox())!, c = (await page.locator(`${SHOWN_CHAT} .composer`).boundingBox())!
     expect(d.y + d.height, 'expanded still above the composer').toBeLessThanOrEqual(c.y + 1)
     await shot(page, theme, 'dock-expanded')
   })

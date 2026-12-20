@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { openCodingAgents, openSettingsPage } from '../settingsNav'
 import { openStagePanel, showChat } from '../stage'
 
@@ -95,7 +95,7 @@ test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one co
   await started('Codex approve')
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'Codex approve')?.engine, { timeout: 60_000 }).toBe('codex')
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'Codex approve')?.waiting?.toolName, { timeout: 60_000 }).toBe('Bash')
-  const card = page.locator('.approval.pending').filter({ hasText: 'echo codex-approved' })
+  const card = page.locator(`${SHOWN_CHAT} .approval.pending`).filter({ hasText: 'echo codex-approved' })
   await expect(card).toBeVisible()
   await expect(card.locator('.approval-context')).toContainText('Codex') // the context line names the engine (#1181)
   expect((await sessions()).find((x) => x.title === 'Codex approve')?.waiting?.detail).toContain('echo codex-approved') // the exact command is what the owner is asked about
@@ -121,7 +121,7 @@ test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one co
   await started('Codex long')
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'Codex long')?.waiting?.toolName, { timeout: 60_000 }).toBe('Bash')
   await showChat(page)
-  await page.locator('.approval.pending').first().getByRole('button', { name: 'Approve', exact: true }).dispatchEvent('click')
+  await page.locator(`${SHOWN_CHAT} .approval.pending`).first().getByRole('button', { name: 'Approve', exact: true }).dispatchEvent('click')
   await expect.poll(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').trim() !== '', { timeout: 30_000 }).toBe(true)
   const cmd = Number(readFileSync(pidFile, 'utf8').trim())
   const long = (await sessions()).find((s) => s.title === 'Codex long')!

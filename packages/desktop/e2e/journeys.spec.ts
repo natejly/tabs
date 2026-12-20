@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page, TestInfo } from '@playwright/test'
 import { GOLDEN } from '../../../scripts/genui-bench/golden'
-import { deleteBotsItCreates, expect, test, openBotChat } from './fixtures'
+import { deleteBotsItCreates, expect, test, openBotChat, shownChat, SHOWN_CHAT } from './fixtures'
 import { PANE, openSessionTab, openStagePanel, showChat } from './stage'
 
 /**
@@ -71,13 +71,13 @@ test('journey 1: new bot opens a chat where the Bot greets you, with no starter 
 })
 
 const send = async (page: Page, text: string) => {
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(text)
   await box.press('Enter')
 }
 /** The fake model echoes the owner's text (after a context prefix), so the text shows up twice once the turn is done. */
 const echoed = async (page: Page, text: string) => {
-  await expect.poll(() => page.locator('.transcript').innerText().then((t) => t.split(text).length - 1), { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
+  await expect.poll(() => page.locator(`${SHOWN_CHAT} .transcript`).innerText().then((t) => t.split(text).length - 1), { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
   await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0)
 }
 
@@ -139,15 +139,15 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await send(page, 'double one')
     await send(page, 'double two')
     await send(page, 'correction: I meant three')
-    await expect(page.locator('.transcript')).toContainText('double two', { timeout: 20_000 })
-    await expect(page.locator('.transcript')).toContainText('I meant three')
-    await expect(page.locator('.composer')).toBeVisible()
+    await expect(page.locator(`${SHOWN_CHAT} .transcript`)).toContainText('double two', { timeout: 20_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .transcript`)).toContainText('I meant three')
+    await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
     await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0, { timeout: 30_000 })
     await shot('double-text')
     // reaction + reply
-    const reply = page.locator('.transcript').getByText('Mock reply:').first()
+    const reply = page.locator(`${SHOWN_CHAT} .transcript`).getByText('Mock reply:').first()
     // the bar of the hovered reply itself: an earlier message's bar sits first in the DOM and is covered by its neighbours
-    const bar = page.locator('.assistant.msg').filter({ hasText: 'Mock reply:' }).first().locator('.reaction-bar')
+    const bar = page.locator(`${SHOWN_CHAT} .assistant.msg`).filter({ hasText: 'Mock reply:' }).first().locator('.reaction-bar')
     await reply.hover()
     await expect(bar).toBeVisible()
     await shot('hover-bar')
@@ -175,9 +175,9 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await expect(page.locator('.quote-line').first()).toBeVisible({ timeout: 20_000 })
     await shot('reply-sent')
     // question card: multi-select
-    await page.locator('.composer textarea').fill('quiz me multi')
-    await page.locator('.composer button.send').click()
-    const t = page.locator('.transcript')
+    await shownChat(page).box.fill('quiz me multi')
+    await page.locator(`${SHOWN_CHAT} .composer button.send`).click()
+    const t = page.locator(`${SHOWN_CHAT} .transcript`)
     await expect(t.getByText('Which days work?')).toBeVisible({ timeout: 20_000 })
     await expect(t.getByText('Which days work?')).toBeInViewport() // sending scrolls back to the newest even after scrolling up to react to an old message
     await shot('question-multi')
@@ -188,8 +188,8 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await expect(t.getByText('Monday, Wednesday').first()).toBeVisible()
     await shot('question-multi-answered')
     // question card: single + Other free text
-    await page.locator('.composer textarea').fill('quiz me single')
-    await page.locator('.composer button.send').click()
+    await shownChat(page).box.fill('quiz me single')
+    await page.locator(`${SHOWN_CHAT} .composer button.send`).click()
     await expect(t.getByText('Pick a tone')).toBeVisible({ timeout: 20_000 })
     await shot('question-single')
     await t.getByLabel('Other answer').fill('Playful')
@@ -212,12 +212,12 @@ test('journey 4: genui card in chat, open in panel', async ({ page, env }, info)
   await page.locator('.rail').waitFor()
   await openBot(page, 'Journey Gen')
   await send(page, GOLDEN.find((c) => c.id === 'sales-bar-chart')!.prompt)
-  const card = page.locator('.transcript .gu-card-chat:not([aria-busy]) .genui:not([data-streaming])').first()
+  const card = page.locator(`${SHOWN_CHAT} .transcript .gu-card-chat:not([aria-busy]) .genui:not([data-streaming])`).first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   const panel = page.locator('aside.stage')
   await expect(page.locator('.chat-stage[data-stage="on"]')).toHaveCount(0) // a fresh artifact no longer opens itself (#217); the card stays in the chat
   await shot('card-in-chat')
-  await page.getByRole('button', { name: 'Open in new tab' }).click()
+  await page.getByRole('button', { name: 'Open in panel' }).click()
   await expect(panel.locator('.genui')).toBeVisible()
   await shot('opened-in-panel')
   await page.keyboard.press('Escape')

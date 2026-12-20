@@ -146,7 +146,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     return () => { cancelled = true }
   }, [agentId, sessionId, add])
   useEffect(() => load(), [load])
-  useEffect(() => on('refresh-chat', () => load(true)), [load])
+  useEffect(() => on('refresh-chat', (d) => { const id = (d as { agentId?: string } | undefined)?.agentId; if (crew || !id || id === agentId) load(true) }), [load, agentId, crew]) // each kept-alive chat hears it: only the Bot it names refetches (a crew thread holds its members' cards, so it always does)
   const fetched = useRef(false)
   const viewedAt = useRef(Date.now()) // when this agent/session came into view: a reply made before it is history, not an arrival
   useEffect(() => { fetched.current = false; viewedAt.current = Date.now() }, [agentId, sessionId])
