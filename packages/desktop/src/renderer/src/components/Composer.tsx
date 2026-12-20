@@ -45,6 +45,7 @@ import { useViewActive } from './KeepAlive'
 import { useGlass } from '../lib/glass'
 import { showToast } from '../lib/toast'
 import { getDraft, setDraft } from '../lib/composerDrafts'
+import { useComposerStash } from './ComposerStash'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
@@ -451,6 +452,19 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   }
 
   const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
+  const stash = useComposerStash({
+    mac, glass,
+    snapshot: () => { const refs = docs.flatMap((d) => (d.ref ? [d.ref] : [])); return text.trim() || refs.length || images.length ? { text, docs: refs, images, meta: chips } : null },
+    apply: (d, expired) => {
+      setText((t) => (t.trim() && d.text ? `${t}\n\n${d.text}` : t || d.text))
+      setImages((c) => [...c, ...(d.images ?? [])])
+      setDocs((c) => [...c, ...((d.docs ?? []) as AttachmentRef[]).map((ref): Doc => ({ key: ref.id, name: ref.name, size: ref.size, kind: ref.kind, progress: 1, file: new File([], ref.name), ref }))])
+      setChips((c) => [...c, ...((d.meta ?? []) as MentionChip[]).filter((x) => !c.some((y) => y.id === x.id))])
+      if (expired) setAttachErr(`${expired} stashed file${expired === 1 ? '' : 's'} expired after 24 hours: attach again.`)
+      area.current?.focus()
+    },
+    clear: () => { setText(''); setImages([]); setDocs([]); setChips([]) },
+  })
   const hasContent = text.trim().length > 0 || images.length > 0 || ready.length > 0
   const actions = composerButtons(busy, hasContent)
   const stopShows = busy && !hasContent && !halted // the send button is Stop while a reply runs and the box is empty; typing turns it back into Send (steer)
@@ -533,6 +547,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
           {attachMenu && <ContextMenu x={attachMenu.x} y={attachMenu.y} onClose={() => setAttachMenu(null)} items={attachItems} />}
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
+          {stash.button}
           {!isCrew && <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />}
         </>}
         right={!isCrew ? <>
@@ -572,6 +587,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
             onKeyDown={(e) => {
               if ((e.key === 'v' || e.key === 'V') && e.shiftKey && (mac ? e.metaKey : e.ctrlKey)) pasteInline.current = true // ⌘/Ctrl+Shift+V pastes a long text inline
               if (isModeCycleKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); cycleMode(); return }
+              if (stash.onKeyDown(e)) return
               if (isPlanKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); togglePlan(); return }
               if (popup) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
