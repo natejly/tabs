@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
-import { LINK_COOLDOWN_MS, linkCooledDown, pageWebRtcPolicy, FILE_LINK_MAX, NET_ALLOW_MAX, fileLinkPrompt, isPageHash, mayServe, pageRequestVerdict, stillNet, pageCsp, typeOf, withNetAllowed } from '../shared/htmlPage'
+import { GuestNet, LINK_COOLDOWN_MS, linkCooledDown, pageWebRtcPolicy, FILE_LINK_MAX, NET_ALLOW_MAX, fileLinkPrompt, isPageHash, mayServe, pageRequestVerdict, stillNet, pageCsp, typeOf, withNetAllowed } from '../shared/htmlPage'
 import { SNIPPET_CSP, MAX_SNIPPET, MAX_SNIPPET_TOTAL, parseSnippetUrl, registerSnippet, snippetHtml } from '../main/canvas'
 
 const directives = (csp: string): Map<string, string[]> => new Map(csp.split(';').map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map((d) => [d[0]!, d.slice(1)] as const))
@@ -116,4 +116,23 @@ test('wiring: the page code actually calls the guards (removing a call fails her
   assert.match(web, /file \? pageWebRtcPolicy\(false\)/)
   assert.match(dlg, /linkCooledDown\(cancelled\.get/)
   assert.match(dlg, /cancelled\.set/)
+})
+
+test('GuestNet: a net-on page swapped for a net-off one has no network from the first moment of the swap', () => {
+  const g = new GuestNet()
+  assert.equal(g.allows(1), false, 'unknown guest is shut')
+  assert.equal(g.allows(undefined), false)
+  g.commit(1, true); assert.equal(g.allows(1), true)
+  g.start(1); assert.equal(g.allows(1), false, 'shut at navigation start, before the new page commits')
+  g.commit(1, false); assert.equal(g.allows(1), false)
+  g.commit(1, true); g.start(1); g.commit(1, true); assert.equal(g.allows(1), true, 'reopens only on commit')
+  g.drop(1); assert.equal(g.allows(1), false)
+})
+test('wiring: navigation start shuts the guest and the cancelled map is pruned', () => {
+  const src = (f: string) => readFileSync(new URL(`../main/${f}`, import.meta.url), 'utf8')
+  const pages = src('htmlPages.ts')
+  assert.match(pages, /'did-start-navigation'[^\n]*shut\(\)/)
+  assert.match(pages, /'will-navigate', shut/)
+  assert.match(pages, /guestNet\.commit\(/); assert.match(pages, /guestNet\.drop\(/); assert.match(pages, /!guestNet\.allows\(id\)/)
+  assert.match(src('pageDialogs.ts'), /cancelled\.delete\(wc\.id\)/)
 })

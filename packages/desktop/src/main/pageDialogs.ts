@@ -49,6 +49,7 @@ export function confirmExternal(wc: WebContents, url: string): void {
   if (asking) return // one prompt at a time: a page looping on location= must not stack dialogs
   asking = true
   const o = { type: 'question' as const, buttons: [t('Open'), t('Cancel')], defaultId: 1, cancelId: 1, title: t('Open link?'), message: scheme === 'tel' ? t('Call this number?') : t('Open {name}?', { name }), detail: url.slice(0, 200), ...(site ? { checkboxLabel: t('Always allow {site} to open {name} links', { site, name }) } : {}) }
+  if (!cancelHooked.has(wc.id)) { cancelHooked.add(wc.id); wc.once('destroyed', () => { cancelled.delete(wc.id); cancelHooked.delete(wc.id) }) } // pruned with the guest
   const w = winOf(wc)
   void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).finally(() => { asking = false }).then((r) => {
     if (r.response !== 0) return
@@ -59,6 +60,7 @@ export function confirmExternal(wc: WebContents, url: string): void {
 
 /** A file page (a Library or Finder-opened HTML file) wants a Browser tab at `url`: asked first with the whole address, so a script cannot hand data out in a URL unseen. One prompt at a time; a click is no consent to what a script chose. */
 let askingLink = false
+const cancelHooked = new Set<number>()
 const cancelled = new Map<number, number>() // guest id -> when the owner last cancelled its prompt
 export function confirmFileLink(wc: WebContents, url: string, open: () => void): void {
   const p = fileLinkPrompt(url)
@@ -66,7 +68,7 @@ export function confirmFileLink(wc: WebContents, url: string, open: () => void):
   askingLink = true
   const o = { type: 'question' as const, buttons: ['Open', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Open link?', ...p }
   const w = winOf(wc)
-  void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).finally(() => { askingLink = false }).then((r) => { if (r.response === 0) open(); else cancelled.set(wc.id, Date.now()) })
+  void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).finally(() => { askingLink = false }).then((r) => { if (r.response === 0) open(); else if (!wc.isDestroyed()) cancelled.set(wc.id, Date.now()) })
 }
 
 /** Quit while a download is running: ask once. True means go ahead. Not asked on a signal (the process must end) or with nothing running. */
