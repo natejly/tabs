@@ -288,6 +288,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.desktop.setTheme?.(settings.theme).catch(() => {})
     window.desktop.setGlass?.(settings.liquidGlass !== false).catch(() => {})
     applyLook(settings)
+    if (settings.theme !== 'system') return
+    const mq = matchMedia('(prefers-color-scheme: dark)') // System: repaint when the OS flips
+    const on = () => applyLook(settings)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
   }, [ready, settings.theme, settings.liquidGlass, settings.glassOpacity, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth])
 
   const refreshSettings = useCallback(async () => {
