@@ -26,6 +26,7 @@ import { TurnConfig } from './switch.js'
 import { spawnResult, spawnUse, SubAgents } from './subagents.js'
 import { any, noteLimits, resetAtOf, TokenMeter } from './usage.js'
 import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
+import { KNOWN_NOTICES } from './notices.js'
 import { capsOf } from '../../providers/caps.js'
 
 /** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. The file rules are the `boathouse` permission profile (profile.ts), which an approved command stays inside; `sandbox: workspace-write` is never used, because an approved command under it runs with NO sandbox. Never `never`, never full access. */
@@ -326,8 +327,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         else result({ subtype: 'success' })
         break
       }
-      default: // a notice this build does not know: dropped, but named once per run so protocol drift is visible
-        if (!unseen.has(method)) { unseen.add(method); if (unseen.size === 1) options.stderr?.(`Codex: ignored an unknown notice: ${method}\n`) }
+      default: // a notice outside Codex's own list (notices.ts): dropped, but named once per run so protocol drift is visible; known-but-unused ones stay silent
+        if (!KNOWN_NOTICES.has(method) && !unseen.has(method)) { unseen.add(method); if (unseen.size === 1) options.stderr?.(`Codex: ignored an unknown notice: ${method}\n`) }
     }
   }
 

@@ -323,6 +323,13 @@ t('QF-L cli-07: an unknown Codex notice is ignored and named once on stderr', as
   assert.match(tail, /ignored an unknown notice: fake\/unknownNotice/)
 })
 
+t('QF-L cli-07: a normal run (known notices such as item/agentMessage/delta) leaves no unknown-notice line', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  assert.equal(x.get(id).state, 'idle')
+  assert.doesNotMatch(x.get(id).stderrTail ?? '', /unknown notice/)
+})
+
 test('QF-L cli-09: the isolated app-server also switches computer_use off', () => {
   assert.ok(appServerArgs(true).join(' ').includes('--disable computer_use'))
   assert.ok(!appServerArgs(false).includes('computer_use'))
