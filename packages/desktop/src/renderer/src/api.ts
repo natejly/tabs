@@ -218,6 +218,8 @@ export const api = {
   setChatScope: (id: string, patch: Record<string, unknown>) => req<CtxPanelResponse>('PUT', `/api/agents/${id}/ctxpanel/scope`, patch),
   exactRequest: (id: string, full = false) => req<ExactRequest>('GET', `/api/agents/${id}/ctxpanel/request${full ? '?full=1' : ''}`),
   previewContext: (id: string, ctx: ContextOverride) => req<ContextResponse>('POST', `/api/agents/${id}/context/preview`, ctx),
+  findInThread: (id: string, text: string, sessionId: string) =>
+    req<{ matches: { entryId: string; seq: number }[] }>('GET', `/api/agents/${id}/transcript/find${q({ q: text, sessionId })}`),
   transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
     req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat

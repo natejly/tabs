@@ -4,7 +4,7 @@ import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { emit } from '../../../lib/bus'
 import { itemFor, openItem } from '../../../lib/stage'
-import { Button, MenuTrigger, Select, type MenuEntry } from '../../../ui'
+import { Button, Combobox, MenuTrigger, Select, type MenuEntry, type SelectOption } from '../../../ui'
 import { useApp } from '../../../context'
 import { codeApi } from '../api'
 import { useFilesHere } from '../useCodeMachines'
@@ -97,15 +97,18 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   const nothingToDo = !!gv && gv.can.commit === 'Nothing to commit.' &&!!gv.can.push && !!gv.can.pr // a clean tree with nothing to push either: the sheet would only say so
   const gitItems: MenuEntry[] = [
     { label: 'Commit', icon: 'check', desc: can('commit'), disabled: !!can('commit') || !gv, onSelect: () => setSheet(true) },
+    { label: gv?.behind ? `Pull (${gv.behind} behind)` : 'Pull', icon: 'download', desc: gv && !gv.behind ? 'Up to date.' : undefined, disabled: !gv?.behind || d?.live, onSelect: () => void act('git', async () => (await detailsApi.pull(id)).line) },
+    { label: 'New branch…', icon: 'plus', disabled: d?.live, onSelect: () => setNewBranch('') },
+    { label: 'Copy branch name', icon: 'copy', onSelect: () => void navigator.clipboard?.writeText(d?.branch ?? '').catch(() => {}) },
     { label: 'Push', icon: 'share', desc: can('push'), disabled: !!can('push') || !gv, onSelect: () => void act('git', () => gitPush(id)) },
     { label: 'Create PR', icon: 'branch', desc: can('pr') && can('push') ? can('pr') : undefined, disabled: !gv || (!!can('pr') && !!can('push')), onSelect: () => void act('git', () => gitPr(id, '', s.title)) },
   ]
 
-  // The branch list is read when the menu is opened (the picker mounts it), so a branch made a minute ago is there.
-  const [branches, setBranches] = useState<string[] | null>(null)
-  const branchItems: MenuEntry[] = branches === null ? [{ label: 'Loading…', disabled: true, onSelect: () => {} }]
-    : branches.map((b) => ({ label: b, icon: 'branch' as const, checked: b === d?.branch, onSelect: () => void act('branch', async () => { await detailsApi.switchBranch(id, b); return `Switched to ${b}.` }) }))
-  const loadBranches = () => { setBranches(null); void detailsApi.branches(id).then((r) => setBranches(r.branches)).catch((e) => { setBranches([]); setNote({ ok: false, text: errText(e) }) }) }
+  // The branch list is read when the picker opens, so a branch made a minute ago is there. Remote-only branches switch to a local one that tracks them.
+  const [branches, setBranches] = useState<SelectOption[] | null>(null)
+  const [newBranch, setNewBranch] = useState<string | null>(null)
+  const loadBranches = () => { void detailsApi.branches(id).then((r) => setBranches([...r.branches.map((b) => ({ value: b, label: b, group: 'Local' })), ...(r.remote ?? []).map((b) => ({ value: b, label: b, group: 'Remote (origin)' }))])).catch((e) => { setBranches([]); setNote({ ok: false, text: errText(e) }) }) }
+  useEffect(() => { if (d?.branch) loadBranches() }, [id, d?.branch]) // eslint-disable-line react-hooks/exhaustive-deps -- loadBranches only reads id
 
   const list = ports.data ?? []
   const shown = more ? list : list.slice(0, SERVER_PAGE)
@@ -153,14 +156,12 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
 
         {showVc && (
           <Section label="version-control">
-            <MenuTrigger label="Switch branch" items={branchItems} align="start">
-              {(p) => (
-                <Button {...p} variant="ghost" className="dp-row" data-testid="dp-branch" disabled={d.live} title={d.live ? 'The session is working. Switch branches when it finishes.' : undefined}
-                  onClick={() => { if (!p['aria-expanded']) loadBranches(); p.onClick() }}>
-                  <Icon name="branch" /><span className="dp-label truncate">{d.branch}</span><span className="dp-trail"><Icon name="chevronDown" /></span>
-                </Button>
-              )}
-            </MenuTrigger>
+            <Combobox label="Switch branch" className="dp-row" value={d.branch!} options={branches ?? [{ value: d.branch!, label: d.branch! }]} disabled={d.live} placeholder="Find a branch…"
+              onChange={(b) => { if (b !== d.branch) void act('branch', async () => { await detailsApi.switchBranch(id, b); return `Switched to ${b}.` }) }} />
+            {newBranch !== null && (
+              <input className="gx-field" aria-label="New branch name" placeholder="New branch name, then Enter" spellCheck={false} autoFocus value={newBranch} onChange={(e) => setNewBranch(e.target.value)} onBlur={() => setNewBranch(null)}
+                onKeyDown={(e) => { if (e.key === 'Escape') setNewBranch(null); if (e.key === 'Enter' && newBranch.trim()) { const n = newBranch.trim(); setNewBranch(null); void act('branch', async () => { await detailsApi.switchBranch(id, n, true); return `Created and switched to ${n}.` }) } }} />
+            )}
             <div className="dp-split" data-testid="dp-commit">
               <Button variant="ghost" className="dp-row" disabled={busy === 'git' || nothingToDo} title={nothingToDo ? 'Nothing to commit' : undefined} aria-busy={busy === 'git' || undefined} onClick={() => setSheet(true)}>
                 {d.forge && d.forge !== 'github' ? <Icon name="branch" /> : <GithubMark />}<span className="dp-label truncate">{nothingToDo ? 'Nothing to commit' : gv && final(gv.can.push) ? 'Commit' : 'Commit, push & PR'}</span>

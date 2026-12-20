@@ -64,7 +64,7 @@ export const cursorChat: ChatCli = {
 /**
  * `grok -p --output-format streaming-messages-json`, with `--tools search_tool,use_tool`: grok's allowlist of built-in tools, so it has no file, shell or web tool at all, only the two meta-tools it reaches MCP servers
  * through (an empty `--tools` is ignored by 2.0.x, and `--tools none` names no tool, so it removes nothing). `--deny Edit` and `--deny Bash` back that up. `--trust` lets grok read the project `.mcp.json` of the temp folder.
- * ponytail: grok also merges the owner's own MCP servers (`~/.grok/config.toml`, `~/.claude.json`, `~/.cursor/mcp.json`); there is no flag to leave them out.
+ * ponytail: grok also merges the owner's own MCP servers (`~/.grok/config.toml`, `~/.claude.json`, `~/.cursor/mcp.json`); there is no flag to leave them out, so client.ts fails the turn on any call to a server but Tabs (foreignTool).
  */
 export const grokChat: ChatCli = {
   id: 'grok',
