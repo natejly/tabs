@@ -343,9 +343,15 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name} to Downloads` : `Could not save ${e.name}`) }), [focused, toast])
   const openFind = useCallback(() => { setFinding((f) => f ?? { q: '', at: 0, n: 0 }); setTimeout(() => find.current?.select(), 0) }, [])
   const closeFind = () => { setFinding(null); try { wv.current?.stopFindInPage('clearSelection') } catch { /* gone */ } }
+  useEffect(() => on('web-reload', (d) => { // the tab menu's Reload and Hard reload
+    const e = d as { id: string; hard: boolean }
+    if (e.id !== tab.id) return
+    try { e.hard ? (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() : wv.current?.reload() } catch { /* not ready */ }
+  }), [tab.id])
   useEffect(() => {
     if (!focused) return
     const onKey = (e: KeyboardEvent) => {
+      if (e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r' && modOnly(e, mac)) { e.preventDefault(); try { (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() } catch { /* not ready */ } return } // ⌘⇧R: hard reload
       if (e.defaultPrevented || !modOnly(e, mac) || e.altKey || e.shiftKey) return
       const k = e.key.toLowerCase()
       if (e.code === 'BracketLeft' || e.code === 'BracketRight') { e.preventDefault(); try { if (e.code === 'BracketLeft') wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } // ⌘[ and ⌘]: Back and Forward
