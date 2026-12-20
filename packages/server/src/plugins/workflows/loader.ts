@@ -3,13 +3,15 @@ import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { WorkflowDefinitionView, WorkflowLoadError } from '@boathouse/protocol'
-import { errMsg } from '../../util.js'
+import type { WorkflowDefinitionView, WorkflowFileCheck, WorkflowFileView, WorkflowLoadError } from '@boathouse/protocol'
+import { errMsg, HttpError } from '../../util.js'
 import { cmpVersion, type Resolver, type WorkflowDef } from './engine.js'
 
 interface Loaded { def: WorkflowDef; file: string; loadedAt: number }
 const EXT = /\.(?:m?ts|m?js)$/
 const NAME = /^[A-Za-z0-9][\w.-]{0,63}$/
+const FILE = /^[A-Za-z0-9][\w.-]{0,80}\.(?:m?ts|m?js)$/
+export const MAX_SOURCE = 200_000
 const strip = (createRequire(import.meta.url)('node:module') as { stripTypeScriptTypes?: (code: string, o?: { mode: 'strip' }) => string }).stripTypeScriptTypes
 
 /** The line a syntax error points at, from the first stack line that names one. */
@@ -60,6 +62,58 @@ export class Loader implements Resolver {
     for (const f of files) await this.loadFile(f)
     await this.loadRetired()
     this.onChange?.()
+  }
+
+  // ---- the Definitions editor (P84): list, read, check, save and delete the files of the folder ----
+  private named(file: string): string {
+    if (!FILE.test(file)) throw new HttpError(400, 'A workflow file is named with letters, digits, - _ and ., and ends in .ts, .js, .mts or .mjs.')
+    return path.join(this.dir, file)
+  }
+  /** Every definition file with what it defines and the error it has now. */
+  list(): WorkflowFileView[] {
+    if (!fs.existsSync(this.dir)) return []
+    return fs.readdirSync(this.dir).filter((f) => !f.startsWith('.') && EXT.test(f)).sort().map((file) => {
+      const st = fs.statSync(path.join(this.dir, file))
+      const defines = [...this.defs].flatMap(([name, vs]) => [...vs].filter(([, l]) => l.file === file).map(([version]) => ({ name, version })))
+      return { file, size: st.size, at: st.mtimeMs, defines, ...(this.errs.get(file) ? { error: this.errs.get(file)! } : {}) }
+    })
+  }
+  read(file: string): string {
+    const full = this.named(file)
+    if (!fs.existsSync(full)) throw new HttpError(404, 'No such workflow file.')
+    return fs.readFileSync(full, 'utf8')
+  }
+  /** Loads `src` as a save would and keeps nothing: the definition it makes, or the error by line. */
+  async validate(file: string, src: string): Promise<WorkflowFileCheck> {
+    this.named(file)
+    if (src.length > MAX_SOURCE) return { ok: false, error: { message: 'The file is too large (200 KB at most).' } }
+    try {
+      const js = /\.m?ts$/.test(file) ? this.toJs(src) : src
+      const def = await this.importJs(js, createHash('sha256').update(src).digest('hex').slice(0, 12), file)
+      return { ok: true, name: def.name, version: def.version }
+    } catch (e) { return { ok: false, error: { ...(lineOf(e) ? { line: lineOf(e) } : {}), message: errMsg(e).slice(0, 400) } } }
+  }
+  /** Writes the file only when it loads, then rescans. A file that does not load is not written. */
+  async save(file: string, src: string): Promise<WorkflowFileCheck> {
+    const full = this.named(file)
+    const r = await this.validate(file, src)
+    if (!r.ok) return r
+    fs.mkdirSync(this.dir, { recursive: true })
+    const tmp = path.join(this.dir, `.save-${process.pid}-${Date.now()}`)
+    fs.writeFileSync(tmp, src)
+    fs.renameSync(tmp, full)
+    await this.scan()
+    return { ...r, saved: true }
+  }
+  /** Removes the file. Versions a run may still replay stay loaded from their saved copies. */
+  async remove(file: string): Promise<void> {
+    const full = this.named(file)
+    if (!fs.existsSync(full)) throw new HttpError(404, 'No such workflow file.')
+    fs.rmSync(full)
+    this.errs.delete(file)
+    this.seen.delete(file)
+    for (const [name, vs] of this.defs) { for (const [v, l] of vs) if (l.file === file) vs.delete(v); if (!vs.size) this.defs.delete(name) }
+    await this.scan()
   }
 
   async loadFile(file: string): Promise<void> {
