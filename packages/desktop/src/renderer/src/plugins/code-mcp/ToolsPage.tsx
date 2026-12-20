@@ -1,0 +1,236 @@
+import { useCallback, useEffect, useState } from 'react'
+import { errText } from '../../api'
+import { useApp } from '../../context'
+import { runOAuth } from '../../lib/apps'
+import { Sec } from '../../pages/common'
+import { SettingRow } from '../../pages/settingRow'
+import { Banner, Button, Checkbox, Field, Modal, Segmented, Select, Skeleton, Switch, askConfirm } from '../../ui'
+import { codeApi } from '../claude-code/api'
+import { useCodeConfig } from '../coding/hooks'
+import { schemaPatch } from '../SchemaSettings'
+import { codeMcpApi, formOf, type AgentSignIn, type Found, type McpForm, type McpRow, type Vars } from './api'
+
+type Data = Awaited<ReturnType<typeof codeMcpApi.list>>
+const sub = (r: McpRow): string => (r.type === 'stdio' ? [r.command, ...(r.args ?? [])].join(' ') : r.url ?? '')
+const STATE = { 'signed-in': 'Signed in', 'needs-signin': 'Needs sign-in', 'needs-scope': 'Needs more access' } as const
+
+/** Name/value rows (environment variables or headers). A saved secret shows as "Saved" and is sent as null (kept) until retyped. */
+function VarRows({ rows, onChange, what }: { rows: { name: string; value: string; secret: boolean; kept: boolean }[]; onChange(r: { name: string; value: string; secret: boolean; kept: boolean }[]): void; what: string }) {
+  const set = (i: number, p: Partial<(typeof rows)[number]>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...p } : r)))
+  return (
+    <div className="stack gap">
+      {rows.map((r, i) => (
+        <div key={i} className="row gap">
+          <input aria-label={`${what} name`} placeholder="NAME" value={r.name} onChange={(e) => set(i, { name: e.target.value })} />
+          <input aria-label={`${what} value`} type={r.secret ? 'password' : 'text'} placeholder={r.kept ? 'Saved' : 'value or ${VAR}'} value={r.value} onChange={(e) => set(i, { value: e.target.value, kept: false })} />
+          <Checkbox checked={r.secret} label="Secret" onChange={(v) => set(i, { secret: v })} />
+          <Button size="sm" variant="ghost" icon="x" aria-label={`Remove ${what.toLowerCase()}`} onClick={() => onChange(rows.filter((_, j) => j !== i))} />
+        </div>
+      ))}
+      <div><Button size="sm" icon="plus" onClick={() => onChange([...rows, { name: '', value: '', secret: false, kept: false }])}>Add {what.toLowerCase()}</Button></div>
+    </div>
+  )
+}
+const rowsOf = (v?: Vars) => Object.entries(v ?? {}).map(([name, x]) => ({ name, value: x.valueRedacted ? '' : x.value, secret: !!x.secret, kept: !!x.valueRedacted }))
+const varsOf = (rows: ReturnType<typeof rowsOf>): NonNullable<McpForm['env']> => Object.fromEntries(rows.filter((r) => r.name.trim()).map((r) => [r.name.trim(), { value: r.kept ? null : r.value, secret: r.secret }]))
+
+/** Add or edit one server. Editing what runs voids the approval (the server says so on save). */
+function ServerDialog({ row, seed, onClose, onSaved }: { row?: McpRow; seed?: McpForm; onClose(): void; onSaved(): void }) {
+  const { config } = useCodeConfig()
+  const [type, setType] = useState<'stdio' | 'http'>(row?.type ?? seed?.type ?? 'stdio')
+  const [name, setName] = useState(row?.name ?? seed?.name ?? '')
+  const [command, setCommand] = useState(row?.command ?? seed?.command ?? '')
+  const [args, setArgs] = useState((row?.args ?? seed?.args ?? []).join('\n'))
+  const [env, setEnv] = useState(row ? rowsOf(row.env) : Object.entries(seed?.env ?? {}).map(([n, v]) => ({ name: n, value: v.value ?? '', secret: !!v.secret, kept: false })))
+  const [url, setUrl] = useState(row?.url ?? seed?.url ?? '')
+  const [headers, setHeaders] = useState(row ? rowsOf(row.headers) : Object.entries(seed?.headers ?? {}).map(([n, v]) => ({ name: n, value: v.value ?? '', secret: !!v.secret, kept: false })))
+  const [clientId, setClientId] = useState(row?.clientId ?? '')
+  const [clientSecret, setClientSecret] = useState('')
+  const [projects, setProjects] = useState<string[]>(row?.projects ?? [])
+  const [muted, setMuted] = useState(!!row?.muted)
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true); setErr(null)
+    try {
+      const body: McpForm = { name: name.trim(), type, projects, muted, ...(type === 'stdio' ? { command: command.trim(), args: args.split('\n').map((a) => a.trim()).filter(Boolean), env: varsOf(env) } : { url: url.trim(), headers: varsOf(headers), clientId, ...(clientSecret ? { clientSecret } : {}) }), ...(seed?.from ? { from: seed.from } : {}) }
+      if (row) await codeMcpApi.edit(row.id, body); else await codeMcpApi.add(body)
+      onSaved(); onClose()
+    } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+  }
+  const repos = config?.repos ?? []
+  return (
+    <Modal title={row ? `Edit ${row.name}` : 'Add an MCP server'} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={!name.trim()} onClick={() => void save()}>{row ? 'Save' : 'Add'}</Button></>}>
+      <div className="stack gap">
+        {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+        {!row && <Segmented label="Kind" value={type} options={[{ value: 'stdio', label: 'Command' }, { value: 'http', label: 'URL' }]} onChange={setType} />}
+        <Field label="Name">{(id) => <input id={id} value={name} disabled={!!row} placeholder="docs" onChange={(e) => setName(e.target.value)} />}</Field>
+        {type === 'stdio' ? (
+          <>
+            <Field label="Command">{(id) => <input id={id} value={command} placeholder="npx" onChange={(e) => setCommand(e.target.value)} />}</Field>
+            <Field label="Arguments, one per line">{(id) => <textarea id={id} rows={3} value={args} onChange={(e) => setArgs(e.target.value)} />}</Field>
+            <Field label="Environment variables"><VarRows rows={env} onChange={setEnv} what="Variable" /></Field>
+          </>
+        ) : (
+          <>
+            <Field label="URL">{(id) => <input id={id} value={url} placeholder="https://example.com/mcp" onChange={(e) => setUrl(e.target.value)} />}</Field>
+            <Field label="Headers"><VarRows rows={headers} onChange={setHeaders} what="Header" /></Field>
+            <Field label="OAuth client ID (only if the server needs one registered)">{(id) => <input id={id} value={clientId} onChange={(e) => setClientId(e.target.value)} />}</Field>
+            {clientId && <Field label="OAuth client secret">{(id) => <input id={id} type="password" value={clientSecret} placeholder={row?.hasClientSecret ? 'Saved' : ''} onChange={(e) => setClientSecret(e.target.value)} />}</Field>}
+          </>
+        )}
+        <p className="hint">Write {'${NAME}'}, {'${NAME:-default}'} or {'${env:NAME}'} to read a value from your environment when a session starts. A server naming an unset variable is left out.</p>
+        <Field label="Projects">
+          <div className="stack">
+            <Checkbox checked={projects.length === 0} label="Every project" onChange={() => setProjects([])} />
+            {repos.map((r) => <Checkbox key={r.id} checked={projects.includes(r.id)} label={r.label || r.path} onChange={(v) => setProjects(v ? [...projects, r.id] : projects.filter((p) => p !== r.id))} />)}
+          </div>
+        </Field>
+        {type === 'http' && <Checkbox checked={!muted} label="Tell the session when this server needs a sign-in" onChange={(v) => setMuted(!v)} />}
+      </div>
+    </Modal>
+  )
+}
+
+/** The approval: names the server, what it runs and (for a URL) its tools. Only this click lets sessions use it. */
+function ApproveDialog({ row, onClose, onDone }: { row: McpRow; onClose(): void; onDone(): void }) {
+  const [tools, setTools] = useState<string[] | null | undefined>(undefined)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { void codeMcpApi.tools(row.id).then((r) => setTools(r.tools), () => setTools(null)) }, [row.id])
+  const go = async () => { try { const { signature } = await codeMcpApi.signature(row.id); await codeMcpApi.approve(row.id, signature); onDone(); onClose() } catch (e) { setErr(errText(e)) } }
+  return (
+    <Modal title={`Let coding sessions use ${row.name}?`} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => void go()}>Approve {row.name}</Button></>}>
+      <div className="stack gap">
+        {err && <Banner kind="error">{err}</Banner>}
+        <p>{row.type === 'stdio' ? 'Sessions will start this program on this Mac, outside Tabs\'s sandbox:' : 'Sessions will connect to this address:'}</p>
+        <p className="mono">{sub(row)}</p>
+        {tools === undefined ? <Skeleton lines={2} /> : tools ? <><p>It offers {tools.length} tool{tools.length === 1 ? '' : 's'}:</p><p className="mono">{tools.join(', ') || 'none'}</p></> : <p className="hint">Tabs does not start a program just to list its tools. Each call still asks you while a session is in Normal mode, and a session that read untrusted content asks every time.</p>}
+        <p className="hint">If you change what it runs, you approve it again.</p>
+      </div>
+    </Modal>
+  )
+}
+
+/** One session's own switches over the servers' settings (and skills a session should not see). */
+function ThreadSwitches() {
+  const [list, setList] = useState<{ id: string; label: string }[]>([])
+  const [sid, setSid] = useState('')
+  const [t, setT] = useState<Awaited<ReturnType<typeof codeMcpApi.thread>> | null>(null)
+  const [skills, setSkills] = useState<string[]>([])
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { void codeApi.sessions().then((l) => setList(l.slice(0, 50).map((s) => ({ id: s.id, label: s.title || s.id })))).catch(() => {}) }, [])
+  useEffect(() => {
+    if (!sid) { setT(null); return }
+    void codeMcpApi.thread(sid).then(setT, (e) => setErr(errText(e)))
+    void codeApi.session(sid).then((s) => setSkills((s as { caps?: { skills?: string[] } }).caps?.skills ?? []), () => setSkills([]))
+  }, [sid])
+  const patch = async (b: Parameters<typeof codeMcpApi.setThread>[1]) => { try { await codeMcpApi.setThread(sid, b); setT(await codeMcpApi.thread(sid)) } catch (e) { setErr(errText(e)) } }
+  return (
+    <div className="stack gap">
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      <Select label="Coding session" value={sid} placeholder="Choose a session" options={list.map((s) => ({ value: s.id, label: s.label }))} onChange={setSid} />
+      {t && t.servers.map((s) => (
+        <SettingRow key={s.id} label={s.name} desc={s.approved ? (s.own ? 'On for this project' : 'Off unless switched on here') : 'Not approved yet'}>
+          <Select label={`${s.name} in this session`} value={s.on === null ? 'follow' : s.on ? 'on' : 'off'} options={[{ value: 'follow', label: 'Follow its setting' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]} disabled={!s.approved} onChange={(v) => void patch({ servers: { [s.id]: v === 'follow' ? null : v === 'on' } })} />
+        </SettingRow>
+      ))}
+      {t && skills.length > 0 && <Field label="Skills this session can use">
+        <div className="stack">{skills.map((k) => <Checkbox key={k} checked={t.skills[k] !== false} label={k} onChange={(v) => void patch({ skills: { [k]: v ? null : false } })} />)}</div>
+      </Field>}
+    </div>
+  )
+}
+
+/** An agent's own server that needs a browser sign-in: Claude's flow takes a pasted code, Codex's takes the final redirect URL. */
+function AgentSignIns({ items }: { items: { agent: 'claude' | 'codex'; s: AgentSignIn }[] }) {
+  const [run, setRun] = useState<{ agent: 'claude' | 'codex'; name: string; url?: string; out: string; jobId?: string } | null>(null)
+  const [paste, setPaste] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const login = async (agent: 'claude' | 'codex', name: string) => { setErr(null); try { setRun({ agent, name, ...(await codeMcpApi.agentLogin(agent, name)) }) } catch (e) { setErr(errText(e)) } }
+  const finish = async () => { try { if (run?.agent === 'codex') await codeMcpApi.codexFinish(paste); else if (run?.jobId) await codeApi.cli.jobInput(run.jobId, paste); setRun(null); setPaste('') } catch (e) { setErr(errText(e)) } }
+  return (
+    <>
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      {items.map(({ agent, s }) => <SettingRow key={`${agent}:${s.name}`} label={s.name} desc={`${agent === 'claude' ? 'Claude' : 'Codex'}: ${s.status}`}><Button size="sm" onClick={() => void login(agent, s.name)}>Sign in</Button></SettingRow>)}
+      {run && (
+        <Banner kind="info" onDismiss={() => setRun(null)}>
+          <div className="stack gap">
+            <span>{run.url ? <>Approve the sign-in for {run.name} in your browser: <a href={run.url} target="_blank" rel="noreferrer">open the sign-in page</a>.</> : run.out || 'Starting the sign-in...'}</span>
+            <span className="hint">On another computer, paste the address the browser ended on (or the code it shows), then Finish sign-in.</span>
+            <div className="row gap"><input aria-label="Redirect URL or code" value={paste} onChange={(e) => setPaste(e.target.value)} /><Button size="sm" disabled={!paste.trim()} onClick={() => void finish()}>Finish sign-in</Button></div>
+          </div>
+        </Banner>
+      )}
+    </>
+  )
+}
+
+export function ToolsPage() {
+  const { settings, patchSettings } = useApp()
+  const [data, setData] = useState<Data | null>(null)
+  const [agentSign, setAgentSign] = useState<Awaited<ReturnType<typeof codeMcpApi.agentSignIns>> | null>(null)
+  const [dlg, setDlg] = useState<{ row?: McpRow; seed?: McpForm } | null>(null)
+  const [approve, setApprove] = useState<McpRow | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const { config } = useCodeConfig()
+  const share = (settings.plugins?.['code-mcp']?.share as boolean | undefined) === true
+  const load = useCallback(() => { void codeMcpApi.list().then(setData, (e) => setErr(errText(e))) }, [])
+  useEffect(() => { load(); void codeMcpApi.agentSignIns().then(setAgentSign, () => setAgentSign(null)) }, [load])
+  const act = (fn: () => Promise<unknown>) => void fn().then(load, (e) => setErr(errText(e)))
+  const signIn = (r: McpRow) => act(() => runOAuth({
+    listen: () => window.desktop.oauthListen(),
+    start: async (redirectUri) => (await codeMcpApi.signIn(r.id, { step: 'start', redirectUri })) as { url: string },
+    open: (u) => window.desktop.oauthResult(u),
+    finish: (code, state, x) => { if (x.error) throw new Error(`Sign-in failed: ${x.error}`); return codeMcpApi.signIn(r.id, { step: 'finish', code, state, ...x }) },
+  }))
+  const remove = async (r: McpRow) => { if (await askConfirm({ title: `Remove ${r.name}?`, body: 'Sessions stop getting it. A sign-in is revoked.', confirmLabel: 'Remove', danger: true })) act(() => codeMcpApi.remove(r.id)) }
+  const attention = (data?.servers ?? []).filter((r) => r.signIn && r.signIn.state !== 'signed-in')
+  const claudeNeeds = (agentSign?.claude ?? []).filter((s) => s.needsSignIn).map((s) => ({ agent: 'claude' as const, s }))
+  const codexNeeds = (agentSign?.codex ?? []).filter((s) => s.needsSignIn).map((s) => ({ agent: 'codex' as const, s }))
+  const repoName = (id: string) => config?.repos.find((x) => x.id === id)?.label ?? id
+  return (
+    <>
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      <Sec title="Coding sessions" setting="tools.share">
+        <SettingRow label="Share MCP servers with coding sessions" desc="Off by default. When on, sessions get the servers you approve below, next to the Tabs one. Each call still asks while a session is in Normal mode.">
+          <Switch checked={share} label="Share MCP servers with coding sessions" onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'share', v) as never).catch((e) => setErr(errText(e)))} />
+        </SettingRow>
+      </Sec>
+      <Sec title="Servers" setting="tools.servers" actions={<Button size="sm" icon="plus" onClick={() => setDlg({})}>Add server</Button>}>
+        {!data ? <Skeleton lines={2} /> : data.servers.length === 0 ? <p className="hint">No servers yet. Add one, or take one from the list of what your agents already use.</p> : data.servers.map((r) => (
+          <SettingRow key={r.id} label={r.name} desc={`${sub(r)}${r.projects.length ? ` | ${r.projects.map(repoName).join(', ')}` : ''}${r.signIn ? ` | ${STATE[r.signIn.state]}` : ''}`}>
+            <div className="row gap">
+              {!r.approved ? <Button size="sm" variant="primary" onClick={() => setApprove(r)}>Approve</Button> : <Switch checked={r.enabled} label={`${r.name} on`} onChange={(v) => act(() => codeMcpApi.edit(r.id, { enabled: v }))} />}
+              {r.type === 'http' && (r.signIn && r.signIn.state === 'signed-in' ? <Button size="sm" variant="ghost" onClick={() => act(() => codeMcpApi.signOut(r.id))}>Sign out</Button> : <Button size="sm" variant="ghost" onClick={() => signIn(r)}>Sign in</Button>)}
+              {r.type === 'http' && <Button size="sm" variant="ghost" onClick={() => act(() => codeMcpApi.check(r.id))}>Check again</Button>}
+              <Button size="sm" variant="ghost" onClick={() => setDlg({ row: r })}>Edit</Button>
+              <Button size="sm" variant="ghost" icon="trash" aria-label={`Remove ${r.name}`} onClick={() => void remove(r)} />
+            </div>
+          </SettingRow>
+        ))}
+      </Sec>
+      <Sec title="Found in your agents" setting="tools.found">
+        {!data ? <Skeleton lines={2} /> : data.found.length === 0 ? <p className="hint">Nothing new in Claude, Codex, Cursor, Kiro or Antigravity config.</p> : data.found.map((f: Found) => (
+          <SettingRow key={f.key} label={f.name} desc={`${f.sources.map((s) => s.agent).join(', ')}${f.unsupported ? ' | SSE servers cannot be shared' : ''}${f.valuesToEnter.length ? ` | enter again: ${f.valuesToEnter.join(', ')}` : ''}${f.disabled ? ' | off in its agent' : ''}`}>
+            <div className="row gap">
+              {!f.unsupported && <Button size="sm" onClick={() => setDlg({ seed: formOf(f) })}>Add</Button>}
+              {f.sources.some((s) => s.agent === 'Claude') && <Checkbox checked={data.agentOff.includes(f.name)} label="Leave out of my sessions" onChange={(v) => act(() => codeMcpApi.agentOff(f.name, v))} />}
+            </div>
+          </SettingRow>
+        ))}
+      </Sec>
+      {(attention.length > 0 || claudeNeeds.length > 0 || codexNeeds.length > 0) && (
+        <Sec title="Needs attention" setting="tools.signins">
+          {attention.map((r) => <SettingRow key={r.id} label={r.name} desc={STATE[r.signIn!.state]}><Button size="sm" onClick={() => signIn(r)}>Sign in</Button></SettingRow>)}
+          <AgentSignIns items={[...claudeNeeds, ...codexNeeds]} />
+        </Sec>
+      )}
+      <Sec title="One session" setting="tools.thread">
+        <p className="hint">Switch a server or a skill on or off for a single coding session. This changes only that session.</p>
+        <ThreadSwitches />
+      </Sec>
+      {dlg && <ServerDialog {...dlg} onClose={() => setDlg(null)} onSaved={load} />}
+      {approve && <ApproveDialog row={approve} onClose={() => setApprove(null)} onDone={load} />}
+    </>
+  )
+}

@@ -22,6 +22,10 @@ if (name === 'glab') {
   if (is('mr', 'create')) created('https://gitlab.example.com/o/r/-/merge_requests/9')
   if (is('--version')) out('glab 1.0.0 (fake)\n')
   if (is('auth', 'status')) { if (has('signedout')) fail('x not logged in; run: glab auth login'); out('Logged in\n') }
+  if (is('mr', 'note')) out('')
+  if (is('ci', 'get')) out(has('ciget.json') ? read('ciget.json') : '{"jobs":[]}')
+  if (is('ci', 'trace')) out(has('trace.txt') ? read('trace.txt') : 'log\n')
+  if (is('ci', 'retry')) out('')
   if (is('mr', 'view')) {
     if (has(`pr-${key(a[2])}.json`)) out(read(`pr-${key(a[2])}.json`))
     if (has('offline')) fail('error connecting to gitlab.example.com')
@@ -45,6 +49,7 @@ if (name === 'az') {
   }
 }
 if (name === 'tea') {
+  if (is('comment')) out('')
   if (is('pulls', 'create')) created('https://git.example.com/o/r/pulls/9')
   if (is('--version')) out('tea 0.0.0 (fake)\n')
   if (is('login', 'list')) { if (has('signedout')) out('[]'); out(has('logins.json') ? read('logins.json') : '[{"name":"x","url":"https://git.example.com","user":"u","default":true}]') }

@@ -4,11 +4,11 @@ import { errText } from '../../api'
 import { notifyError, useApp } from '../../context'
 import { codeApi } from './api'
 import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
-import { askConfirm, Banner, Field, Spinner, Button } from '../../ui'
+import { askConfirm, Banner, Field, Spinner, Button, Select } from '../../ui'
 import { deleteSession } from './sessions/deleteSession'
 import { useCodeConfig } from '../coding/hooks'
 import { keepWorktree } from './WorktreeSettings'
-import { ForgeStatus } from './ForgeStatus'
+import { ForgeStatus, useForges } from './ForgeStatus'
 import { EnvPicker } from './EnvPicker'
 import { useFolderPicker } from './FolderBrowser'
 import { useCodeMachines } from './useCodeMachines'
@@ -47,6 +47,8 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
   const [err, setErr] = useState<string | null>(null)
   const [ok, setOk] = useState(false)
   const bots = agents.filter((a) => a.kind === 'bot')
+  const forges = useForges()
+  const logins = forges.data?.forges.find((f) => f.kind === 'github')?.accounts ?? []
   const patch = (id: string, p: Partial<CodeRepo>) => { setOk(false); setDraft({ ...draft, repos: draft.repos.map((r) => (r.id === id ? { ...r, ...p } : r)) }) }
   const save = async () => {
     setBusy(true); setErr(null); setOk(false)
@@ -60,10 +62,10 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
       <section className="stack gap-3">
         <h3 className="code-group">Repos</h3>
         {draft.repos.length === 0 && <p className="hint">No folders yet. Add any folder to start sessions in it; a git repo also gets branches and pull requests.</p>}
-        {draft.repos.map((r) => <RepoCard key={r.id} r={r} saved={saved} patch={(p) => patch(r.id, p)} remove={() => { setOk(false); setDraft({ ...draft, repos: draft.repos.filter((x) => x.id !== r.id) }) }} />)}
+        {draft.repos.map((r) => <RepoCard key={r.id} r={r} saved={saved} logins={logins} patch={(p) => patch(r.id, p)} remove={() => { setOk(false); setDraft({ ...draft, repos: draft.repos.filter((x) => x.id !== r.id) }) }} />)}
         <div><Button type="button" onClick={() => { setOk(false); setDraft({ ...draft, repos: [...draft.repos, newRepo()] }) }} size="sm">Add repo</Button></div>
       </section>
-      <ForgeStatus />
+      <ForgeStatus info={forges.data} err={forges.err} reload={forges.reload} config={draft} onChange={(p) => { setOk(false); setDraft({ ...draft, ...p }) }} />
       <section className="stack gap-3">
         <h3 className="code-group">Session</h3>
         <Field label="Sign in with">
@@ -95,7 +97,7 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
   )
 }
 
-function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; patch(p: Partial<CodeRepo>): void; remove(): void }) {
+function RepoCard({ r, saved, logins, patch, remove }: { r: CodeRepo; saved: number; logins: string[]; patch(p: Partial<CodeRepo>): void; remove(): void }) {
   const [branches, setBranches] = useState<string[] | null>(null)
   const plain = isPlainFolder(r) // no base branch, git host, hooks or worktree edits to configure
   useEffect(() => {
@@ -137,6 +139,9 @@ function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; pat
       </div>
       {!plain && <Field label="Git host">
         {(id) => <><select id={id} value={r.forge ?? ''} onChange={(e) => patch({ forge: (e.target.value || undefined) as CodeForge | undefined })}><option value="">Detect from the remote (default)</option>{(Object.keys(CODE_FORGE_LABELS) as CodeForge[]).map((k) => <option key={k} value={k}>{CODE_FORGE_LABELS[k]}</option>)}</select><span className="hint">Pick this only for a self-hosted server the remote's name does not give away. Pull requests open through that host's own command-line tool (gh, glab, az, tea) signed in on this Mac; Bitbucket has none, so its tasks end on the branch.</span></>}
+      </Field>}
+      {!plain && logins.length > 0 && <Field label="GitHub account">
+        {(id) => <><Select id={id} label="GitHub account" value={r.ghUser ?? ''} options={[{ value: '', label: 'The owner\'s account from Source control, else the active gh login' }, ...logins.map((l) => ({ value: l, label: l }))]} onChange={(v) => patch({ ghUser: v || undefined })} /><span className="hint">Pull request work and this repo's sessions run `gh` as this login. Its token is read from gh when needed and never stored.</span></>}
       </Field>}
       {!plain && <Field label="File edits">
         {(id) => <><select id={id} value={r.permissionMode ?? 'ask'} onChange={(e) => patch({ permissionMode: e.target.value as NonNullable<CodeRepo['permissionMode']> })}><option value="ask">Ask for each edit (default)</option><option value="edits">Auto-approve in the task worktree (off by default)</option></select><span className="hint">Shell commands, pushes, web and edits outside the worktree or to sensitive files (.git*, .claude, .env*, package.json, lockfiles, scripts/, Makefile) still ask.</span></>}
