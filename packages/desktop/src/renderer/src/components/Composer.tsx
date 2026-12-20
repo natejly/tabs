@@ -539,6 +539,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   }
   // ⌘⇧Enter (keybinding rules): send what is in the visible box; lib/keyRules.ts then moves to the next Bot.
   const sendRef = useRef(send); sendRef.current = send
+  useEffect(() => on('composer-send', (d) => { if ((d as { agentId: string }).agentId === agentId) sendRef.current('steer') }), [agentId])
   useEffect(() => on('send-next', () => { if (area.current && area.current.offsetParent !== null && area.current.value.trim()) sendRef.current('steer') }), [])
   const pickCommand = (c: (typeof COMMANDS)[number], run: boolean) => {
     if (c.args || !run) { setText(`/${c.name} `); area.current?.focus() } else void runCommand(c, '')

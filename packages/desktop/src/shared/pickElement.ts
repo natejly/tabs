@@ -99,7 +99,9 @@ export function pickedText(e: PickedElement): string {
  * It reads no cookies, storage or input values; x and y are numbers main checked.
  */
 export const pickJs = (x: number, y: number, full: boolean): string => `(() => {
-  const el = document.elementFromPoint(${Math.round(x)}, ${Math.round(y)});
+  let el = document.elementFromPoint(${Math.round(x)}, ${Math.round(y)});
+  // Open shadow roots: step into each host until the element actually under the point (a closed root has no shadowRoot to read and stays the host).
+  for (let i = 0; el && el.shadowRoot && i < 12; i++) { const d = el.shadowRoot.elementFromPoint(${Math.round(x)}, ${Math.round(y)}); if (!d || d === el) break; el = d; }
   if (!el || el.nodeType !== 1) return null;
   const r = el.getBoundingClientRect(), tag = el.tagName.toLowerCase();
   const box = { x: r.x, y: r.y, w: r.width, h: r.height };
@@ -132,12 +134,15 @@ export const pickJs = (x: number, y: number, full: boolean): string => `(() => {
   if (!name) name = clip(el.getAttribute('alt'), 200) || clip(el.getAttribute('title'), 200);
   if (!name && !textless) name = text(el, 100);
   if (!name) name = clip(el.getAttribute('placeholder'), 200);
-  const uniq = (s) => { try { return document.querySelectorAll(s).length === 1; } catch (e) { return false; } };
-  const idSel = (n) => { const id = n.getAttribute('id'); return id && id.length < 80 && uniq('#' + CSS.escape(id)) ? '#' + CSS.escape(id) : ''; };
-  const selector = () => {
-    const own = idSel(el); if (own) return own;
-    for (const a of ['data-testid', 'data-test', 'data-cy', 'data-qa']) { const v = el.getAttribute(a); if (v && v.length < 80) { const s = tag + '[' + a + '="' + v.replace(/["\\\\]/g, '\\\\$&') + '"]'; if (uniq(s)) return s; } }
-    const parts = []; let n = el;
+  // Selector: one segment per tree it crosses, joined with ' >> ' (a shadow host, then the path inside its root), so a Bot can pierce the same way.
+  const segment = (start) => {
+    const root = start.getRootNode(), scope = root && root.querySelectorAll ? root : document;
+    const uniq = (s) => { try { return scope.querySelectorAll(s).length === 1; } catch (e) { return false; } };
+    const idSel = (n) => { const id = n.getAttribute('id'); return id && id.length < 80 && uniq('#' + CSS.escape(id)) ? '#' + CSS.escape(id) : ''; };
+    const t = start.tagName.toLowerCase();
+    const own = idSel(start); if (own) return own;
+    for (const a of ['data-testid', 'data-test', 'data-cy', 'data-qa']) { const v = start.getAttribute(a); if (v && v.length < 80) { const s = t + '[' + a + '="' + v.replace(/["\\\\]/g, '\\\\$&') + '"]'; if (uniq(s)) return s; } }
+    const parts = []; let n = start;
     for (let i = 0; n && n.nodeType === 1 && n !== document.documentElement && i < 6; i++) {
       const hit = idSel(n); if (hit) { parts.unshift(hit); break; }
       let s = n.tagName.toLowerCase(); const p = n.parentElement;
@@ -145,6 +150,11 @@ export const pickJs = (x: number, y: number, full: boolean): string => `(() => {
       parts.unshift(s); n = n.parentElement;
     }
     return parts.join(' > ');
+  };
+  const selector = () => {
+    const segs = []; let n = el;
+    for (let hop = 0; n && n.nodeType === 1 && hop < 4; hop++) { segs.unshift(segment(n)); const root = n.getRootNode(); n = root && root.host ? root.host : null; }
+    return segs.join(' >> ');
   };
   const cs = getComputedStyle(el), styles = {};
   for (const k of ${JSON.stringify(PICK_STYLES)}) styles[k] = cs.getPropertyValue(k);
