@@ -17,7 +17,7 @@ import { addEvent, codeBus, config, env as clock, repoOf, sessions, type Rec } f
 /** Forget the conversation (both engines resume through `sdkSessionId`, so dropping it is what makes the next spawn start fresh). Used by /clear and by a rewind to before the first message. */
 export function forgetConversation(s: Rec): void {
   delete s.sdkSessionId; delete s.forkOnResume; delete s.resumeAt; delete s.rewindPts; delete s.lastAsst; delete s.contractSent; delete s.lastBrief; delete s.bashCtx; delete s.context // the ring starts empty: nothing is in context until the next reply
-  delete s.codexTurns; delete s.codexDrop
+  delete s.codexTurns; delete s.codexDrop; delete s.cursorRuns; delete s.cursorKeep
   s.cleared = true // the interactive CLI would otherwise `--continue` the folder's last conversation
 }
 export const engineOf = (s: Rec): string => s.engine ?? 'claude-code'
@@ -28,11 +28,12 @@ export const resumeAtOptions = (s: Pick<Rec, 'resumeAt'>): { resumeSessionAt?: s
 export function conversationProblem(ctx: Ctx, s: Rec, turn: number): string | undefined {
   const eng = engineOf(s)
   if (eng === 'claude-code' && config(ctx).interactive === true && config(ctx).auth === 'cli') return 'the interactive terminal mode cannot cut a conversation, so only the files are rewound'
-  if (eng !== 'claude-code' && eng !== 'codex') return `${eng} has no conversation rollback in Tabs yet, so only the files are rewound`
+  if (eng !== 'claude-code' && eng !== 'codex' && eng !== 'cursor') return `${eng} has no conversation rollback in Tabs yet, so only the files are rewound`
   if (!s.sdkSessionId) return 'there is no conversation to cut yet, so only the files are rewound'
   if (turn === 0) return undefined
   const pt = s.rewindPts?.find((p) => p.turn === turn)
   if (eng === 'codex') return pt?.ct === undefined || s.codexTurns === undefined || s.forkOnResume ? "Codex was not counting that turn's messages (an adopted or older session), so only the files are rewound" : undefined // thread/rollback drops whole turns off the end
+  if (eng === 'cursor') return pt?.ct === undefined || !s.cursorRuns || s.forkOnResume ? "Cursor was not counting that turn's runs (an adopted or older session), so only the files are rewound" : undefined // the SDK's checkpoint head moves back to the end of that run
   if (!pt?.uuid) return 'that turn has no recorded message to resume at, so only the files are rewound'
   return undefined
 }
@@ -44,7 +45,7 @@ async function record(ctx: Ctx, sid: string, seq: number): Promise<void> {
   if (!s) return
   const last = canCheckpoint(ctx, s) ? turnsOf(await refs(s.cwd, sid)).filter((t) => t.end).pop() : undefined
   const turn = last?.turn ?? ((s.rewindPts ?? []).at(-1)?.turn ?? 0) + 1
-  s.rewindPts = [...(s.rewindPts ?? []).filter((p) => p.turn < turn), { turn, seq, ...(s.lastAsst ? { uuid: s.lastAsst } : {}), ...(s.codexTurns !== undefined ? { ct: s.codexTurns } : {}), ...(last ? {} : { nf: true as const }) }].slice(-200)
+  s.rewindPts = [...(s.rewindPts ?? []).filter((p) => p.turn < turn), { turn, seq, ...(s.lastAsst ? { uuid: s.lastAsst } : {}), ...(s.codexTurns !== undefined ? { ct: s.codexTurns } : s.cursorRuns ? { ct: s.cursorRuns.length } : {}), ...(last ? {} : { nf: true as const }) }].slice(-200)
   save(ctx, s)
 }
 export function startRewind(ctx: Ctx): () => void {
@@ -125,6 +126,7 @@ export function rewindRoutes(app: Hono, ctx: Ctx): void {
     if (turn > 0) cur.rewindPts = (cur.rewindPts ?? []).filter((p) => p.turn <= turn)
     if (!problem && turn === 0) forgetConversation(cur) // before the first message: the next one starts a fresh conversation
     else if (!problem && engineOf(cur) === 'codex') { delete cur.resumeAt; const drop = (cur.codexTurns ?? 0) - (pt?.ct ?? 0); if (drop > 0) cur.codexDrop = drop } // Codex: the next start rolls the thread back (thread/rollback)
+    else if (!problem && engineOf(cur) === 'cursor') { delete cur.resumeAt; const runs = cur.cursorRuns ?? [], n = pt?.ct ?? 0; if (n < runs.length) { cur.cursorKeep = runs[n - 1]; cur.cursorRuns = runs.slice(0, n) } } // Cursor: the next start moves the agent's checkpoint back to the end of run n (worker rewind)
     else if (!problem && uuid) cur.resumeAt = uuid; else delete cur.resumeAt
     if (cur.result && !kept) cur.result = await gather({ cwd: cur.cwd, branch: cur.branch, ship: cur.ship, prev: cur.result, now: clock.now(), fallbackBase: repoOf(ctx, cur.repoId)?.base, noPr: true }) // the files moved: the "Ready for review" facts are measured again (save re-posts the card)
     save(ctx, cur, true)

@@ -95,6 +95,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.search-engine', 'Search engine', 'general', { key: 'searchEngine', kw: ['instant commands', 'search destination', 'google', 'duckduckgo', 'bing', 'brave', 'browser', 'address bar', 'web'], was: ['Search destination'] }),
   e('general.search-template', 'Custom search address', 'general', { key: 'searchTemplate', cond: true, kw: ['search engine', 'template', 'custom', '%s', 'address bar', 'browser'] }),
   e('general.search-suggestions', 'Search suggestions', 'general', { key: 'searchSuggestions', kw: ['autocomplete', 'address bar', 'omnibox', 'suggest', 'privacy', 'browser'] }),
+  e('general.show-home-button', 'Show home button', 'general', { key: 'showHomeButton', kw: ['home', 'toolbar', 'browser', 'chrome', 'address bar'] }),
+  e('general.homepage', 'Home page', 'general', { key: 'homepage', cond: true, kw: ['home', 'start page', 'new tab', 'browser', 'chrome'] }),
   e('general.show-full-urls', 'Always show full URLs', 'general', { key: 'showFullUrls', kw: ['address bar', 'omnibox', 'url', 'path', 'https', 'browser'] }),
   e('general.auto-float-preview', 'Auto-show floating preview', 'general', { key: 'autoFloatPreview', kw: ['mini player', 'picture in picture', 'float', 'preview', 'browser', 'bot tab', 'over chat'] }),
   e('general.show-bookmarks-bar', 'Always show bookmarks bar', 'general', { key: 'showBookmarksBar', kw: ['bookmarks', 'favorites', 'toolbar', 'bar', 'browser', 'chrome'] }),
@@ -214,6 +216,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Devices
   e('devices.paired', 'Paired devices', 'connections', { kw: ['pair a phone', 'tailscale', 'qr', 'code', 'phone', 'revoke'], was: ['Pair a phone'] }),
+  e('devices.ssh', 'SSH environments', 'connections', { scope: 'mac', kw: ['ssh', 'remote', 'host', 'tunnel', 'known_hosts', 'ssh config', 'wsl', 'update server', 'forward port', 'password'] }),
   e('devices.pair-home', 'Connect to another Tabs', 'advanced', { scope: 'mac', kw: ['remote server', 'home'], was: ['Pair this computer with a home device'] }),
   e('devices.phone-access', 'Phone access', 'advanced/server', { scope: 'mac', tier: 'dev', cond: true, kw: ['tailscale', 'bind'] }),
   e('devices.capture', 'Browser & Mac capture', 'advanced/server', { tier: 'dev', kw: ['token', 'extension'] }),
@@ -263,6 +266,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.acp-agents', 'Other agents', 'models', { kw: ['acp', 'opencode', 'gemini', 'kiro', 'agent client protocol', 'other agent', 'coding', 'cli', 'custom command', 'preset', 'unverified'] }),
   e('models.grok', 'Grok', 'models', { kw: ['grok', 'grok cli', 'xai', 'cli', 'sign in', 'login', 'version', 'coding', 'models'] }),
   e('models.cursor', 'Cursor', 'models', { kw: ['cursor', 'cursor-agent', 'cli', 'sign in', 'login', 'version', 'coding', 'models'] }),
+  e('models.cursor-sdk', 'Cursor SDK', 'models', { kw: ['cursor', 'sdk', 'grok build', 'sign in', 'login', 'coding', 'images', 'steer', 'rewind', 'sub-agents', 'sandbox', 'unverified'] }),
   e('models.per-bot-coding-engine', 'Coding engine', 'bot/model', { scope: 'bot', kw: ['codex', 'cursor', 'grok', 'claude code', 'coding engine'] }),
   e('models.per-bot-coding-model', 'Coding model', 'bot/model', { scope: 'bot', kw: ['coding model', 'coding engine', 'cursor models', 'codex', 'grok', 'engine default'] }),
   e('models.engine-accounts', 'Engine accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'claude code', 'codex', 'profile', 'sign in'] }),
@@ -283,6 +287,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('usage.model-aliases', 'Model aliases', 'models', { cond: true, key: 'usageConfig.aliases', kw: ['alias', 'map', 'merge', 'rename model'] }),
   e('usage.model-filter', 'Model filter', 'models', { cond: true, key: 'usageConfig.filter', kw: ['include', 'exclude', 'hide model', 'filter'] }),
   e('usage.retention', 'Usage history kept', 'models', { cond: true, key: 'usageConfig.retentionDays', kw: ['retention', 'days', 'history', 'forever', 'unlimited'] }),
+  e('usage.sources', 'Outside quota sources', 'models', { key: 'usageSources.enabled', kw: ['quota', 'http', 'hub', 'cliproxyapi', 'cliproxy', 'limits', 'accounts', 'bearer', 'source', 'unverified'] }),
+  e('usage.reset-credits', 'Reset credits', 'models', { key: 'usageSources.resetCredits', kw: ['reset', 'credit', 'use reset', 'claude', 'codex', 'banked', 'redeem', 'limits', 'unverified'] }),
   e('usage.hard-stop', 'Stop at the limit', 'models', { key: 'budget.hardStop', kw: ['hard stop'], was: ['Stop calls at the limit'] }),
 
   // Health (System)
