@@ -5,14 +5,16 @@ import { bitbucket } from './bitbucket.js'
 import { createAllowed } from './cli.js'
 import { detectForge, parseRemote } from './detect.js'
 import { forgejo } from './forgejo.js'
+import { forgeOff } from './offer.js'
 import { github } from './github.js'
 import { gitlab } from './gitlab.js'
 import type { Forge, PrLookup, Remote, RuleResult } from './types.js'
 
 export { createAllowed } from './cli.js'
+export { forgeOff } from './offer.js'
 export { detectForge, parseRemote } from './detect.js'
 export { ForgeRefused } from './types.js'
-export type { Forge, PrLookup, PrView, Remote, RuleResult } from './types.js'
+export type { Forge, ForgeRead, ForgeReadResult, PrLookup, PrView, Remote, RuleResult } from './types.js'
 
 export const FORGES: Record<CodeForge, Forge> = { github, gitlab, bitbucket, azure, forgejo }
 /** Absent kind = GitHub: records from before forges existed. */
@@ -27,7 +29,8 @@ export async function remoteOf(cwd: string | undefined): Promise<Remote | undefi
 /** Why a PR/MR cannot be opened for this origin URL, or undefined when its CLI is installed and signed in. `override` is the repo's forge setting. */
 export async function forgeProblem(originUrl?: string, override?: CodeForge): Promise<string | undefined> {
   const remote = parseRemote(originUrl)
-  return forgeOf(override ?? detectForge(remote)).problem(remote)
+  const f = forgeOf(override ?? detectForge(remote))
+  return forgeOff(f.kind) ? `${f.label} is switched off in Settings > Claude Code > Source control` : f.problem(remote)
 }
 
 /** The forge a new task will use, for the ship record. */

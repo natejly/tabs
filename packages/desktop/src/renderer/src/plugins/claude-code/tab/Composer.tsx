@@ -1,4 +1,4 @@
-import { engineLabel, codeCommands, filterCommands, type CodeMentionModel, type CodeMentionPr, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { engineLabel, codeCommands, filterCommands, type CodeMentionModel, type CodeMentionPr, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
@@ -28,6 +28,7 @@ import { DeleteScratchDialog, TurnIntoProjectDialog } from './ScratchActions'
 import { limitUntil } from '../status'
 import { enforcesAsk } from './model'
 import { useEngineCommands } from './useCommands'
+import { useComposerStash } from '../../../components/ComposerStash'
 import { compactChipShows, compactLabel } from './compactChip'
 
 /** Permission chip: the session's own mode when the owner started it with one (then Skip permissions is offered too), else the owning Bot's three steps (the gate reads the Bot's autonomy). An engine that cannot enforce Ask shows who decides instead. `open` is held by the composer so `/mode` can open it. */
@@ -224,6 +225,19 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.setNotice(null); if (sentReviews) clearSent(s.id)
     if (!(await onSend(msg, steer, extras))) { for (const { id: _id, ...r } of reviews) addReview(s.id, r); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } // the words stay in the transcript as a failed send with Retry
   }
+  const stash = useComposerStash({
+    mac,
+    snapshot: () => { const docs = att.items.flatMap((x) => (x.ref ? [x.ref] : [])); return text.trim() || docs.length ? { text, docs, meta: { refs, picked, pickedModels, pickedPrs } } : null },
+    apply: (d, expired) => {
+      const m = (d.meta ?? {}) as { refs?: string[]; picked?: typeof picked; pickedModels?: string[]; pickedPrs?: number[] }
+      setText((t) => (t.trim() && d.text ? `${t}\n\n${d.text}` : t || d.text))
+      setRefs((c) => [...new Set([...c, ...(m.refs ?? [])])]); setPicked((c) => [...c, ...(m.picked ?? [])]); setPickedModels((c) => [...c, ...(m.pickedModels ?? [])]); setPickedPrs((c) => [...c, ...(m.pickedPrs ?? [])])
+      att.restore((d.docs ?? []) as CodeAttachmentRef[])
+      if (expired) att.setNotice(`${expired} stashed file${expired === 1 ? '' : 's'} expired after 24 hours: attach again.`)
+      area.current?.focus()
+    },
+    clear: () => { setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.clear(); att.setNotice(null) },
+  })
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const ctx = { session: s }
   const showStop = running && (unresponsive || (!text.trim() && !att.ids.length && !reviews.length)) // Codex-style: Stop takes the send button's place until something is typed (Enter still sends)
@@ -243,6 +257,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       left={<>
         <Tip label={s.live ? 'Attach a picture, PDF or text file' : 'This session has closed. Send a message to wake it, then attach.'}><Button ref={plusBtn} size="sm" variant="ghost" icon="plus" className="cshell-icon" aria-label="Attach files" aria-haspopup={extra.length ? 'menu' : undefined} aria-expanded={extra.length ? plusOpen : undefined} disabled={!s.live} onClick={() => (extra.length ? setPlusOpen((o) => !o) : pickFile.current?.click())} /></Tip>
         {plusOpen && <Menu anchor={plusBtn} side="top" align="start" label="Add" items={[{ label: 'Attach files…', icon: 'attach', onSelect: () => pickFile.current?.click() }, ...extra.map((a): MenuEntry => ({ label: a.label, onSelect: () => void a.run(ctx) }))]} onClose={() => setPlusOpen(false)} />}
+        {stash.button}
         <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />
         {compactChip && <Tip label="The prompt cache has lapsed, so this send re-reads the whole conversation. Compact first to shrink it."><Button size="sm" variant={compactFirst ? 'secondary' : 'ghost'} className="ct-chip" aria-pressed={compactFirst} data-testid="ct-compact" onClick={() => setCompactFirst((v) => !v)}>{compactLabel(s.context?.tokens ?? 0)}</Button></Tip>}
         {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
@@ -260,6 +275,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onPaste={(e) => { const rv = pastedReview(e); if (rv) { e.preventDefault(); addReview(s.id, rv); return } const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } else pasted.paste(e, pasteInline.current) }}
         onKeyDown={(e) => {
+          if (stash.onKeyDown(e)) return
           pasteInline.current = (e.key === 'v' || e.key === 'V') && e.shiftKey && (mac ? e.metaKey : e.ctrlKey)
           if (open && rows.length) {
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length); return }

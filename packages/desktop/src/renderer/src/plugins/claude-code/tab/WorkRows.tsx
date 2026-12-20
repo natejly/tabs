@@ -8,6 +8,7 @@ import { Icon, type IconName } from '../../../components/icons'
 import { Button, useNow } from '../../../ui'
 import { capped, visible } from './clean'
 import { PlainMarkdown } from './PlainMarkdown'
+import { DiffOpen } from './diffNav'
 import { RowSession, ToolThumb, ToolThumbs } from './ToolThumbs'
 import { buildGroups, duration, mid, toolTitle, type Approval, type Changes, type Item, type Tone, type Work } from './timeline'
 import { Collapse } from '../../../components/entries/Collapse'
@@ -47,6 +48,7 @@ function Diff({ lines }: { lines: NonNullable<Work['diff']> }) {
 
 /** The expanded body of one entry. */
 function Body({ w }: { w: Work }) {
+  const openDiff = useContext(DiffOpen)
   const out = w.output?.trim()
   const output = out ? <>{w.cut !== undefined && <div className="tl-cut" data-testid="tl-cut">{w.cut > 0 ? `\u2026 ${w.cut.toLocaleString('en-US')} earlier ${w.cut === 1 ? 'line' : 'lines'} hidden. ` : '\u2026 Output cut. '}Tabs keeps only the end of a command's output; the rest is not stored.</div>}<pre className="tl-out" tabIndex={0}>{visible(capped(out, 8000))}</pre></> : null
   if (w.tone === 'thought') return <div className="tl-body tl-md"><PlainMarkdown text={visible(capped(w.text ?? '', 8000))} /></div>
@@ -62,7 +64,7 @@ function Body({ w }: { w: Work }) {
   if (w.tone === 'edit') {
     return (
       <div className="tl-body">
-        <div className="tl-filehead"><span className="tl-mono tl-path">{visible(w.file ?? '')}</span>{w.add !== undefined && <span className="tl-add tnum">+{w.add}</span>}{w.del !== undefined && <span className="tl-del tnum">-{w.del}</span>}</div>
+        <div className="tl-filehead"><span className="tl-mono tl-path">{visible(w.file ?? '')}</span>{w.add !== undefined && <span className="tl-add tnum">+{w.add}</span>}{w.del !== undefined && <span className="tl-del tnum">-{w.del}</span>}{openDiff && w.file && w.status === 'ok' && <Button variant="ghost" size="sm" icon="filediff" aria-label="Open in the Diff view" tip="Open in Diff" data-testid="tl-edit-diff" onClick={() => openDiff(w.file!, w.seq)} />}</div>
         {w.diff && w.status !== 'error' ? <Diff lines={w.diff} /> : null}
         {w.status === 'error' ? output : null}
       </div>
@@ -261,8 +263,9 @@ export function ApprovalRow({ a }: { a: Approval }) {
 export const relPath = (p: string, root?: string): string => { const r = root?.replace(/\/+$/, ''); return r && p.startsWith(`${r}/`) ? p.slice(r.length + 1) : p }
 
 /** One file of a Changes card: name, its folder muted, the counts; it opens to the turn's edits of that file. */
-function FileChangeRow({ f, root }: { f: Changes['files'][number]; root?: string }) {
+function FileChangeRow({ f, root, seq }: { f: Changes['files'][number]; root?: string; seq: number }) {
   const [open, setOpen] = useState(false)
+  const openDiff = useContext(DiffOpen)
   const rel = relPath(f.file, root)
   const name = rel.replace(/\/+$/, '').split('/').pop() || rel
   const dir = rel.slice(0, rel.length - name.length).replace(/\/$/, '')
@@ -271,13 +274,14 @@ function FileChangeRow({ f, root }: { f: Changes['files'][number]; root?: string
   return (
     <div className="tl-entry">
       {can ? <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{line}<Chev open={open} /></Button> : <div className="tl-row static">{line}</div>}
+      {openDiff && <Button variant="ghost" size="sm" icon="filediff" aria-label={`Open ${rel} in the Diff view`} tip="Open in Diff" data-testid="tl-file-diff" onClick={() => openDiff(f.file, seq)} />}
       {can && <Collapse open={open} lazy><div className="tl-body"><Diff lines={f.diff} /></div></Collapse>}
     </div>
   )
 }
 
 /** What a finished turn changed, under its last words (Claude Code's Changes card; Open diff): "3 files changed +12 -4", a row per file, and Open diff for the whole tree. */
-export function ChangesCard({ c, root, onDiff }: { c: Changes; /** The session folder: paths show relative to it. */ root?: string; /** Opens the session's Diff view; absent when there is none (not a git folder). */ onDiff?(): void }) {
+export function ChangesCard({ c, root, onDiff, seq }: { seq: number; c: Changes; /** The session folder: paths show relative to it. */ root?: string; /** Opens the session's Diff view; absent when there is none (not a git folder). */ onDiff?(): void }) {
   const [open, setOpen] = useState(false)
   const n = c.files.length
   const label = `${n} ${n === 1 ? 'file' : 'files'} changed`
@@ -290,7 +294,7 @@ export function ChangesCard({ c, root, onDiff }: { c: Changes; /** The session f
         </Button>
         {onDiff && <Button variant="ghost" size="sm" className="tl-changes-open" data-testid="tl-open-diff" onClick={onDiff}>Open diff</Button>}
       </div>
-      <Collapse open={open} lazy><div className="tl-list tl-changes-list" role="region" aria-label="Changed files">{c.files.map((f) => <FileChangeRow key={f.file} f={f} root={root} />)}</div></Collapse>
+      <Collapse open={open} lazy><div className="tl-list tl-changes-list" role="region" aria-label="Changed files">{c.files.map((f) => <FileChangeRow key={f.file} f={f} root={root} seq={seq} />)}</div></Collapse>
     </div>
   )
 }
