@@ -18,6 +18,7 @@ import './rail-bots.css'
 import './rail-sites.css'
 import './rail-fidelity.css'
 import { BotCrewmate } from './crewmate/BotCrewmate'
+import { popOutApp } from '../lib/popout'
 import { askConfirm, Avatar, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { botDeleteCopy, crewDeleteCopy } from '../lib/undoDelete'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
@@ -336,8 +337,9 @@ export function Sidebar() {
     const edit: MenuItem = { label: 'Bot settings', icon: 'edit', onSelect: () => setEditor({ agent: a }) }
     const unread: MenuItem = { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'bell', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(notifyError) } }
     const copyId: MenuItem[] = devMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
+    const newWindow: MenuItem[] = window.desktop?.popOut ? [{ label: 'Open in new window', icon: 'panel', onSelect: () => { popOutApp({ type: 'chat', id: a.id, title: a.name }) } }] : []
     const details: MenuItem = { label: 'Details', icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
-    if (isHome) return [details, edit, unread, newChat, ...copyId]
+    if (isHome) return [details, edit, unread, newChat, ...newWindow, ...copyId]
     const pinned = layout.pins.includes(a.id)
     const remove: MenuItem = { label: 'Delete…', icon: 'trash', danger: true, onSelect: () => { void askConfirm({ ...botDeleteCopy(a.name), danger: true }).then((ok) => { if (ok) api.deleteAgent(a.id).then(() => { if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) }) } }
     return [
@@ -355,6 +357,7 @@ export function Sidebar() {
         ],
       },
       newChat,
+      ...newWindow,
       ...copyId,
       'sep',
       { label: a.hidden ? 'Unhide' : 'Hide from sidebar', icon: 'eyeoff', onSelect: () => { api.updateAgent(a.id, { hidden: !a.hidden }).catch(notifyError) } },
