@@ -27,6 +27,7 @@ import { type WebDev } from './webMenuLogic'
 import { isReserved, trackDownload } from './downloads'
 import { confirmExternal, installJsDialogs, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
+import { installCertIpc, installCertProceed } from './certProceed'
 import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
 import { isPromptableExternally } from './external'
@@ -52,6 +53,7 @@ export const isWebSession = (s: Session): boolean => s === webSession() || botSe
 const editing = new Set<number>()
 export function installWebGuard(appUrls: () => string[]): void {
   installPopupIpc()
+  installCertIpc()
   ipcMain.on('web:editing', (e, on: unknown) => { if (on === true) editing.add(e.sender.id); else editing.delete(e.sender.id) })
   const locked = new WeakSet<Session>() // each session (the owner's, and one per Bot) is configured once
   const lock = (ses: Session, bot: boolean, botId?: string | null, profile = false) => {
@@ -62,6 +64,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     ses.setUserAgent(chromeUA(ses.getUserAgent(), app.getName())) // a plain Chrome UA: Electron/ and app tokens make WhatsApp Web and Google sign-in refuse the browser
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/popupGesture.cjs'), matches: ['http://*/*', 'https://*/*'] }) // trusted clicks and keys, so a popup from a click can be told from one a page opened alone (main/popups.ts)
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/googleSignin.cjs'), matches: ['https://accounts.google.com/*'] }) // Google sign-in only (the script re-checks the host): Electron's empty window.chrome is what it rejects
+    if (!bot) installCertProceed(ses) // the interstitial's Proceed, owner sessions only (main/certProceed.ts)
     ses.setPermissionRequestHandler(permissionRequest(bot)) // per-site policy: main/sitePerms.ts
     ses.setPermissionCheckHandler(permissionCheck(bot))
     ses.setDisplayMediaRequestHandler(displayMediaRequest(bot)) // screen sharing: the owner picks a screen, a Bot's page gets nothing
