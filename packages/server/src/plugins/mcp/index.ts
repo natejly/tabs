@@ -3,6 +3,7 @@ import { errMsg, HttpError } from '../../util.js'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
 import { checkUrl, closeAll, closeSession, diffTools, hashTools, liveIds, manifestFor, peek, peekStdio, pluginId, sealToken, servers, session, shown, slug, where, type McpServer } from './servers.js'
+import { appRoutes } from './approutes.js'
 import { commandLine, idleFor, parseStdio, readLog, removeScratch, resetSup, stdioLimits, stdioStatus, type StdioConfig } from './stdio.js'
 
 const name = (v: unknown): string => {
@@ -39,8 +40,10 @@ const mcp: PluginManifest = {
   hidden: true,
   suggestable: false,
   defaultEnabled: false,
-  collections: ['mcp_servers'],
+  collections: ['mcp_servers', 'mcp_apps'],
+  capabilities: ['gate'], // a view's tool call asks the owner like a model call
   routes(app, ctx) {
+    appRoutes(app, ctx)
     // Owner-only detail for the Apps page: never includes the token.
     app.get('/api/apps/mcp/servers/:id', (c) => {
       const r = servers(ctx).get(c.req.param('id'))
