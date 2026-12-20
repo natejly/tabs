@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
-import { devKeyAction, highlightUrl, isDevToolsKey, isPrintKey, webMenuItems, type MenuParams } from './webMenuLogic'
+import { devKeyAction, highlightUrl, isDevToolsKey, isPrintKey, mailOf, safeDecode, webMenuItems, type MenuParams } from './webMenuLogic'
 
 const labels = (p: MenuParams, o: Partial<{ bot: boolean; canGoBack: boolean; canGoForward: boolean }> = {}) =>
   webMenuItems(p, { bot: false, canGoBack: false, canGoForward: false, ...o }).map((i) => (i.separator ? '|' : i.label))
@@ -134,4 +134,17 @@ test('Transformations: upper, lower and capitalize each word; only for a selecti
   assert.equal(transformText('upper', 'a b'), 'A B'); assert.equal(transformText('lower', 'A B'), 'a b'); assert.equal(transformText('capitalize', "hELLO wORLD it's"), "Hello World It's")
   assert.ok(!appTextItems({ isEditable: true }, { spellEnabled: true }).some((i) => i.id === 'transformations'))
   assert.ok(!appTextItems({ selectionText: 'x'.repeat(1000), isEditable: true }, { spellEnabled: true }).some((i) => i.id === 'transformations'))
+})
+
+// sec-2-03
+test('a mailto: link with a bad percent escape builds the menu and copies the text as written', () => {
+  for (const u of ['mailto:%E0%A4%A@x.example', 'mailto:%', 'mailto:a%zz@b.c?subject=%']) {
+    assert.doesNotThrow(() => webMenuItems({ linkURL: u } as MenuParams, { bot: false, canGoBack: false, canGoForward: false }), u)
+    assert.ok(webMenuItems({ linkURL: u } as MenuParams, { bot: false, canGoBack: false, canGoForward: false }).some((i) => i.id === 'copy-email'), u)
+  }
+  assert.equal(mailOf('mailto:%E0%A4%A@x.example'), '%E0%A4%A@x.example')
+  assert.equal(mailOf('MAILTO:a%20b@c.d?x=1'), 'a b@c.d')
+  assert.equal(mailOf('https://x.example'), undefined)
+  assert.equal(safeDecode('%E0%A4%A'), '%E0%A4%A')
+  assert.equal(safeDecode('a%2Fb'), 'a/b')
 })
