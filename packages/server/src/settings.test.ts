@@ -45,12 +45,13 @@ test('an unknown timezone is rejected and the old zone is kept; "" still follows
   cleanup()
 })
 
-test('theme: only dark, light and midnight are accepted', () => {
+test('theme: dark, light, midnight and system are accepted', () => {
   const { ctx, cleanup } = mk()
   assert.deepEqual(THEME_IDS, ['dark', 'light', 'midnight'])
   for (const theme of THEME_IDS) assert.equal(ctx.settings.put({ theme: theme as 'dark' }, 'owner').theme, theme)
+  assert.equal(ctx.settings.put({ theme: 'system' }, 'owner').theme, 'system')
   assert.throws(() => ctx.settings.put({ theme: 'neon' as never }, 'owner'))
-  assert.equal(ctx.settings.get().theme, 'midnight')
+  assert.equal(ctx.settings.get().theme, 'system')
   assert.throws(() => ctx.settings.put({ accent: 'teal' as never }, 'owner'))
   cleanup()
 })
@@ -150,9 +151,8 @@ test('an older client PUTting a removed theme or system keeps the whole save', (
   assert.equal(ctx.settings.get().effort, 'high')
   assert.equal(ctx.settings.get().density, 'compact')
   assert.equal(ctx.settings.put({ ...whole, theme: 'cream' as never }, 'owner').theme, 'light')
-  assert.equal(ctx.settings.put({ ...whole, theme: 'system' as never }, 'owner').theme, 'light', 'system keeps the current theme')
-  ctx.settings.put({ theme: 'dark' }, 'owner')
-  assert.equal(ctx.settings.put({ ...whole, theme: 'system' as never }, 'owner').theme, 'dark')
+  assert.equal(ctx.settings.put({ ...whole, theme: 'system' }, 'owner').theme, 'system', 'system is a live theme again: follow the OS')
+  assert.equal(ctx.settings.put({ ...whole, theme: 'dark' }, 'owner').theme, 'dark')
   cleanup()
 })
 
