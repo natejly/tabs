@@ -14,6 +14,7 @@ import { startRewind } from './rewind.js'
 import { codeRoutes } from './routes.js'
 import { stoppedByOwner } from './botwake.js'
 import { resumeWakes } from './delegate.js'
+import { sweepLifecycle } from './lifesweep.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
@@ -128,6 +129,7 @@ const plugin: PluginManifest = {
     pending = []
     const t = setInterval(() => {
       tick(ctx)
+      try { sweepLifecycle(ctx) } catch { /* the sweep never stops the tick */ }
       if (!recovering) void pollPrs(ctx).catch(() => {}) // about every 2 min per session, never overlapping; not while boot facts are being written to the same records
       if (!recovering) void pollWatches(ctx).catch(() => {}) // watched pull requests, about every 2 min each
       if (!recovering) void syncRemotes(ctx).catch(() => {}) // fresh ahead/behind, and the optional fast-forward

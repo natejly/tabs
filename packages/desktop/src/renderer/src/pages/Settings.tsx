@@ -35,13 +35,14 @@ import { HealthPage } from './Health'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { MemoryTuning } from '../plugins/memory/SettingsMemory'
 import { useViewActive } from '../components/KeepAlive'
+import { ArchivedSessions } from '../plugins/claude-code/ArchivedSessions'
 
 // plugins/<id>/settings.tsx exports `settingsPages`: blocks that join a core page. No edit here to add a plugin's.
 const BLOCKS: SettingsBlock[] = Object.values(import.meta.glob<{ settingsPages: Record<string, SettingsBlock> }>('../plugins/*/settings.tsx', { eager: true })).flatMap((m) => Object.values(m.settingsPages))
 
 /** Core owns the page list, labels and order; plugins only add blocks to a page. */
 const ICONS: Record<SettingsPage, IconName> = {
-  general: 'settings', appearance: 'pick', chat: 'chat', backends: 'laptop', models: 'sparkle', safety: 'lock', connections: 'apps', shortcuts: 'key', advanced: 'tool', labs: 'asterisk', about: 'info',
+  general: 'settings', appearance: 'pick', chat: 'chat', backends: 'laptop', models: 'sparkle', safety: 'lock', connections: 'apps', shortcuts: 'key', advanced: 'tool', labs: 'asterisk', about: 'info', archive: 'folder',
   'advanced/tuning': 'activity', 'advanced/engines': 'terminal', 'advanced/server': 'globe',
 }
 const CORE_PAGES = Object.fromEntries(SETTINGS_PAGES.map((id) => [id, { label: SETTINGS_PAGE_LABELS[id], icon: ICONS[id] }])) as Record<SettingsPage, { label: string; icon: IconName }>
@@ -144,6 +145,7 @@ export function Settings() {
           {cur === 'appearance' && <Appearance save={save} />}
           {cur === 'chat' && <ChatSettings save={save} />}
           {cur === 'labs' && <LabsPage />}
+          {cur === 'archive' && <ArchivedSessions />}
           {cur === 'about' && <AboutPage />}
           {cur === 'models' && (usage
             ? <Usage onBack={() => setUsage(false)} />
