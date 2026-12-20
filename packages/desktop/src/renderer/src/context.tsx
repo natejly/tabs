@@ -1,6 +1,6 @@
 import { setTimeFormat } from './lib/timeFormat'
 import { refreshPending } from './lib/botApprovals'
-import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, isCustomThemeId, rescuePatch, modePatch, nextMode, themeById, themeMode, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
 import { restoreAfterFullScreen, toggleRail } from './lib/railHidden'
 import { scoped, windowAgent } from './lib/workspace'
@@ -14,13 +14,14 @@ import { api, errText, getConnection } from './api'
 import { setModelsHost } from './components/ModelSelect'
 import { emit, noteSelected, on } from './lib/bus'
 import { installKeyRules } from './lib/keyRules'
-import { chordsForMain } from '../../shared/keybindings'
+import { chordOf, chordsForMain, effective } from '../../shared/keybindings'
 import { setSearchTemplate } from '../../shared/webUrl'
 import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
 import { createMoments } from './lib/moments'
 import { applyLook } from './lib/appearance'
+import { openThemeEditor } from './lib/themeEditor'
 import { mergeSettingsPatch, sameSettings } from './lib/settingsPatch'
 import { mergeExchanges, type Muted } from './lib/exchanges'
 import { parseHref } from './lib/href'
@@ -241,6 +242,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const startedAt = useRef(Date.now())
   const moments = useRef(createMoments(startedAt.current))
   const settingsRef = useRef(settings)
+  const patchRef = useRef<(patch: Partial<Settings>) => Promise<void>>(async () => {}) // the ⌘⌥⇧A mode cycle runs before patchSettings is defined
   settingsRef.current = settings
   setSearchTemplate(settings.searchTemplate) // the Custom search engine's address (shared/webUrl)
   const missed = useRef(false) // an event/refetch was skipped while patching; resync once the patches settle
@@ -300,15 +302,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Main points prefers-color-scheme at the chosen theme (nativeTheme.themeSource), so popups and the overlay follow it.
   useEffect(() => {
     if (!ready) return // defaults would overwrite the pre-painted look until Settings loads
-    window.desktop.setTheme?.(settings.theme).catch(() => {})
     applyLook(settings) // first: the quick-entry window main rebuilds for the new switch paints from this cached look
+    window.desktop.setTheme?.(isCustomThemeId(settings.theme) ? themeById(settings.theme).base : settings.theme).catch(() => {}) // applyLook registered the custom themes above; main knows built-in ids only: a custom theme goes as its base
     window.desktop.setGlass?.(settings.liquidGlass !== false).catch(() => {})
     if (settings.theme !== 'system') return
     const mq = matchMedia('(prefers-color-scheme: dark)') // System: repaint when the OS flips
     const on = () => applyLook(settings)
     mq.addEventListener('change', on)
     return () => mq.removeEventListener('change', on)
-  }, [ready, settings.theme, settings.liquidGlass, settings.glassOpacity, settings.panelAnimation, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth, settings.htmlPreviewWidth, settings.separateFonts, settings.promptFontSize, settings.codeFontSize, settings.promptFontFamily, settings.codeFontFamily, settings.terminalFontFamily, settings.fontSmoothing, settings.codeWordWrap])
+  }, [ready, settings.theme, settings.liquidGlass, settings.glassOpacity, settings.panelAnimation, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth, settings.htmlPreviewWidth, settings.separateFonts, settings.promptFontSize, settings.codeFontSize, settings.promptFontFamily, settings.codeFontFamily, settings.terminalFontFamily, settings.fontSmoothing, settings.codeWordWrap, settings.customThemes, settings.themeLight, settings.themeDark])
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings()
@@ -481,6 +483,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && e.altKey && e.code === 'KeyD') { e.preventDefault(); toggleDevMode(); return }
+      // ⌘⌥A opens the theme picker (the palette drilled to "Theme: "), ⌘⌥⇧A cycles System / Light / Dark: T3's theme.select and mode cycle, rebindable.
+      const tc = chordOf(e, mac), tb = effective(settingsRef.current.keybindings ?? [])
+      if (tc && tc === tb.theme?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('omnibox', { query: '>Theme: ' }); return }
+      if (tc && tc === tb.themeeditor?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) { const s = settingsRef.current; emit('navigate', 'settings:appearance'); openThemeEditor(isCustomThemeId(s.theme) ? s.theme : 'new') } return }
+      if (tc && tc === tb.themerescue?.key) { e.preventDefault(); if (!e.repeat) void patchRef.current(rescuePatch(settingsRef.current)).catch(() => {}); return }
+      if (tc && tc === tb.thememode?.key) { e.preventDefault(); if (!e.repeat) { const s = settingsRef.current; void patchRef.current(modePatch(s, nextMode(themeMode(s.theme)))).catch(() => {}) } return }
       if ((mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && e.altKey && e.code === 'KeyN') { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('new-window', { private: e.shiftKey }); return } // ⌘⌥N a new window, ⌘⌥⇧N a private one
       // ⌘W / ⌘T / ⌘N work from anywhere, editors included (no editor binds them). ⌘W's order is in lib/closeKey.ts.
       if (isCloseKey(e, mac)) { e.preventDefault(); if (!e.repeat && !dismissLayer()) emit('close-focus', { web: inWebTab(e.target) }); return }
@@ -583,6 +591,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!--patching.current && missed.current) { missed.current = false; void refreshSettings().catch(() => {}) }
     }
   }, [refreshSettings])
+  patchRef.current = patchSettings
 
   const openTab = useCallback<AppState['openTab']>((item, agentId, opts) => {
     const id = agentId ?? selectedIdRef.current ?? (agentsRef.current.find((a) => a.isMain) ?? agentsRef.current[0])?.id

@@ -1,0 +1,16 @@
+/* The floating preview: a browser tab as a mini player over the chat. The Stage draws the tab's view into .fp-body; a Bot's page is a webview laid over that body (BotWebHost), so the header and grips stay outside it. */
+.fp { position: absolute; z-index: 8; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--material-overlay, var(--bg)); backdrop-filter: blur(var(--material-overlay-blur, 0px)) saturate(var(--material-overlay-saturate, 1)); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); }
+.fp-head { flex: none; display: flex; align-items: center; gap: var(--s-1); height: 32px; padding: 0 var(--s-1) 0 var(--s-3); cursor: grab; touch-action: none; user-select: none; border-bottom: 1px solid var(--border); font-size: var(--t-13, 13px); color: var(--text-2); }
+.fp-head:active { cursor: grabbing; }
+.fp-title { flex: 1; min-width: 0; font-weight: 500; }
+.fp-body { position: relative; flex: 1; min-width: 0; min-height: 0; margin: 0 6px 6px; border-radius: var(--radius-md); overflow: hidden; }
+/* A mini player has no room for the address row; Dock back gives it back. */
+.fp-body .wtb, .fp-body .bt-toolbar { display: none; }
+.fp-grip { position: absolute; z-index: 2; touch-action: none; }
+.fp-n { top: 0; left: 10px; right: 10px; height: 4px; cursor: ns-resize; }
+.fp-s { bottom: 0; left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+.fp-w { left: 0; top: 10px; bottom: 10px; width: 4px; cursor: ew-resize; }
+.fp-e { right: 0; top: 10px; bottom: 10px; width: 6px; cursor: ew-resize; }
+.fp-nw, .fp-ne, .fp-sw, .fp-se { width: 12px; height: 12px; }
+.fp-nw { top: 0; left: 0; cursor: nwse-resize; } .fp-se { bottom: 0; right: 0; cursor: nwse-resize; }
+.fp-ne { top: 0; right: 0; cursor: nesw-resize; } .fp-sw { bottom: 0; left: 0; cursor: nesw-resize; }
