@@ -4,8 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { downloadName } from '../main/webGuard'
-import { DL_MAX, canOpenWithApp, capList, markMissing, parseList, resolveDownload, toRow, viewIdOf, viewType, viewUrl, type DownloadEntry } from '../shared/downloads'
-import { detailOf, progressOf, sizeLabel, unseenOf } from '../renderer/src/lib/downloads'
+import { DL_MAX, canOpenWithApp, capList, markMissing, parseList, parsePrefs, resolveDownload, withType, toRow, viewIdOf, viewType, viewUrl, type DownloadEntry } from '../shared/downloads'
+import { RECENT_MS, buttonShown, detailOf, freshStarts, groupByDay, hideIn, matchesQuery, progressOf, sizeLabel, unseenOf } from '../renderer/src/lib/downloads'
 
 const e = (o: Partial<DownloadEntry> = {}): DownloadEntry => ({ id: 'a1', name: 'a.pdf', path: '/dl/a.pdf', url: 'https://www.example.com/a.pdf', mime: 'application/pdf', received: 10, total: 10, started: 1, ended: 2, state: 'done', ...o })
 const read = (p: string) => fs.readFileSync(path.join(import.meta.dirname, '..', p), 'utf8')
@@ -112,4 +112,52 @@ test('security: the viewer is its own partition, serves one validated file and e
   assert.ok(!/downloads/.test(read('main/botRelay.ts')) && !/downloads/.test(read('main/botRelayShim.ts')), 'the Bot relay has no download ability')
   assert.ok(!/downloads:/.test(ipc))
   assert.match(read('main/preview.ts'), /ses\.on\('will-download', \(e\) => e\.preventDefault\(\)\)/)
+})
+
+const row = (o: Record<string, unknown> = {}) => ({ ...toRow(e()), ...o }) as ReturnType<typeof toRow>
+
+test('prefs: only allowlisted types, lower-case, no repeats; withType adds and removes', () => {
+  assert.deepEqual(parsePrefs({ ask: true, alwaysOpen: ['PDF', 'pdf', 'exe', 5, 'dmg', 'png'] }), { ask: true, alwaysOpen: ['pdf', 'png'] })
+  assert.deepEqual(parsePrefs('x'), { ask: false, alwaysOpen: [] })
+  const on = withType({ ask: false, alwaysOpen: [] }, 'PDF', true)
+  assert.deepEqual(on.alwaysOpen, ['pdf'])
+  assert.deepEqual(withType(on, 'exe', true).alwaysOpen, ['pdf']) // a program type is never added
+  assert.deepEqual(withType(on, 'pdf', false).alwaysOpen, [])
+  assert.equal(toRow(e(), { alwaysOpen: ['pdf'] }).alwaysOpen, true)
+  assert.equal(toRow(e({ state: 'progress' }), { paused: true }).paused, true)
+  assert.equal(toRow(e(), { paused: true }).paused, false) // only a running download is paused
+})
+
+test('a file saved where the owner chose is checked against that folder, not Downloads', () => {
+  const real = (p: string) => p
+  const io = { realpath: real, isFile: () => true }
+  assert.equal(resolveDownload([e({ path: '/elsewhere/a.pdf' })], 'a1', '/dl', io), null)
+  assert.equal(resolveDownload([e({ path: '/elsewhere/a.pdf', asked: true })], 'a1', '/dl', io), '/elsewhere/a.pdf')
+  assert.equal(parseList({ items: [e({ asked: true } as never)] })[0]!.asked, true)
+  assert.equal(toRow(e({ asked: true })).hasOwnProperty('asked'), false) // the renderer never sees it
+})
+
+test('toolbar button: shown while running, unseen or within an hour; gone after; hideIn says when', () => {
+  const now = 10 * RECENT_MS
+  assert.equal(buttonShown([], 0, now), false)
+  assert.equal(buttonShown([row({ state: 'progress', ended: 0 })], now, now), true)
+  assert.equal(buttonShown([row({ ended: now - 1000 })], now, now), true)
+  assert.equal(buttonShown([row({ ended: now - RECENT_MS - 1 })], now, now), false)
+  assert.equal(buttonShown([row({ ended: now - RECENT_MS - 1 })], 0, now), true) // finished and never opened
+  assert.equal(hideIn([row({ ended: now - 1000 })], now), RECENT_MS - 1000)
+  assert.equal(hideIn([], now), null)
+})
+
+test('the bubble opens only for a running download that began after the toolbar did', () => {
+  const r = [row({ id: 'n', state: 'progress', started: 500 }), row({ id: 'old', state: 'progress', started: 1 }), row({ id: 'k', state: 'progress', started: 600 }), row({ id: 'd', started: 700 })]
+  assert.deepEqual(freshStarts(r, new Set(['k']), 100).map((x) => x.id), ['n'])
+})
+
+test('Downloads page: search by every word, grouped by day', () => {
+  assert.equal(matchesQuery(row({ name: 'Report Q3.pdf', site: 'example.com' }), 'q3 EXAMPLE'), true)
+  assert.equal(matchesQuery(row({ name: 'Report Q3.pdf' }), 'q4'), false)
+  assert.equal(matchesQuery(row(), ''), true)
+  const now = new Date(2026, 11, 20, 15).getTime()
+  const g = groupByDay([row({ id: '1', started: now - 1000 }), row({ id: '2', started: now - 2000 }), row({ id: '3', started: now - 86_400_000 })], now)
+  assert.deepEqual(g.map((x) => [x.label, x.rows.length]), [['Today', 2], ['Yesterday', 1]])
 })
