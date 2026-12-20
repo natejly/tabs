@@ -75,7 +75,7 @@ import { clearLimited, markLimited, refusedDelay, startModel } from './limitpoli
 import { capsFromInit, discoverLive, mergeCaps } from './caps.js'
 import { cachedPct, ctxOf, partsOf, usageTokens, windowFor } from './ctxcalc.js'
 import { applyProjectMcp, effective, engineProblem, skillDenyRules } from './projectdefaults.js'
-import { agentOff, forSession } from '../code-mcp/model.js'
+import { agentOff, codeMcpRefsCold, forSession, warmCodeMcpRefs } from '../code-mcp/model.js'
 import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOptions, settingsGrantBypass } from './ccopts.js'
 import { routeSlash, knownCommands } from './slashroute.js'
 import { cancelElicits, elicitFor } from './elicit.js'
@@ -1301,6 +1301,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     if (e instanceof RefsNeeded) { void warmLaunch(ctx, s).then(() => spawn(ctx, s, first, addDirs, by, extra, carried, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a secret-provider reference: read it, then start again
     return failNow(ctx, s, errMsg(e))
   }
+  if (!remote && !(eng && s.engine !== 'codex') && codeMcpRefsCold(ctx)) { void warmCodeMcpRefs(ctx).then(() => spawn(ctx, s, first, addDirs, by, extra, carried, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a shared MCP server's secret-provider reference: read it, then start again
   if (!remote) { const gt = sessionGhToken(ctx, s.repoId); if (gt) sdkEnv.GH_TOKEN = gt } // the repo's chosen GitHub login (ghacct.ts), when the owner set one
   let cli: string | undefined
   if (!eng && !remote) try { cli = launch.bin ?? env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }

@@ -8,7 +8,7 @@ import type { PluginManifest } from '../types.js'
 import { agentSignInRoutes } from './agentsignin.js'
 import { gatewayRoutes } from './gateway.js'
 import { findAgentServers } from './found.js'
-import { AGENTS_ID, agentOff, approved, expand, lookupEnv, ownRefs, parse, shareOn, warmEnv, signature, store, threads, view, wireOf, type CodeMcp } from './model.js'
+import { AGENTS_ID, agentOff, approved, expand, lookupEnv, ownRefs, parse, shareOn, warmEnv, warmCodeMcpRefs, signature, store, threads, view, wireOf, type CodeMcp } from './model.js'
 
 const body = async (c: { req: { json(): Promise<unknown> } }): Promise<Record<string, unknown>> => { const b = await c.req.json().catch(() => ({})); return b && typeof b === 'object' && !Array.isArray(b) ? (b as Record<string, unknown>) : {} }
 const must = (ctx: Ctx, id: string): CodeMcp => { const r = store(ctx).get(id); if (!r) throw new HttpError(404, 'No such server'); return r }
@@ -17,7 +17,7 @@ const asRec = (r: CodeMcp) => r as never
 /** The tools an http server offers right now, for the approval dialog. A command is never run just to list tools: its calls ask you one by one. */
 async function toolsOf(ctx: Ctx, r: CodeMcp): Promise<string[] | undefined> {
   if (r.type !== 'http') return undefined
-  await warmEnv()
+  await warmEnv(); await warmCodeMcpRefs(ctx)
   const w = wireOf(ctx, r, lookupEnv())
   if (w.wire?.type !== 'http') return undefined
   const h = w.wire.headers
@@ -83,7 +83,7 @@ export function routes(app: Hono, ctx: Ctx): void {
     const r = must(ctx, c.req.param('id'))
     if (r.type !== 'http') throw new HttpError(400, 'Only a URL server signs in')
     const b = await body(c)
-    await warmEnv()
+    await warmEnv(); await warmCodeMcpRefs(ctx)
     const get = lookupEnv()
     const unset = new Set<string>()
     const url = expand(r.url!, ownRefs(ctx, r, get), unset)
@@ -158,7 +158,7 @@ export async function check(ctx: Ctx, r: CodeMcp): Promise<CodeMcp> {
     return store(ctx).put({ ...(store(ctx).get(r.id) ?? r), checkedAt: at })
   }
   const unset = new Set<string>()
-  await warmEnv()
+  await warmEnv(); await warmCodeMcpRefs(ctx)
   const url = expand(r.url!, ownRefs(ctx, r, lookupEnv()), unset)
   const needs = unset.size ? false : !!(await wantsSignIn(url).catch(() => undefined))
   return store(ctx).put({ ...r, signInNeeded: needs, checkedAt: at })

@@ -19,5 +19,5 @@
 .pp-kind { font-size: var(--t-12); color: var(--text-3); }
 .pp-card:hover, .pp-new:hover { background: var(--surface-hover); }
 .pp-card[aria-selected="true"], .pp-new[aria-selected="true"] { border-color: var(--border-strong); background: var(--surface-hover); }
-.pane-picker:focus-within :is(.pp-card, .pp-new)[aria-selected="true"] { outline: 2px solid var(--info); outline-offset: 1px; }
+.pane-picker:focus-within :is(.pp-card, .pp-new)[aria-selected="true"] { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; }
 .pp-empty { margin: 0; padding: var(--s-4) var(--s-2); text-align: center; font-size: var(--t-13); color: var(--text-3); }

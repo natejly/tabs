@@ -7,6 +7,23 @@ import { HttpError } from '../../util.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import * as B from './session.js'
 
+/** The body, counted as it streams: past `max` bytes the read stops and the request is refused, whatever Content-Length said (a chunked body has none, and a header can lie). */
+export async function readCapped(body: ReadableStream<Uint8Array> | null, max: number): Promise<Buffer> {
+  const parts: Uint8Array[] = []
+  let n = 0
+  const r = body?.getReader()
+  try {
+    for (;;) {
+      const x = await r?.read()
+      if (!x || x.done) break
+      n += x.value.byteLength
+      if (n > max) throw new HttpError(413, 'That file is larger than 100 MB')
+      parts.push(x.value)
+    }
+  } catch (e) { await r?.cancel().catch(() => {}); throw e }
+  return Buffer.concat(parts)
+}
+
 /** Same one-picture-a-second pace as the desktop peek (peek.ts PEEK_MS). */
 export const PHONE_FRAME_MS = 1000
 const last = new CtxWeakMap<Map<string, { at: number; body: unknown }>>()
@@ -51,7 +68,7 @@ export function phonePeekRoutes(app: Hono, ctx: Ctx): void {
     const id = c.req.param('id')
     if (ctx.agents.get(id)?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
     if (Number(c.req.header('content-length') ?? 0) > CHOOSER_MAX_BYTES) throw new HttpError(413, 'That file is larger than 100 MB')
-    const bytes = Buffer.from(await c.req.arrayBuffer())
+    const bytes = await readCapped(c.req.raw.body, CHOOSER_MAX_BYTES)
     try { return c.json({ staged: await feedFor(ctx, id).stage(c.req.query('name') ?? 'file', bytes, c.req.query('last') === '1') }) } catch (e) { throw new HttpError(409, (e as Error).message) }
   })
 }
