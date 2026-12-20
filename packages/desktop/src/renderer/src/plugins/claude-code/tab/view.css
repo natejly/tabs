@@ -85,3 +85,5 @@
 .fv-crumb { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .fv-crumb:hover { text-decoration: underline; color: var(--text); }
 @container (max-width: 560px) { .fv-grip { display: none; } }
+.fr-mark { position: absolute; left: 0; width: 3px; background: var(--accent); pointer-events: none; }
+.tv-quote { position: absolute; right: var(--s-3); bottom: var(--s-3); z-index: 2; }

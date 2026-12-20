@@ -4,6 +4,7 @@ import { nameForId, useApp } from '../../../context'
 import { Banner, Button, EmptyState, MenuTrigger, Tabs, Tip } from '../../../ui'
 import { usePoll } from '../../coding/hooks'
 import { TermView } from '../../coding/TermView'
+import { quoteTerm } from './reviewComments'
 import { SessionTerm } from '../CodeLog'
 import { SessionLog, peekShell, pickTerminal, takeShell } from './sessionLog'
 import { codeApi } from '../api'
@@ -29,7 +30,7 @@ function Shell({ sessionId, sh, bot, onClose, onAgain, onHand }: { sessionId: st
           <Button size="sm" variant={handed ? 'ghost' : 'secondary'} data-testid="code-shell-hand-btn" onClick={() => onHand(!handed)}>{handed ? 'Take back' : `Hand to ${bot.name}`}</Button>
         </div>
       )}
-      <TermView key={sh.id} load={load} open={open} onData={sh.live ? noop : undefined} onResize={noop} surface />
+      <TermView key={sh.id} load={load} open={open} onData={sh.live ? noop : undefined} onResize={noop} surface onQuote={quoteTerm(sessionId)} />
       {!sh.live && (
         <div className="tv-exit" role="status">
           <span>{sh.exitCode === 0 ? 'Finished.' : sh.exitCode === null ? 'Stopped.' : `Exited with code ${sh.exitCode}.`}</span>
