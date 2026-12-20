@@ -6,6 +6,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError, errMsg } from '../../util.js'
+import { prSystem, prTemplate, styleLine, type PrText } from './prtext.js'
 import { gather, measuredLine, plainFacts, prLine } from './facts.js'
 import { refreshPr } from './finish.js'
 import { env as gitEnv } from './git.js'
@@ -16,7 +17,7 @@ import { limitLines, scrubExtra } from './scrub.js'
 import { secretReason } from './worktreefiles.js'
 import { liveRec, note, save } from './runner.js'
 import { ownWorktree, resolveShip } from './ship.js'
-import { env as clock, repoOf, sessions, type Rec } from './store.js'
+import { config, env as clock, repoOf, sessions, type Rec } from './store.js'
 import { childEnv } from './term.js'
 
 /** The owner's Commit / Push / Open PR buttons in the tab (docs/t3-parity.md PR 5, decision 4: the press is the approval, so no card). Owner only. Merge is never here. */
@@ -238,6 +239,28 @@ export function scrubDiff(patch: string, wanted?: Set<string>, cap = 8_000): str
     .replace(/(["']?[\w.-]*(?:KEY|SECRET|TOKEN|PASSW(?:OR)?D|CREDENTIAL)[\w.-]*["']?\s*[:=]\s*)(["'])[^"'\n]+\2/gi, '$1$2[redacted]$2'))
 }
 
+/** A PR title and description from the branch's commits and diff against its base (same scrubbing and cap as the commit message), filling the repo's PR template when it has one. Never throws: the session title and an empty description are the fallback. */
+export async function suggestPr(ctx: Ctx, s: Rec, view: CodeGitView): Promise<PrText> {
+  const base = (s.ship?.base ?? s.result?.base ?? view.base ?? '').trim()
+  const range = base && REF_OK(`${base}..HEAD`) ? `${base}..HEAD` : ''
+  let patch = '', names = ''
+  if (range) {
+    try { patch = scrubDiff(await og(s.cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--text', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', range, '--'], { maxBuffer: 2 * 1024 * 1024 }).catch(() => '')) } catch { /* the title still goes */ }
+    names = (await og(s.cwd, ['diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', range, '--']).catch(() => '')).split('\0').filter((p) => p && !isSecretPath(p)).slice(0, 100).join('\n')
+  }
+  const template = prTemplate(s.cwd)
+  const raw = `<changes>\n${names}\n\n${patch}\n</changes>${template ? `\n<template>\n${template}\n</template>` : ''}`
+  const user = redactSecrets(ctx.vault?.scrubAll?.(raw) ?? raw)
+  try {
+    const out = (await ctx.claude.review({ model: ctx.settings.lowModel(ctx.agents.get(s.agentId)), system: `${prSystem(!!template)}${styleLine(config(ctx))}`, user, schema: PR_SCHEMA, agentId: s.agentId, source: 'code-pr-text' })) as { title?: unknown; body?: unknown }
+    const title = typeof out?.title === 'string' ? out.title.replace(/\s+/g, ' ').trim().slice(0, 120) : ''
+    if (title && !title.startsWith('-') && !title.startsWith('@')) { const body = typeof out?.body === 'string' ? out.body.trim().slice(0, 8_000) : ''; return { title, body: body.startsWith('-') || body.startsWith('@') ? ` ${body}` : body, generated: true } }
+  } catch { /* fall through */ }
+  return { title: s.title.slice(0, 120), body: '', generated: false }
+}
+const REF_OK = (a: string): boolean => (REF as (a: string) => boolean)(a)
+const PR_SCHEMA = { type: 'object', properties: { title: { type: 'string' }, body: { type: 'string' } }, required: ['title', 'body'], additionalProperties: false }
+
 /** A commit message from the changes (background model, secret paths dropped, diff scrubbed and capped), else a plain one. Used by the Suggest button and by a Bot's finish on an engine that cannot commit. Never throws. */
 export async function suggestMessage(ctx: Ctx, s: Rec, view: CodeGitView, paths?: string[]): Promise<{ message: string; generated: boolean }> {
   const want = paths ? new Set(paths) : undefined
@@ -247,7 +270,7 @@ export async function suggestMessage(ctx: Ctx, s: Rec, view: CodeGitView, paths?
   const raw = `<changes>\n${files.slice(0, 100).map((f) => `${f.status} ${f.path}`).join('\n')}\n\n${patch}\n</changes>`
   const user = redactSecrets(ctx.vault?.scrubAll?.(raw) ?? raw)
   try {
-    const out = (await ctx.claude.review({ model: ctx.settings.lowModel(ctx.agents.get(s.agentId)), system: SYSTEM, user, schema: SCHEMA, agentId: s.agentId, source: 'code-commit-message' })) as { subject?: unknown; body?: unknown }
+    const out = (await ctx.claude.review({ model: ctx.settings.lowModel(ctx.agents.get(s.agentId)), system: `${SYSTEM}${styleLine(config(ctx))}`, user, schema: SCHEMA, agentId: s.agentId, source: 'code-commit-message' })) as { subject?: unknown; body?: unknown }
     const subject = typeof out?.subject === 'string' ? out.subject.replace(/\s+/g, ' ').trim().slice(0, 72) : ''
     const more = typeof out?.body === 'string' ? out.body.trim().slice(0, 400) : ''
     if (subject) return { message: more ? `${subject}\n\n${more}` : subject, generated: true }
@@ -338,6 +361,13 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
     const { view } = await gitView(ctx, s)
     if (view.can.commit) throw new HttpError(409, view.can.commit)
     return c.json(await suggestMessage(ctx, s, view, b.paths))
+  })
+  // A suggested PR title and description (background model; the repo's PR template filled in when it has one). Owner only, on the press of "Write with AI"; nothing is opened here.
+  app.post(`${B}/pr-text`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = own(c.req.param('id'))
+    const { view } = await gitView(ctx, s)
+    return c.json(await suggestPr(ctx, s, view))
   })
   app.post(`${B}/commit`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
