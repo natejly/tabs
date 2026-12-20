@@ -2010,6 +2010,10 @@ export interface DesktopApi {
     /** Developer menu: JavaScript console or view source for one owner tab (main/webMenu.ts). */
     dev(guestId: number, k: 'console' | 'source'): Promise<void>
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
+    /** Save the whole page as a PNG under browser-artifacts; its path, or null. */
+    capture(guestId: number): Promise<string | null>
+    /** Set the page's prefers-color-scheme (system clears it). */
+    appearance(guestId: number, mode: 'system' | 'light' | 'dark'): Promise<boolean>
     navList(guestId: number): Promise<{ entries: { title: string; url: string }[]; index: number }>
     /** Go to an entry of navList. */
     goToIndex(guestId: number, index: number): Promise<void>
