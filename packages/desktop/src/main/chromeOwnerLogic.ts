@@ -278,6 +278,13 @@ export function topSites(store: Pick<OwnerStore, 'history'>, limit = 6): OwnerSi
     .slice(0, limit).map((s) => ({ kind: s.kind, title: s.title, url: s.url, at: s.at, ...(s.visits ? { visits: s.visits } : {}) }))
 }
 
+/** The History page: newest first, each row a visited page; a query narrows by title or address (every word must appear). */
+export function historyList(store: Pick<OwnerStore, 'history'>, query: string, limit = 500): OwnerSite[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  return [...store.history].filter((s) => isWebUrl(s.url) && words.every((w) => `${s.title} ${s.url}`.toLowerCase().includes(w)))
+    .sort((a, b) => b.at - a.at).slice(0, limit).map((s) => ({ kind: s.kind, title: s.title, url: s.url, at: s.at, ...(s.visits ? { visits: s.visits } : {}) }))
+}
+
 /** Shift+Delete on a suggestion: the visited page goes from history (both a recorded and an imported row, any fragment). Bookmarks stay. True when a row was removed. */
 export function forgetVisit(history: HistoryRow[], url: string): boolean {
   const key = urlKey(url)
