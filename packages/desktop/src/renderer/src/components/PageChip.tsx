@@ -3,6 +3,7 @@ import { Button, Popover } from '../ui'
 import { Favicon } from './Favicon'
 import { hostOf, pageCharsText, type PageContext } from '../lib/pageContext'
 import { pickedLine } from '../../../shared/pickElement'
+import { annotationLine } from '../../../shared/annotate'
 
 /** The compact "Page attached" chip: icon, label, site, and an optional x. One look for the composer (a button that opens its options) and the sent bubble (a link back to the page). */
 export function PageChip({ url, onClick, onRemove, expanded, title }: { url: string; onClick?: () => void; onRemove?: () => void; expanded?: boolean; title?: string }) {
@@ -24,12 +25,18 @@ export function ComposerPageChip({ ctx, onChange, onRemove }: { ctx: PageContext
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLSpanElement>(null)
   return (
-    <span className={`page-chip-wrap${ctx.element ? ' has-el' : ''}`} ref={box} role="status">
+    <span className={`page-chip-wrap${ctx.element || ctx.annotation ? ' has-el' : ''}`} ref={box} role="status">
       <PageChip url={ctx.url} expanded={open} onClick={() => setOpen((v) => !v)} onRemove={onRemove} title={ctx.title || ctx.url} />
       {ctx.element && (
         <span className="page-chip-el" title={ctx.element.selector}>
           <span className="page-chip-el-t truncate">{pickedLine(ctx.element)}</span>
           <Button variant="ghost" size="sm" icon="x" className="page-chip-x" aria-label="Remove element" onClick={() => onChange({ ...ctx, element: undefined })} />
+        </span>
+      )}
+      {ctx.annotation && annotationLine(ctx.annotation) && (
+        <span className="page-chip-el" title={ctx.annotation.note}>
+          <span className="page-chip-el-t truncate">{annotationLine(ctx.annotation)}</span>
+          <Button variant="ghost" size="sm" icon="x" className="page-chip-x" aria-label="Remove annotation" onClick={() => onChange({ ...ctx, annotation: undefined })} />
         </span>
       )}
       {open && (
