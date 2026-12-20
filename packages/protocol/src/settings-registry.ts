@@ -106,6 +106,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('autonomy.standing', 'Always allowed', 'bot/permissions', { scope: 'bot', ios: true, kw: ['always allow', 'standing permissions', 'tools'] }),
   e('autonomy.trusted-domains', 'Trusted sites', 'safety', { key: 'trustedDomains', ios: true, was: ['Trusted domains'], kw: ['sites', 'web fetch', 'allowlist'] }),
   e('autonomy.skip-permissions', 'Permission level', 'bot/permissions', { scope: 'bot', kw: ['chats acting on their own', 'ask first', 'act on its own', 'bypass', 'skip permissions', 'never asks'], was: ['Skip permissions by Bot', 'Bots that never ask'] }),
+  e('autonomy.service', 'Keep running after quit', 'general', { scope: 'mac', kw: ['background service', 'launchd', 'login', 'quit', 'restart', 'survive'] }),
   e('autonomy.resume', 'Unfinished work', 'general', { scope: 'mac', kw: ['crash', 'recovery', 'restart'], was: ['Resume interrupted work on launch'] }),
   ...SETTINGS_SURFACES.map(([s, label]) => e(`autonomy.mode.${s}`, label, 'safety', { g: 'approvals', scope: 'bot', key: `approvalModes.${s}`, kw: ['approval mode', 'per-action'] })),
 
