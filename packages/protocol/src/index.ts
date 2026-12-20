@@ -887,6 +887,8 @@ export interface RoutineCode {
   sessionId?: string
   /** 'queue' (default) waits for the session's current turn; 'steer' goes into a running turn. */
   send: 'queue' | 'steer'
+  /** `new` only: a run that changed nothing and answered NO_REPLY discards its own session, so quiet runs leave no thread behind. Default off. */
+  settle?: boolean
 }
 export interface Routine {
   id: string
@@ -1947,6 +1949,8 @@ export interface LocalSettings {
   voice?: { shortcut?: string }
   /** Desktop only: meeting overlay shortcuts (absent = defaults). */
   overlay?: OverlaySettings
+  /** Desktop only: SnapShots (absent = defaults, off). */
+  snapShot?: SnapShotSettings
   /** Desktop only: what the owner allowed or blocked for a site in the Browser tab (settings.json). Absent key = ask. */
   sitePermissions?: SitePermissions
 }
@@ -1978,6 +1982,12 @@ export interface TranscriptionInfo {
 }
 export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
 /** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
+/** SnapShots: a global shortcut captures the frontmost window of another app into the active draft. Off until the owner turns it on. */
+export interface SnapShotSettings { enabled: boolean; shortcut: string; /** Also attach the window's accessibility text (needs Accessibility). */ includeText: boolean; sound: 'off' | 'pop' | 'shutter'; flash: boolean; animation: boolean }
+export const DEFAULT_SNAPSHOT_SETTINGS: SnapShotSettings = { enabled: false, shortcut: 'CommandOrControl+Alt+Shift+S', includeText: false, sound: 'pop', flash: true, animation: true }
+/** What main sends the app window after a capture. */
+export interface SnapShotCapture { image: ImageInput; appName: string; windowTitle: string; /** App icon as a data URL, when known. */ appIcon?: string; /** Accessibility text, when asked for and available. */ text?: string; /** Why text is missing when it was asked for. */ textNote?: string; animation: boolean }
+export type SnapShotResult = { ok: true } | { ok: false; error: string }
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
 export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
@@ -2304,7 +2314,7 @@ export interface DesktopApi {
   openInEditor(file: string, editor?: 'cursor' | 'vscode' | 'vscode-insiders' | 'vscodium' | 'trae' | 'windsurf' | 'zed' | 'xcode' | 'finder' | 'terminal', pos?: { line: number; column?: number }): Promise<'vscode' | 'cursor' | 'default' | false>
   /** Open a file with the operating system's default app. Desktop only. */
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
-  openPrivacyPane(pane: ImsgPane): Promise<void>
+  openPrivacyPane(pane: ImsgPane | 'screen' | 'accessibility'): Promise<void>
   /** First-run permissions: mic, notifications and Full Disk Access ('granted' off macOS). */
   perms?: {
     status(): Promise<PermsStatus>
@@ -2354,6 +2364,18 @@ export interface DesktopApi {
   meetings?: MeetingsDesktopApi
   /** Ask the main process to re-read which plugins are enabled. */
   pluginsRefresh?(): Promise<void>
+  /** SnapShots: capture another app's frontmost window into the active draft. Desktop only. */
+  snapShot?: {
+    getSettings(): Promise<SnapShotSettings>
+    setSettings(patch: Partial<SnapShotSettings>): Promise<{ ok: true; settings: SnapShotSettings } | { ok: false; error: string; settings: SnapShotSettings }>
+    /** Capture now, as the shortcut does. */
+    capture(): Promise<SnapShotResult>
+    /** Which grants are held (macOS; true elsewhere). */
+    permissions(): Promise<{ screen: boolean; accessibility: boolean }>
+    onCapture(cb: (c: SnapShotCapture) => void): () => void
+    /** A shortcut press that could not capture (permission, no window). */
+    onError(cb: (message: string) => void): () => void
+  }
   /** Global shortcuts: the quick-entry window and its shortcut. */
   shortcuts: {
     getQuick(): Promise<string>
