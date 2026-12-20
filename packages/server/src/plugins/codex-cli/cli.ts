@@ -106,7 +106,7 @@ export function codexVersion(bin: string, env: Record<string, string | undefined
 /** Codex 0.164 feature switches (`--disable`): the plugin-provided tools (computer use among them), the connector apps and hook scripts of the owner's setup. */
 export const ISOLATE = ['--disable', 'plugins', '--disable', 'apps', '--disable', 'hooks']
 /** The app-server command line, here and on another computer. */
-export const appServerArgs = (isolate?: boolean): string[] => [...(isolate ? ISOLATE : []), 'app-server', '-c', 'analytics.enabled=false', '-c', 'check_for_update_on_startup=false']
+export const appServerArgs = (isolate?: boolean, extra: string[] = []): string[] => [...(isolate ? ISOLATE : []), 'app-server', '-c', 'analytics.enabled=false', '-c', 'check_for_update_on_startup=false', ...extra]
 
 export interface Server { pid: number; proc: ChildProcess; /** Resolves when the process has exited. */ exited: Promise<number | null>; kill(): void; write(line: string): void; onLine(f: (l: string) => void): void }
 const live = new Set<Server>()
@@ -116,12 +116,12 @@ process.on('exit', () => { for (const s of live) killGroup(s.pid) })
  * `codex app-server` on stdio (newline-delimited JSON-RPC), in its own process group. Analytics and the update check are off; the repo's and the owner's approval and sandbox
  * settings are overridden per thread (query.ts), never by a flag here. There is no `--dangerously-bypass-approvals-and-sandbox` anywhere.
  */
-export function startServer(bin: string, cwd: string, env: Record<string, string | undefined>, o: { onStderr?: (d: string) => void; isolate?: boolean; tmpdir?: string; /** An engine account's folder: the CLI's own config and sign-in home for this server. Set last, so nothing else (the test seam included) can replace it. */ home?: string } = {}): Server {
+export function startServer(bin: string, cwd: string, env: Record<string, string | undefined>, o: { onStderr?: (d: string) => void; isolate?: boolean; /** More `-c key=value` flags (hidden skills). */ args?: string[]; tmpdir?: string; /** An engine account's folder: the CLI's own config and sign-in home for this server. Set last, so nothing else (the test seam included) can replace it. */ home?: string } = {}): Server {
   // isolate: none of the owner's Codex plugins, apps (connectors) or hooks load. Their MCP servers are switched off per thread (query.ts), by name.
   const e = codexEnv(env)
   if (o.tmpdir) e.TMPDIR = o.tmpdir
   if (o.home) e.CODEX_HOME = o.home
-  const proc = spawn(bin, appServerArgs(o.isolate), { cwd, env: e, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const proc = spawn(bin, appServerArgs(o.isolate, o.args), { cwd, env: e, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
   proc.on('error', (e) => o.onStderr?.(`Codex: ${e.message}\n`)) // a spawn failure (missing binary or folder, out of file handles) is an `error` event, not a throw: unhandled, it takes the whole server down
   const pid = proc.pid
   if (!pid) throw new Error(`Codex could not be started. Check that ${bin} runs and that the folder ${cwd} exists.`)

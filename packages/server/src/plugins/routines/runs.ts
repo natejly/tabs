@@ -1,7 +1,7 @@
 import type { Ctx } from '../../ctx.js'
 
 /** One run of a routine. `entryId` links the chat entry it produced (a report or reminder), when it made one. */
-export interface RunRec { id: string; startedAt: number; endedAt?: number; status: 'running' | 'ok' | 'failed' | 'skipped'; summary?: string; entryId?: string }
+export interface RunRec { id: string; startedAt: number; endedAt?: number; status: 'running' | 'ok' | 'queued' | 'failed' | 'skipped'; summary?: string; entryId?: string }
 interface Doc { id: string; agentId: string; runs: RunRec[] }
 export const RUNS_KEEP = 50
 
