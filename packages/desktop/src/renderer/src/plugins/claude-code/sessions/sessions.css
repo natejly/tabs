@@ -73,3 +73,10 @@
 .ss-pill[data-tone='info'] { background: color-mix(in srgb, var(--info, var(--ok)) 16%, transparent); color: var(--info, var(--ok)); }
 .ss-pill[data-tone='bad'] { background: color-mix(in srgb, var(--bad, var(--warn)) 16%, transparent); color: var(--bad, var(--warn)); }
 .ss-draft-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Row layout (Settings > Coding > Session rows): items on a line, dotted apart; a wrapping title takes its lines. */
+.ss-sub .ss-item + .ss-item::before { content: ' · '; white-space: pre; }
+.ss-sub .ss-item + .grow + .ss-item::before, .ss-line .grow + .ss-item::before { content: none; }
+.ss-line .ss-item { min-width: 0; }
+.ss-main .item-title.ss-wrap { white-space: normal; overflow-wrap: anywhere; }
+.ss-card { display: flex; flex-direction: column; gap: 2px; max-width: 280px; text-align: left; font-size: var(--t-12); }
+.ss-card-k { color: var(--text-3); }
