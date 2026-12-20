@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, ContextMenu } from '../ui'
 import { clampZoom, zoomAt, type View } from '../lib/zoomMath'
+import { t } from '../../../shared/i18n'
 
 /** An image's pixels as a PNG blob, through a canvas (fetch() of a blob: or data: url is blocked by the renderer CSP). */
 export function srcBlob(src: string): Promise<Blob> {
@@ -97,20 +98,20 @@ export function ImageViewer({ src, name, path, url, count = 1, index = 0, onInde
         <span className="cc-lb-name truncate" title={where ?? name}>{name}{count > 1 ? ` (${index + 1} of ${count})` : ''}</span>
         {note && <span className="hint" role="status">{note}</span>}
         {extra}
-        {src && <Button size="sm" variant="ghost" icon="download" onClick={() => saveAs(src, name)}>Save</Button>}
-        {src && <Button size="sm" variant="ghost" icon="copy" onClick={copyImage}>Copy image</Button>}
-        {where && <Button size="sm" variant="ghost" icon="copy" onClick={() => void navigator.clipboard?.writeText(where).catch(() => {})}>{path ? 'Copy path' : 'Copy link'}</Button>}
-        {onAdd && src && <Button size="sm" variant="ghost" icon="chat" onClick={add}>Add to chat</Button>}
-        <Button size="sm" variant="ghost" icon="x" aria-label="Close preview" onClick={onClose} />
+        {src && <Button size="sm" variant="ghost" icon="download" onClick={() => saveAs(src, name)}>{t('Save')}</Button>}
+        {src && <Button size="sm" variant="ghost" icon="copy" onClick={copyImage}>{t('Copy image')}</Button>}
+        {where && <Button size="sm" variant="ghost" icon="copy" onClick={() => void navigator.clipboard?.writeText(where).catch(() => {})}>{path ? t('Copy path') : t('Copy link')}</Button>}
+        {onAdd && src && <Button size="sm" variant="ghost" icon="chat" onClick={add}>{t('Add to chat')}</Button>}
+        <Button size="sm" variant="ghost" icon="x" aria-label={t('Close preview')} onClick={onClose} />
       </div>
       {index > 0 && onIndex && <Button variant="ghost" icon="chevronLeft" className="cc-lb-nav prev" aria-label={`Previous ${label}`} onClick={() => onIndex(index - 1)} />}
-      {src ? <ZoomableImage src={src} alt={name} testid="cc-lightbox-img" /> : <span className="hint">Loading…</span>}
+      {src ? <ZoomableImage src={src} alt={name} testid="cc-lightbox-img" /> : <span className="hint">{t('Loading…')}</span>}
       {index < count - 1 && onIndex && <Button variant="ghost" icon="chevron" className="cc-lb-nav next" aria-label={`Next ${label}`} onClick={() => onIndex(index + 1)} />}
       {menu && src && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
-        { label: 'Save image', icon: 'download', onSelect: () => saveAs(src, name) },
-        { label: 'Copy image', icon: 'copy', onSelect: copyImage },
+        { label: t('Save image'), icon: 'download', onSelect: () => saveAs(src, name) },
+        { label: t('Copy image'), icon: 'copy', onSelect: copyImage },
         ...(where ? [{ label: path ? 'Copy path' : 'Copy link', icon: 'copy' as const, onSelect: () => void navigator.clipboard?.writeText(where).catch(() => {}) }] : []),
-        ...(onAdd ? [{ label: 'Add to chat', icon: 'chat' as const, onSelect: add }] : []),
+        ...(onAdd ? [{ label: t('Add to chat'), icon: 'chat' as const, onSelect: add }] : []),
       ]} />}
     </div>,
     document.body,

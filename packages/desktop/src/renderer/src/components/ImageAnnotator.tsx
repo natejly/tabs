@@ -3,9 +3,10 @@ import type { ImageInput } from '@boathouse/protocol'
 import { type Mark, type MarkColor, type Pt, MARK_COLORS, MARK_HEX, markWidth, paintMarks, textSize } from '../../../shared/imageMarks'
 import { Button, Dialog, SegmentedControl, Tooltip } from '../ui'
 import { prepareImage } from '../lib/image'
+import { t } from '../../../shared/i18n'
 
 type Tool = 'pen' | 'arrow' | 'text'
-const TOOLS = [{ value: 'pen', label: 'Draw', icon: 'edit', tip: 'Draw (D)' }, { value: 'arrow', label: 'Arrow', icon: 'arrowRight', tip: 'Arrow (A)' }, { value: 'text', label: 'Text', icon: 'textT', tip: 'Text (T)' }] as const
+const TOOLS = [{ value: 'pen', get label() { return t('Draw') }, icon: 'edit', tip: 'Draw (D)' }, { value: 'arrow', get label() { return t('Arrow') }, icon: 'arrowRight', tip: 'Arrow (A)' }, { value: 'text', get label() { return t('Text') }, icon: 'textT', tip: 'Text (T)' }] as const
 const KEYS: Record<string, Tool> = { d: 'pen', a: 'arrow', t: 'text' }
 
 /** The picture with the marks painted on, as a send-ready attachment (same size caps as any pasted image). */
@@ -72,24 +73,24 @@ export function ImageAnnotator({ src, mediaType, onDone, onCancel }: { src: stri
   }
   const r = canvas.current?.getBoundingClientRect()
   return (
-    <Dialog title="Draw on picture" size="lg" className="img-annot" onClose={onCancel} onKeyDown={key}
-      footer={<>{err && <span className="error-text" role="alert">{err}</span>}<Button variant="ghost" onClick={onCancel}>Cancel</Button><Button variant="primary" loading={busy} disabled={!img} onClick={() => void done()}>Done</Button></>}>
+    <Dialog title={t('Draw on picture')} size="lg" className="img-annot" onClose={onCancel} onKeyDown={key}
+      footer={<>{err && <span className="error-text" role="alert">{err}</span>}<Button variant="ghost" onClick={onCancel}>{t('Cancel')}</Button><Button variant="primary" loading={busy} disabled={!img} onClick={() => void done()}>{t('Done')}</Button></>}>
       <div className="img-annot-bar">
-        <SegmentedControl label="Tool" value={tool} options={[...TOOLS]} onChange={setTool} />
-        <div className="img-annot-colors" role="radiogroup" aria-label="Colour">
+        <SegmentedControl label={t('Tool')} value={tool} options={[...TOOLS]} onChange={setTool} />
+        <div className="img-annot-colors" role="radiogroup" aria-label={t('Colour')}>
           {MARK_COLORS.map((c) => (
-            <Tooltip key={c} label={c === 'theme' ? 'Theme' : c[0]!.toUpperCase() + c.slice(1)}>
+            <Tooltip key={c} label={c === 'theme' ? t('Theme') : c[0]!.toUpperCase() + c.slice(1)}>
               <button type="button" role="radio" aria-checked={color === c} aria-label={c} className={`img-annot-swatch${color === c ? ' on' : ''}`} style={{ background: c === 'theme' ? 'var(--accent)' : MARK_HEX[c] }} onClick={() => setColor(c)} />
             </Tooltip>
           ))}
         </div>
-        <Button size="sm" variant="ghost" icon="undo" disabled={!marks.length} aria-label="Undo" onClick={() => setMarks((m) => m.slice(0, -1))} />
-        <Button size="sm" variant="ghost" icon="trash" disabled={!marks.length} aria-label="Clear marks" onClick={() => setMarks([])} />
+        <Button size="sm" variant="ghost" icon="undo" disabled={!marks.length} aria-label={t('Undo')} onClick={() => setMarks((m) => m.slice(0, -1))} />
+        <Button size="sm" variant="ghost" icon="trash" disabled={!marks.length} aria-label={t('Clear marks')} onClick={() => setMarks([])} />
       </div>
       <div className="img-annot-stage">
         <canvas ref={canvas} className="img-annot-canvas" data-testid="img-annot-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
         {label && r && img && (
-          <input className="img-annot-label" autoFocus aria-label="Label text" value={label.s} style={{ left: (label.x / img.naturalWidth) * r.width + canvas.current!.offsetLeft, top: (label.y / img.naturalHeight) * r.height + canvas.current!.offsetTop, color: ink }}
+          <input className="img-annot-label" autoFocus aria-label={t('Label text')} value={label.s} style={{ left: (label.x / img.naturalWidth) * r.width + canvas.current!.offsetLeft, top: (label.y / img.naturalHeight) * r.height + canvas.current!.offsetTop, color: ink }}
             onChange={(e) => setLabel({ ...label, s: e.target.value })}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitLabel() } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setLabel(null) } }} onBlur={commitLabel} />
         )}

@@ -3,6 +3,7 @@ import { SegmentedControl } from '../../ui'
 import { dayLabel, openUrl } from '../../widgets/kit'
 import { clockLabel, conflicts, dayEvents, freeSegments, layout, moveBy, resizeEnd, STEP, wall, windowFor, type DayEv, type GEvent, type Span } from './calgrid'
 import { Tip } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 const PX = 0.55 // pixels per minute: 33 px an hour, so a working day fits a card
 const MIN_H = 14
@@ -71,7 +72,7 @@ export function CalGrid({ tz, days, events, label, proposed, onMove, highlightId
     <div className={`cg${week ? ' week' : ''}`} role="group" aria-label={label} style={{ '--px': `${PX}px`, '--hr': `${60 * PX}px` } as CSSProperties}>
       <div className="cg-bar">
         {extra}
-        <button type="button" className="cg-link" aria-pressed={expanded} onClick={() => setExpanded((x) => !x)}>{expanded ? 'Working hours' : 'Show 24 h'}</button>
+        <button type="button" className="cg-link" aria-pressed={expanded} onClick={() => setExpanded((x) => !x)}>{expanded ? t('Working hours') : t('Show 24 h')}</button>
       </div>
       {week && <div className="cg-cols cg-head" style={{ '--n': days.length } as CSSProperties}>
         <span />
@@ -85,11 +86,11 @@ export function CalGrid({ tz, days, events, label, proposed, onMove, highlightId
       </div>}
       {strip && (
         <div className="cg-cols cg-strip" style={{ '--n': days.length } as CSSProperties}>
-          <span className="cg-gutter">all day</span>
+          <span className="cg-gutter">{t('all day')}</span>
           {cols.map((c) => (
             <div key={c.date} className="cg-allday">
               {c.allDay.map((e) => <span key={e.id} className="cg-chip" style={e.color ? ({ '--c': e.color } as CSSProperties) : undefined} title={e.title} aria-label={`${e.title}, all day, ${dayLabel(c.date)}`}>{e.title}</span>)}
-              {proposed?.allDay && proposed.date === c.date && <span className="cg-chip new" aria-label={`New: ${proposed.title}, all day`}><b>New</b> {proposed.title}</span>}
+              {proposed?.allDay && proposed.date === c.date && <span className="cg-chip new" aria-label={`New: ${proposed.title}, all day`}><b>{t('New')}</b> {proposed.title}</span>}
             </div>
           ))}
         </div>
@@ -113,7 +114,7 @@ export function CalGrid({ tz, days, events, label, proposed, onMove, highlightId
                     <div key="new" role="listitem" className={`cg-ev new${bad ? ' bad' : ''}${onMove ? ' drag' : ''}`} style={st} tabIndex={0} aria-roledescription={onMove ? 'movable event' : undefined}
                       aria-label={`New event: ${proposed.title || 'untitled'}, ${span(it.startMin, it.endMin)}${bad ? ', overlaps another event' : ''}${onMove ? '. Up and down arrows move it by 15 minutes, shift with arrows changes its length.' : ''}`}
                       onPointerDown={start} onPointerMove={go} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onKeyDown={key}>
-                      <span className="cg-new">New</span> <span className="cg-t">{proposed.title || 'Untitled'}</span>
+                      <span className="cg-new">{t('New')}</span> <span className="cg-t">{proposed.title || t('Untitled')}</span>
                       {onMove && <span className="cg-grip" data-grip="1" aria-hidden="true" />}
                     </div>
                   )
@@ -130,7 +131,7 @@ export function CalGrid({ tz, days, events, label, proposed, onMove, highlightId
           ))}
         </div>
       </div>
-      <div className="cg-legend" aria-hidden="true"><span className="cg-key free" /> Free</div>
+      <div className="cg-legend" aria-hidden="true"><span className="cg-key free" /> {t('Free')}</div>
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import type { DesktopUpdateStatus, UpdateChannel } from '@boathouse/protocol'
+import { t } from '../shared/i18n'
 
 /** electron-updater settings for a track. Nightly follows GitHub prereleases (feed beta-mac.yml); setting a channel turns allowDowngrade on, so a nightly can move to a lower-numbered prerelease. Stable never sets a channel. */
 export const channelOptions = (c: UpdateChannel): { allowPrerelease: boolean; channel?: string } => (c === 'nightly' ? { allowPrerelease: true, channel: 'beta' } : { allowPrerelease: false })
@@ -14,17 +15,19 @@ export const RELEASES = 'https://github.com/natejly/tabs/releases'
 
 /** The native dialog for a finished or running check, one per outcome: up to date, available, downloading, ready, manual update needed, failure. Idle and checking have none. */
 export function dialogFor(s: DesktopUpdateStatus): Dialog | undefined {
-  const where = s.channel === 'nightly' ? 'the Nightly track' : 'the Stable track'
+  const where = s.channel === 'nightly' ? t('the Nightly track') : t('the Stable track')
+  const next = s.next ?? ''
+  const OK = t('OK')
   switch (s.phase) {
-    case 'up-to-date': return { message: `Tabs ${s.version} is up to date.`, detail: `You are on ${where}.`, buttons: ['OK'], def: 0, actions: ['none'] }
-    case 'available': return { message: `Tabs ${s.next ?? ''} is available.`.replace('  ', ' '), detail: `You have ${s.version}. It downloads in the background and installs when you restart.`, buttons: ['Download', 'Later'], def: 0, actions: ['download', 'later'] }
-    case 'downloading': return { message: `Downloading Tabs ${s.next ?? 'update'}…`, detail: `${s.percent !== undefined ? `${Math.round(s.percent)}% done. ` : ''}Tabs asks to restart when it is ready.`, buttons: ['OK'], def: 0, actions: ['none'] }
-    case 'ready': return { message: `Tabs ${s.next ?? ''} is ready to install.`.replace('  ', ' '), detail: 'Restart to finish. Bots that are working stop and pick up again after the restart.', buttons: ['Restart', 'Later'], def: 0, actions: ['install', 'later'] }
+    case 'up-to-date': return { message: t('Tabs {version} is up to date.', { version: s.version }), detail: t('You are on {where}.', { where }), buttons: [OK], def: 0, actions: ['none'] }
+    case 'available': return { message: (next ? t('Tabs {next} is available.', { next }) : t('Tabs is available.')), detail: t('You have {version}. It downloads in the background and installs when you restart.', { version: s.version }), buttons: [t('Download'), t('Later')], def: 0, actions: ['download', 'later'] }
+    case 'downloading': return { message: t('Downloading Tabs {next}…', { next: s.next ?? t('update') }), detail: `${s.percent !== undefined ? `${t('{percent}% done.', { percent: Math.round(s.percent) })} ` : ''}${t('Tabs asks to restart when it is ready.')}`, buttons: [OK], def: 0, actions: ['none'] }
+    case 'ready': return { message: (next ? t('Tabs {next} is ready to install.', { next }) : t('Tabs is ready to install.')), detail: t('Restart to finish. Bots that are working stop and pick up again after the restart.'), buttons: [t('Restart'), t('Later')], def: 0, actions: ['install', 'later'] }
     case 'manual': return {
-      message: 'This copy of Tabs cannot update itself.',
-      detail: s.manual === 'unpackaged' ? 'It is a development build. Build or install a new copy to update.' : s.manual === 'track' ? `You are on a prerelease build and ${where} has nothing newer yet. Switch to the Nightly track in Settings > About, or wait for the next stable release.` : 'No update feed is set up for this copy. Download the latest build from the releases page and install it over this one.',
-      buttons: ['Open downloads', 'Cancel'], def: 0, actions: ['open-releases', 'none'] }
-    case 'error': return { message: 'Tabs could not check for updates.', detail: s.error ?? 'Something went wrong.', buttons: ['OK', 'Try again'], def: 0, actions: ['none', 'retry'] }
+      message: t('This copy of Tabs cannot update itself.'),
+      detail: s.manual === 'unpackaged' ? t('It is a development build. Build or install a new copy to update.') : s.manual === 'track' ? t('You are on a prerelease build and {where} has nothing newer yet. Switch to the Nightly track in Settings > About, or wait for the next stable release.', { where }) : t('No update feed is set up for this copy. Download the latest build from the releases page and install it over this one.'),
+      buttons: [t('Open downloads'), t('Cancel')], def: 0, actions: ['open-releases', 'none'] }
+    case 'error': return { message: t('Tabs could not check for updates.'), detail: s.error ?? t('Something went wrong.'), buttons: [OK, t('Try again')], def: 0, actions: ['none', 'retry'] }
     default: return undefined
   }
 }

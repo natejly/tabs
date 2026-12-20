@@ -13,6 +13,7 @@ import { stageDispatch } from '../../lib/stage'
 import { Avatar, Button } from '../../ui'
 import './pagecard.css'
 import { useViewActive } from '../../components/KeepAlive'
+import { t } from '../../../../shared/i18n'
 
 const frames = new Map<string, string>() // the last still per page, so a card that remounts (switching chats) or folds keeps its picture
 const THUMB_PX = 640 // bitmap width: the card shows it at most 320 CSS px wide, so 2x
@@ -105,16 +106,16 @@ function PageCard({ e, ownerId }: { e: BotWebEntry; ownerId: string }) {
         <span className="pc-title truncate">{title}</span>
         {host && <span className="pc-site truncate">{host}</span>}
         <span className="pc-state" role="status"><i className="pc-dot" aria-hidden="true" />{PAGE_STATE_LABEL[st]}</span>
-        {!open && <Button size="sm" onClick={front}>Open</Button>}
+        {!open && <Button size="sm" onClick={front}>{t('Open')}</Button>}
       </header>
       {open && (
         <div className="pc-body">
-          <div className="pc-thumb" aria-hidden={!thumb}>{thumb ? <img alt={`${title}, live`} src={thumb} draggable={false} /> : <span>Loading</span>}</div>
+          <div className="pc-thumb" aria-hidden={!thumb}>{thumb ? <img alt={`${title}, live`} src={thumb} draggable={false} /> : <span>{t('Loading')}</span>}</div>
           <div className="pc-side">
             <div className="pc-line">{line}</div>
             <div className="pc-actions">
-              <Button variant="primary" onClick={front}>Open</Button>
-              {st === 'yours' ? <Button onClick={give}>Give back</Button> : <Button disabled={!state?.running || !live} onClick={take}>Take over</Button>}
+              <Button variant="primary" onClick={front}>{t('Open')}</Button>
+              {st === 'yours' ? <Button onClick={give}>{t('Give back')}</Button> : <Button disabled={!state?.running || !live} onClick={take}>{t('Take over')}</Button>}
             </div>
           </div>
         </div>

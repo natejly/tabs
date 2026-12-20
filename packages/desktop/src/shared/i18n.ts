@@ -1,4 +1,5 @@
 import { UI_LANGUAGES, type UiLanguage } from '@boathouse/protocol'
+import { ES } from './i18n-es'
 
 /**
  * Interface language. English is the source: the source text IS the message key (`t('Chat width')`), so a missing translation shows English and code reads as it renders.
@@ -14,6 +15,7 @@ export type Vars = Record<string, string | number | undefined | false | null>
 /** Languages the picker offers, named in themselves. `pseudo` ones are shown only in Dev mode. */
 export const LOCALES: readonly { id: LocaleId; name: string; pseudo?: boolean }[] = [
   { id: 'en', name: 'English' },
+  { id: 'es', name: 'Español' },
   { id: 'en-XA', name: 'Pseudo (accented, longer)', pseudo: true },
 ]
 if (!UI_LANGUAGES.every((l) => l === 'system' || LOCALES.some((x) => x.id === l))) throw new Error('i18n: UI_LANGUAGES and LOCALES disagree')
@@ -21,6 +23,7 @@ if (!UI_LANGUAGES.every((l) => l === 'system' || LOCALES.some((x) => x.id === l)
 /** Real translations register here (one file per language, loaded by id). English has none: its text is the key. */
 const catalogs = new Map<string, Catalog>()
 export const registerCatalog = (id: string, c: Catalog): void => { catalogs.set(id, c) }
+registerCatalog('es', ES)
 
 /** `system` becomes the first of the computer's languages that has a catalog (en-GB -> en, pt-BR -> pt-BR or pt), else English. The pseudo-locale is never picked from the system. */
 export function resolveLocale(pref: string | undefined, system: readonly string[] = []): LocaleId {
@@ -69,6 +72,12 @@ export function tn(n: number, one: string, other: string, vars?: Vars): string {
   return fill(text, v)
 }
 
+/** The locale tag for Intl and toLocale*String. English (and the pseudo-locale) return undefined, so the computer's own regional format (en-GB dates, for one) is kept; other languages return their tag. */
+export const localeTag = (): string | undefined => (current === 'en' || current === 'en-XA' ? undefined : current)
 /** Numbers and dates in the interface language. */
-export const fmtNumber = (n: number, o?: Intl.NumberFormatOptions): string => new Intl.NumberFormat(current === 'en-XA' ? 'en' : current, o).format(n)
-export const fmtDate = (d: Date | number, o?: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat(current === 'en-XA' ? 'en' : current, o).format(d)
+export const fmtNumber = (n: number, o?: Intl.NumberFormatOptions): string => new Intl.NumberFormat(localeTag(), o).format(n)
+export const fmtDate = (d: Date | number, o?: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat(localeTag(), o).format(d)
+/** Lists in the interface language: fmtList(['a','b','c']) is "a, b, and c" in English, "a, b y c" in Spanish. */
+export const fmtList = (items: readonly string[], type: 'conjunction' | 'disjunction' = 'conjunction'): string => new Intl.ListFormat(localeTag(), { style: 'long', type }).format(items)
+/** Relative times in the interface language: fmtRelative(-3, 'day') is "3 days ago". */
+export const fmtRelative = (n: number, unit: Intl.RelativeTimeFormatUnit): string => new Intl.RelativeTimeFormat(localeTag(), { numeric: 'auto' }).format(n, unit)

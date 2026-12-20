@@ -9,6 +9,7 @@ import { Button, SegmentedControl } from '../ui'
 import { hasOpenLayer } from '../ui/hooks'
 import { DictateButton, DictateStatus, useDictationOn } from './DictateButton'
 import { StyleTweakPanel } from './StyleTweakPanel'
+import { t } from '../../../shared/i18n'
 
 /**
  * "Point at" on an owner Browser tab: a transparent layer over the page that catches the owner's pointer, so the page never receives the picking click (no page handler, no navigation,
@@ -22,8 +23,8 @@ import { StyleTweakPanel } from './StyleTweakPanel'
 export interface Annotated { element?: PickedElement; annotation: Annotation; shot?: ImageInput; /** Cmd/Ctrl+Enter: send the message once it is attached. */ send?: boolean }
 type Tool = 'select' | 'region' | 'draw' | 'erase'
 const TOOLS: { value: Tool; label: string; tip: string }[] = [
-  { value: 'select', label: 'Select', tip: 'Select elements (V)' }, { value: 'region', label: 'Region', tip: 'Drag a region (R)' },
-  { value: 'draw', label: 'Draw', tip: 'Draw freehand (D)' }, { value: 'erase', label: 'Erase', tip: 'Erase a mark (E)' },
+  { value: 'select', get label() { return t('Select') }, tip: 'Select elements (V)' }, { value: 'region', get label() { return t('Region') }, tip: 'Drag a region (R)' },
+  { value: 'draw', get label() { return t('Draw') }, tip: 'Draw freehand (D)' }, { value: 'erase', get label() { return t('Erase') }, tip: 'Erase a mark (E)' },
 ]
 const KEYS: Record<string, Tool> = { v: 'select', r: 'region', d: 'draw', e: 'erase' }
 const ERASE_R = 10
@@ -108,7 +109,7 @@ export function PickOverlay({ guestId, onPick, onAnnotate, onCancel }: { guestId
   const erase = (p: { x: number; y: number }) => { const n = eraseAt(strokes, regions, p.x, p.y, ERASE_R); if (n.strokes.length !== strokes.length) setStrokes(n.strokes); if (n.regions.length !== regions.length) setRegions(n.regions) }
   const rectOf = (a: Pt, b: Pt): PickBox => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) })
   return (
-    <div ref={box} className="pick-layer" tabIndex={-1} role="application" aria-label="Pick an element on the page, or mark it up. Press Escape to cancel." data-tool={tool}
+    <div ref={box} className="pick-layer" tabIndex={-1} role="application" aria-label={t('Pick an element on the page, or mark it up. Press Escape to cancel.')} data-tool={tool}
       onPointerDown={(e) => {
         if (!e.isTrusted || e.button !== 0 || tool === 'select') return
         const p = rel(e); e.currentTarget.setPointerCapture(e.pointerId)
@@ -140,22 +141,22 @@ export function PickOverlay({ guestId, onPick, onAnnotate, onCancel }: { guestId
           setTargets((c) => (c.some((t) => t.el.selector === el.selector) ? c : [...c, { el, d: { x: b.x * z, y: b.y * z, w: b.w * z, h: b.h * z } }]))
         })
       }}>
-      {hit && tool === 'select' && <div className={`pick-hit${hit.y < 18 || /^(body|html)$/i.test(hit.tag) ? ' low' : ''}`} style={{ left: hit.x, top: hit.y, width: hit.w, height: hit.h }}><span className="pick-tag">{/^(body|html)$/i.test(hit.tag) ? 'whole page' : hit.tag}</span></div>}
+      {hit && tool === 'select' && <div className={`pick-hit${hit.y < 18 || /^(body|html)$/i.test(hit.tag) ? ' low' : ''}`} style={{ left: hit.x, top: hit.y, width: hit.w, height: hit.h }}><span className="pick-tag">{/^(body|html)$/i.test(hit.tag) ? t('whole page') : hit.tag}</span></div>}
       {targets.map((t, i) => <div key={t.el.selector} className="pick-hit set" style={{ left: t.d.x, top: t.d.y, width: t.d.w, height: t.d.h }}><span className="pick-tag">{i + 1}</span></div>)}
       <svg className="pick-ink" aria-hidden="true">
         {regions.map((b, i) => <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} />)}
         {strokes.map((s, i) => <polyline key={i} points={s.map((p) => p.join(',')).join(' ')} />)}
         {draft && (tool === 'region' ? (() => { const b = rectOf(draft.pts[0], draft.pts[draft.pts.length - 1]); return <rect x={b.x} y={b.y} width={b.w} height={b.h} /> })() : <polyline points={draft.pts.map((p) => p.join(',')).join(' ')} />)}
       </svg>
-      <div className="pick-bar g-panel" role="toolbar" aria-label="Annotate" onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => { e.stopPropagation(); at.current = null; setHit(null) }} onClick={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
-        <SegmentedControl label="Annotation tool" value={tool} options={TOOLS.map((t) => ({ value: t.value, label: t.label, tip: t.tip }))} onChange={choose} />
+      <div className="pick-bar g-panel" role="toolbar" aria-label={t('Annotate')} onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => { e.stopPropagation(); at.current = null; setHit(null) }} onClick={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+        <SegmentedControl label={t('Annotation tool')} value={tool} options={TOOLS.map((t) => ({ value: t.value, label: t.label, tip: t.tip }))} onChange={choose} />
         {multi
-          ? <input ref={noteBox} data-dictate className="input pick-note" value={note} maxLength={ANNOTATE_MAX.note} placeholder="Add a comment" aria-label="Comment" onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { const dk = dictOn ? dictateShortcut(e, mac, getDictation().target === NOTE_TARGET) : null; if (dk) { e.preventDefault(); e.stopPropagation(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', NOTE_TARGET); return } if (e.key === 'Enter') { e.preventDefault(); void attach() } }} />
-          : <span className="hint">Click an element to attach it. Shift-click to add more.</span>}
+          ? <input ref={noteBox} data-dictate className="input pick-note" value={note} maxLength={ANNOTATE_MAX.note} placeholder={t('Add a comment')} aria-label={t('Comment')} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { const dk = dictOn ? dictateShortcut(e, mac, getDictation().target === NOTE_TARGET) : null; if (dk) { e.preventDefault(); e.stopPropagation(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', NOTE_TARGET); return } if (e.key === 'Enter') { e.preventDefault(); void attach() } }} />
+          : <span className="hint">{t('Click an element to attach it. Shift-click to add more.')}</span>}
         {multi && dictOn && <DictateButton target={NOTE_TARGET} />}
-        {multi && targets.length > 0 && <Button variant="ghost" size="sm" icon="edit" aria-pressed={styleOn} onClick={() => setStyleOn((v) => !v)}>Style</Button>}
-        {multi && <Button variant="primary" size="sm" disabled={!marked} loading={working} onClick={() => void attach()}>Attach</Button>}
-        <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
+        {multi && targets.length > 0 && <Button variant="ghost" size="sm" icon="edit" aria-pressed={styleOn} onClick={() => setStyleOn((v) => !v)}>{t('Style')}</Button>}
+        {multi && <Button variant="primary" size="sm" disabled={!marked} loading={working} onClick={() => void attach()}>{t('Attach')}</Button>}
+        <Button variant="ghost" size="sm" onClick={onCancel}>{t('Cancel')}</Button>
         {multi && dictOn && <DictateStatus target={NOTE_TARGET} />}
         {styleOn && targets.length > 0 && <StyleTweakPanel guestId={guestId} targets={targets.map((t, i) => ({ selector: t.el.selector, label: `${i + 1}. ${t.el.tag}` }))} changes={styles} onChanges={setStyles} />}
       </div>

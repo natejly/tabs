@@ -6,6 +6,7 @@ import { formatRelative } from '../../lib/format'
 import { Button } from '../../ui'
 import { Combobox, type SelectOption } from '../../ui/index'
 import { BotBackendPick } from '../boathouse-browser/BotBackendPick'
+import { t } from '../../../../shared/i18n'
 import './chromeimport.css'
 
 type Site = { site: string; from: 'tab' | 'chrome'; cookies: number }
@@ -37,22 +38,22 @@ export function BotLogins({ agentId }: { agentId?: string }) {
   }
   const options: SelectOption[] = (sites ?? []).map((s) => ({ value: s.site, label: s.site, group: s.from === 'tab' ? 'Tabs browser' : 'Chrome' }))
   return (
-    <section className="pane-section" aria-label="Logins" data-testid="bot-logins">
+    <section className="pane-section" aria-label={t('Logins')} data-testid="bot-logins">
       <BotBackendPick agentId={agentId} />
-      <div className="row gap"><h3 className="pane-title grow">Logins</h3>{!picking && <Button size="sm" variant="secondary" onClick={() => void open()}>Share a login…</Button>}</div>
-      {rows.length === 0 && !picking && <p className="hint">None yet. The Bot asks before it uses one of your logins, or you can share one here.</p>}
+      <div className="row gap"><h3 className="pane-title grow">{t('Logins')}</h3>{!picking && <Button size="sm" variant="secondary" onClick={() => void open()}>{t('Share a login…')}</Button>}</div>
+      {rows.length === 0 && !picking && <p className="hint">{t('None yet. The Bot asks before it uses one of your logins, or you can share one here.')}</p>}
       {rows.map((l) => (
         <div key={l.site} className="bset-row" data-testid={`bot-login-${l.site}`}>
-          <div><strong>{l.site}{l.always && <span className="hint"> · Always</span>}</strong>
+          <div><strong>{l.site}{l.always && <span className="hint"> {t(' · Always')}</span>}</strong>
             <span className="hint">{SOURCE[l.source]}{l.importedAt ? ` · shared ${formatRelative(l.importedAt, Date.now())}` : ''}</span></div>
-          <Button type="button" size="sm" variant="danger" loading={busy === l.site} aria-label={`Revoke ${l.site}`} onClick={() => void revoke(l)}>Revoke</Button>
+          <Button type="button" size="sm" variant="danger" loading={busy === l.site} aria-label={`Revoke ${l.site}`} onClick={() => void revoke(l)}>{t('Revoke')}</Button>
         </div>
       ))}
       {picking && (
         <div className="bset-block">
-          <Combobox label="Site to share" value="" options={options} placeholder={sites === null ? 'Looking…' : options.length ? 'Search the sites you are signed in to' : 'No signed-in sites found'} disabled={sites === null || !!busy} onChange={(v) => void share(v)} />
-          <p className="hint">Only that site&rsquo;s cookies are shared, never your passwords. Sites that can move money are not listed. Chrome may ask for Keychain access.</p>
-          <div className="bset-act"><Button size="sm" variant="ghost" onClick={() => setPicking(false)}>Cancel</Button></div>
+          <Combobox label={t('Site to share')} value="" options={options} placeholder={sites === null ? t('Looking…') : options.length ? t('Search the sites you are signed in to') : t('No signed-in sites found')} disabled={sites === null || !!busy} onChange={(v) => void share(v)} />
+          <p className="hint">{t('Only that site’s cookies are shared, never your passwords. Sites that can move money are not listed. Chrome may ask for Keychain access.')}</p>
+          <div className="bset-act"><Button size="sm" variant="ghost" onClick={() => setPicking(false)}>{t('Cancel')}</Button></div>
         </div>
       )}
     </section>
