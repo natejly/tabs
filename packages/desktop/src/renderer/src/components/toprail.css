@@ -19,7 +19,7 @@
 .tr-chat .chat-id, .tr-bot .chat-id { position: static; transform: none; max-width: min(100%, 260px); /* long names ellipsize in every layout, Hidden included (its column is uncapped) */ height: 28px; border: 0; background: var(--bg); border-radius: var(--radius-md); pointer-events: auto; padding: 0 var(--s-2) 0 var(--s-1); cursor: pointer; -webkit-app-region: no-drag; }
 /* ---- The tab strip, Chrome style ----
    The strip sits on the rail's foot (rail 40px, panel from y=40). A tab is 34px tall; the active one is the Stage's own surface, drawn 1px past the rail so it covers the panel's top border: no gap or line between it and the page. Its top corners are round (--bs-r) and its foot flares outward into the panel edge (the ::before / ::after quarter-discs below: a radial-gradient painting the surface colour outside a circle, crisp in light and dark), so it reads as part of the toolbar row under it. No ink bar: the shape and the shared surface mark it, as in Chrome. The rest have no fill; hover is a rounded pill, and a thin divider parts two resting tabs. */
-.top-rail { --bs-r: 8px; --bs-bg: var(--stage-bg, var(--bg)); --tr-clear: max(0px, calc(var(--lead-end) - var(--rail-live-w) - var(--s-2))); /* room the lights + sidebar toggle need, from the rail's left edge */ }
+.top-rail { --bs-r: 10px; --bs-bg: var(--stage-bg, var(--bg)); --tr-clear: max(0px, calc(var(--lead-end) - var(--rail-live-w) - var(--s-2))); /* room the lights + sidebar toggle need, from the rail's left edge */ }
 /* Flush with the panel below: the stage column's own left edge (Split), or the rail's (Full), plus whatever the lights and toggle need there. */
 .tr-stage { min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 0; box-sizing: border-box; }
 .top-rail[data-side='left']:not([data-layout='hidden']):not([data-layout='full']) .tr-stage { padding-left: var(--tr-clear); }
@@ -39,12 +39,14 @@
 .top-rail .bs-bot { align-items: flex-end; min-width: 140px; margin-bottom: 0; } /* the Bot's tabs give way first (flex-shrink 8 against the owner's 1) but one stays reachable */
 .top-rail .bs-bot-list { overflow-x: auto; scrollbar-width: none; padding: 0 var(--bs-r) 2px 0; margin-bottom: -2px; scroll-padding-inline: var(--bs-r); }
 
-/* A tab: no fill; hover is a rounded pill. 240px wide, all shrinking alike down to 128px, then the strip scrolls. */
-.top-rail .bs-tab { container-type: inline-size; isolation: isolate; position: relative; flex: 0 1 240px; width: 240px; min-width: 128px; max-width: 240px; height: 28px; margin: 0 0 3px; padding: 0; box-sizing: border-box; border-radius: 8px; background: transparent; box-shadow: none; color: var(--text-3); } /* a resting tab is dimmed, the selected one is full strength (below), so the selected one reads without colour */
-.top-rail .bs-tab:hover { background: var(--tab-hover-bg); color: var(--text); }
-.top-rail .bs-tab .bs-body { padding: 0 4px 0 12px; gap: 8px; font-size: var(--t-13); font-weight: 400; }
+/* A tab: no fill; hover is a rounded pill. 240px wide, all shrinking alike down to 40px (the active one holds 56px), then the strip scrolls, as in Chrome. */
+.top-rail .bs-tab { container-type: inline-size; isolation: isolate; position: relative; flex: 0 1 240px; width: 240px; min-width: 40px; max-width: 240px; height: 28px; margin: 0 0 3px; padding: 0; box-sizing: border-box; border-radius: 8px; background: transparent; box-shadow: none; color: var(--text-3); } /* a resting tab is dimmed, the selected one is full strength (below), so the selected one reads without colour */
+.top-rail .bs-tab:hover { background: var(--tab-hover-bg); } /* Chrome keeps the text colour on hover */
+.top-rail .bs-tab.on { min-width: 56px; }
+.top-rail .bs-tab .bs-body { padding: 0 4px 0 8px; gap: 8px; font-size: var(--t-13); font-weight: 400; }
 .top-rail .bs-title { white-space: nowrap; overflow: hidden; min-width: 0; text-overflow: clip; } /* the icon (.bs-ico) and the × never shrink; the label gives way */
 /* Chrome's FADE_TAIL: the tail fades only when the text does not fit (BrowserStrip.tsx sets data-fade from a measurement); a name that fits has no mask and no ellipsis. */
+.top-rail .bs-title[data-preview] { font-style: italic; } /* a preview tab: the next file replaces it until it is kept */
 .top-rail .bs-title[data-fade] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
 .top-rail .bs-ico { flex: none; }
 /* An overflowing strip fades the edge that is cut (BrowserStrip.tsx marks data-cut-l / -r) and snaps to chip starts, so a half chip never sits at the edge looking broken. */
@@ -55,13 +57,13 @@
 .top-rail .bs-scroll :is(.bs-tab, .bs-group) { scroll-snap-align: start; }
 .top-rail .bs-body, .top-rail .bs-title { flex: 1 1 auto; }
 /* The close ×: a 16px circle on every tab (dimmer on a resting one, browserstrip.css), round fill on hover; a resting tab under 64px drops it (below). */
-.top-rail .bs-x { position: static; flex: none; width: 16px; min-width: 16px; height: 16px; margin: 0 8px 0 0; padding: 0; border-radius: var(--radius-full); opacity: 1; }
+.top-rail .bs-x { position: static; flex: none; width: 24px; min-width: 24px; height: 24px; margin: 0 2px 0 0; padding: 0; border-radius: var(--radius-full); opacity: 1; }
 .top-rail .bs-x:hover { background: var(--tab-hover-bg); }
 @container (max-width: 72px) { .top-rail .bs-tab .bs-title { display: none; } .top-rail .bs-tab .bs-body { justify-content: center; } }
 @container (max-width: 64px) { .top-rail .bs-tab:not(.on) .bs-x { display: none; } .top-rail .bs-tab:not(.on) .bs-body { padding: 0; } }
 .top-rail .bs-tab::before, .top-rail .bs-tab::after { content: none; }
 /* Chrome's thin divider after a resting tab; none beside the active tab, a hovered one, or the last. */
-.top-rail .bs-tab:not(.on)::after { content: ''; position: absolute; right: -0.5px; top: 6px; bottom: 6px; width: 1px; background: var(--border-strong, var(--border)); pointer-events: none; }
+.top-rail .bs-tab:not(.on)::after { content: ''; position: absolute; right: -1px; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--border-strong, var(--border)); pointer-events: none; }
 .top-rail .bs-tab:hover::after, .top-rail .bs-tab:last-child::after, .top-rail .bs-tab:has(+ .bs-tab:hover)::after, .top-rail .bs-tab:has(+ .bs-tab.on)::after, .top-rail .bs-tab:has(+ .bs-group)::after { opacity: 0; }
 .top-rail .bs-ud, .top-rail .bs-new { top: 10px; right: 12px; }
 

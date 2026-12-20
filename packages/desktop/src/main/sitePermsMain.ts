@@ -5,6 +5,7 @@ import { basename } from 'node:path'
 import { botOfPartition, type SitePermKind } from '@boathouse/protocol'
 import type { IpcHandle } from './ipc'
 import { getSitePermissions, setSitePermissions } from './local-settings'
+import { WEB_PARTITION } from '../shared/webUrl'
 import { serverToken, serverUrl } from './server'
 import { checkAllowed, decide, dismissKey, forgetSite, rememberAnswer, sameOrigin, setSitePerm, topOrigin, type PermDetails } from './sitePerms'
 
@@ -106,9 +107,10 @@ export function registerSitePermsIpc(handle: IpcHandle): void {
   // Answered only by the window that was asked, and only while the request is pending.
   ipcMain.handle('web:permission-answer', (e, reqId: unknown, allow: unknown) => {
     const h = typeof reqId === 'string' ? held.get(reqId) : undefined
-    if (h && e.sender === h.host) h.end(allow === true, typeof allow === 'boolean', allow === null)
+    if (h && e.sender === h.host) h.end(allow === true || allow === 'once', typeof allow === 'boolean', allow === null)
   })
   handle('web:sitePermissions:get', () => getSitePermissions())
   handle('web:sitePermissions:set', (origin, kind, value) => setSitePermissions(setSitePerm(getSitePermissions(), String(origin), String(kind), String(value))))
+  handle('web:clearSiteData', async (origin) => { const u = new URL(String(origin)); if (u.protocol === 'http:' || u.protocol === 'https:') await session.fromPartition(WEB_PARTITION).clearStorageData({ origin: u.origin }) })
   handle('web:sitePermissions:forget', (origin) => setSitePermissions(forgetSite(getSitePermissions(), String(origin))))
 }
