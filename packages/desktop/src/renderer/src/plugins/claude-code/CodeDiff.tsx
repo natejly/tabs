@@ -91,7 +91,7 @@ function FileDiff({ f, p, open, onToggle, layout, hl, viewed, onViewed, hits, cu
     <section className="cd-file" data-path={f.path} data-open={open}>
       <div className="cd-headrow">
       <Button variant="ghost" className="cd-head" aria-expanded={open} onClick={onToggle}>
-        <Icon name="chevron" size={12} /><span className="truncate cd-path" title={f.path}>{f.path}</span><span className={`cd-status ${f.status}`}>{statusWord(f.status)}</span>{!f.binary && !f.error && <span className="cd-count"><span className="cd-a">+{p.add}</span><span className="cd-d">−{p.del}</span></span>}{f.cut && <span className="cd-status">{t('partial')}</span>}
+        <Icon name="chevron" size={12} /><span className="truncate cd-path" title={f.path}>{f.path}</span><span className={`cd-status ${f.status}`}>{statusWord(f.status)}</span>{!f.binary && !f.error && <span className="cd-count"><span className="cd-a">+{f.add ?? p.add}</span><span className="cd-d">−{f.del ?? p.del}</span></span>}{f.cut && <span className="cd-status">{t('partial')}</span>}
       </Button>
       <Button size="sm" variant="ghost" icon={copied ? 'check' : 'copy'} aria-label={`Copy path ${f.path}`} tip="Copy path" onClick={() => void navigator.clipboard?.writeText(f.path).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})} />
       {session && f.status !== 'D' && <Button size="sm" variant="ghost" icon="file" aria-label={`Open file ${f.path}`} tip="Open file" onClick={() => openFileTab(session, f.path, false)} />}

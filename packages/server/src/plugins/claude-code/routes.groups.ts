@@ -6,7 +6,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { regenerateTitle } from './autotitle.js'
-import { createGroup, deleteGroup, listGroups, reorderPins, setGroup, updateGroup } from './groups.js'
+import { createGroup, deleteGroup, listGroups, reorderManual, reorderPins, setGroup, updateGroup } from './groups.js'
 import { pub } from './store.js'
 import { repoIdentities, repoIcon } from './repoicon.js'
 
@@ -22,6 +22,7 @@ export function groupRoutes(app: Hono, ctx: Ctx): void {
   app.patch(`${B}/groups/:id`, async (c) => owner(c, async () => updateGroup(ctx, c.req.param('id'), z.object({ name: Name.optional(), color: Color.optional(), pinned: z.boolean().optional() }).parse(await c.req.json()))))
   app.delete(`${B}/groups/:id`, (c) => owner(c, () => { deleteGroup(ctx, c.req.param('id')); return { ok: true } }))
   app.post(`${B}/sessions/pin-order`, async (c) => owner(c, async () => { reorderPins(ctx, z.object({ ids: z.array(z.string().max(100)).max(500) }).parse(await c.req.json()).ids); return { ok: true } }))
+  app.post(`${B}/sessions/manual-order`, async (c) => owner(c, async () => { reorderManual(ctx, z.object({ ids: z.array(z.string().max(100)).max(500) }).parse(await c.req.json()).ids); return { ok: true } }))
   app.post(`${B}/sessions/:id/group`, async (c) => owner(c, async () => pub(setGroup(ctx, c.req.param('id'), z.object({ groupId: z.string().max(100).nullable() }).parse(await c.req.json()).groupId))))
   app.post(`${B}/sessions/:id/regen-title`, async (c) => owner(c, async () => { const t = await regenerateTitle(ctx, c.req.param('id')); if (!t) throw new HttpError(409, 'Could not make a new title'); return { title: t } }))
   app.get(`${B}/repo-identities`, (c) => owner(c, () => repoIdentities(ctx)))

@@ -17,6 +17,7 @@ import { profileEnv } from '../claude-code/profiles.js'
 registerEngine({
   id: 'codex',
   enforcesAsk: true,
+  fast: true, // `serviceTier: fast` on turn/start (switch.ts)
   attendedOnly: async (ctx, rec) => { const home = rec?.profile ? profileEnv(ctx, rec)?.CODEX_HOME : undefined; return (home ? await authOfHome(home) : (await codexStatus(ctx)).auth) !== 'apiKey' }, // the session's own account decides, not the default one // a ChatGPT sign-in (or one we cannot read) is the owner's subscription: owner-sent turns only, checked on every message (claude-code/attended.ts)
   hint: 'Tabs asks the owner before each shell command and each file edit, so every shell call is a separate approval card. Combine related checks into ONE shell command instead of several.',
   runsRemote: true, // on another paired computer: its own `codex` and sign-in, started over the bridge (claude-code/remoteengine.ts)

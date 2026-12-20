@@ -6,7 +6,7 @@ import { gather } from './facts.js'
 import { fastOpt } from './fastcheckout.js'
 import { layoutRefusal } from './wtlayout.js'
 import { addWorktree, BRANCH_NAME, git, REF_OK, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
-import { defaultBranch, liveRec } from './runner.js'
+import { defaultBranch, liveRec, note } from './runner.js'
 import { save } from './save.js'
 import { ownWorktree, resolveShip } from './ship.js'
 import { config, env as clock, repoOf, sessions, type Rec } from './store.js'
@@ -76,6 +76,7 @@ export async function callHandoff(ctx: Ctx, sid: string, args: Record<string, un
     rec.ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, cwd: made.path, forge: repo.forge })
     if (repo.permissionMode === 'edits') rec.editsAuto = true
     save(ctx, rec, true)
+    note(ctx, rec, `Worktree ready: ${made.branch} in ${made.path}`) // the transcript's "Worktree created" row: where the thread went
     void ctx.audit.log('claude_code_worktree_handoff', rec.agentId, { sessionId: rec.id, branch: made.branch })
     return text(`Moved this session into ${made.path} on new branch ${made.branch}. Use that folder for every file and command from now on (cd there first). Edits you had not committed are still in the old folder.`)
   } catch (e) {
