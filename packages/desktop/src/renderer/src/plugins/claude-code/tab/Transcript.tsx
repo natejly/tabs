@@ -261,7 +261,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
         {drawn}
         {partial ? <PartialRow text={partial} /> : null}
         {sendNow && <div className="ct-owner ct-queue-row" data-testid="ct-queue"><Button size="sm" className="ct-queue-now" data-testid="ct-send-now" tip={fg ? 'Send it now: it stops the agents running and interrupts the step' : 'Send it now: it interrupts the step that is running'} aria-label={fg ? `Send now (stops ${agentCount(fg)})` : undefined} disabled={sendNow.busy} onClick={sendNow.run}>{fg ? `Send now (stops ${agentCount(fg)})` : 'Send now'}</Button></div>}
-        {lb && sessionId && <Lightbox sessionId={sessionId} items={lb.items} index={lb.index} opener={lb.opener} onIndex={(i) => setLb({ ...lb, index: i })} onClose={() => setLb(null)} />}
+        {lb && sessionId && <Lightbox sessionId={sessionId} agentId={session.agentId} items={lb.items} index={lb.index} opener={lb.opener} onIndex={(i) => setLb({ ...lb, index: i })} onClose={() => setLb(null)} />}
         {rewindTurn !== null && sessionId && <RewindDialog id={sessionId} turn={rewindTurn.turn} edit={rewindTurn.edit} onClose={() => setRewindTurn(null)} onDone={() => { setRewindTurn(null); onPlanDone() }} />}
         <div ref={end} />
       </div>
