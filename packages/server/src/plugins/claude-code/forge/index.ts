@@ -5,6 +5,9 @@ import { bitbucket } from './bitbucket.js'
 import { createAllowed } from './cli.js'
 import { detectForge, parseRemote } from './detect.js'
 import { forgejo } from './forgejo.js'
+import { gitcafe } from './gitcafe.js'
+import { origin } from './origin.js'
+import { tanstack } from './tanstack.js'
 import { forgeOff } from './offer.js'
 import { github } from './github.js'
 import { gitlab } from './gitlab.js'
@@ -16,7 +19,7 @@ export { detectForge, parseRemote } from './detect.js'
 export { ForgeRefused } from './types.js'
 export type { Forge, ForgeRead, ForgeReadResult, PrLookup, PrView, Remote, RuleResult } from './types.js'
 
-export const FORGES: Record<CodeForge, Forge> = { github, gitlab, bitbucket, azure, forgejo }
+export const FORGES: Record<CodeForge, Forge> = { github, gitlab, bitbucket, azure, forgejo, gitcafe, tanstack, origin }
 /** Absent kind = GitHub: records from before forges existed. */
 export const forgeOf = (kind?: CodeForge): Forge => (kind && Object.hasOwn(FORGES, kind) ? FORGES[kind] : github)
 
