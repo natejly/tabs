@@ -31,6 +31,7 @@ import { sessionDraftKey } from '../plugins/claude-code/tab/draftKey'
 import { itemFor, openItem } from '../lib/stage'
 import { pushedFor } from '../lib/fileview'
 import { setWebBar, webMoreItems, type WebBar } from '../lib/webBar'
+import { crashPlan, setTabLive } from '../lib/tabLive'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
 import type { PickedElement } from '../../../shared/pickElement'
 import { Favicon } from './Favicon'
@@ -122,6 +123,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [loading, setLoading] = useState(false)
   const [nav, setNav] = useState({ back: false, fwd: false })
   const [fail, setFail] = useState('')
+  const [audible, setAudible] = useState(false)
+  const [muted, setMuted] = useState(false)
+  const [crashed, setCrashed] = useState(false)
+  const crashes = useRef<number[]>([])
   const [failMore, setFailMore] = useState<{ code: string; host: string } | null>(null) // the Chrome-style ERR_ line under the plain reason
   const [finding, setFinding] = useState<{ q: string; at: number; n: number } | null>(null)
   const bots = useMemo(() => agents.filter((a) => !a.archived && !a.hidden), [agents])
@@ -225,6 +230,17 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }, [])
   const focusedRef = useRef(focused)
   focusedRef.current = focused
+  // Swipe and the mouse's Back/Forward buttons (main/window.ts) step the tab in front.
+  useEffect(() => window.desktop.web?.onNav((d) => {
+    if (!focusedRef.current) return
+    const el = wv.current as unknown as { goBack(): void; goForward(): void; stop(): void; reloadIgnoringCache(): void; print(): void; getWebContentsId(): number } | null
+    try {
+      if (d === 'back') el?.goBack(); else if (d === 'forward') el?.goForward()
+      else if (d === 'stop') el?.stop(); else if (d === 'hard-reload') el?.reloadIgnoringCache(); else if (d === 'print') el?.print()
+      else if (d === 'open-location') openAddr()
+      else if ((d === 'console' || d === 'source') && el) void window.desktop.web?.dev(el.getWebContentsId(), d)
+    } catch { /* not ready */ }
+  }), []) // eslint-disable-line react-hooks/exhaustive-deps
   const sync = useCallback(() => {
     const el = wv.current
     if (!el || !ready.current) return
@@ -273,7 +289,17 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (!el) return
     const on: [string, (e: Event) => void][] = [
       ['dom-ready', () => { ready.current = true; if (pending.current) { const u = pending.current; pending.current = null; el.loadURL(u).catch(() => {}) } sync() }],
-      ['did-start-loading', () => setLoading(true)],
+      ['did-start-loading', () => { setLoading(true); setCrashed(false) }],
+      ['media-started-playing', () => setAudible(true)], ['media-paused', () => setAudible(false)],
+      // The page's renderer died: reload after a short back-off (3 tries in 30 s), then leave the crash card with Try again (Chrome's "Aw, Snap").
+      ['render-process-gone', (e) => {
+        const reason = (e as Event & { reason?: string }).reason
+        if (reason === 'clean-exit' || reason === 'killed') return // closed on purpose
+        setCrashed(true); setLoading(false); setAudible(false)
+        const p = crashPlan(crashes.current, Date.now()); crashes.current = p.recent
+        if (p.reload) setTimeout(() => { try { el.reload() } catch { /* tab closed */ } }, p.delay)
+        else setFail('This page crashed.')
+      }],
       // After an address is typed the field closes and focus falls to the page body: hand it to the page so Space, arrows and Tab work at once. Never takes it from the composer or another field.
       ['did-stop-loading', () => { setLoading(false); sync(); afterLoad(); if (focusedRef.current && !handedRef.current && (document.activeElement === document.body || !document.activeElement)) el.focus() }],
       ['did-navigate', () => { setLh('navigate'); sync() }], ['did-navigate-in-page', sync],
@@ -418,17 +444,23 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     },
     inspect: () => { try { (wv.current as unknown as { openDevTools(): void } | null)?.openDevTools() } catch { /* not ready */ } },
     importLogins: () => setImporting(true),
+    print: () => { try { (wv.current as unknown as { print(): void } | null)?.print() } catch { /* not ready */ } },
+    hardReload: () => { try { (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() } catch { /* not ready */ } },
+    viewSource: () => { try { const el = wv.current as unknown as { getWebContentsId(): number } | null; if (el) void window.desktop.web?.dev(el.getWebContentsId(), 'source') } catch { /* not ready */ } },
     fill: (id) => { const l = saved.find((x) => x.id === id); if (l) void fillLogin(l) },
     stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
     ask: () => void askBot(), hand: openHand,
   }
   const proxy = useMemo<WebBar['act']>(() => ({
     back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
-    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), importLogins: () => act.current!.importLogins(),
+    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), viewSource: () => act.current!.viewSource(), importLogins: () => act.current!.importLogins(),
     fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), hand: () => act.current!.hand(),
   }), [])
   const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
+  const toggleMute = useCallback(() => { try { const m = !wv.current!.isAudioMuted(); wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
+  useEffect(() => { setTabLive(tab.id, { loading, audible, muted, crashed, mute: toggleMute }) }, [tab.id, loading, audible, muted, crashed, toggleMute])
+  useEffect(() => () => setTabLive(tab.id, null), [tab.id])
   useEffect(() => () => setWebBar(tab.id, null), [tab.id])
   const label = sharedLabel(shared, bot?.id)
   const secure = url.startsWith('https:')
@@ -458,7 +490,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           </span>
         </div>
       )}
-      <WebToolbar slim={!!pin} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
+      <WebToolbar slim={!!pin} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />

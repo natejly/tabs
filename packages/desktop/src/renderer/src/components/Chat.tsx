@@ -27,6 +27,7 @@ import { useEvents } from '../useEvents'
 import { Avatar, Banner, ChatIdentity, EmptyState, SkeletonList, Tip, Button } from '../ui'
 import { Composer } from './Composer'
 import { useViewActive } from './KeepAlive'
+import { ThreadFind } from './ThreadFind'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
 import { announcedByDock, dockShowsPlan, latestPlan } from '../lib/steerPlan'
@@ -198,6 +199,32 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
       setHasMore(r.entries.length >= FETCH)
     } catch (e) {
       setError(errText(e))
+    }
+  }
+
+  // Find in thread (⌘F). `ensure` pulls older rows into the feed until the match's row is there.
+  const [finding, setFinding] = useState(false)
+  const sectionRef = useRef<HTMLElement>(null)
+  useEffect(() => setFinding(false), [agentId, sessionId])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !visRef.current || e.altKey || e.shiftKey || !(e.metaKey || e.ctrlKey) || e.code !== 'KeyF') return
+      const at = document.activeElement
+      if (at && at !== document.body && !sectionRef.current?.contains(at)) return // a page, an editor or another pane owns its own find
+      e.preventDefault(); setFinding(true)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+  const entriesNow = useRef(entries); entriesNow.current = entries
+  const ensure = async (seq: number) => {
+    let before = entriesNow.current[0]?.seq
+    if (cut.seq > seq) setEarlierSeq(cut.seq)
+    while (before !== undefined && before > seq) {
+      const r = await api.transcript(agentId, before, FETCH, sessionId)
+      if (!r.entries.length) break
+      keepScroll(); add(r.entries); before = r.entries[0]!.seq
+      setHasMore(r.entries.length >= FETCH)
     }
   }
 
@@ -452,6 +479,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const body = (
     <>
       {readOnly && <div className="old-thread-banner" role="status" data-testid="old-thread-banner">Old thread · read only</div>}
+      {finding && <ThreadFind agentId={agentId} sessionId={sessionId} root={scroller} ensure={ensure} onClose={() => setFinding(false)} />}
       <div className="transcript-wrap">
       <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} onWheel={onWheel} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={onTouchMove} role="log" aria-live="polite" aria-label="Conversation">
         <ChatEntries.Provider value={shared}>
@@ -494,7 +522,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   )
   return (
     <div className="chat-layout">
-      <section className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
+      <section ref={sectionRef} className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
         {header}
         {body}
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}
