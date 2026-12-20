@@ -176,6 +176,22 @@ test('401 triggers onUnauthorized and continues with the fresh credential', asyn
   }
 })
 
+test('a credential the server keeps refusing backs off to minutes, not seconds', async () => {
+  const s = stubServer([])
+  await new Promise<void>((r) => s.srv.listen(0, '127.0.0.1', r))
+  const ac = new AbortController()
+  const t = createTransport({
+    serverUrl: `http://127.0.0.1:${(s.srv.address() as AddressInfo).port}`, credential: 'stale', machineId: 'm1', signal: ac.signal,
+    minBackoffMs: 10, maxBackoffMs: 20, authMinBackoffMs: 400, authMaxBackoffMs: 400,
+    onUnauthorized: async () => { throw new Error('mint refused') },
+    hello: () => ({ label: 't', localRoot: '/', supervised: false, localToolPermission: 'ask', capabilities: { shell: true, read: true, ls: true, upload: true, download: true } }) as any,
+  })
+  const running = t.run(async () => {})
+  try { await new Promise((r) => setTimeout(r, 900)); assert.ok(s.got.unauthorized <= 4, `${s.got.unauthorized} refused attempts`) } finally {
+    ac.abort(); await running; s.srv.closeAllConnections(); s.srv.close()
+  }
+})
+
 const helloOf = (): UcHelloRequest => ({ label: 't', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true } })
 const port = (srv: { address(): unknown }) => (srv.address() as AddressInfo).port
 

@@ -350,7 +350,9 @@ export function sessionTarget(name: unknown): string {
 }
 export const startCmd = (name: unknown, command: string, cwd?: string, log?: string): string => {
   const n = sessionTarget(name)
-  const base = `${TMUX_CHECK}tmux new-session -d -s ${q(n)} -x 200 -y 50${cwd ? ` -c ${q(cwd)}` : ''} ${q(command)}`
+  // With a log, the program runs in `sh -c` and its status goes to <log>.exit, so a session that ends by itself is told apart from a killed one.
+  const run = log ? `rm -f ${q(`${log}.exit`)}; sh -c ${q(command)}; echo $? > ${q(`${log}.exit`)}` : command
+  const base = `${TMUX_CHECK}tmux new-session -d -s ${q(n)} -x 200 -y 50${cwd ? ` -c ${q(cwd)}` : ''} ${q(run)}`
   if (!log) return base
   const t = q(`=${n}`), p = q(`=${n}:`)
   // pipe-pane writes the log; the pane pid is how we watch the process. Not a screen scrape.
