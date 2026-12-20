@@ -1,5 +1,5 @@
 import type { CodeTask } from '@boathouse/protocol'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Icon } from '../../../components/icons'
 import { Button } from '../../../ui'
 import { visible } from './clean'
@@ -22,12 +22,17 @@ export function Tasks({ tasks, onStop, defaultOpen = false }: { tasks: CodeTask[
       </Button>
       {open && (
         <ul className="ct-todos-list" aria-label="Background tasks">
-          {live.map((t) => (
-            <li key={t.id} className={taskLive(t.status) ? 'in_progress' : 'ct-task-done'} data-testid="ct-task">
-              <span className="ct-todo-text">{visible(one(t.description))}</span>
+          {live.filter((t) => !(t.parentId && live.some((w) => w.id === t.parentId && w.workflow !== undefined))).map((t) => (
+            <Fragment key={t.id}>
+            <li className={taskLive(t.status) ? 'in_progress' : 'ct-task-done'} data-testid="ct-task">
+              <span className="ct-todo-text">{t.workflow !== undefined ? `Workflow started: ${t.workflow || one(t.description)}` : visible(one(t.description))}</span>
               <span className="ct-task-st">{t.status.replace(/_/g, ' ')}</span>
-              {taskLive(t.status) && onStop && <Button size="sm" variant="ghost" className="ct-task-stop" data-testid="ct-task-stop" aria-label={`Stop ${t.description}`} disabled={stopping === t.id} onClick={() => void stop(t.id)}>Stop</Button>}
+              {taskLive(t.status) && onStop && <Button size="sm" variant="ghost" className="ct-task-stop" data-testid="ct-task-stop" aria-label={`Stop ${t.workflow !== undefined ? 'entire workflow' : t.description}`} disabled={stopping === t.id} onClick={() => void stop(t.id)}>{t.workflow !== undefined ? 'Stop entire workflow' : 'Stop'}</Button>}
             </li>
+            {t.workflow !== undefined && live.filter((a) => a.parentId === t.id).map((a) => (
+              <li key={a.id} className="in_progress ct-task-sub" data-testid="ct-task"><span className="ct-todo-text">{visible(one(a.description))}</span><span className="ct-task-st">{a.status.replace(/_/g, ' ')}</span></li>
+            ))}
+            </Fragment>
           ))}
         </ul>
       )}

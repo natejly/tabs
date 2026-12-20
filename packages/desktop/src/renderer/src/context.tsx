@@ -2,7 +2,9 @@ import { refreshPending } from './lib/botApprovals'
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
 import { restoreAfterFullScreen, toggleRail } from './lib/railHidden'
-import { scoped } from './lib/workspace'
+import { scoped, windowAgent } from './lib/workspace'
+import { POP_APP } from './lib/popScope'
+import { isAppPop, popAgent, type AppPop } from './lib/popout'
 import { hotStable, type HotData } from './lib/hotStable'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { isAuthExpired, subscribeAuth } from './lib/authState'
@@ -30,7 +32,7 @@ import { MODAL } from './lib/keynav'
 import { refetchThreads, setThreads } from './lib/threads'
 import { aimSettings } from './lib/botSettings'
 import { htmlPageItem } from './lib/htmlPage'
-import { itemFor, openItem, openPanel, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
+import { itemFor, openItem, openPanel, setLayout, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
 import { parseCodeTarget, viewingCodeIds } from './lib/codeNote'
 import { failedAfter, type FailedChat } from './lib/failedChats'
 import { prefetchStartCoding, revalidateStartCoding } from './lib/startCoding'
@@ -197,7 +199,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
   // Per server (lib/workspace): another backend's Bot ids mean nothing here. Before the connection the key is the local one; the first load re-reads it under this server's key.
-  const [selectedId, setSelectedId] = useState<string | null>(() => { try { return localStorage.getItem(scoped('boathouse.selected')) } catch { return null } })
+  const [selectedId, setSelectedId] = useState<string | null>(() => { if (windowAgent()) return windowAgent(); try { return localStorage.getItem(scoped('boathouse.selected')) } catch { return null } })
   const savedSelection = useRef(false)
   useEffect(() => { try { if (selectedId) localStorage.setItem(scoped('boathouse.selected'), selectedId); else localStorage.removeItem(scoped('boathouse.selected')) } catch { /* private mode */ } }, [selectedId])
   // A Bot deleted while it was open (here or elsewhere): fall back to the main Bot, or none, so nothing keeps requesting the dead id.
@@ -247,7 +249,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     api.failedChats().then(setFailedChats).catch(() => {})
     const first = !savedSelection.current
     let saved: string | null = null
-    if (first) { savedSelection.current = true; try { saved = localStorage.getItem(scoped('boathouse.selected')) } catch { /* private mode */ } }
+    if (first) { savedSelection.current = true; saved = windowAgent(); if (!saved) try { saved = localStorage.getItem(scoped('boathouse.selected')) } catch { /* private mode */ } }
     setSelectedId((c) => { const cur = first ? saved : c; return cur && (a.some((x) => x.id === cur) || sec?.crews.some((cr) => cr.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null })
   }, [])
 
@@ -326,9 +328,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [select])
   useEffect(() => noteSelected(selectedId), [selectedId])
   useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
-  useEffect(() => { window.desktop.setVisibleChat?.(view === 'chat' ? selectedId : null)?.catch(() => {}) }, [view, selectedId])
+  useEffect(() => { if (!POP_APP) window.desktop.setVisibleChat?.(view === 'chat' ? selectedId : null)?.catch(() => {}) }, [view, selectedId]) // the main window's alone: a chat window must not say what the main one shows
   // The main process shows a banner for a coding note only while the owner is away; it needs to know which session tabs are on screen.
   useEffect(() => {
+    if (POP_APP) return
     let last = ''
     const report = () => { const ids = viewingCodeIds(stageGet(), view); if (ids.join() === last) return; last = ids.join(); window.desktop.setViewingCode?.(ids)?.catch(() => {}) }
     report()
@@ -389,8 +392,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
   useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on); if (!on) restoreAfterFullScreen() }), []) // the Bot pill sits by the traffic lights, which native full screen removes
   useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
+  // Open a chat, session or tab in this window: a pop-out window does it for its own thing when it is ready, and the main window does it when that window is docked.
+  const openApp = useCallback((it: AppPop) => {
+    const bot = popAgent(it)
+    if (it.type === 'chat') return select(it.id)
+    if (it.type === 'code') return openCodeSession(bot, it.id, it.title)
+    openItem({ kind: 'web', ref: it.id, botId: bot, title: it.title })
+    select(bot)
+  }, [select, openCodeSession])
   const besideRef = useRef<AppState['openBeside']>(() => {})
-  useEffect(() => window.desktop.onDock?.((item) => besideRef.current(item)), []) // a pop-out window was docked: show it in the side viewer
+  useEffect(() => window.desktop.onDock?.((item) => (isAppPop(item) ? openApp(item) : besideRef.current(item as PanelItem))), [openApp]) // a pop-out window was docked: show it in the side viewer (a chat, session or tab: back where it came from)
+  const booted = useRef(false)
+  useEffect(() => {
+    if (!ready || booted.current || !POP_APP) return
+    booted.current = true
+    openApp(POP_APP)
+    if (POP_APP.type === 'web') setLayout('full') // a tab's window is the page
+  }, [ready, openApp])
 
   const stopAll = useCallback(async () => {
     setSettings((s) => ({ ...s, halted: true }))
