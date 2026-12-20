@@ -177,6 +177,10 @@ export interface ChatPrefs { model?: string; effort?: Effort }
 /** GET/PUT /api/agents/:id/chatprefs: this chat's picks plus what each one falls back to. */
 export interface ChatPrefsView extends ChatPrefs { botModel: string; botEffort: Effort; /** false: this chat's model is on a provider that is no longer connected (turns use the Bot's own). */ usable?: false }
 export interface KeyRule { command: string; key: string; when?: string }
+/** Interface languages: `system` follows the computer; `en-XA` is the pseudo-locale (accented, 30% longer) for spotting untranslated and clipped text. Add a real catalog id here and in desktop shared/i18n/locales.ts. */
+export const UI_LANGUAGES = ['system', 'en', 'en-XA'] as const
+export type UiLanguage = (typeof UI_LANGUAGES)[number]
+
 export interface Settings {
   model: string
   /** Machine id of the default agent box (where host tools run); null = the home computer. */
@@ -231,6 +235,8 @@ export interface Settings {
   chatWidth: 'narrow' | 'default' | 'wide' | 'full'
   /** Width of an HTML preview card: the chat column, wider, or the full pane. */
   htmlPreviewWidth: 'chat' | 'wide' | 'full'
+  /** Interface language: the system's (first match of the computer's languages, else English) or a catalog id (UI_LANGUAGES). English is the source and the default fallback. */
+  language: UiLanguage
   /** Clock style of message times: the system's, 12-hour or 24-hour. */
   timestampFormat: 'system' | '12h' | '24h'
   /** Plan-usage bars show what is left or what is used. */
@@ -688,6 +694,7 @@ export const DEFAULT_SETTINGS: Settings = {
   radius: 'default',
   chatWidth: 'default',
   htmlPreviewWidth: 'chat',
+  language: 'system',
   timestampFormat: 'system',
   usageShows: 'used',
   screenReaderAnnouncements: 'status',
@@ -2460,6 +2467,8 @@ export interface DesktopApi {
   setTheme(t: Settings['theme']): Promise<void>
   /** Reports the Liquid Glass switch; main rebuilds the quick-entry window as a native-vibrancy panel (or the plain one). */
   setGlass?(on: boolean): Promise<void>
+  /** Tells main the interface language in use (a catalog id) so the app menu, tray and native menus follow it. */
+  setLocale?(id: string): Promise<void>
   /** The page's Reduce Transparency / Increase Contrast media query changed: main re-syncs vibrancy. */
   a11yChanged?(): void
   /** Main's live vibrancy and contrast state (Reduce Transparency, Increase Contrast). */
@@ -3421,7 +3430,7 @@ export interface CodeLinkedPr { url: string; watch?: boolean; /** Last read of t
 /** An issue (GitHub, GitLab, Forgejo, Azure DevOps, Linear or Jira) tracked by a coding session (T3 "Linked items"). `title` and `state` are the last read. */
 export interface CodeLinkedIssue { url: string; tracker: 'github' | 'gitlab' | 'forgejo' | 'azure' | 'linear' | 'jira'; scope: string; key: string; displayKey: string; title?: string; state?: 'open' | 'closed' }
 /** One source-control provider for Settings: its CLI and whether it can open and read change requests from here. `problem` absent = ready. */
-export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub, GitLab, Azure DevOps and Forgejo; Bitbucket has no CLI). */ watch: boolean; /** CI logs and re-run through the Bot's code_pr tool (GitHub and GitLab). */ ci: boolean; /** Off = this provider is not offered when a PR is opened or a repo's host is picked. Default on. */ offer: boolean; /** GitHub only: the signed-in gh logins, to choose one per repository owner. */ accounts?: string[] }
+export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub, GitLab, Azure DevOps and Forgejo; Bitbucket has no CLI). */ watch: boolean; /** CI logs and re-run through the Bot's code_pr tool (GitHub, GitLab, Azure DevOps and Forgejo). */ ci: boolean; /** Review threads, line comments and the diff through the Bot's code_pr tool (every provider but Bitbucket; unverified on GitLab, Azure DevOps and Forgejo). */ review?: boolean; /** Off = this provider is not offered when a PR is opened or a repo's host is picked. Default on. */ offer: boolean; /** GitHub only: the signed-in gh logins, to choose one per repository owner. */ accounts?: string[] }
 /** The provider list for Settings plus the GitHub owners of the owner's repos (for the per-owner account choice). */
 export interface CodeForgesInfo { forges: CodeForgeStatus[]; owners: string[] }
 export interface CodeSession {
@@ -3531,6 +3540,8 @@ export interface CodeSession {
   pinnedAt?: number
   /** Where a pinned session sits among the pinned ones (0 first), set by dragging; absent = newest pin first. */
   pinOrder?: number
+  /** Where an unpinned session sits in the "Custom order" sort (0 first), set by dragging; absent = newest first, ahead of dragged ones. */
+  manualOrder?: number
   /** The thread group it belongs to (CodeGroup.id). */
   groupId?: string
   settledAt?: number

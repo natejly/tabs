@@ -9,7 +9,7 @@ import { Button, Switch } from '../ui'
 import { Sec } from './common'
 import { SettingRow } from './settingRow'
 import { ShortcutField } from './ShortcutField'
-import { SnapShotRows } from './SettingsSnapShots'
+import { t } from '../../../shared/i18n'
 
 /** Settings > Shortcuts: the global quick-entry shortcut and the full list. */
 export function ShortcutsPage() {
@@ -24,18 +24,17 @@ export function ShortcutsPage() {
     if (!r.ok) setErr(errText(r.error ?? 'Could not save'))
   }
   return (
-    <Sec title="Keybindings">
-      <SettingRow setting="shortcuts.quick" label="Quick entry shortcut" desc="Opens a small box from any app to message a Bot.">
+    <Sec title={t('Keybindings')}>
+      <SettingRow setting="shortcuts.quick" label={t('Quick entry shortcut')} desc={t('Opens a small box from any app to message a Bot.')}>
         {(id) => quick !== null && <ShortcutField id={id} ariaLabel="Quick entry shortcut" value={quick} defaultValue={DEFAULT_QUICK_SHORTCUT} onChange={(s) => void save(s)} />}
       </SettingRow>
       {err && <div className="error-text" role="alert">{err}</div>}
-      <SnapShotRows />
-      <SettingRow setting="shortcuts.sidebar-key" label="Hide the sidebar" desc={sidebarKeyLabel(isMac())} />
-      <SettingRow setting="shortcuts.recent-switcher" label="Ctrl+Tab switches by recent use" desc="Ctrl+Tab lists your tabs by last visit and stays open while Ctrl is held. Off steps through them in strip order, as Chrome does. Ctrl+Alt+Tab always shows the list.">
-        <Switch checked={settings.recentSwitcher === true} label="Ctrl+Tab switches by recent use" onChange={(v) => void patchSettings({ recentSwitcher: v })} />
+      <SettingRow setting="shortcuts.sidebar-key" label={t('Hide the sidebar')} desc={sidebarKeyLabel(isMac())} />
+      <SettingRow setting="shortcuts.recent-switcher" label={t('Ctrl+Tab switches by recent use')} desc={t('Ctrl+Tab lists your tabs by last visit and stays open while Ctrl is held. Off steps through them in strip order, as Chrome does. Ctrl+Alt+Tab always shows the list.')}>
+        <Switch checked={settings.recentSwitcher === true} label={t('Ctrl+Tab switches by recent use')} onChange={(v) => void patchSettings({ recentSwitcher: v })} />
       </SettingRow>
       <RuleEditor />
-      <h3 className="cheat-head" style={{ marginTop: 'var(--s-4)' }}>All shortcuts</h3>
+      <h3 className="cheat-head" style={{ marginTop: 'var(--s-4)' }}>{t('All shortcuts')}</h3>
       <ShortcutGroups />
     </Sec>
   )
@@ -63,23 +62,23 @@ function RuleEditor() {
   }
   return (
     <>
-      <SettingRow setting="shortcuts.keybindings" label="Customize keybindings" desc="Click a key, then press the new one. Esc or Unassign leaves it unbound. Menu bar items show the new key too.">
-        <Button type="button" variant="ghost" onClick={() => { setJsonErr(null); setJson(json === null ? JSON.stringify(rules, null, 2) : null) }}>{json === null ? 'Edit as JSON' : 'Close JSON'}</Button>
-        {rules.length > 0 && <Button type="button" variant="ghost" onClick={() => save([])}>Reset all</Button>}
+      <SettingRow setting="shortcuts.keybindings" label={t('Customize keybindings')} desc={t('Click a key, then press the new one. Esc or Unassign leaves it unbound. Menu bar items show the new key too.')}>
+        <Button type="button" variant="ghost" onClick={() => { setJsonErr(null); setJson(json === null ? JSON.stringify(rules, null, 2) : null) }}>{json === null ? t('Edit as JSON') : t('Close JSON')}</Button>
+        {rules.length > 0 && <Button type="button" variant="ghost" onClick={() => save([])}>{t('Reset all')}</Button>}
       </SettingRow>
       {json !== null && (
         <div className="set-row block">
-          <textarea className="ui-field ui-input" rows={8} spellCheck={false} aria-label="Keybindings file (JSON)" value={json} onChange={(e) => setJson(e.target.value)} style={{ fontFamily: 'var(--font-mono)', width: '100%' }} />
+          <textarea className="ui-field ui-input" rows={8} spellCheck={false} aria-label={t('Keybindings file (JSON)')} value={json} onChange={(e) => setJson(e.target.value)} style={{ fontFamily: 'var(--font-mono)', width: '100%' }} />
           {jsonErr && <div className="error-text" role="alert">{jsonErr}</div>}
-          <Button type="button" onClick={applyJson}>Apply</Button>
+          <Button type="button" onClick={applyJson}>{t('Apply')}</Button>
         </div>
       )}
-      <input className="ui-field ui-input" type="search" placeholder="Search commands or keys" aria-label="Search keybindings" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input className="ui-field ui-input" type="search" placeholder={t('Search commands or keys')} aria-label={t('Search keybindings')} value={q} onChange={(e) => setQ(e.target.value)} />
       {ids.map((id) => {
         const b = eff[id]
         const when = b?.when ?? ''
         return (
-          <SettingRow key={id} label={LABELS[id] ?? id} desc={clash.has(id) ? `Also used by another command (${b?.key}).` : b?.custom ? 'Changed from the default.' : undefined}>
+          <SettingRow key={id} label={LABELS[id] ?? id} desc={clash.has(id) ? `Also used by another command (${b?.key}).` : b?.custom ? t('Changed from the default.') : undefined}>
             {() => (
               <>
                 <Button type="button" aria-label={`${LABELS[id] ?? id}, ${b ? show(b.key) : 'unbound'}. Click to change.`} onClick={() => setRec(id)} onBlur={() => setRec(null)} onKeyDown={(e) => {
@@ -88,10 +87,10 @@ function RuleEditor() {
                   if (e.key === 'Escape') { setRec(null); return save(rebind(rules, id, null)) }
                   const k = chordOf(e.nativeEvent, mac)
                   if (k && bindable(k)) { setRec(null); save(rebind(rules, id, k)) }
-                }}>{rec === id ? 'Press the new keys (Esc unbinds)' : b ? show(b.key) : 'Unbound'}</Button>
+                }}>{rec === id ? t('Press the new keys (Esc unbinds)') : b ? show(b.key) : t('Unbound')}</Button>
                 {b && <WhenField value={when} onSave={(w) => save(rebind(rules, id, b.key, w))} />}
-                {b && <Button type="button" variant="ghost" onClick={() => save(rebind(rules, id, null))}>Unassign</Button>}
-                {(b?.custom || !b) && <Button type="button" variant="ghost" onClick={() => save(rebind(rules, id, undefined))}>Reset</Button>}
+                {b && <Button type="button" variant="ghost" onClick={() => save(rebind(rules, id, null))}>{t('Unassign')}</Button>}
+                {(b?.custom || !b) && <Button type="button" variant="ghost" onClick={() => save(rebind(rules, id, undefined))}>{t('Reset')}</Button>}
               </>
             )}
           </SettingRow>
@@ -106,5 +105,5 @@ function WhenField({ value, onSave }: { value: string; onSave(when: string): voi
   const [v, setV] = useState(value)
   useEffect(() => setV(value), [value])
   const err = whenError(v)
-  return <input className="ui-field ui-input" style={{ width: '12rem' }} aria-label="Only when" aria-invalid={!!err} title={err ?? `Conditions: ${WHEN_FLAGS.join(', ')}`} placeholder="Always (no condition)" value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { if (!err && v.trim() !== value) onSave(v.trim()) }} />
+  return <input className="ui-field ui-input" style={{ width: '12rem' }} aria-label={t('Only when')} aria-invalid={!!err} title={err ?? `Conditions: ${WHEN_FLAGS.join(', ')}`} placeholder={t('Always (no condition)')} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { if (!err && v.trim() !== value) onSave(v.trim()) }} />
 }
