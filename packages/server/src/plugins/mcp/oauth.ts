@@ -194,7 +194,7 @@ export async function finishSignIn(ctx: Ctx, cb: Callback): Promise<{ ticket?: s
   rememberSecret(t.access_token)
   if (t.refresh_token) rememberSecret(t.refresh_token)
   const secret: Secret = { asUrl: p.d.asUrl, client: p.client, tokens: { access: t.access_token, refresh: t.refresh_token, exp: Date.now() + (t.expires_in ?? 3600) * 1000 } }
-  const prev = p.rec ? (ctx.store<McpServer>('mcp_servers').get(p.rec)?.oauth) : undefined
+  const prev = p.rec ? recs(ctx, p.rec).get(p.rec)?.oauth : undefined
   const granted = t.scope ?? p.scope
   const oauth: McpOAuth = { issuer: p.d.meta.issuer, resource: p.d.resource, ...(granted ? { scope: granted } : {}), ...(p.stepUp ? { stepUps: (prev?.stepUps ?? 0) + 1 } : {}), signedInAt: Date.now(), sealed: seal(ctx.cfg.dataRoot, JSON.stringify(secret)) }
   return { serverUrl: p.serverUrl, oauth, secret, rec: p.rec }
@@ -219,15 +219,17 @@ export function parked(ctx: Ctx, ticket: unknown, serverUrl: string, take = fals
 // ---- using and refreshing tokens ----
 const secretOf = (ctx: Ctx, o: McpOAuth): Secret => JSON.parse(open(ctx.cfg.dataRoot, o.sealed)) as Secret
 const flights = new CtxWeakMap<Map<string, Promise<string>>>()
-const recs = (ctx: Ctx) => ctx.store<McpServer>('mcp_servers')
+/** Sign-in records live in `mcp_servers`; a coding-session server (plugins/code-mcp, ids `cm-…`) keeps its own in `code_mcp_servers`. Both carry id, name, url and oauth. */
+export const CODE_MCP_PREFIX = 'cm-'
+const recs = (ctx: Ctx, id = '') => ctx.store<McpServer>(id.startsWith(CODE_MCP_PREFIX) ? 'code_mcp_servers' : 'mcp_servers')
 function mark(ctx: Ctx, id: string, patch: Partial<McpOAuth>): void {
-  const cur = recs(ctx).get(id)
-  if (cur?.oauth) recs(ctx).put({ ...cur, oauth: { ...cur.oauth, ...patch } })
+  const cur = recs(ctx, id).get(id)
+  if (cur?.oauth) recs(ctx, id).put({ ...cur, oauth: { ...cur.oauth, ...patch } })
 }
 
 /** The access token for a server, refreshed when it is about to expire. One refresh at a time per server (the refresh token rotates); the new pair replaces the old in one write. */
 export function bearer(ctx: Ctx, id: string, force = false): Promise<string> {
-  const rec = recs(ctx).get(id)
+  const rec = recs(ctx, id).get(id)
   if (!rec?.oauth) return Promise.reject(new Error('This server has no sign-in'))
   if (rec.oauth.needs === 'signin') return Promise.reject(new Error(`${rec.name} needs you to sign in again`))
   const s = secretOf(ctx, rec.oauth)
@@ -243,6 +245,15 @@ export function bearer(ctx: Ctx, id: string, force = false): Promise<string> {
   return p
 }
 
+/** The stored access token when it is good for `lead` more ms; no refresh, no await (a session start is synchronous). */
+export function liveToken(ctx: Ctx, id: string, lead = 60_000): string | undefined {
+  const rec = recs(ctx, id).get(id)
+  const t = rec?.oauth && !rec.oauth.needs ? secretOf(ctx, rec.oauth).tokens : undefined
+  if (!t || t.exp - lead <= Date.now()) return undefined
+  rememberSecret(t.access)
+  return t.access
+}
+
 async function refresh(ctx: Ctx, id: string, rec: McpServer, s: Secret): Promise<string> {
   const o = rec.oauth!
   if (!s.tokens?.refresh) { mark(ctx, id, { needs: 'signin' }); throw new Error(`${rec.name} needs you to sign in again`) }
@@ -254,8 +265,8 @@ async function refresh(ctx: Ctx, id: string, rec: McpServer, s: Secret): Promise
     rememberSecret(t.access_token)
     if (t.refresh_token) rememberSecret(t.refresh_token)
     const next: Secret = { ...s, tokens: { access: t.access_token, refresh: t.refresh_token ?? s.tokens.refresh, exp: Date.now() + (t.expires_in ?? 3600) * 1000 } } // a rotated refresh token replaces the old one
-    const cur = recs(ctx).get(id)
-    if (cur?.oauth) recs(ctx).put({ ...cur, oauth: { ...cur.oauth, sealed: seal(ctx.cfg.dataRoot, JSON.stringify(next)) } })
+    const cur = recs(ctx, id).get(id)
+    if (cur?.oauth) recs(ctx, id).put({ ...cur, oauth: { ...cur.oauth, sealed: seal(ctx.cfg.dataRoot, JSON.stringify(next)) } })
     return t.access_token
   } catch (e) {
     // a refused or rotated-away refresh token cannot work again; a network error can
@@ -279,7 +290,7 @@ export function authFetch(ctx: Ctx, id: string): FetchLike {
     if (res.status === 401) { void res.body?.cancel(); res = await send(true) }
     if (res.status === 403) {
       const w = extractWWWAuthenticateParams(res)
-      const o = recs(ctx).get(id)?.oauth
+      const o = recs(ctx, id).get(id)?.oauth
       if (w.error === 'insufficient_scope' && o) mark(ctx, id, { needs: 'scope', want: union(o.want ?? o.scope, w.scope) })
     }
     return res
@@ -300,7 +311,7 @@ export async function signOut(ctx: Ctx, rec: McpServer): Promise<void> {
   if (!rec.oauth) return
   const s = secretOf(ctx, rec.oauth)
   await revoke(s, rec)
-  recs(ctx).put({ ...rec, oauth: { ...rec.oauth, needs: 'signin', sealed: seal(ctx.cfg.dataRoot, JSON.stringify({ ...s, tokens: undefined })) } })
+  recs(ctx, rec.id).put({ ...rec, oauth: { ...rec.oauth, needs: 'signin', sealed: seal(ctx.cfg.dataRoot, JSON.stringify({ ...s, tokens: undefined })) } })
 }
 
 /** RFC 7009 at the issuer's revocation endpoint, refresh token first. Never throws: removal must not hang on a dead server. */
