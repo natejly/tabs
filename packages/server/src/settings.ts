@@ -81,6 +81,7 @@ const patchSchema = z
     followUpDefault: z.enum(['steer', 'queue']),
     resizeImages: z.boolean(),
     slashSkills: z.boolean(),
+    disabledSkills: z.array(z.string().regex(/^[A-Za-z0-9][\w:.-]{0,63}$/)).max(200).transform((a) => [...new Set(a)]),
     openAtLastMessage: z.boolean(),
     responseStreaming: z.enum(['full', 'paragraph']),
     largePasteAttach: z.boolean(),
