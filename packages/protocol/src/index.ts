@@ -1967,6 +1967,12 @@ export interface DesktopApi {
     onPopupBlocked(cb: (e: { guestId: number; site: string; count: number }) => void): () => void
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
+    /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
+    onNav(cb: (dir: 'back' | 'forward') => void): () => void
+    /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
+    navList(guestId: number): Promise<{ entries: { title: string; url: string }[]; index: number }>
+    /** Go to an entry of navList. */
+    goToIndex(guestId: number, index: number): Promise<void>
     /** A page's icon as a data: URL (fetched in main through the tab's session; the app's CSP blocks remote images). */
     onFavicon(cb: (e: { origin: string; dataUrl: string }) => void): () => void
     /** The cached icon for a page's site, else null. `probe` also tries the site's /favicon.ico (a Bot's browser page). */
@@ -2073,6 +2079,8 @@ export interface DesktopApi {
     home(): Promise<{ favorites: OwnerSite[]; recent: OwnerSite[] }>
     /** The most visited pages (one per site), for the address bar's first drop-down. */
     top(): Promise<OwnerSite[]>
+    /** The History page: every recorded or imported visit, newest first, narrowed by `q` (title or address words). */
+    history(q: string): Promise<OwnerSite[]>
     /** Shift+Delete on a suggestion: removes that page from history (bookmarks stay). True when a row went. */
     forget(url: string): Promise<boolean>
     /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture history and bookmarks, in memory). */
