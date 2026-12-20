@@ -427,7 +427,7 @@ export function ChatStage() {
       <div className="cs-body">
         <section className={`cs-chat${chatOver ? ' over' : ''}${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}${strip && expanded ? ' expanded' : ''}`} hidden={chatHidden} aria-label="Chat" style={strip && expanded ? { width: side.w } : undefined}>
           <div className="cs-chat-in" ref={winRef} {...(strip && !drawer ? { inert: '' } : {})} style={strip && !expanded ? box.style : undefined} data-moved={strip && !expanded && box.moved ? '' : undefined}>
-            {chat}{botChats}
+            <ViewActive.Provider value={vis && !chatHidden && !(strip && !drawer)}>{chat}{botChats}</ViewActive.Provider>{/* narrow-with-Stage or the Full strip hides the chat by layout: its composer must not take prefill, focus or drops either */}
             {strip && <div className="cr-h cr-l" data-testid="chat-resize-l" {...(expanded ? side.grab : box.grab({ l: true }))} />}
             {strip && ( // the window's header: drag it anywhere (not docked), Close folds it into the edge tab, Expand gives the chat the whole window (Chat only)
               <div className="cs-win-h" data-testid="chat-drag" {...(expanded ? {} : box.drag)}>

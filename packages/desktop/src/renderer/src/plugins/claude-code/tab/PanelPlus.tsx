@@ -4,7 +4,7 @@ import { useApp } from '../../../context'
 import { openItem, stageGet } from '../../../lib/stage'
 import { tabKindOf, useTabMeta } from '../../../lib/tabKinds'
 import { openView } from './CodeSessionTab'
-import { openSubagentTab } from './subagentTab'
+import { openSubagentTab } from './subagentTabLogic'
 import { surfaceRows, panelSurfaces, type SurfaceEnv } from './surfaces'
 
 /** The "+" of a coding session's panel: every surface it can add, a greyed one with the reason under it (T3's right panel "+"). */

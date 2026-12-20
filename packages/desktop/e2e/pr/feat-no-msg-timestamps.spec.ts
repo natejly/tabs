@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 const CLOCK = /\b\d{1,2}:\d{2}\s?(AM|PM)?\b/i
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
@@ -25,14 +25,14 @@ async function expectNoTimes(page: Page, scope: Locator) {
   expect(chrome).not.toMatch(CLOCK)
   await composer(page).click(); await composer(page).fill('')
   await page.keyboard.press('Alt+ArrowUp')
-  await expect(page.locator('.msg-flash')).toHaveCount(1)
+  await expect(page.locator(`${SHOWN_CHAT} .msg-flash`)).toHaveCount(1)
 }
 
 test.describe('no per-message timestamps', () => {
   test('main chat', async ({ page }) => {
     await openBot(page, 'Bot 10')
     await send(page, 'plain hello')
-    await expect(page.locator('.assistant .md', { hasText: 'plain hello' }).last()).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: 'plain hello' }).last()).toBeVisible({ timeout: 20_000 })
     await expectNoTimes(page, page.locator('body'))
   })
 
@@ -61,7 +61,7 @@ test.describe('no per-message timestamps', () => {
     await page.reload()
     await page.locator('.rail').waitFor()
     await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-    const tag = page.locator('.msg-tag')
+    const tag = page.locator(`${SHOWN_CHAT} .msg-tag`)
     await expect(tag).toHaveText('Reminder') // the app draws a clock icon, not the emoji (docs/ui-rules.md, #1251)
     await expect(tag.locator('svg')).toHaveCount(1)
     await expect(tag).toHaveAttribute('title', /\d{1,2}:\d{2}/)

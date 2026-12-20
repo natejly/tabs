@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import { openSessions, openSessionTab, showChat } from '../stage'
 
 // A Bot ends a coding session with the `code` tool's end action (the fake provider scripts the call): the process stops, the record moves to history
@@ -28,7 +28,7 @@ test('a Bot ends a running coding session: it moves to history and the tab says 
   await showChat(page)
   const box = page.getByPlaceholder('Message Throwaway')
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
-  const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
+  const approveChat = async () => { const b = page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
   await box.fill('zz-begin'); await box.press('Enter')
   await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Session to end') }, { timeout: 30_000 }).toBe(true)
   const s = (await sessions()).find((x) => x.title === 'Session to end')

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 import { openSessions } from '../stage'
 
@@ -36,7 +36,7 @@ test('chat composer: no mic, no live-voice button; Send is the only trailing but
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
-  const composer = page.locator('.composer')
+  const composer = page.locator(`${SHOWN_CHAT} .composer`)
   await expect(composer).toBeVisible()
   await expect(composer.getByRole('button', { name: VOICE })).toHaveCount(0)
   await expect(composer.locator('.voice-mic, .send.voice, .ptt-bar')).toHaveCount(0)

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { gotoUrl, openNewTab, openSessionTab, openSessions } from '../stage'
 
 // The Settings gear is drawn like its rail neighbours: same DuoIcon component, 2px stroke, no fill, no rail-ground cut-out.
@@ -29,7 +29,7 @@ import { gotoUrl, openNewTab, openSessionTab, openSessions } from '../stage'
 test('approval card bar follows the card corner', async ({ page }) => {
   await page.evaluate(() => { location.hash = '#chat-states' })
   await page.reload()
-  const card = page.locator('.approval.pending').first()
+  const card = page.locator(`${SHOWN_CHAT} .approval.pending`).first()
   await card.waitFor()
   const r = await card.evaluate((e) => ({ img: getComputedStyle(e).backgroundImage, before: getComputedStyle(e, '::before').content, radius: getComputedStyle(e).borderTopLeftRadius }))
   expect(r.img).toContain('linear-gradient')
@@ -58,7 +58,7 @@ test('connect-apps cards use real icons', async ({ page, env, boot }) => {
 test('approval More button holds its icon and label', async ({ page }) => {
   await page.evaluate(() => { location.hash = '#chat-states' })
   await page.reload()
-  const sum = page.locator('.approval.pending .approval-more > summary').first()
+  const sum = page.locator(`${SHOWN_CHAT} .approval.pending .approval-more > summary`).first()
   await sum.waitFor()
   const r = await sum.evaluate((e) => ({ box: e.getBoundingClientRect().toJSON(), icon: e.querySelector('svg')!.getBoundingClientRect().toJSON(), label: e.querySelector('.approval-more-label')!.getBoundingClientRect().toJSON() }))
   expect(r.icon.left).toBeGreaterThanOrEqual(r.box.left)
@@ -170,7 +170,7 @@ test('empty crew chat has a line; routine tag uses the clock icon', async ({ pag
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${bot.id}"]`).first().click()
-  const tag = page.locator('.msg-tag', { hasText: 'Morning brief' })
+  const tag = page.locator(`${SHOWN_CHAT} .msg-tag`, { hasText: 'Morning brief' })
   await expect(tag).toBeVisible()
   await expect(tag.locator('svg')).toHaveCount(1)
   expect(await tag.innerText()).not.toContain('\u23F0')

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import { boxOf, expect, test, type Box } from '../fixtures'
+import { boxOf, expect, test, type Box, SHOWN_CHAT } from '../fixtures'
 
 type Env = { url: string; token: string; fakeScript: string; app: import('@playwright/test').ElectronApplication }
 const call = (env: Env, method: string, path: string, body?: unknown) =>
@@ -52,17 +52,17 @@ test.describe('waiting approval card is never hidden behind the composer', () =>
     await openBot(page, bot)
     for (const t of ['acv one', 'acv two']) {
       await send(page, `${t}\n${FILLER}`)
-      await expect(page.locator('.assistant .md', { hasText: t }).last()).toBeVisible({ timeout: 20_000 })
+      await expect(page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: t }).last()).toBeVisible({ timeout: 20_000 })
     }
     await send(page, trigger)
-    const card = page.locator('.approval.pending')
+    const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
     await expect(card).toBeVisible({ timeout: 20_000 })
     return card
   }
   /** Approve is inside the transcript viewport, above the composer; the card's hint does not sit under the "Replying will skip" note. */
   const expectClear = (page: Page, card: Locator, msg: string) => expect.poll(async () => {
     const approve = await boxOf(card.getByRole('button', { name: /^Approve/ }))
-    const tr = await boxOf(page.locator('.transcript')), comp = await boxOf(page.locator('.composer'))
+    const tr = await boxOf(page.locator(`${SHOWN_CHAT} .transcript`)), comp = await boxOf(page.locator(`${SHOWN_CHAT} .composer`))
     const note = page.locator('.slash-hint')
     const noteHit = (await note.count()) ? hit(await boxOf(card.locator('.approval-hint').first()), await boxOf(note)) : false
     return approve.y >= tr.y - 1 && approve.y + approve.height <= tr.y + tr.height + 1 && approve.y + approve.height <= comp.y + 1 && !noteHit
@@ -79,7 +79,7 @@ test.describe('waiting approval card is never hidden behind the composer', () =>
     await page.reload(); await page.locator('.rail').waitFor()
     await openBot(page, 'Bot 07')
     await expectClear(page, card, 'after a reload')
-    await page.locator('.transcript').evaluate((el) => { el.scrollTop = 0 })
+    await page.locator(`${SHOWN_CHAT} .transcript`).evaluate((el) => { el.scrollTop = 0 })
     await leaveAndBack(page, 'Bot 07', 'Bot 08')
     await expectClear(page, card, 'reopened after scrolling up (restored scrollTop is overridden)')
   })
@@ -88,12 +88,12 @@ test.describe('waiting approval card is never hidden behind the composer', () =>
     await resize(env, 1100, 360)
     const card = await waitingCard(page, env, 'Bot 09', 'acv tall')
     // revealCard's own threshold: the card is taller than the transcript's visible area (client height minus both scroll paddings)
-    const room = await page.locator('.transcript').evaluate((el) => { const c = getComputedStyle(el); return el.clientHeight - parseFloat(c.scrollPaddingTop) - parseFloat(c.scrollPaddingBottom) })
+    const room = await page.locator(`${SHOWN_CHAT} .transcript`).evaluate((el) => { const c = getComputedStyle(el); return el.clientHeight - parseFloat(c.scrollPaddingTop) - parseFloat(c.scrollPaddingBottom) })
     const h = (await boxOf(card)).height
     console.log(`tall card: height ${h}, room ${room}`)
     expect(h, 'the card must be taller than revealCard room for this to mean anything').toBeGreaterThan(room)
     await expectClear(page, card, 'tall card')
-    await page.locator('.transcript').evaluate((el) => { el.scrollTop = 0 })
+    await page.locator(`${SHOWN_CHAT} .transcript`).evaluate((el) => { el.scrollTop = 0 })
     await leaveAndBack(page, 'Bot 09', 'Bot 08')
     await expectClear(page, card, 'tall card reopened after scrolling up')
   })

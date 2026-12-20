@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { CodeSession } from '@boathouse/protocol'
 import { codeviewSession } from '../../../lib/codeNote'
 import { currentItem, stageGet } from '../../../lib/stage'
-import { openSubagentTab } from '../tab/subagentTab'
+import { openSubagentTab } from '../tab/subagentTabLogic'
 import { proactiveOn } from './proactive'
 
 /** Headless, in a coding tab: with "open panels proactively" on, a subagent that starts opens its timeline in the background (never steals focus), unless the owner is looking at a panel of this session. The ones already running when the tab opened stay closed. */

@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat } from '../fixtures'
 
 // PR 1.8: the Open box (⌘T) gets kind icons, one Computer group (screen, then coding sessions), New coding session, and ⇧↵ open beside.
 // The sessions are two `cli` tasks the page's /api/tasks answers with (no real coding agent runs); the box is the fixture's running stub.
@@ -107,7 +107,7 @@ test.fixme('Open box: kind icons, Computer group, Enter opens a session, ⇧↵ 
   await page.keyboard.press(`${MOD}+t`)
   await opts.filter({ hasText: 'New coding session' }).click()
   await expect(box).toBeHidden()
-  const composer = page.locator('.composer textarea')
+  const composer = shownChat(page).box
   await expect(composer).toHaveValue('Start a coding session in trip-planner: ')
   await expect(composer).toBeFocused()
   await page.waitForTimeout(800)

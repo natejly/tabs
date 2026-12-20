@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { expect, setMainSize, test } from '../fixtures'
+import { expect, setMainSize, test, SHOWN_CHAT } from '../fixtures'
 
 const OUT = process.env.VQA_OUT
 const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown): Promise<any> => {
@@ -23,7 +23,7 @@ test('no reply character; jump button clears code Copy', async ({ page, env }) =
   for (const w of [1440, 760]) {
     await setMainSize(e.app, page, w, 900)
     await page.waitForTimeout(600)
-    await expect(page.locator('.chat .turn-ava')).toHaveCount(0) // no character beside Bot replies
+    await expect(page.locator(`${SHOWN_CHAT} .turn-ava`)).toHaveCount(0) // no character beside Bot replies
     if (OUT) { mkdirSync(OUT, { recursive: true }); await page.screenshot({ path: `${OUT}/align-${w}.png` }) }
   }
   // 760: with the code block scrolled under the jump button, the button does not overlap Copy

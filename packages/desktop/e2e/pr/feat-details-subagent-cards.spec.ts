@@ -1,14 +1,14 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { deleteBotsItCreates, expect, openBotChat, test } from '../fixtures'
+import { deleteBotsItCreates, expect, openBotChat, test, shownChat } from '../fixtures'
 import { call } from '../chatfix'
 import { PANE, openStagePanel, showChat } from '../stage'
 
 const SHOTS = process.env.SHOTS_DIR // optional: the QA screenshot folder (not committed)
 
 const send = async (page: Page, text: string) => {
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(text)
   await box.press('Enter')
 }

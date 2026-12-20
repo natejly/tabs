@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
@@ -42,7 +42,7 @@ test('web page and chat transcript scroll without visible scrollbars', async ({ 
 
   // the app's own transcript
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  const tr = page.locator('.transcript').first()
+  const tr = page.locator(`${SHOWN_CHAT} .transcript`).first()
   await expect(tr).toBeVisible()
   expect(await tr.evaluate((e) => (e as HTMLElement).offsetWidth - (e as HTMLElement).clientWidth)).toBe(0)
   expect(await tr.evaluate((e) => getComputedStyle(e).scrollbarWidth)).toBe('none')
