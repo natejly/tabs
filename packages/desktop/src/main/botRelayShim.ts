@@ -240,25 +240,26 @@ export class BotShim {
   }
 
   /** A tab of the owner's that this Bot may take: a website tab (not a bank or other money site) nobody else is driving. */
-  takeTab(agentId: string, ownerTab: unknown): { targetId: string; site: string; title: string; url: string } {
+  takeTab(agentId: string, ownerTab: unknown, site?: unknown): { targetId: string; site: string; title: string; url: string } {
     const m = typeof ownerTab === 'string' ? /^o(\d{1,9})$/.exec(ownerTab) : null
     const wc = m ? (this.host.ownerTabs?.() ?? []).find((w) => w.id === Number(m[1])) : undefined
     if (!wc || wc.isDestroyed() || !this.host.ownerSession || wc.session !== this.host.ownerSession()) throw new Error('No such tab of yours is open')
-    const url = wc.getURL(), host = hostOf(url), site = lockOf(url)
-    if (!host || !site) throw new Error('Only a website tab can be handed over')
+    const url = wc.getURL(), host = hostOf(url), lock = lockOf(url)
+    if (!host || !lock) throw new Error('Only a website tab can be handed over')
+    if (site !== undefined && site !== host) throw new Error('That tab is no longer on the site you approved')
     if (isSensitiveSite(host)) throw new Error(`${host} can move money or reset other accounts, so its tab is never handed to a Bot`)
     const targetId = `t${wc.id}`
     const had = this.grants.get(targetId)
     if (had && had.agentId !== agentId) throw new Error('Another Bot is driving that tab')
     if (!had) {
       const unlock = this.host.lockNav?.(wc, navAllowed) ?? (() => {})
-      this.grants.set(targetId, { agentId, targetId, wc, site, unlock })
+      this.grants.set(targetId, { agentId, targetId, wc, site: lock, unlock })
       this.targets.set(targetId, { agentId, wc, owner: true })
       this.watch(agentId, wc)
       this.host.note?.('take', agentId)
       this.host.handed?.(wc, agentId)
     }
-    return { targetId, site, title: wc.getTitle(), url }
+    return { targetId, site: lock, title: wc.getTitle(), url }
   }
 
   /** The grant ends: the tab simply stops being driven (it never stopped being the owner's). */
@@ -416,7 +417,8 @@ export class BotShim {
         const owner = (this.host.ownerTabs?.() ?? []).filter((w) => !w.isDestroyed() && hostOf(w.getURL()))
         return { tabs: owner.map((w) => { const g = this.grants.get(`t${w.id}`); return { id: `o${w.id}`, title: w.getTitle(), url: w.getURL(), ...(g ? { handedTo: g.agentId === agentId ? 'you' : 'another Bot' } : {}) } }) }
       }
-      case 'Boathouse.takeTab': return this.takeTab(agentId, p.ownerTab)
+      // The card named a site: the relay must carry it, and the tab must still be on it (an approval can wait for hours).
+      case 'Boathouse.takeTab': return this.takeTab(agentId, p.ownerTab, typeof p.site === 'string' ? p.site.toLowerCase().replace(/\.$/, '') : '')
       case 'Boathouse.giveTab': {
         const g = typeof p.targetId === 'string' ? this.grants.get(p.targetId) : undefined
         if (!g || g.agentId !== agentId) throw new Error('That tab is not handed to you')

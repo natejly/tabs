@@ -1,13 +1,14 @@
 import { t, tn } from '../shared/i18n'
 import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron'
 import { join } from 'node:path'
-import { externalAllowed, externalAppName, promptableScheme, withExternalAllowed, type ExternalAllow } from './external'
+import { externalAllowed, externalAppName, externalDetail, externalRemembers, promptableScheme, withExternalAllowed, type ExternalAllow } from './external'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
-import { siteOfUrl } from '../shared/webUrl'
+import { isGuestHanded } from './handedGuests'
 import { authTitle, dialogHeading, makeDialogGuard } from '../shared/pageDialogs'
 import { botAuth } from './botAuth'
 import { wantVibrancy, windowBg } from './window'
 import { isBotSession, isWebSession } from './web'
+import { isPrivateSession } from './privateSession'
 import { activeDownloads } from './downloads'
 
 /**
@@ -29,8 +30,12 @@ export function installLeavePrompt(wc: WebContents, bot: boolean): void {
   })
 }
 
+/** The origin a remembered answer is for (scheme, host and port): zoom.us over https is not zoom.us over http or another subdomain. */
+const originOfPage = (u: string): string | null => { try { const o = new URL(u); return o.protocol === 'https:' || o.protocol === 'http:' ? o.origin : null } catch { return null } }
+
 const allowFile = () => join(app.getPath('userData'), 'external-allow.json')
 let allow: ExternalAllow | null = null
+let privateAllow: ExternalAllow = {} // a Private tab's "always allow": in memory, never the Default list or its file
 let asking = false
 const allowed = (): ExternalAllow => allow ??= (() => { const o = readJsonObject<ExternalAllow>(allowFile()); return Object.fromEntries(Object.entries(o).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, (v as unknown[]).filter((x): x is string => typeof x === 'string')])) })()
 
@@ -41,16 +46,24 @@ const allowed = (): ExternalAllow => allow ??= (() => { const o = readJsonObject
 export function confirmExternal(wc: WebContents, url: string): void {
   const scheme = promptableScheme(url)
   if (!scheme) return
-  const site = siteOfUrl(wc.getURL()), name = externalAppName(scheme)
+  const origin = originOfPage(wc.getURL()), name = externalAppName(scheme)
+  const detail = externalDetail(scheme, url)
+  if (detail === null) return // an editor link too long to read in full is never offered
+  const priv = isPrivateSession(wc.session)
+  const list = (): ExternalAllow => (priv ? privateAllow : allowed())
   const go = () => void shell.openExternal(url)
-  if (externalAllowed(allowed(), scheme, site)) return go()
+  if (!isGuestHanded(wc.id) && externalAllowed(list(), scheme, origin)) return go() // a tab a Bot is driving always asks
   if (asking) return // one prompt at a time: a page looping on location= must not stack dialogs
   asking = true
-  const o = { type: 'question' as const, buttons: [t('Open'), t('Cancel')], defaultId: 1, cancelId: 1, title: t('Open link?'), message: scheme === 'tel' ? t('Call this number?') : t('Open {name}?', { name }), detail: url.slice(0, 200), ...(site ? { checkboxLabel: t('Always allow {site} to open {name} links', { site, name }) } : {}) }
+  const o = { type: 'question' as const, buttons: [t('Open'), t('Cancel')], defaultId: 1, cancelId: 1, title: t('Open link?'), message: scheme === 'tel' ? t('Call this number?') : t('Open {name}?', { name }), detail, ...(origin && externalRemembers(scheme) ? { checkboxLabel: t('Always allow {site} to open {name} links', { site: origin, name }) } : {}) }
   const w = winOf(wc)
   void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).finally(() => { asking = false }).then((r) => {
     if (r.response !== 0) return
-    if (r.checkboxChecked) { allow = withExternalAllowed(allowed(), scheme, site); try { writeFileAtomic(allowFile(), JSON.stringify(allow)) } catch (e) { console.warn('[desktop] external allow list not saved', (e as Error).message) } }
+    if (r.checkboxChecked) {
+      const next = withExternalAllowed(list(), scheme, externalRemembers(scheme) ? origin : null)
+      if (priv) privateAllow = next
+      else { allow = next; try { writeFileAtomic(allowFile(), JSON.stringify(allow)) } catch (e) { console.warn('[desktop] external allow list not saved', (e as Error).message) } }
+    }
     go()
   })
 }

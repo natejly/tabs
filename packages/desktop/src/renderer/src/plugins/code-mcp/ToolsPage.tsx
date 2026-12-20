@@ -11,6 +11,7 @@ import { schemaPatch } from '../SchemaSettings'
 import { codeMcpApi, formOf, type AgentSignIn, type Found, type McpForm, type McpRow, type Vars } from './api'
 import { t, tn } from '../../../../shared/i18n'
 import { t as tr } from '../../../../shared/i18n'
+import { SecretSourceInput } from '../secrets/SecretSourceInput'
 
 type Data = Awaited<ReturnType<typeof codeMcpApi.list>>
 const sub = (r: McpRow): string => (r.type === 'stdio' ? [r.command, ...(r.args ?? [])].join(' ') : r.url ?? '')
@@ -24,7 +25,7 @@ function VarRows({ rows, onChange, what }: { rows: { name: string; value: string
       {rows.map((r, i) => (
         <div key={i} className="row gap">
           <input aria-label={`${what} name`} placeholder={t('NAME')} value={r.name} onChange={(e) => set(i, { name: e.target.value })} />
-          <input aria-label={`${what} value`} type={r.secret ? 'password' : 'text'} placeholder={r.kept ? t('Saved') : t('value or ${VAR}')} value={r.value} onChange={(e) => set(i, { value: e.target.value, kept: false })} />
+          <SecretSourceInput label={`${what} value`} value={r.value} onChange={(v) => set(i, { value: v, kept: false })} input={(p) => <input aria-label={`${what} value`} type={r.secret ? 'password' : 'text'} placeholder={r.kept ? t('Saved') : t('value or ${VAR}')} value={p.value} onChange={(e) => p.onChange(e.target.value)} />} />
           <Checkbox checked={r.secret} label={t('Secret')} onChange={(v) => set(i, { secret: v })} />
           <Button size="sm" variant="ghost" icon="x" aria-label={`Remove ${what.toLowerCase()}`} onClick={() => onChange(rows.filter((_, j) => j !== i))} />
         </div>
@@ -78,7 +79,7 @@ function ServerDialog({ row, seed, onClose, onSaved }: { row?: McpRow; seed?: Mc
             <Field label={t('URL')}>{(id) => <input id={id} value={url} placeholder={t('https://example.com/mcp')} onChange={(e) => setUrl(e.target.value)} />}</Field>
             <Field label={t('Headers')}><VarRows rows={headers} onChange={setHeaders} what="Header" /></Field>
             <Field label={t('OAuth client ID (only if the server needs one registered)')}>{(id) => <input id={id} value={clientId} onChange={(e) => setClientId(e.target.value)} />}</Field>
-            {clientId && <Field label={t('OAuth client secret')}>{(id) => <input id={id} type="password" value={clientSecret} placeholder={row?.hasClientSecret ? t('Saved') : ''} onChange={(e) => setClientSecret(e.target.value)} />}</Field>}
+            {clientId && <Field label={t('OAuth client secret')}>{(id) => <SecretSourceInput id={id} label={t('OAuth client secret')} value={clientSecret} onChange={setClientSecret} input={(p) => <input id={id} type="password" value={p.value} placeholder={row?.hasClientSecret ? t('Saved') : ''} onChange={(e) => p.onChange(e.target.value)} />} />}</Field>}
           </>
         )}
         <p className="hint">{t('Write ${NAME}, ${NAME:-default} or ${env:NAME} to read a value from your environment when a session starts. A server naming an unset variable is left out.')}</p>
