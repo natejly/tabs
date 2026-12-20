@@ -85,5 +85,21 @@
 .fv-crumb { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .fv-crumb:hover { text-decoration: underline; color: var(--text); }
 @container (max-width: 560px) { .fv-grip { display: none; } }
+.tp { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.tp-find { position: absolute; top: var(--s-2); right: var(--s-3); z-index: 2; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1) var(--s-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-1, 0 2px 8px rgb(0 0 0 / 0.25)); }
+.tp-find input { width: 180px; font-size: var(--t-13); }
+.tp-count { font-size: var(--t-12); color: var(--text-2); min-width: 60px; text-align: right; }
+.tm-side { flex: none; width: 168px; display: flex; flex-direction: column; gap: 2px; padding: var(--s-1); border-left: 1px solid var(--border); overflow-y: auto; background: var(--bg); }
+.tm-group { font-size: var(--t-11, 11px); color: var(--text-2); padding: var(--s-1) var(--s-2) 0; text-transform: uppercase; letter-spacing: 0.04em; }
+.tm-row { justify-content: flex-start; gap: var(--s-2); min-width: 0; }
+.tm-row[aria-current='true'] { background: var(--hover, var(--surface)); }
+.tm-body { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.tm-split { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.tm-split[data-dir='stack'] { flex-direction: column; }
+.tm-cell { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; border: 1px solid transparent; }
+.tm-cell[data-active] { border-color: var(--border); }
+.tm-run { width: 6px; height: 6px; border-radius: 50%; background: var(--accent, currentColor); flex: none; animation: tm-pulse 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .tm-run { animation: none; } }
+@keyframes tm-pulse { 50% { opacity: 0.3; } }
 .fr-mark { position: absolute; left: 0; width: 3px; background: var(--accent); pointer-events: none; }
 .tv-quote { position: absolute; right: var(--s-3); bottom: var(--s-3); z-index: 2; }
