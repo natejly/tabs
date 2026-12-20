@@ -121,9 +121,9 @@ export function installWebGuard(appUrls: () => string[]): void {
     if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
     if (!isBotSession(wc.session) && !isProfileSession(wc.session) && !file) { // a file page, a Private or named profile's and a Bot's visits and favicons never feed the owner's autocomplete
-      wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
-      wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle()) })
-      wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
+      wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle(), wc.id))
+      wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle(), wc.id) })
+      wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title, wc.id))
       wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
     }
     wc.on('before-input-event', (e, input) => {

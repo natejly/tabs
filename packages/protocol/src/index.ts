@@ -299,6 +299,8 @@ export interface Settings {
   responseStreaming: 'full' | 'paragraph'
   /** A paste of 32 KiB or more becomes a text-file attachment (⌘/Ctrl+Shift+V pastes it inline). */
   largePasteAttach: boolean
+  /** The composer shows Markdown live (styled, markers revealed at the caret, list and code-fence helpers); the agent still receives the exact Markdown. Off is the plain text box. */
+  richComposer: boolean
   /** An API key pasted into the composer becomes a chip to save to the vault instead of text (⌘/Ctrl+Shift+V skips the check). */
   secretPasteGuard: boolean
   /** Ctrl+Tab steps through tabs by last visit with a list that stays open while Ctrl is held (off: strip order, as Chrome does). Ctrl+Alt+Tab always does. */
@@ -676,6 +678,7 @@ export const DEFAULT_SETTINGS: Settings = {
   openAtLastMessage: false,
   responseStreaming: 'full',
   largePasteAttach: true,
+  richComposer: false, // ponytail: off until QA has run the composer e2e on it; flip here
   secretPasteGuard: true,
   recentSwitcher: false,
   openLinksIn: 'tab',
@@ -2479,9 +2482,11 @@ export interface DesktopApi {
     /** The Open box before typing: favorites (bookmarks) and recent pages. Both empty when nothing is imported. */
     home(): Promise<{ favorites: OwnerSite[]; recent: OwnerSite[] }>
     /** The most visited pages (one per site), for the address bar's first drop-down. */
-    top(): Promise<OwnerSite[]>
+    top(botId?: string): Promise<OwnerSite[]>
     /** The History page: every recorded or imported visit, newest first, narrowed by `q` (title or address words). */
-    history(q: string): Promise<OwnerSite[]>
+    history(q: string, botId?: string): Promise<OwnerSite[]>
+    /** The Bot whose tab set this owner page is in: its visits are filed under that Bot (per-project History and most visited). */
+    tabBot(guestId: number, botId: string): Promise<void>
     /** Shift+Delete on a suggestion: removes that page from history (bookmarks stay). True when a row went. */
     forget(url: string): Promise<boolean>
     /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture history and bookmarks, in memory). */
