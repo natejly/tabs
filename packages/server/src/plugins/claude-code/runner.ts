@@ -545,7 +545,7 @@ function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
     const p = prev[model]
     const d = (a: number, b?: number) => Math.max(0, a - (b ?? 0))
     const tokens = { input: d(u.inputTokens, p?.inputTokens), output: d(u.outputTokens, p?.outputTokens), cacheRead: d(u.cacheReadInputTokens, p?.cacheReadInputTokens), cacheWrite: d(u.cacheCreationInputTokens, p?.cacheCreationInputTokens), serverTools: d(u.webSearchRequests, p?.webSearchRequests) }
-    if (Object.values(tokens).some((n) => n > 0)) ctx.usage.record({ agentId: s.agentId, source: 'claude-code', model, tokens, ...(l.plan ? { billing: 'subscription' as const } : {}) })
+    if (Object.values(tokens).some((n) => n > 0)) ctx.usage.record({ agentId: s.agentId, source: 'claude-code', model, tokens, sessionId: s.id, ...(l.plan ? { billing: 'subscription' as const } : {}) })
   }
   seen.set(s.id, mu)
   if (Object.keys(mu).length) s.tokens = tot
@@ -1300,7 +1300,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     // A relaunch while a row is still open (resume, engine fallback) must not add a second one: finishHandle closes only one, so extras read Running forever.
     for (const t of ctx.tasks.list(s.agentId)) if (t.handle === `claude-code:${s.id}` && t.status === 'running') ctx.tasks.finish(t.id, 'done', undefined, false)
     ctx.tasks.start(s.agentId, 'cli', s.title, undefined, {
-      handle: `claude-code:${s.id}`, sessionId: ctx.agents.get(s.agentId)?.currentSessionId, cwd: s.cwd,
+      handle: `claude-code:${s.id}`, sessionId: (s.parent?.agentId === s.agentId ? s.parent.sessionId : undefined) || ctx.agents.get(s.agentId)?.currentSessionId, cwd: s.cwd,
       logPath: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.log`), watchPid: false, quietEnd: true, // the session's own card and notice say how it ended
     })
   } catch (e) { log.error('claude-code', '[claude-code] job register failed:', { extra: errMsg(e) }) }

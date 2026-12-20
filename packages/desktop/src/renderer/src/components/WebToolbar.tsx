@@ -80,13 +80,13 @@ export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, ur
   ] : []
   return (
     <div className="wtb" role="toolbar" aria-label="Browser">
-      <Button variant="ghost" icon="chevron" className="wtb-back" aria-label="Back" tip="Back" disabled={!nav.back} onClick={act.back} {...(hist ? press('back') : {})} />
-      <Button variant="ghost" icon="chevron" className="wtb-fwd" aria-label="Forward" tip="Forward" disabled={!nav.fwd} onClick={act.forward} {...(hist ? press('fwd') : {})} />
+      <Button variant="ghost" icon="arrowLeft" className="wtb-back" aria-label="Back" tip="Back" disabled={!nav.back} onClick={act.back} {...(hist ? press('back') : {})} />
+      <Button variant="ghost" icon="arrowRight" className="wtb-fwd" aria-label="Forward" tip="Forward" disabled={!nav.fwd} onClick={act.forward} {...(hist ? press('fwd') : {})} />
       {past && <Menu anchor={{ current: past.el } as RefObject<HTMLElement>} label={past.dir === 'back' ? 'Back history' : 'Forward history'} items={past.rows} onClose={() => setPast(null)} />}
-      <Button variant="ghost" icon={loading ? 'x' : 'routines'} aria-label={loading ? 'Stop loading' : 'Reload'} tip={loading ? 'Stop loading' : 'Reload'} disabled={!url} onClick={loading ? act.stop : act.reload} />
+      <Button key={loading ? 'stop' : 'reload'} variant="ghost" className="wtb-reload" icon={loading ? 'x' : 'routines'} aria-label={loading ? 'Stop loading' : 'Reload'} tip={loading ? 'Stop loading' : 'Reload'} disabled={!url} onClick={loading ? act.stop : act.reload} />
       {file
         ? <div className="wtb-file" role="group" aria-label="File page" title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />File</span><span className="wtb-file-name truncate">{file.name}</span></div>
-        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} page={url || undefined} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
+        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} page={url || undefined} siteInfo inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
       {blocked && (
         <MenuTrigger label="Popup blocked" side="bottom" align="end" items={[
           { label: 'Allow this popup', icon: 'check', onSelect: () => blocked.answer(false) },
@@ -98,7 +98,7 @@ export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, ur
       {!slim && <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label="Point at an element" aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />}
       {!slim && <DownloadsButton botId={botId} />}
       {slim && <Button variant="ghost" icon="search" aria-label="Find in page" tip="Find in page" disabled={!url} onClick={onFind} />}
-      <MenuTrigger label="More" items={more} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" aria-label="More" tip="More" />}</MenuTrigger>
+      <MenuTrigger label="More" items={more} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreV" aria-label="More" tip="More" />}</MenuTrigger>
       {!slim && (driver
         ? <div className="wtb-drive bot-scope" style={botStyleOf(driver)} role="status" aria-label={paused ? `You are driving, ${driver.name} is paused` : `${driver.name} is driving`}>
             <Avatar agent={driver} size={20} /><span className="wtb-drive-t truncate" title={paused ? `You're driving. ${driver.name} is paused.` : undefined}>{paused ? `You're driving. ${driver.name} is paused.` : `${driver.name} is driving`}</span>
