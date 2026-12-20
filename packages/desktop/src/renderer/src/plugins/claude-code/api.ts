@@ -1,3 +1,4 @@
+import type { CodeCleanupReport, CodeSetupView } from '@boathouse/protocol'
 import type { CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
@@ -49,6 +50,13 @@ export const codeApi = {
   repoFiles: async (repoId: string, q: string) => (await req<{ files: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/files?q=${encodeURIComponent(q)}`)).files,
   /** A repo's git worktrees (the main checkout first): the start box offers the others to start in. */
   worktrees: (repoId: string) => req<{ path: string; branch?: string; head: string }[]>('GET', `${B}/repos/${encodeURIComponent(repoId)}/worktrees`),
+  /** Local and remote branches of a repo, for the New tab's base picker. */
+  repoRefs: (repoId: string) => req<{ refs: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/refs`).then((r) => r.refs),
+  /** Worktree setup progress and cancel for a start made with the same `setupId`. */
+  setupView: (setupId: string) => req<CodeSetupView>('GET', `${B}/setup/${encodeURIComponent(setupId)}`),
+  setupCancel: (setupId: string) => req<{ ok: true }>('POST', `${B}/setup/${encodeURIComponent(setupId)}/cancel`),
+  cleanupReport: () => req<CodeCleanupReport | null>('GET', `${B}/cleanup/report`),
+  cleanupRun: (dry = false) => req<CodeCleanupReport>('POST', `${B}/cleanup/run${dry ? '?dry=1' : ''}`),
   /** Owner only: start a session from the New tab (no start card; the owner's Enter is the approval). */
   start: (b: CodeStartReq) => req<CodeStartRes>('POST', `${B}/sessions`, b),
   /** What Claude Code offers in a repo (or the home folder) before any session: models, commands, agents, MCP servers, output styles. */
