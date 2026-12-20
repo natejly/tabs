@@ -22,6 +22,7 @@ import { restoreScroll, saveScroll } from '../lib/scrollKeep'
 import { ErrorBoundary } from '../lib/reportError'
 import { EXPAND_KEY, parseExpanded } from '../lib/dockChat'
 import { Chat } from './Chat'
+import { HistoryDialog } from './HistoryDialog'
 import { useViewActive, ViewActive, KeepAlive, StreamSlot } from './KeepAlive'
 import { BS_MIME, TabGlyph, useStripTabs } from './BrowserStrip'
 import { GridDividers, SplitDrop } from './StageGrid'
@@ -233,6 +234,7 @@ export function ChatStage() {
         }
         if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !e.shiftKey) { eat(); stageDispatch({ t: 'cyclePane', dir: e.code === 'BracketLeft' ? -1 : 1 }); focusPaneEl(focusedPane(stageGetNow())); return }
       }
+      if (mod && !e.shiftKey && !e.altKey && isKeyLetter(e, 'y')) { eat(); if (!e.repeat) emit('open-history'); return } // ⌘Y: the History page
       if (mod && e.shiftKey && !e.altKey) {
         if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
         if (isKeyLetter(e, 'b') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
@@ -394,6 +396,7 @@ export function ChatStage() {
         {drag && on_ && front && <SplitDrop target={body} group={real} panes={panes} paneRects={paneRects} current={front} dragId={drag.id} />}
       </div>
       <BrowserStateDriver front={on_ ? lit_ : null} />
+      <HistoryDialog {...(ownerBot ? { botId: ownerBot.id } : {})} />
     </div>
   )
 }

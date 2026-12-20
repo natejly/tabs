@@ -30,6 +30,8 @@ export type DialogProps = {
   className?: string
   /** Extra class on the dim layer (a palette sits near the top). */
   scrimClassName?: string
+  /** Escape typed in a field belongs to the field (Settings). */
+  escapeKeepsFields?: boolean
   onKeyDown?: KeyboardEventHandler<HTMLDivElement>
   children: ReactNode
 }
@@ -40,11 +42,11 @@ export type DialogProps = {
  * @example
  * {open && <Dialog title="Delete this chat?" size="sm" onClose={close} footer={<><Button variant="ghost" onClick={close}>Cancel</Button><Button variant="danger" onClick={del}>Delete</Button></>}>This cannot be undone.</Dialog>}
  */
-export function Dialog({ title, label, size = 'md', onClose, dismissable = true, footer, role = 'dialog', bare, className, scrimClassName, onKeyDown, children }: DialogProps) {
+export function Dialog({ title, label, size = 'md', onClose, dismissable = true, footer, role = 'dialog', bare, className, scrimClassName, escapeKeepsFields, onKeyDown, children }: DialogProps) {
   const panel = useRef<HTMLDivElement>(null)
   const scrim = useRef<HTMLDivElement>(null)
   const titleId = useId()
-  useDismiss({ active: true, onDismiss: onClose, inside: [panel], escape: dismissable, outside: false })
+  useDismiss({ active: true, onDismiss: onClose, inside: [panel], escape: dismissable && (escapeKeepsFields ? 'not-in-fields' : true), outside: false })
   useInertOutside(scrim, true) // declared before the trap: effect cleanups run in order, so on close the page is un-inerted before the trap returns focus to the opener
   useFocusTrap(panel, { active: true })
   useScrollLock(true)
