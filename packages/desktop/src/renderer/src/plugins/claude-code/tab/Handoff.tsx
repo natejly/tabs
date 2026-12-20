@@ -7,6 +7,7 @@ import { Banner, Button, Dialog, Select } from '../../../ui'
 import { codeApi, profilesApi } from '../api'
 import { usePoll } from '../../coding/hooks'
 import { tabApi } from './api'
+import { t } from '../../../../../shared/i18n'
 
 /** Opens the session a handoff made (or the one a link names) as its own coding tab. */
 export const openSession = (id: string, agentId: string, title: string, beside = false): void => openItem({ kind: 'code', ref: id, botId: agentId, title }, beside ? { beside: true } : {})
@@ -49,25 +50,25 @@ export function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose
     try { const r = await tabApi.continueOn(s.id, cur.id, model || undefined, prompt.trim() || undefined, profile); onDone(null, r.sessionId) } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
-    <Dialog title="Continue on…" size="sm" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={(where === 'machine' ? !target : !cur) || busy} onClick={() => void go()}>Continue</Button></>}>
+    <Dialog title={t('Continue on…')} size="sm" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" disabled={(where === 'machine' ? !target : !cur) || busy} onClick={() => void go()}>{t('Continue')}</Button></>}>
       <div className="ct-ho" data-testid="ct-continue">
-        {machines.length > 0 && <label className="ct-ho-row"><span>Where</span><Select label="Where" value={where} options={[{ value: 'engine', label: 'Another engine, on this computer' }, { value: 'machine', label: 'Another computer, with its code' }]} onChange={(v) => setWhere(v as 'engine' | 'machine')} /></label>}
+        {machines.length > 0 && <label className="ct-ho-row"><span>{t('Where')}</span><Select label={t('Where')} value={where} options={[{ value: 'engine', label: t('Another engine, on this computer') }, { value: 'machine', label: t('Another computer, with its code') }]} onChange={(v) => setWhere(v as 'engine' | 'machine')} /></label>}
         {where === 'machine' && (
           <>
-            <p className="hint" data-testid="ct-move-machine">Its conversation summary, unpushed commits, uncommitted edits and new files move to the other computer's Tabs, into a new worktree there. This copy stays here, read-only, with a link. Up to 10,000 files and 44 MiB.</p>
-            <label className="ct-ho-row"><span>Computer</span><Select label="Computer" value={target} options={machines.map((m) => ({ value: m.peerId!, label: m.label }))} onChange={setTarget} /></label>
-            <label className="ct-ho-row"><input type="checkbox" checked={clone} onChange={(e) => setClone(e.target.checked)} /><span>Clone the project there if it has no copy</span></label>
+            <p className="hint" data-testid="ct-move-machine">{t('Its conversation summary, unpushed commits, uncommitted edits and new files move to the other computer\'s Tabs, into a new worktree there. This copy stays here, read-only, with a link. Up to 10,000 files and 44 MiB.')}</p>
+            <label className="ct-ho-row"><span>{t('Computer')}</span><Select label={t('Computer')} value={target} options={machines.map((m) => ({ value: m.peerId!, label: m.label }))} onChange={setTarget} /></label>
+            <label className="ct-ho-row"><input type="checkbox" checked={clone} onChange={(e) => setClone(e.target.checked)} /><span>{t('Clone the project there if it has no copy')}</span></label>
           </>
         )}
-        {where === 'engine' && <p className="hint">This session ends and a new one picks up in the same worktree and branch, with a summary of what happened. Nothing is deleted.</p>}
-        {where === 'engine' && engines && !engines.length && <Banner kind="info">No other coding engine is set up yet.</Banner>}
+        {where === 'engine' && <p className="hint">{t('This session ends and a new one picks up in the same worktree and branch, with a summary of what happened. Nothing is deleted.')}</p>}
+        {where === 'engine' && engines && !engines.length && <Banner kind="info">{t('No other coding engine is set up yet.')}</Banner>}
         {where === 'engine' && !!engines?.length && (
           <>
-            <label className="ct-ho-row"><span>Engine</span><Select label="Engine" value={engine} options={engines.map((e) => ({ value: e.id, label: e.label }))} onChange={setEngine} /></label>
-            {!!cur?.models.length && <label className="ct-ho-row"><span>Model</span><Select label="Model" value={model} options={[{ value: '', label: 'Engine default' }, ...cur.models.map((m) => ({ value: m.id, label: m.label }))]} onChange={setModel} /></label>}
-            {accts.length > 1 && <label className="ct-ho-row"><span>Account</span><Select label="Account" value={profile} options={accts.map((a) => ({ value: a.id, label: a.default ? a.name : `${a.badge || profileInitials(a.name)} · ${a.name}` }))} onChange={setProfile} /><AccountBadge p={accts.find((a) => a.id === profile) ?? { name: '', default: true }} /></label>}
-            {cur && !cur.enforcesAsk && <p className="hint" data-testid="ct-ho-decides">{cur.label} decides what it asks before running commands or editing; Tabs cannot make it ask first.</p>}
-            <label className="ct-ho-row col"><span>First message (optional)</span><textarea aria-label="First message" rows={3} value={prompt} maxLength={8000} placeholder="Carry on from where it stopped" onChange={(e) => setPrompt(e.target.value)} /></label>
+            <label className="ct-ho-row"><span>{t('Engine')}</span><Select label={t('Engine')} value={engine} options={engines.map((e) => ({ value: e.id, label: e.label }))} onChange={setEngine} /></label>
+            {!!cur?.models.length && <label className="ct-ho-row"><span>{t('Model')}</span><Select label={t('Model')} value={model} options={[{ value: '', label: t('Engine default') }, ...cur.models.map((m) => ({ value: m.id, label: m.label }))]} onChange={setModel} /></label>}
+            {accts.length > 1 && <label className="ct-ho-row"><span>{t('Account')}</span><Select label={t('Account')} value={profile} options={accts.map((a) => ({ value: a.id, label: a.default ? a.name : `${a.badge || profileInitials(a.name)} · ${a.name}` }))} onChange={setProfile} /><AccountBadge p={accts.find((a) => a.id === profile) ?? { name: '', default: true }} /></label>}
+            {cur && !cur.enforcesAsk && <p className="hint" data-testid="ct-ho-decides">{t('{label} decides what it asks before running commands or editing; Tabs cannot make it ask first.', { label: cur.label })}</p>}
+            <label className="ct-ho-row col"><span>{t('First message (optional)')}</span><textarea aria-label={t('First message')} rows={3} value={prompt} maxLength={8000} placeholder={t('Carry on from where it stopped')} onChange={(e) => setPrompt(e.target.value)} /></label>
           </>
         )}
         {err && <Banner kind="error">{err}</Banner>}
@@ -79,9 +80,9 @@ export function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose
 /** "Helper of <parent>": read once (the title never changes under it). A parent that is gone is said so, not linked. */
 function HelperOf({ s, parent }: { s: CodeSession; parent: string }) {
   const p = usePoll(() => codeApi.session(parent), null, parent)
-  if (p.err) return <span className="hint" data-testid="ct-helper-of">Helper of a session that no longer exists</span>
+  if (p.err) return <span className="hint" data-testid="ct-helper-of">{t('Helper of a session that no longer exists')}</span>
   const title = p.data?.title
-  return <Button size="sm" variant="ghost" className="ct-link-btn" data-testid="ct-helper-of" disabled={!title} onClick={() => openSession(parent, s.agentId, title ?? 'Coding session', true)}>{title ? `Helper of ${title}` : 'Helper of …'}</Button>
+  return <Button size="sm" variant="ghost" className="ct-link-btn" data-testid="ct-helper-of" disabled={!title} onClick={() => openSession(parent, s.agentId, title ?? 'Coding session', true)}>{title ? `Helper of ${title}` : t('Helper of …')}</Button>
 }
 
 /** Where this session came from or went: "Continued on Codex →", "← Continued from Claude Code", "Forked from …". */

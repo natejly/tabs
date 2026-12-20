@@ -63,7 +63,7 @@ export function scan(fileName, text) {
   const ignored = (pos) => /i18n-ignore/.test(lines[lineOf(pos)] ?? '') || /i18n-ignore/.test(lines[lineOf(pos) - 1] ?? '')
   const found = []
   const add = (f) => { if (!ignored(f.start)) found.push(f) }
-  const isT = (call) => ts.isCallExpression(call) && ts.isIdentifier(call.expression) && ['t', 'tn', 'msg'].includes(call.expression.text)
+  const isT = (call) => ts.isCallExpression(call) && ts.isIdentifier(call.expression) && ['t', 'tl', 'tn', 'msg'].includes(call.expression.text)
   const inFunction = (node) => { for (let p = node.parent; p; p = p.parent) if (ts.isFunctionLike(p)) return true; return false }
   const insideT = (node) => { for (let p = node.parent; p; p = p.parent) if (isT(p)) return true; return false }
   const inDataTag = (node) => { for (let p = node.parent; p; p = p.parent) { if (ts.isJsxElement(p) && DATA_TAGS.has(p.openingElement.tagName.getText(sf))) return true } return false }
@@ -172,7 +172,7 @@ export function used(fileName, text) {
     if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
       const f = n.expression.text
       const lits = (args) => args.map((a) => (ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a) ? a.text : null))
-      if (f === 't' || f === 'msg') { const [s] = lits(n.arguments.slice(0, 1)); if (s) out.push({ msg: s }) }
+      if (f === 't' || f === 'tl' || f === 'msg') { const [s] = lits(n.arguments.slice(0, 1)); if (s) out.push({ msg: s }) }
       else if (f === 'tn') { const [, one, other] = lits(n.arguments.slice(0, 3)); if (other) out.push({ msg: other, one }) }
     }
     ts.forEachChild(n, visit)

@@ -7,6 +7,7 @@ import { KIND_LABEL, bannerText, bannerVisible, dismissItem, pending, resumeAll,
 import { Sec } from '../pages/common'
 import { Banner, useNow, Button } from '../ui'
 import { Icon, type IconName } from './icons'
+import { t } from '../../../shared/i18n'
 
 const KIND_ICON: Record<RecoveryKind, IconName> = { 'claude-code': 'code', turn: 'chat', worker: 'tool', task: 'check', routine: 'calendar' }
 
@@ -28,8 +29,8 @@ export function RecoveryBanner() {
     <Banner kind="warn" className="recovery-banner" retryLabel="Resume all" busy={busy} onRetry={all} onDismiss={snoozeBanner}>
       <>
         {bannerText(n)} {err && <span className="error-text">{err} </span>}
-        <Button type="button" onClick={() => emit('navigate', 'settings:bots')} variant="ghost" size="sm">Review</Button>
-        <Button type="button" onClick={snoozeBanner} variant="ghost" size="sm">Later</Button>
+        <Button type="button" onClick={() => emit('navigate', 'settings:bots')} variant="ghost" size="sm">{t('Review')}</Button>
+        <Button type="button" onClick={snoozeBanner} variant="ghost" size="sm">{t('Later')}</Button>
       </>
     </Banner>
   )
@@ -58,9 +59,9 @@ export function RecoveryPanel({ setting }: { setting?: string }) {
   }
   if (rows.length === 0) return null // only shown while something was interrupted
   return (
-    <Sec title="Interrupted work" setting={setting}>
+    <Sec title={t('Interrupted work')} setting={setting}>
       {errs['*'] && <Banner kind="error">{errs['*']}</Banner>}
-      {rows.length > 1 && <div className="row"><span className="grow" /><Button type="button" disabled={busy !== null} onClick={() => void all()} variant="primary" size="sm">Resume all</Button></div>}
+      {rows.length > 1 && <div className="row"><span className="grow" /><Button type="button" disabled={busy !== null} onClick={() => void all()} variant="primary" size="sm">{t('Resume all')}</Button></div>}
       {rows.map((it) => (
         <div key={it.id} className="row gap recovery-row" data-recovery-id={it.id}>
           <Icon name={KIND_ICON[it.kind]} size={16} />
@@ -73,8 +74,8 @@ export function RecoveryPanel({ setting }: { setting?: string }) {
             </span>
             {errs[it.id] && <span className="error-text" role="alert">{errs[it.id]}</span>}
           </div>
-          <Button type="button" disabled={busy !== null} onClick={() => void act(it, resumeItem)} variant="primary" size="sm">Resume</Button>
-          <Button type="button" disabled={busy !== null} onClick={() => void act(it, dismissItem)} size="sm">Dismiss</Button>
+          <Button type="button" disabled={busy !== null} onClick={() => void act(it, resumeItem)} variant="primary" size="sm">{t('Resume')}</Button>
+          <Button type="button" disabled={busy !== null} onClick={() => void act(it, dismissItem)} size="sm">{t('Dismiss')}</Button>
         </div>
       ))}
     </Sec>

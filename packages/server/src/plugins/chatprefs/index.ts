@@ -1,3 +1,4 @@
+import { msgOf } from '@boathouse/protocol'
 import { z } from 'zod'
 import { emitNotice } from '../../notices.js'
 import type { Agent, ChatPrefs, ChatPrefsView } from '@boathouse/protocol'
@@ -81,7 +82,7 @@ const notifyDead = (ctx: Ctx, agentId: string, session: string): void => {
   if (seen.has(key)) return
   seen.add(key)
   const name = ctx.agents.get(agentId)?.name ?? 'The Bot'
-  try { emitNotice(ctx, agentId, session, `This chat's model (${p.model.slice(p.model.indexOf(':') + 1)}) is no longer connected, so ${name} is using its own model. Pick another from the model chip.`) } catch { /* a notice must never fail a turn */ }
+  try { emitNotice(ctx, agentId, session, msgOf("This chat's model ({model}) is no longer connected, so {name} is using its own model. Pick another from the model chip.", { model: p.model.slice(p.model.indexOf(':') + 1), name })) } catch { /* a notice must never fail a turn */ }
 }
 
 /** Per-chat model and effort picks from the composer's model chip. Stored per chat session; a cleared pick follows the Bot again. Owner-only to write: a phone can read it. */

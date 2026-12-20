@@ -8,6 +8,7 @@ import { TermView, type TermHandle, type TermPage } from '../../coding/TermView'
 import { isTermFindKey, termCmdKey, type TermCmd } from '../../coding/termKeys'
 import { absPath, type TermHit } from '../../coding/termLinks'
 import { quoteTerm } from './reviewComments'
+import { t } from '../../../../../shared/i18n'
 import './view.css'
 
 /**
@@ -49,19 +50,19 @@ export function TermPane({ label, sessionId, cwd, load, open, onData, onResize, 
     if (hit.kind === 'url') return openUrl(hit.text, system)
     const home = /^(?:\/Users|\/home)\/[^/]+/.exec(cwd ?? '')?.[0]
     const abs = absPath(hit.path!, cwd, home)
-    if (!abs) return toast('That path is relative and this terminal has no folder.')
+    if (!abs) return toast(t('That path is relative and this terminal has no folder.'))
     void openIn(abs, hit.line ? { line: hit.line, column: hit.col } : undefined).then((r) => { if (!r) toast(`Could not open ${abs} (it may not exist).`) })
   }, [cwd, toast, openUrl])
   const sel = () => h.current?.selection() ?? null
   const items = (): MenuEntry[] => {
     const s = sel()
     return [
-      ...(sessionId ? [{ label: 'Add to chat', icon: 'plus' as const, disabled: !s, onSelect: () => { if (s) quoteTerm(sessionId)(s.text) } }] : []),
-      { label: 'Copy', icon: 'copy' as const, disabled: !s, shortcut: mac ? '⌘C' : 'Ctrl+Shift+C', onSelect: () => h.current?.copy() },
-      { label: 'Paste', disabled: !onData, shortcut: mac ? '⌘V' : 'Ctrl+Shift+V', onSelect: () => void h.current?.paste() },
-      { label: 'Select all', onSelect: () => h.current?.selectAll() },
+      ...(sessionId ? [{ label: t('Add to chat'), icon: 'plus' as const, disabled: !s, onSelect: () => { if (s) quoteTerm(sessionId)(s.text) } }] : []),
+      { label: t('Copy'), icon: 'copy' as const, disabled: !s, shortcut: mac ? '⌘C' : 'Ctrl+Shift+C', onSelect: () => h.current?.copy() },
+      { label: t('Paste'), disabled: !onData, shortcut: mac ? '⌘V' : 'Ctrl+Shift+V', onSelect: () => void h.current?.paste() },
+      { label: t('Select all'), onSelect: () => h.current?.selectAll() },
       'sep',
-      { label: 'Jump to latest', onSelect: () => h.current?.jumpLatest() },
+      { label: t('Jump to latest'), onSelect: () => h.current?.jumpLatest() },
     ]
   }
   return (
@@ -69,16 +70,16 @@ export function TermPane({ label, sessionId, cwd, load, open, onData, onResize, 
       <TermView load={load} open={open} onData={onData} onResize={onResize} surface fontSize={settings.terminalFontSize} screenReader={settings.terminalScreenReader} onReady={(x) => { h.current = x }} onLink={link} onOpenPage={(u) => openUrl(u, false)} onKey={key} onQuote={sessionId ? quoteTerm(sessionId) : undefined} />
       {find && (
         <div className="tp-find" role="search" data-testid="term-find">
-          <input ref={input} value={find.q} placeholder="Find in terminal" aria-label="Find in terminal"
+          <input ref={input} value={find.q} placeholder={t('Find in terminal')} aria-label={t('Find in terminal')}
             onChange={(e) => run(e.target.value, 'newest')}
             onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFind() } else if (e.key === 'Enter') { e.preventDefault(); run(find.q, e.shiftKey ? 'prev' : 'next') } }} />
-          <span className="tp-count" aria-live="polite">{find.q ? (find.count ? `${find.index + 1} of ${find.count}` : 'No matches') : ''}</span>
-          <Tip label="Previous match"><Button size="sm" variant="ghost" aria-label="Previous match" disabled={!find.count} onClick={() => run(find.q, 'prev')}>Prev</Button></Tip>
-          <Tip label="Next match"><Button size="sm" variant="ghost" aria-label="Next match" disabled={!find.count} onClick={() => run(find.q, 'next')}>Next</Button></Tip>
-          <Tip label="Close"><Button size="sm" variant="ghost" icon="x" aria-label="Close find" onClick={closeFind} /></Tip>
+          <span className="tp-count" aria-live="polite">{find.q ? (find.count ? `${find.index + 1} of ${find.count}` : t('No matches')) : ''}</span>
+          <Tip label={t('Previous match')}><Button size="sm" variant="ghost" aria-label={t('Previous match')} disabled={!find.count} onClick={() => run(find.q, 'prev')}>{t('Prev')}</Button></Tip>
+          <Tip label={t('Next match')}><Button size="sm" variant="ghost" aria-label={t('Next match')} disabled={!find.count} onClick={() => run(find.q, 'next')}>{t('Next')}</Button></Tip>
+          <Tip label={t('Close')}><Button size="sm" variant="ghost" icon="x" aria-label={t('Close find')} onClick={closeFind} /></Tip>
         </div>
       )}
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={items()} onClose={() => { setMenu(null); h.current?.focus() }} label="Terminal" />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={items()} onClose={() => { setMenu(null); h.current?.focus() }} label={t('Terminal')} />}
     </div>
   )
 }
