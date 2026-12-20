@@ -141,6 +141,18 @@ export const denyNonOwner = (c: { get(k: string): unknown; json(b: unknown, s: 4
 export const denyCli = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }, msg = 'The tabs command cannot do that. Do it in the app.'): Response | undefined =>
   isCli(c.get('principal') as Principal | undefined) ? c.json({ error: msg }, 403) : undefined
 
+/** Default deny for the `tabs` command's token (a Bot's shell can run the command): besides reads, only what the command itself calls. Anything else owner-only (resume, bind off-switch, installs, MCP approvals, secrets, apps, mesh...) is refused at one root, so a route nobody named is still closed. Per-route `denyCli` stays for the allowed routes that carry trust fields. */
+const CLI_ALLOWED = [
+  'PUT /api/bind', 'POST /api/devices/pair/start', 'POST /api/events/ticket', 'POST /api/approvals/:id/resolve', // Approvals.resolve itself refuses any approve from this token; a deny is harmless
+  'POST /api/claude-code/sessions', 'PATCH /api/claude-code/sessions/:id(/mode)?',
+  'POST /api/claude-code/sessions/:id/(send|interrupt|question|model)',
+  'POST /api/claude-code/repos', 'PUT /api/claude-code/config', // refused again per route unless the folder is already approved
+  'POST /api/workflows/(store|signal|signal-all)', 'DELETE /api/workflows/store',
+  'POST /api/boathouse-browser/(setup|:id/open)', 'POST /api/tabscli/(db/reclaim|feedback)',
+  '(PUT|DELETE) /api/themes/environment', 'POST /api/themes/environment/publish',
+].map((r) => { const [m, pth] = r.split(' ') as [string, string]; return new RegExp(`^${m} ${pth!.replace(/:\w+/g, '[^/]+')}$`) })
+export const cliMayCall = (method: string, path: string): boolean => method === 'GET' || method === 'HEAD' || CLI_ALLOWED.some((re) => re.test(`${method} ${path}`))
+
 const APP_PLATFORMS = ['ios', 'darwin', 'win32', 'linux']
 /** Owner or a full app client's device token; a device without a known app platform (web side panel, telegram) is refused. Same call shape as `denyNonOwner`. */
 export const denyNonApp = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }, msg = 'Only the Tabs app can do that'): Response | undefined => {

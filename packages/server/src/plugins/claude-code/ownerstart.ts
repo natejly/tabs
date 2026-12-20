@@ -139,7 +139,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const host = ctx.agents.ensureMain()
     if (b.botId && !ctx.agents.get(b.botId)) throw new HttpError(400, 'That Bot does not exist.')
     if (b.botId === host.id) throw new HttpError(400, `${host.name} already hosts this session's approvals; pick another Bot, or none.`)
-    const startMode = startModeFor(b.mode, repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Tabs cannot enforce; a trusted repo starts at Act on its own when none is picked
+    const startMode = startModeFor(b.mode ?? (cli ? 'ask' : undefined), repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Tabs cannot enforce; a trusted repo starts at Act on its own when none is picked (the tabs command: Ask)
     const staged = b.stage && b.attachments?.length ? await resolve(ctx, b.stage, b.attachments) : []
     if (!b.prompt && staged.length) throw new HttpError(400, 'Add a message to send the files with')
     const extra = staged.length ? assemble(b.engine, staged, []) : undefined // refuses a kind the engine cannot take, before anything is created

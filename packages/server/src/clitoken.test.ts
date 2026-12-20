@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { ensureCliToken, ensureToken } from './config.js'
 import { createApp } from './http.js'
+import { cliMayCall } from './auth.js'
 import { childEnv } from './plugins/claude-code/term.js'
 import { touchesOwnerData } from './plugins/claude-code/policy.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
@@ -158,7 +159,7 @@ test('sec-4-01: the command token cannot raise a Bot or a session: trust fields,
     for (const body of [{ skipPermissions: true }, { autonomy: 'high' }, { allowTools: ['box_shell'] }, { autoMode: true }, { approvalModes: {} }]) assert.equal((await t.call(t.cli, 'PATCH', `/api/agents/${agent.id}`, body)).status, 403, JSON.stringify(body))
     assert.equal(t.ctx.agents.get(agent.id)?.skipPermissions, undefined)
     assert.equal((await t.call(t.cli, 'POST', '/api/agents', { name: 'x', skipPermissions: true })).status, 403)
-    assert.equal((await t.call(t.cli, 'PATCH', `/api/agents/${agent.id}`, { name: 'Renamed' })).status, 200) // ordinary edits still work
+    assert.equal((await t.call(t.cli, 'PATCH', `/api/agents/${agent.id}`, { name: 'Renamed' })).status, 403) // default deny: the command does not edit Bots at all
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qfe1-proj-')))
     assert.equal((await t.call(t.cli, 'POST', '/api/claude-code/sessions', { path: dir, engine: 'claude-code', mode: 'skip' })).status, 403)
     assert.equal((await t.call(t.cli, 'POST', '/api/claude-code/sessions', { path: dir, engine: 'claude-code', mode: 'act' })).status, 403)
@@ -172,5 +173,25 @@ test('sec-4-01: the command token cannot raise a Bot or a session: trust fields,
     // the owner token still can
     assert.equal((await t.call(t.owner, 'POST', '/api/claude-code/repos', { path: dir })).status, 200)
     assert.equal((await t.call(t.owner, 'PATCH', `/api/agents/${agent.id}`, { skipPermissions: true })).status, 200)
+  } finally { t.close() }
+})
+
+test('sec-4-01: default deny: the command token is refused on every owner-only route nobody named (resume, code-mcp approve, bind, installs...)', async () => {
+  const t = await boot()
+  try {
+    const routes = [...new Set(createApp(t.ctx, t.owner).routes.filter((r) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method) && r.path.startsWith('/api/') && !r.path.includes('*')).map((r) => `${r.method} ${r.path.replace(/:\w+\??/g, 'x')}`))]
+    assert.ok(routes.length > 100, `walked ${routes.length} routes`)
+    const open: string[] = []
+    for (const r of routes) {
+      const [method, p] = r.split(' ') as [string, string]
+      if (cliMayCall(method, p)) continue
+      const res = await t.call(t.cli, method, p, {})
+      if (res.status !== 403) open.push(`${r} -> ${res.status}`)
+    }
+    assert.deepEqual(open, [])
+    for (const r of ['POST /api/resume', 'POST /api/code-mcp/servers', 'POST /api/skills/install', 'POST /api/pkgs/install']) { const [m, p] = r.split(' ') as [string, string]; assert.ok(!cliMayCall(m, p), r) }
+    assert.equal((await t.call(t.cli, 'POST', '/api/resume', {})).status, 403) // the kill switch stays the owner's
+    assert.equal((await t.call(t.cli, 'GET', '/api/settings')).status, 200) // reads and the command's own calls still pass
+    assert.notEqual((await t.call(t.cli, 'POST', '/api/workflows/store', { key: 'k', value: 1 })).status, 403)
   } finally { t.close() }
 })
