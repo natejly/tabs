@@ -235,7 +235,7 @@ export interface ToolDef {
 export const toolSurface = (def: Pick<ToolDef, 'surface'> | undefined, input: Record<string, unknown>): Surface | undefined =>
   typeof def?.surface === 'function' ? def.surface(input) : def?.surface
 
-/** The Bot a tool acts for: routine runs (rt:<id>) and heartbeats (hb:<id>) carry a hidden scope in tAgentId, crew threads keep theirs. */
+/** The Bot a tool acts for: routine runs (rt:<id>) and heartbeats (hb:<id>) carry a hidden scope in tAgentId, thread drivers' scoped threads keep theirs. */
 export const botIdOf = (t: { tAgentId: string; agent: { id: string } }): string => (/^(rt|hb):/.test(t.tAgentId) ? t.agent.id : t.tAgentId)
 export const str = (v: unknown, name: string): string => {
   if (typeof v !== 'string') throw new Error(`"${name}" must be a string`)

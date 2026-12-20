@@ -7,6 +7,7 @@ import { openPanel } from '../lib/stage'
 import { ChatIdentity, ContextMenu, CrewAvatar, type MenuItem } from '../ui'
 import { useChatItems } from './ChatMenu'
 import { CrewSettings } from './CrewSettings'
+import { t } from '../../../shared/i18n'
 
 type Props = { /** Rows at the top of the menu (the rail adds Ask and Hand off for a web tab). */ extra?: MenuItem[]; agent?: Agent; crew?: Crew; members?: Agent[]; sessionId?: string; label?: string; status?: AgentStatus; onFresh?(): void; /** Click does this (the rail: Details, or the chat in Full); the menu is on right-click and ArrowDown. */ onShow?(): void }
 
@@ -41,8 +42,8 @@ function CrewPill({ crew, members, onShow, at, toggle, close }: Host & { onShow?
   const [settings, setSettings] = useState(false)
   const count = `${members.length} ${members.length === 1 ? 'Bot' : 'Bots'}`
   const items: MenuItem[] = [
-    { label: 'Members', icon: 'usersGroup', onSelect: () => openPanel(crew.id, 'Details') },
-    { label: 'Crew settings', icon: 'settings', onSelect: () => setSettings(true) },
+    { label: t('Members'), icon: 'usersGroup', onSelect: () => openPanel(crew.id, 'Details') },
+    { label: t('Crew settings'), icon: 'settings', onSelect: () => setSettings(true) },
   ]
   return (
     <>

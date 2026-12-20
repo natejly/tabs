@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import * as api from '../api'
+import { api } from '../api'
 import { FindBar } from '../plugins/docs/FindBar'
 import { clearPaint, paint, rangesIn } from '../lib/threadFind'
 

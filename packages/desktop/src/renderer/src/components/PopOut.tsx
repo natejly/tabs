@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef } from 'react'
 import { PopOutProvider, type CanvasMsg } from '../context'
 import { dismissLayer, isCloseKey } from '../lib/closeKey'
 import { useForwardedKeys } from '../lib/forwardedKeys'
-import { popRefetch, type PopItem } from '../lib/popout'
+import { popRefetch, type ViewerPop } from '../lib/popout'
 import { useEvents } from '../useEvents'
 import { Viewer } from './Viewer'
 import { Button } from '../ui'
 
 /** The root of a pop-out window (`#/pop/<type>/<id>`): just the Viewer, fed by its own event stream. No sidebar, no App. */
-export function PopOut({ item }: { item: PopItem }) {
+export function PopOut({ item }: { item: ViewerPop }) {
   const subs = useRef(new Set<(m: CanvasMsg) => void>())
   const subscribeCanvas = useCallback((cb: (m: CanvasMsg) => void) => { subs.current.add(cb); return () => { subs.current.delete(cb) } }, [])
   const opened = useRef(false)

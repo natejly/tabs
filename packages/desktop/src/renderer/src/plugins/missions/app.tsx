@@ -1,11 +1,13 @@
 import type { AppRow, MissionView } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
+import { useStreamActive } from '../../components/KeepAlive'
 import { useEvents } from '../../useEvents'
 import { ErrorBanner, Sec } from '../../pages/common'
 import { Button, Switch } from '../../ui'
 import { ActionButton, Chip, Meta, Row } from '../../widgets/kit'
 import { controls, NEED_ACTIONS, progress, sortMissions, STATUS, STEP, stepFacts, usd } from './lib'
+import { t } from '../../../../shared/i18n'
 
 function Mission({ m, run }: { m: MissionView; run: (p: Promise<unknown>) => void }) {
   const [open, setOpen] = useState(m.status === 'needs_you' || m.status === 'review_plan')
@@ -16,27 +18,27 @@ function Mission({ m, run }: { m: MissionView; run: (p: Promise<unknown>) => voi
   return (
     <li className="wg-card">
       <Row>
-        <Button type="button" variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</Button>
+        <Button type="button" variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t('Hide') : t('Show')}</Button>
         <strong className="wg-title truncate">{m.title}</strong><Chip tone={s.tone}>{s.label}</Chip>
       </Row>
-      <Meta>{progress(m)} · {usd(m.spentUsd)} of {usd(m.budget.totalUsd)} (today {usd(m.spentTodayUsd)} of {usd(m.budget.dailyUsd)})</Meta>
+      <Meta>{t('{v0} · {v1} of {v2} (today {v3} of {v4})', { v0: progress(m), v1: usd(m.spentUsd), v2: usd(m.budget.totalUsd), v3: usd(m.spentTodayUsd), v4: usd(m.budget.dailyUsd) })}</Meta>
       {m.need && (
         <>
           <Meta>{m.need.text}</Meta>
-          {asking && <textarea className="input" rows={2} maxLength={1000} aria-label="What should change" value={note} onChange={(e) => setNote(e.target.value)} />}
+          {asking && <textarea className="input" rows={2} maxLength={1000} aria-label={t('What should change')} value={note} onChange={(e) => setNote(e.target.value)} />}
           <div className="wg-actions">
             {NEED_ACTIONS[m.need.kind].map((a, i) => a.note
-              ? <Button key={a.id} type="button" size="sm" disabled={asking && !note.trim()} onClick={() => { if (!asking) return setAsking(true); answer(a.id, { note: note.trim() }); setAsking(false); setNote('') }}>{asking ? 'Send' : a.label}</Button>
+              ? <Button key={a.id} type="button" size="sm" disabled={asking && !note.trim()} onClick={() => { if (!asking) return setAsking(true); answer(a.id, { note: note.trim() }); setAsking(false); setNote('') }}>{asking ? t('Send') : a.label}</Button>
               : <ActionButton key={a.id} label={a.label} confirm={a.confirm} primary={i === 0} onClick={() => answer(a.id)} />)}
           </div>
         </>
       )}
-      <Switch checked={!!m.autoResume?.on} disabled={m.status === 'done' || m.status === 'stopped'} onChange={(on) => run(api.missionPatch(m.id, { autoResume: on }))} label="Try again by itself after 5, 20 and 80 minutes if a step fails" showLabel />
+      <Switch checked={!!m.autoResume?.on} disabled={m.status === 'done' || m.status === 'stopped'} onChange={(on) => run(api.missionPatch(m.id, { autoResume: on }))} label={t('Try again by itself after 5, 20 and 80 minutes if a step fails')} showLabel />
       {m.autoResume?.on && m.autoResume.nextAt !== undefined && <Meta>{`Trying again at ${new Date(m.autoResume.nextAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}</Meta>}
       <div className="wg-actions">
-        {c.pause && <Button type="button" size="sm" onClick={() => run(api.missionAct(m.id, 'pause'))}>Pause</Button>}
-        {c.resume && !m.need && <Button type="button" size="sm" variant="primary" onClick={() => run(api.missionAct(m.id, 'resume'))}>Resume</Button>}
-        {c.stop && !m.need && <ActionButton label="Stop" confirm onClick={() => run(api.missionAct(m.id, 'stop', { confirm: true }))} />}
+        {c.pause && <Button type="button" size="sm" onClick={() => run(api.missionAct(m.id, 'pause'))}>{t('Pause')}</Button>}
+        {c.resume && !m.need && <Button type="button" size="sm" variant="primary" onClick={() => run(api.missionAct(m.id, 'resume'))}>{t('Resume')}</Button>}
+        {c.stop && !m.need && <ActionButton label={t('Stop')} confirm onClick={() => run(api.missionAct(m.id, 'stop', { confirm: true }))} />}
       </div>
       {open && (
         <>
@@ -47,7 +49,7 @@ function Mission({ m, run }: { m: MissionView; run: (p: Promise<unknown>) => voi
                 <Row><span className="grow truncate">{st.title}</span><Chip tone={STEP[st.status].tone}>{STEP[st.status].label}</Chip></Row>
                 {stepFacts(st) && <Meta>{stepFacts(st)}</Meta>}
                 {st.waitMerged && <Meta><a href={st.waitMerged.url} target="_blank" rel="noreferrer">{st.waitMerged.url}</a></Meta>}
-                {st.question && !st.question.ended && <Meta>Asking you: {st.question.text} (answer it in the crew chat)</Meta>}
+                {st.question && !st.question.ended && <Meta>{t('Asking you: {text} (answer it in the crew chat)', { text: st.question.text })}</Meta>}
                 {st.question?.ended === 'answered' && <Meta>{`You answered "${st.question.answer}"${st.question.reason ? ` because ${st.question.reason}` : ''}${st.question.answeredAt ? ` at ${new Date(st.question.answeredAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}`}</Meta>}
                 {st.error && <Meta>{st.error}</Meta>}
               </li>
@@ -65,13 +67,13 @@ export function MissionsView({ plugin }: { plugin: AppRow }) {
   const [err, setErr] = useState<unknown>(null)
   const load = useCallback(() => { api.missions().then((r) => { setRows(r); setErr(null) }).catch(setErr) }, [])
   useEffect(load, [load])
-  useEvents({ onOpen: load, onMessage: (e) => { if (e.channel === 'missions') setRows((p) => p && (p.some((x) => x.id === e.data.id) ? p.map((x) => (x.id === e.data.id ? e.data : x)) : [e.data, ...p])) } }, [])
+  useEvents({ enabled: useStreamActive(), onOpen: load, onMessage: (e) => { if (e.channel === 'missions') setRows((p) => p && (p.some((x) => x.id === e.data.id) ? p.map((x) => (x.id === e.data.id ? e.data : x)) : [e.data, ...p])) } }, [])
   const run = (p: Promise<unknown>) => { p.then(() => setErr(null)).catch(setErr).finally(load) }
   if (!plugin.enabledGlobally) return null
   return (
-    <Sec title="Missions">
+    <Sec title={t('Missions')}>
       <ErrorBanner error={err} onRetry={load} />
-      {rows && rows.length === 0 && <p className="hint">No missions yet. A crew's lead starts one from the crew chat.</p>}
+      {rows && rows.length === 0 && <p className="hint">{t('No missions yet. A crew\'s lead starts one from the crew chat.')}</p>}
       {rows && <ul className="list">{sortMissions(rows).map((m) => <Mission key={m.id} m={m} run={run} />)}</ul>}
     </Sec>
   )

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ACCENTS, THEMES, themeById } from '@boathouse/protocol'
-import { appearanceVars, glassVars, themeAttrs, themeVars } from '../renderer/src/lib/appearance'
+import { ACCENTS, THEMES, contrast, themeById } from '@boathouse/protocol'
+import { appearanceVars, blend, contrastVars, glassVars, themeAttrs, themeVars } from '../renderer/src/lib/appearance'
 
 const dark = themeById('dark'), light = themeById('light')
 
@@ -91,4 +91,20 @@ test('panel animation: the default emits nothing, others set --panel-ms clamped'
   assert.equal(appearanceVars({ panelAnimation: 200 }, def)['--panel-ms'], undefined)
   assert.equal(appearanceVars({ panelAnimation: 0 }, def)['--panel-ms'], '0ms')
   assert.equal(appearanceVars({ panelAnimation: 900 }, def)['--panel-ms'], '400ms')
+})
+
+test('contrast: 100 changes nothing, above moves text and borders toward the text colour, below toward the background, glass on or off alike', () => {
+  const def = themeById('dark')
+  assert.deepEqual(contrastVars(def, {}, 100), {})
+  assert.deepEqual(contrastVars(def, {}, undefined), {})
+  const hi = contrastVars(def, { '--control-border': '#777777' }, 200)
+  assert.equal(hi['--text-2'], def.t.text) // 200: secondary text reaches the full text colour
+  assert.notEqual(hi['--border'], def.t.border)
+  const lo = contrastVars(def, {}, 50)
+  assert.ok(contrast(lo['--text-3']!, def.t.bg) < contrast(def.t.text3, def.t.bg)) // below: closer to the background, so lower contrast
+  assert.ok(contrast(lo['--text-3']!, def.t.bg) >= 3) // clamped at 40%: still readable
+  assert.deepEqual(contrastVars(def, {}, 500), contrastVars(def, {}, 200)) // clamped
+  assert.equal(appearanceVars({ contrast: 150, liquidGlass: false }, def)['--text-2'], appearanceVars({ contrast: 150, liquidGlass: true }, def)['--text-2'])
+  assert.equal(blend('#000000', '#ffffff', 0.5), '#808080')
+  assert.equal(blend('nope', '#ffffff', 0.5), 'nope')
 })
