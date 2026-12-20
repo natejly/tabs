@@ -47,3 +47,17 @@ test('entitlements do not depend on the environment and never widen library vali
     for (const bad of ['disable-library-validation', 'allow-dyld-environment-variables', 'allow-unsigned-executable-memory', 'get-task-allow', 'disable-executable-page-protection']) assert.ok(!plist.includes(bad), `${f}: ${bad}`)
   }
 })
+
+test('sign hook: ad-hoc only when package.mjs chose an unsigned build, else fails closed', async () => {
+  const hook = (await import(pathToFileURL(resolve(import.meta.dirname, '../../build/sign.mjs')).href)).default
+  const keys = ['CSC_NAME', 'CSC_LINK', 'CSC_IDENTITY_AUTO_DISCOVERY']
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]))
+  try {
+    const run = (env: Record<string, string>) => { for (const k of keys) delete process.env[k]; Object.assign(process.env, env); return hook({ app: '/nonexistent.app' }) }
+    await assert.rejects(run({}), /fail closed/)
+    await assert.rejects(run({ CSC_NAME: 'Typo', CSC_IDENTITY_AUTO_DISCOVERY: 'false' }), /fail closed/)
+    await assert.rejects(run({ CSC_LINK: '/x.p12', CSC_IDENTITY_AUTO_DISCOVERY: 'false' }), /fail closed/)
+    // the unsigned-build path reaches codesign (which fails on the missing bundle), not the fail-closed throw
+    await assert.rejects(run({ CSC_IDENTITY_AUTO_DISCOVERY: 'false' }), (e: Error) => !/fail closed/.test(e.message))
+  } finally { for (const k of keys) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]) }
+})
