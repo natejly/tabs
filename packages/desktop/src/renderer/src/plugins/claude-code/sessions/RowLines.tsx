@@ -2,11 +2,13 @@ import { engineLabel, splitItem, type CodeSession, type RowLayout } from '@boath
 import type { ReactNode } from 'react'
 import { Icon } from '../../../components/icons'
 import { formatRelative } from '../../../lib/format'
+import { prHint, prsOf } from '../tab/prState'
 import { stateLabel } from './model'
 import { sessionPill } from './pills'
 
 interface Ctx { project: string; now: number }
-export const prText = (s: CodeSession): string => (s.result?.pr ? `PR #${s.result.pr.number} ${s.result.pr.draft && s.result.pr.state === 'open' ? 'draft' : s.result.pr.state}` : '')
+/** The row's pull request: the first one's number, state and failing or running checks, `+n` for more (linked ones included); "draft" while the PR Tabs opened is a draft. */
+export const prText = (s: CodeSession): string => { const w = prHint(s); return w && s.result?.pr?.draft && s.result.pr.state === 'open' && prsOf(s)[0]?.url === s.result.pr.url ? w.replace(' open', ' draft') : w }
 
 function item(id: string, form: string | undefined, s: CodeSession, c: Ctx): ReactNode {
   switch (id) {

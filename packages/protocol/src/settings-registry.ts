@@ -9,7 +9,7 @@ export type SettingsScope = 'account' | 'bot' | 'mac' | 'device'
 export type SettingsTier = 'everyday' | 'more' | 'dev'
 export type SettingsPlatform = 'mac' | 'ios'
 /** The five everyday pages, the Advanced page, three Dev pages, and the Bot editor (`bot/<tab>`): a row that moved onto a Bot points there. */
-export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'labs' | 'about' | `advanced/${string}` | `bot/${string}`
+export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'tools' | 'labs' | 'about' | `advanced/${string}` | `bot/${string}`
 
 export interface SettingsEntry {
   id: string
@@ -128,6 +128,12 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('apps.engines', 'Engines', 'advanced', { kw: ['capabilities', 'providers', 'implementation'] }),
   e('apps.catalog', 'Get more plugins', 'advanced/engines', { tier: 'dev', kw: ['install', 'catalog', 'url'] }),
   e('apps.unsigned', 'Allow unsigned plugins', 'labs', { tier: 'dev', key: 'allowUnsignedPlugins', kw: ['signature', 'signed', 'third-party', 'install'] }),
+  // Tools (MCP servers for coding sessions)
+  e('tools.share', 'Share MCP servers with coding sessions', 'tools', { scope: 'mac', kw: ['mcp', 'coding', 'claude', 'codex', 'servers', 'tools', 'share'] }),
+  e('tools.servers', 'MCP servers for coding sessions', 'tools', { scope: 'mac', kw: ['mcp', 'add server', 'approve', 'secret', 'variable', 'env', 'oauth', 'sign in'] }),
+  e('tools.found', 'Found in your agents', 'tools', { scope: 'mac', kw: ['import', 'claude', 'codex', 'cursor', 'kiro', 'antigravity', 'config'] }),
+  e('tools.signins', 'Needs attention', 'tools', { scope: 'mac', cond: true, kw: ['sign in', 'oauth', 'login', 'finish sign-in', 'redirect'] }),
+  e('tools.thread', 'One session', 'tools', { scope: 'mac', kw: ['per thread', 'skills', 'switch', 'session'] }),
   e('apps.used-by', 'Used by', 'bot/permissions', { g: 'detail', scope: 'bot', cond: true, kw: ['which bots'] }),
   e('apps.tools', 'What it can do', 'connections', { g: 'detail', scope: 'bot', cond: true, kw: ['tool policy', 'allow', 'ask', 'block'] }),
   e('apps.plugin-admin', 'Availability', 'advanced/engines', { tier: 'dev', g: 'detail', cond: true, kw: ['remove', 'update', 'whole app'] }),
@@ -148,6 +154,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Shortcuts (the page was Voice & shortcuts until voice was archived)
   e('shortcuts.sidebar-key', 'Hide the sidebar', 'shortcuts', { g: 'shortcuts', scope: 'mac', kw: ['command backslash', 'sidebar', 'rail', 'hide', 'shortcut'] }),
+  e('shortcuts.recent-switcher', 'Ctrl+Tab switches by recent use', 'shortcuts', { g: 'shortcuts', key: 'recentSwitcher', kw: ['recent tabs', 'most recently used', 'mru', 'switcher', 'ctrl tab', 'hold', 'list', 'strip order'] }),
   e('shortcuts.keybindings', 'Customize keybindings', 'shortcuts', { g: 'shortcuts', key: 'keybindings', kw: ['rebind', 'remap', 'chord', 'key binding', 'conflict', 'reset', 'f6', 'shift f10', 'when'] }),
   e('shortcuts.quick', 'Quick entry shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', key: 'quickShortcut', kw: ['quick chat', 'global', 'hotkey', 'alt space', 'floating'], was: ['Open voice shortcut'] }),
 
@@ -262,6 +269,12 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.notify-toast', 'Toast instead of a banner while Tabs is in front', 'connections', { g: 'detail', cond: true, kw: ['in-app', 'toast', 'banner', 'focus', 'coding'] }),
   e('coding.row-layout', 'Session rows', 'connections', { g: 'detail', cond: true, kw: ['sidebar', 'row', 'layout', 'branch', 'pull request', 'provider', 'project', 'coding'] }),
   e('coding.report-to', 'When a coding session you started finishes', 'connections', { g: 'detail', cond: true, kw: ['report', 'tell the bot', 'finished', 'chat', 'notice', 'coding'] }),
+  e('coding.diff-layout', 'Diff layout', 'connections', { g: 'detail', cond: true, kw: ['diff','split','side by side','stacked', 'coding', 'review'] }),
+  e('coding.diff-wrap', 'Wrap long lines in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','wrap','long lines', 'coding', 'review'] }),
+  e('coding.diff-whitespace', 'Hide whitespace changes in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','whitespace','indent','-w', 'coding', 'review'] }),
+  e('coding.diff-context', 'Lines around each change', 'connections', { g: 'detail', cond: true, kw: ['diff','context','unchanged lines', 'coding', 'review'] }),
+  e('coding.diff-hide-tests', 'Hide test files in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','tests','spec', 'coding', 'review'] }),
+  e('coding.diff-colorblind', 'Colour-blind colours in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','colour blind','color blind','accessibility','red green', 'coding', 'review'] }),
   e('coding.global-setup', 'Use my global Claude Code setup', 'connections', { g: 'detail', cond: true, kw: ['claude', 'mcp', 'hooks', 'plugins', 'claude.md', 'user settings', 'serena', 'coding'] }),
 ]
 
