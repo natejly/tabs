@@ -43,7 +43,7 @@ const hostCard = (tool: string, verb: string): NonNullable<ToolDef['present']> =
 }
 
 /** The one optional input every host_* tool takes. */
-const MACHINE_PROP = { machine: S("Which computer to run this on: its name from \"Your computers\". Leave it out and Tabs picks by the owner's Run work on setting. To run the same thing on several computers, make one call per computer. Session tools (host_session_*) and host_undo_write must name the same computer as the call that began them.") }
+const MACHINE_PROP = { machine: S("Computer to run on: its name from \"Your computers\" (omit: Run work on setting). One call per computer. Session tools and host_undo_write name the same computer as their start.") }
 
 /** A path only the owner's own (local) computer is likely to have: macOS home folders, when the default computer is not a Mac. */
 const LOCAL_PATH = /^\/Users\//
