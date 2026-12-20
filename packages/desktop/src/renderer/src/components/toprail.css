@@ -112,7 +112,7 @@
 .top-rail[data-side='left'][data-layout='full'] .tr-stage { order: 0; }
 
 /* "N pages": the Bot's open pages, beside its pill; it opens the newest. */
-.tr-pages { flex: none; height: 24px; margin-left: var(--s-2); padding: 0 var(--s-2); border: 0; border-radius: var(--radius-full); background: var(--bot-tint, var(--surface)); color: var(--text); font: inherit; font-size: var(--t-12); font-weight: 600; cursor: pointer; -webkit-app-region: no-drag; }
+.tr-pages { flex: none; height: 24px; margin-left: var(--s-2); padding: 0 var(--s-2); border: 0; border-radius: var(--radius-full); background: var(--bot-tint, var(--surface)); color: var(--text); font: inherit; font-size: var(--t-12); font-weight: 400; cursor: pointer; -webkit-app-region: no-drag; }
 .tr-pages:hover { background: var(--surface-hover); }
 
 /* macOS full screen (chrome-visual-004): the strip starts at the screen top, and Chrome's tab hit areas run up to it (Fitts). The tab's button grows a transparent strip upward, clipped by the scroller at y=0; the no-drag box follows. */
