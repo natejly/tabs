@@ -557,7 +557,6 @@ const CLASS: Record<string, Class> = {
   'PUT /api/live-activity/token/:agentId': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
   'PUT /api/pulls/config': 'owner',
   'PUT /api/recovery/service': 'owner',
-  'PUT /api/routines/:id/webhook/config': 'owner',
   'DELETE /api/claude-code/sessions/:id/issues': 'owner',
   'DELETE /api/devicepanel/sources/:sid': 'owner',
   'DELETE /api/issues/accounts/:id': 'owner',
