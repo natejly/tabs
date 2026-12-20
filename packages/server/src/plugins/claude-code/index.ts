@@ -14,7 +14,6 @@ import { startRewind } from './rewind.js'
 import { codeRoutes } from './routes.js'
 import { stoppedByOwner } from './botwake.js'
 import { resumeWakes } from './delegate.js'
-import { sweepLifecycle } from './lifesweep.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
@@ -35,6 +34,7 @@ import { afterTheFact } from './engines.js'
 import { watchStartEngines } from './startengines.js'
 import { startAutoMove } from './automove.js'
 import { watchPeers } from './peers.js'
+import { sweepLifecycle } from './lifesweep.js'
 
 afterTheFact.needsHuman = needsHuman // engines whose agent decides what it asks check unasked calls against this policy
 
