@@ -99,7 +99,7 @@ function Shell() {
     let key: boolean | undefined
     const set = () => {
       const away = document.hidden || !document.hasFocus() // hidden: minimized or covered, which can still hold focus
-      el.classList.toggle('blurred', away)
+      el.classList.toggle('blurred', document.hidden || !document.hasFocus())
       el.classList.toggle('inactive', inactiveLook(document.hidden || (key === undefined && away), el.dataset.forceKey, key))
     }
     const off = window.desktop?.onWindowKey?.((k) => { key = k; set() })
