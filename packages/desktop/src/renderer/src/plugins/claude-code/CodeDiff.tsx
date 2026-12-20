@@ -97,7 +97,7 @@ function FileDiff({ f, p, open, onToggle, layout, hl, viewed, onViewed, hits, cu
       <Checkbox label="Viewed" checked={viewed} onChange={onViewed} />
       </div>
       {open && (f.error ? <p className="error-text">{f.error}</p>
-        : f.binary ? (mediaKind(f.path) === 'image' && f.status !== 'D' ? <div className="cd-img"><MediaPreview sessionId={sid} path={f.path} size={0} /></div> : <p className="hint pad">Binary file.</p>)
+        : f.binary ? (mediaKind(f.path) === 'image' && f.status !== 'D' ? <div className="cd-img"><MediaPreview sessionId={sid} path={f.path} /></div> : <p className="hint pad">Binary file.</p>)
         : p.lines.length === 0 ? <p className="hint pad">No textual changes.</p>
         : <><Body f={f} p={pv} layout={layout} hl={hl} hits={hits} cur={cur} />{more > 0 && <Button size="sm" variant="ghost" onClick={() => setLim((n) => n + BODY_LINES)}>Show {Math.min(more, BODY_LINES)} more lines ({more.toLocaleString('en-US')} left)</Button>}</>)}
     </section>
