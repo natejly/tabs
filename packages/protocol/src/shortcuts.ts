@@ -6,7 +6,7 @@ export type ShortcutRow = [keys: string, desc: string, short?: string]
 export const CHEAT_SHEET: { group: string; rows: ShortcutRow[] }[] = [
   { group: 'Go to', rows: [
     ['Mod 1-9', 'Open the Nth Bot in the sidebar, then the pinned sites', 'Open the Nth Bot or pinned site in the sidebar'], ['Mod Opt Up / Mod Opt Down', 'Previous / next Bot in the sidebar'], ['Mod K', 'Open anything (a Bot, an old thread, file, canvas or local page). Also creates things (type new), runs commands (> prefix) and searches chats, files and memory. Prefixes: @Bot, ? ask, / file, # old thread, > commands. Shift Enter opens beside, Opt Enter opens in the background, Tab changes the target', 'Open anything, or run a command'],
-    ['Mod Shift E', 'Library tab'], ['Mod Shift I', 'Details tab'], ['Mod ,', 'Settings'], ['Ctrl 1-3', 'Chat, Library, Settings (Mac only; Ctrl 4-9 stay with a web page)'],
+    ['Mod Shift E', 'Library tab'], ['Mod Shift J', 'Downloads page: every download, newest first, with search and Clear all (inside a coding tab this opens its terminal view instead)'], ['Mod Shift I', 'Details tab'], ['Mod ,', 'Settings'], ['Ctrl 1-3', 'Chat, Library, Settings (Mac only; Ctrl 4-9 stay with a web page)'],
   ] },
   { group: 'Tabs', rows: [
     ['Mod T / Mod N', 'New tab: type a web address or a search, or pick a Library file, a Bot screen, a coding session or a favorite; type > for commands, or / for shortcuts (/c coding session, /t terminal, /l Library, /comp the Bot\'s computer)', 'New tab: a web address, search, file or Bot screen'], ['Mod Shift T', 'Reopen the last closed tab (this Bot, up to 10)'],

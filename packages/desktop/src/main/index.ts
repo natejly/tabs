@@ -277,6 +277,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
         { label: 'Forward', accelerator: 'CmdOrCtrl+]', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'forward') },
         { type: 'separator' },
         { label: 'Show Full History', accelerator: 'CmdOrCtrl+Y', registerAccelerator: false, click: () => navigate('history:open') },
+        { label: 'Downloads', accelerator: 'CmdOrCtrl+Shift+J', registerAccelerator: false, click: () => navigate('downloads:open') },
       ] }))
       Menu.setApplicationMenu(menu)
     }

@@ -1,4 +1,4 @@
-import { isSensitiveSite, SEARCH_ENGINES, type ChromeLogin, type CopiedLogin, type Settings as SettingsT, type SitePermissions, type SitePermKind } from '@boathouse/protocol'
+import { isSensitiveSite, SEARCH_ENGINES, type ChromeLogin, type DownloadPrefs, type CopiedLogin, type Settings as SettingsT, type SitePermissions, type SitePermKind } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { notifyError, useApp } from '../../context'
@@ -56,6 +56,9 @@ export function BrowserSettings() {
   const [autofill, setAutofill] = useState(true)
   useEffect(() => { void window.desktop?.chromeOwner?.autofill.enabled().then(setAutofill).catch(() => {}) }, [])
   const changeAutofill = (on: boolean) => { setAutofill(on); void window.desktop?.chromeOwner?.autofill.setEnabled(on).catch((e) => { setAutofill(!on); notifyError(e) }) }
+  const [dl, setDl] = useState<DownloadPrefs>({ ask: false, alwaysOpen: [] })
+  useEffect(() => { void window.desktop?.downloads?.prefs().then(setDl).catch(() => {}) }, [])
+  const dlAct = (f: Promise<DownloadPrefs> | undefined) => void f?.then(setDl).catch(notifyError)
   const siteRows = Object.entries(sites)
   const s = d.status
   const rows = d.logins.slice(0, MORE)
@@ -137,6 +140,18 @@ export function BrowserSettings() {
         <p className="hint">{s && s.history > 0 ? `${fmt(s.history)} pages kept on this Mac, used for address suggestions.` : '0 pages. Pages you visit here are kept on this Mac for address suggestions.'}</p>
         <div className="bset-act"><Button type="button" disabled={!s || s.history === 0} onClick={() => void d.clearHistory()} size="sm">Clear browsing history</Button></div>
       </div>
+      {window.desktop?.downloads && (
+        <div className="bset-block" data-setting="general.browser-downloads">
+          <h3>Downloads</h3>
+          <Switch checked={dl.ask} onChange={(on) => dlAct(window.desktop.downloads?.setAsk(on))} label="Ask where to save each file" showLabel />
+          <p className="hint">{dl.ask ? 'A Save panel opens for every download.' : 'Files go to your Downloads folder, with (1), (2) added to a name already taken.'} Press &#8984;&#8679;J for the full list.</p>
+          {dl.alwaysOpen.length === 0
+            ? <p className="hint">No file type opens by itself. Use a download&rsquo;s menu, &ldquo;Always open files of this type&rdquo;, to add one.</p>
+            : dl.alwaysOpen.map((x) => (
+              <div key={x} className="bset-row"><div><strong>.{x}</strong><span className="hint">Opens when the download finishes</span></div><Button type="button" aria-label={`Stop opening .${x} files by themselves`} onClick={() => dlAct(window.desktop.downloads?.forgetType(x))} size="sm">Remove</Button></div>
+            ))}
+        </div>
+      )}
       <div className="bset-block" data-setting="general.browser-sites">
         <h3>Site permissions</h3>
         {siteRows.length === 0
