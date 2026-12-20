@@ -1,13 +1,14 @@
-import type { Agent, CodeSearchHit, CodeSession } from '@boathouse/protocol'
+import type { Agent, CodeGroup, CodeRepo, CodeSearchHit, CodeSession } from '@boathouse/protocol'
 import { parseRowLayout } from '@boathouse/protocol'
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { notifyError, useApp } from '../../../context'
 import { api, errText } from '../../../api'
 import { Icon } from '../../../components/icons'
-import { NewTabCoding as CodingComposer } from '../../../components/NewTabCoding'
+import { NewTabCoding as CodingComposer, pickStartRepo } from '../../../components/NewTabCoding'
 import { formatRelative } from '../../../lib/format'
 import { itemFor, itemId, openItem, replaceItem, stageDispatch, stageGet } from '../../../lib/stage'
 import { Banner, Button, Checkbox, Dialog, EmptyState, Skeleton, Tooltip, useNow } from '../../../ui'
+import { ContextMenu, MenuTrigger, type MenuEntry } from '../../../ui/Menu'
 import { codeApi } from '../api'
 import { ActiveSessions } from './ActiveSessions'
 import { activeSessions, isActive } from './active'
@@ -16,31 +17,45 @@ import { ImportPane } from './ImportPane'
 import { UnsentDrafts } from './UnsentDrafts'
 import { isUnread } from './pills'
 import { RowCard, RowLines } from './RowLines'
-import { byDate, recent, snippetParts, stateLabel, stateOf } from './model'
+import { byDate, byProject, rangeIds, recent, snippetParts, stateLabel, stateOf, type RepoInfo } from './model'
+import { copyText, copyPr, groupMany, markUnread, pinMany, regenTitles, settleMany, currentSessionId } from './actions'
+import { Capped, groupMark, ProjectMark, SectionHead } from './Folders'
+import { GroupDialog, NameDialog } from './Dialogs'
+import { useListPrefs } from './listPrefs'
+import { pushUndo } from '../../../lib/undoStack'
 import './sessions.css'
 import { useViewActive } from '../../../components/KeepAlive'
-import { on } from '../../../lib/bus'
+import { emit, on } from '../../../lib/bus'
 
 /** Open a coding session as its own tab under `botId`, the Bot whose panel it is opened from, so the chat stays put (⌘-click opens it beside). The session's home Bot (`agentId`) is not used: opening a tab is a view, not a join. */
 export const openCode = (s: Pick<CodeSession, 'id' | 'title'>, botId: string, beside = false): void => openItem(itemFor({ type: 'code', id: s.id, title: s.title }, botId), beside ? { beside: true } : {})
 
 const dotClass = (s: CodeSession): string => { const st = stateOf(s); return st === 'running' ? 'running' : st === 'needs-you' ? 'waiting' : st === 'failed' ? 'failed' : st === 'ready' || st === 'waiting' ? 'ready' : 'ended' }
 
-/** The Stage's Sessions list (the thread list): the coding composer on top (a start opens that session's tab), then every coding session in one list by recency (project, state and branch on each row), pin and settle on each row, a quiet search box, and a small Import link. */
+/** The Stage's Sessions list (the thread list): the coding composer on top (a start opens that session's tab), then every coding session by date or in project folders, optionally in named groups. Right-click a row for its menu (the selection's, after Shift- or ⌘-click), drag pinned rows to reorder, ⌘Z undoes a pin, settle or group change. */
 export function SessionsPanel({ agent }: { agent: Agent }) {
-  const { toast } = useApp()
+  const { navigate } = useApp()
   const now = useNow(30_000)
   const [list, setList] = useState<CodeSession[] | null>(null)
-  const [labels, setLabels] = useState<Record<string, string>>({})
+  const [repos, setRepos] = useState<CodeRepo[]>([])
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<CodeSearchHit[] | null>(null)
   const [importing, setImporting] = useState(false)
   const [settledOpen, setSettledOpen] = useState(false)
-  const load = useCallback(() => codeApi.sessions().then(setList).catch(() => setList((l) => l ?? [])), [])
+  const [groups, setGroups] = useState<CodeGroup[]>([])
+  const [identity, setIdentity] = useState<Record<string, string | null>>({})
   const viewActive = useViewActive()
+  const [prefs] = useListPrefs(viewActive)
+  const load = useCallback(() => codeApi.sessions().then(setList).catch(() => setList((l) => l ?? [])), [])
   useEffect(() => { void load() }, [load])
   useEffect(() => { if (!viewActive) return; const t = setInterval(() => void load(), 4000); const off = on('code:update', () => void load()); return () => { clearInterval(t); off() } }, [load, viewActive]) // code:update: an End from a tab or here shows at once
-  useEffect(() => { void codeApi.config().then((c) => setLabels(Object.fromEntries(c.repos.map((r) => [r.id, r.label])))).catch(() => undefined) }, [])
+  useEffect(() => { void codeApi.config().then((c) => setRepos(c.repos)).catch(() => undefined) }, [])
+  const loadGroups = useCallback(() => (prefs.threadGroups ? codeApi.groups().then(setGroups).catch(() => undefined) : Promise.resolve()), [prefs.threadGroups])
+  useEffect(() => { void loadGroups() }, [loadGroups, list])
+  useEffect(() => { if (prefs.sessionsLayout === 'project' && viewActive) void codeApi.identities().then(setIdentity).catch(() => undefined) }, [prefs.sessionsLayout, viewActive, repos])
+  const labels = useMemo(() => Object.fromEntries(repos.map((r) => [r.id, r.label])), [repos])
+  const repoInfo = useMemo(() => new Map<string, RepoInfo>(repos.map((r) => [r.id, { id: r.id, path: r.path, label: r.label, machineId: r.machineId, grouping: r.grouping }])), [repos])
+  const repoById = useMemo(() => new Map(repos.map((r) => [r.id, r])), [repos])
   const [layout, setLayout] = useState(() => parseRowLayout(''))
   useEffect(() => { if (viewActive) void api.settings().then((st) => setLayout(parseRowLayout(st.plugins?.['claude-code']?.rowLayout))).catch(() => undefined) }, [viewActive])
   const label = useCallback((id: string) => labels[id] ?? id, [labels])
@@ -54,75 +69,210 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   }, [q])
   const g = useMemo(() => recent(list ?? [], label, hits ? '' : q), [list, label, q, hits])
   const active = useMemo(() => activeSessions(g.rows), [g.rows]) // live ones lead in their own section; ending one moves it to the history below
-  const history = useMemo(() => g.rows.filter((s) => !isActive(s)), [g.rows])
   const byId = useMemo(() => new Map((list ?? []).map((s) => [s.id, s])), [list])
+  // Groups take their members out of the date / project list; a session whose group is gone or the setting is off is a plain row.
+  const groupIds = useMemo(() => new Set(prefs.threadGroups ? groups.map((x) => x.id) : []), [groups, prefs.threadGroups])
+  const history = useMemo(() => g.rows.filter((s) => !isActive(s) && !(s.groupId && groupIds.has(s.groupId))), [g.rows, groupIds])
+  const sortedGroups = useMemo(() => [...groups].sort((a, b) => Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || a.createdAt - b.createdAt), [groups])
 
-  const flag = (s: CodeSession, kind: 'pin' | 'settle', on: boolean) => {
-    codeApi[kind](s.id, on).then(() => { void load(); if (kind === 'settle') toast(on ? `Settled "${s.title}"` : `Brought back "${s.title}"`, { ms: 6000, undo: { label: 'Undo', run: () => void codeApi.settle(s.id, !on).then(load).catch(notifyError) } }) }).catch(notifyError)
-  }
-  const [del, setDel] = useState<CodeSession | null>(null)
+  // Selection (⌘-click toggles, Shift-click takes a range), the row menu, and the dialogs it opens.
+  const [sel, setSel] = useState<ReadonlySet<string>>(new Set())
+  const anchor = useRef<string | undefined>(undefined)
+  const [menu, setMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null)
+  const [renaming, setRenaming] = useState<CodeSession | null>(null)
+  const [groupDlg, setGroupDlg] = useState<{ group?: CodeGroup; ids?: string[] } | null>(null)
+  const [pendingGroup, setPendingGroup] = useState<CodeGroup | null>(null) // "New session in group": the next start joins it
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => { try { return new Set<string>(JSON.parse(localStorage.getItem('boathouse.sessions.collapsed') ?? '[]')) } catch { return new Set() } })
+  const [more, setMore] = useState<ReadonlySet<string>>(new Set())
+  const flip = (set: ReadonlySet<string>, k: string): Set<string> => { const n = new Set(set); if (!n.delete(k)) n.add(k); return n }
+  const toggleCollapsed = (k: string) => setCollapsed((c) => { const n = flip(c, k); try { localStorage.setItem('boathouse.sessions.collapsed', JSON.stringify([...n])) } catch { /* not remembered */ } return n })
+  const order: string[] = [] // ids in the order drawn, for Shift-click ranges
+  const fail = (e: unknown) => { notifyError(e) }
+
+  const [del, setDel] = useState<CodeSession[] | null>(null)
   const [delBusy, setDelBusy] = useState(false)
   const [delErr, setDelErr] = useState<string | null>(null)
   const [purge, setPurge] = useState(false) // asked each time, never remembered
   const [dropWt, setDropWt] = useState(true)
-  const askDelete = (s: CodeSession) => { setDelErr(null); setPurge(false); setDropWt(true); setDel(s); void codeApi.config().then((c) => setDropWt(c.deleteWorktreeWithThread !== 'never')).catch(() => {}) }
-  const remove = async (s: CodeSession) => {
+  const askDelete = (ss: CodeSession[]) => { setDelErr(null); setPurge(false); setDropWt(true); setDel(ss); void codeApi.config().then((c) => setDropWt(c.deleteWorktreeWithThread !== 'never')).catch(() => {}) }
+  const remove = async (ss: CodeSession[]) => {
     setDelBusy(true); setDelErr(null)
     try {
-      await deleteSession(s.id, purge && canPurge(s), hasWorktree(s) ? dropWt : undefined)
-      for (const i of stageGet().items) if (i.kind === 'code' && i.ref === s.id) stageDispatch({ t: 'close', id: i.id }) // its open tab goes with it
-      setDel(null); void load()
-    } catch (e) { setDelErr(errText(e)) } finally { setDelBusy(false) }
+      for (const s of ss) {
+        await deleteSession(s.id, purge && canPurge(s), hasWorktree(s) ? dropWt : undefined)
+        for (const i of stageGet().items) if (i.kind === 'code' && i.ref === s.id) stageDispatch({ t: 'close', id: i.id }) // its open tab goes with it
+      }
+      setDel(null); setSel(new Set()); void load()
+    } catch (e) { setDelErr(errText(e)); void load() } finally { setDelBusy(false) }
   }
+
+  const click = (e: MouseEvent, s: CodeSession) => {
+    if (e.shiftKey) { setSel(new Set(rangeIds(order, anchor.current ?? currentSessionId() ?? undefined, s.id))); return }
+    if (e.metaKey || e.ctrlKey) { setSel((c) => flip(c, s.id)); anchor.current = s.id; return }
+    setSel(new Set()); anchor.current = s.id
+    if (isUnread(s)) void codeApi.unread(s.id, false).then(load).catch(() => undefined)
+    openCode(s, agent.id, e.altKey) // Alt-click opens it beside
+  }
+
+  // Dragging: pinned rows reorder (a drop on a pinned row puts the dragged one before it, pinning it first if needed); a pinned row dropped on an unpinned one is unpinned.
+  const [drag, setDrag] = useState<string | null>(null)
+  const [dropAt, setDropAt] = useState<string | null>(null)
+  const dropOnRow = async (target: CodeSession) => {
+    const d = drag && byId.get(drag); setDrag(null); setDropAt(null)
+    if (!d || d.id === target.id) return
+    try {
+      if (target.pinnedAt) {
+        if (!d.pinnedAt) await pinMany([d], true, () => undefined)
+        const ids = g.rows.filter((x) => x.pinnedAt || x.id === d.id).map((x) => x.id).filter((id) => id !== d.id)
+        ids.splice(ids.indexOf(target.id), 0, d.id)
+        await codeApi.pinOrder(ids)
+        await load()
+      } else if (d.pinnedAt) await pinMany([d], false, load)
+    } catch (e) { fail(e) }
+  }
+
+  const copy = (ss: CodeSession[], what: 'id' | 'path' | 'branch') => copyText(ss.map((s) => (what === 'id' ? s.id : what === 'path' ? s.cwd : s.branch ?? '')).filter(Boolean).join('\n'), what === 'id' ? 'the thread ID' : what === 'path' ? 'the path' : 'the branch')
+  const menuItems = (ss: CodeSession[]): MenuEntry[] => {
+    const one = ss.length === 1 ? ss[0]! : undefined
+    const n = ss.length > 1 ? ` (${ss.length})` : ''
+    const mutable = ss.filter((s) => !s.peer)
+    const anyRead = ss.some((s) => !isUnread(s)), anyUnpinned = ss.some((s) => !s.pinnedAt && !s.settledAt), anyLive = ss.some((s) => s.live)
+    const settle = ss.some((s) => !s.settledAt)
+    const run = (p: Promise<unknown>) => void p.catch(fail)
+    const items: MenuEntry[] = []
+    if (one) items.push({ label: 'Open beside', icon: 'panel', onSelect: () => openCode(one, agent.id, true) }, { label: 'Rename', icon: 'edit', shortcut: 'F2', onSelect: () => setRenaming(one) })
+    items.push(
+      { label: ss.length > 1 ? `Regenerate titles${n}` : 'Regenerate title', onSelect: () => run(regenTitles(mutable, load)) },
+      { label: anyRead ? `Mark unread${n}` : `Mark read${n}`, icon: 'bell', onSelect: () => run(markUnread(ss, anyRead, load)) },
+      { label: anyUnpinned ? `Pin${n}` : `Unpin${n}`, icon: 'pin', onSelect: () => run(pinMany(ss, anyUnpinned, load)) },
+      { label: settle ? `Settle${n}` : `Bring back${n}`, icon: settle ? 'check' : 'redo', disabled: settle && ss.every((s) => s.live), onSelect: () => run(settleMany(ss, settle, load)) },
+    )
+    if (prefs.threadGroups) {
+      items.push({ label: ss.length > 1 ? `Add to group${n}` : 'Group', sub: [
+        ...sortedGroups.map((x): MenuEntry => ({ label: x.name, checked: ss.every((s) => s.groupId === x.id), onSelect: () => run(groupMany(ss, x.id, load)) })),
+        ...(sortedGroups.length ? ['sep' as const] : []),
+        { label: 'New group…', onSelect: () => setGroupDlg({ ids: ss.map((s) => s.id) }) },
+        { label: 'Remove from group', disabled: !ss.some((s) => s.groupId), onSelect: () => run(groupMany(ss, null, load)) },
+      ] })
+    }
+    if (one) {
+      items.push('sep',
+        { label: 'Link pull request…', onSelect: () => emit('code:link-pr', { id: one.id }) },
+        { label: 'Copy', icon: 'copy', sub: [
+          { label: 'Thread ID', onSelect: () => copy(ss, 'id') }, { label: 'Path', onSelect: () => copy(ss, 'path') }, { label: 'Branch', disabled: !one.branch, onSelect: () => copy(ss, 'branch') },
+          { label: 'Pull request link', shortcut: '⌘⌥C', onSelect: () => void copyPr(one.id, 'url') }, { label: 'Pull request number', shortcut: '⌘⌥K', onSelect: () => void copyPr(one.id, 'number') },
+        ] },
+        { label: 'Project settings', onSelect: () => navigate('settings:connections') },
+      )
+    }
+    items.push('sep', { label: `Delete${n}`, icon: 'trash', danger: true, disabled: anyLive, onSelect: () => askDelete(ss) })
+    return items
+  }
+
   const row = (s: CodeSession) => {
+    order.push(s.id)
     const st = stateOf(s)
     const kid = !!s.delegatedBy && byId.has(s.delegatedBy) && !byId.get(s.delegatedBy)!.settledAt
     const unread = isUnread(s)
+    const ctx = { project: s.peer ? s.cwd.split('/').filter(Boolean).pop() ?? '' : label(s.repoId), now }
     return (
-      <li key={s.id} className={`item-col pane-tile ss-tile${kid ? ' ss-helper' : ''}`} data-pinned={s.pinnedAt ? '' : undefined} data-helper={s.delegatedBy ? '' : undefined}>
-        <Tooltip card side="right" label={<RowCard s={s} ctx={{ project: s.peer ? s.cwd.split('/').filter(Boolean).pop() ?? '' : label(s.repoId), now }} />}>
-          <Button variant="ghost" className="pane-row ss-row" data-session={s.id} data-state={st} data-unread={unread ? '' : undefined} onClick={(e) => { if (unread) void codeApi.unread(s.id, false).then(load).catch(() => undefined); openCode(s, agent.id, e.metaKey || e.ctrlKey) }}>
+      <li key={s.id} className={`item-col pane-tile ss-tile${kid ? ' ss-helper' : ''}`} data-pinned={s.pinnedAt ? '' : undefined} data-helper={s.delegatedBy ? '' : undefined} data-selected={sel.has(s.id) ? '' : undefined} data-dragging={drag === s.id ? '' : undefined} data-drop={dropAt === s.id ? '' : undefined}
+        draggable={!s.peer} onDragStart={(e) => { e.dataTransfer.setData('text/x-session', s.id); e.dataTransfer.effectAllowed = 'move'; setDrag(s.id) }} onDragEnd={() => { setDrag(null); setDropAt(null) }}
+        onDragOver={(e) => { if (drag && drag !== s.id && (s.pinnedAt || byId.get(drag)?.pinnedAt)) { e.preventDefault(); setDropAt(s.id) } }} onDragLeave={() => setDropAt((d) => (d === s.id ? null : d))} onDrop={(e) => { e.preventDefault(); void dropOnRow(s) }}
+        onContextMenu={(e) => { e.preventDefault(); const ids = sel.has(s.id) ? [...sel] : [s.id]; if (!sel.has(s.id)) setSel(new Set()); setMenu({ x: e.clientX, y: e.clientY, ids }) }}>
+        <Tooltip card side="right" label={<RowCard s={s} ctx={ctx} />}>
+          <Button variant="ghost" className="pane-row ss-row" data-session={s.id} data-state={st} data-unread={unread ? '' : undefined} aria-pressed={sel.size ? sel.has(s.id) : undefined} onClick={(e) => click(e, s)}>
             <span className={`cs-dot ${dotClass(s)}`} aria-hidden="true" />
-            <span className="ss-main"><RowLines layout={layout} s={s} ctx={{ project: s.peer ? s.cwd.split('/').filter(Boolean).pop() ?? '' : label(s.repoId), now }} /></span>
+            <span className="ss-main"><RowLines layout={layout} s={s} ctx={ctx} /></span>
             {s.pinnedAt && <span className="ss-pinned" aria-label="Pinned"><Icon name="pin" size={13} /></span>}
           </Button>
         </Tooltip>
         <span className="ss-acts">
           <Button variant="ghost" size="sm" className="icon" icon="bell" aria-label={unread ? `Mark ${s.title} as read` : `Mark ${s.title} as unread`} aria-pressed={unread} tip={unread ? 'Mark as read' : 'Mark as unread'} data-testid="ss-unread" onClick={() => void codeApi.unread(s.id, !unread).then(load).catch(notifyError)} />
-          {!s.settledAt && <Button variant="ghost" size="sm" className="icon" icon="pin" aria-label={s.pinnedAt ? `Unpin ${s.title}` : `Pin ${s.title}`} aria-pressed={!!s.pinnedAt} tip={s.pinnedAt ? 'Unpin' : 'Pin'} onClick={() => flag(s, 'pin', !s.pinnedAt)} />}
-          <Button variant="ghost" size="sm" className="icon" icon={s.settledAt ? 'redo' : 'check'} aria-label={s.settledAt ? `Bring back ${s.title}` : `Settle ${s.title}`} disabled={!s.settledAt && s.live} tip={s.settledAt ? 'Bring back' : s.live ? 'Stop it to settle it' : 'Settle: put it away'} onClick={() => flag(s, 'settle', !s.settledAt)} />
-          <Button variant="ghost" size="sm" className="icon" icon="trash" aria-label={`Delete ${s.title}`} data-testid="ss-delete" disabled={s.live} tip={s.live ? 'Stop it to delete it' : 'Delete'} onClick={() => askDelete(s)} />
+          {!s.settledAt && <Button variant="ghost" size="sm" className="icon" icon="pin" aria-label={s.pinnedAt ? `Unpin ${s.title}` : `Pin ${s.title}`} aria-pressed={!!s.pinnedAt} tip={s.pinnedAt ? 'Unpin' : 'Pin'} onClick={() => void pinMany([s], !s.pinnedAt, load).catch(notifyError)} />}
+          <Button variant="ghost" size="sm" className="icon" icon={s.settledAt ? 'redo' : 'check'} aria-label={s.settledAt ? `Bring back ${s.title}` : `Settle ${s.title}`} disabled={!s.settledAt && s.live} tip={s.settledAt ? 'Bring back' : s.live ? 'Stop it to settle it' : 'Settle: put it away'} onClick={() => void settleMany([s], !s.settledAt, load).catch(notifyError)} />
+          <Button variant="ghost" size="sm" className="icon" icon="trash" aria-label={`Delete ${s.title}`} data-testid="ss-delete" disabled={s.live} tip={s.live ? 'Stop it to delete it' : 'Delete'} onClick={() => askDelete([s])} />
         </span>
       </li>
     )
   }
 
+  // Thread groups: a header (colour, name, count, most urgent state) over its members.
+  const ungroup = async (x: CodeGroup, members: CodeSession[]) => {
+    await codeApi.deleteGroup(x.id); await load(); await loadGroups()
+    pushUndo(`Ungrouped "${x.name}"`, async () => { const n = await codeApi.createGroup(x.name, x.color); await Promise.all(members.map((s) => codeApi.setGroup(s.id, n.id))); await load(); await loadGroups() }, { kind: 'ungroup' })
+  }
+  const groupSection = (x: CodeGroup) => {
+    const members = g.rows.filter((s) => s.groupId === x.id)
+    const key = `g:${x.id}`, open = !collapsed.has(key)
+    const items: MenuEntry[] = [
+      { label: 'Rename or recolour…', onSelect: () => setGroupDlg({ group: x }) },
+      { label: x.pinnedAt ? 'Unpin group' : 'Pin group', icon: 'pin', onSelect: () => void codeApi.patchGroup(x.id, { pinned: !x.pinnedAt }).then(loadGroups).catch(fail) },
+      { label: 'New session in group', icon: 'plus', onSelect: () => { setPendingGroup(x); emit('code-compose') } },
+      { label: 'Settle all', icon: 'check', disabled: !members.some((s) => !s.live), onSelect: () => void settleMany(members, true, load).catch(fail) },
+      'sep', { label: 'Ungroup', danger: true, onSelect: () => void ungroup(x, members).catch(fail) },
+    ]
+    return (
+      <section key={x.id} className="pane-section ss-group" aria-label={`Group ${x.name}`} data-testid="sessions-thread-group">
+        <SectionHead open={open} onToggle={() => toggleCollapsed(key)} mark={groupMark(x)} name={x.name} count={members.length} rows={members} onDropSession={(id) => { const d = byId.get(id); if (d) void groupMany([d], x.id, load).catch(fail) }}
+          actions={<MenuTrigger label={`Group ${x.name} actions`} items={items}>{(p) => <Button {...p} variant="ghost" size="sm" className="icon" icon="moreH" aria-label={`Group ${x.name} actions`} />}</MenuTrigger>} />
+        {open && (members.length ? <ul className="list compact">{members.map(row)}</ul> : <p className="hint ss-empty">Drop a session here, or use its menu.</p>)}
+      </section>
+    )
+  }
+  // "Group by project": pinned rows lead, then one collapsible folder per project (checkouts of one repository share a folder).
+  const folders = useMemo(() => (prefs.sessionsLayout === 'project' ? byProject(history.filter((s) => !s.pinnedAt), repoInfo, identity, prefs.projectGrouping) : []), [history, prefs.sessionsLayout, prefs.projectGrouping, repoInfo, identity])
+  const folderSection = (f: ReturnType<typeof byProject>[number]) => {
+    const key = `p:${f.key}`, open = !collapsed.has(key)
+    const repo = repoById.get(f.repoId)
+    return (
+      <section key={f.key} className="pane-section ss-group" aria-label={`Project ${f.label}`} data-testid="sessions-folder">
+        <SectionHead open={open} onToggle={() => toggleCollapsed(key)} mark={<ProjectMark repo={repo} label={f.label} />} name={f.label} count={f.rows.length} rows={f.rows} testid="sessions-folder-toggle"
+          actions={repo && !repo.machineId ? <Button variant="ghost" size="sm" className="icon" icon="plus" aria-label={`New session in ${f.label}`} tip="New session here" onClick={() => { pickStartRepo(f.repoId); emit('code-compose') }} /> : undefined} />
+        {open && <Capped rows={f.rows} open={more.has(key)} onMore={() => setMore((m) => flip(m, key))} render={row} />}
+      </section>
+    )
+  }
+
   const quiet = list !== null && !list.length && !q.trim() // nothing to list: the page is just the composer
   if (importing) return <ImportPane agent={agent} onBack={() => { setImporting(false); void load() }} onOpen={(s) => { setImporting(false); void load(); openCode(s, agent.id) }} />
+  const lead = history.filter((s) => s.pinnedAt)
   return (
-    <div className="ss" data-testid="sessions-panel" data-empty={quiet ? '' : undefined}>
+    <div className="ss" data-testid="sessions-panel" data-empty={quiet ? '' : undefined} onKeyDown={(e) => { if (e.key === 'Escape' && sel.size) { setSel(new Set()); e.stopPropagation() } }}>
       <div className="ss-hero">
-        <CodingComposer agent={agent} onStarted={(item) => { replaceItem(itemId('pane', 'Sessions', agent.id), itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} /* the start turns this tab into the thread (replace opens it when the panel is not a tab) */ />
+        <CodingComposer agent={agent} onStarted={(item) => { const gid = pendingGroup?.id; setPendingGroup(null); if (gid) void codeApi.setGroup(item.ref, gid).catch(() => undefined); replaceItem(itemId('pane', 'Sessions', agent.id), itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} /* the start turns this tab into the thread (replace opens it when the panel is not a tab) */ />
       </div>
+      {pendingGroup && <div className="ss-pending" data-testid="sessions-pending-group"><span className="grow">The next session joins "{pendingGroup.name}"</span><Button variant="ghost" size="sm" onClick={() => setPendingGroup(null)}>Cancel</Button></div>}
+      {sel.size > 0 && <div className="ss-pending" data-testid="sessions-selection"><span className="grow">{sel.size} selected · right-click for actions</span><Button variant="ghost" size="sm" onClick={() => setSel(new Set())}>Clear</Button></div>}
       {!hits && <UnsentDrafts byId={byId} onOpen={(s) => openCode(s, agent.id)} />}
       {!hits && <ActiveSessions sessions={active} repo={label} now={now} onOpen={(s, beside) => openCode(s, agent.id, beside)} onChanged={() => void load()} />}
       {!quiet && (
         <div className="ss-recent">
           <h3 className="ss-recent-h">Recent</h3>
           <input className="ss-search" type="search" placeholder="Search" aria-label="Search sessions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
+          {prefs.threadGroups && <Button variant="ghost" size="sm" className="ss-import" data-testid="sessions-new-group" tip="Group sessions that share a goal" onClick={() => setGroupDlg({})}>New group</Button>}
           <Button variant="ghost" size="sm" className="ss-import" data-testid="sessions-import" tip="Import sessions from Claude Code or Codex" onClick={() => setImporting(true)}>Import</Button>
         </div>
       )}
+      {menu && <ContextMenu x={menu.x} y={menu.y} label="Session actions" items={menuItems(menu.ids.map((id) => byId.get(id)).filter((s): s is CodeSession => !!s))} onClose={() => setMenu(null)} />}
+      {renaming && <NameDialog title="Rename session" initial={renaming.title} cta="Rename" onClose={() => setRenaming(null)} run={(t) => codeApi.rename(renaming.id, t).then(load)} />}
+      {groupDlg && (
+        <GroupDialog group={groupDlg.group} onClose={() => setGroupDlg(null)} run={async (name, color) => {
+          if (groupDlg.group) await codeApi.patchGroup(groupDlg.group.id, { name, color })
+          else { const made = await codeApi.createGroup(name, color); const ids = groupDlg.ids ?? []; await Promise.all(ids.map((id) => codeApi.setGroup(id, made.id))); if (ids.length) pushUndo(`Grouped ${ids.length === 1 ? 'the session' : `${ids.length} sessions`} in "${name}"`, async () => { await Promise.all(ids.map((id) => codeApi.setGroup(id, null))); await load() }, { kind: 'group' }) }
+          await loadGroups(); await load()
+        }} />
+      )}
       {del && (
-        <Dialog role="alertdialog" size="sm" title={`Delete "${del.title}"?`} onClose={() => setDel(null)} footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delBusy} onClick={() => void remove(del)} data-testid="ss-delete-confirm">Delete</Button></>}>
-          <p>The session and its transcript are removed. This cannot be undone.</p>
-          {hasWorktree(del) && (
+        <Dialog role="alertdialog" size="sm" title={del.length === 1 ? `Delete "${del[0]!.title}"?` : `Delete ${del.length} sessions?`} onClose={() => setDel(null)} footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delBusy} onClick={() => void remove(del)} data-testid="ss-delete-confirm">Delete</Button></>}>
+          <p>{del.length === 1 ? 'The session and its transcript are removed.' : 'The sessions and their transcripts are removed.'} This cannot be undone.</p>
+          {del.some(hasWorktree) && (
             <>
-              <Checkbox checked={dropWt} onChange={setDropWt} label="Also remove its worktree and branch" data-testid="ss-delete-worktree" />
+              <Checkbox checked={dropWt} onChange={setDropWt} label={del.length === 1 ? 'Also remove its worktree and branch' : 'Also remove their worktrees and branches'} data-testid="ss-delete-worktree" />
               <p className="hint ss-purge-hint">Only when nothing would be lost: a worktree with uncommitted changes, unpushed commits or another session in it stays. Change the default in Settings, Coding.</p>
             </>
           )}
-          {canPurge(del) && (
+          {del.some(canPurge) && (
             <>
               <Checkbox checked={purge} onChange={setPurge} label="Also delete Claude Code's own transcript" data-testid="ss-delete-purge" />
               <p className="hint ss-purge-hint">So it no longer shows in Claude Code's resume list. A session you imported keeps its original.</p>
@@ -139,7 +289,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           <ul className="list compact">
             {hits.map((h) => (
               <li key={h.sessionId} className="item-col pane-tile">
-                <Button variant="ghost" className="pane-row ss-row ss-hit" data-session={h.sessionId} onClick={(e) => { const s = byId.get(h.sessionId); if (s) openCode(s, agent.id, e.metaKey || e.ctrlKey) }}>
+                <Button variant="ghost" className="pane-row ss-row ss-hit" data-session={h.sessionId} onClick={(e) => { const s = byId.get(h.sessionId); if (s) openCode(s, agent.id, e.metaKey || e.ctrlKey || e.altKey) }}>
                   <span className="ss-main">
                     <span className="truncate item-title" title={h.title}>{h.title}</span>
                     <span className="hint truncate">{[label(h.repoId), h.branch, formatRelative(h.at, now)].filter(Boolean).join(' · ')}</span>
@@ -153,7 +303,14 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       )}
       {!hits && list !== null && !g.rows.length && !g.settled.length && q.trim() && <EmptyState title="No sessions match" />}
       {quiet && <Button variant="ghost" size="sm" className="ss-import-quiet" data-testid="sessions-import" onClick={() => setImporting(true)}>Import sessions</Button>}
-      {!hits && history.length > 0 && (
+      {!hits && prefs.threadGroups && sortedGroups.map(groupSection)}
+      {!hits && prefs.sessionsLayout === 'project' && (
+        <>
+          {lead.length > 0 && <section className="pane-section ss-group" aria-label="Pinned" data-testid="sessions-group"><ul className="list compact">{lead.map(row)}</ul></section>}
+          {folders.map(folderSection)}
+        </>
+      )}
+      {!hits && prefs.sessionsLayout !== 'project' && history.length > 0 && (
         <section className="pane-section ss-group" aria-label="Sessions" data-testid="sessions-group">
           {byDate(history, now).map((b) => (
             <Fragment key={b.label ?? 'lead'}>
@@ -165,7 +322,9 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       )}
       {!hits && g.settled.length > 0 && (
         <section className="pane-section ss-group" aria-label="Settled">
-          <Button variant="ghost" size="sm" className="ss-settled" aria-expanded={settledOpen} data-testid="sessions-settled-toggle" onClick={() => setSettledOpen((v) => !v)}>Settled · {g.settled.length}</Button>
+          <div className="ss-head" onDragOver={(e) => { if (drag) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); const d = drag && byId.get(drag); setDrag(null); if (d) void settleMany([d], true, load).catch(fail) }}>
+            <Button variant="ghost" size="sm" className="ss-settled" aria-expanded={settledOpen} data-testid="sessions-settled-toggle" tip="Drop a session here to settle it" onClick={() => setSettledOpen((v) => !v)}>Settled · {g.settled.length}</Button>
+          </div>
           {settledOpen && <ul className="list compact" data-testid="sessions-settled">{g.settled.map(row)}</ul>}
         </section>
       )}

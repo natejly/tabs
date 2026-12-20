@@ -50,7 +50,21 @@ test('previewKey: each loopback spelling is its own key, so a grant for one neve
   assert.equal(previewKey('http://127.0.0.1:3000/'), '127.0.0.1:3000')
   assert.equal(previewKey('http://[::1]:3000/'), '[::1]:3000')
   assert.equal(new Set(['http://localhost:3000/', 'http://127.0.0.1:3000/', 'http://[::1]:3000/'].map((u) => previewKey(u))).size, 3)
-  for (const bad of ['https://localhost:3000/', 'http://localhost.evil.com:3000/', 'http://127.0.0.1@evil.com/', 'http://8.8.8.8/', 'http://user:p@localhost/']) assert.equal(previewKey(bad), null, bad)
+  for (const bad of ['http://localhost.evil.com:3000/', 'https://localhost.evil.com/', 'https://app.localhost.evil.com/', 'http://127.0.0.1@evil.com/', 'http://8.8.8.8/', 'http://user:p@localhost/']) assert.equal(previewKey(bad), null, bad)
+})
+
+test('https and *.localhost share the host:port grant, but a default port never borrows another scheme\'s grant', async () => {
+  assert.equal(previewKey('https://localhost:3000/'), 'localhost:3000', 'the scheme is not part of the key')
+  assert.equal(previewKey('http://app.localhost:3000/'), 'app.localhost:3000')
+  assert.equal(previewKey('http://localhost/'), 'localhost', 'http default port 80')
+  assert.equal(previewKey('https://localhost/'), 'localhost:443', 'https default port 443 is spelled out')
+  const t = mk()
+  await t.open(A, 'http://localhost:3000/')
+  assert.equal(agentPreviews.allows(A, 'https://localhost:3000/x'), true)
+  assert.equal(agentPreviews.allows(A, 'wss://localhost:3000/hmr'), true)
+  for (const u of ['https://localhost:3001/', 'https://localhost/', 'https://127.0.0.1:3000/', 'https://app.localhost:3000/', 'https://localhost.evil.com:3000/', 'https://user:p@localhost:3000/', 'ftp://localhost:3000/']) assert.equal(agentPreviews.allows(A, u), false, u)
+  agentPreviews.grant(A, previewKey('http://localhost/')!)
+  assert.equal(agentPreviews.allows(A, 'https://localhost/'), false, 'a grant for port 80 does not cover port 443')
 })
 
 test('openPreview: a loopback address opens a tab in agentpreview:<agent>, lists as a preview, and grants that host:port for the run', async () => {
@@ -68,7 +82,7 @@ test('openPreview: a loopback address opens a tab in agentpreview:<agent>, lists
 
 test('openPreview refuses what is not a loopback dev server: public, credentials, look-alike hosts, a non-loopback IP, and the Tabs server itself', async () => {
   const t = mk()
-  for (const u of ['https://example.com/', 'http://127.0.0.1@evil.com/', 'http://localhost.evil.com:3000/', 'http://8.8.8.8:3000/', 'http://0x08080808/', 'http://134744072/', 'https://localhost:3000/', 'file:///etc/passwd', 'javascript:1', '']) await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: u }), /Preview only opens|Tabs itself/, u)
+  for (const u of ['https://example.com/', 'http://127.0.0.1@evil.com/', 'http://localhost.evil.com:3000/', 'http://8.8.8.8:3000/', 'http://0x08080808/', 'http://134744072/', 'https://localhost.evil.com:3000/', 'file:///etc/passwd', 'javascript:1', '']) await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: u }), /Preview only opens|Tabs itself/, u)
   for (const u of ['http://127.0.0.1:5100/', 'http://localhost:5100/x', 'http://[::1]:5100/']) await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: u }), /Tabs itself/, u)
   assert.equal(t.previews.length, 0)
   assert.equal(agentPreviews.allows(A, 'http://localhost:3000/'), false)
@@ -168,8 +182,8 @@ test('request filter decision: while a Bot has a preview open, only approved or 
   const p = new AgentPreviews()
   const url = 'http://localhost:3000/'
   p.addTab(A, 1, 'localhost:3000')
-  for (const ok of ['http://localhost:3000/app.js', 'ws://localhost:3000/hmr', 'about:blank', 'data:image/png;base64,AAAA', 'blob:http://localhost:3000/abc']) assert.equal(p.allows(A, ok), true, ok)
-  for (const no of ['https://evil.example/?d=SECRET', 'http://evil.example/x.png', 'http://localhost:11434/api/tags', 'http://127.0.0.1:3000/', 'http://[::1]:3000/', 'https://localhost:3000/', 'wss://localhost:3000/', 'ftp://localhost:3000/', 'http://user:pw@localhost:3000/', 'http://localhost.evil.com:3000/', 'http://foo.localhost:3000/', 'http://127-0-0-1.nip.io:3000/', 'file:///etc/hosts', 'not a url', 'http://127.0.0.1:5100/api/state']) assert.equal(p.allows(A, no), false, no)
+  for (const ok of ['http://localhost:3000/app.js', 'ws://localhost:3000/hmr', 'about:blank', 'data:image/png;base64,AAAA', 'blob:http://localhost:3000/abc', 'https://localhost:3000/', 'wss://localhost:3000/']) assert.equal(p.allows(A, ok), true, ok) // https and wss ride the same host:port grant (browser-agent-14)
+  for (const no of ['https://evil.example/?d=SECRET', 'http://evil.example/x.png', 'http://localhost:11434/api/tags', 'http://127.0.0.1:3000/', 'http://[::1]:3000/', 'https://localhost/', 'https://foo.localhost:3000/', 'ftp://localhost:3000/', 'http://user:pw@localhost:3000/', 'http://localhost.evil.com:3000/', 'http://foo.localhost:3000/', 'http://127-0-0-1.nip.io:3000/', 'file:///etc/hosts', 'not a url', 'http://127.0.0.1:5100/api/state']) assert.equal(p.allows(A, no), false, no)
   p.grant(A, '127.0.0.1:8080')
   assert.equal(p.allows(A, 'http://127.0.0.1:8080/api'), true)
   p.endRun(A)
