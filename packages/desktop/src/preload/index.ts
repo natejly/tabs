@@ -107,6 +107,7 @@ const api: DesktopApi = {
     },
     clearSiteData: (origin, profile) => ipcRenderer.invoke('web:clearSiteData', origin, profile),
     clearCache: (profile) => ipcRenderer.invoke('web:clearCache', profile),
+    passkeyStatus: () => ipcRenderer.invoke('web:passkeyStatus'),
   },
   downloads: {
     list: () => ipcRenderer.invoke('downloads:list'),
@@ -156,6 +157,7 @@ const api: DesktopApi = {
     runSite: (g, profile, source) => ipcRenderer.invoke('chromeOwner:runSite', g, profile, source),
     sites: (q) => ipcRenderer.invoke('chromeOwner:sites', q),
     favorites: () => ipcRenderer.invoke('chromeOwner:favorites'),
+    bookmarkRows: () => ipcRenderer.invoke('chromeOwner:bookmarkRows'),
     home: () => ipcRenderer.invoke('chromeOwner:home'),
     top: () => ipcRenderer.invoke('chromeOwner:top'),
     history: (q) => ipcRenderer.invoke('chromeOwner:history', q),
@@ -252,6 +254,7 @@ const api: DesktopApi = {
   popOut: (item) => ipcRenderer.invoke('desktop:popOut', item),
   dock: (item) => ipcRenderer.invoke('desktop:dock', item),
   onDock: (cb) => sub('desktop:dock', (raw: unknown) => { const item = parsePopItem(raw); if (item) cb(item) }),
+  bookmarksMenu: (items, bar) => ipcRenderer.send('bookmarks:menu', items, bar),
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
   },
