@@ -2,7 +2,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { api, bytes, CliError, flags, ms, out, printJson, sinceOf, type Conn, type Global } from './client.js'
+import { api, bytes, CliError, err, flags, ms, out, printJson, sinceOf, type Conn, type Global } from './client.js'
 import { runningDaemon } from '../control.js'
 
 interface Db { path: string; bytes: number; walBytes: number; freePages: number; reclaimableBytes: number; suggested: boolean; freeDiskBytes: number }
@@ -132,7 +132,17 @@ export async function feedback(argv: readonly string[], g: Global, c: () => Prom
 // ---- browser ----------------------------------------------------------------------------------------------------------------
 export async function browser(argv: readonly string[], _g: Global, c: () => Promise<Conn>): Promise<number> {
   const [sub, ...rest] = argv
-  if (sub !== 'open') { out('tabs browser open <url> [--bot <id> | --thread <id>]\n  Opens the page in a Bot\'s browser in Tabs (the main Bot by default). Works as the BROWSER command.'); return sub ? 2 : 0 }
+  if (sub === 'setup') { // download Chromium on the server computer when it has no Chrome
+    const conn = await c()
+    type S = { state: string; output: string; hint?: string }
+    let r = await api<S>(conn, 'POST', '/api/boathouse-browser/setup', {})
+    for (let i = 0; r.state === 'running' && i < 600; i++) { await new Promise((x) => setTimeout(x, 1000)); r = await api<S>(conn, 'GET', '/api/boathouse-browser/setup') }
+    if (r.state === 'ready') { out('A browser is ready on the server computer.'); return 0 }
+    err(r.output.trim() || 'Chromium did not download.')
+    if (r.hint) err(`On Linux the browser also needs system libraries: ${r.hint}`)
+    return 1
+  }
+  if (sub !== 'open') { out('tabs browser open <url> [--bot <id> | --thread <id>]\n  Opens the page in a Bot\'s browser in Tabs (the main Bot by default). Works as the BROWSER command.\ntabs browser setup\n  Downloads Chromium (about 120 MB) on the server computer when it has no Chrome, so Bots can browse there.'); return sub ? 2 : 0 }
   const f = flags(rest, { options: { bot: { type: 'string' }, thread: { type: 'string' } } })
   const url = f.positionals[0]
   if (!url || !/^https?:\/\//i.test(url)) throw new CliError('Usage: tabs browser open <http(s) url>')

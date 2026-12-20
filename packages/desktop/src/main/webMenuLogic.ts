@@ -79,13 +79,19 @@ export const isDevToolsKey = (i: { type: string; code: string; meta: boolean; co
 export const isPrintKey = (i: { type: string; code: string; meta: boolean; control: boolean; alt: boolean; shift: boolean }, mac: boolean): boolean =>
   i.type === 'keyDown' && i.code === 'KeyP' && !i.alt && !i.shift && (mac ? i.meta && !i.control : i.control && !i.meta)
 
-export type DevKey = 'toggle' | 'console' | 'source'
-/** Chrome's developer chords: F12 / ⌥⌘I (Ctrl+Shift+I) toggle DevTools, ⌥⌘J (Ctrl+Shift+J) the console, ⌥⌘U (Ctrl+U) view source. */
+export type DevKey = 'toggle' | 'console' | 'source' | 'inspect'
+/** What the app menu and the three-dot menu can ask of one owner tab, beyond the keys: Save Page As and Save as PDF. */
+export type WebDev = DevKey | 'save-page' | 'save-pdf'
+export const WEB_DEV: readonly WebDev[] = ['toggle', 'console', 'source', 'inspect', 'save-page', 'save-pdf']
+/** A page title as a file name. */
+export const fileNameOf = (title: string, ext: string): string => `${(title.trim() || 'page').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120)}.${ext}`
+/** Chrome's developer chords: F12 / ⌥⌘I (Ctrl+Shift+I) toggle DevTools, ⌥⌘J (Ctrl+Shift+J) the console, ⌥⌘U (Ctrl+U) view source, ⌥⌘C (mac) the element picker. */
 export const devKeyAction = (i: { type: string; code: string; key?: string; meta: boolean; control: boolean; alt: boolean; shift: boolean }, mac: boolean): DevKey | null => {
   if (i.type !== 'keyDown') return null
   if (i.code === 'F12' && !i.meta && !i.control && !i.alt && !i.shift) return 'toggle'
   if (isDevToolsKey(i, mac)) return 'toggle'
   if (i.code === 'KeyJ' && (mac ? i.meta && i.alt && !i.control : i.control && i.shift && !i.alt)) return 'console'
+  if (i.code === 'KeyC' && mac && i.meta && i.alt && !i.control && !i.shift) return 'inspect' // Chrome's element picker; Ctrl+Shift+C stays the coding chord
   if (i.code === 'KeyU' && (mac ? i.meta && i.alt && !i.control : i.control && !i.shift && !i.alt)) return 'source'
   return null
 }

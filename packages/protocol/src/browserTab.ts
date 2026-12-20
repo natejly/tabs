@@ -9,6 +9,14 @@ export type BrowserServerMsg =
   | { t: 'state'; running: boolean; held: boolean; handoff: boolean; visible: boolean; url: string; title: string; site: string; allowed: boolean; canBack: boolean; canForward: boolean; steps: BrowserStep[]; /** The Bot's browser is a tab in this app, not a screencast. */ desktop?: boolean; /** The tab the Bot last acted on (relay target id `t<webContentsId>`), desktop only. */ tabId?: string; /** Every tab of this Bot the owner holds (relay ids), so one held tab never reads as the whole Bot being held. */ heldTabs?: string[]; /** Tabs a Bot has claimed: exclusive, no other Bot drives them. */ claimedTabs?: string[] }
   /** One JPEG frame (base64). `w`/`h`: the page viewport in CSS pixels, which is what input coordinates use. */
   | { t: 'frame'; w: number; h: number; data: string }
+  /** A JS dialog (alert, confirm, prompt, leave-page) blocks the page until answered; `open` false: it closed (answered here, by the Bot or by the page). Strings are page data. */
+  | { t: 'dialog'; open: boolean; kind?: 'alert' | 'confirm' | 'prompt' | 'beforeunload'; message?: string; prompt?: string }
+  /** The options of a native select the owner clicked (headless Chromium draws no popup): answer with `pick`. */
+  | { t: 'select'; multiple: boolean; options: { label: string; selected: boolean; disabled: boolean }[] }
+  /** The page asked for files (a file input was clicked): upload them with POST .../chooser, or `chooser-cancel`. */
+  | { t: 'chooser'; open: boolean; multiple?: boolean }
+  /** The page copied text (a copy event or a copy button): the viewer may put it on its own clipboard. */
+  | { t: 'copied'; text: string }
 
 export type MouseButton = 'left' | 'middle' | 'right'
 /** Client -> server. `input` and `nav` are dropped unless the owner holds the browser. */
@@ -19,8 +27,14 @@ export type BrowserClientMsg =
   | { t: 'key'; type: 'down' | 'up'; key: string; vk: number; mods: number; text?: string }
   | { t: 'text'; text: string }
   | { t: 'nav'; op: 'back' | 'forward' | 'reload' | 'go'; url?: string }
+  | { t: 'dialog'; accept: boolean; text?: string }
+  | { t: 'pick'; index: number[] }
+  | { t: 'chooser-cancel' }
 
 export const MAX_TEXT = 10_000
+/** Streamed tabs: the most files, and the most bytes each, one file chooser takes. */
+export const CHOOSER_MAX_FILES = 20
+export const CHOOSER_MAX_BYTES = 100 * 1024 * 1024
 const MAX_COORD = 50_000
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
 const coord = (n: unknown): number | undefined => (finite(n) && Math.abs(n) <= MAX_COORD ? Math.round(n * 100) / 100 : undefined)
