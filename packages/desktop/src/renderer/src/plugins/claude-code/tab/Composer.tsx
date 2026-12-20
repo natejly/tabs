@@ -1,5 +1,5 @@
 import { askSide } from './SideChat'
-import { engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeMentionModel, type CodeMentionPr, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeMentionMachine, type CodeMentionModel, type CodeMentionPr, type CodeMentionProject, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
@@ -29,7 +29,7 @@ import { ReviewChips } from './ReviewChips'
 import { tabApi } from './api'
 import { gitCommit, gitPr } from './gitCommands'
 import { ContinueDialog, openSession } from './Handoff'
-import { keptModels, keptPrs, keptSessions, mentionRows, prAt, prRows, sessionToken } from './mentions'
+import { chatLinkId, keptModels, keptPrs, keptSessions, mentionRows, prAt, prRows, sessionToken } from './mentions'
 import { DeleteScratchDialog, TurnIntoProjectDialog } from './ScratchActions'
 import { limitUntil } from '../status'
 import { enforcesAsk } from './model'
@@ -77,6 +77,7 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
  */
 /** A Files-tree row dragged onto the composer carries its worktree path under this type (Files.tsx). */
 const TREE_FILE = 'application/x-tabs-file'
+const SESSION_DRAG = 'text/x-session', SESSION_TITLE = 'text/x-session-title' // set by the Sessions list row
 export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopping, onView, busy, queued, onSendQueued }: {
   s: CodeSession
   /** Up arrow in an empty box: take the newest waiting message back for editing (absent: nothing waits). */ editLast?(): void
@@ -105,6 +106,9 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const [caret, setCaret] = useState(0)
   const [refs, setRefs] = useState<string[]>([])
   const [mods, setMods] = useState<CodeMentionModel[]>([]) // the @ list's third group: models, to steer delegation
+  const [projs, setProjs] = useState<CodeMentionProject[]>([]) // the @ list's Projects group: a pick inserts the folder path
+  const [machs, setMachs] = useState<CodeMentionMachine[]>([]) // the @ list's Computers group
+  const [pickedMachs, setPickedMachs] = useState<{ id: string; token: string }[]>([])
   const [pickedModels, setPickedModels] = useState<string[]>([])
   const [prs, setPrs] = useState<CodeMentionPr[] | null>(null) // the # list
   const [pickedPrs, setPickedPrs] = useState<number[]>([])
@@ -144,9 +148,9 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const slashQ = hush || at || hash || dollar || expand ? undefined : slashQuery(text)
   const cmds = slashQ !== undefined ? filterCommands(all, slashQ) : []
   useEffect(() => { // the @ list: the worktree's files (secrets are never in it), re-asked as the word changes
-    if (!at) { setFiles(null); setSess([]); setMods([]); return }
+    if (!at) { setFiles(null); setSess([]); setMods([]); setProjs([]); setMachs([]); return }
     let dead = false
-    const t = setTimeout(() => void tabApi.files(s.id, at.query).then((r) => { if (!dead) { setFiles(r.files); setSess(r.sessions ?? []); setMods(r.models ?? []); setPick(0) } }).catch(() => { if (!dead) { setFiles([]); setSess([]); setMods([]) } }), 120)
+    const t = setTimeout(() => void tabApi.files(s.id, at.query).then((r) => { if (!dead) { setFiles(r.files); setSess(r.sessions ?? []); setMods(r.models ?? []); setProjs(r.projects ?? []); setMachs(r.machines ?? []); setPick(0) } }).catch(() => { if (!dead) { setFiles([]); setSess([]); setMods([]) } }), 120)
     return () => { dead = true; clearTimeout(t) }
   }, [at?.query, !!at, s.id]) // eslint-disable-line react-hooks/exhaustive-deps -- `at` is derived from the two it names
   useEffect(() => { // the # list: open pull requests, re-asked as the word changes
@@ -155,7 +159,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     const t = setTimeout(() => void tabApi.prs(s.id, hash.query).then((r) => { if (!dead) { setPrs(r.prs); setPick(0) } }).catch(() => { if (!dead) setPrs([]) }), 150)
     return () => { dead = true; clearTimeout(t) }
   }, [hash?.query, !!hash, s.id]) // eslint-disable-line react-hooks/exhaustive-deps -- `hash` is derived from the two it names
-  const rows: Row[] = hash && prs ? prRows(prs) : at && files ? mentionRows(files, sess, mods) : dollar ? dollarHits.map((c) => ({ key: `skill:${c.name}`, label: `$${c.name}${c.label ? ` · ${c.label}` : ''}`, desc: `${c.desc}${c.invoke === 'user' ? ' (you only)' : ''}${c.scope === 'repo' ? ' · project' : ''}` })) : expand ? expandHits.map((c) => ({ key: `expand:${c.name}`, label: `:${c.name}`, desc: `Paste its instructions: ${c.desc}` })) : slashQ !== undefined ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
+  const rows: Row[] = hash && prs ? prRows(prs) : at && files ? mentionRows(files, sess, mods, projs, machs) : dollar ? dollarHits.map((c) => ({ key: `skill:${c.name}`, label: `$${c.name}${c.label ? ` · ${c.label}` : ''}`, desc: `${c.desc}${c.invoke === 'user' ? ' (you only)' : ''}${c.scope === 'repo' ? ' · project' : ''}` })) : expand ? expandHits.map((c) => ({ key: `expand:${c.name}`, label: `:${c.name}`, desc: `Paste its instructions: ${c.desc}` })) : slashQ !== undefined ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
   const open = !!(dollar && dollarHits.length) || !!(expand && expandHits.length) || !!(hash && prs?.length) || !!(at && files) || (slashQ !== undefined && !!cmds.length)
   const choose = (i: number) => {
     const r = rows[i]
@@ -178,10 +182,12 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       const c = hash.start + word.length + 1
       requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(c, c); setCaret(c) })
     } else if (at) {
-      const word = r.key.startsWith('session:') || r.key.startsWith('model:') ? r.label : `@${r.key}` // a session mention reads as its title; a file as its path
+      const word = r.key.startsWith('session:') || r.key.startsWith('model:') || r.key.startsWith('machine:') ? r.label : r.key.startsWith('project:') ? r.key.slice(8) : `@${r.key}` // a session mention reads as its title; a file as its path
       const next = `${text.slice(0, at.start)}${word} ${text.slice(caret)}`
       setText(next); setFiles(null)
       if (r.key.startsWith('session:')) setPicked((a) => (a.some((x) => x.id === r.key.slice(8)) ? a : [...a, { id: r.key.slice(8), token: sessionToken(r.desc ?? '') }]))
+      else if (r.key.startsWith('machine:')) setPickedMachs((a) => (a.some((x) => x.id === r.key.slice(8)) ? a : [...a, { id: r.key.slice(8), token: r.label.slice(1) }]))
+      else if (r.key.startsWith('project:')) { /* the folder path is the whole mention: plain text, nothing attached */ }
       else if (r.key.startsWith('model:')) setPickedModels((a) => (a.includes(r.key.slice(6)) ? a : [...a, r.key.slice(6)]))
       else setRefs((a) => (a.includes(r.key) ? a : [...a, r.key]))
       const c = at.start + word.length + 1
@@ -252,12 +258,12 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     const msg = withReviews(skillForEngine(t, s.engine, skillNames), reviews), sentReviews = reviews.length
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
     const others = [...new Set([...keptSessions(t, picked), ...reviews.flatMap((r) => (r.from ? [r.from] : []))])]
-    const models = keptModels(t, pickedModels), prNums = keptPrs(t, pickedPrs)
+    const machines = keptSessions(t, pickedMachs), models = keptModels(t, pickedModels), prNums = keptPrs(t, pickedPrs)
     // Words alone clear at once so the next message can be typed and sent while this one is in flight; a refusal puts them back unless something new was typed. Attachments keep the old order: cleared only once accepted.
-    const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}), ...(models.length ? { models } : {}), ...(prNums.length ? { prs: prNums } : {}) }
-    if (att.ids.length) { if (await onSend(msg, steer, extras)) { if (next) openNext(); clearSent(s.id); setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.clear(); att.setNotice(null) }; return }
+    const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}), ...(models.length ? { models } : {}), ...(prNums.length ? { prs: prNums } : {}), ...(machines.length ? { machines } : {}) }
+    if (att.ids.length) { if (await onSend(msg, steer, extras)) { if (next) openNext(); clearSent(s.id); setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); setPickedMachs([]); att.clear(); att.setNotice(null) }; return }
     const [r0, p0] = [refs, picked]
-    setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.setNotice(null); if (sentReviews) clearSent(s.id)
+    setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); setPickedMachs([]); att.setNotice(null); if (sentReviews) clearSent(s.id)
     if (!(await onSend(msg, steer, extras))) { for (const { id: _id, ...r } of reviews) addReview(s.id, r); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } else if (next) openNext() // the words stay in the transcript as a failed send with Retry
   }
   const stash = useComposerStash({
@@ -271,8 +277,16 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       if (expired) att.setNotice(`${expired} stashed file${expired === 1 ? '' : 's'} expired after 24 hours: attach again.`)
       area.current?.focus()
     },
-    clear: () => { setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.clear(); att.setNotice(null) },
+    clear: () => { setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); setPickedMachs([]); att.clear(); att.setNotice(null) },
   })
+  /** A thread reference (dragged from the Sessions list, or resolved from a pasted chat link): `@title` in the box, the session's record rides the send. */
+  const mentionSession = (id: string, title: string) => {
+    if (id === s.id) return
+    const token = sessionToken(title)
+    setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}@${token} `)
+    setPicked((a) => (a.some((x) => x.id === id) ? a : [...a, { id, token }]))
+    area.current?.focus()
+  }
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const takeRef = useRef(take); takeRef.current = take
   useEffect(() => on('code-add-files', (d) => { const r = d as { sessionId: string; files: File[] }; if (r.sessionId === s.id) takeRef.current(r.files) }), [s.id])
@@ -281,7 +295,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
     <ComposerShell
-      className="ct-composer" barClass="ct-bar" dragging={dragging} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(TREE_FILE)) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); const tree = e.dataTransfer.getData(TREE_FILE); if (tree) { e.preventDefault(); setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}@${tree} `); area.current?.focus(); return } if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}
+      className="ct-composer" barClass="ct-bar" dragging={dragging} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(TREE_FILE) || e.dataTransfer.types.includes(SESSION_DRAG)) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); const sid = e.dataTransfer.getData(SESSION_DRAG); if (sid) { e.preventDefault(); mentionSession(sid, e.dataTransfer.getData(SESSION_TITLE) || 'session'); return } const tree = e.dataTransfer.getData(TREE_FILE); if (tree) { e.preventDefault(); setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}@${tree} `); area.current?.focus(); return } if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}
       top={<>
       {open && <Picker rows={rows} active={pick} onPick={choose} label={dollar || expand ? 'Skills' : hash ? 'Pull requests' : at ? 'Files, sessions and models' : 'Commands'} testid={at || hash ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
@@ -313,7 +327,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
         placeholder={limit ? 'Queue a message for when the limit lifts' : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
         onText={(v, c) => { setText(v); setCaret(c); setHush(false) }}
         onCaret={setCaret}
-        onPaste={(e) => { const rv = pastedReview(e); if (rv) { e.preventDefault(); addReview(s.id, rv); return } const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } else pasted.paste(e, pasteInline.current) }}
+        onPaste={(e) => { const chat = chatLinkId(e.clipboardData.getData('text/plain')); if (chat) { e.preventDefault(); void tabApi.files(s.id, '', chat).then((r) => { const o = r.sessions?.[0]; if (o) mentionSession(o.id, o.title); else att.setNotice('No session of this repo for that chat link.') }).catch((er) => att.setNotice(errText(er))); return } const rv = pastedReview(e); if (rv) { e.preventDefault(); addReview(s.id, rv); return } const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } else pasted.paste(e, pasteInline.current) }}
         onKeyDown={(e) => {
           const dk = dictOn ? dictateShortcut(e, mac, getDictation().target === dictId) : null
           if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', dictId); return }

@@ -21,9 +21,9 @@ test('kindOfName: case, dots, no extension, lookalikes', () => {
   assert.equal(kindOfName('a.pdfx'), undefined)
   assert.equal(kindOfName(''), undefined)
   assert.equal(kindOfName('x.svg'), undefined)
-  assert.equal(kindOfName('x.html'), undefined)
+  assert.equal(kindOfName('x.html'), 'text') // html is attachable now: the viewer shows it rendered in a script-less frame, or as source
   assert.equal(kindOfName('x.pptx'), 'pptx')
-  assert.ok(!ACCEPT.includes('.svg') && !ACCEPT.includes('.html'))
+  assert.ok(!ACCEPT.includes('.svg'))
 })
 
 test('checkUpload: no size or count cap, only the type is checked', () => {
