@@ -160,6 +160,9 @@ function Tab({ item, on, peer, grouped, selected, onSelect, onDropTab, onNudge, 
 }
 
 /** The Browser segment's tab strip: web pages only. New tab (Open or ⌘T), × or middle-click or ⌘W to close, drag to reorder, and it scrolls (wheel or trackpad) once the tabs reach their minimum width, and the active tab is always scrolled into view. */
+/** Chrome drops every tab separator from this many tabs on (kTabStripDeclutterMinTabsForSeparatorHide, chrome-visual-020). */
+export const SEPARATORS_HIDE_AT = 20
+
 export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The new-tab control: it follows the scroller (which shrinks to its chips), so it sits right after the last chip and never covers a tab once they overflow. */ end?: ReactNode }) {
   const { tabs, active } = useStripTabs(bots)
   const close = useCloseItem()
@@ -304,7 +307,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const join = (gid: string, tabId: string) => { const g = groups.find((x) => x.id === gid); if (g) setOrder(placeInGroup(ids, g, tabId)); addToGroup(gid, tabId) }
   const bg = bubble ? groups.find((g) => g.id === bubble.id) : undefined
   return (
-    <div className="bs" ref={root} data-testid="browser-strip" onMouseLeave={() => root.current && releaseWidths(root.current)}>
+    <div className="bs" ref={root} data-testid="browser-strip" data-many={tabs.length >= SEPARATORS_HIDE_AT || undefined} onMouseLeave={() => root.current && releaseWidths(root.current)}>
       <div className="bs-scroll" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME) || e.dataTransfer.types.includes('text/uri-list') || e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && !e.defaultPrevented) { e.preventDefault(); apply(planTabDrop(ids, pair, from, null), from, null) } else if (!from && !e.defaultPrevented && e.dataTransfer.files.length && dropFile([...e.dataTransfer.files])) e.preventDefault(); else if (!from && !e.defaultPrevented) { const url = e.dataTransfer.getData('text/uri-list').split('\n').find((l) => /^https?:\/\//i.test(l.trim()))?.trim(); if (url) { e.preventDefault(); openWebTab(tabs.find((t) => t.kind === 'web')?.botId ?? tabs[0]?.botId ?? '', url) } } }} onWheel={wheelX}>
       {mine.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs">{row(mine)}</div>}
       </div>

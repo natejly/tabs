@@ -397,7 +397,7 @@ test('owner terminal websocket: a paired device is refused at the upgrade, the o
   const rec = { id: 's1', cwd: wt }
   const flags = { halted: false, off: false }
   const ctx = {
-    cfg: { dataRoot }, audit: { log() {} }, settings: { get: () => ({ halted: flags.halted }) },
+    cfg: { dataRoot }, audit: { log() {} }, settings: { get: () => ({ halted: flags.halted }), pluginSetting: () => false }, // sharing is off by default: a paired phone stays out
     store: () => ({ get: () => rec, list: () => [rec] }),
     plugins: { isOff: () => flags.off, list: () => [{ id: 'd', principal: (_c: unknown, t: string) => (t === 'dev' ? { kind: 'device', deviceId: 'p', platform: 'ios' } : undefined) }] },
   } as unknown as Ctx

@@ -1,4 +1,5 @@
 import os from 'node:os'
+import { loadNote } from '../health/host.js'
 import path from 'node:path'
 import type { CodeEngineId, CodeEvent, CodeForge, CodeRepo, EngineProfile } from '@boathouse/protocol'
 import { z } from 'zod'
@@ -474,7 +475,7 @@ export const codeTools: ToolDef[] = [
       const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again in a few minutes, do not give up on the task; this cannot be overridden from here.`
       if (bypass) auditMode(c.ctx, s, BYPASS, c.t.agent.id, 'start')
-      return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}${bypass ? ' in bypass-permissions mode (no approval cards)' : ''}${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}${s.profile ? ` (${s.profile.name} account)` : ''}. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends, fails, is stopped by the owner or waits on the owner, they are notified directly with measured facts and you are woken to tell them in plain words: do not poll. Use code_status only when the owner asks.`
+      return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}${bypass ? ' in bypass-permissions mode (no approval cards)' : ''}${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}${s.profile ? ` (${s.profile.name} account)` : ''}. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends, fails, is stopped by the owner or waits on the owner, they are notified directly with measured facts and you are woken to tell them in plain words: do not poll. Use code_status only when the owner asks.${await loadNote(c.ctx, s.machineId).catch(() => '')}`
       } finally { if (i.action === 'start') startApproved.delete(startKey(c.t.agent.id, i)) } // an early return (an Allow card, a clash, an account problem) must not leave the approval behind for a later start
     },
   },

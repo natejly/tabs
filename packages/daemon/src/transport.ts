@@ -1,4 +1,4 @@
-import { UC_SAFETY_POLL_MS, type PermissionLevel, type RequestFrame, type ResponseFrame, type UcHelloRequest, type UcPollResponse } from '@boathouse/protocol'
+import { UC_SAFETY_POLL_MS, type PermissionLevel, type RequestFrame, type ResponseFrame, type HostLoad, type UcHelloRequest, type UcPollResponse } from '@boathouse/protocol'
 import { describeError } from './errors.js'
 
 export interface SseEvent { event: string; data: string }
@@ -37,6 +37,8 @@ export interface TransportOpts {
   credential: string
   machineId: string
   hello: () => UcHelloRequest
+  /** This computer's load, sent with every poll (host pressure). */
+  load?: () => Promise<HostLoad | undefined>
   signal: AbortSignal
   safetyPollMs?: number
   watchStallMs?: number // reconnect if the stream is silent this long (server heartbeats every 10 s)
@@ -240,7 +242,8 @@ export function createTransport(o: TransportOpts) {
       do {
         again = false
         const sent = acks
-        const { requests } = await post<UcPollResponse>('/uc/poll', { ackIds: sent, limit: 20 })
+        const load = await o.load?.().catch(() => undefined)
+        const { requests } = await post<UcPollResponse>('/uc/poll', { ackIds: sent, limit: 20, ...(load ? { load } : {}) })
         acks = acks.filter((a) => !sent.includes(a))
         for (const q of requests) {
           acks.push(q.id) // acked on the next poll

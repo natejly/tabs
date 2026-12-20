@@ -25,8 +25,9 @@ import { useHandedTabs } from '../lib/handedTabs'
 import { useOwnerDriving } from '../lib/ownerDriving'
 import { takeBack } from '../lib/handOff'
 import { showToast } from '../lib/toast'
+import { isRecording, startRecording, stopRecording } from '../lib/tabRecorder'
 import { Button, Combobox, ContextMenu, Tip } from '../ui'
-import { DEVICES, clampSize, rotate, type Appearance, type DeviceSize } from '../../../shared/devices'
+import { DEVICES, clampSize, deviceByName, lockedSize, nudge, rotate, type Appearance, type DeviceSize } from '../../../shared/devices'
 import { useLinkBubble, useWebToast } from '../lib/linkBubble'
 import { InfoBar } from './InfoBar'
 import { siteOfUrl, webLabel } from '../../../shared/webUrl'
@@ -142,6 +143,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [audible, setAudible] = useState(false)
   const [muted, setMuted] = useState(false)
   const [crashed, setCrashed] = useState(false)
+  const [recording, setRecording] = useState(false) // this tab is being recorded to a video file (lib/tabRecorder.ts)
   const [capture, setCapture] = useState(false) // the page was allowed camera, microphone or screen: the chip shows a recording dot until it navigates away
   const crashes = useRef<number[]>([])
   const [failMore, setFailMore] = useState<{ code: string; host: string } | null>(null) // the Chrome-style ERR_ line under the plain reason
@@ -158,7 +160,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const handed = useHandedTabs()
   const guestId = (): number | null => { try { return ready.current && wv.current ? wv.current.getWebContentsId() : null } catch { return null } }
   const gid = guestId()
-  useEffect(() => { if (gid !== null) void window.desktop.botweb?.ownerTab(gid, tab.botId) }, [gid, tab.botId]) // which Bot's tab set this page is in: scopes what that Bot is told about the owner's tabs
+  useEffect(() => { if (gid === null) return; void window.desktop.botweb?.ownerTab(gid, tab.botId); void window.desktop.chromeOwner?.tabBot(gid, tab.botId) }, [gid, tab.botId]) // which Bot's tab set this page is in: scopes what that Bot is told about the owner's tabs
   const driver = gid !== null ? agents.find((a) => a.id === handed.get(gid)) : undefined // the Bot driving this very tab, if any
   const you = useOwnerDriving(gid) // the owner is using it: the Bot is paused (the tab stays the owner's to use while a Bot drives)
   // A driven page moves out of the owner's tabs into that Bot's group, and home again when the drive ends: same item, same webview, so nothing reloads.
@@ -263,7 +265,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       else if (d === 'zoom-in' || d === 'zoom-out' || d === 'zoom-reset') { const g = el?.getWebContentsId(); if (g !== undefined) void window.desktop.web?.zoom(g, d === 'zoom-in' ? 'in' : d === 'zoom-out' ? 'out' : 'reset') }
       else if (d === 'find') openFind()
       else if (d === 'find-next' || d === 'find-prev' || d === 'find-sel') findAct.current(d === 'find-next' ? 'next' : d === 'find-prev' ? 'prev' : 'sel')
-      else if ((d === 'console' || d === 'source') && el) void window.desktop.web?.dev(el.getWebContentsId(), d)
+      else if (d === 'inspect-pick' && el) void window.desktop.web?.dev(el.getWebContentsId(), 'inspect')
+      else if ((d === 'console' || d === 'source' || d === 'save-page' || d === 'save-pdf') && el) void window.desktop.web?.dev(el.getWebContentsId(), d)
     } catch { /* not ready */ }
   }), []) // eslint-disable-line react-hooks/exhaustive-deps
   const sync = useCallback(() => {
@@ -315,7 +318,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     const el = wv.current
     if (!el) return
     const on: [string, (e: Event) => void][] = [
-      ['dom-ready', () => { ready.current = true; if (pending.current) { const u = pending.current; pending.current = null; el.loadURL(u).catch(() => {}) } sync() }],
+      ['dom-ready', () => { ready.current = true; if (defAppearance.current !== 'system') { const m = defAppearance.current as Appearance; defAppearance.current = 'system'; const g = el.getWebContentsId(); void window.desktop.web?.appearance(g, m).then((ok) => { if (ok) setAppearanceState(m) }).catch(() => {}) } if (pending.current) { const u = pending.current; pending.current = null; el.loadURL(u).catch(() => {}) } sync() }],
       ['did-start-loading', () => { setLoading(true); setCrashed(false) }],
       ['update-target-url', (e) => setTarget((e as Event & { url?: string }).url ?? '')], ['did-start-navigation', () => setTarget('')],
       ['media-started-playing', () => setAudible(true)], ['media-paused', () => setAudible(false)],
@@ -433,7 +436,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [picking, setPicking] = useState(false)
   const stopPick = useCallback(() => setPicking(false), [])
   useEffect(() => { if (!focused || loading || fail) setPicking(false) }, [focused, loading, fail, url])
-  const picked = async (picked0?: PickedElement, ann?: Annotation, shot?: ImageInput) => {
+  const picked = async (picked0?: PickedElement, ann?: Annotation, shot?: ImageInput, send?: boolean) => {
     setPicking(false)
     const el: PickedElement | undefined = picked0 && fsrc ? { ...picked0, url: fileAddr, file: filePathOf(fsrc) } : picked0 // a file page: the element names its file (set here, never taken from the page)
     if (el && !ann && fsrc?.kind === 'path' && fsrc.sessionId) { // the file belongs to a Claude Code session: file, selector and element go into its composer
@@ -451,6 +454,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     rememberWebBot(bot.id)
     if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
     select(bot.id); emit('focus-composer', { at: Date.now() })
+    if (send) setTimeout(() => emit('composer-send', { agentId: bot.id }), 300) // the chip and image land in the composer first
   }
   const openHand = () => { if (!onDefault) { toast(handRefusal(profile)); return } if (fsrc) { toast('This page is a file in Tabs, so a Bot\u2019s browser cannot open it. Use Ask instead.'); return } setPop(false); setSheet(true) }
   // "Ask <Bot> about this page": the page rides on that Bot's composer, which gets the chat and focus (a narrow window gives the chat back the whole window).
@@ -503,13 +507,18 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   // The toolbar is the top rail's one row: this page publishes its address, state and actions for it (lib/webBar.ts).
   const act = useRef<WebBar['act'] | null>(null)
   // Device toolbar (CSS size only) and the per-tab colour scheme; the Bot's resize and appearance actions use the same ideas on its own tabs.
-  const [deviceBar, setDeviceBar] = useState(false)
-  const [device, setDevice] = useState<DeviceSize | null>(null)
+  const [dflt] = useState(() => deviceByName(settings.browserDevice)) // Settings > Browser: what a new tab's device toolbar starts as
+  const [deviceBar, setDeviceBar] = useState(!!dflt)
+  const [device, setDevice] = useState<DeviceSize | null>(dflt)
+  const [lock, setLock] = useState(false) // aspect-ratio lock: typed and dragged sizes keep w/h
+  const ratio = useRef(1)
+  const size = (w: number, h: number, changed?: 'w' | 'h') => setDevice(lock && changed ? lockedSize(ratio.current, w, h, changed) : clampSize(w, h))
   const [appearance, setAppearanceState] = useState<Appearance>('system')
+  const defAppearance = useRef(settings.browserAppearance ?? 'system') // Settings > Browser: the colour scheme a new tab starts with
   const drag = (e: React.PointerEvent) => {
     if (!device) return
     const from = { x: e.clientX, y: e.clientY, ...device }
-    const move = (m: PointerEvent) => setDevice(clampSize(from.w + m.clientX - from.x, from.h + m.clientY - from.y))
+    const move = (m: PointerEvent) => size(from.w + m.clientX - from.x, from.h + m.clientY - from.y, 'w')
     const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
   }
@@ -532,28 +541,49 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     clearCookies: () => { let o = ''; try { o = new URL(url).origin } catch { /* no address */ } if (o) void window.desktop.web?.clearSiteData(o, profileOfTab(tab.ref)).then(() => toast('Cleared cookies and site data for this site')).catch(() => toast('Could not clear the site data')) },
     clearCache: () => void window.desktop.web?.clearCache(profileOfTab(tab.ref)).then(() => toast('Cleared the cache')).catch(() => toast('Could not clear the cache')),
     viewSource: () => { try { const el = wv.current as unknown as { getWebContentsId(): number } | null; if (el) void window.desktop.web?.dev(el.getWebContentsId(), 'source') } catch { /* not ready */ } },
+    savePage: () => { try { const el = wv.current as unknown as { getWebContentsId(): number } | null; if (el) void window.desktop.web?.dev(el.getWebContentsId(), 'save-page') } catch { /* not ready */ } },
+    savePdf: () => { try { const el = wv.current as unknown as { getWebContentsId(): number } | null; if (el) void window.desktop.web?.dev(el.getWebContentsId(), 'save-pdf') } catch { /* not ready */ } },
     fill: (id) => { const l = saved.find((x) => x.id === id); if (l) void fillLogin(l) },
     stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
     ask: () => void askBot(), hand: openHand,
     zoom: (op) => zoomBy(op),
     toggleDevice: () => setDeviceBar((o) => { if (o) setDevice(null); return !o }),
-    capture: () => {
+    record: () => {
       const g = guestId()
-      void (g === null ? Promise.resolve(null) : window.desktop.web!.capture(g)).then((f) => {
-        if (!f) return toast('Could not capture this page')
-        showToast('Screenshot saved', { ms: 8000, action: { label: 'Reveal', run: () => void window.desktop.revealPath(f).catch(() => {}) } })
-        void navigator.clipboard?.writeText(f).catch(() => {}) // the path, ready to paste
+      if (g === null) return
+      if (isRecording(g)) {
+        void stopRecording(g).then((r) => {
+          setRecording(false)
+          if (!r.ok) return toast(r.error)
+          showToast(r.truncated ? 'Recording saved (stopped at 50 MiB)' : 'Recording saved', { ms: 10000, ...(bot ? { action: { label: 'Attach to chat', run: () => emit('composer-add-files', { agentId: bot.id, files: [r.file] }) } } : { action: { label: 'Reveal', run: () => void window.desktop.revealPath(r.path).catch(() => {}) } }) })
+          void navigator.clipboard?.writeText(r.path).catch(() => {}) // the path, ready to paste
+        })
+        return
+      }
+      void startRecording(g, { fps: settings.browserRecordingFps === 60 ? 60 : 30, overlays: settings.browserRecordingOverlays === true, keepDays: settings.browserArtifactsAfterDays }).then((r) => { if (r.ok) setRecording(true); else toast(r.error) })
+    },
+    capture: () => {
+      if ((window.event as MouseEvent | undefined)?.shiftKey) { act.current!.record(); return } // Shift-click the camera records instead
+      const g = guestId()
+      void (g === null ? Promise.resolve(null) : window.desktop.web!.capture(g, settings.browserArtifactsAfterDays)).then((r) => {
+        if (!r) return toast('Could not capture this page')
+        const f = r.file
+        showToast('Screenshot saved', { ms: 10000, action: { label: 'Reveal', run: () => void window.desktop.revealPath(f).catch(() => {}) }, extras: [
+          { label: 'Copy path', run: () => void navigator.clipboard?.writeText(f).catch(() => {}) },
+          ...(bot ? [{ label: 'Attach to chat', run: () => { emit('composer-add-image', { agentId: bot.id, image: { mediaType: 'image/png', dataBase64: r.png } }); select(bot.id); emit('focus-composer', { at: Date.now() }) } }] : []),
+        ] })
       })
     },
     setAppearance: (m) => { const g = guestId(); if (g !== null) void window.desktop.web!.appearance(g, m).then((ok) => { if (ok) setAppearanceState(m); else toast('Could not change the page appearance') }) },
   }
   const proxy = useMemo<WebBar['act']>(() => ({
     back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
-    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), clearCookies: () => act.current!.clearCookies(), clearCache: () => act.current!.clearCache(), viewSource: () => act.current!.viewSource(), importLogins: () => act.current!.importLogins(),
-    fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), zoom: (op) => act.current!.zoom(op), capture: () => act.current!.capture(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
+    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), clearCookies: () => act.current!.clearCookies(), clearCache: () => act.current!.clearCache(), viewSource: () => act.current!.viewSource(), savePage: () => act.current!.savePage(), savePdf: () => act.current!.savePdf(), settings: () => navigate('settings:browser'), importLogins: () => act.current!.importLogins(),
+    fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), zoom: (op) => act.current!.zoom(op), capture: () => act.current!.capture(), record: () => act.current!.record(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
   }), [])
-  const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, appearance, zoom: zoom?.percent ?? 100, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, appearance, zoom])
+  const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, recording, appearance, zoom: zoom?.percent ?? 100, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, recording, appearance, zoom])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
+  useEffect(() => () => { const g = guestId(); if (g !== null && isRecording(g)) void stopRecording(g) }, []) // closing the tab saves what was recorded
   const toggleMute = useCallback(() => { try { const m = !wv.current!.isAudioMuted(); wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
   const setMute = useCallback((m: boolean) => { try { wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
   const siteHost = useMemo(() => { try { return new URL(url).hostname } catch { return '' } }, [url])
@@ -589,6 +619,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   return (
     <div className="wb-item web">
       {hintOn(lh) && <div className="web-esc-hint" role="status">Press Esc to exit</div>}
+      <div className="web-fs-hot" aria-hidden="true" />
       <WebToolbar title={title} slim={!!pin} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), hardReload: () => act.current!.hardReload(), clearCache: () => act.current!.clearCache(), home: () => emit('new-tab'), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
@@ -618,19 +649,26 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       {deviceBar && !fsrc && (
         <div className="web-device" role="toolbar" aria-label="Device toolbar">
           <Combobox label="Device" value={device ? (DEVICES.find((d) => d.w === device.w && d.h === device.h || d.h === device.w && d.w === device.h)?.name ?? 'Custom') : 'Fill'} options={['Fill', 'Custom', ...DEVICES.map((d) => d.name)]}
-            onChange={(v) => { const d = DEVICES.find((x) => x.name === v); setDevice(d ? { w: d.w, h: d.h } : v === 'Custom' ? { w: 600, h: 800 } : null) }} />
-          <span className="hint">{device ? `${device.w} × ${device.h}` : 'Fills the tab'}</span>
-          <Button size="sm" variant="ghost" disabled={!device} onClick={() => device && setDevice(rotate(device))}>Rotate</Button>
+            onChange={(v) => { const d = DEVICES.find((x) => x.name === v); const n = d ? { w: d.w, h: d.h } : v === 'Custom' ? { w: 600, h: 800 } : null; if (n) ratio.current = n.w / n.h; setDevice(n) }} />
+          {device ? (
+            <>
+              <input className="web-device-n" type="number" aria-label="Width in CSS pixels" min={240} max={3840} value={device.w} onChange={(e) => size(Number(e.target.value), device.h, 'w')} />
+              <span className="hint">×</span>
+              <input className="web-device-n" type="number" aria-label="Height in CSS pixels" min={240} max={2160} value={device.h} onChange={(e) => size(device.w, Number(e.target.value), 'h')} />
+              <label className="web-device-lock"><input type="checkbox" checked={lock} onChange={(e) => { ratio.current = device.w / device.h; setLock(e.target.checked) }} /> Lock ratio</label>
+            </>
+          ) : <span className="hint">Fills the tab</span>}
+          <Button size="sm" variant="ghost" disabled={!device} onClick={() => { if (device) { ratio.current = device.h / device.w; setDevice(rotate(device)) } }}>Rotate</Button>
           <Button size="sm" variant="ghost" onClick={() => act.current?.toggleDevice()}>Close</Button>
         </div>
       )}
       <div className={device && deviceBar ? 'web-stage web-stage-device' : 'web-stage'}>
         {(!fsrc || fileUrl) && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : partitionOfProfile(profile), allowpopups: 'true', src: start || 'about:blank', className: 'web-view', ...(device && deviceBar ? { style: { width: device.w, height: device.h } } : {}) })}
-        {device && deviceBar && <div className="web-device-grip" role="separator" aria-label="Resize the page" style={{ left: `calc(50% + ${device.w / 2 - 12}px)`, top: device.h - 12 }} onPointerDown={drag} />}
+        {device && deviceBar && <div className="web-device-grip" role="separator" aria-label="Resize the page (arrow keys nudge, Shift for bigger steps)" tabIndex={0} onKeyDown={(e) => { const n = device && nudge(device, e.key, e.shiftKey); if (n) { e.preventDefault(); size(n.w, n.h, e.key === 'ArrowLeft' || e.key === 'ArrowRight' ? 'w' : 'h') } }} style={{ left: `calc(50% + ${device.w / 2 - 12}px)`, top: device.h - 12 }} onPointerDown={drag} />}
         {toastMsg && <div className="web-toast" role="status">{toastMsg}</div>}
         {bubble && <div className={`web-bubble${dodge ? ' right' : ''}${wide ? ' wide' : ''}`} role="status" onMouseEnter={() => setDodge((d) => !d)}>{bubble}</div>}
         {source !== null && <pre className="viewer-source web-source" aria-label="Source" tabIndex={0}>{source}</pre>}
-        {picking && gid !== null && <PickOverlay guestId={gid} onPick={(e) => void picked(e)} onAnnotate={(a) => void picked(a.element, a.annotation, a.shot)} onCancel={stopPick} />}
+        {picking && gid !== null && <PickOverlay guestId={gid} onPick={(e) => void picked(e)} onAnnotate={(a) => void picked(a.element, a.annotation, a.shot, a.send)} onCancel={stopPick} />}
         {pick && !driverId && wv.current && (() => { const b = wv.current!.getBoundingClientRect(); return <ContextMenu x={b.left + pick.field.x} y={b.top + pick.field.y + 4} onClose={() => closePick2()} items={pick.accounts.map((a) => ({ label: a.username ? `${a.username} \u00b7 ${a.host}` : a.host, icon: 'key' as const, onSelect: () => void fillLogin(a) }))} /> })()}
         {fail && <div className="web-fail" role="alert"><strong>{failMore?.host ? `${failMore.host} didn't load` : 'This page did not load'}</strong><span className="hint">{fail}</span>{failMore?.code && <code className="hint">{failMore.code}</code>}<Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
       </div>

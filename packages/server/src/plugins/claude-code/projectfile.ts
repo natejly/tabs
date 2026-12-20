@@ -63,6 +63,15 @@ export function parseLayout(text: string): WorktreeLayout {
 }
 export const readWorktreeLayout = (repoPath: string): WorktreeLayout => parseLayout(projectFileText(repoPath))
 
+/** `ignoreRepositories`: relative folders of the project that are not part of a multi-repository project (multirepo.ts). */
+export function parseIgnoreRepositories(text: string): string[] {
+  try {
+    const l = (JSON.parse(text) as { ignoreRepositories?: unknown } | null)?.ignoreRepositories
+    return Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 300).map((x) => x.replace(/^\.\//, '').replace(/\/+$/, '')).slice(0, 200) : []
+  } catch { return [] }
+}
+export const readIgnoreRepositories = (repoPath: string): string[] => parseIgnoreRepositories(projectFileText(repoPath))
+
 /** The first localhost URL a command printed (`http://localhost:5173`, `127.0.0.1:3000`, `[::1]:8080`), or undefined. */
 export function detectPreviewUrl(out: string): string | undefined {
   const m = /(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\]):(\d{2,5})(\/[^\s'"]*)?/.exec(out)

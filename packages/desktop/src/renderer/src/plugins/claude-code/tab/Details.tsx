@@ -1,4 +1,5 @@
 import { canMergeBack, codeBotsOf, engineLabel, type CodeSession } from '@boathouse/protocol'
+import { MachineLoad } from '../../../components/HostPressure'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
@@ -15,6 +16,7 @@ import { previewLabel } from '../../../../../shared/previewUrl'
 import { usePoll } from '../../coding/hooks'
 import { gitPr, gitPush, gitState } from './gitCommands'
 import { CommitSheet, final } from './CommitSheet'
+import { SessionRepos } from './SessionRepos'
 import { ConfirmRun } from './ConfirmRun'
 import { wantShell } from './sessionLog'
 import { forkAndOpen, openSession } from './Handoff'
@@ -121,13 +123,13 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   const can = (k: 'commit' | 'push' | 'pr') => gv?.can[k]
   const nothingToDo = !!gv && gv.can.commit === 'Nothing to commit.' &&!!gv.can.push && !!gv.can.pr // a clean tree with nothing to push either: the sheet would only say so
   const gitItems: MenuEntry[] = [
-    { label: 'Commit', icon: 'check', desc: can('commit'), disabled: !!can('commit') || !gv, onSelect: () => setSheet(true) },
+    { label: 'Commit', icon: 'check', desc: can('commit'), disabled: (!!can('commit') || !gv) && !s.taskRepos?.length, onSelect: () => setSheet(true) }, // a task folder of several repositories: the sheet picks which
     { label: behind ? `Pull (${behind} behind)` : 'Pull', icon: 'download', desc: (gv || d) && !behind ? 'Up to date.' : undefined, disabled: !behind || d?.live, onSelect: () => void act('git', async () => (await detailsApi.pull(id)).line) },
     { label: 'New branch…', icon: 'plus', disabled: d?.live, onSelect: () => setNewBranch('') },
     { label: 'Check out pull request…', icon: 'branch', disabled: d?.live, onSelect: () => setPrRef('') },
     { label: 'Copy branch name', icon: 'copy', onSelect: () => void navigator.clipboard?.writeText(d?.branch ?? '').catch(() => {}) },
-    { label: 'Push', icon: 'share', desc: can('push'), disabled: !!can('push') || !gv, onSelect: () => void act('git', () => gitPush(id)) },
-    { label: 'Create PR', icon: 'branch', desc: can('pr') && can('push') ? can('pr') : undefined, disabled: !gv || (!!can('pr') && !!can('push')), onSelect: () => void act('git', () => gitPr(id, '', s.title)) },
+    { label: 'Push', icon: 'share', desc: can('push'), disabled: !!can('push') || !gv, onSelect: () => (s.taskRepos?.length ? setSheet(true) : void act('git', () => gitPush(id))) },
+    { label: 'Create PR', icon: 'branch', desc: can('pr') && can('push') ? can('pr') : undefined, disabled: !gv || (!!can('pr') && !!can('push')), onSelect: () => (s.taskRepos?.length ? setSheet(true) : void act('git', () => gitPr(id, '', s.title))) },
   ]
 
   // The branch list is read when the picker opens, so a branch made a minute ago is there. Remote-only branches switch to a local one that tracks them.
@@ -181,6 +183,8 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
             <div className="dp-row static" data-testid="dp-machine"><Icon name="laptop" /><span className="dp-label truncate">{d.machine}</span>
               {filesHere && typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label="Show the folder in Finder" title={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></Button>}
             </div>
+            <SessionRepos s={s} />
+            <MachineLoad sessionId={id} machineId={s.machineId} />
             {s.vcs !== 'none' && <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} title="A new worktree from where this session is now. This one keeps running." onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">Fork session</span></Button>}
             {forkErr && <p className="dp-note bad" role="status" data-testid="dp-fork-err">{forkErr}</p>}
             <SideRows s={s} idle={!s.live && s.state !== 'running' && s.state !== 'waiting' && s.state !== 'queued'} onNote={(text) => setNote(text ? { ok: false, text } : null)} />
