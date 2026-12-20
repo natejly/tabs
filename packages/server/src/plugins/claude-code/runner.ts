@@ -40,6 +40,7 @@ import { followWorktree } from './followwt.js'
 import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
 import { canUseToolFor } from './perms.js'
+import { sessionGhToken } from './ghacct.js'
 import { closeBrowserMcp, ensureBrowserMcp, sdkEnv as bmEnv, sdkServers, writeMcpConfig, writeSdkMcpConfig } from './browsermcp.js'
 import { capEventInput, planOpen, trackSub } from './plan.js'
 import { PLAIN_NOTE, SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
@@ -1275,6 +1276,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   try { sdkEnv = remote ? {} : eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } : { ...buildEnv(ctx, c.auth), ...(s.cc?.env ?? {}), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } } catch (e) { return failNow(ctx, s, errMsg(e)) }
   // The session's engine account: built from the record only. A removed account fails the start (never another account).
   try { const pe = remote ? undefined : profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  if (!remote) { const gt = sessionGhToken(ctx, s.repoId); if (gt) sdkEnv.GH_TOKEN = gt } // the repo's chosen GitHub login (ghacct.ts), when the owner set one
   let cli: string | undefined
   if (!eng && !remote) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const goal = extra?.goal && !goalDelivered(s, extra.goal.id) ? extra.goal : undefined // a goal change that woke a closed session: the engine's own command as the first message, claimed once the process answers (init)
