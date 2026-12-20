@@ -1,5 +1,12 @@
 import { itemOf, shownIds, type StageState } from './stage'
 
+/** The session a `codeview` ref belongs to: `<view>:<session>`, or `file:<session>:<path>` for one file's tab. */
+export function codeviewSession(ref: string): string {
+  const rest = ref.slice(ref.indexOf(':') + 1)
+  const end = ref.startsWith('file:') ? rest.indexOf(':') : -1
+  return end < 0 ? rest : rest.slice(0, end)
+}
+
 /** Coding sessions whose tab is on screen: the session tab itself or a Diff/Terminal/Files view of it, with the chat view up. */
 export function viewingCodeIds(s: StageState, view: string): string[] {
   if (view !== 'chat') return []
@@ -7,7 +14,7 @@ export function viewingCodeIds(s: StageState, view: string): string[] {
   for (const id of shownIds(s)) {
     const i = itemOf(s, id)
     if (i?.kind === 'code' && !i.ref.startsWith('term:')) out.push(i.ref)
-    else if (i?.kind === 'codeview') out.push(i.ref.slice(i.ref.indexOf(':') + 1))
+    else if (i?.kind === 'codeview') out.push(codeviewSession(i.ref))
   }
   return out
 }
