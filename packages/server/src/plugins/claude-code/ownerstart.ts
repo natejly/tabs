@@ -20,6 +20,9 @@ import { confirmLink } from './automove.js'
 import { peerForMachine, startOnPeer } from './peers.js'
 import { addRepo, repoMachine } from './repos.js'
 import { config, repoOf, sessions } from './store.js'
+import { preparePr } from './prcheckout.js'
+import { linkPr } from './prwatch.js'
+import { git } from './git.js'
 import { folderCaps, peekProbe } from './caps.js'
 import { validateCc } from './ccopts.js'
 import { isClaudeModel } from './intent.js'
@@ -98,6 +101,7 @@ const Start = z.object({
   repoId: z.string().min(1).max(64).optional(), path: z.string().min(1).max(1000).optional(), machineId: z.string().min(1).max(100).optional(), scratch: z.boolean().optional(), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
   mode: z.enum(CODE_MODES).optional(), effort: z.enum(EFFORTS).optional(),
   /** Claude Code's own options for this session (codeClaude.ts CodeCcOptions; ccopts.ts checks them). */ cc: z.unknown().optional(),
+  /** Check this pull request out (address, #42, or gh pr checkout 42): its branch, in a new worktree or the current folder (prcheckout.ts). */ pr: z.string().trim().min(1).max(300).optional(),
   workspace: z.enum(['new', 'current']).optional(), worktreePath: z.string().min(1).max(1000).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().max(50_000).default(''), botId: z.string().min(1).max(100).optional(),
   /** Files uploaded from the start page under `stage` (routes.attach.ts start-attachments). */ stage: z.string().regex(STAGE).optional(), attachments: z.array(z.string().max(64)).max(6).optional(),
 })
@@ -125,7 +129,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (!eng.ready) { engineChanged(); throw new HttpError(409, `${eng.label} is not ready any more, so nothing was started. ${eng.hint ?? 'Set it up in Settings → Models.'}`.trim()) } // the New tab's list showed it ready: refresh that list too
     // The start box listed Claude Code's own models, but that list is cached 10 minutes and a remote computer only has the short list: any alias or claude-* id is still one Claude Code takes.
     if (b.model && !eng.models.some((m) => m.id === b.model) && !(b.engine === 'claude-code' && isClaudeModel(b.model))) throw new HttpError(400, `${eng.label} has no model "${b.model.slice(0, 60)}".`)
-    const model = b.model && b.model !== 'default' ? b.model : undefined
+    const model = b.model && b.model !== 'default' ? b.model : b.engine === 'acp' ? eng.models[0]?.id : undefined // an Other agent's "model" is the agent itself
     const host = ctx.agents.ensureMain()
     if (b.botId && !ctx.agents.get(b.botId)) throw new HttpError(400, 'That Bot does not exist.')
     if (b.botId === host.id) throw new HttpError(400, `${host.name} already hosts this session's approvals; pick another Bot, or none.`)
@@ -135,9 +139,14 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const extra = staged.length ? assemble(b.engine, staged, []) : undefined // refuses a kind the engine cannot take, before anything is created
     const cc = b.engine === 'claude-code' ? validateCc(b.cc, 'owner', ctx.cfg.dataRoot) : undefined
     if (cc?.continueLatest && b.workspace !== 'current' && !b.scratch && repo?.vcs !== 'none') throw new HttpError(400, 'Continuing the latest conversation runs in the folder it was in: pick the current folder')
-    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : b.worktreePath ? { worktree: b.worktreePath } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}), ...(cc ? { cc } : {}) })
+    if (b.pr && (b.scratch || !repo || repo.vcs === 'none' || !mach.server)) throw new HttpError(400, 'A pull request is checked out in a git folder on this computer.')
+    if (b.pr && b.worktreePath) throw new HttpError(400, 'Pick a new worktree or the current folder for a pull request, not an existing worktree.')
+    const pr = b.pr && repo ? await preparePr(repo.path, b.pr) : undefined
+    if (pr && repo && b.workspace === 'current') await git(repo.path, ['switch', '-c', pr.branch, pr.startRef]).catch((e) => { throw new HttpError(409, `Could not switch this folder to the pull request: ${String(e instanceof Error ? e.message : e).split('\n')[0]!.slice(0, 200)}`) })
+    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(pr ? { worktree: b.workspace === 'current' ? 'none' : 'new', ...(b.workspace === 'current' ? {} : { branch: pr.branch, startRef: pr.startRef }), title: `PR #${pr.number}: ${pr.title}`.slice(0, 200) } : b.scratch ? { scratch: true } : b.worktreePath ? { worktree: b.worktreePath } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}), ...(cc ? { cc } : {}) })
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
     const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
+    if (pr) try { linkPr(ctx, rec.id, pr.url) } catch { /* the session still starts; the link is a convenience */ }
     if (staged.length) adopt(ctx, b.stage!, rec.id, staged) // the first message already names these ids: the files follow the session
     { const via = (c.get('principal' as never) as { via?: string } | undefined)?.via; if (via) ctx.audit.log('code_session_started_by_device', rec.id, { deviceId: via }) } // another server driving this one: named in the audit trail, never the prompt
     if (b.botId) addBot(ctx, rec, b.botId, 'owner') // "With: <Bot>": the owner adding a Bot needs no card; the Bot gets the hand-over brief

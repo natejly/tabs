@@ -1,5 +1,5 @@
 import type { RecommendedHow } from '@boathouse/protocol'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, errText, type McpFolder, type McpLocalReview } from '../../api'
 import { mcpUrlError, runOAuth } from '../../lib/apps'
 import { parseMcpJson, type Pasted } from '../../lib/mcpJson'
@@ -35,6 +35,8 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
   const [needsSignIn, setNeedsSignIn] = useState(false)
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
+  const [cimd, setCimd] = useState<Record<string, unknown> | null>(null)
+  const [copied, setCopied] = useState(false)
   const [local, setLocal] = useState<McpLocalReview | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -44,6 +46,7 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
   const localBody = { name: name.trim(), command: command.trim(), args, env: Object.fromEntries(env.filter((e) => e.name.trim()).map((e) => [e.name.trim(), e.value])), folders, ...(unsandboxed ? { unsandboxed: true } : {}) }
   const locked = !!review || !!local
 
+  useEffect(() => { if (needsSignIn) void api.mcpClientMetadata().then((r) => setCimd(r.document ?? null)).catch(() => setCimd(null)) }, [needsSignIn])
   const run = async (fn: () => Promise<void>) => {
     setBusy(true); setErr(null)
     try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
@@ -125,6 +128,14 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
                 <Field label="Client ID">{(id) => <input id={id} className="input mono" value={clientId} onChange={(e) => setClientId(e.target.value)} />}</Field>
                 <Field label="Client secret (optional)">{(id) => <input id={id} className="input mono" type="password" autoComplete="off" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} />}</Field>
               </details>
+              {cimd && (
+                <details>
+                  <summary>Client metadata document (unverified)</summary>
+                  <p className="hint">Publish this JSON at your OAuth client metadata URL (Settings, MCP servers). Servers that support client ID metadata documents then use it instead of registering Tabs. Not tested against a real server yet.</p>
+                  <pre className="mono pre-wrap">{JSON.stringify(cimd, null, 2)}</pre>
+                  <div className="row gap"><Button type="button" size="sm" icon={copied ? 'check' : 'copy'} onClick={() => void navigator.clipboard.writeText(JSON.stringify(cimd, null, 2)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})}>{copied ? 'Copied' : 'Copy JSON'}</Button></div>
+                </details>
+              )}
             </section>
           )}
         </>

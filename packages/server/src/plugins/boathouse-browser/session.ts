@@ -86,7 +86,8 @@ export const launcher: { launch(o: { profile: string; visible: boolean; proxyPor
   },
 }
 
-export interface Snap { id: string; targetId: string; epoch: number; refs: Map<string, { backend: number; role: string; name: string }> }
+/** `frames`: for an element inside an iframe, its frame (by backend id), and `parents`: each frame's parent frame, so a click can tell the iframe that holds its target from a page element laid over it. */
+export interface Snap { id: string; targetId: string; epoch: number; refs: Map<string, { backend: number; role: string; name: string }>; frames?: Map<number, string>; parents?: Map<string, string | undefined> }
 export interface Session {
   agentId: string
   l: Launched
@@ -238,6 +239,20 @@ export const evalIn = async <T>(s: Session, targetId: string, expression: string
   return r.result?.value as T
 }
 
+export const MAX_FRAMES = 8
+/** The iframes of the page (not the top document), at most MAX_FRAMES, each with the host that serves it. A page that has none, or a browser that cannot say, gives an empty list. */
+async function frameList(s: Session, sid: string): Promise<{ id: string; parentId?: string; where: string }[]> {
+  type Tree = { frame: { id: string; parentId?: string; url?: string }; childFrames?: Tree[] }
+  const t = (await s.cdp.send('Page.getFrameTree', {}, sid).catch(() => undefined)) as { frameTree?: Tree } | undefined
+  const out: { id: string; parentId?: string; where: string }[] = []
+  const walk = (n: Tree, top: boolean): void => {
+    if (!top) { let where = ''; try { where = new URL(n.frame.url ?? '').host } catch { /* srcdoc or about:blank */ } out.push({ id: n.frame.id, ...(n.frame.parentId ? { parentId: n.frame.parentId } : {}), where: where || 'on this page' }) }
+    for (const c of n.childFrames ?? []) if (out.length < MAX_FRAMES) walk(c, false)
+  }
+  if (t?.frameTree) walk(t.frameTree, true)
+  return out
+}
+
 export function elementsOf(nodes: AxNode[], query?: string): El[] {
   const out: El[] = []
   const q = query?.toLowerCase()
@@ -262,7 +277,16 @@ export async function snapshot(s: Session, epoch: number, o: { tabId?: string; q
   const sid = await sidOf(s, t.targetId)
   await s.cdp.send('Accessibility.enable', {}, sid).catch(() => undefined)
   const tree = await s.cdp.send('Accessibility.getFullAXTree', {}, sid) as { nodes?: AxNode[] }
-  const all = elementsOf(tree.nodes ?? [], o.query) as (El & { backend: number })[]
+  const all = elementsOf(tree.nodes ?? [], o.query) as (El & { backend: number; frame?: string; where?: string })[]
+  // getFullAXTree answers for the top document only: an iframe (a payment or sign-in form, a picker, a help widget) is one empty node in it. Each frame has to be asked for itself.
+  const frames = new Map<number, string>(), parents = new Map<string, string | undefined>()
+  let unread = 0
+  for (const f of await frameList(s, sid)) {
+    parents.set(f.id, f.parentId)
+    const ft = await s.cdp.send('Accessibility.getFullAXTree', { frameId: f.id }, sid).catch(() => undefined) as { nodes?: AxNode[] } | undefined
+    if (!ft) unread++
+    for (const e of elementsOf(ft?.nodes ?? [], o.query) as (El & { backend: number; frame?: string; where?: string })[]) { e.frame = f.id; e.where = f.where; frames.set(e.backend, f.id); all.push(e) }
+  }
   const from = o.offset ?? 0
   const id = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
   const refs = new Map<string, { backend: number; role: string; name: string }>()
@@ -270,15 +294,16 @@ export async function snapshot(s: Session, epoch: number, o: { tabId?: string; q
   let size = 0
   for (const [i, e] of all.slice(from, from + MAX_ELEMENTS).entries()) {
     const ref = `e${from + i + 1}`
-    const line = [`[${ref}]`, e.role, JSON.stringify(e.name), ...(e.value ? [`value=${JSON.stringify(e.value)}`] : []), ...(e.checked ? ['checked'] : []), ...(e.disabled ? ['disabled'] : []), ...(e.url ? [shortHref(e.url, t.url)] : [])].join(' ')
+    const line = [`[${ref}]`, e.role, JSON.stringify(e.name), ...(e.value ? [`value=${JSON.stringify(e.value)}`] : []), ...(e.checked ? ['checked'] : []), ...(e.disabled ? ['disabled'] : []), ...(e.url ? [shortHref(e.url, t.url)] : []), ...(e.where ? [`(in iframe ${e.where})`] : [])].join(' ')
     if (lines.length && size + line.length > SNAP_CHARS) break // guard() would cut the middle: stop at a whole line and offer the rest instead
     lines.push(line); size += line.length + 1
     refs.set(ref, { backend: e.backend, role: e.role, name: e.name })
   }
   const shown = { length: lines.length }
-  s.snap = { id, targetId: t.targetId, epoch, refs }
+  s.snap = { id, targetId: t.targetId, epoch, refs, frames, parents }
   const more = all.length > from + shown.length ? `\nshowing ${from + 1}-${from + shown.length} of ${all.length}; pass offset ${from + shown.length} for more` : ''
-  return { id, text: `${t.title ?? ''}\n${t.url ?? ''}\nsnapshotId: ${id}\n${lines.join('\n') || '(no interactive elements)'}${more}` }
+  const hidden = unread ? `\n(${unread} iframe${unread > 1 ? 's' : ''} on this page could not be read, so any controls inside ${unread > 1 ? 'them are' : 'it is'} missing here)` : ''
+  return { id, text: `${t.title ?? ''}\n${t.url ?? ''}\nsnapshotId: ${id}\n${lines.join('\n') || '(no interactive elements)'}${more}${hidden}` }
 }
 
 /** Why a ref cannot be used, or the element. A stale id is refused so the Bot never clicks the wrong thing. */
@@ -321,6 +346,11 @@ async function centerOf(s: Session, sid: string, backend: number): Promise<[numb
 async function assertUncovered(s: Session, sid: string, backend: number, x: number, y: number): Promise<void> {
   const hit = (await s.cdp.send('DOM.getNodeForLocation', { x: Math.round(x), y: Math.round(y), includeUserAgentShadowDOM: false }, sid).catch(() => undefined)) as { backendNodeId?: number } | undefined
   if (hit?.backendNodeId === undefined || hit.backendNodeId === backend) return
+  // A target inside an iframe: when the frame is in another process the hit is the iframe element itself. That is the target's own frame (or one around it) on top, which is fine; a different iframe or any page element there is a cover.
+  for (let f = s.snap?.frames?.get(backend); f && s.snap?.parents?.has(f); f = s.snap.parents.get(f)) { // only iframes have an owner element: the top frame is not in `parents`
+    const owner = (await s.cdp.send('DOM.getFrameOwner', { frameId: f }, sid).catch(() => undefined)) as { backendNodeId?: number } | undefined
+    if (owner?.backendNodeId === hit.backendNodeId) return
+  }
   const [a, b] = await Promise.all([backend, hit.backendNodeId].map((n) => s.cdp.send('DOM.resolveNode', { backendNodeId: n }, sid).then((o) => (o as { object?: { objectId?: string } }).object?.objectId).catch(() => undefined)))
   if (!a || !b) return
   const inside = (await s.cdp.send('Runtime.callFunctionOn', { objectId: a, functionDeclaration: 'function(h){return this.contains(h)}', arguments: [{ objectId: b }], returnByValue: true }, sid).catch(() => undefined)) as { result?: { value?: boolean } } | undefined

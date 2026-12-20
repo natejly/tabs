@@ -45,7 +45,9 @@ export function useAttach(s: Pick<CodeSession, 'id' | 'engine' | 'live'>, io?: A
     return a.filter((x) => x.key !== key)
   })
   const clear = () => setItems((a) => { a.forEach(drop); return [] })
-  return { items, notice, setNotice, add, remove, clear, ids: items.flatMap((x) => (x.ref ? [x.ref.id] : [])), busy: items.some((x) => x.busy) }
+  /** Put already-uploaded files back (a stashed draft): no upload, no preview. */
+  const restore = (refs: CodeAttachmentRef[]) => setItems((a) => [...a, ...refs.map((ref) => ({ key: ref.id, name: ref.name, ref }))])
+  return { items, notice, setNotice, add, remove, clear, restore, ids: items.flatMap((x) => (x.ref ? [x.ref.id] : [])), busy: items.some((x) => x.busy) }
 }
 
 /** The strip above the box: a thumbnail for a picture, an icon and a name for the rest. */

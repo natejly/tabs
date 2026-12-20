@@ -22,9 +22,11 @@ import { keepEvents, keptEvents } from './viewKeep'
 import { CodeComposer } from './Composer'
 import { GoalLine } from './ComposerExtras'
 import { Pages } from './Pages'
+import { PrChip } from './PrChip'
 import { secondaryViews } from './index'
 import { Finder } from './Finder'
 import { requestOpenFile } from './openFile'
+import { requestDiffNav } from './diffNav'
 import { codeKey, keyReaches, stepSession, type CodeKey } from './keys'
 import { approvalView, buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, reportedModels, runningAgents, todosOf } from './model'
 import { PlanCard } from './PlanCard'
@@ -91,6 +93,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [dockH, setDockH] = useState(readDockH)
   const dockFirst = useRef(true)
   const [details, setDetails] = useState(detailsOpen)
+  useEffect(() => on('code:details', () => { if (stageGet().current === tab.id) { setDetailsOpen(true); setDetails(true) } }), [tab.id]) // ⌘K > Show forwarded ports
   // Live updates come from the event stream (coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
   const run = usePoll(async () => { try { return await codeApi.session(id, true) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
   const [tick, setTick] = useState(0)
@@ -362,6 +365,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     if (k === 'dock') setDock((o) => !o)
     else if (k === 'findfile' || k === 'search') setFinder(k === 'findfile' ? 'file' : 'text')
     else if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
+    else if (k === 'model' || k === 'effort' || k === 'effort+' || k === 'effort-') root.current?.querySelector<HTMLButtonElement>('[data-testid="ct-model"]:not(:disabled)')?.dispatchEvent(new CustomEvent('ct-open', { detail: k }))
     else if (k === 'ask') root.current?.querySelector<HTMLElement>(ASK_CARD)?.focus() // the request's card itself (approval, plan, question), never a button inside it; focus only: answering is ⌘↵ on the card, so a stray key never approves
     else if (k === 'stop') { if (s.live && (s.state === 'running' || s.state === 'waiting')) (unresponsive ? end() : stopTurn()) }
     else if (k === 'next' || k === 'prev') { const to = stepSession(stageGet().items, tab.id, k === 'next' ? 1 : -1); if (to) stageDispatch({ t: 'focus', id: to }) }
@@ -382,6 +386,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
           <SessionSwitcher tab={tab} />
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
+          {s.vcs !== 'none' && <PrChip s={s} />}
           <span className="grow" />
           {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
           {s.sleepingAt && <span className="hint" data-testid="ct-sleeping" role="status">Sleeping: wakes when you send a message</span>}
@@ -400,7 +405,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <Transcript onQueued={s.live ? queuedAct : undefined} sendNow={queued > 0 && s.live && (s.state === 'running' || s.state === 'waiting') && !limitUntil(s) ? { busy, run: () => void sendNow() } : undefined} onFork={(turn) => void act(() => forkAndOpen(s, turn))} onDiff={diffView ? () => openView(s, diffView.id, diffView.label) : undefined} events={events} partial={partial} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
+      <Transcript onQueued={s.live ? queuedAct : undefined} sendNow={queued > 0 && s.live && (s.state === 'running' || s.state === 'waiting') && !limitUntil(s) ? { busy, run: () => void sendNow() } : undefined} onFork={(turn) => void act(() => forkAndOpen(s, turn))} onDiff={diffView ? (nav) => { if (nav) requestDiffNav(id, nav); openView(s, diffView.id, diffView.label) } : undefined} events={events} partial={partial} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
       {outbox.map((m) => <div key={m.key} className="ct-owner ct-outbox" data-testid="ct-outbox"><div className="ct-bubble queued"><Clipped text={m.text} /></div><span className={`ct-owner-meta${m.failed ? ' failed' : ''}`} role={m.failed ? 'alert' : undefined}>{m.failed ? <>Not sent: {m.failed} · <Button size="sm" variant="ghost" className="ct-resend" onClick={() => resend(m.key)}>Retry</Button></> : 'Sending\u2026'}</span></div>)}
       {s.error && <div className="ct-errbar"><Banner kind="error" onRetry={s.state === 'running' || s.state === 'waiting' || s.state === 'queued' ? undefined : () => retry()} retryLabel={s.live ? 'Retry' : 'Resume'} busy={busy}><span data-testid="ct-error" title={devMode ? undefined : 'Turn on Dev mode in Settings for the raw error'}>{codeError(s.error, devMode)}</span></Banner></div>}
       {needsYou(s) && w && (

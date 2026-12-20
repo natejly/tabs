@@ -202,6 +202,7 @@ export function ChatStage() {
 
   // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘U/⌘I/⌘O (or ⌘⌥1/2/3) pick Chat only, Split or Full (each only switches to it; pressed again, nothing happens) and ⌘⇧B cycles them; ⌘⇧[ ⌘⇧], ⌘← ⌘→ (not in a field with text) and Ctrl+Tab step through the tabs in strip order; ⌘⇧T reopens the last closed tab; ⌘⇧I Details; ⌘⇧C a coding session; Esc leaves a split; ⌘W (close-focus) closes the current tab.
   const codeOn = useDesktopPlugins().enabled.includes('coding')
+  const RS = useRef(false); RS.current = settings.recentSwitcher === true // Ctrl+Tab belongs to the recent-tab switcher (RecentSwitcher.tsx)
   const X = useRef({ owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }); X.current = { owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -272,7 +273,7 @@ export function ChatStage() {
         if (to) { eat(); stageDispatch({ t: 'focus', id: to }) } // no strip or no tab: the key stays with the page (caret, scroll)
         return
       }
-      if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey && !modal) { // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab in strip order, wherever focus is
+      if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey && !modal && !RS.current) { // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab in strip order, wherever focus is
         eat()
         const to = s.shown ? stepTab(T.current.map((t) => t.id), F.current, e.shiftKey ? -1 : 1) : undefined
         if (to) stageDispatch({ t: 'focus', id: to })
