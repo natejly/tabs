@@ -220,3 +220,20 @@ test('sec-4-01: the command token reads only an allowlist: secret-bearing GETs (
     for (const p of [`/api/agents/%2e%2e/routines/${r.id}/webhook`, `/api/agents/..%2froutines/${r.id}/webhook`, `/api/routines/${r.id}/webhook/../../../agents`, `/api/agents/..;/routines/${r.id}/webhook`]) { const x = await raw(p); assert.ok(x.status !== 200 || !x.body.includes('hooks/'), `${p} -> ${x.status}`) }
   } finally { t.close() }
 })
+
+test('sec-4-01: the command token cannot read /events, mint a ticket, or reach any route outside /api', async () => {
+  const t = await boot()
+  try {
+    assert.equal((await t.call(t.cli, 'GET', '/events')).status, 403)
+    assert.equal((await t.call(t.cli, 'POST', '/api/events/ticket')).status, 403)
+    assert.ok(!cliMayCall('POST', '/api/events/ticket'))
+    // a ticket the owner minted is the owner's credential, but a ticket cannot carry the command token (it cannot mint one)
+    const { ticket } = (await (await t.call(t.owner, 'POST', '/api/events/ticket')).json()) as { ticket: string }
+    const ac = new AbortController(); const r = await fetch(`${t.base}/events?ticket=${ticket}`, { signal: ac.signal }); assert.equal(r.status, 200); ac.abort()
+    // routes outside /api either authenticate on their own (401/400 for this token) or are public (/health): none may serve the command token a 2xx
+    const routes = [...new Set(createApp(t.ctx, t.owner).routes.filter((r) => r.method !== 'ALL' && !r.path.startsWith('/api/') && !r.path.includes('*') && r.path !== '/events' && r.path !== '/health').map((r) => `${r.method} ${r.path.replace(/:\w+\??/g, 'x')}`))]
+    const open: string[] = []
+    for (const r of routes) { const [m, p] = r.split(' ') as [string, string]; const st = (await t.call(t.cli, m, p, m === 'GET' ? undefined : {})).status; if (st < 300) open.push(`${r} -> ${st}`) }
+    assert.deepEqual(open, [])
+  } finally { t.close() }
+})

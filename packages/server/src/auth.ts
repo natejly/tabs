@@ -143,7 +143,7 @@ export const denyCli = (c: { get(k: string): unknown; json(b: unknown, s: 403): 
 
 /** Default deny for the `tabs` command's token (a Bot's shell can run the command): besides reads, only what the command itself calls. Anything else owner-only (resume, bind off-switch, installs, MCP approvals, secrets, apps, mesh...) is refused at one root, so a route nobody named is still closed. Per-route `denyCli` stays for the allowed routes that carry trust fields. */
 const CLI_ALLOWED = [
-  'POST /api/devices/pair/start', 'POST /api/events/ticket', 'POST /api/approvals/:id/resolve', // Approvals.resolve itself refuses any approve from this token; a deny is harmless
+  'POST /api/devices/pair/start', 'POST /api/approvals/:id/resolve', // Approvals.resolve itself refuses any approve from this token; a deny is harmless
   'POST /api/claude-code/sessions', 'PATCH /api/claude-code/sessions/:id(/mode)?',
   'POST /api/claude-code/sessions/:id/(send|interrupt|question|model)',
   'POST /api/claude-code/repos', 'PUT /api/claude-code/config', // refused again per route unless the folder is already approved
