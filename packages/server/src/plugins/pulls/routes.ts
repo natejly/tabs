@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
+import { ownerOrReviewPhone } from '../claude-code/ownerphone.js'
 import { getConfig, REACTIONS, setConfig, type PullsConfig } from './ghrun.js'
 import { diffOf, headOf, reviewOf, submitReview, threadAct } from './review.js'
 import { act, edit, editComment, listPrs, options, previewPr, PR_URL, reactTo, viewPr } from './pulls.js'
@@ -28,16 +29,18 @@ const fail = (e: unknown): never => {
 /** Owner only: Bots and paired devices never reach these (merge stays an owner press). */
 export function pullRoutes(app: Hono, ctx: Ctx): void {
   const owner = <T>(h: (c: any) => Promise<T>) => async (c: any) => { const no = denyNonOwner(c); if (no) return no; return h(c) } // eslint-disable-line @typescript-eslint/no-explicit-any
-  app.get('/api/pulls', owner(async (c) => c.json(await listPrs(ctx, z.enum(['open', 'closed', 'merged', 'all']).catch('open').parse(c.req.query('state'))).catch(fail))))
-  app.get('/api/pulls/view', owner(async (c) => { const d = await viewPr(ctx, Url.parse(c.req.query('url'))).catch(fail); return d ? c.json(d) : c.json({ error: 'Not a pull request' }, 404) }))
+  // Reads a paired iPhone may make while "Let a paired phone review code" is on (P05c): the list, one pull request, its diff and review threads. Acting stays owner only.
+  const reader = <T>(h: (c: any) => Promise<T>) => async (c: any) => { const no = ownerOrReviewPhone(ctx, c); if (no) return no; return h(c) } // eslint-disable-line @typescript-eslint/no-explicit-any
+  app.get('/api/pulls', reader(async (c) => c.json(await listPrs(ctx, z.enum(['open', 'closed', 'merged', 'all']).catch('open').parse(c.req.query('state'))).catch(fail))))
+  app.get('/api/pulls/view', reader(async (c) => { const d = await viewPr(ctx, Url.parse(c.req.query('url'))).catch(fail); return d ? c.json(d) : c.json({ error: 'Not a pull request' }, 404) }))
   app.get('/api/pulls/preview', owner(async (c) => { const d = await previewPr(ctx, Url.parse(c.req.query('url'))).catch(fail); return d ? c.json(d) : c.json({ error: 'Not a pull request' }, 404) }))
   app.get('/api/pulls/options', owner(async (c) => c.json(await options(ctx, z.string().regex(/^[\w.-]+\/[\w.-]+$/).parse(c.req.query('repo'))).catch(fail))))
   app.post('/api/pulls/action', owner(async (c) => { const b = Act.parse(await c.req.json()); return c.json({ ok: true, out: await act(ctx, b).catch(fail) }) }))
   app.post('/api/pulls/edit', owner(async (c) => { await edit(ctx, Edit.parse(await c.req.json())).catch(fail); return c.json({ ok: true }) }))
   app.post('/api/pulls/react', owner(async (c) => { const b = z.object({ id: Node, content: z.enum(REACTIONS as [string, ...string[]]), on: z.boolean() }).parse(await c.req.json()); await reactTo(ctx, b.id, b.content, b.on).catch(fail); return c.json({ ok: true }) }))
   app.post('/api/pulls/comment', owner(async (c) => { const b = z.object({ id: Node, body: z.string().min(1).max(60_000) }).parse(await c.req.json()); await editComment(ctx, b.id, b.body).catch(fail); return c.json({ ok: true }) }))
-  app.get('/api/pulls/diff', owner(async (c) => c.json({ files: await diffOf(ctx, Url.parse(c.req.query('url')), z.string().regex(/^[0-9a-f]{7,64}$/).optional().parse(c.req.query('commit'))).catch(fail) })))
-  app.get('/api/pulls/review', owner(async (c) => c.json(await reviewOf(ctx, Url.parse(c.req.query('url'))).catch(fail))))
+  app.get('/api/pulls/diff', reader(async (c) => c.json({ files: await diffOf(ctx, Url.parse(c.req.query('url')), z.string().regex(/^[0-9a-f]{7,64}$/).optional().parse(c.req.query('commit'))).catch(fail) })))
+  app.get('/api/pulls/review', reader(async (c) => c.json(await reviewOf(ctx, Url.parse(c.req.query('url'))).catch(fail))))
   app.get('/api/pulls/head', owner(async (c) => c.json({ sha: await headOf(ctx, Url.parse(c.req.query('url'))).catch(fail) })))
   app.post('/api/pulls/thread', owner(async (c) => { await threadAct(ctx, ThreadBody.parse(await c.req.json())).catch(fail); return c.json({ ok: true }) }))
   app.post('/api/pulls/submit-review', owner(async (c) => {
