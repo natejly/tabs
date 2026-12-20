@@ -17,6 +17,7 @@ if (args[0] !== 'app-server') { console.error('fakecodex: only app-server is sup
 if (process.env.FAKE_CODEX_HOME_LOG) fs.appendFileSync(process.env.FAKE_CODEX_HOME_LOG, JSON.stringify({ codexHome: process.env.CODEX_HOME }) + '\n') // which CODEX_HOME each server was started with (engine accounts)
 const log = (o) => { if (process.env.FAKE_CODEX_LOG) fs.appendFileSync(process.env.FAKE_CODEX_LOG, JSON.stringify(o) + '\n') }
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\n')
+const mode = (name) => { try { return fs.readFileSync(`${process.env.FAKE_CODEX_LOG}.mode`, 'utf8').split(/\s+/).includes(name) } catch { return false } }
 const note = (method, params) => send({ method, params })
 let nextId = 1000
 const waiting = new Map()
@@ -199,7 +200,10 @@ async function handle(m) {
       note('thread/started', { thread: { id: thread } })
       if (m.method === 'thread/resume') { Object.assign(cum, { in: 1000, cached: 100, out: 500 }); note('thread/tokenUsage/updated', { threadId: thread, turnId: '', tokenUsage: { total: { totalTokens: 1500, inputTokens: 1000, cachedInputTokens: 100, cacheWriteInputTokens: 0, outputTokens: 500, reasoningOutputTokens: 0 }, last: {}, modelContextWindow: 200000 } }) } // Codex replays the thread's cumulative total on resume
       return
-    case 'thread/rollback': log({ rollback: p.numTurns }); return reply({ thread: { id: p.threadId } })
+    // A mode file (FAKE_CODEX_LOG + ".mode", read per request so a running server sees it): "norevert" = Codex without thread/revert, "norollback" = without thread/rollback, "unknownnote" = send an unknown notice at turn start.
+    case 'thread/read': log({ read: p.includeTurns === true }); return reply({ thread: { id: p.threadId, turns: p.includeTurns ? [1, 2, 3].map((i) => ({ id: `fake-turn-${i}`, status: 'completed', items: [], error: null })) : [] } })
+    case 'thread/revert': if (mode('norevert')) return send({ id: m.id, error: { code: -32601, message: 'method not found' } }); log({ revert: p.beforeTurnId }); return reply({ thread: { id: p.threadId } })
+    case 'thread/rollback': if (mode('norollback') || !mode('norevert')) return send({ id: m.id, error: { code: -32601, message: 'method not found' } }); log({ rollback: p.numTurns }); return reply({ thread: { id: p.threadId } })
     case 'turn/start': {
       const text = (p.input ?? []).map((x) => x.text ?? '').join('')
       if ((p.input ?? []).some((x) => x.type !== 'text')) log({ input: (p.input ?? []).map((x) => ({ type: x.type, url: typeof x.url === 'string' ? x.url.slice(0, 40) : undefined })) })
@@ -210,6 +214,7 @@ async function handle(m) {
       }
       turn = { id: `turn-${Date.now().toString(36)}`, interrupted: false }
       log({ turn: text }); log({ turnParams: { model: p.model, effort: p.effort } })
+      if (mode('unknownnote')) { note('fake/unknownNotice', { threadId: thread }); note('fake/otherNotice', { threadId: thread }) }
       reply({ turn: { id: turn.id, status: 'inProgress', items: [], error: null } })
       return void runTurn(text)
     }
