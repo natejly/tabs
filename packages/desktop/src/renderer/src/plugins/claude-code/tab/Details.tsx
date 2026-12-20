@@ -1,4 +1,4 @@
-import { codeBotsOf, engineLabel, type CodeSession } from '@boathouse/protocol'
+import { canMergeBack, codeBotsOf, engineLabel, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
@@ -17,6 +17,7 @@ import { CommitSheet, final } from './CommitSheet'
 import { ConfirmRun } from './ConfirmRun'
 import { wantShell } from './sessionLog'
 import { forkAndOpen, openSession } from './Handoff'
+import { SideRows } from './SideChat'
 import { detailsApi, viewApi, type ProjectAction, type ServerPort } from './viewApi'
 import { CcDetails, CcUsage } from './CcDetails'
 import { CodexUsage } from '../../codex-cli/CodexUsage'
@@ -139,7 +140,11 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   const shown = more ? list : list.slice(0, SERVER_PAGE)
   const hidden = list.length - shown.length
   const { helpers, rest: items } = splitLineage(lineage.data ?? [])
-  const lineageMenu: MenuEntry[] = items.map((x) => ({ label: x.title, desc: x.relation, disabled: !x.id, onSelect: () => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title) } }))
+  const mergeIt = async () => { setBusy('merge'); setNote(null); try { const r = await tabApi.mergeBack(id); setNote({ ok: true, text: r.queued ? 'Merged back. It is queued behind the running turn.' : 'Merged back into the session it came from.' }); void lineage.reload(); emit('code:update', { sessionId: id }) } catch (e) { setNote({ ok: false, text: errText(e) }) } finally { setBusy(null) } }
+  const mergeEntry: MenuEntry[] = canMergeBack(s) ? [{ label: s.sideOf ? 'Add this reply to the chat it came from' : 'Merge back to source conversation', icon: 'redo', disabled: busy === 'merge', desc: s.mergedBackAt ? 'Merged before; sends the latest reply again' : undefined, onSelect: () => void mergeIt() }, ...(items.length ? ['sep' as const] : [])] : []
+  const lineageMenu: MenuEntry[] = [...mergeEntry, ...items.map((x) => ({ label: x.title, desc: x.relation, disabled: !x.id, onSelect: () => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title) } }))]
+  const related = [...items, ...helpers]
+  const relatedRunning = related.filter((x) => x.state === 'running' || x.live).length
   const scriptList = scripts.data?.scripts ?? []
   const scriptMenu: MenuEntry[] = scriptList.map((x) => ({ label: x.name, icon: 'play', desc: x.command.slice(0, 60), onSelect: () => { void scripts.reload().then(() => setConfirm(x.name)) } }))
   const liveIds = new Set((actions.data?.live ?? []).map((l) => l.id))
@@ -177,6 +182,7 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
             </div>
             {s.vcs !== 'none' && <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} title="A new worktree from where this session is now. This one keeps running." onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">Fork session</span></Button>}
             {forkErr && <p className="dp-note bad" role="status" data-testid="dp-fork-err">{forkErr}</p>}
+            <SideRows s={s} idle={!s.live && s.state !== 'running' && s.state !== 'waiting' && s.state !== 'queued'} onNote={(text) => setNote(text ? { ok: false, text } : null)} />
             {actionMenu.length > 0 && (
               <div className="dp-split" data-testid="dp-actions">
                 <MenuTrigger label="Project actions" items={actionMenu}>
@@ -293,10 +299,10 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
           </Section>
         )}
 
-        {items.length > 0 && (
+        {(related.length > 0 || mergeEntry.length > 0) && (
           <Section label="lineage" title="Lineage">
-            <MenuTrigger label="Previous agents" align="start" items={lineageMenu}>
-              {(p) => <Button {...p} variant="ghost" className="dp-row" data-testid="dp-lineage"><Icon name="bot" /><span className="dp-label truncate">Previous agents</span><span className="dp-count tnum">{items.length}{[...items, ...helpers].filter((x) => x.state === 'running').length ? ` · ${[...items, ...helpers].filter((x) => x.state === 'running').length} running` : ''}</span><span className="dp-trail"><Icon name="chevron" /></span></Button>}
+            <MenuTrigger label="Related sessions" align="start" items={lineageMenu}>
+              {(p) => <Button {...p} variant="ghost" className="dp-row" data-testid="dp-lineage"><Icon name="bot" /><span className="dp-label truncate">Related sessions</span><span className="dp-count tnum">{related.length}{relatedRunning ? ` · ${relatedRunning} running` : ''}</span><span className="dp-trail"><Icon name="chevron" /></span></Button>}
             </MenuTrigger>
           </Section>
         )}
