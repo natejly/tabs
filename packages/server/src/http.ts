@@ -167,6 +167,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ error: 'unauthorized' }, 401)
   }
   const bearer = (c: Context) => c.req.header('authorization')?.replace(/^Bearer /, '')
+  const cliRefused = (c: Context) => { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: 'cli' }); return c.json({ error: 'forbidden', message: 'The tabs command cannot do that. Do it in the app.' }, 403) }
   app.use('/api/*', async (c, next) => {
     const p = authenticate(bearer(c))
     if (!p) return deny(c)
@@ -200,6 +201,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const p = authenticate(presented)
     if (!p) return deny(c)
     if (!scopeAllows(ctx, p, '/events')) return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
+    if (isCli(p)) return cliRefused(c) // the stream carries every Bot's chat; the command never reads it
     pc(c).set('principal', p)
     await actAs(p, next)
   })
@@ -504,6 +506,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     app.use(path, async (c, next) => {
       const p = authenticate(bearer(c))
       if (!p) return deny(c)
+      if (isCli(p) && !path.startsWith('/api/')) return cliRefused(c) // plugin routes outside /api are not on the command's list: fail closed
       pc(c).set('principal', p)
       await actAs(p, next)
     })
