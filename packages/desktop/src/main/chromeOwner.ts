@@ -185,6 +185,7 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
     } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 200) } }
   })
   handle('chromeOwner:favorites', () => favoritesOf(load()))
+  handle('chromeOwner:bookmarkRows', () => load().bookmarks.slice(0, 5000)) // the one-time copy into the owner's own bookmarks (plugin bookmarks); owner window only
   handle('chromeOwner:home', () => homeSites(load()))
   handle('chromeOwner:history', (q: unknown) => historyList(load(), String(q ?? '')))
   handle('chromeOwner:top', () => topSites(load()))
