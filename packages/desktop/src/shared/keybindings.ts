@@ -1,7 +1,7 @@
 // Keybinding rules: the owner's rebinds over the default chords (appChords.ts), plus the keys that have no menu item (F6, Shift+F10). Pure: the Settings page, the renderer hook and the test read it.
 // A rule is { command, key, when? }: `command` is a chord id (APP_CHORDS or EXTRA_CHORDS), written "-id" to unbind it; `key` is a chord ("Mod+Shift+K", "F6"); `when` is "typing", "!terminal && !typing"... Last rule per command wins.
 import type { KeyRule } from '@boathouse/protocol'
-import { APP_CHORDS } from './appChords'
+import { APP_CHORDS, reservedChord } from './appChords'
 
 /** Defaults the app handles itself with no menu entry (renderer/lib/keyRules.ts runs them). */
 export const EXTRA_CHORDS: Record<string, string> = { areanext: 'F6', areaprev: 'Shift+F6', contextmenu: 'Shift+F10', rename: 'F2', sendnext: 'Mod+Shift+Enter', recentnext: 'Ctrl+Alt+Tab', recentprev: 'Ctrl+Alt+Shift+Tab', turnprev: 'Alt+ArrowUp', turnnext: 'Alt+ArrowDown', undo: 'Mod+Z', stash: 'Mod+S' } // stash: the message box's own key (stay out of APP_CHORDS: those reach the menu and leave web pages, and ⌘S saves a page)
@@ -21,14 +21,14 @@ const BY_CODE: Record<string, string> = { BracketLeft: '[', BracketRight: ']', B
 export function chordOf(e: KeyLike, mac: boolean): string | null {
   if (['Meta', 'Control', 'Alt', 'Shift'].includes(e.key)) return null
   const mod = mac ? e.metaKey : e.ctrlKey
-  const ctrl = mac && e.ctrlKey && !e.metaKey
+  const ctrl = mac && e.ctrlKey
   if (!mac && e.metaKey) return null
   const key = BY_CODE[e.code] ?? (e.altKey && /^(Key[A-Z]|Digit\d)$/.test(e.code) ? e.code.slice(e.code.startsWith('Key') ? 3 : 5) : e.key.length === 1 ? e.key.toUpperCase() : e.key)
-  return [mod && 'Mod', ctrl && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', key].filter(Boolean).join('+')
+  return [ctrl && mod ? 'Ctrl' : mod && 'Mod', ctrl && mod ? 'Mod' : ctrl && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', key].filter(Boolean).join('+')
 }
 
 /** A chord worth binding: an F-key, or any key held with Mod, Ctrl or Alt; never a bare letter (those type). */
-export const bindable = (k: string): boolean => /^(Mod|Ctrl|Alt)\+/.test(k) || /(^|\+)F\d{1,2}$/.test(k)
+export const bindable = (k: string): boolean => (/^(Mod|Ctrl|Alt)\+/.test(k) || /(^|\+)F\d{1,2}$/.test(k)) && !reservedChord(k)
 
 /** Flags a `when` may name (renderer/lib/keyRules.ts fills them from the key press's target). */
 export const WHEN_FLAGS = ['typing', 'terminal', 'editor', 'web', 'modal', 'composer', 'sidebar', 'chat', 'stage'] as const
@@ -98,7 +98,7 @@ export function rebind(rules: readonly KeyRule[], id: string, key: string | null
 /** Names for the Settings page; an id missing here shows as its id. */
 export const LABELS: Record<string, string> = {
   ...EXTRA_LABELS, ...UNBOUND_LABELS, new: 'New tab', open: 'Open anything', settings: 'Settings', stop: 'Stop the current run', stage: 'Split layout', chatkey: 'Chat only layout', fullkey: 'Full layout', details: 'Details tab', dev: 'Dev mode', files: 'Library tab', newnote: 'New note', approval: 'Jump to the waiting approval', code: 'Start a coding session', theme: 'Change theme', thememode: 'Cycle the mode (System, Light, Dark)', themeeditor: 'Open the theme editor', themerescue: 'Switch to a built-in theme (turns custom theme CSS off)',
-  composer: 'Focus the message box or address', sidebar: 'Hide or show the sidebar', hidesidebar: 'Hide or show the sidebar (second key)', find: 'Find in the thread (chat.find) or on a page', findnext: 'Next find match', findprev: 'Previous find match', findsel: 'Search for the selection', thread: 'New tab (second key)', reopen: 'Reopen closed tab', close: 'Close tab',
+  composer: 'Focus the message box or address', sidebar: 'Hide or show the sidebar', sidebar2: 'Hide or show the sidebar (macOS key)', hidesidebar: 'Hide or show the sidebar (second key)', find: 'Find in the thread (chat.find) or on a page', findnext: 'Next find match', findprev: 'Previous find match', findsel: 'Search for the selection', thread: 'New tab (second key)', reopen: 'Reopen closed tab', close: 'Close tab',
   layout: 'Cycle layouts', chatonly: 'Chat only (second key)', splitlayout: 'Split (second key)', fulllayout: 'Full (second key)', split: 'Split with previous tab', splitright: 'Split right', splitdown: 'Split below', prevpane: 'Previous pane', nextpane: 'Next pane',
   settle: 'Settle the open session', modelprev: 'Model picker: previous provider', modelnext: 'Model picker: next provider', stash: 'Stash the draft in the message box (empty box brings it back)', bookmark: 'Bookmark this tab', bookmarkall: 'Bookmark all tabs', bookmarks: 'Bookmark manager', newwindow: 'New window', privatewindow: 'New private window', popout: 'Open this tab or chat in its own window', history: 'History', downloads: 'Downloads', back: 'Back', forward: 'Forward', prevtab: 'Previous tab', nexttab: 'Next tab', ctrltab: 'Next tab (Ctrl Tab)', ctrltabback: 'Previous tab (Ctrl Shift Tab)', pgprev: 'Previous tab (Ctrl PageUp)', pgnext: 'Next tab (Ctrl PageDown)', tabmoveprev: 'Move tab left (Ctrl Shift PageUp)', tabmovenext: 'Move tab right (Ctrl Shift PageDown)', prevbot: 'Previous Bot', nextbot: 'Next Bot', openeditor: 'Open the session folder in your editor',
 }
