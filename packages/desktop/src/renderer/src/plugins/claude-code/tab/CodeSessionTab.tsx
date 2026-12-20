@@ -91,6 +91,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [dockH, setDockH] = useState(readDockH)
   const dockFirst = useRef(true)
   const [details, setDetails] = useState(detailsOpen)
+  useEffect(() => on('code:details', () => { if (stageGet().current === tab.id) { setDetailsOpen(true); setDetails(true) } }), [tab.id]) // ⌘K > Show forwarded ports
   // Live updates come from the event stream (coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
   const run = usePoll(async () => { try { return await codeApi.session(id, true) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
   const [tick, setTick] = useState(0)
