@@ -1,3 +1,4 @@
+import { FolderGone, SideChatHost } from './SideChat'
 import { ordered } from './ordered'
 import { EnvPicker } from '../EnvPicker'
 import { useCodeMachines } from '../useCodeMachines'
@@ -171,6 +172,12 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const mac = /Mac/.test(navigator.platform)
   const keyAct = useRef<(k: CodeKey) => void>(() => {})
   const [finder, setFinder] = useState<'file' | 'text' | null>(null) // ⌘P Go to file, ⌘⇧F Search in files
+  const [finderFromPalette, setFinderFromPalette] = useState(false)
+  useEffect(() => on('code:finder', (d) => { // the palette's Go to file / Search in files: only the session in front takes it
+    const st = stageGet(), cur = st.items.find((i) => i.id === st.current)
+    if (st.current !== tab.id && !(cur?.kind === 'codeview' && codeviewSession(cur.ref) === id)) return
+    setFinderFromPalette(true); setFinder((d as { mode?: 'file' | 'text' } | undefined)?.mode === 'text' ? 'text' : 'file')
+  }), [tab.id, id])
   useEffect(() => on('stop-run', () => { // ⌘. stops the front coding tab's turn too (the Bot chat beside it takes the same event)
     if (stageGet().current === tab.id && !modalOpen()) keyAct.current('stop')
   }), [tab.id])
@@ -367,7 +374,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   escAct.current = () => { if (s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) stopTurn() } // an unresponsive turn is the Force stop button's, not Esc's
   keyAct.current = (k) => {
     if (k === 'dock') setDock((o) => !o)
-    else if (k === 'findfile' || k === 'search') setFinder(k === 'findfile' ? 'file' : 'text')
+    else if (k === 'findfile' || k === 'search') { setFinderFromPalette(false); setFinder(k === 'findfile' ? 'file' : 'text') }
     else if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
     else if (k === 'model' || k === 'effort' || k === 'effort+' || k === 'effort-') root.current?.querySelector<HTMLButtonElement>('[data-testid="ct-model"]:not(:disabled)')?.dispatchEvent(new CustomEvent('ct-open', { detail: k }))
     else if (k === 'branch') { if (!details) { setDetails(true); setDetailsOpen(true) } setTimeout(() => emit('code:branches', { sessionId: id }), details ? 0 : 150) } // the picker lives in the Details panel
@@ -384,7 +391,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const diffView = views.find((v) => v.id === 'diff') // a turn's Changes card opens it
   return (
     <div className="ct-frame">
-      {finder && <Finder id={id} mode={finder} onClose={() => setFinder(null)} onPick={(path, line) => { setFinder(null); requestOpenFile(id, path, line); const v = secondaryViews.find((x) => x.id === 'files'); if (v) openView(s, v.id, v.label) }} />}
+      {finder && <Finder id={id} mode={finder} fromPalette={finderFromPalette} onClose={() => setFinder(null)} onPick={(path, line) => { setFinder(null); requestOpenFile(id, path, line); const v = secondaryViews.find((x) => x.id === 'files'); if (v) openView(s, v.id, v.label) }} />}
     <div className="ct" ref={root} data-esc-turn={(s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) || undefined} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
       <header className="ct-head">
         <div className="ct-row">
@@ -403,6 +410,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
         {goal && <GoalLine goal={goal} busy={busy} onClear={() => void setGoal(null)} />}
       </header>
+      <FolderGone s={s} />
+      <SideChatHost s={s} front={front} />
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}{lowMem && <> <Button size="sm" onClick={() => retry(true)}>Resume anyway</Button></>}</Banner>}
       {needsYou(s) && w && !inlineAsk && ( // the card pinned under the transcript is the ask; the banner only points at one answered in chat
         <div className="ct-needs" role="status" data-testid="ct-needs">

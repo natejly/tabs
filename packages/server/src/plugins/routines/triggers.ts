@@ -348,7 +348,7 @@ export class Triggers {
       if (cur?.code && cur.code.destination !== 'new' && cur.code.sessionId !== out.sessionId) ctx.scheduler.put({ ...cur, code: { ...cur.code, sessionId: out.sessionId } })
       const c2 = ctx.scheduler.get(r.id) as Stored | undefined
       if (c2) ctx.scheduler.put({ ...c2, lastResult: { at: this.now(), outcome: 'reported', text: out.summary } })
-      putRun(ctx, r.id, r.agentId, { id: runId, startedAt: now, endedAt: this.now(), status: 'ok', summary: out.summary })
+      putRun(ctx, r.id, r.agentId, { id: runId, startedAt: now, endedAt: this.now(), status: out.queued ? 'queued' : 'ok', summary: out.summary })
     } catch (e) {
       const text = scrub(errMsg(e))
       const skipped = text.startsWith('Skipped')

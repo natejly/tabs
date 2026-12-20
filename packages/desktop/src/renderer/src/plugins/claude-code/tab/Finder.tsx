@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { errText } from '../../../api'
+import { emit } from '../../../lib/bus'
 import { Banner, Checkbox, Dialog } from '../../../ui'
 import { viewApi } from './viewApi'
 
@@ -14,25 +15,33 @@ function Marked({ s, ranges }: { s: string; ranges: [number, number][] }) {
 }
 
 /** Go to file (⌘P): fuzzy path match over the worktree. Search in files (⌘⇧F): text matches with Match case, Whole word and Regular expression. Picking opens the file in the Files view. */
-export function Finder({ id, mode, onClose, onPick }: { id: string; mode: 'file' | 'text'; onClose(): void; onPick(path: string, line?: number): void }) {
+export function Finder({ id, mode, onClose, onPick, fromPalette }: { id: string; mode: 'file' | 'text'; onClose(): void; onPick(path: string, line?: number): void; /** Opened from the ⌘K palette: Esc goes back to it. */ fromPalette?: boolean }) {
   const [q, setQ] = useState('')
   const [o, setO] = useState({ matchCase: false, word: false, regex: false })
-  const [files, setFiles] = useState<string[]>([])
+  const [files, setFiles] = useState<{ path: string; ranges: [number, number][] }[]>([])
+  const [busy, setBusy] = useState(true)
   const [res, setRes] = useState<{ hits: Hit[]; files: number; truncated: boolean } | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [at, setAt] = useState(0)
   useEffect(() => {
     let live = true
     setErr(null)
-    if (mode === 'text' && !q) { setRes(null); return }
+    if (mode === 'text' && !q) { setRes(null); setBusy(false); return }
+    setBusy(true)
     const t = setTimeout(() => {
       const run = mode === 'file' ? viewApi.find(id, q).then((f) => live && setFiles(f)) : viewApi.grep(id, q, o).then((r) => live && setRes(r))
-      run.then(() => live && setAt(0), (e) => live && setErr(errText(e)))
+      run.then(() => live && setAt(0), (e) => live && setErr(errText(e))).finally(() => live && setBusy(false))
     }, 150)
     return () => { live = false; clearTimeout(t) }
   }, [id, mode, q, o])
   const n = mode === 'file' ? files.length : res?.hits.length ?? 0
-  const pick = (i: number) => { if (mode === 'file') { const f = files[i]; if (f) onPick(f) } else { const h = res?.hits[i]; if (h) onPick(h.path, h.line) } }
+  const pick = (i: number) => { if (mode === 'file') { const f = files[i]; if (f) onPick(f.path) } else { const h = res?.hits[i]; if (h) onPick(h.path, h.line) } }
+  useEffect(() => { // Esc from a palette-opened dialog goes back to the palette
+    if (!fromPalette) return
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') queueMicrotask(() => emit('omnibox')) }
+    window.addEventListener('keydown', k, true)
+    return () => window.removeEventListener('keydown', k, true)
+  }, [fromPalette])
   return (
     <Dialog bare size="lg" label={mode === 'file' ? 'Go to file' : 'Search in files'} onClose={onClose} className="fd-panel" scrimClassName="fd-scrim"
       onKeyDown={(e) => {
@@ -49,13 +58,14 @@ export function Finder({ id, mode, onClose, onPick }: { id: string; mode: 'file'
       {err && <Banner kind="error">{err}</Banner>}
       <ul className="fd-list" role="listbox" aria-label="Results">
         {mode === 'file' ? files.map((f, i) => (
-          <li key={f} role="option" aria-selected={i === at} data-active={i === at || undefined} onMouseEnter={() => setAt(i)} onClick={() => pick(i)}><span className="truncate">{f}</span></li>
+          <li key={f.path} role="option" aria-selected={i === at} data-active={i === at || undefined} onMouseEnter={() => setAt(i)} onClick={() => pick(i)}><span className="fd-file truncate"><Marked s={f.path} ranges={f.ranges} /></span></li>
         )) : res?.hits.map((h, i) => (
           <li key={`${h.path}:${h.line}:${i}`} role="option" aria-selected={i === at} data-active={i === at || undefined} onMouseEnter={() => setAt(i)} onClick={() => pick(i)}>
             <span className="fd-where truncate">{h.path}:{h.line}</span><code className="fd-line truncate"><Marked s={h.text} ranges={h.ranges} /></code>
           </li>
         ))}
-        {!err && n === 0 && (mode === 'file' || res) && <li className="hint fd-none">{mode === 'file' ? 'No file matches.' : 'No matches.'}</li>}
+        {busy && n === 0 && !err && <li className="hint fd-none">{mode === 'file' ? 'Indexing files…' : 'Searching…'}</li>}
+        {!busy && !err && n === 0 && (mode === 'file' || res) && <li className="hint fd-none">{mode === 'file' ? 'No file matches.' : 'No matches.'}</li>}
       </ul>
       {mode === 'text' && res && n > 0 && <p className="hint fd-foot tnum">{res.hits.length}{res.truncated ? '+' : ''} matches in {res.files} files{res.truncated ? ' (more than shown)' : ''}</p>}
     </Dialog>
