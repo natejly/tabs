@@ -1,4 +1,4 @@
-import type { Mission, MissionNeed, MissionStep } from '@boathouse/protocol'
+import { STEP_MODE_LABEL, type Mission, type MissionNeed, type MissionStep } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { WidgetAction, WidgetType } from '../types.js'
@@ -20,7 +20,12 @@ const ACTIONS: Record<MissionNeed['kind'], NeedCard['actions']> = {
 export function postCard(ctx: Ctx, m: Mission, need: MissionNeed): string {
   const crew = crewOf(ctx, m)
   if (!crew) return ''
-  const data: NeedCard = { missionId: m.id, kind: need.kind, ...(need.stepId ? { stepId: need.stepId } : {}), title: m.title, text: need.text, actions: ACTIONS[need.kind] }
+  // A Bot's request for Auto-accept edits or Full access gets its own button: the plain button starts the plan with normal approvals.
+  const asks = (m.draft?.steps ?? []).filter((s) => s.modeRequest)
+  const ask = need.kind === 'plan' || need.kind === 'replan' ? asks : []
+  const actions = ask.length ? ACTIONS[need.kind].flatMap((a) => (a.id === 'start' || a.id === 'replan_approve' ? [{ ...a, label: `${a.label} (normal approvals)` }, { id: a.id === 'start' ? 'start_grant' : 'replan_grant', label: 'Give the access they asked for' }] : [a])) : ACTIONS[need.kind]
+  const text = ask.length ? `${need.text} ${ask.map((s) => `"${s.title}" asks for ${STEP_MODE_LABEL[s.modeRequest!]}${s.modeRequest === 'full_access' ? ' (runs as under Skip permissions: only sending, payments and saved secrets still ask)' : ' (file edits inside its workspace need no approval)'}`).join('; ')}.` : need.text
+  const data: NeedCard = { missionId: m.id, kind: need.kind, ...(need.stepId ? { stepId: need.stepId } : {}), title: m.title, text, actions }
   return ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'widget', pluginId: 'missions', type: 'missions.need', data, fallback: `Mission "${m.title}" needs you: ${need.text} Open the crew's Mission tab.`.slice(0, 600), state: 'active' }, m.leadId).entryId
 }
 
@@ -34,7 +39,7 @@ type Act = (ctx: Ctx, missionId: string, cardId: string, input: Record<string, u
 /** The card's buttons run the same functions as the routes (runner.ts); `act` is set by index.ts to avoid an import cycle. */
 export const handlers: { act?: Act } = {}
 
-const names = ['start', 'discard', 'approve', 'changes', 'replan_approve', 'replan_reject', 'raise', 'resume', 'stop', 'done', 'not_yet'] as const
+const names = ['start', 'start_grant', 'replan_grant', 'discard', 'approve', 'changes', 'replan_approve', 'replan_reject', 'raise', 'resume', 'stop', 'done', 'not_yet'] as const
 const bound = (name: (typeof names)[number]): WidgetAction => ({
   ...(name === 'changes' ? { input: { note: { type: 'string' as const, max: 1000 } } } : {}),
   ownerOnly: true,
