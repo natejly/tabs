@@ -16,7 +16,7 @@ import { engineFor, registerEngine } from '../claude-code/engines.js'
 import claudeCode from '../claude-code/index.js'
 import { readIntent } from '../claude-code/intent.js'
 import type { Rec } from '../claude-code/store.js'
-import { Chan } from '../opencode/query.js'
+import { Chan } from '../codex-cli/chan.js'
 import acpPlugin from './index.js' // registers the engine
 import { bindCtx, findBinary, findBinaryAsync, forgetPid, pickAgent, rememberPid, PRESETS, readAgents, resolveEntry, writeAgents, type ResolvedAgent } from './agents.js'
 import { gateCalls, isMutating, keyOf, pickOption, toolUse, validTool } from './perm.js'
@@ -65,7 +65,7 @@ function session(name: string, fn: (h: H) => Promise<void>, o: { gate?: Gate; st
     const input = new Chan<SDKUserMessage>()
     const rec = { cwd, source: o.source ?? 'user', agentId: 'a', model: undefined } as unknown as Rec
     const prompt = { [Symbol.asyncIterator]: () => ({ next: () => input.next() }) } as AsyncIterable<SDKUserMessage>
-    const query = acpQuery(o.ctx ?? ({} as Ctx), rec, { prompt, options: { cwd, canUseTool: gate as never, stderr: () => undefined } as Options })
+    const query = acpQuery(o.ctx ?? ({ agents: { get: () => undefined } } as unknown as Ctx), rec, { prompt, options: { cwd, canUseTool: gate as never, stderr: () => undefined } as Options })
     const msgs: SDKMessage[] = []
     let err: Error | undefined
     void (async () => { try { for await (const m of query) msgs.push(m) } catch (e) { err = e as Error } })()
@@ -335,16 +335,16 @@ test('pickAgent: "use gemini" picks the configured Gemini; no word picks the fir
   assert.match((pickAgent([], undefined) as { error: string }).error, /No other agent is set up/)
 })
 
-test('intent words: gemini, kiro, grok and "other agent" start an ACP session; plain codex and opencode stay native', () => {
+test('intent words: gemini, kiro, opencode and "other agent" start an ACP session; plain codex and grok stay native', () => {
   const e = (engine: string, model?: string) => readIntent({ engine, model }, 'claude-code')
   assert.deepEqual([e('gemini').engine, e('gemini').model], ['acp', 'gemini'])
   assert.deepEqual([e('use Kiro').engine, e('use Kiro').model], ['acp', 'kiro'])
-  assert.equal(e('grok').model, 'grok')
+  assert.equal(e('grok').engine, 'grok') // the native Grok CLI engine, never an ACP agent
   assert.equal(e('codex acp').engine, 'codex') // the native engine, not an ACP adapter
   assert.equal(e('claude agent acp').engine, 'claude-code')
   assert.deepEqual([e('other agent').engine, e('other agent').model], ['acp', undefined])
   assert.equal(e('codex').engine, 'codex')
-  assert.equal(e('opencode').engine, 'opencode')
+  assert.deepEqual([e('opencode').engine, e('opencode').model], ['acp', 'opencode']) // OpenCode runs through the ACP engine
   assert.equal(e('claude').engine, 'claude-code')
   assert.match(e('gemini', 'opus').notes.join(' '), /pick their own model/)
 })
@@ -437,7 +437,7 @@ test('H3: needsHuman names why a call always needs the owner (force push, unknow
   } finally { cleanup() }
 })
 session('H3: Review: an unasked force push stops the session and says why in plain words', async (h) => {
-  h.say('SNEAK: git push --force origin main'); assert.match(await ended(h), /without asking, and it is a force push or hard reset, which always needs your approval/)
+  h.say('SNEAK: git push --force origin main'); assert.match(await ended(h), /without asking, and it is a force push or hard reset, which needs your approval/)
 }, { gate: allow, step: 'review' })
 session('H3: Act: an unasked force push stops the session too', async (h) => {
   h.say('SNEAK: git reset --hard HEAD~1'); assert.match(await ended(h), /force push or hard reset/)

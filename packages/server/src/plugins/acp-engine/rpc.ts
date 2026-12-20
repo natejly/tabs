@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { killGroup } from '../opencode/cli.js'
+import { killGroup } from '../codex-cli/cli.js'
 
 /** A JSON-RPC 2.0 peer over an ACP agent's stdio (newline-delimited, `jsonrpc: "2.0"` on every message). ~60 lines instead of the official SDK: see docs/acp-engine.md. */
 export class RpcError extends Error {

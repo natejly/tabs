@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Ctx } from '../../ctx.js'
 import type { Rec } from '../claude-code/store.js'
-import { Chan } from '../opencode/query.js'
+import { Chan } from '../codex-cli/chan.js'
 import { acpQuery, deps, TEST_HOME } from './query.js'
 
 // Opt in: BOATHOUSE_LIVE_ACP=1. The real `opencode acp` through our engine in an isolated HOME/XDG (never ~/.config/opencode), in a temp git repo, signed out:
