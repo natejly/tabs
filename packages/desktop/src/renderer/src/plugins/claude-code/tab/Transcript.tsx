@@ -14,6 +14,7 @@ import { PartialRow } from './CcParts'
 import { collectImages, Lightbox, type LbItem } from './Lightbox'
 import { SentFile } from './ComposerExtras'
 import { MediaRow } from './MediaRow'
+import { McpAppCard } from '../../mcp/McpAppCard'
 import { PlainMarkdown } from './PlainMarkdown'
 import { PlanCard } from './PlanCard'
 import { codeApi } from '../api'
@@ -78,6 +79,7 @@ function Rows(p: RowsProps) {
           : b.kind === 'divider' ? <div key={b.seq} className="ct-divider" role="separator" data-testid="ct-divider"><span>{b.text}</span>{b.detail && <span className="ct-divider-detail">{b.detail}</span>}</div>
           : b.kind === 'task' ? (b.detail ? <details key={b.seq} className="ct-line task"><summary>{visible(b.text)}</summary><pre className="ct-task-detail">{visible(capped(b.detail, 4000))}</pre></details> : <p key={b.seq} className="ct-line task">{visible(b.text)}</p>)
           : b.kind === 'media' ? (sessionId ? <MediaRow key={b.seq} sessionId={sessionId} items={b.items} caption={b.caption} /> : null)
+          : b.kind === 'mcpapp' ? (sessionId ? <McpAppCard key={b.seq} data={{ ref: b.ref, title: b.title, base: `/api/claude-code/sessions/${encodeURIComponent(sessionId)}/mcp-app` }} state="done" createdAt={0} act={async () => false} /> : null)
           : b.kind === 'note' ? <p key={b.seq} className={`ct-line ${b.kind}`}>{visible(b.text)}</p>
           : null
       }
