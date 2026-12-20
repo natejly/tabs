@@ -322,6 +322,15 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('diagnostics.history', 'Process history', 'advanced/server', { kw: ['cpu', 'memory', 'window', 'chart'] }),
   e('diagnostics.failures', 'Failure summary', 'advanced/server', { kw: ['trace', 'latest', 'most common', 'errors', 'copy'] }),
   e('diagnostics.logs', 'Open logs folder', 'advanced/server', { kw: ['server.log', 'finder', 'reveal'] }),
+  e('diagnostics.resources', 'Resource monitor', 'advanced/server', { kw: ['footprint', 'cpu', 'memory', 'disk', 'io', 'monitor', 'retry', 'resident'] }),
+  e('diagnostics.host', 'Host state', 'advanced/server', { kw: ['battery', 'power', 'low power', 'thermal', 'idle', 'locked', 'speed limit'] }),
+  e('diagnostics.timeline', 'Timeline', 'advanced/server', { kw: ['cpu', 'memory', 'disk', 'chart', 'history'] }),
+  e('diagnostics.tree', 'Process tree', 'advanced/server', { kw: ['server', 'agents', 'terminal', 'renderer', 'electron', 'category'] }),
+  e('diagnostics.operations', 'File I/O by operation', 'advanced/server', { kw: ['read', 'write', 'blob', 'audit', 'backup', 'logical'] }),
+  e('diagnostics.otlp', 'OpenTelemetry export', 'advanced/server', { kw: ['otlp', 'otel', 'traces', 'metrics', 'logs', 'collector', 'telemetry'] }),
+  e('diagnostics.otlp-traces', 'Traces endpoint', 'advanced/server', { key: 'telemetry.tracesUrl', kw: ['otlp', 'spans', 'collector', 'url'] }),
+  e('diagnostics.otlp-metrics', 'Metrics endpoint', 'advanced/server', { key: 'telemetry.metricsUrl', kw: ['otlp', 'gauges', 'collector', 'url'] }),
+  e('diagnostics.otlp-logs', 'Logs endpoint', 'advanced/server', { key: 'telemetry.logsUrl', kw: ['otlp', 'errors', 'collector', 'url'] }),
   e('rawhealth.digest-threshold', 'Failures needed', 'advanced/server', { key: 'healthDigest.threshold' }),
 
   // Coding: worktrees (the Claude Code app page; stored in the plugin's config, not a server settings key)
