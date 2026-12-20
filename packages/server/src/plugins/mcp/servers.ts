@@ -467,12 +467,11 @@ export const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0
 
 /** Removing a secret provider drops the bearer tokens that read from it. */
 onProviderRemoved((ctx, provider) => {
+  const is = (sealed: string): boolean => { try { return parseSecretRef(open(ctx.cfg.dataRoot, sealed))?.provider === provider } catch { return false } }
   for (const r of servers(ctx).list()) {
-    if (!r.token) continue
-    let v = ''
-    try { v = open(ctx.cfg.dataRoot, r.token) } catch { continue }
-    if (parseSecretRef(v)?.provider !== provider) continue
-    const { token: _t, ...rest } = r
-    servers(ctx).put(rest)
+    let next = r, changed = false
+    if (r.stdio && Object.values(r.stdio.env).some(is)) { next = { ...next, stdio: { ...r.stdio, env: Object.fromEntries(Object.entries(r.stdio.env).filter(([, v]) => !is(v))) } }; changed = true } // a local command's variables that read from the provider go with it
+    if (r.token && is(r.token)) { const { token: _t, ...rest } = next; next = rest; changed = true }
+    if (changed) servers(ctx).put(next)
   }
 })
