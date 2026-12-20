@@ -509,7 +509,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     writeFile: async (a, p, c, ro) => {
       await mustRun(a, ['sh', '-c', 't="$1.tmp.$$"; trap \'rm -f "$t"\' EXIT; trap \'exit 143\' INT TERM; mkdir -p "$(dirname "$1")" && cat > "$t" && mv -f "$t" "$1"', 'sh', normBox(deny(a, 'writeFile', p))], c, ro?.signal)
     },
-    list: async (a, p, ro) => mustRun(a, ['ls', '-la', '--', deny(a, 'list', p)], undefined, ro?.signal),
+    list: async (a, p, ro) => mustRun(a, ['ls', '-la', '--', normBox(deny(a, 'list', p))], undefined, ro?.signal),
     copyOut: (agentId, p, co = {}) =>
       busy(agentId, async () => {
         let abs: string
