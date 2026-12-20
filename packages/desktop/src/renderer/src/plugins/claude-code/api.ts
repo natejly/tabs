@@ -27,6 +27,11 @@ export const codeApi = {
   putConfig: (c: CodeConfig) => req<CodeConfig>('PUT', `${B}/config`, c),
   candidates: (machineId?: string) => req<CodeCandidate[]>('GET', `${B}/repos/candidates${machineId ? `?machineId=${encodeURIComponent(machineId)}` : ''}`),
   addRepo: (path: string, machineId?: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos`, { path, ...(machineId ? { machineId } : {}) }),
+  /** Add a project (P25), server's own computer, owner only. Each answers like addRepo. */
+  cloneRepo: (url: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/clone`, { url }),
+  createRepo: (name: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/create`, { name }),
+  initRepo: (id: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/${encodeURIComponent(id)}/init`),
+  publishRepo: (id: string, visibility: 'private' | 'public') => req<{ ok: true; output: string }>('POST', `${B}/repos/${encodeURIComponent(id)}/publish`, { visibility }),
   /** The computers a session can run on, with online state and why one cannot. */
   machines: () => req<CodeMachinesRes>('GET', `${B}/machines`),
   /** Remember the last computer chosen (the new-session default). */
