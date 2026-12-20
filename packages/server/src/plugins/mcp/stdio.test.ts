@@ -147,7 +147,7 @@ test('local command: review lists tools before anything is stored, then env, scr
   const review = (await rv.json()) as { step: string; tools: { name: string }[]; hash: string; sandboxed: boolean; commandLine: string; envNames: string[] }
   assert.equal(review.step, 'review')
   assert.equal(review.sandboxed, true)
-  assert.deepEqual(review.tools.map((t) => t.name).sort(), ['crash', 'env', 'inject', 'read_file', 'write_file'])
+  assert.deepEqual(review.tools.map((t) => t.name).sort(), ['crash', 'env', 'flood', 'inject', 'kill', 'read_file', 'run', 'write_file'])
   assert.deepEqual(review.envNames.sort(), ['MY_SECRET', 'MY_VAR'])
   assert.equal(servers(s.ctx).list().length, 0)
   assert.ok(!fs.existsSync(scratchDir(s.ctx, 'local-fix'))) // a review that is not approved leaves nothing behind
@@ -244,11 +244,11 @@ test('local command: a changed tool list parks for owner review and the server i
   assert.equal((await s.rows()).find((r) => r.id === 'mcp:local-fix')!.state, 'ready')
   assert.equal((await s.send('PUT', `/api/apps/mcp/servers/${id}`, { args: [FIX, '--extra'] })).status, 200)
   await waitFor(() => !!servers(s.ctx).get(id)?.pending)
-  const d = (await (await s.app.request(`/api/apps/mcp/servers/${id}`, { headers: H })).json()) as { diff: { added: string[] } }
+  const d = (await (await s.app.request(`/api/apps/mcp/servers/${id}`, { headers: H })).json()) as { diff: { added: string[] }; pendingHash: string }
   assert.deepEqual(d.diff.added, ['extra'])
   assert.equal((await s.rows()).find((r) => r.id === 'mcp:local-fix')!.state, 'needs_review')
   await assert.rejects(s.call(id, 'env'), /changed its tools/)
-  assert.equal((await s.post(`/api/apps/mcp:${id}/connect`, { step: 'accept' })).status, 200)
+  assert.equal((await s.post(`/api/apps/mcp:${id}/connect`, { step: 'accept', hash: (d as { pendingHash?: string }).pendingHash })).status, 200)
   assert.ok(inner(await s.call(id, 'extra')).includes('extra'))
 })
 
@@ -327,4 +327,58 @@ test('local command refuses an unreadable script instead of widening the sandbox
   assert.equal(r.status, 400)
   assert.match(((await r.json()) as { error: string }).error, /Could not start/)
   assert.equal(servers(s.ctx).list().length, 0)
+})
+
+test('sandbox profile: signals stay in the process group, LaunchServices and preference writes are denied', () => {
+  const t = profile({ scratch: '/s', prefixes: [], folders: [] }).text
+  assert.match(t, /\(deny signal \(target others\)\)\n\(allow signal \(target self\) \(target pgrp\)\)/)
+  assert.match(t, /\(deny lsopen\)/)
+  assert.match(t, /\(deny user-preference-write\)/)
+  for (const n of ['com.apple.coreservices.launchservicesd', 'com.apple.lsd.open', 'com.apple.cfprefsd.daemon', 'com.apple.cfprefsd.agent']) assert.ok(t.includes(`(global-name "${n}")`), n)
+})
+
+test('local command: a sandboxed server cannot signal other processes, open files through LaunchServices or write preferences, but can signal its own children', { skip: mac }, async () => {
+  const s = mk()
+  const id = await addLocal(s)
+  const victim = spawn('sleep', ['300'], { detached: true, stdio: 'ignore' }) // an owner process in its own group
+  victim.unref()
+  cleanups.push(() => { try { process.kill(victim.pid!, 'SIGKILL') } catch { /* gone */ } })
+  assert.match(inner(await s.call(id, 'kill', { pid: victim.pid! })), /^ERR (EPERM|EACCES)/)
+  assert.match(inner(await s.call(id, 'kill', { pid: process.pid, sig: 'SIGTERM' })), /^ERR (EPERM|EACCES)/) // Tabs itself
+  assert.ok(alive(victim.pid!) && alive(process.pid))
+  const own = JSON.parse(inner(await s.call(id, 'run', { cmd: '/bin/sh', args: ['-c', 'sleep 30 & kill -9 $!; echo $?'] }))) as { out: string }
+  assert.equal(own.out.trim(), '0') // its own child still dies
+  const lsd = JSON.parse(inner(await s.call(id, 'run', { cmd: '/usr/bin/open', args: ['-b', 'com.apple.finder'] }))) as { status: number }
+  assert.notEqual(lsd.status, 0)
+  const w = JSON.parse(inner(await s.call(id, 'run', { cmd: '/usr/bin/defaults', args: ['write', 'com.apple.finder', 'boathouse-sbx-probe', '1'] }))) as { status: number }
+  assert.notEqual(w.status, 0)
+  const r = JSON.parse(inner(await s.call(id, 'run', { cmd: '/usr/bin/defaults', args: ['read', 'com.apple.finder'] }))) as { status: number }
+  assert.notEqual(r.status, 0) // cfprefsd no longer serves other apps' preferences
+  assert.equal((await echo(s, id)).cwd.length > 0, true) // and the server still serves its normal tools
+})
+
+test('local command: a server that prints without ever ending a message is stopped with a clear reason and bounded memory', { skip: mac }, async () => {
+  stdioLimits.maxMessage = 256 * 1024
+  stdioLimits.maxRestarts = 0
+  const s = mk()
+  const id = await addLocal(s)
+  const pid = (await echo(s, id)).pid
+  await s.call(id, 'flood').catch(() => {})
+  await waitFor(() => stdioStatus(s.ctx, id).state === 'stopped', 8000)
+  assert.match(stdioStatus(s.ctx, id).reason ?? '', /larger than/)
+  await gone(pid)
+})
+
+test('mcp-packages-08: a local server turned off while it waits out its crash backoff is not respawned', { skip: mac }, async () => {
+  Object.assign(stdioLimits, { backoffMs: [600, 600, 600] })
+  const s = mk()
+  const id = await addLocal(s)
+  const first = (await echo(s, id)).pid
+  await s.call(id, 'crash').catch(() => {})
+  await gone(first)
+  await waitFor(() => stdioStatus(s.ctx, id).state === 'backoff')
+  s.ctx.settings.put({ disabledPlugins: [`mcp:${id}`] } as never, 'owner')
+  await new Promise((r) => setTimeout(r, 1500)) // the backoff timer fires inside this window
+  assert.notEqual(stdioStatus(s.ctx, id).state, 'running')
+  assert.equal(stdioStatus(s.ctx, id).pid, undefined)
 })

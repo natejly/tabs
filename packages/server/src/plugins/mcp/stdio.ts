@@ -31,8 +31,9 @@ export interface StdioConfig {
 }
 
 /** Tunable for tests. */
-export const stdioLimits = { maxRestarts: 3, backoffMs: [1000, 3000, 9000], stableMs: 60_000, idleMs: 15 * 60_000, killMs: 1000, logBytes: 256 * 1024 }
+export const stdioLimits = { maxRestarts: 3, backoffMs: [1000, 3000, 9000], stableMs: 60_000, idleMs: 15 * 60_000, killMs: 1000, logBytes: 256 * 1024, maxMessage: 8 * 1024 * 1024 }
 
+const sizeWord = (n: number): string => (n >= 1048576 ? `${Math.round(n / 1048576)} MB` : `${Math.round(n / 1024)} KB`)
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
 const covers = (a: string, b: string): boolean => { const r = path.relative(a, b); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)) }
@@ -171,7 +172,7 @@ export function crashed(ctx: Ctx, id: string, reason: string, h: Hooks): void {
   s.startedAt = undefined
   s.pid = undefined
   s.attempts++
-  s.reason = reason
+  s.reason = s.attempts > stdioLimits.maxRestarts ? reason : `${reason}; restarting`
   if (s.attempts > stdioLimits.maxRestarts) {
     s.state = 'stopped'
     ctx.audit.log('mcp_stopped', undefined, { id, attempts: s.attempts, reason })
@@ -193,7 +194,9 @@ class ProcTransport implements Transport {
   onmessage?: (m: JSONRPCMessage) => void
   private proc?: ChildProcess
   private reaper?: ChildProcess
-  private buf = new ReadBuffer()
+  private buf = new ReadBuffer({ maxBufferSize: stdioLimits.maxMessage })
+  /** Set when the server sent a message with no end in sight: the process is stopped and this is the reason shown. */
+  private tooBig = false
   private exited?: Promise<void>
   intentional = false
   /** crashed() already ran for this process (so a failed connect does not count it twice). */
@@ -223,14 +226,21 @@ class ProcTransport implements Transport {
         resolve()
       })
       proc.stdout!.on('data', (d: Buffer) => {
-        this.buf.append(d)
+        if (this.tooBig) return
+        try { this.buf.append(d) } catch {
+          this.tooBig = true // memory stays bounded: drop what was read and stop the server (the close handler reports why)
+          this.buf.clear()
+          this.killGroup('SIGKILL')
+          this.onerror?.(new Error(`The server sent a message larger than ${sizeWord(stdioLimits.maxMessage)} and was stopped`))
+          return
+        }
         for (;;) { try { const m = this.buf.readMessage(); if (!m) break; this.onmessage?.(m) } catch (e) { this.onerror?.(e as Error); break } }
       })
       proc.stderr!.on('data', (d: Buffer) => { const t = d.toString('utf8'); appendLog(ctx, id, t); if (sp) sp.tail = tailOf(sp.tail + t, 4000) })
       proc.stdin!.on('error', () => {}) // the process may already be gone
       proc.once('close', (code, signal) => {
         try { this.reaper?.kill('SIGKILL') } catch { /* gone */ }
-        const why = signal ? `killed by ${signal}` : `exited with code ${code}`
+        const why = this.tooBig ? `sent a message larger than ${sizeWord(stdioLimits.maxMessage)} and was stopped` : signal ? `killed by ${signal}` : `exited with code ${code}`
         appendLog(ctx, id, `\n[boathouse] server ${why}\n`)
         if (!this.intentional && this.hooks && !this.reported) { this.reported = true; crashed(ctx, id, why, this.hooks) }
         this.onclose?.()
