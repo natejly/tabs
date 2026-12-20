@@ -1,11 +1,11 @@
 import type { RecommendedHow } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText, type McpFolder, type McpLocalReview } from '../../api'
-import { mcpUrlError } from '../../lib/apps'
+import { mcpUrlError, runOAuth } from '../../lib/apps'
 import { parseMcpJson, type Pasted } from '../../lib/mcpJson'
 import { Banner, Field, Modal, Segmented, Button, Checkbox } from '../../ui'
 
-interface Review { tools: { name: string; description: string }[]; hash: string }
+interface Review { tools: { name: string; description: string }[]; hash: string; ticket?: string }
 type Kind = 'url' | 'local'
 
 const Tools = ({ tools }: { tools: Review['tools'] }) => (
@@ -32,6 +32,9 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
   const [paste, setPaste] = useState('')
   const [pasted, setPasted] = useState<Pasted[]>([])
   const [review, setReview] = useState<Review | null>(null)
+  const [needsSignIn, setNeedsSignIn] = useState(false)
+  const [clientId, setClientId] = useState('')
+  const [clientSecret, setClientSecret] = useState('')
   const [local, setLocal] = useState<McpLocalReview | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -45,9 +48,27 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
     setBusy(true); setErr(null)
     try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
-  const connect = () => run(async () => (kind === 'url' ? setReview((await api.connectApp('mcp', body)) as unknown as Review) : setLocal((await api.connectLocal(localBody)) as McpLocalReview)))
+  const connect = () => run(async () => {
+    if (kind !== 'url') return setLocal((await api.connectLocal(localBody)) as McpLocalReview)
+    const r = (await api.connectApp('mcp', body)) as unknown as Review & { step: string }
+    if (r.step === 'signin') setNeedsSignIn(true) // the server wants an OAuth sign-in: the owner clicks Sign in
+    else setReview(r)
+  })
+  // The browser round trip (loopback listener and system browser) lives in the desktop main process; the server holds PKCE and the tokens.
+  const signIn = () => run(async () => {
+    let r: Review | undefined
+    const reg = clientId.trim() ? { clientId: clientId.trim(), ...(clientSecret ? { clientSecret } : {}) } : {}
+    await runOAuth({
+      listen: () => window.desktop.oauthListen(),
+      start: async (redirectUri) => (await api.connectApp('mcp', { ...body, ...reg, step: 'start', redirectUri })) as unknown as { url: string },
+      open: (u) => window.desktop.oauthResult(u),
+      finish: async (code, state, x) => { r = (await api.connectApp('mcp', { ...body, step: 'finish', code, state, ...x })) as unknown as Review },
+    })
+    setNeedsSignIn(false)
+    setReview(r!)
+  })
   const add = () => run(async () => {
-    const r = (kind === 'url' ? await api.connectApp('mcp', { ...body, step: 'approve', hash: review!.hash }) : await api.connectLocal({ ...localBody, step: 'approve', hash: local!.hash })) as { id: string }
+    const r = (kind === 'url' ? await api.connectApp('mcp', { ...body, step: 'approve', hash: review!.hash, ...(review!.ticket ? { ticket: review!.ticket } : {}) }) : await api.connectLocal({ ...localBody, step: 'approve', hash: local!.hash })) as { id: string }
     onAdded(`mcp:${r.id}`)
   })
   const fill = (p: Pasted) => {
@@ -69,7 +90,9 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
         <Button onClick={onClose}>Cancel</Button>
         {review || local
           ? <Button disabled={busy} loading={busy} onClick={add} variant="primary">Add</Button>
-          : <Button disabled={busy || !ready} loading={busy} onClick={connect} variant="primary">Connect</Button>}
+          : needsSignIn && canLocal
+            ? <Button disabled={busy} loading={busy} onClick={signIn} variant="primary">Sign in</Button>
+            : <Button disabled={busy || !ready || needsSignIn} loading={busy} onClick={connect} variant="primary">Connect</Button>}
       </>
     }>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
@@ -93,7 +116,17 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
       {kind === 'url' ? (
         <>
           <Field label="URL" error={urlErr}>{(id) => <input id={id} className="input" placeholder="https://example.com/mcp" value={url} disabled={locked} onChange={(e) => setUrl(e.target.value)} />}</Field>
-          <Field label="Bearer token (optional)">{(id) => <input id={id} className="input" type="password" autoComplete="off" value={token} disabled={locked} onChange={(e) => setToken(e.target.value)} />}</Field>
+          <Field label="Bearer token (optional)">{(id) => <input id={id} className="input" type="password" autoComplete="off" value={token} disabled={locked || needsSignIn} onChange={(e) => setToken(e.target.value)} />}</Field>
+          {needsSignIn && !review && (
+            <section aria-label="Sign in">
+              <Banner kind="info">{canLocal ? 'This server asks you to sign in. Sign in opens its page in your browser; Tabs keeps the tokens encrypted and never shows them to a Bot.' : 'This server asks you to sign in. Do that from Tabs on the Mac this runs on.'}</Banner>
+              <details>
+                <summary>OAuth client ID (only if the server asks for one)</summary>
+                <Field label="Client ID">{(id) => <input id={id} className="input mono" value={clientId} onChange={(e) => setClientId(e.target.value)} />}</Field>
+                <Field label="Client secret (optional)">{(id) => <input id={id} className="input mono" type="password" autoComplete="off" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} />}</Field>
+              </details>
+            </section>
+          )}
         </>
       ) : (
         <>
