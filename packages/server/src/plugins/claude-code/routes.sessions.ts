@@ -33,6 +33,7 @@ import { ownerOrPhone as ownerOrPhoneFor, ownerOrReviewPhone } from './ownerphon
 import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, withdrawQueued } from './runner.js'
 import { save } from './save.js'
 import { endSession } from './endsession.js'
+import { folderProblem } from './sidechat.js'
 import { PEER_PREFIX, peerSessions } from './peers.js'
 import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { endBypassAll } from './sessionctl.js'
@@ -164,7 +165,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     // Archived sessions are out of the list (`?archived=1` is the Archive page's list, archived only); `?settled=0` leaves Settled to its own paged route.
     const archived = c.req.query('archived') === '1'
     const noSettled = c.req.query('settled') === '0'
-    const mine = sessions(ctx).list().filter((s) => !!s.archivedAt === archived && !(noSettled && s.settledAt)).map((s) => pub(s, machineView(ctx)))
+    const mine = sessions(ctx).list().filter((s) => !!s.archivedAt === archived && !(noSettled && s.settledAt) && (!s.sideOf || c.req.query('side') === '1')).map((s) => pub(s, machineView(ctx)))
     // Linked servers' sessions ride along (owner only), each tagged `peer`; this server's own are untouched when none are linked or one is unreachable.
     const theirs = !archived && !ownerOrPhone(c) ? await peerSessions(ctx).catch(() => []) : [] // the home device or a paired phone (the phone is the owner away from the Mac)
     return c.json([...mine, ...theirs].sort((a, b) => b.createdAt - a.createdAt))
@@ -201,6 +202,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const b = await body(c, Send)
     if (b.sessions?.length) { const owner = denyNonOwner(c); if (owner) return owner } // another session's record is the owner's to attach, not a paired phone's
     const s = get(c.req.param('id'))
+    const gone = folderProblem(ctx, s); if (gone) throw new HttpError(409, gone) // sending pauses until the owner picks a folder
     const r = await ownerSendWith(ctx, s, b)
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })
