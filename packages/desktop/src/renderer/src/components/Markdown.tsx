@@ -17,7 +17,8 @@ import { Icon } from './icons'
 import { LinkIcon, noteVisit } from './LinkIcon'
 import { MermaidBlock } from './MermaidBlock'
 import { EmbedCtx, HtmlPreview, MdImg, type Embeds } from './MdEmbed'
-import { Button, ContextMenu } from '../ui'
+import { Button, ContextMenu, MenuTrigger, type MenuEntry } from '../ui'
+import { ALERTS, gridCsv, gridHtml, gridMarkdown, gridText, parseAlert, type Grid } from '../lib/mdActions'
 import { parseFileLink } from '../../../shared/fileLink'
 import { openIn } from '../lib/editorPref'
 
@@ -120,6 +121,9 @@ export const tableCsv = (t: HTMLTableElement): string => [...t.rows].map((r) => 
 function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?: string }) {
   const [copied, setCopied] = useState(false)
   const [, bump] = useState(0)
+  const [wrap, setWrap] = useState(false)
+  const [preview, setPreview] = useState(true)
+  const isMd = lang === 'markdown' || lang === 'md'
   // streaming blocks stay plain, and are not remounted when they finish (see MdBlock), so this flips in place
   const want = !useContext(MdCtx).streaming && !!lang && code.length <= HL_MAX
   useEffect(() => { if (want && !hlMod) void loadHighlight().then(() => bump((n) => n + 1)).catch(() => {}) }, [want])
@@ -135,12 +139,15 @@ function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?
     <div className="codeblock">
       <div className="codeblock-head">
         <span className="codeblock-lang">{lang || 'text'}</span>
+        {isMd && <Button type="button" aria-pressed={preview} onClick={() => setPreview((v) => !v)} variant="ghost" size="sm">{preview ? 'Source' : 'Preview'}</Button>}
+        {!(isMd && preview) && <Button type="button" aria-pressed={wrap} onClick={() => setWrap((v) => !v)} variant="ghost" size="sm">Wrap</Button>}
         {saveTo && <SaveButton agentId={saveTo} get={() => code} format="code" lang={lang} label="Save" />}
         <Button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'} variant="ghost" size="sm">
           <Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>
-      <pre tabIndex={0}><code className={lang ? `language-${lang}` : undefined}>{hl ?? code}</code></pre>
+      {isMd && preview ? <div className="codeblock-preview"><Markdown text={code} /></div>
+        : <pre tabIndex={0} className={wrap ? 'wrap' : undefined}><code className={lang ? `language-${lang}` : undefined}>{hl ?? code}</code></pre>}
     </div>
   )
 }
@@ -197,6 +204,23 @@ function Pre({ node, children }: { node?: HastEl; children?: ReactNode }) {
   // offsets are relative to this block's source
   return <MermaidBlock code={body} pending={streaming && !mermaidClosed(src, node?.position?.end.offset ?? src.length)} source={block} />
 }
+/** GitHub alerts: `> [!NOTE]` and friends become a callout; any other quote stays a quote. */
+function Blockquote({ children }: { children?: ReactNode }) {
+  const kids = Children.toArray(children)
+  const pi = kids.findIndex((k) => isValidElement(k) && k.type === 'p')
+  const p = kids[pi]
+  const found = isValidElement(p) ? parseAlert(textOf((p.props as { children?: ReactNode }).children)) : null
+  if (!found || !isValidElement(p)) return <blockquote>{children}</blockquote>
+  // the marker is the first text node of the paragraph
+  let done = false
+  const inner = Children.toArray((p.props as { children?: ReactNode }).children).map((c) => {
+    if (done || typeof c !== 'string') return c
+    done = true
+    return parseAlert(c)?.rest ?? c
+  })
+  const body = kids.map((k, i) => (i === pi ? <p key={i}>{inner}</p> : k))
+  return <div className={`md-alert md-alert-${found.kind}`} role="note"><div className="md-alert-title">{ALERTS[found.kind]}</div>{body}</div>
+}
 function Table({ children }: { children?: ReactNode }) {
   const { streaming, saveTo } = useContext(MdCtx)
   return <MdTable saveTo={streaming ? undefined : saveTo}>{children}</MdTable>
@@ -246,6 +270,7 @@ function MarkdownImpl({ text, streaming = false, caret = true, saveTo, mentions,
     img: MdImg,
     pre: Pre as never,
     table: Table as never,
+    blockquote: Blockquote as never,
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `names` stands in for `mentions` (new array each render)
   }), [names, hasAt])
   const remark = useMemo<Plug[]>(() => (withMath ? [remarkGfm, math.remark] : [remarkGfm]), [withMath, math])
@@ -263,10 +288,23 @@ function MarkdownImpl({ text, streaming = false, caret = true, saveTo, mentions,
 
 function MdTable({ children, saveTo }: { children: ReactNode; saveTo?: string }) {
   const ref = useRef<HTMLTableElement>(null)
+  const grid = (): Grid => [...(ref.current?.rows ?? [])].map((r) => [...r.cells].map((c) => c.textContent ?? ''))
+  const copyAs = (f: (g: Grid) => string) => () => { void navigator.clipboard.writeText(f(grid())).catch(() => {}) }
+  const items: MenuEntry[] = [
+    { label: 'Copy as Markdown', onSelect: copyAs(gridMarkdown) },
+    { label: 'Copy as CSV', onSelect: copyAs(gridCsv) },
+    { label: 'Copy as HTML', onSelect: copyAs(gridHtml) },
+    { label: 'Copy as text', onSelect: copyAs(gridText) },
+  ]
   return (
     <div className="md-table">
       <table ref={ref}>{children}</table>
-      {saveTo && <div className="md-table-actions"><SaveButton agentId={saveTo} get={() => (ref.current ? tableCsv(ref.current) : '')} format="csv" label="Save table" /></div>}
+      <div className="md-table-actions">
+        <MenuTrigger label="Copy table" items={items}>
+          {(p) => <Button {...p} type="button" variant="ghost" size="sm"><Icon name="copy" size={13} /> Copy table</Button>}
+        </MenuTrigger>
+        {saveTo && <SaveButton agentId={saveTo} get={() => (ref.current ? tableCsv(ref.current) : '')} format="csv" label="Save table" />}
+      </div>
     </div>
   )
 }

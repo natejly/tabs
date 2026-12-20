@@ -45,3 +45,11 @@ export const claimedPr = (message: string | undefined, kind?: CodeForge): string
 const BY_BIN: Record<string, Forge> = { glab: gitlab, az: azure, tea: forgejo }
 /** policy.ts hook: a rule for glab, tea and az commands (gh stays in policy.ts), undefined for any other program or an az command with no special rule. */
 export const forgeRule = (bin: string, args: string[]): RuleResult | undefined => (!Object.hasOwn(BY_BIN, bin) ? undefined : args.length === 1 && args[0] === '--version' ? { r: 'allow', why: `${bin} --version` } : BY_BIN[bin]!.rule(args))
+
+/** False when the change request is in another repository than the folder's origin (a fork, a same-named branch elsewhere). Undefined parts (no origin, an odd URL) never block. */
+export async function prInRepo(prUrl: string, cwd: string | undefined): Promise<boolean> {
+  const o = await remoteOf(cwd), p = parseRemote(prUrl)
+  if (!o || !p) return true
+  const at = o.path.toLowerCase()
+  return o.host === p.host && (p.path.toLowerCase() === at || p.path.toLowerCase().startsWith(`${at}/`))
+}
