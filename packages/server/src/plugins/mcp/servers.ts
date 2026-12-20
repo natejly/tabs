@@ -1,3 +1,5 @@
+import { parseSecretRef } from '@boathouse/protocol'
+import { derefSecret, onProviderRemoved } from '../secrets/providers.js'
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { presentMcp } from './present.js'
 import { createHash } from 'node:crypto'
@@ -180,7 +182,7 @@ export async function peekStdio(ctx: Ctx, id: string, cfg: StdioConfig, skipped?
   const c = await connectClient(stdioTransport(ctx, id, cfg))
   try { return await listTools(c, skipped) } finally { await c.close().catch(() => {}) }
 }
-export const peekRec = (ctx: Ctx, rec: McpServer, skipped?: string[]): Promise<McpTool[]> => (rec.stdio ? peekStdio(ctx, rec.id, rec.stdio, skipped) : peek(rec.url, authOf(ctx, rec), skipped))
+export const peekRec = (ctx: Ctx, rec: McpServer, skipped?: string[]): Promise<McpTool[]> => (rec.stdio ? peekStdio(ctx, rec.id, rec.stdio, skipped) : authOf(ctx, rec).then((a) => peek(rec.url, a, skipped)))
 
 // ---- live sessions, state, rate limit (per Ctx) ----
 interface Live { sessions: Map<string, Promise<Client>>; calls: Map<string, number[]> }
@@ -191,8 +193,8 @@ const L = (ctx: Ctx): Live => {
   return l
 }
 
-const tokenOf = (ctx: Ctx, r: McpServer): string | undefined => (r.token ? open(ctx.cfg.dataRoot, r.token) : undefined)
-const authOf = (ctx: Ctx, r: McpServer): Auth | undefined => (r.oauth ? authFetch(ctx, r.id) : tokenOf(ctx, r))
+const tokenOf = async (ctx: Ctx, r: McpServer): Promise<string | undefined> => (r.token ? derefSecret(ctx, open(ctx.cfg.dataRoot, r.token)) : undefined) // a secret-provider reference is read now
+const authOf = async (ctx: Ctx, r: McpServer): Promise<Auth | undefined> => (r.oauth ? authFetch(ctx, r.id) : tokenOf(ctx, r))
 
 /**
  * A connected client. Every (re)connect compares the server's tools to the approved hash: a mismatch parks the new list
@@ -227,7 +229,7 @@ export function session(ctx: Ctx, id: string): Promise<Client> {
       } else {
         if (r.source && netGuard.publicOnly) await assertPublicHost(r.url)
         if (r.oauth?.needs) throw new Error(`${r.name} needs you to ${needsOwner(r)}`)
-        client = await connectClient(r.url, authOf(ctx, r), r.knobs?.startupMs, !!r.source, ask)
+        client = await connectClient(r.url, await authOf(ctx, r), r.knobs?.startupMs, !!r.source, ask)
         tools = await listTools(client, skipped, r.knobs?.startupMs)
       }
       const hash = hashTools(tools)
@@ -405,7 +407,7 @@ async function connectFirst(ctx: Ctx, rec: McpServer, input: Record<string, unkn
   const tok = rec.auth === 'bearer' && typeof input.token === 'string' && input.token.trim() ? input.token.trim() : undefined
   let tools: McpTool[]
   const skipped: string[] = []
-  try { tools = await peek(rec.url, tok, skipped) } catch (e) { throw new HttpError(400, `Could not connect: ${errMsg(e)}`) }
+  try { tools = await peek(rec.url, tok ? await derefSecret(ctx, tok) : tok, skipped) } catch (e) { throw new HttpError(400, `Could not connect: ${errMsg(e)}`) }
   const hash = hashTools(tools)
   if (input.step !== 'approve') return { step: 'review', name: rec.name, url: shown(rec.url), tools: tools.map((t) => ({ name: t.name, description: t.description })), hash }
   if (hash !== input.hash) throw new HttpError(400, 'The server changed its tools while you were reviewing: connect again.')
@@ -462,3 +464,15 @@ export const shown = (url: string): string => { const u = new URL(url); return u
 export const where = (rec: McpServer): string => (rec.stdio ? commandLine(rec.stdio) : shown(rec.url))
 export const sealToken = (ctx: Ctx, t: string): string => seal(ctx.cfg.dataRoot, t)
 export const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'server'
+
+/** Removing a secret provider drops the bearer tokens that read from it. */
+onProviderRemoved((ctx, provider) => {
+  for (const r of servers(ctx).list()) {
+    if (!r.token) continue
+    let v = ''
+    try { v = open(ctx.cfg.dataRoot, r.token) } catch { continue }
+    if (parseSecretRef(v)?.provider !== provider) continue
+    const { token: _t, ...rest } = r
+    servers(ctx).put(rest)
+  }
+})

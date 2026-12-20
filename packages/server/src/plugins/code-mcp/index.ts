@@ -6,6 +6,7 @@ import { connectClient } from '../mcp/servers.js'
 import { bearer, finishSignIn, liveToken, revokeAll, signOut, startSignIn, wantsSignIn } from '../mcp/oauth.js'
 import type { PluginManifest } from '../types.js'
 import { agentSignInRoutes } from './agentsignin.js'
+import { gatewayRoutes } from './gateway.js'
 import { findAgentServers } from './found.js'
 import { AGENTS_ID, agentOff, approved, expand, lookupEnv, parse, shareOn, warmEnv, signature, store, threads, view, wireOf, type CodeMcp } from './model.js'
 
@@ -178,9 +179,14 @@ const codeMcp: PluginManifest = {
   halt: () => 0, // start() only refreshes sign-ins in the background
   collections: ['code_mcp_servers', 'code_mcp_threads'],
   // Off by default: servers run inside the agent's own process, so sharing is the owner's call (and only the home device's).
-  settings: { fields: [{ key: 'share', kind: 'toggle', label: 'Share MCP servers with coding sessions', desc: 'Lets coding sessions use the MCP servers you approve in Settings > Tools. Each call still asks while a session is in Normal mode.', default: false }] },
-  deviceLoosens: { plugins: (patch) => !!patch['code-mcp'] && typeof patch['code-mcp'] === 'object' && (patch['code-mcp'] as Record<string, unknown>).share === true },
+  settings: { fields: [
+    { key: 'share', kind: 'toggle', label: 'Share MCP servers with coding sessions', desc: 'Lets coding sessions use the MCP servers you approve in Settings > Tools. Each call still asks while a session is in Normal mode.', default: false },
+    { key: 'gateway', kind: 'toggle', label: 'MCP gateway (unverified)', desc: 'Labs. Coding sessions reach your URL servers through a loopback address on this Mac, so a server token never lands in an agent config. Needs sharing on.', default: false },
+    { key: 'agentAdd', kind: 'toggle', label: 'Let agents propose MCP servers (unverified)', desc: 'Labs. A coding agent may propose adding, replacing or removing a server; every change asks you on a card first.', default: false },
+  ] },
+  deviceLoosens: { plugins: (patch) => { const p = patch['code-mcp'] as Record<string, unknown> | undefined; return !!p && typeof p === 'object' && (p.share === true || p.gateway === true || p.agentAdd === true) } },
   routes,
+  publicRoutes: gatewayRoutes, // /mcp/up/<name>: authenticates itself with a per-session gateway token (gateway.ts)
   // Sign-ins are refreshed in the background before they run out, so a session start does not wait on (or trip over) an expired token.
   start(ctx) {
     void warmEnv().catch(() => {})
