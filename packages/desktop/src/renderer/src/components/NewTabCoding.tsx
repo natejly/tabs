@@ -29,6 +29,7 @@ import { chordOf, effective } from '../../../shared/keybindings'
 import { groupName, samePick, startVariant, toggleExtra, type Pick } from '../lib/sendVariants'
 import { showToast } from '../lib/toast'
 import type { OpenItem } from '../lib/stage'
+import { t } from '../../../shared/i18n'
 import '../plugins/claude-code/tab/tab.css'
 import './modelpicker.css'
 import './newtabcoding.css'
@@ -57,7 +58,7 @@ export function primeStartBox(o: { repoId: string; engine: string; botId?: strin
 /** ⌘K > "New session in <project>": the start box opens on that project (or the scratch folder, `scratch`). */
 export const pickStartRepo = (repoId: string): void => keep({ ...load(), repoId })
 const DRAFT_KEY = 'boathouse.start-draft'
-const WORKSPACES = [{ value: 'current', label: 'Current checkout' }, { value: 'new', label: 'New worktree' }]
+const WORKSPACES = [{ value: 'current', get label() { return t('Current checkout') } }, { value: 'new', get label() { return t('New worktree') } }]
 /** A fresh id the start page's files are staged under (the server's STAGE pattern). */
 const newStage = (): string => `st-${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')}`
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
@@ -85,8 +86,8 @@ function PlusMenu({ items }: { items: MenuEntry[] }) {
   const btn = useRef<HTMLButtonElement>(null)
   return (
     <>
-      <Button ref={btn} variant="ghost" size="sm" icon="plus" className={`ncs-plus${open ? ' on' : ''}`} aria-label="Add context or options" aria-haspopup="menu" aria-expanded={open} tip="Add context or options" onClick={() => setOpen((o) => !o)} />
-      {open && <Menu anchor={btn} side="bottom" align="start" label="Add" items={items} onClose={() => setOpen(false)} />}
+      <Button ref={btn} variant="ghost" size="sm" icon="plus" className={`ncs-plus${open ? ' on' : ''}`} aria-label={t('Add context or options')} aria-haspopup="menu" aria-expanded={open} tip="Add context or options" onClick={() => setOpen((o) => !o)} />
+      {open && <Menu anchor={btn} side="bottom" align="start" label={t('Add')} items={items} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -116,8 +117,8 @@ function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, o
         </Button>
       </Tip>
       {open && (
-        <Popover anchor={trigger} onClose={() => setOpen(false)} side="bottom" align="end" role="dialog" label="Choose an engine and model" className="mp-card ncs-sheet">
-          <div className="mp-rail" role="group" aria-label="Coding engine">
+        <Popover anchor={trigger} onClose={() => setOpen(false)} side="bottom" align="end" role="dialog" label={t('Choose an engine and model')} className="mp-card ncs-sheet">
+          <div className="mp-rail" role="group" aria-label={t('Coding engine')}>
             {engines.map((e) => (
               <Tip key={e.id} label={e.ready ? e.label : `${e.hint ?? 'Not set up'} Set up in Settings.`} side="right">
                 <Button variant="ghost" className={`mp-route${e.id === shown.id ? ' on' : ''}`} aria-label={e.ready ? e.label : `${e.label}, set up in Settings`} aria-pressed={e.id === shown.id} aria-disabled={!e.ready || undefined} data-ready={String(e.ready)}
@@ -128,29 +129,29 @@ function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, o
             ))}
           </div>
           <div className="mp-main">
-            <div className="mp-head"><strong>{shown.label}{shown.preview ? ' (Preview)' : ''}</strong><span className="mp-sub">{shown.ready ? (shown.decides ? decidesSentence(shown.label) : 'Models') : `${shown.hint ?? 'Not set up.'} Set up in Settings.`}</span></div>
-            {!shown.ready && <div className="ncs-setup"><Button size="sm" onClick={() => { setOpen(false); onSetup() }}>Set up in Settings</Button></div>}
-            {shown.models.length > 6 && <input data-autofocus type="search" className="mp-search" placeholder="Search models" aria-label="Search models" value={q} onChange={(e) => setQ(e.target.value)} />}
-            <div id={`${uid}-list`} className="mp-list" role="listbox" aria-label="Models">
+            <div className="mp-head"><strong>{shown.label}{shown.preview ? t(' (Preview)') : ''}</strong><span className="mp-sub">{shown.ready ? (shown.decides ? decidesSentence(shown.label) : t('Models')) : `${shown.hint ?? 'Not set up.'} Set up in Settings.`}</span></div>
+            {!shown.ready && <div className="ncs-setup"><Button size="sm" onClick={() => { setOpen(false); onSetup() }}>{t('Set up in Settings')}</Button></div>}
+            {shown.models.length > 6 && <input data-autofocus type="search" className="mp-search" placeholder={t('Search models')} aria-label={t('Search models')} value={q} onChange={(e) => setQ(e.target.value)} />}
+            <div id={`${uid}-list`} className="mp-list" role="listbox" aria-label={t('Models')}>
               {rows.map((m, i) => (
                 <Fragment key={m.id}>
                 {m.group && m.group !== rows[i - 1]?.group && <div className="mp-group" role="presentation">{m.group}</div>}
-                <div role="option" aria-selected={(shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id }))} className="mp-opt" tabIndex={0} title="Shift-click to also send the same prompt to this model" onClick={(e) => (e.shiftKey && shown.ready ? onExtra(shown.id, m.id) : pick(shown, m.id))} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (e.shiftKey && shown.ready) onExtra(shown.id, m.id); else pick(shown, m.id) } }}>
+                <div role="option" aria-selected={(shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id }))} className="mp-opt" tabIndex={0} title={t('Shift-click to also send the same prompt to this model')} onClick={(e) => (e.shiftKey && shown.ready ? onExtra(shown.id, m.id) : pick(shown, m.id))} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (e.shiftKey && shown.ready) onExtra(shown.id, m.id); else pick(shown, m.id) } }}>
                   <span className={`mp-radio${(shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id })) ? ' on' : ''}`} aria-hidden="true">{((shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id }))) && <Icon name="check" size={12} />}</span>
-                  <span className="mp-opt-name">{m.label}</span>{m.isDefault && m.label !== 'Default' && <span className="mp-def">Default</span>}
+                  <span className="mp-opt-name">{m.label}</span>{m.isDefault && m.label !== 'Default' && <span className="mp-def">{t('Default')}</span>}
                 </div>
                 </Fragment>
               ))}
-              {!rows.length && shown.ready && <p className="mp-none">No models match.</p>}
+              {!rows.length && shown.ready && <p className="mp-none">{t('No models match.')}</p>}
             </div>
             {shown.id === engine.id && !!engine.efforts?.length && (
-              <div className="ncs-effort" role="group" aria-label="Thinking effort">
-                <span className="ncs-effort-k">Effort</span>
-                {[undefined, ...engine.efforts].map((e) => <Button key={e ?? 'default'} size="sm" variant="ghost" className={`ncs-effort-b${effort === e ? ' on' : ''}`} aria-pressed={effort === e} onClick={() => onEffort(e)}>{e ? cap(e) : 'Default'}</Button>)}
+              <div className="ncs-effort" role="group" aria-label={t('Thinking effort')}>
+                <span className="ncs-effort-k">{t('Effort')}</span>
+                {[undefined, ...engine.efforts].map((e) => <Button key={e ?? 'default'} size="sm" variant="ghost" className={`ncs-effort-b${effort === e ? ' on' : ''}`} aria-pressed={effort === e} onClick={() => onEffort(e)}>{e ? cap(e) : t('Default')}</Button>)}
               </div>
             )}
           </div>
-          <div className="mp-foot"><span>Set for this session</span></div>
+          <div className="mp-foot"><span>{t('Set for this session')}</span></div>
         </Popover>
       )}
     </span>
@@ -167,7 +168,7 @@ function ModeChip({ mode, open, setOpen, onMode }: { mode: CodeMode; open: boole
     <>
       <Button variant="ghost" size="sm" className={`mode-chip composer-chip${skip ? ' skip' : ''}${open ? ' on' : ''}`} aria-label={`Mode: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={from}><Icon name={skip ? 'warn' : 'lock'} size={14} /><span className="mode-text">{label}</span></Button>
       <Button variant="ghost" size="sm" className={`mode-more composer-chip${skip ? ' skip' : ''}${open ? ' on' : ''}`} aria-label={`More: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={from}><Icon name={skip ? 'warn' : 'moreH'} size={14} /></Button>
-      {open && <Menu anchor={anchor as React.RefObject<HTMLElement>} side="bottom" align="end" label="Permission mode" items={codeModeEntries(mode, onMode)} onClose={() => setOpen(false)} />}
+      {open && <Menu anchor={anchor as React.RefObject<HTMLElement>} side="bottom" align="end" label={t('Permission mode')} items={codeModeEntries(mode, onMode)} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -333,7 +334,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     return rest
   }
   const trust = async (r: CodeRepo) => {
-    if (!r.trusted && !(await askConfirm({ title: `Trust ${r.label}?`, body: 'Sessions you start in this project begin at Act on its own: they run without asking, except sending as you, payments, force pushes and saved secrets. You can change a session\'s mode any time, or turn this off here or in Settings.', confirmLabel: 'Trust' }))) return
+    if (!r.trusted && !(await askConfirm({ title: `Trust ${r.label}?`, body: 'Sessions you start in this project begin at Act on its own: they run without asking, except sending as you, payments, force pushes and saved secrets. You can change a session\'s mode any time, or turn this off here or in Settings.', confirmLabel: t('Trust') }))) return
     if (!cfg) return
     try { setCfg(await codeApi.putConfig({ ...cfg, repos: cfg.repos.map((x) => (x.id === r.id ? { ...x, trusted: !x.trusted } : x)) })); setErr(null) } catch (e) { setErr(errText(e)) }
   }
@@ -362,7 +363,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     const q = at.query.toLowerCase()
     return [...(repos ?? []).filter((r) => r.label.toLowerCase().includes(q) && r.id !== repo?.id).slice(0, 5).map((r): Mention => ({ kind: 'repo', id: r.id, label: r.label })), ...(files ?? []).map((f): Mention => ({ kind: 'file', path: f }))]
   }, [at, repos, files, repo?.id])
-  const rows: Row[] = dollar ? dollarHits.map((c) => ({ key: `skill:${c.name}`, label: `$${c.name}`, desc: c.desc })) : at ? mentions.map((m) => (m.kind === 'repo' ? { key: `repo:${m.id}`, label: `@${m.label}`, desc: 'Switch project' } : { key: m.path, label: m.path })) : cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc }))
+  const rows: Row[] = dollar ? dollarHits.map((c) => ({ key: `skill:${c.name}`, label: `$${c.name}`, desc: c.desc })) : at ? mentions.map((m) => (m.kind === 'repo' ? { key: `repo:${m.id}`, label: `@${m.label}`, desc: t('Switch project') } : { key: m.path, label: m.path })) : cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc }))
   const pickerOpen = !!(dollar ? dollarHits.length : at ? mentions.length || files : cmds.length)
   useEffect(() => { setPick(0); setHush(false) }, [text])
 
@@ -388,7 +389,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         setExtras([])
       }
       set({ repoId: repo?.id ?? SCRATCH, engine: engine.id, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
-      if (background) showToast(`Started ${r.title ?? 'a session'} in the background`, { action: { label: 'Open', run: () => onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title }) } }) // the box stays, ready for the next prompt
+      if (background) showToast(`Started ${r.title ?? 'a session'} in the background`, { action: { label: t('Open'), run: () => onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title }) } }) // the box stays, ready for the next prompt
       else onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
       setSetupId(null); setText(''); setPlan(false); setBusy(false); att.clear(); att.setNotice(null); stage.current = newStage() // the files went with the session
       setCc(EMPTY_CC); setCcOpen(false) // like Plan first, the options were for that start
@@ -437,42 +438,42 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     requestAnimationFrame(() => { el?.focus(); const c = ch === '/' ? 1 : next.length - text.slice(caret).length; el?.setSelectionRange(c, c); setCaret(c) })
   }
 
-  if (!repos || !engines || (!env.loaded && !env.err)) return <p className="ncs-note" role="status">Checking your coding engines…</p>
+  if (!repos || !engines || (!env.loaded && !env.err)) return <p className="ncs-note" role="status">{t('Checking your coding engines…')}</p>
   if (!ready.length) return (
     <div className="ncs-empty" data-testid="ncs-empty">
-      <p>Set up Claude Code or Codex in Settings → Models</p>
-      <Button onClick={() => navigate('settings:models')}>Open Settings</Button>
+      <p>{t('Set up Claude Code or Codex in Settings → Models')}</p>
+      <Button onClick={() => navigate('settings:models')}>{t('Open Settings')}</Button>
       {err && <p className="error-text" role="alert">{err}</p>}
     </div>
   )
   const bots = agents.filter((a) => a.kind === 'bot' && a.id !== home?.id)
   const lowMem = !!err && /start anyway/.test(err)
   const repoItems: MenuEntry[] = [
-    ...(!machine || machine.server ? [{ label: 'No Repo', desc: 'A scratch folder, no project', checked: scratch, onSelect: () => set({ repoId: SCRATCH }) } satisfies MenuEntry] : []),
-    ...repos.map((r): MenuEntry => ({ label: r.label, ...(isPlainFolder(r) ? { desc: 'Not a git folder' } : {}), checked: !scratch && r.id === repo?.id, onSelect: () => set({ repoId: r.id }) })),
+    ...(!machine || machine.server ? [{ label: t('No Repo'), desc: t('A scratch folder, no project'), checked: scratch, onSelect: () => set({ repoId: SCRATCH }) } satisfies MenuEntry] : []),
+    ...repos.map((r): MenuEntry => ({ label: r.label, ...(isPlainFolder(r) ? { desc: t('Not a git folder') } : {}), checked: !scratch && r.id === repo?.id, onSelect: () => set({ repoId: r.id }) })),
     'sep',
-    { label: 'Choose a folder…', icon: 'plus', onSelect: () => void addRepo() },
+    { label: t('Choose a folder…'), icon: 'plus', onSelect: () => void addRepo() },
     ...(!machine || machine.server ? [
-      { label: 'Clone from URL…', onSelect: () => setDlg('clone') } satisfies MenuEntry,
-      { label: 'New project…', desc: 'A git folder with a README and first commit', onSelect: () => setDlg('create') } satisfies MenuEntry,
-      ...(repo && !scratch ? [isPlainFolder(repo) ? { label: 'Initialize Git', desc: `In ${repo.label}`, onSelect: () => void initGit(repo) } satisfies MenuEntry : { label: 'Publish to GitHub…', desc: `Create a repository for ${repo.label}`, onSelect: () => setDlg('publish') } satisfies MenuEntry] : []),
+      { label: t('Clone from URL…'), onSelect: () => setDlg('clone') } satisfies MenuEntry,
+      { label: t('New project…'), desc: t('A git folder with a README and first commit'), onSelect: () => setDlg('create') } satisfies MenuEntry,
+      ...(repo && !scratch ? [isPlainFolder(repo) ? { label: t('Initialize Git'), desc: `In ${repo.label}`, onSelect: () => void initGit(repo) } satisfies MenuEntry : { label: t('Publish to GitHub…'), desc: `Create a repository for ${repo.label}`, onSelect: () => setDlg('publish') } satisfies MenuEntry] : []),
     ] : []),
-    ...(repo ? ['sep' as const, { label: 'Trust this project', desc: 'New sessions here start at Act on its own', checked: !!repo.trusted, onSelect: () => void trust(repo) } satisfies MenuEntry] : []),
+    ...(repo ? ['sep' as const, { label: t('Trust this project'), desc: t('New sessions here start at Act on its own'), checked: !!repo.trusted, onSelect: () => void trust(repo) } satisfies MenuEntry] : []),
   ]
   const whereItems: MenuEntry[] = scratch
-    ? [{ label: 'Scratch folder', desc: 'A fresh folder of its own, no worktree', checked: true, onSelect: () => undefined }]
-    : away ? [{ label: 'Current folder', desc: `Runs in the folder itself on ${machine.label}: a worktree is made on the server only`, checked: true, onSelect: () => undefined }]
-    : plainOnly ? [{ label: 'Current folder', desc: PLAIN_NOTE, checked: true, onSelect: () => undefined }] // a plain folder has no worktree option
-    : continuing ? [{ label: 'Current checkout', desc: 'Continuing the most recent conversation runs where it was', checked: true, onSelect: () => undefined }]
+    ? [{ label: t('Scratch folder'), desc: t('A fresh folder of its own, no worktree'), checked: true, onSelect: () => undefined }]
+    : away ? [{ label: t('Current folder'), desc: `Runs in the folder itself on ${machine.label}: a worktree is made on the server only`, checked: true, onSelect: () => undefined }]
+    : plainOnly ? [{ label: t('Current folder'), desc: PLAIN_NOTE, checked: true, onSelect: () => undefined }] // a plain folder has no worktree option
+    : continuing ? [{ label: t('Current checkout'), desc: t('Continuing the most recent conversation runs where it was'), checked: true, onSelect: () => undefined }]
     : [...WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Start in the repo folder; Claude Code makes its own worktree to edit', checked: !existingWt && w.value === workspace, onSelect: () => { setPickedWt(undefined); setWorkspace(w.value as 'new' | 'current') } })),
       ...(wts.length ? ['sep' as const, ...wts.map((w): MenuEntry => ({ label: w.branch ? `On ${w.branch}` : `In ${w.path.split('/').pop()}`, desc: `The existing worktree ${w.path}`, checked: existingWt?.path === w.path, onSelect: () => setPickedWt(w.path) }))] : [])]
   const plusItems: MenuEntry[] = [
-    { label: 'Attach files…', desc: 'Pictures, PDFs and text files', icon: 'attach', onSelect: () => pickFile.current?.click() },
-    { label: 'Mention a file or project', shortcut: '@', onSelect: () => insertAt('@') },
-    { label: 'Commands and skills', shortcut: '/', onSelect: () => insertAt('/') },
+    { label: t('Attach files…'), desc: t('Pictures, PDFs and text files'), icon: 'attach', onSelect: () => pickFile.current?.click() },
+    { label: t('Mention a file or project'), shortcut: '@', onSelect: () => insertAt('@') },
+    { label: t('Commands and skills'), shortcut: '/', onSelect: () => insertAt('/') },
     'sep',
-    { label: 'With: nobody', desc: 'Only you', checked: withBot === 'none', onSelect: () => setWithBot('none') },
-    ...bots.map((a): MenuEntry => ({ label: `With: ${a.name}`, desc: 'Joins the session at start', checked: withBot === a.id, onSelect: () => setWithBot(a.id) })),
+    { label: t('With: nobody'), desc: t('Only you'), checked: withBot === 'none', onSelect: () => setWithBot('none') },
+    ...bots.map((a): MenuEntry => ({ label: `With: ${a.name}`, desc: t('Joins the session at start'), checked: withBot === a.id, onSelect: () => setWithBot(a.id) })),
   ]
   const hasContent = !!text.trim()
   return (
@@ -481,22 +482,22 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         <CtxChip name={`Project: ${scratch ? 'No Repo' : repo?.label ?? 'No Repo'}`} text={scratch || !repo ? 'No Repo' : repo.label} items={repoItems} />
         <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : plainOnly ? 'Current folder' : existingWt ? (existingWt.branch ? `On ${existingWt.branch}` : 'Existing worktree') : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
         {!scratch && !plain && !away && !existingWt && !continuing && workspace === 'new' && refs.length > 0 && (
-          <CtxChip name={`Base branch: ${pickedBase ?? repo?.base ?? 'project default'}`} text={pickedBase ?? repo?.base ?? 'default'} items={[{ label: `Project default${repo?.base ? ` (${repo.base})` : ''}`, desc: 'The base set for this project', checked: !pickedBase, onSelect: () => setBase(undefined) }, 'sep' as const, ...refs.slice(0, 40).map((r): MenuEntry => ({ label: r, checked: pickedBase === r, onSelect: () => setBase(r) }))]} />
+          <CtxChip name={`Base branch: ${pickedBase ?? repo?.base ?? 'project default'}`} text={pickedBase ?? repo?.base ?? 'default'} items={[{ label: `Project default${repo?.base ? ` (${repo.base})` : ''}`, desc: t('The base set for this project'), checked: !pickedBase, onSelect: () => setBase(undefined) }, 'sep' as const, ...refs.slice(0, 40).map((r): MenuEntry => ({ label: r, checked: pickedBase === r, onSelect: () => setBase(r) }))]} />
         )}
         {!scratch && !away && !existingWt && !continuing && workspace === 'new' && isMulti && (
           <CtxChip icon="folder" name={`Repositories: ${chosenRepos.length} of ${covered.length}`} text={`${chosenRepos.length} of ${covered.length} repositories`} items={covered.map((x): MenuEntry => ({ label: x.name, desc: x.empty ? 'No commits yet: cannot get a worktree' : x.inside ? 'Inside the project' : x.path, checked: chosenRepos.includes(x.path), disabled: !!x.empty, keepOpen: true, onSelect: () => setPickedRepos(chosenRepos.includes(x.path) ? chosenRepos.filter((p) => p !== x.path) : [...chosenRepos, x.path]) }))} />
         )}
-        {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label="Plan first is on. Turn off" tip="Plan first, then wait for your approval. Click to turn off" onClick={() => setPlan(false)}>Plan first<Icon name="x" size={11} /></Button>}
-        {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">With {bots.find((a) => a.id === withBot)?.name ?? 'a Bot'}</span>}
+        {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label={t('Plan first is on. Turn off')} tip={t('Plan first, then wait for your approval. Click to turn off')} onClick={() => setPlan(false)}>{t('Plan first')}<Icon name="x" size={11} /></Button>}
+        {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">{t('With {v0}', { v0: bots.find((a) => a.id === withBot)?.name ?? 'a Bot' })}</span>}
         <span className="grow" />
         <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { setPickedMachine(id); void codeApi.setMachine(id).catch(() => undefined) }} />
       </div>
       <div className="ncs-card" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const files = !machine || machine.server ? dropFolders(e) : Array.from(e.dataTransfer.files); if (files.length) take(files) }}>
         {folder.dialog}
         {dlg && <AddProjectDialog mode={dlg} repoId={repo?.id} onClose={() => setDlg(null)} onDone={(out) => { setDlg(null); if (out) { setCfg(out); set({ repoId: out.repoId }) } setErr(null) }} />}
-        {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={dollar ? 'Skills' : at ? 'Files and projects' : 'Commands'} testid={at ? 'ncs-files' : 'ncs-slash'} />}
+        {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={dollar ? t('Skills') : at ? t('Files and projects') : t('Commands')} testid={at ? 'ncs-files' : 'ncs-slash'} />}
         {dictOn && <DictateStatus target={DICTATE_ID} />}
-        <textarea ref={box} data-dictate aria-label="Coding request" rows={2} value={text} maxLength={50_000} placeholder="Plan, Build, / for skills, @ for context" disabled={busy}
+        <textarea ref={box} data-dictate aria-label={t('Coding request')} rows={2} value={text} maxLength={50_000} placeholder={t('Plan, Build, / for skills, @ for context')} disabled={busy}
           onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart) }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
@@ -514,11 +515,11 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
         <input ref={pickFile} type="file" multiple hidden data-testid="ncs-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
         {plain && !scratch && <p className="ncs-note" role="status" data-testid="ncs-plain">{PLAIN_NOTE}</p>}
-        {engine?.decides && workspace === 'current' && !scratch && <p className="ncs-warn" role="status" data-testid="ncs-warn"><Icon name="warn" size={14} />{decidesSentence(engine.label)} This runs in your current checkout.</p>}
+        {engine?.decides && workspace === 'current' && !scratch && <p className="ncs-warn" role="status" data-testid="ncs-warn"><Icon name="warn" size={14} />{decidesSentence(engine.label)} {t('This runs in your current checkout.')}</p>}
         {busy && setup && !setup.finished && (
           <div className="ncs-setup row gap" role="status" data-testid="ncs-setup">
-            <span className="grow"><b>{setup.stages.find((x) => x.state === 'running')?.label ?? 'Preparing'}</b> <span className="hint mono">{setup.tail ?? ''}</span> {setup.percent}%</span>
-            <Button type="button" size="sm" variant="ghost" data-testid="ncs-setup-cancel" disabled={setup.cancelled} onClick={() => setupId && void codeApi.setupCancel(setupId).catch(() => undefined)}>{setup.cancelled ? 'Cancelling' : 'Cancel'}</Button>
+            <span className="grow"><b>{setup.stages.find((x) => x.state === 'running')?.label ?? t('Preparing')}</b> <span className="hint mono">{setup.tail ?? ''}</span> {setup.percent}%</span>
+            <Button type="button" size="sm" variant="ghost" data-testid="ncs-setup-cancel" disabled={setup.cancelled} onClick={() => setupId && void codeApi.setupCancel(setupId).catch(() => undefined)}>{setup.cancelled ? t('Cancelling') : t('Cancel')}</Button>
           </div>
         )}
         <div className="ncs-bar">
@@ -526,16 +527,16 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
           <span className="grow" />
           {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => { setModelTouched(true); set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } }) }} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} extras={extras} onExtra={(e, m) => setExtras((x) => toggleExtra(x, { engine: engine.id, model }, { engine: e, model: m }))} />}
           {engine?.decides
-            ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label="Agent decides what to ask"><Icon name="lock" size={14} /><span className="mode-text">Agent decides</span></Button></Tip>
+            ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label={t('Agent decides what to ask')}><Icon name="lock" size={14} /><span className="mode-text">{t('Agent decides')}</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
           {dictOn && <DictateButton target={DICTATE_ID} className="ncs-mic" />}
-          <Button variant="primary" icon="send" className="ncs-send" aria-label="Start coding session" tip={hasContent ? 'Start (Enter). ⌘Enter starts in the background' : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
+          <Button variant="primary" icon="send" className="ncs-send" aria-label={t('Start coding session')} tip={hasContent ? 'Start (Enter). ⌘Enter starts in the background' : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
         </div>
       </div>
       {ccOn && <CcOptionsToggle open={ccOpen} onToggle={() => setCcOpen((o) => !o)} form={cc} errors={ccErrs} controls={ccId} />}
       {ccOn && ccOpen && <CcStartOptions id={ccId} value={cc} onChange={setCc} caps={caps.caps} capsErr={caps.err} errors={ccErrs} />}
-      {continuing && <p className="ncs-note" role="status" data-testid="ncs-continue">Continuing the most recent conversation: this runs in the current checkout.</p>}
-      {err && <p className="error-text ncs-err" role="alert">{err}{lowMem && <> <Button size="sm" onClick={() => void go(undefined, true)}>Start anyway</Button></>}</p>}
+      {continuing && <p className="ncs-note" role="status" data-testid="ncs-continue">{t('Continuing the most recent conversation: this runs in the current checkout.')}</p>}
+      {err && <p className="error-text ncs-err" role="alert">{err}{lowMem && <> <Button size="sm" onClick={() => void go(undefined, true)}>{t('Start anyway')}</Button></>}</p>}
     </div>
   )
 }

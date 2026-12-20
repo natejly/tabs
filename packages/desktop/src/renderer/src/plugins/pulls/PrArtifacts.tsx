@@ -3,6 +3,7 @@ import { errText } from '../../api'
 import { Button, SegmentedControl, Spinner } from '../../ui'
 import { PlainMarkdown } from '../claude-code/tab/PlainMarkdown'
 import { pullsApi, type Artifact, type Artifacts } from './api'
+import { t } from '../../../../shared/i18n'
 
 // The page an artifact can paint, with no network, forms or base (pullRequestArtifact.ts).
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; worker-src 'none'; form-action 'none'; base-uri 'none'"
@@ -18,8 +19,8 @@ function HtmlArtifact({ url, page, commit, a }: { url: string; page: number; com
   return (
     <div className="pr-edit">
       <div className="pr-bar">
-        <SegmentedControl label={`${a.name} view`} value={mode} options={[{ value: 'source', label: 'Source' }, { value: 'preview', label: 'Preview' }]} onChange={setMode} />
-        <span className="pr-meta">HTML</span>
+        <SegmentedControl label={`${a.name} view`} value={mode} options={[{ value: 'source', label: t('Source') }, { value: 'preview', label: t('Preview') }]} onChange={setMode} />
+        <span className="pr-meta">{t('HTML')}</span>
       </div>
       {mode === 'preview'
         ? <iframe title={a.name} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc(html)} style={{ width: '100%', height: '60vh', border: 0, background: '#fff' }} />
@@ -35,9 +36,9 @@ export function PrArtifacts({ url, sha }: { url: string; sha: string }) {
   const [err, setErr] = useState('')
   const [open, setOpen] = useState<number | null>(null)
   useEffect(() => { setData(null); setErr(''); void pullsApi.artifacts(url, page, sha || undefined).then(setData, (e) => setErr(errText(e))) }, [url, page, sha])
-  if (err) return <span className="pr-meta">Could not load artifacts: {err}</span>
+  if (err) return <span className="pr-meta">{t('Could not load artifacts: {err}', { err })}</span>
   if (!data) return <Spinner />
-  if (data.items.length === 0 && page === 1) return <span className="pr-meta">No artifacts for this revision.</span>
+  if (data.items.length === 0 && page === 1) return <span className="pr-meta">{t('No artifacts for this revision.')}</span>
   return (
     <div className="pr-tl">
       {data.items.map((a) => {
@@ -49,14 +50,14 @@ export function PrArtifacts({ url, sha }: { url: string; sha: string }) {
               <strong>{a.name}</strong>
               {a.author && <span className="pr-meta">@{a.author}</span>}
               {a.commitSha && <code className="pr-meta">{a.commitSha.slice(0, 7)}</code>}
-              {expandable ? <Button size="sm" variant="secondary" aria-expanded={on} onClick={() => setOpen(on ? null : a.number)}>{on ? 'Hide' : 'Show'}</Button> : <a className="pr-link" href={`${url}/artifacts/${a.number}`} target="_blank" rel="noreferrer">Open on GitHub</a>}
+              {expandable ? <Button size="sm" variant="secondary" aria-expanded={on} onClick={() => setOpen(on ? null : a.number)}>{on ? t('Hide') : t('Show')}</Button> : <a className="pr-link" href={`${url}/artifacts/${a.number}`} target="_blank" rel="noreferrer">{t('Open on GitHub')}</a>}
             </div>
             {on && a.markdown !== null && <PlainMarkdown text={a.markdown} />}
             {on && a.htmlUpdatedAt !== undefined && <HtmlArtifact url={url} page={page} commit={sha || undefined} a={a} />}
           </section>
         )
       })}
-      {(page > 1 || data.hasNextPage) && <div className="pr-bar"><Button size="sm" variant="secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button size="sm" variant="secondary" disabled={!data.hasNextPage} onClick={() => setPage(page + 1)}>Next</Button></div>}
+      {(page > 1 || data.hasNextPage) && <div className="pr-bar"><Button size="sm" variant="secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>{t('Previous')}</Button><Button size="sm" variant="secondary" disabled={!data.hasNextPage} onClick={() => setPage(page + 1)}>{t('Next')}</Button></div>}
     </div>
   )
 }

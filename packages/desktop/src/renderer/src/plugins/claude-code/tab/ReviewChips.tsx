@@ -4,6 +4,7 @@ import { Button } from '../../../ui'
 import { openView } from './CodeSessionTab'
 import { requestOpenFile } from './openFile'
 import { addReview, copyReview, noteReview, refOf, removeReview, REPLY_OPENING, REVIEW_TEXT_MAX, type ReviewItem } from './reviewComments'
+import { t } from '../../../../../shared/i18n'
 
 /** Where a chip came from: a file chip opens that file at its line (a removed line opens the diff); a quote from a reply scrolls the transcript back to it. */
 export function jumpTo(s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, i: ReviewItem): void {
@@ -27,7 +28,7 @@ function Chip({ s, r }: { s: CodeSession; r: ReviewItem }) {
       {edit === null ? <>
         <Button size="sm" variant="ghost" className="ct-att-name truncate rc-open" aria-label={`Show ${refOf(r)}`} onClick={() => jumpTo(s, r)}><span className="rc-ref">{refOf(r)}</span>{r.comment ? `: ${r.comment}` : ''}</Button>
         <Button size="sm" variant="ghost" icon="edit" aria-label={`${r.comment ? 'Edit' : 'Add'} comment on ${refOf(r)}`} tip={r.comment ? 'Edit comment' : 'Add a comment'} onClick={() => setEdit(r.comment ?? '')} />
-      </> : <textarea className="ui-field rc-note rc-inline" autoFocus rows={2} maxLength={REVIEW_TEXT_MAX} value={edit} aria-label={`Comment on ${refOf(r)}`} placeholder="Say what to change"
+      </> : <textarea className="ui-field rc-note rc-inline" autoFocus rows={2} maxLength={REVIEW_TEXT_MAX} value={edit} aria-label={`Comment on ${refOf(r)}`} placeholder={t('Say what to change')}
         onChange={(e) => setEdit(e.target.value)} onBlur={() => done(true)}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false) } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !e.shiftKey)) { e.preventDefault(); done(true) } }} />}
       <Button size="sm" variant="ghost" icon="x" className="ct-att-x" aria-label={`Remove ${refOf(r)}`} onClick={() => removeReview(s.id, r.id)} />
@@ -39,13 +40,13 @@ function Chip({ s, r }: { s: CodeSession; r: ReviewItem }) {
 export function ReviewChips({ s, items, busy, onSend }: { s: CodeSession; items: ReviewItem[]; busy: boolean; onSend: () => void }) {
   if (!items.length) return null
   const n = items.filter((i) => i.kind !== 'reply').length, replies = items.length - n
-  return <ul className="ct-att" aria-label="Review comments" data-testid="ct-reviews">
+  return <ul className="ct-att" aria-label={t('Review comments')} data-testid="ct-reviews">
     {items.map((r) => <Chip key={r.id} s={s} r={r} />)}
-    <li className="ct-att-chip rc-chip"><Button size="sm" variant="secondary" disabled={busy} onClick={onSend}>Send {n ? `${n} ${n === 1 ? 'comment' : 'comments'}` : `${replies} ${replies === 1 ? 'reply' : 'replies'}`}</Button></li>
+    <li className="ct-att-chip rc-chip"><Button size="sm" variant="secondary" disabled={busy} onClick={onSend}>{t('Send {v0}', { v0: n ? `${n} ${n === 1 ? 'comment' : 'comments'}` : `${replies} ${replies === 1 ? 'reply' : 'replies'}` })}</Button></li>
   </ul>
 }
 
 /** "Reply to this response": adds a chip that carries only which response it is and how it opened, no copy of the text. Shows on hover under a reply. */
 export function ReplyButton({ sid, seq, text }: { sid: string; seq: number; text: string }) {
-  return <Button size="sm" variant="ghost" icon="reply" className="rc-reply" aria-label="Reply to this response" tip="Reply to this response" onClick={() => addReview(sid, { kind: 'reply', msg: String(seq), excerpt: text.trim().replace(/\s+/g, ' ').slice(0, REPLY_OPENING) })} />
+  return <Button size="sm" variant="ghost" icon="reply" className="rc-reply" aria-label={t('Reply to this response')} tip="Reply to this response" onClick={() => addReview(sid, { kind: 'reply', msg: String(seq), excerpt: text.trim().replace(/\s+/g, ' ').slice(0, REPLY_OPENING) })} />
 }

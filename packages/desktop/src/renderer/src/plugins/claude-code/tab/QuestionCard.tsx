@@ -8,11 +8,12 @@ import { usePoll } from '../../coding/hooks'
 import { tabApi } from './api'
 import { visible } from './clean'
 import { PlainMarkdown } from './PlainMarkdown'
+import { t } from '../../../../../shared/i18n'
 
 /** What the engine asks its owner (a Claude question, a Codex question, a post-restart resume card): options and a free-text box per question; the answer goes back to the engine. */
 export function QuestionCard({ sessionId, entryId, onDone }: { sessionId: string; entryId: string; onDone(): void }) {
   const { data } = usePoll(() => tabApi.question(sessionId), 3000, entryId)
-  if (!data || data.entryId !== entryId) return <p className="hint">Loading the question…</p>
+  if (!data || data.entryId !== entryId) return <p className="hint">{t('Loading the question…')}</p>
   return <Form key={data.entryId} sessionId={sessionId} q={data} onDone={onDone} />
 }
 
@@ -57,29 +58,29 @@ function Form({ sessionId, q, onDone }: { sessionId: string; q: CodeQuestionCard
     if (o) { e.preventDefault(); pick(o.id) }
   }
   return (
-    <section className="ct-question ct-askroot" data-testid="ct-question" aria-label="Question from the agent" tabIndex={-1} onKeyDown={onKey}>
-      <header className="ct-plan-head"><strong className="truncate">{visible(q.title)}</strong>{last > 0 && <span className="ct-q-head">{step + 1} of {last + 1}</span>}<Button size="sm" variant="ghost" aria-expanded={!folded} onClick={() => setFolded(!folded)}>{folded ? 'Expand' : 'Collapse'}</Button></header>
+    <section className="ct-question ct-askroot" data-testid="ct-question" aria-label={t('Question from the agent')} tabIndex={-1} onKeyDown={onKey}>
+      <header className="ct-plan-head"><strong className="truncate">{visible(q.title)}</strong>{last > 0 && <span className="ct-q-head">{t('{v0} of {v1}', { v0: step + 1, v1: last + 1 })}</span>}<Button size="sm" variant="ghost" aria-expanded={!folded} onClick={() => setFolded(!folded)}>{folded ? t('Expand') : t('Collapse')}</Button></header>
       {!folded && <><div key={x.id} className="ct-q">
         {x.header && <span className="ct-q-head">{visible(x.header)}</span>}
         <div className="ct-q-text"><PlainMarkdown text={visible(x.question)} /></div>
         {x.multi
           ? x.options.map((o, n) => <Checkbox key={o.id} label={`${n < 9 ? `${n + 1}. ` : ''}${visible(o.label)}`} checked={(picks[x.id] ?? []).includes(o.id)} onChange={() => pick(o.id)} />)
           : <RadioGroup label={visible(x.question)} value={picks[x.id]?.[0] ?? ''} options={x.options.map((o, n) => ({ value: o.id, label: `${n < 9 ? `${n + 1}. ` : ''}${visible(o.label)}` }))} onChange={pick} />}
-        <input className="ct-plan-reason" aria-label={`Other answer for ${x.question}`} placeholder="Other…" maxLength={500} value={others[x.id] ?? ''} onChange={(e) => setOthers((p) => ({ ...p, [x.id]: e.target.value }))} onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); void attach(fs) } }} />
+        <input className="ct-plan-reason" aria-label={`Other answer for ${x.question}`} placeholder={t('Other…')} maxLength={500} value={others[x.id] ?? ''} onChange={(e) => setOthers((p) => ({ ...p, [x.id]: e.target.value }))} onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); void attach(fs) } }} />
         <div className="ct-q-files">
-          <input ref={pickFile} type="file" multiple hidden aria-label="Attach files to this answer" onChange={(e) => { void attach([...(e.target.files ?? [])]); e.target.value = '' }} />
-          <Button size="sm" variant="ghost" disabled={busy || total >= 100} onClick={() => pickFile.current?.click()}>Attach files</Button>
-          {up > 0 && <span className="ct-q-head">Uploading…</span>}
+          <input ref={pickFile} type="file" multiple hidden aria-label={t('Attach files to this answer')} onChange={(e) => { void attach([...(e.target.files ?? [])]); e.target.value = '' }} />
+          <Button size="sm" variant="ghost" disabled={busy || total >= 100} onClick={() => pickFile.current?.click()}>{t('Attach files')}</Button>
+          {up > 0 && <span className="ct-q-head">{t('Uploading…')}</span>}
           {(files[x.id] ?? []).map((f) => <span key={f.id} className="ct-q-head">{visible(f.name)} <Button size="sm" variant="ghost" aria-label={`Remove ${f.name}`} onClick={() => detach(x.id, f.id)}>×</Button></span>)}
         </div>
       </div>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="ct-plan-actions">
-        {step > 0 && <Button size="sm" variant="ghost" disabled={busy} onClick={() => { clearTimeout(timer.current); setStep(step - 1) }}>Previous</Button>}
+        {step > 0 && <Button size="sm" variant="ghost" disabled={busy} onClick={() => { clearTimeout(timer.current); setStep(step - 1) }}>{t('Previous')}</Button>}
         {step < last
-          ? <Button size="sm" variant="primary" disabled={busy || !here} onClick={() => setStep(step + 1)}>Next</Button>
-          : <Button size="sm" variant="primary" disabled={busy || up > 0 || !answers || answers.length > 12_000} onClick={() => answers && void send({ answers })}>{q.decided ? 'Override' : 'Send answer'}</Button>}
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void send({ dismiss: true })}>{q.decided ? 'Keep' : 'Dismiss'}</Button>
+          ? <Button size="sm" variant="primary" disabled={busy || !here} onClick={() => setStep(step + 1)}>{t('Next')}</Button>
+          : <Button size="sm" variant="primary" disabled={busy || up > 0 || !answers || answers.length > 12_000} onClick={() => answers && void send({ answers })}>{q.decided ? t('Override') : t('Send answer')}</Button>}
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void send({ dismiss: true })}>{q.decided ? t('Keep') : t('Dismiss')}</Button>
       </div></>}
     </section>
   )

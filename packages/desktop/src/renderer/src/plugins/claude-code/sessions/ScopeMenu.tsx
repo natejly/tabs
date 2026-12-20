@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Button, Checkbox, PopoverTrigger } from '../../../ui'
 import { scoped } from '../../../lib/workspace'
+import { t } from '../../../../../shared/i18n'
 
 type Opt = { value: string; label: string }
 
@@ -28,23 +29,23 @@ export function ScopeMenu({ projects, machines, proj, mach, onProj, onMach, onSe
   const flip = (list: readonly string[], v: string, on: boolean): string[] => (on ? [...list.filter((x) => x !== v), v] : list.filter((x) => x !== v))
   const text = [summary('All projects', 'Project', 'projects', proj, ps), ms.length > 1 && mach.length ? summary('', 'Computer', 'computers', mach, ms) : ''].filter(Boolean).join(' · ')
   return (
-    <PopoverTrigger label="Projects" role="group" content={() => (
+    <PopoverTrigger label={t('Projects')} role="group" content={() => (
       <div className="ss-scope-menu" data-testid="sessions-scope-menu">
-        {ps.length > 6 && <input className="ss-search" type="search" placeholder="Search projects" aria-label="Search projects" value={q} onChange={(e) => setQ(e.target.value)} data-autofocus />}
-        <div className="ss-scope-list" role="group" aria-label="Projects">
-          <Checkbox checked={proj.length === 0} label="All projects" onChange={() => onProj([])} />
+        {ps.length > 6 && <input className="ss-search" type="search" placeholder={t('Search projects')} aria-label={t('Search projects')} value={q} onChange={(e) => setQ(e.target.value)} data-autofocus />}
+        <div className="ss-scope-list" role="group" aria-label={t('Projects')}>
+          <Checkbox checked={proj.length === 0} label={t('All projects')} onChange={() => onProj([])} />
           {shown.map((o) => <Checkbox key={o.value} checked={proj.includes(o.value)} label={o.label} onChange={(on) => onProj(flip(proj, o.value, on))} />)}
-          {!shown.length && <p className="hint">No project matches.</p>}
+          {!shown.length && <p className="hint">{t('No project matches.')}</p>}
         </div>
         {ms.length > 1 && (
-          <div className="ss-scope-list" role="group" aria-label="Computers">
-            <Checkbox checked={mach.length === 0} label="All computers" onChange={() => onMach([])} />
+          <div className="ss-scope-list" role="group" aria-label={t('Computers')}>
+            <Checkbox checked={mach.length === 0} label={t('All computers')} onChange={() => onMach([])} />
             {ms.map((o) => <Checkbox key={o.value} checked={mach.includes(o.value)} label={o.label} onChange={(on) => onMach(flip(mach, o.value, on))} />)}
           </div>
         )}
         <div className="ss-scope-foot">
-          <Button variant="ghost" size="sm" onClick={onSettings}>Project settings</Button>
-          {onAdd && <Button variant="ghost" size="sm" icon="plus" onClick={onAdd}>Add project</Button>}
+          <Button variant="ghost" size="sm" onClick={onSettings}>{t('Project settings')}</Button>
+          {onAdd && <Button variant="ghost" size="sm" icon="plus" onClick={onAdd}>{t('Add project')}</Button>}
         </div>
       </div>
     )}>

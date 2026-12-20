@@ -1,4 +1,5 @@
 import type { CodeSession } from '@boathouse/protocol'
+import { t, tn } from '../../../../../shared/i18n'
 import { errText } from '../../../api'
 import { showError, showToast } from '../../../lib/toast'
 import { codeApi } from '../api'
@@ -26,7 +27,7 @@ export async function settleOpenSession(): Promise<void> {
   if (!item) return
   try {
     await codeApi.settle(item.ref, true)
-    showToast(`Settled "${item.title}"`, { ms: 6000, undo: { label: 'Undo', run: () => void codeApi.settle(item.ref, false).catch((e) => showError(errText(e))) } })
+    showToast(t('Settled "{title}"', { title: item.title }), { ms: 6000, undo: { label: t('Undo'), run: () => void codeApi.settle(item.ref, false).catch((e) => showError(errText(e))) } })
     await advanceFromOpen({ id: item.ref })
   } catch (e) { showError(errText(e)) }
 }
