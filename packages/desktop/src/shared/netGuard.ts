@@ -18,7 +18,7 @@ export function isBlockedIp(ip: string): boolean {
   const x = ip.toLowerCase()
   return x === '::' || x === '::1' || /^f[cd]/.test(x) || /^fe[89ab]/.test(x) || x.startsWith('ff')
 }
-function v6Words(ip: string): number[] | null {
+export function v6Words(ip: string): number[] | null {
   let x = ip.toLowerCase()
   const d = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(x)
   if (d) {
