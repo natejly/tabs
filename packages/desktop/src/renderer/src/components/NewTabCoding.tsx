@@ -10,7 +10,7 @@ import { codeApi } from '../plugins/claude-code/api'
 import { EnvPicker } from '../plugins/claude-code/EnvPicker'
 import { hereMachineId, useFolderPicker } from '../plugins/claude-code/FolderBrowser'
 import { useCodeMachines } from '../plugins/claude-code/useCodeMachines'
-import { chooseMachine, reposOn } from '../lib/codeMachines'
+import { chooseMachine, forPicker, reposOn } from '../lib/codeMachines'
 import { tabApi } from '../plugins/claude-code/tab/api'
 import { AttachStrip, mentionAt, Picker, useAttach, type AttachIo, type Row } from '../plugins/claude-code/tab/ComposerExtras'
 import { startEngineId } from '../lib/startEngine'
@@ -39,6 +39,8 @@ interface Prefs { repoId?: string; /** The computer last chosen (also kept on th
 const clean = (p: Prefs): Prefs => (p.mode === 'act' ? { ...p, mode: undefined } : p)
 const load = (): Prefs => { try { return clean(JSON.parse(localStorage.getItem(scoped(KEY)) ?? '{}') as Prefs) } catch { return {} } }
 const keep = (p: Prefs): void => { try { localStorage.setItem(scoped(KEY), JSON.stringify(clean(p))) } catch { /* private window: the choices just are not remembered */ } }
+/** The folder's "+" in the Sessions list: the start box opens on that project. */
+export const setStartRepo = (repoId: string): void => keep({ ...load(), repoId })
 /** `/clear` in a session: set the start box up with that session's repo, engine, model and (non-Skip) mode, to type the next prompt into. */
 export function primeStartBox(o: { repoId: string; engine: string; botId?: string; model?: string; mode?: PermissionStep }): void {
   const p = load()
@@ -213,7 +215,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     return () => { dead = true }
   }, [awayId, remoteTick])
   const engines = useMemo(() => (awayId ? (theirs?.id === awayId ? theirs.list : (serverEngines ?? []).filter((e) => e.id === 'claude-code')) : serverEngines), [awayId, theirs, serverEngines]) // until it answers (or when it cannot): Claude Code, which runs there as is
-  const repos = cfg ? (machineId ? reposOn(cfg.repos, machineId, env.machines) : cfg.repos) : null
+  const repos = cfg ? forPicker(machineId ? reposOn(cfg.repos, machineId, env.machines) : cfg.repos) : null
   const folder = useFolderPicker(machine)
   useEffect(() => { void revalidateStartCoding() }, [])
   const loadErr = (!cfgC.value && cfgC.error) || (!engC.value && engC.error) || null

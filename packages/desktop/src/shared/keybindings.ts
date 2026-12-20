@@ -4,10 +4,10 @@ import type { KeyRule } from '@boathouse/protocol'
 import { APP_CHORDS } from './appChords'
 
 /** Defaults the app handles itself with no menu entry (renderer/lib/keyRules.ts runs them). */
-export const EXTRA_CHORDS: Record<string, string> = { areanext: 'F6', areaprev: 'Shift+F6', contextmenu: 'Shift+F10', rename: 'F2', sendnext: 'Mod+Shift+Enter' }
-export const EXTRA_LABELS: Record<string, string> = { areanext: 'Next area (sidebar, chat, tabs)', areaprev: 'Previous area', contextmenu: 'Open the context menu of the focused item', rename: 'Rename the focused Bot, crew or pinned site', sendnext: 'Send the message and go to the next Bot' }
+export const EXTRA_CHORDS: Record<string, string> = { areanext: 'F6', areaprev: 'Shift+F6', contextmenu: 'Shift+F10', rename: 'F2', sendnext: 'Mod+Shift+Enter', undo: 'Mod+Z' }
+export const EXTRA_LABELS: Record<string, string> = { areanext: 'Next area (sidebar, chat, tabs)', areaprev: 'Previous area', contextmenu: 'Open the context menu of the focused item', rename: 'Rename the focused Bot, crew or pinned site', sendnext: 'Send the message and go to the next Bot', undo: 'Undo the last pin, settle or group change in the Sessions list (5 seconds)' }
 /** Where an extra chord applies unless the owner's rule says otherwise: F2 in a text field is the field's. */
-export const EXTRA_WHEN: Record<string, string> = { rename: '!typing' }
+export const EXTRA_WHEN: Record<string, string> = { rename: '!typing', undo: '!typing && !editor && !terminal && !web' }
 export const DEFAULT_CHORDS: Record<string, string> = { ...APP_CHORDS, ...EXTRA_CHORDS }
 /** Chords the Settings page lets the owner rebind: the numbered ranges (Bot 1-9, section 1-3) stay fixed. */
 export const REBINDABLE = Object.keys(DEFAULT_CHORDS).filter((id) => !/^(agent|section):\d$/.test(id))
@@ -73,7 +73,7 @@ export function effective(rules: readonly KeyRule[]): Record<string, Binding> {
 
 /** The chords main needs (id -> key): all bound commands, except keys that mean something inside a page (F2, Shift+F10, send-and-next). */
 export function chordsForMain(rules: readonly KeyRule[]): Record<string, string> {
-  return Object.fromEntries(Object.entries(effective(rules)).filter(([id]) => !['rename', 'contextmenu', 'sendnext'].includes(id)).map(([id, b]) => [id, b.key]))
+  return Object.fromEntries(Object.entries(effective(rules)).filter(([id]) => !['rename', 'contextmenu', 'sendnext', 'undo'].includes(id)).map(([id, b]) => [id, b.key]))
 }
 
 /** Two bindings fight when they share a key and their contexts can both hold (either has no `when`, or they are equal). */
@@ -98,5 +98,5 @@ export const LABELS: Record<string, string> = {
   ...EXTRA_LABELS, new: 'New tab', open: 'Open anything', settings: 'Settings', stop: 'Stop the current run', stage: 'Split layout', chatkey: 'Chat only layout', fullkey: 'Full layout', details: 'Details tab', dev: 'Dev mode', files: 'Library tab', newnote: 'New note', approval: 'Jump to the waiting approval', code: 'Start a coding session',
   composer: 'Focus the message box or address', sidebar: 'Hide or show the sidebar', hidesidebar: 'Hide or show the sidebar (second key)', find: 'Find in page or in the thread', findnext: 'Next find match', findprev: 'Previous find match', findsel: 'Search for the selection', thread: 'New tab (second key)', reopen: 'Reopen closed tab', close: 'Close tab',
   layout: 'Cycle layouts', chatonly: 'Chat only (second key)', splitlayout: 'Split (second key)', fulllayout: 'Full (second key)', split: 'Split with previous tab', splitright: 'Split right', splitdown: 'Split below', prevpane: 'Previous pane', nextpane: 'Next pane',
-  history: 'History', back: 'Back', forward: 'Forward', prevtab: 'Previous tab', nexttab: 'Next tab', ctrltab: 'Next tab (Ctrl Tab)', ctrltabback: 'Previous tab (Ctrl Shift Tab)', prevbot: 'Previous Bot', nextbot: 'Next Bot',
+  history: 'History', back: 'Back', forward: 'Forward', prevtab: 'Previous tab', nexttab: 'Next tab', ctrltab: 'Next tab (Ctrl Tab)', ctrltabback: 'Previous tab (Ctrl Shift Tab)', prevbot: 'Previous Bot', nextbot: 'Next Bot', pinthread: 'Pin or unpin the open coding session', copypr: 'Copy the open session\'s pull request link', copyprnum: 'Copy the open session\'s pull request number',
 }
