@@ -219,6 +219,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Devices
   e('devices.paired', 'Paired devices', 'connections', { kw: ['pair a phone', 'tailscale', 'qr', 'code', 'phone', 'revoke'], was: ['Pair a phone'] }),
+  e('devices.load-balancing', 'Load balancing (unverified)', 'connections', { key: 'loadBalancing', kw: ['machines', 'cpu', 'memory', 'prefer', 'less often', 'manual only', 'weights', 'auto', 'computers'] }),
   e('devices.ssh', 'SSH environments', 'connections', { scope: 'mac', kw: ['ssh', 'remote', 'host', 'tunnel', 'known_hosts', 'ssh config', 'wsl', 'update server', 'forward port', 'password'] }),
   e('devices.sources', 'Device sources', 'connections', { scope: 'mac', kw: ['simulator', 'ssh', 'cloud', 'pool', 'remote device', 'expo', 'check versions', 'test connection', 'session cap'] }),
   e('devices.pair-home', 'Connect to another Tabs', 'advanced', { scope: 'mac', kw: ['remote server', 'home'], was: ['Pair this computer with a home device'] }),

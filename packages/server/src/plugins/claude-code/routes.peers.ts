@@ -7,6 +7,7 @@ import { listPeerRows, pairPeer, peerById, peerForMachine, peerOwning, peerView,
 import type { Principal } from '@boathouse/protocol'
 import { ownerOrPhone, PHONE_APPROVAL_PATH, PHONE_SESSION_PATH } from './ownerphone.js'
 import { acceptSession, moveSession, type Handover } from './move.js'
+import { acceptContinue, ContinueBody, continueOnMachine } from './movecode.js'
 
 const who = (c: { get(k: string): unknown }): string => { const p = c.get('principal') as Principal | undefined; return p?.kind === 'owner' ? p.via ?? 'owner' : 'device' }
 /** What a linked server may be asked for through `relay`: coding routes and approval answers, nothing else. */
@@ -51,6 +52,19 @@ export function peerRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/claude-code/accept-session', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     return c.json(await acceptSession(ctx, (await c.req.json().catch(() => null)) as Handover))
+  })
+  // Continue a session on another computer's Tabs server with its code (commits, edits, new files) in a new worktree there: see movecode.ts. The sender says whether the project may be cloned there.
+  app.post('/api/claude-code/sessions/:id/continue-on-machine', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const b = z.object({ target: z.string().min(1).max(200), clone: z.boolean().optional() }).safeParse(await c.req.json().catch(() => null))
+    if (!b.success) throw new HttpError(400, 'Name the computer to continue on')
+    return c.json(await continueOnMachine(ctx, c.req.param('id'), b.data, who(c)))
+  })
+  app.post('/api/claude-code/accept-continue', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const b = ContinueBody.safeParse(await c.req.json().catch(() => null))
+    if (!b.success) throw new HttpError(400, 'Not a session handover')
+    return c.json(await acceptContinue(ctx, b.data))
   })
   // Any coding/approval route of a linked server, by path: how the app answers an approval card from a session another server owns.
   app.all('/api/claude-code/peers/:id/relay/*', async (c) => {

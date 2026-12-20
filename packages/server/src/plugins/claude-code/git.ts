@@ -39,6 +39,10 @@ const SHAPES: Pat[][] = [
   ['submodule', 'update', '--init', '--recursive'], ['submodule', 'update', '--init'], ['ls-files', '--', '.'], ['ls-files', '--others', '--exclude-standard', '--', '.'],
   // Session worktrees are locked so a plain `git worktree remove` or prune from outside the app cannot take them. Only the app's own cleanup unlocks (removeWorktree), and resume recreates a missing folder from its branch (wtsafe.ts). No --force anywhere.
   ['worktree', 'lock', '--reason', (a) => LOCK_REASON.test(a), pathArg], ['worktree', 'unlock', pathArg], ['worktree', 'add', pathArg, branchArg], ['worktree', 'prune'],
+  // continue on another computer (movecode.ts): the unpushed commits as a bundle, the uncommitted edits as a binary patch, and the same two taken in on the other side; a clone only for a validated https/ssh address
+  ['bundle', 'create', pathArg, 'HEAD', '--not', '--remotes'], ['fetch', '--no-tags', pathArg, (a) => /^HEAD:refs\/tabs-handoff\/[\w-]{1,64}$/.test(a)], ['cat-file', '-e', ref],
+  ['diff', '--binary', '--no-ext-diff', '--no-textconv', 'HEAD', '--'], ['apply', '--binary', '--whitespace=nowarn', pathArg],
+  ['clone', '--', (a) => /^(https:\/\/[\w.-]+(:\d+)?\/[\w./~-]+|ssh:\/\/[\w.@-]+(:\d+)?\/[\w./~-]+|[\w.-]+@[\w.-]+:[\w./~-]+)$/.test(a), pathArg],
   ['check-ref-format', (a) => /^refs\/heads\/[\w./-]{1,130}$/.test(a)],
   ['branch', '--list', '-r', (a) => /^(?!-)[\w./*-]+$/.test(a)],
   // Checking out a pull request (prcheckout.ts): a fork's head remote, and a new branch on the fetched head (a remote-tracking start point sets the upstream).
