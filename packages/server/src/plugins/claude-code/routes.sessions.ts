@@ -38,6 +38,7 @@ import { folderProblem } from './sidechat.js'
 import { PEER_PREFIX, peerSessions } from './peers.js'
 import { ProjectDefaultsSchema } from './projectdefaults.js'
 import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
+import { hiddenSessionIds } from './tagfilter.js'
 import { endBypassAll } from './sessionctl.js'
 import { sdkSessions } from './sdksessions.js'
 import { sdkCwd } from './runner.js'
@@ -177,7 +178,8 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     // Archived sessions are out of the list (`?archived=1` is the Archive page's list, archived only); `?settled=0` leaves Settled to its own paged route.
     const archived = c.req.query('archived') === '1'
     const noSettled = c.req.query('settled') === '0'
-    const mine = sessions(ctx).list().filter((s) => !!s.archivedAt === archived && !(noSettled && s.settledAt) && (!s.sideOf || c.req.query('side') === '1')).map((s) => pub(s, machineView(ctx)))
+    const hidden = hiddenSessionIds(ctx)
+    const mine = sessions(ctx).list().filter((s) => !hidden.has(s.id) && !!s.archivedAt === archived && !(noSettled && s.settledAt) && (!s.sideOf || c.req.query('side') === '1')).map((s) => pub(s, machineView(ctx)))
     // Linked servers' sessions ride along (owner only), each tagged `peer`; this server's own are untouched when none are linked or one is unreachable.
     const theirs = !archived && !ownerOrPhone(c) ? await peerSessions(ctx).catch(() => []) : [] // the home device or a paired phone (the phone is the owner away from the Mac)
     return c.json([...mine, ...theirs].sort((a, b) => b.createdAt - a.createdAt))
