@@ -61,6 +61,9 @@ export function live(ctx: Ctx, agentId: string, sid: string): boolean {
   return l.running.some((s) => baseSession(s) === sid) || l.queued.some((s) => baseSession(s) === sid)
 }
 
+/** A background worker or coding session started from this thread is still running: its result will wake the thread, so a turn that ended before it is not a step that ended without a call. */
+export const hasWork = (ctx: Ctx, sid: string): boolean => ctx.tasks.list().some((t) => t.status === 'running' && t.sessionId && baseSession(t.sessionId) === sid)
+
 export const stepOfSession = (m: Mission, sid: string): MissionStep | undefined => m.plan.find((s) => s.sessionId === baseSession(sid))
 /** The active mission a model session belongs to (a step thread or the lead's), with which. */
 export function missionOfSession(ctx: Ctx, sid: string): { m: Mission; step?: MissionStep; lead: boolean } | undefined {
