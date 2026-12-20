@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ownerOnly } from '../../auth.js'
+import { phonePeekRoutes } from './phonepeek.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { clearGrants } from './policy.js'
@@ -40,6 +41,7 @@ const boathouseBrowser: PluginManifest = {
     { key: 'window', kind: 'select', label: 'Browser window', desc: 'Visible lets you watch and take over. Hidden runs in the background and cannot hand over.', options: [{ value: 'visible', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }], default: 'visible' },
     { key: 'backend', kind: 'select', label: 'Where it runs', desc: "The default for every Bot; a Bot can override it in its Browser tab. The server (cloud) runs on the server computer, keeps going when your laptop is closed, and still shows in the Browser tab. Automatic uses this app while one is connected, and the server otherwise.", options: [{ value: 'auto', label: 'Automatic' }, { value: 'app', label: "This computer's app (watch and take over)" }, { value: 'cloud', label: 'The server (cloud): runs on the server computer, keeps going when your laptop is closed' }], default: 'auto' },
     { key: 'serverDiscovery', kind: 'select', label: 'List local dev servers', desc: 'Lists the servers listening on this computer on the New tab, with a Stop button. Turn off to stop scanning.', options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], default: 'on' },
+    { key: 'phoneWatch', kind: 'toggle', label: 'Let a paired phone watch Bot browsers', desc: 'Off (default): only this computer sees a Bot\'s browser. On: a paired iPhone may watch it, one picture a second, read only (it can show a page you are signed in to). Not verified on a device yet.', default: false },
     { key: 'idleMinutes', kind: 'select', label: 'Close after idle (minutes)', options: opt('5', '15', '60', '240'), default: '15' },
     { key: 'maxBrowsers', kind: 'select', label: 'Browsers at once', desc: 'The least recently used one closes when this many are open.', options: opt('1', '2', '3', '4'), default: '2' },
   ] },
@@ -95,6 +97,7 @@ const boathouseBrowser: PluginManifest = {
   },
   upgrades: (ctx) => [...viewUpgrades(ctx), ...peekUpgrades(ctx), ...relayUpgrades(ctx)],
   routes(app, ctx) {
+    phonePeekRoutes(app, ctx) // registered first: a paired phone's read-only watch; the rest of the prefix stays owner only
     app.use('/api/boathouse-browser/*', ownerOnly)
     const bot = (id: string) => { const a = ctx.agents.get(id); if (a?.kind !== 'bot') throw new HttpError(404, 'No such Bot'); return a }
     const live = (id: string) => { const s = B.browsersOf(ctx).sessions.get(id); if (!s) throw new HttpError(404, "That Bot's browser is not running"); return s }

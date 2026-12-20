@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { applyMove, beginTurn, canCheckpoint, diffTurn, endTurn, noteFor, openTurn, previewMove, prune, redoOf, refs, startCheckpoints, takeUndoNote, turnsOf, undoGuard, type Opts } from './checkpoint.js'
+import { applyMove, beginTurn, canCheckpoint, diffTurn, diffTurns, endTurn, useShadow, noteFor, openTurn, previewMove, prune, redoOf, refs, startCheckpoints, takeUndoNote, turnsOf, undoGuard, type Opts } from './checkpoint.js'
 import { commitsSince, diffCommit, env as gitEnv, git, GitRefused, gitIndexed } from './git.js'
 import { addEvent, events, DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
 
@@ -89,21 +89,21 @@ test('RT2: a turn that edits .gitignore never makes undo delete a formerly ignor
   assert.equal(r(wt, '.gitignore'), 'ignored.log\n.env\n')
 })
 
-test('RT3: a session on an existing worktree (madeWt empty) gets no checkpoints and no undo; a made one does', opts, async () => {
+test('RT3: a session on an existing worktree (madeWt empty) is checkpointed too (Match T3: any git folder)', opts, async () => {
   const { repo, wt } = fixture()
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', path: repo, label: 'R', base: 'main' }] })
     const base = { agentId: ctx.agents.ensureMain().id, repoId: 'r1', cwd: wt, branch: 'task', title: 't', prompt: 'p', source: 'user' as const, state: 'queued' as const, live: false, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1 }
-    assert.equal(canCheckpoint(ctx, { ...base, id: 'x', madeWt: '' } as Rec), false)
+    assert.equal(canCheckpoint(ctx, { ...base, id: 'x', madeWt: '' } as Rec), true)
     assert.equal(canCheckpoint(ctx, { ...base, id: 'x', madeWt: wt } as Rec), true)
-    // the hook takes none for the existing one
+    // the hook takes them for the existing one as well
     const off = startCheckpoints(ctx)
     sessions(ctx).put({ ...base, id: 'exist', madeWt: '' } as Rec)
     addEvent(ctx, 'exist', { kind: 'status', state: 'running' } as never); addEvent(ctx, 'exist', { kind: 'status', state: 'idle' } as never)
     await new Promise((res) => setTimeout(res, 1200))
     off()
-    assert.deepEqual(await refs(wt, 'exist'), [])
+    assert.deepEqual(turnsOf(await refs(wt, 'exist')).map((t) => [t.turn, !!t.pre, !!t.end]), [[1, true, true]])
   } finally { cleanup() }
 })
 
@@ -190,7 +190,7 @@ test('the index-writing, ref-writing and push shapes stay closed', opts, async (
   for (const a of [['push', '--all'], ['push', '--mirror'], ['push', 'origin', 'refs/boathouse/checkpoints/x/1-pre']]) await assert.rejects(git(wt, a), GitRefused)
 })
 
-test('session state changes take the checkpoints: first status running or waiting, one pair per turn, none for the main checkout', opts, async () => {
+test('session state changes take the checkpoints: first status running or waiting, one pair per turn, the main checkout too', opts, async () => {
   const { repo, wt } = fixture()
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const off = startCheckpoints(ctx)
@@ -208,7 +208,7 @@ test('session state changes take the checkpoints: first status running or waitin
     await settle()
     state('ev1', 'running'); await settle() // turn 2 begins
     assert.deepEqual(turnsOf(await refs(wt, 'ev1')).map((t) => [t.turn, !!t.pre, !!t.end]), [[1, true, true], [2, true, false]])
-    assert.deepEqual(await refs(repo, 'main1'), [])
+    assert.deepEqual(turnsOf(await refs(repo, 'main1')).map((t) => [t.turn, !!t.pre, !!t.end]), [[1, true, true]]) // the main checkout is recorded now
     assert.match((await diffTurn(wt, 'ev1', 1))[0]!.patch!, /\+a2/)
   } finally { off(); cleanup() }
 })
@@ -398,4 +398,35 @@ test('openTurn: a session that entered its worktree mid-turn gets that turn reco
   const t = turnsOf(await refs(wt, 'o1'))
   assert.deepEqual(t.map((x) => [x.turn, !!x.pre, !!x.end]), [[1, true, true]])
   assert.deepEqual((await diffTurn(wt, 'o1', 1)).map((f) => `${f.status} ${f.path}`), ['M a.txt'])
+})
+
+test('P09: turn ranges, ignore-whitespace, and files a merge brought in are marked', opts, async () => {
+  const { repo, wt } = fixture()
+  g(repo, 'checkout', '-q', '-b', 'other'); w(repo, 'x.txt', 'x1\n'); g(repo, 'add', 'x.txt'); g(repo, 'commit', '-q', '-m', 'x'); g(repo, 'checkout', '-q', 'main')
+  await turn(wt, 's9', () => { w(wt, 'a.txt', 'a2\n'); g(wt, 'merge', '-q', 'other') }) // an edit, and a merge that brings x.txt in
+  await turn(wt, 's9', () => w(wt, 'b.txt', 'b1  \n')) // whitespace only
+  await turn(wt, 's9', () => w(wt, 'sub/c.txt', 'c2\n'))
+  const one = await diffTurns(wt, 's9', 1, 1)
+  assert.deepEqual(one.map((f) => [f.path, !!f.brought]).sort(), [['a.txt', false], ['x.txt', true]])
+  assert.deepEqual((await diffTurns(wt, 's9', 1, 3)).map((f) => f.path).sort(), ['a.txt', 'b.txt', 'sub/c.txt', 'x.txt'])
+  assert.deepEqual((await diffTurns(wt, 's9', 2, 2)).map((f) => f.path), ['b.txt'])
+  assert.deepEqual(await diffTurns(wt, 's9', 2, 2, { ignoreWs: true }), [], 'a whitespace-only change has nothing left to show')
+  await assert.rejects(diffTurns(wt, 's9', 3, 1))
+})
+
+test('P09: a plain folder is checkpointed through a private shadow repo; secrets and dependency folders stay out; a too-wide folder is refused', opts, async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bh-plain-'))), gd = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-shadow-'))
+  assert.equal(useShadow(os.homedir(), path.join(gd, 'h.git')), false)
+  assert.equal(useShadow(dir, path.join(gd, 's.git')), true)
+  w(dir, 'notes.txt', 'n1\n'); w(dir, '.env', 'SECRET=1\n'); w(dir, 'node_modules/p/i.js', 'x')
+  await turn(dir, 'pf', () => { w(dir, 'notes.txt', 'n2\n'); w(dir, 'new.txt', 'z\n'); w(dir, '.env', 'SECRET=2\n') })
+  assert.deepEqual((await diffTurn(dir, 'pf', 1)).map((f) => f.path).sort(), ['new.txt', 'notes.txt'])
+  await turn(dir, 'pf', () => w(dir, 'notes.txt', 'n3\n'))
+  const res = await applyMove(dir, 'pf', 'undo', 2, O)
+  assert.deepEqual(res.restore, ['notes.txt']); assert.equal(r(dir, 'notes.txt'), 'n2\n')
+  await applyMove(dir, 'pf', 'redo', undefined, O); assert.equal(r(dir, 'notes.txt'), 'n3\n')
+  assert.ok(!fs.existsSync(path.join(dir, '.git')), 'nothing is written into the folder')
+  const back = await applyMove(dir, 'pf', 'rewind', 0, O) // before the first message: the files as the first turn found them
+  assert.equal(r(dir, 'notes.txt'), 'n1\n'); assert.ok(!fs.existsSync(path.join(dir, 'new.txt'))); assert.equal(r(dir, '.env'), 'SECRET=2\n', 'a secret is never touched')
+  assert.ok(back.restore.includes('notes.txt'))
 })
