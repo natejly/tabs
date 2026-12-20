@@ -2,13 +2,14 @@ import { DEFAULT_SNAPSHOT_SETTINGS, type SnapShotSettings } from '@boathouse/pro
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../api'
 import { Button, Select, Switch } from '../ui'
+import { Sec } from './common'
 import { SettingRow } from './settingRow'
 import { ShortcutField } from './ShortcutField'
 import { t } from '../../../shared/i18n'
 
 const SOUNDS = [{ value: 'off', get label() { return t('Off') } }, { value: 'pop', get label() { return t('Soft pop') } }, { value: 'shutter', get label() { return t('Camera shutter') } }]
 
-/** Settings > Keybindings > SnapShots: capture the frontmost window of another app into the draft. Device-local (main keeps it in settings.json), off by default. */
+/** Settings > SnapShots (T3's own page): capture the frontmost window of another app into the draft. Device-local (main keeps it in settings.json), off by default. */
 export function SnapShotRows() {
   const api = window.desktop?.snapShot
   const [s, setS] = useState<SnapShotSettings | null>(null)
@@ -63,4 +64,9 @@ export function SnapShotRows() {
       {err && <div className="error-text" role="alert">{err}</div>}
     </>
   )
+}
+
+/** The SnapShots page: the rows above on a page of their own, as T3 has it. Needs the Mac helper, so other systems get one line saying so. */
+export function SnapShotsPage() {
+  return <Sec title="SnapShots">{window.desktop?.snapShot ? <SnapShotRows /> : <SettingRow label="SnapShots" desc="SnapShots capture another app's window on macOS. They are not available on this system." />}</Sec>
 }

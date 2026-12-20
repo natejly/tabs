@@ -41,3 +41,14 @@ export function reorderPins(ctx: Ctx, ids: readonly string[]): void {
     sessions(ctx).put(s)
   }
 }
+
+/** The owner's drag order of the unpinned sessions ("Custom order" sort): `ids` first to last. Pinned, settled and unknown ids are skipped. */
+export function reorderManual(ctx: Ctx, ids: readonly string[]): void {
+  let n = 0
+  for (const id of ids) {
+    const s = liveRec(ctx, id) ?? sessions(ctx).get(id)
+    if (!s || s.pinnedAt || s.settledAt) continue
+    s.manualOrder = n++
+    sessions(ctx).put(s)
+  }
+}

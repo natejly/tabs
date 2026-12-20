@@ -23,6 +23,8 @@ export interface CodeEngine {
   makesOwnWorktree?: boolean
   /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides. */
   enforcesAsk: boolean
+  /** The CLI has a faster service speed the session can switch to (`fast` on a model switch, modelswitch.ts). Absent = no Speed control. */
+  fast?: boolean
   /** Installed, turned on and signed in ("onboarded"), and the models it can run: what the Continue on menu lists. Read-only: never starts a session or a model call. Missing = judged by `admit` alone, with no model list. */
   status?(ctx: Ctx): Promise<EngineStatus>
   /** Cheap and sync (stat only): which binary would run and when it changed. When it differs from the last look the start box's cached engine list is refreshed (an engine installed, removed or updated). */

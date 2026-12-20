@@ -47,4 +47,9 @@ export const pullsApi = {
 export const pullsLinkApi = {
   link: (sessionId: string, url: string) => req('POST', `/api/claude-code/sessions/${q(sessionId)}/prs`, { url }),
   unlink: (sessionId: string, url: string) => req('DELETE', `/api/claude-code/sessions/${q(sessionId)}/prs`, { url }),
+  /** Is this pull request one of the session's (linked by hand, or the one Tabs opened for it and the owner has not dismissed)? */
+  isLinked: async (sessionId: string, url: string): Promise<boolean> => {
+    const s = await req<{ linkedPrs?: { url: string }[]; result?: { pr?: { url: string } }; dismissedPrs?: string[] }>('GET', `/api/claude-code/sessions/${q(sessionId)}`)
+    return !!s.linkedPrs?.some((p) => p.url === url) || (s.result?.pr?.url === url && !s.dismissedPrs?.includes(url))
+  },
 }
