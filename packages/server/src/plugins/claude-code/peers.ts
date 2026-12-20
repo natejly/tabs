@@ -1,5 +1,5 @@
 import os from 'node:os'
-import type { CodeMachine, CodePeer, CodeSession, PairCompleteResponse, Platform } from '@boathouse/protocol'
+import type { CodeEvent, CodeMachine, CodePeer, CodeSession, PairCompleteResponse, Platform } from '@boathouse/protocol'
 import type { Context } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -91,6 +91,15 @@ export async function peerSessions(ctx: Ctx): Promise<CodeSession[]> {
   const out: CodeSession[] = []
   for (const { p, s } of await fresh(ctx, SOFT_MS)) for (const x of s.sessions) out.push({ ...x, peer: { id: p.id, label: p.name, online: s.online }, machineLabel: x.machineLabel ?? p.machine?.label ?? p.name })
   return out
+}
+
+/** The stored events of a session a linked server owns (up to 1000), or undefined when it cannot be read. */
+export async function peerEvents(ctx: Ctx, p: PeerRow, id: string): Promise<CodeEvent[] | undefined> {
+  try {
+    const r = await call(ctx, p, `/api/claude-code/sessions/${encodeURIComponent(id)}/events?limit=1000`, {}, 15_000)
+    const j = r.ok ? ((await r.json()) as CodeEvent[]) : undefined
+    return Array.isArray(j) ? j : undefined
+  } catch { return undefined }
 }
 
 /** The linked server that owns session `id`, or undefined when it is this server's own (or unknown). A session not seen yet is looked for once. */
