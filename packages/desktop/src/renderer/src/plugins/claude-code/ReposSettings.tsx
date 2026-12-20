@@ -134,6 +134,9 @@ function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; pat
       {!plain && <Field label="Git hooks on Commit and Push buttons">
         {(id) => <><select id={id} value={r.gitHooks ? 'on' : 'off'} onChange={(e) => patch({ gitHooks: e.target.value === 'on' })}><option value="off">Skip hooks (default)</option><option value="on">Run the repo's git hooks</option></select><span className="hint">Applies to the Commit and Push buttons in a coding session's tab. A hook a worker wrote runs as you, so leave it off unless you rely on one.</span></>}
       </Field>}
+      {!plain && <Field label="Project file scripts">
+        {(id) => <><select id={id} value={r.projectScripts ? 'on' : 'off'} onChange={(e) => patch({ projectScripts: e.target.value === 'on' })}><option value="off">Run only when I click (default)</option><option value="on">Also run setup and settle actions by themselves</option></select><span className="hint">Actions come from .tabs/project.json in this project's folder. With this on, actions marked runOnWorktreeCreate run when you start a task in a new worktree, and runOnSettle ones when it finishes. Output appears in the session. Bot-started and untrusted sessions never run them.</span></>}
+      </Field>}
       <Field label="Trust this project">
         {(id) => <><select id={id} value={r.trusted ? 'on' : 'off'} onChange={(e) => patch({ trusted: e.target.value === 'on' })}><option value="off">Not trusted (default)</option><option value="on">Trusted: new sessions start at Act on its own</option></select><span className="hint">Sessions you start here run without asking, except sending as you, payments, force pushes and saved secrets. You can still pick another mode per session.</span></>}
       </Field>
