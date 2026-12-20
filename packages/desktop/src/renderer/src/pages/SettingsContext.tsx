@@ -7,6 +7,7 @@ import { Field, Segmented, Switch, Button } from '../ui'
 import { SchemaSettings } from '../plugins/SchemaSettings'
 import { SettingRow } from './settingRow'
 import { Sec, type Save } from './common'
+import { t } from '../../../shared/i18n'
 
 /** The global values as one object (the server keeps three of them under `loop`). */
 export const resolvedGlobal = (s: Settings): ResolvedContext => ({ ...s.context, toolSearch: s.loop.toolSearch, spillChars: s.loop.spillChars, compaction: s.loop.compaction })
@@ -22,15 +23,15 @@ export function ContextFields({ value, onChange, tagged }: { value: ResolvedCont
   return (
     <>
       <div className="stack gap" data-setting={tag('context.preset')}>
-        <span className="item-title">Preset</span>
+        <span className="item-title">{t('Preset')}</span>
         <div className="row gap">
           <Segmented<ContextPresetId | 'custom'>
-            label="Context preset" value={preset} onChange={(p) => p !== 'custom' && onChange({ ...CONTEXT_PRESETS[p], contextIndex: value.contextIndex, retrieveExcerpts: value.retrieveExcerpts })}
+            label={t('Context preset')} value={preset} onChange={(p) => p !== 'custom' && onChange({ ...CONTEXT_PRESETS[p], contextIndex: value.contextIndex, retrieveExcerpts: value.retrieveExcerpts })}
             options={(Object.keys(PRESET_LABELS) as ContextPresetId[]).map((p) => ({ value: p, label: PRESET_LABELS[p] }))}
           />
-          {preset === 'custom' && <span className="badge">Custom</span>}
+          {preset === 'custom' && <span className="badge">{t('Custom')}</span>}
         </div>
-        <span className="hint">Lean costs less and Generous remembers more.</span>
+        <span className="hint">{t('Lean costs less and Generous remembers more.')}</span>
       </div>
       {FIELDS.map((f) => (
         <Field key={f.key} setting={tag(`context.field.${f.key}`)} label={f.label}>
@@ -44,24 +45,24 @@ export function ContextFields({ value, onChange, tagged }: { value: ResolvedCont
           )}
         </Field>
       ))}
-      <Field setting={tag('context.tool-search')} label="Tool search">
+      <Field setting={tag('context.tool-search')} label={t('Tool search')}>
         {(id) => (
           <>
             <select id={id} value={value.toolSearch} onChange={(e) => onChange({ ...value, toolSearch: e.target.value as ToolSearchMode })}>
               {TOOL_SEARCH_MODES.map((m) => <option key={m} value={m}>{TOOL_SEARCH_LABELS[m]}</option>)}
             </select>
-            <span className="hint">With many tools, the Bot looks up the rest instead of sending them all.</span>
+            <span className="hint">{t('With many tools, the Bot looks up the rest instead of sending them all.')}</span>
           </>
         )}
       </Field>
-      <SettingRow setting={tag('context.compaction')} label="Compaction" desc="A very long chat is shortened instead of failing.">
-        <Switch checked={value.compaction} label="Compaction" onChange={(v) => onChange({ ...value, compaction: v })} />
+      <SettingRow setting={tag('context.compaction')} label={t('Compaction')} desc={t('A very long chat is shortened instead of failing.')}>
+        <Switch checked={value.compaction} label={t('Compaction')} onChange={(v) => onChange({ ...value, compaction: v })} />
       </SettingRow>
-      <SettingRow setting={tag('context.index')} label="Context index" desc="Files and notes stay out of the prompt until the Bot opens them.">
-        <Switch checked={value.contextIndex} label="Context index" onChange={(v) => onChange({ ...value, contextIndex: v })} />
+      <SettingRow setting={tag('context.index')} label={t('Context index')} desc={t('Files and notes stay out of the prompt until the Bot opens them.')}>
+        <Switch checked={value.contextIndex} label={t('Context index')} onChange={(v) => onChange({ ...value, contextIndex: v })} />
       </SettingRow>
-      <SettingRow setting={tag('context.excerpts')} label="Quote relevant passages" desc="Matching notes are added to the message, with sources.">
-        <Switch checked={value.retrieveExcerpts} label="Quote relevant file passages" onChange={(v) => onChange({ ...value, retrieveExcerpts: v })} />
+      <SettingRow setting={tag('context.excerpts')} label={t('Quote relevant passages')} desc={t('Matching notes are added to the message, with sources.')}>
+        <Switch checked={value.retrieveExcerpts} label={t('Quote relevant file passages')} onChange={(v) => onChange({ ...value, retrieveExcerpts: v })} />
       </SettingRow>
     </>
   )
@@ -82,8 +83,8 @@ export function ContextPreview({ agentId, value, tagged }: { agentId: string; va
   const rows = data?.breakdown.filter((b) => b.label !== 'Conversation') ?? []
   const total = rows.reduce((n, r) => n + r.tokens, 0)
   return (
-    <div className="card stack gap" role="group" aria-label="Prompt size preview" data-setting={tagged ? 'context.preview' : undefined}>
-      <div className="row gap"><strong className="grow">Prompt size</strong><span className="tnum">{data ? `~${total.toLocaleString()} tokens` : '…'}</span></div>
+    <div className="card stack gap" role="group" aria-label={t('Prompt size preview')} data-setting={tagged ? 'context.preview' : undefined}>
+      <div className="row gap"><strong className="grow">{t('Prompt size')}</strong><span className="tnum">{data ? `~${total.toLocaleString()} tokens` : '…'}</span></div>
       {err && <div className="error-text" role="alert">{err}</div>}
       {rows.map((r) => (
         <div key={r.label} className="stack">
@@ -93,7 +94,7 @@ export function ContextPreview({ agentId, value, tagged }: { agentId: string; va
           </div>
         </div>
       ))}
-      <span className="hint">Estimated tokens before the conversation itself.</span>
+      <span className="hint">{t('Estimated tokens before the conversation itself.')}</span>
     </div>
   )
 }
@@ -108,31 +109,31 @@ export function ContextPage({ save }: { save: Save }) {
   const treeDefault = !/^anthropic:|^[^:]*$/.test(settings.model) // unset: on unless the main model is Anthropic's (server plugins/ctxtree/tree.ts enabled())
   const reset = (id: string) => api.updateAgent(id, { context: {} }).then(refreshAgents).catch((e) => setErr(errText(e)))
   return (
-    <Sec title="Context">
-      <SettingRow setting="context.tree" label="Conversation tree" desc="Older messages fold into summaries the Bot writes. On by default for non-Anthropic models; set it here to override.">
-        <Switch checked={settings.loop.ctxtree ?? treeDefault} label="Conversation tree" onChange={(v) => save({ loop: { ...settings.loop, ctxtree: v } })} />
+    <Sec title={t('Context')}>
+      <SettingRow setting="context.tree" label={t('Conversation tree')} desc={t('Older messages fold into summaries the Bot writes. On by default for non-Anthropic models; set it here to override.')}>
+        <Switch checked={settings.loop.ctxtree ?? treeDefault} label={t('Conversation tree')} onChange={(v) => save({ loop: { ...settings.loop, ctxtree: v } })} />
       </SettingRow>
       <ContextFields tagged value={global} onChange={(v) => save(toPatch(settings, v))} />
       <SchemaSettings id="retrieval" save={save} setting="context.retrieval" />
       {bots.length > 0 && (
         <>
-          <Field setting="context.preview-for" label="Preview for">{(id) => <select id={id} value={botId} onChange={(e) => setBotId(e.target.value)}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}</Field>
+          <Field setting="context.preview-for" label={t('Preview for')}>{(id) => <select id={id} value={botId} onChange={(e) => setBotId(e.target.value)}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}</Field>
           {botId && <ContextPreview tagged agentId={botId} value={global} />}
         </>
       )}
       {err && <div className="error-text" role="alert">{err}</div>}
       <div className="stack gap" data-setting="context.overrides">
-        <span className="item-title">Per-Bot overrides</span>
+        <span className="item-title">{t('Per-Bot overrides')}</span>
         <table className="table">
-          <thead><tr><th>Bot</th><th>Context</th><th /></tr></thead>
+          <thead><tr><th>{t('Bot')}</th><th>{t('Context')}</th><th /></tr></thead>
           <tbody>
             {bots.map((a) => {
               const n = Object.keys(a.context ?? {}).length
               return (
                 <tr key={a.id}>
                   <td>{a.name}</td>
-                  <td>{n ? `${n} custom setting${n === 1 ? '' : 's'}` : 'Uses the settings above'}</td>
-                  <td>{n > 0 && <Button onClick={() => reset(a.id)} variant="ghost" size="sm">Reset</Button>}</td>
+                  <td>{n ? `${n} custom setting${n === 1 ? '' : 's'}` : t('Uses the settings above')}</td>
+                  <td>{n > 0 && <Button onClick={() => reset(a.id)} variant="ghost" size="sm">{t('Reset')}</Button>}</td>
                 </tr>
               )
             })}
