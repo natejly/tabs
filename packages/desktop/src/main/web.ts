@@ -12,13 +12,14 @@ import { isHtmlSession } from './htmlPages'
 import { isPreviewOrigin } from '../shared/previewUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
-import { boundHover, boundPick, pickJs, type PickBox, type PickedElement } from '../shared/pickElement'
+import { boundComponent, boundHover, boundPick, pickJs, reactJs, type PickBox, type PickedElement } from '../shared/pickElement'
 import { remoteServer, serverToken, serverUrl } from './server'
 import { shareRefusal } from './remote'
 import { registrableDomain, type ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { installWebMenu } from './webMenu'
 import { isReserved, trackDownload } from './downloads'
+import { installLeavePrompt } from './pageDialogs'
 import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
 import { ICON_PROBE_JS, manifestIcons, rankIcons, type IconCandidate } from '../shared/siteIcon'
@@ -97,6 +98,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     wc.on('will-redirect', nav)
     // no 'certificate-error' listener on purpose: an unhandled error is denied by default, and calling the callback synchronously inside a listener
     // frees Chromium's SSLErrorHandler before Electron's app-level emit reads its URL (use-after-free, electron/electron#55799, open in 45.6.0)
+    installLeavePrompt(wc, isBotSession(wc.session))
     installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
     if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
@@ -214,7 +216,8 @@ export async function webPick(guestId: number, x: number, y: number, commit: boo
     // A page in a busy loop never answers: give up after 2 s (the overlay then asks again on the next move).
     let timer: ReturnType<typeof setTimeout> | undefined
     const raw = await Promise.race([wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: pickJs(x / zoom, y / zoom, commit) }]), new Promise<null>((r) => { timer = setTimeout(() => r(null), 2000) })]).finally(() => clearTimeout(timer))
-    if (commit) { const element = boundPick(raw, { url: wc.getURL(), title: wc.getTitle() }); return element ? { ok: true, zoom, element } : { ok: false } }
+    if (commit) { const element = boundPick(raw, { url: wc.getURL(), title: wc.getTitle() }); if (element) { const c = await Promise.race([wc.executeJavaScript(reactJs(x / zoom, y / zoom)).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 500))]); const component = boundComponent(c); if (component) element.component = component }
+      return element ? { ok: true, zoom, element } : { ok: false } }
     const hover = boundHover(raw)
     return hover ? { ok: true, zoom, hover } : { ok: false }
   } catch { return { ok: false } }
