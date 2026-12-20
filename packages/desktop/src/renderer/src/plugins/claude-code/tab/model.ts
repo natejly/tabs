@@ -56,6 +56,8 @@ export type Row =
   | { kind: 'note'; seq: number; text: string }
   /** Files the agent deliberately sent the owner (its send_to_owner tool). */
   | { kind: 'media'; seq: number; items: CodeMediaRef[]; caption?: string }
+  /** An MCP App view the session's server linked to a call. */
+  | { kind: 'mcpapp'; seq: number; ref: string; title: string }
   /** A background task or subagent: one short line while it runs (`running`), one line when it ends, the long detail behind an expander. */
   | { kind: 'task'; seq: number; text: string; key: string; running?: true; detail?: string }
   | { kind: 'turn'; seq: number; text: string; failed?: boolean; /** A stopped turn: the owner message it was answering, for Retry. */ retry?: string }
@@ -194,6 +196,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         else { const d = e.from === 'owner' || e.from === 'bot' ? undefined : dividerOf(e.text); rows.push(d ? { kind: 'divider', seq: e.seq, ...d } : { kind: 'note', seq: e.seq, text: e.text }) }
         break
       }
+      case 'mcp_app': rows.push({ kind: 'mcpapp', seq: e.seq, ref: e.ref, title: e.title }); break
       case 'media': rows.push({ kind: 'media', seq: e.seq, items: e.items, ...(e.caption ? { caption: e.caption } : {}) }); break
       case 'result': {
         shown = false
