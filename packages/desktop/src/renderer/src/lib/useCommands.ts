@@ -57,6 +57,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     if (selected) add('edit', `Edit ${selected.name}`, 'edit')
     if (pluginRows.some((r) => r.id === 'selfimprove' && r.enabledGlobally)) add('copy-ideas', 'Copy improvement ideas as prompt', 'copy-ideas')
     add('go-files', 'Go to Files', 'library', { keywords: 'library' })
+    if (plugins.enabled.includes('voice') && window.desktop.talk) add('talk', 'Hands-free voice', 'talk', { keywords: 'talk call speak voice conversation microphone wake hey tabby push to talk' })
     const front = stageGet(), fi = front.items.find((i) => i.id === front.current)
     if (fi?.kind === 'code' || fi?.kind === 'codeview') { // a coding session is in front: its file search and content search
       add('code-find-file', 'Go to file…', 'code-finder:file', { keywords: 'open file quick open fuzzy path coding session', shortcut: `${MOD}P` })
@@ -99,6 +100,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     const anyBot = selected ?? agents.find((a) => !a.archived)
     if (cmd === 'new-bot') setEditor({})
     else if (cmd === 'new-crew') emit('new-crew')
+    else if (cmd === 'talk') { if (anyBot) { select(anyBot.id); navigate('chat'); emit('talk:toggle', anyBot.id) } }
     else if (cmd === 'open-file') void window.desktop.openFile?.()
     else if (cmd === 'new-routine' || cmd === 'more:routines') navigate('settings:bots')
     else if (cmd === 'new-note') {

@@ -19,7 +19,7 @@ export const USAGE = `tabs: drive Tabs from a terminal.
   tabs usage limits|tokens|cost   spend and quota as JSON
   tabs doctor [--fix]           check this install; compact the database
   tabs trace summary            latency and failures of tool calls
-  tabs theme set|clear|show     publish colours for every client of this server
+  tabs theme list|set|show|clear  publish a theme and switch every window to it
   tabs feedback send|list       notes for yourself or a triage agent (local only)
   tabs browser open <url>       open a page in a Bot's browser
   tabs browser setup            download Chromium on the server computer

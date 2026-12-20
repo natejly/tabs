@@ -25,6 +25,7 @@ import { assertAttended } from '../claude-code/attended.js'
 import { allowKeys } from '../claude-code/prompts.js'
 import { needsHuman } from '../claude-code/afterthefact.js'
 import { MAX_LINE, startAgent } from './rpc.js'
+import type { ProfileId } from './profiles.js'
 import type { PermissionStep } from '@boathouse/protocol'
 
 const FAKE = path.join(import.meta.dirname, 'fakeacp.mjs')
@@ -53,11 +54,11 @@ interface H {
   pid(): number
 }
 /** One ACP session against the fake agent. `gate` is the stand-in for the approval gate; the default allows nothing it is not told to. */
-function session(name: string, fn: (h: H) => Promise<void>, o: { gate?: Gate; step?: PermissionStep; agent?: string; ctx?: Ctx; env?: Record<string, string>; source?: string; grace?: number } = {}): void {
+function session(name: string, fn: (h: H) => Promise<void>, o: { gate?: Gate; step?: PermissionStep; agent?: string; ctx?: Ctx; env?: Record<string, string>; source?: string; grace?: number; profile?: ProfileId; sub?: string } = {}): void {
   test(name, async () => {
     fs.rmSync(logFile, { force: true })
     const cwd = fs.mkdtempSync(path.join(home, 'proj-'))
-    deps.resolve = () => ({ label: 'Fake agent', command: process.execPath, args: [o.agent ?? FAKE], env: { FAKE_ACP_LOG: logFile, ...o.env } })
+    deps.resolve = () => ({ label: 'Fake agent', command: process.execPath, args: [o.agent ?? FAKE], env: { FAKE_ACP_LOG: logFile, ...o.env }, ...(o.profile ? { profile: o.profile } : {}), ...(o.sub ? { sub: o.sub } : {}) })
     deps.step = () => o.step ?? 'ask'
     deps.cancelGraceMs = o.grace ?? savedGrace
     const asked: H['asked'] = []
@@ -106,7 +107,8 @@ test('pickOption: allow is only allow_once, deny only reject_once; "always" opti
 test('the engine registers under `acp` and the source has no bypass flag or fs/terminal capability', () => {
   assert.ok(engineFor({ engine: 'acp' as never }))
   const src = fs.readFileSync(path.join(import.meta.dirname, 'query.ts'), 'utf8')
-  assert.match(src, /clientCapabilities: \{\}/)
+  assert.match(src, /clientCapabilities: clientCaps/)
+  assert.match(src, /const clientCaps = wantsDialogs\(profile\) \? \{ elicitation: \{ form: \{\} \} \} : \{\}/) // no fs, no terminal: the one addition is for a profile with extension dialogs
   assert.ok(!/allow_always|bypassPermissions|dangerously|yolo/.test(src.replace(/never "always"|never picks "always"|"always" one|never an "always"/g, '')), 'no always/bypass path in the engine')
 })
 
@@ -271,8 +273,8 @@ function settingsCtx(): { ctx: Ctx; cleanup(): void } {
   return { ctx: t.ctx, cleanup: t.cleanup }
 }
 
-test('presets are command templates for Gemini CLI, native OpenCode, Grok and Kiro (Claude Code and Codex stay native)', () => {
-  assert.deepEqual(PRESETS.map((p) => p.id), ['gemini', 'opencode', 'grok', 'kiro'])
+test('presets are command templates for Gemini CLI, native OpenCode, Grok, Kiro and the vendor profiles (Claude Code and Codex stay native)', () => {
+  assert.deepEqual(PRESETS.map((p) => p.id), ['gemini', 'opencode', 'grok', 'kiro', 'antigravity', 'pi', 'muse', 'fx']) // P100 added the vendor profiles on purpose
   const g = PRESETS.find((p) => p.id === 'gemini')!
   assert.deepEqual([g.command, ...g.args], ['gemini', '--experimental-acp'])
   const o = PRESETS.find((p) => p.id === 'opencode')!
@@ -947,3 +949,43 @@ t('browser: an agent that rejects our entry: the session still starts, without t
   assert.deepEqual(given(), [])
   assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')))
 }, { FAKE_ACP_REJECTMCP: '1' })
+
+// ---- vendor profiles (P100): fake agent only, never the real vendors ----
+session('profile kiro: Ask first sets autopilot off and the picked agent; Act turns autopilot on', async (h) => {
+  await until(() => log().some((l) => l.setOption === 'mode'))
+  assert.deepEqual(log().filter((l) => l.setOption).map((l) => [l.setOption, l.value]), [['mode', 'spec'], ['autopilot', 'off']])
+}, { profile: 'kiro', sub: 'spec' })
+session('profile kiro in Act: autopilot on', async () => {
+  await until(() => log().some((l) => l.setOption === 'autopilot'))
+  assert.equal(log().find((l) => l.setOption === 'autopilot')!.value, 'on')
+}, { profile: 'kiro', step: 'act' })
+session('profile kiro: an agent that will not go Supervised ends the session instead of running unwatched', async (h) => {
+  await until(() => !!h.failure())
+  assert.match(h.failure()!.message, /would not switch to its supervised mode/)
+}, { profile: 'kiro', env: { FAKE_ACP_NOOPTION: '1' } })
+session('profile fx: the backend and model are set as options, and the mode follows the step', async () => {
+  await until(() => log().filter((l) => l.setOption).length >= 3)
+  assert.deepEqual(log().filter((l) => l.setOption).map((l) => [l.setOption, l.value]), [['provider', 'codex'], ['model', 'gpt-x'], ['mode', 'auto']])
+}, { profile: 'fx', sub: 'codex:gpt-x', step: 'review' })
+session('profile muse: the mode is picked by name from the agent\'s own list (Full access only in Act)', async () => {
+  await until(() => log().some((l) => l.setMode))
+  assert.equal(log().find((l) => l.setMode)!.setMode, 'full')
+}, { profile: 'muse', step: 'act', env: { FAKE_ACP_PROFILE: '1' } })
+session('profile muse: Ask first picks Supervised', async () => {
+  await until(() => log().some((l) => l.setMode))
+  assert.equal(log().find((l) => l.setMode)!.setMode, 'sup')
+}, { profile: 'muse', env: { FAKE_ACP_PROFILE: '1' } })
+session('profile pi: an extension dialog becomes a question card and the owner\'s answer goes back', async (h) => {
+  await until(() => log().some((l) => l.initialize))
+  assert.deepEqual(log().find((l) => l.initialize)!.initialize.clientCapabilities, { elicitation: { form: {} } })
+  h.say('ELICIT')
+  await until(() => log().some((l) => l.elicitReply))
+  assert.equal(h.asked[0]!.tool, 'AskUserQuestion')
+  assert.deepEqual(log().find((l) => l.elicitReply)!.elicitReply, { action: 'accept', content: { go: true } })
+}, { profile: 'pi', gate: async (_t, input) => ({ behavior: 'allow', updatedInput: { answers: { [(input.questions as { question: string }[])[0]!.question]: 'Yes' } } } as never) })
+session('a plain agent gets no elicitation capability and refuses the dialog request', async (h) => {
+  h.say('ELICIT')
+  await until(() => log().some((l) => l.elicitReply))
+  assert.deepEqual(log().find((l) => l.initialize)!.initialize.clientCapabilities, {})
+  assert.equal(h.asked.length, 0)
+})
