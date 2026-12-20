@@ -18,6 +18,7 @@
 		2E177B12F272900EEB9C6467 /* CrewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58CF760F204812DB14313A2C /* CrewView.swift */; };
 		2FC0EF79361A82386858A386 /* Lock.swift in Sources */ = {isa = PBXBuildFile; fileRef = E97E6F50E7F92E5A624BAE08 /* Lock.swift */; };
 		38E1237AF1CFF4E17EE98056 /* ImageProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCBE46427CFB48D67B57552D /* ImageProcessing.swift */; };
+		39748B0F85C70D0E3FF5F7F2 /* HomeWidgetsSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B9B04CD9017E74CB707F7A3 /* HomeWidgetsSync.swift */; };
 		3AD0D4BC751B29EDE8017592 /* BoathouseKit in Frameworks */ = {isa = PBXBuildFile; productRef = CD0662332248103E2C33AC68 /* BoathouseKit */; };
 		3E9EE444C84ECA46E827E0A1 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD320B2DADA69E5158E127E /* ChatView.swift */; };
 		4C121BC288764D6E113D70F2 /* OSEntryPoints.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE81DFF1BB87632DEF465457 /* OSEntryPoints.swift */; };
@@ -55,6 +56,7 @@
 		D4969F66CF2723BA21104F5B /* DevicesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15F35DA1EA465F842832668D /* DevicesView.swift */; };
 		D5BD4917B6E057D661EA6346 /* BoathouseWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = BADC8DE77F59842F008EA686 /* BoathouseWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D5BE6129D159D1453A12E8C8 /* Shared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DB639978AEACBD036FA771B /* Shared.swift */; };
+		DB91520A62D944AA69051F03 /* HomeWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C406E0E934B2454A731828C /* HomeWidgetViews.swift */; };
 		DFE2CBA86A2B66ABF81EA7C7 /* ApprovalSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C9271C364F0611C68B45B98 /* ApprovalSheet.swift */; };
 		E35DE1FB2FD9780D1B28FF1A /* PlanCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8FAC0307D515C051D89C8B8 /* PlanCardView.swift */; };
 		E8537F4977B4D215F89BB1B8 /* SVGPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26BA80FB3F79827760CE1259 /* SVGPath.swift */; };
@@ -107,10 +109,12 @@
 		1B8B9D871D3F6730BBBCA41F /* BoathouseShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = BoathouseShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		23BD754273B3290972F99303 /* Nav.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Nav.swift; sourceTree = "<group>"; };
 		26BA80FB3F79827760CE1259 /* SVGPath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SVGPath.swift; sourceTree = "<group>"; };
+		2B9B04CD9017E74CB707F7A3 /* HomeWidgetsSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgetsSync.swift; sourceTree = "<group>"; };
 		2DB639978AEACBD036FA771B /* Shared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared.swift; sourceTree = "<group>"; };
 		3328527A94D2D7E37D9124A1 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		343097A9D6E95CA9EE74ECCC /* BoathouseWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoathouseWidgets.swift; sourceTree = "<group>"; };
 		389D44327E41E6D4EF5A3E37 /* BoathouseKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = BoathouseKit; path = BoathouseKit; sourceTree = SOURCE_ROOT; };
+		3C406E0E934B2454A731828C /* HomeWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgetViews.swift; sourceTree = "<group>"; };
 		3D48C066798403A29145FBCF /* BotEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotEditorView.swift; sourceTree = "<group>"; };
 		3F09A0C126FAFE41526FF515 /* BotDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotDetailsView.swift; sourceTree = "<group>"; };
 		3FB8CA5C3EC314CFB750B1EE /* ScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenView.swift; sourceTree = "<group>"; };
@@ -239,6 +243,7 @@
 			children = (
 				C8FF44670C8C2B113319C9A6 /* BoathouseWidgets.entitlements */,
 				343097A9D6E95CA9EE74ECCC /* BoathouseWidgets.swift */,
+				3C406E0E934B2454A731828C /* HomeWidgetViews.swift */,
 				59017DD8C5E4FDF576BC3EC3 /* Info.plist */,
 			);
 			path = BoathouseWidgets;
@@ -344,6 +349,7 @@
 				93F7D037D23CA81CE28BD142 /* AppState.swift */,
 				6EA841B151029260F95F8E3E /* BoathouseApp.swift */,
 				E6347A8DBDDA1BF1FDA2B964 /* Fixtures.swift */,
+				2B9B04CD9017E74CB707F7A3 /* HomeWidgetsSync.swift */,
 				3328527A94D2D7E37D9124A1 /* Keychain.swift */,
 				E97E6F50E7F92E5A624BAE08 /* Lock.swift */,
 				23BD754273B3290972F99303 /* Nav.swift */,
@@ -529,6 +535,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2061FDC3B72EE5672D04490B /* BoathouseWidgets.swift in Sources */,
+				DB91520A62D944AA69051F03 /* HomeWidgetViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -560,6 +567,7 @@
 				66D700719FBBF06867D36AAC /* FilesView.swift in Sources */,
 				618A0C5EE6AB0573D2B9EA74 /* Fixtures.swift in Sources */,
 				BDAA2087D6CD72F067A43DB6 /* FloatingWindow.swift in Sources */,
+				39748B0F85C70D0E3FF5F7F2 /* HomeWidgetsSync.swift in Sources */,
 				822457FE505D68A882275C8A /* IconPaths.swift in Sources */,
 				38E1237AF1CFF4E17EE98056 /* ImageProcessing.swift in Sources */,
 				FF869FE3DFFDBDB53D7D46A3 /* Keychain.swift in Sources */,
