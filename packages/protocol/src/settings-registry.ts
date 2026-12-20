@@ -9,7 +9,7 @@ export type SettingsScope = 'account' | 'bot' | 'mac' | 'device'
 export type SettingsTier = 'everyday' | 'more' | 'dev'
 export type SettingsPlatform = 'mac' | 'ios'
 /** The five everyday pages, the Advanced page, three Dev pages, and the Bot editor (`bot/<tab>`): a row that moved onto a Bot points there. */
-export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'labs' | 'about' | `advanced/${string}` | `bot/${string}`
+export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'tools' | 'labs' | 'about' | `advanced/${string}` | `bot/${string}`
 
 export interface SettingsEntry {
   id: string
@@ -64,6 +64,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // General
   e('general.notifications', 'Notifications', 'connections', { key: 'budget.ntfy', ios: true, kw: ['phone notifications', 'topic', 'send test', 'phone', 'ntfy', 'push', 'alerts'], was: ['Phone notifications'] }),
   e('general.keep-awake', 'Keep this Mac awake while work runs', 'general', { scope: 'mac', key: 'keepAwake', kw: ['sleep', 'caffeinate', 'power', 'suspend', 'runs'] }),
+  e('general.hold-to-quit', 'Hold ⌘Q to quit', 'general', { scope: 'mac', key: 'warnBeforeQuit', kw: ['quit', 'warn before quitting', 'confirm', 'double press', 'command q'] }),
   e('general.power-profile', 'Power profile', 'general', { scope: 'mac', key: 'powerProfile', kw: ['battery saver', 'balanced', 'performance', 'indexing', 'battery', 'background'] }),
   e('general.pause-locked', 'Pause background work when locked', 'general', { scope: 'mac', key: 'pauseWhenLocked', kw: ['lock screen', 'indexing', 'background', 'power'] }),
   e('general.pause-low-power', 'Pause background work in Low Power Mode', 'general', { scope: 'mac', key: 'pauseWhenLowPower', kw: ['low power', 'indexing', 'background', 'power', 'battery'] }),
@@ -88,6 +89,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('chat.tool-call-filter', 'Tool calls to keep', 'chat', { key: 'toolCallFilter', kw: ['tools', 'hide successful', 'failures', 'errors only', 'transcript', 'compact'] }),
   e('chat.send-shortcut', 'Send shortcut', 'chat', { key: 'sendShortcut', kw: ['enter', 'cmd enter', 'ctrl enter', 'newline', 'composer', 'multiline'] }),
   e('chat.follow-up', 'Follow-ups while a reply runs', 'chat', { key: 'followUpDefault', kw: ['steer', 'queue', 'enter', 'busy', 'running', 'composer'] }),
+  e('chat.subagent-click', 'Opening subagents', 'chat', { key: 'subagentClick', kw: ['subagent', 'agent', 'child thread', 'tab', 'right panel', 'click', 'timeline', 'coding'] }),
   e('chat.resize-images', 'Resize images', 'chat', { key: 'resizeImages', kw: ['image', 'attachment', '2000 px', 'original', 'photo', 'composer'] }),
   e('chat.slash-skills', 'Skills in the slash menu', 'chat', { key: 'slashSkills', kw: ['skill', 'slash', 'command', 'composer'] }),
   e('chat.open-last-message', 'Open chats at your last message', 'chat', { key: 'openAtLastMessage', kw: ['scroll', 'newest', 'bottom', 'open', 'thread'] }),
@@ -127,6 +129,12 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('apps.engines', 'Engines', 'advanced', { kw: ['capabilities', 'providers', 'implementation'] }),
   e('apps.catalog', 'Get more plugins', 'advanced/engines', { tier: 'dev', kw: ['install', 'catalog', 'url'] }),
   e('apps.unsigned', 'Allow unsigned plugins', 'labs', { tier: 'dev', key: 'allowUnsignedPlugins', kw: ['signature', 'signed', 'third-party', 'install'] }),
+  // Tools (MCP servers for coding sessions)
+  e('tools.share', 'Share MCP servers with coding sessions', 'tools', { scope: 'mac', kw: ['mcp', 'coding', 'claude', 'codex', 'servers', 'tools', 'share'] }),
+  e('tools.servers', 'MCP servers for coding sessions', 'tools', { scope: 'mac', kw: ['mcp', 'add server', 'approve', 'secret', 'variable', 'env', 'oauth', 'sign in'] }),
+  e('tools.found', 'Found in your agents', 'tools', { scope: 'mac', kw: ['import', 'claude', 'codex', 'cursor', 'kiro', 'antigravity', 'config'] }),
+  e('tools.signins', 'Needs attention', 'tools', { scope: 'mac', cond: true, kw: ['sign in', 'oauth', 'login', 'finish sign-in', 'redirect'] }),
+  e('tools.thread', 'One session', 'tools', { scope: 'mac', kw: ['per thread', 'skills', 'switch', 'session'] }),
   e('apps.used-by', 'Used by', 'bot/permissions', { g: 'detail', scope: 'bot', cond: true, kw: ['which bots'] }),
   e('apps.tools', 'What it can do', 'connections', { g: 'detail', scope: 'bot', cond: true, kw: ['tool policy', 'allow', 'ask', 'block'] }),
   e('apps.plugin-admin', 'Availability', 'advanced/engines', { tier: 'dev', g: 'detail', cond: true, kw: ['remove', 'update', 'whole app'] }),
@@ -147,6 +155,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Shortcuts (the page was Voice & shortcuts until voice was archived)
   e('shortcuts.sidebar-key', 'Hide the sidebar', 'shortcuts', { g: 'shortcuts', scope: 'mac', kw: ['command backslash', 'sidebar', 'rail', 'hide', 'shortcut'] }),
+  e('shortcuts.recent-switcher', 'Ctrl+Tab switches by recent use', 'shortcuts', { g: 'shortcuts', key: 'recentSwitcher', kw: ['recent tabs', 'most recently used', 'mru', 'switcher', 'ctrl tab', 'hold', 'list', 'strip order'] }),
   e('shortcuts.keybindings', 'Customize keybindings', 'shortcuts', { g: 'shortcuts', key: 'keybindings', kw: ['rebind', 'remap', 'chord', 'key binding', 'conflict', 'reset', 'f6', 'shift f10', 'when'] }),
   e('shortcuts.quick', 'Quick entry shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', key: 'quickShortcut', kw: ['quick chat', 'global', 'hotkey', 'alt space', 'floating'], was: ['Open voice shortcut'] }),
 
@@ -170,6 +179,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.coding-fallback', 'Fallback coding model', 'models', { key: 'codeFallbackModel', kw: ['fallback', 'out of usage', 'plan', 'coding', 'model'] }),
   e('models.coding-autocompact', 'Auto-compact after', 'models', { key: 'codeAutoCompact', kw: ['compact', 'tokens', 'context', 'coding'] }),
   e('models.coding-compaction', 'Compact long idle sessions', 'models', { key: 'codeIdleCompaction', kw: ['compact', 'auto-compact', 'context', 'idle', 'cache', 'coding'] }),
+  e('models.terminal-font-size', 'Terminal text size', 'models', { key: 'terminalFontSize', kw: ['terminal', 'font', 'size', 'text', 'shell', 'coding'] }),
+  e('models.terminal-confirm-close', 'Confirm closing a terminal', 'models', { key: 'terminalConfirmClose', kw: ['terminal', 'close', 'confirm', 'running process', 'shell', 'coding'] }),
+  e('models.terminal-screen-reader', 'Terminal screen-reader mode', 'models', { key: 'terminalScreenReader', kw: ['terminal', 'accessibility', 'screen reader', 'voiceover', 'shell', 'coding'] }),
   e('models.coding-effort-display', 'Effort in the model chip', 'models', { key: 'codeEffortDisplay', kw: ['effort', 'bars', 'label', 'chip', 'coding'] }),
   e('models.coding-engine', 'Coding engine', 'models', { kw: ['codex', 'cursor', 'grok', 'claude code', 'coding', 'default engine', 'sessions'] }),
   e('models.codex', 'Codex', 'models', { kw: ['codex', 'openai', 'cli', 'sign in', 'login', 'version', 'coding', 'chatgpt'] }),
@@ -252,6 +264,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.worktree-location', 'Worktree location', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'folder', 'directory', 'per repo', 'git', 'coding'] }),
   e('coding.worktree-cleanup', 'Clean up finished worktrees', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'remove', 'merged', 'delete', 'git', 'coding'] }),
   e('coding.auto-pull', 'Keep checkouts up to date', 'connections', { g: 'detail', cond: true, kw: ['pull', 'fast-forward', 'fetch', 'behind', 'sync', 'git', 'coding'] }),
+  e('coding.fetch-interval', 'Fetch from origin', 'connections', { g: 'detail', cond: true, kw: ['fetch', 'interval', 'minutes', 'behind', 'refresh', 'git', 'coding'] }),
   e('coding.commit-style', 'Commit and PR wording', 'connections', { g: 'detail', cond: true, kw: ['commit', 'message', 'pull request', 'conventional', 'template', 'writer', 'git', 'coding'] }),
   e('pulls.merge-method', 'Pull request merge method', 'connections', { g: 'detail', cond: true, kw: ['merge', 'squash', 'rebase', 'pull request', 'default', 'per repository', 'github'] }),
   e('pulls.routing', 'Read pull requests on another computer', 'connections', { g: 'detail', cond: true, kw: ['pull request', 'gh', 'paired computer', 'route', 'read and act', 'github', 'machine'] }),
@@ -276,7 +289,16 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.notify-how', 'How to tell me about coding sessions', 'connections', { g: 'detail', cond: true, kw: ['sound only', 'banner', 'notification sound', 'alert', 'coding'] }),
   e('coding.notify-toast', 'Toast instead of a banner while Tabs is in front', 'connections', { g: 'detail', cond: true, kw: ['in-app', 'toast', 'banner', 'focus', 'coding'] }),
   e('coding.row-layout', 'Session rows', 'connections', { g: 'detail', cond: true, kw: ['sidebar', 'row', 'layout', 'branch', 'pull request', 'provider', 'project', 'coding'] }),
+  e('coding.sessions-layout', 'Group sessions', 'connections', { g: 'detail', cond: true, kw: ['sidebar', 'project', 'folders', 'date', 'boring sidebar', 'sessions', 'coding'] }),
+  e('coding.project-grouping', 'Group checkouts', 'connections', { g: 'detail', cond: true, kw: ['repository', 'checkout', 'path', 'worktree', 'machine', 'project', 'coding'] }),
+  e('coding.thread-groups', 'Thread groups (beta)', 'connections', { g: 'detail', cond: true, kw: ['group', 'colour', 'color', 'labs', 'beta', 'sessions', 'coding'] }),
   e('coding.report-to', 'When a coding session you started finishes', 'connections', { g: 'detail', cond: true, kw: ['report', 'tell the bot', 'finished', 'chat', 'notice', 'coding'] }),
+  e('coding.diff-layout', 'Diff layout', 'connections', { g: 'detail', cond: true, kw: ['diff','split','side by side','stacked', 'coding', 'review'] }),
+  e('coding.diff-wrap', 'Wrap long lines in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','wrap','long lines', 'coding', 'review'] }),
+  e('coding.diff-whitespace', 'Hide whitespace changes in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','whitespace','indent','-w', 'coding', 'review'] }),
+  e('coding.diff-context', 'Lines around each change', 'connections', { g: 'detail', cond: true, kw: ['diff','context','unchanged lines', 'coding', 'review'] }),
+  e('coding.diff-hide-tests', 'Hide test files in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','tests','spec', 'coding', 'review'] }),
+  e('coding.diff-colorblind', 'Colour-blind colours in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','colour blind','color blind','accessibility','red green', 'coding', 'review'] }),
   e('coding.global-setup', 'Use my global Claude Code setup', 'connections', { g: 'detail', cond: true, kw: ['claude', 'mcp', 'hooks', 'plugins', 'claude.md', 'user settings', 'serena', 'coding'] }),
 ]
 

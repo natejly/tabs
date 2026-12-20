@@ -10,12 +10,7 @@ import { git } from './git.js'
 import { config, repoOf, type Rec } from './store.js'
 
 const NAME = /^[\w.-]{1,64}$/
-const Mcp = z.object({
-  enabled: z.boolean().optional(),
-  command: z.string().trim().min(1).max(500).optional(),
-  args: z.array(z.string().max(500)).max(20).optional(),
-  url: z.string().trim().max(500).refine((u) => /^https?:\/\/[^\s]+$/.test(u), 'An http(s) address').optional(),
-}).strict().refine((m) => !(m.command && m.url), 'A server has a command or an address, not both')
+const Mcp = z.object({ enabled: z.boolean().optional() }).strict()
 /** What the owner may store as a project's overrides (owner-only route and config save). Anything else is refused. */
 export const ProjectDefaultsSchema = z.object({
   model: z.string().trim().max(100).optional(),
@@ -65,20 +60,13 @@ export function engineProblem(repo: CodeRepo | undefined, engine: CodeEngineId, 
   return repo && !projectEngineOn(repo.defaults, engine) ? `${label} is switched off for ${repo.label}. Turn it on in Settings > Coding > Project defaults, or pick another engine.` : undefined
 }
 
-/** Servers after a project's overrides: `enabled: false` removes one, a command or address adds or replaces one. */
-export function mergeMcp<T extends Record<string, unknown>>(o: NonNullable<CodeProjectDefaults['mcp']>, servers: T): T {
-  const out: Record<string, unknown> = { ...servers }
-  for (const [name, m] of Object.entries(o)) {
-    if (m.enabled === false) delete out[name]
-    else if (m.command) out[name] = { type: 'stdio', command: m.command, args: m.args ?? [] }
-    else if (m.url) out[name] = { type: 'http', url: m.url }
-  }
-  return out as T
+/** Servers without the ones a project switched off. Applies to the owner's own servers and the shared ones from Settings > Tools alike. */
+export function dropOff<T extends Record<string, unknown>>(o: NonNullable<CodeProjectDefaults['mcp']>, servers: T): T {
+  return Object.fromEntries(Object.entries(servers).filter(([n]) => o[n]?.enabled !== false)) as T
 }
-/** The session's MCP servers after its project's overrides. Owner, untainted sessions only: a Bot-started or tainted session never gets a server added here. */
-export function applyProjectMcp<T extends Record<string, unknown>>(ctx: Ctx, s: Pick<Rec, 'repoId' | 'origin' | 'tainted'>, servers: T | undefined): T | undefined {
+export function applyProjectMcp<T extends Record<string, unknown>>(ctx: Ctx, s: Pick<Rec, 'repoId'>, servers: T | undefined): T | undefined {
   const o = defaultsOf(ctx, s.repoId)?.mcp
-  return o && servers && s.origin === 'user' && !s.tainted ? mergeMcp(o, servers) : servers
+  return o && servers ? dropOff(o, servers) : servers
 }
 
 /** Deny rules that hide this project's disabled skills from its sessions. */

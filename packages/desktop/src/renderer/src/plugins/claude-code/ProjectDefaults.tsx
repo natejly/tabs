@@ -112,29 +112,18 @@ function Chain({ row }: { row: ProjectRow }) {
 /** Engines, MCP servers and skills: lists a project can narrow or extend. */
 function ProjectLists({ data, put }: { data: ProjectDefaultsView; put(d: CodeProjectDefaults): Promise<void> }) {
   const o = data.overrides
-  const [name, setName] = useState('')
-  const [cmd, setCmd] = useState('')
   const setEngine = (id: string, on: boolean) => { const e = { ...(o.engines ?? {}) } as Record<string, boolean>; if (on) delete e[id]; else e[id] = false; return put({ ...o, engines: e }) }
-  const setMcp = (n: string, m: CodeProjectDefaults['mcp'] extends infer T ? T extends Record<string, infer V> ? V | undefined : never : never) => { const mcp = { ...(o.mcp ?? {}) }; if (m) mcp[n] = m; else delete mcp[n]; return put({ ...o, mcp }) }
+  const setMcp = (n: string, m: { enabled: false } | undefined) => { const mcp = { ...(o.mcp ?? {}) }; if (m) mcp[n] = m; else delete mcp[n]; return put({ ...o, mcp }) }
   const setSkill = (n: string, on: boolean) => put({ ...o, disabledSkills: on ? (o.disabledSkills ?? []).filter((x) => x !== n) : [...new Set([...(o.disabledSkills ?? []), n])] })
-  const added = Object.entries(o.mcp ?? {}).filter(([, m]) => m.command || m.url)
-  const addServer = () => {
-    const n = name.trim(), v = cmd.trim()
-    if (!n || !v) return
-    const m = /^https?:\/\//.test(v) ? { url: v } : { command: v.split(/\s+/)[0]!, args: v.split(/\s+/).slice(1) }
-    void setMcp(n, m).then(() => { setName(''); setCmd('') })
-  }
-  return (
+    return (
     <>
       <SettingRow setting="coding.project-engines" label="Engines for this project" desc="Switch an engine off to stop new sessions starting on it here. Running sessions finish.">
         <div className="stack gap-2">{data.engines.map((e) => <div key={e.id} className="row gap"><span className="grow">{e.label}</span><Switch checked={e.on} label={`${e.label} for ${data.repo!.label}`} onChange={(v) => void setEngine(e.id, v)} /></div>)}</div>
       </SettingRow>
-      <SettingRow setting="coding.project-mcp" label="MCP servers for this project" desc="Switch off a server your Claude Code setup has, or add one only this project's sessions you start get. Added servers never reach Bot-started sessions.">
+      <SettingRow setting="coding.project-mcp" label="MCP servers for this project" desc="Switch off a server for this project's sessions: one from your Claude Code setup or one shared in Settings > Tools. To give a server to only some projects, use its Projects list in Settings > Tools.">
         <div className="stack gap-2">
-          {data.mcp.length === 0 && added.length === 0 && <span className="hint">No MCP servers found for this folder.</span>}
+          {data.mcp.length === 0 && <span className="hint">No MCP servers found for this folder.</span>}
           {data.mcp.map((n) => <div key={n} className="row gap"><span className="grow mono">{n}</span><Switch checked={o.mcp?.[n]?.enabled !== false} label={`${n} for ${data.repo!.label}`} onChange={(v) => void setMcp(n, v ? undefined : { enabled: false })} /></div>)}
-          {added.map(([n, m]) => <div key={n} className="row gap"><span className="grow mono">{n}: {m.url ?? [m.command, ...(m.args ?? [])].join(' ')}</span><Button size="sm" variant="ghost" onClick={() => void setMcp(n, undefined)}>Remove</Button></div>)}
-          <div className="row gap"><input aria-label="Server name" className="mono" placeholder="name" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} /><input aria-label="Command or address" className="mono grow" placeholder="npx some-server, or https://…" maxLength={500} value={cmd} onChange={(e) => setCmd(e.target.value)} /><Button size="sm" disabled={!name.trim() || !cmd.trim()} onClick={addServer}>Add</Button></div>
         </div>
       </SettingRow>
       <SettingRow setting="coding.project-skills" label="Skills for this project" desc="Switch a skill off to hide it from this project's sessions.">

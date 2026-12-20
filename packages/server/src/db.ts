@@ -102,12 +102,17 @@ export function migrate(db: DB, file?: string, migrations = MIGRATIONS): void {
     if (free < need) throw new Error(`Not enough free disk space to back up the database before upgrading it (${Math.ceil(need / 1048576)} MB needed, ${Math.floor(free / 1048576)} MB free). Free some space and start Tabs again.`)
     backupDb(db, path.dirname(file), `pre-v${migrations.length}`)
   }
-  for (let v = cur; v < migrations.length; v++) {
-    db.transaction(() => {
-      migrations[v]!(db)
-      db.pragma(`user_version = ${v + 1}`)
-    })()
-  }
+  // The desktop splash reads this file: "Finishing update · step n of m". Best effort, removed when done.
+  const progress = file ? path.join(path.dirname(file), 'upgrade-progress.json') : undefined
+  try {
+    for (let v = cur; v < migrations.length; v++) {
+      if (progress) try { fs.writeFileSync(progress, JSON.stringify({ step: v - cur + 1, of: migrations.length - cur })) } catch { /* cosmetic */ }
+      db.transaction(() => {
+        migrations[v]!(db)
+        db.pragma(`user_version = ${v + 1}`)
+      })()
+    }
+  } finally { if (progress) fs.rmSync(progress, { force: true }) }
 }
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-')

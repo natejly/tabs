@@ -4,6 +4,7 @@ import { CODE_ENGINE_LABELS, CODE_ENGINES, overrideCount, projectEngineOn, type 
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
+import { store as mcpStore } from '../code-mcp/model.js'
 import { ProjectDefaultsSchema, listSkills, rowsFor, tidy } from './projectdefaults.js'
 import { defaultWorkspace, userMcpServers } from './runner.js'
 import { config, repoOf, saveConfig } from './store.js'
@@ -21,7 +22,7 @@ export function projectDefaultsRoutes(app: Hono, ctx: Ctx): void {
       rows: rowsFor(ctx, repo, ws),
       overrides: repo?.defaults ?? {},
       engines: CODE_ENGINES.map((id) => ({ id, label: CODE_ENGINE_LABELS[id], on: projectEngineOn(repo?.defaults, id) })),
-      mcp: repo && !repo.machineId ? Object.keys(userMcpServers(undefined, undefined, repo.path)).sort() : [], // names only: a server's command and env never leave
+      mcp: [...new Set([...(repo && !repo.machineId ? Object.keys(userMcpServers(undefined, undefined, repo.path)) : []), ...(repo ? mcpStore(ctx).list().map((m) => m.name) : [])])].sort(), // names only: a server's command and env never leave
       skills: repo ? listSkills(repo) : [],
       projects: config(ctx).repos.map((r) => ({ id: r.id, label: r.label, overrides: overrideCount(r.defaults) })),
     }
