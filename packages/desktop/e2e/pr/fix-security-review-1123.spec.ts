@@ -1,5 +1,5 @@
 import { shoot } from '../chatfix'
-import { expect, setMainSize, test } from '../fixtures'
+import { expect, setMainSize, test, SHOWN_CHAT } from '../fixtures'
 
 const send = (sessionId: string, agentId: string, entries: unknown[]) => entries.map((e, i) => ({ seq: i + 1, updatedSeq: i + 1, entryId: `sr${i}`, agentId, sessionId, createdAt: Date.now() + i, body: e }))
 
@@ -22,7 +22,7 @@ test('a clamped command says it is longer than shown and still shows its last li
   await page.reload(); await page.locator('.rail').waitFor()
   await setMainSize(e.app, page, 1440, 900)
   await page.locator(`.rail-bot[data-id="${e.throwaway}"]`).click()
-  const card = page.locator('.approval:not(.resolved)').first()
+  const card = page.locator(`${SHOWN_CHAT} .approval:not(.resolved)`).first()
   await expect(card).toBeVisible({ timeout: 20_000 })
   await expect(card.locator('.approval-cut')).toContainText('more lines hidden')
   await expect(card.locator('.approval-cut')).toContainText('Read the end before you approve')

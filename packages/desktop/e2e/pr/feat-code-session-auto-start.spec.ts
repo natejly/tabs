@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { deleteBotsItCreates, expect, openBotChat, test } from '../fixtures'
+import { deleteBotsItCreates, expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import { shotPath } from '../shot'
 import { openNewTab, showChat } from '../stage'
 
@@ -30,7 +30,7 @@ test('a Bot codes in a known repo: its own tab opens in the background (not sele
   await call(env, 'POST', '/api/agents', { name: 'Coder Bot' })
   await openBotChat(page, 'Coder Bot')
   await openNewTab(page) // a Stage with a tab in front: the Bot's session joins its strip in the background (a Chat-only window has no strip)
-  const send = async (t: string) => { await showChat(page); const b = page.locator('.composer textarea:visible'); await b.fill(t); await b.press('Enter') }
+  const send = async (t: string) => { await showChat(page); const b = page.locator(`${SHOWN_CHAT} .composer textarea:visible`); await b.fill(t); await b.press('Enter') }
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
   const approve = async () => { const b = page.getByRole('button', { name: 'Approve', exact: true }).first(); if (await b.isVisible().catch(() => false)) await b.click() }
 

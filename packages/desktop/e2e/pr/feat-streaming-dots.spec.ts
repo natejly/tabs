@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { devOn } from '../devMode'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 const SHOTS = process.env.SD_SHOTS ?? '/tmp/claude-1001/stream-dots'
 mkdirSync(SHOTS, { recursive: true })
@@ -66,7 +66,7 @@ test('dots show only while reply text streams (not the silent start or hidden to
     const s = await call(e, 'GET', '/api/settings')
     await call(e, 'PUT', '/api/settings', { ...s, autonomyOverride: true, assistant: { ...s.assistant, decide: false }, approvalModes: Object.fromEntries(Object.keys(s.approvalModes).map((k) => [k, 'needs-approval'])) })
     await send('sd-ask')
-    await expect(page.locator('.approval.pending')).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toBeVisible({ timeout: 30_000 })
     await expect(dots).toHaveCount(0)
     await shot('5-approval-waiting')
     await call(e, 'POST', '/api/approvals/deny-all').catch(() => {})

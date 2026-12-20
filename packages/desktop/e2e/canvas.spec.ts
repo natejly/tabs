@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from './fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from './fixtures'
 
 const PROMPT = 'make the tsx canvas e2e'
 const tsx = `import { Section, Checkbox, Table, BarChart, Math, useCanvasState } from 'boathouse/canvas'
@@ -33,7 +33,7 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
     await page.keyboard.press('ControlOrMeta+k')
     await page.locator('.palette input').fill(name)
     await page.keyboard.press('Enter')
-    await expect(page.locator(`.composer textarea[placeholder^="Message ${name}"]`)).toBeVisible() // since #828 a Main chat is already open after a reload: wait for this Bot's own composer, not any composer
+    await expect(shownChat(page).box).toHaveAttribute('placeholder', new RegExp(`^Message ${name}`)) // the Main chat from #828 is kept hidden: wait for this Bot's own composer in the shown chat
   }
   const closePanel = async () => {
     const on = page.locator('.chat-stage[data-stage="on"]')
@@ -41,10 +41,10 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
   }
   await boot()
   await open()
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(PROMPT)
   await box.press('Enter')
-  const card = page.locator('.transcript .canvas-card:has(iframe)').first()
+  const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   await closePanel()
 
@@ -77,7 +77,7 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
   await expect(again.getByRole('checkbox')).toBeChecked()
   await expect(again.getByRole('button', { name: 'Count: 2' })).toBeVisible()
 
-  await page.locator('.transcript .canvas-card:has(iframe)').first().getByRole('button', { name: 'Open in new tab' }).click()
+  await page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first().getByRole('button', { name: 'Open in new tab' }).click()
   const pf = content(`[aria-label="${name} canvas"] iframe.viewer-frame`) // the viewer is a Stage item
   await renders(pf)
   await expect(pf.getByRole('button', { name: 'Count: 2' })).toBeVisible()

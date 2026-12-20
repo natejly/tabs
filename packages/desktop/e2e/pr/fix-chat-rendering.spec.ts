@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openSessions, openStagePanel } from '../stage'
 
 // Real server + desktop, fake provider/engine. Screenshots: SHOTS (default: scratch folder under test-results).
@@ -21,7 +21,7 @@ const openBot = async (page: Page, name: string) => {
   if (await page.locator('.ui-scrim').count()) { await page.keyboard.press('Escape'); if (await page.locator('.ui-scrim').count()) await page.locator('.ui-scrim').click({ position: { x: 5, y: 5 } }) } // a narrow window's overlay from the last view
   await expect(page.locator('.ui-scrim')).toHaveCount(0)
 }
-const hideStage = async (page: Page) => { if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i'); await expect(page.locator('.composer textarea')).toBeVisible() }
+const hideStage = async (page: Page) => { if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i'); await expect(shownChat(page).box).toBeVisible() }
 const showStage = async (page: Page) => { // ⌘I toggles: press only while the Stage is off
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
@@ -36,21 +36,21 @@ test.describe('chat renders', () => {
     try {
       await openBot(page, 'Bot 03')
       await hideStage(page)
-      const box = page.locator('.composer textarea')
+      const box = shownChat(page).box
       await box.fill('render md: **bold words** and `inline`\n\n```ts\nconst answer: number = 42\n```\n\n- one\n- two')
       await box.press('Enter')
-      await expect(page.locator('.transcript')).toContainText('Mock reply:', { timeout: 20_000 })
-      await expect(page.locator('.transcript .md strong').first()).toHaveText('bold words') // .md: an old widget title could be a strong too
-      await expect(page.locator('.transcript pre').first()).toContainText('const answer: number = 42')
-      await expect(page.locator('.transcript li')).toHaveCount(await page.locator('.transcript li').count()) // lists draw
-      expect(await page.locator('.transcript li').count()).toBeGreaterThanOrEqual(2)
+      await expect(page.locator(`${SHOWN_CHAT} .transcript`)).toContainText('Mock reply:', { timeout: 20_000 })
+      await expect(page.locator(`${SHOWN_CHAT} .transcript .md strong`).first()).toHaveText('bold words') // .md: an old widget title could be a strong too
+      await expect(page.locator(`${SHOWN_CHAT} .transcript pre`).first()).toContainText('const answer: number = 42')
+      await expect(page.locator(`${SHOWN_CHAT} .transcript li`)).toHaveCount(await page.locator(`${SHOWN_CHAT} .transcript li`).count()) // lists draw
+      expect(await page.locator(`${SHOWN_CHAT} .transcript li`).count()).toBeGreaterThanOrEqual(2)
       await box.fill('render tool please')
       await box.press('Enter')
-      await expect(page.locator('.transcript')).toContainText('render tool please')
+      await expect(page.locator(`${SHOWN_CHAT} .transcript`)).toContainText('render tool please')
       await page.waitForTimeout(2500)
       await shot(page, 'chat-after-tool', info)
       // no horizontal overflow in the chat column
-      const over = await page.locator('.transcript').evaluate((el) => el.scrollWidth - el.clientWidth)
+      const over = await page.locator(`${SHOWN_CHAT} .transcript`).evaluate((el) => el.scrollWidth - el.clientWidth)
       expect(over).toBeLessThanOrEqual(1)
       await shot(page, 'chat', info)
     } finally { writeFileSync(env.fakeScript, before) }

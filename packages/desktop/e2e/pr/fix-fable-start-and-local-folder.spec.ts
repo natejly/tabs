@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { openSessions } from '../stage'
 
 // Sessions read as one list by recency (project on each row, no project headings); an approval card the owner answered leaves the chat, an auto decision keeps its line.
@@ -43,7 +43,7 @@ test('answered cards leave the chat; sessions are one list by recency with the p
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${a.id}"]`).click()
 
-  const t = page.locator('.transcript')
+  const t = page.locator(`${SHOWN_CHAT} .transcript`)
   await expect(t.locator('.approval')).toHaveCount(1, { timeout: 20_000 })
   await expect(t.locator('.approval')).toContainText('Auto review approved this one')
   await expect(t).not.toContainText('Owner approved this one')
