@@ -185,6 +185,7 @@ const patchSchema = z
     allowUnsignedPlugins: z.boolean(),
     keybindings: z.array(z.object({ command: z.string().regex(/^-?[a-z][a-z0-9:]{0,40}$/), key: z.string().regex(/^[A-Za-z0-9+\[\]\\,.\/;'`=-]{1,40}$/), when: z.string().max(100).regex(/^[a-zA-Z!&|() ]*$/).optional() })).max(200),
     allowWebhooks: z.boolean(),
+    holdWebhooks: z.boolean(),
     routineGateScripts: z.boolean(),
     agentSchedules: z.boolean(),
     toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
