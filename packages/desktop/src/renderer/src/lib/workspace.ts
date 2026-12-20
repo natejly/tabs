@@ -26,6 +26,9 @@ export const getWorkspace = (): WorkspaceInfo | null => info
 /** A storage or cache key for the current server. */
 export const scoped = (key: string): string => winPrefix + prefix + key
 
+/** Like `scoped`, but shared by every window of this app: unsent drafts follow a chat into its pop-out window. */
+export const serverScoped = (key: string): string => prefix + key
+
 // A pop-out window of a chat, session or tab runs the whole app but keeps its own saved state (open tabs, layout, selection) under this prefix, so it never overwrites the main window's.
 let winPrefix = ''
 let winAgent: string | null = null
