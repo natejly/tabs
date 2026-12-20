@@ -205,7 +205,37 @@ export interface Settings {
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | AccentId
   radius: 'default' | 'sharp' | 'round'
-  chatWidth: 'narrow' | 'default' | 'wide'
+  chatWidth: 'narrow' | 'default' | 'wide' | 'full'
+  /** Width of an HTML preview card: the chat column, wider, or the full pane. */
+  htmlPreviewWidth: 'chat' | 'wide' | 'full'
+  /** Clock style of message times: the system's, 12-hour or 24-hour. */
+  timestampFormat: 'system' | '12h' | '24h'
+  /** Plan-usage bars show what is left or what is used. */
+  usageShows: 'used' | 'remaining'
+  /** What a screen reader hears from the open chat: status only, status and finished messages, or every step too. */
+  screenReaderAnnouncements: 'status' | 'messages' | 'everything'
+  /** Start the window title with the open chat's status ("Needs approval") and name. */
+  screenReaderWindowTitle: boolean
+  /** Off: code and the terminal share the code font and the prompt follows the interface font. On: three separate fonts. */
+  separateFonts: boolean
+  /** Prompt box text size in px, 12..20 (15 is the look from before this setting). */
+  promptFontSize: number
+  /** Code text size in px, 10..18 (code blocks, diffs, file previews). */
+  codeFontSize: number
+  /** CSS family names; '' = the default. */
+  promptFontFamily: string
+  codeFontFamily: string
+  terminalFontFamily: string
+  /** Smooth (antialiased) text on macOS; off uses the system's default rendering. */
+  fontSmoothing: boolean
+  /** Wrap long lines in code blocks, diffs and file previews by default. */
+  codeWordWrap: boolean
+  /** Ask before deleting a Bot or a crew from the sidebar menu. */
+  confirmDelete: boolean
+  /** Mark a development or nightly build: the window artwork, a version pill, or nothing. */
+  envBadge: 'pill' | 'artwork' | 'none'
+  /** One side-panel width for every Bot, instead of one per Bot. */
+  sharedPanelWidth: boolean
   /** Which side of the chat the ⌘I Stage sits on (the Bot rail stays at the window's left). */
   stageSide: 'right' | 'left'
   /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
@@ -242,10 +272,6 @@ export interface Settings {
   subagentClick: 'tab' | 'main'
   /** Images are shrunk to 2000 px before they are sent; off keeps originals up to 10 MB. */
   resizeImages: boolean
-  /** Long lines in code blocks of replies wrap (a block's own Wrap button still flips it). */
-  wordWrap: boolean
-  /** The time under a reply: the system's own format, or 12 or 24 hour. */
-  timestampFormat: 'locale' | '12h' | '24h'
   /** Installed skills of the Bot show in the slash menu. */
   slashSkills: boolean
   /** Skill names hidden from the `$` and `/` menus and from the agents (Claude Code, Codex and Bots). */
@@ -587,6 +613,22 @@ export const DEFAULT_SETTINGS: Settings = {
   accent: 'default',
   radius: 'default',
   chatWidth: 'default',
+  htmlPreviewWidth: 'chat',
+  timestampFormat: 'system',
+  usageShows: 'used',
+  screenReaderAnnouncements: 'status',
+  screenReaderWindowTitle: false,
+  separateFonts: false,
+  promptFontSize: 15,
+  codeFontSize: 13,
+  promptFontFamily: '',
+  codeFontFamily: '',
+  terminalFontFamily: '',
+  fontSmoothing: true,
+  codeWordWrap: false,
+  confirmDelete: true,
+  envBadge: 'pill',
+  sharedPanelWidth: false,
   stageSide: 'right',
   keepAwake: true,
   warnBeforeQuit: true,
@@ -606,8 +648,6 @@ export const DEFAULT_SETTINGS: Settings = {
   followUpDefault: 'steer',
   subagentClick: 'tab',
   resizeImages: true,
-  wordWrap: true,
-  timestampFormat: 'locale',
   slashSkills: true,
   disabledSkills: [],
   openAtLastMessage: false,

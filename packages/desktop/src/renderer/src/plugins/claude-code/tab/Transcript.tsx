@@ -17,7 +17,7 @@ import { collectImages, Lightbox, type LbItem } from './Lightbox'
 import { SentFile } from './ComposerExtras'
 import { ReviewSelection } from './ReviewSelection'
 import { ReplyButton } from './ReviewChips'
-import { fmtClock } from '../../../lib/mdActions'
+import { clock } from '../../../lib/timeFormat'
 import { msgTime } from '../../../lib/msgTime'
 import { useReadAloud } from '../../../lib/readAloud'
 import { MediaRow } from './MediaRow'
@@ -61,14 +61,13 @@ function LongText({ text, max = 20_000, onCommit }: { text: string; max?: number
 }
 /** Under a reply, on hover: Copy message, Fork from this response, Read aloud, Reply, and when it was said. */
 function TextActions({ sid, row, rw }: { sid: string; row: Extract<Row, { kind: 'text' }>; rw: RowsProps['rw'] }) {
-  const { settings } = useApp()
   const [copied, setCopied] = useState(false)
   const aloud = useReadAloud(`ct-${sid}-${row.seq}`)
   const pt = rw?.onFork ? pointFor(row.seq, rw.points.filter((p) => p.files !== false)) : undefined
   const copy = () => { void navigator.clipboard?.writeText(row.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {}) }
   return (
     <div className="ct-msg-actions" role="toolbar" aria-label="Message actions">
-      {row.at ? <time className="hint ct-time" dateTime={new Date(row.at).toISOString()} title={msgTime(row.at)}>{fmtClock(row.at, settings.timestampFormat)}</time> : null}
+      {row.at ? <time className="hint ct-time" dateTime={new Date(row.at).toISOString()} title={msgTime(row.at)}>{clock(row.at)}</time> : null}
       <Button size="sm" variant="ghost" icon={copied ? 'check' : 'copy'} data-testid="copy-message" aria-label={copied ? 'Copied' : 'Copy message'} tip={copied ? 'Copied' : 'Copy message'} onClick={copy} />
       {pt && <Button size="sm" variant="ghost" icon="branch" data-testid="fork-from-response" aria-label="Fork from this response" tip="Fork from this response" onClick={() => rw!.onFork!(pt.turn)} />}
       {aloud.supported && <Button size="sm" variant="ghost" icon={aloud.on ? 'stop' : 'speaker'} aria-label={aloud.on ? 'Stop reading' : 'Read aloud'} aria-pressed={aloud.on} tip={aloud.on ? 'Stop reading' : 'Read aloud'} onClick={() => aloud.toggle(row.text)} />}
@@ -78,11 +77,10 @@ function TextActions({ sid, row, rw }: { sid: string; row: Extract<Row, { kind: 
 }
 /** Under the owner's own message: Copy prompt, and when it was sent. */
 function CopyPrompt({ text, at }: { text: string; at?: number }) {
-  const { settings } = useApp()
   const [copied, setCopied] = useState(false)
   return (
     <span className="ct-copyprompt">
-      {at ? <time className="hint ct-time" title={msgTime(at)}>{fmtClock(at, settings.timestampFormat)}</time> : null}
+      {at ? <time className="hint ct-time" title={msgTime(at)}>{clock(at)}</time> : null}
       <Button size="sm" variant="ghost" icon={copied ? 'check' : 'copy'} data-testid="copy-prompt" aria-label={copied ? 'Copied' : 'Copy prompt'} tip={copied ? 'Copied' : 'Copy prompt'} onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {}) }} />
     </span>
   )
