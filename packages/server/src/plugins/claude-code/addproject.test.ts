@@ -73,3 +73,15 @@ test('a clone job streams stages, cancels and cleans up', async () => {
     assert.equal(fs.existsSync(path.join(root, 'r')), false)
   } finally { env.spawn = real; cleanup(); fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('github picker lists valid owner/repo names only, empty when gh fails', async () => {
+  const { githubRepos } = await import('./addproject.js')
+  const { env: ghE } = await import('./gh.js')
+  const real = ghE.execFile
+  try {
+    ghE.execFile = (async (_f: string, a: string[]) => ({ stdout: a[0] === 'repo' ? JSON.stringify([{ nameWithOwner: 'o/r', description: 'd', isPrivate: true }, { nameWithOwner: '--bad', description: null }]) : '' })) as typeof ghE.execFile
+    assert.deepEqual(await githubRepos(), [{ name: 'o/r', description: 'd', private: true }])
+    ghE.execFile = (async () => { throw new Error('no') }) as typeof ghE.execFile
+    assert.deepEqual(await githubRepos(), [])
+  } finally { ghE.execFile = real }
+})
