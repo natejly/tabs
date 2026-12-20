@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
+import { UI_LANGUAGES, CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { seal } from './secrets.js'
@@ -92,6 +92,7 @@ const patchSchema = z
     radius: z.enum(['default', 'sharp', 'round']),
     chatWidth: z.enum(['narrow', 'default', 'wide', 'full']),
     htmlPreviewWidth: z.enum(['chat', 'wide', 'full']),
+    language: z.enum(UI_LANGUAGES),
     timestampFormat: z.enum(['system', '12h', '24h']),
     usageShows: z.enum(['used', 'remaining']),
     screenReaderAnnouncements: z.enum(['status', 'messages', 'everything']),
