@@ -16,6 +16,7 @@ import { clearBounces, dismissAll, dismissHandled, notifyCode, notifyEntry } fro
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
 import { parseChatLink, parsePairLink } from './remote'
+import { osHtmlFile, osLinkTarget } from './links'
 import { joinNodes } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
 import { installSnapShot } from './snapShot'
@@ -217,14 +218,18 @@ if (!e2e && !app.requestSingleInstanceLock()) {
   app.on('open-url', (e, url) => {
     e.preventDefault()
     const p = parsePairLink(url)
+    const os = osLinkTarget(url) // http(s) from another app (Tabs as the default browser), a draft link, a sign-in handoff
     const inbox = ['boathouse://inbox', 'grokbot-clone://inbox'].find((s) => url.startsWith(s)) // retired: an old push opens the chat
-    if (p) void handlePairLink(p)
+    if (os) navigate(os)
+    else if (p) void handlePairLink(p)
     else if (url.startsWith('boathouse://join?')) void handleJoinLink(url)
     else if (parseChatLink(url)) navigate(clickTarget({ agentId: parseChatLink(url)! }))
     else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`)
     else if (inbox) navigate('chat')
     else showMain()
   })
+  // A local .html file opened with Tabs (Finder, or a browser choice): a page tab.
+  app.on('open-file', (e, file) => { const f = osHtmlFile(file); if (!f) return; e.preventDefault(); navigate(`htmlfile:${f}`) })
   if (!e2e) for (const scheme of ['boathouse', 'grokbot-clone']) app.setAsDefaultProtocolClient(scheme)
 
   installCrashReporting()
