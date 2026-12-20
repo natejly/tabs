@@ -38,3 +38,13 @@ export function authStatus(a: { host: string; isProxy: boolean; realm?: string }
   const clip = (x: string) => x.replace(/\s+/g, ' ').trim().slice(0, 120)
   return `${a.isProxy ? 'proxy ' : ''}${clip(a.host)} asked for a username and password${a.realm ? ` (${clip(a.realm)})` : ''}; the owner signs in, you cannot`
 }
+
+/** A load failure the owner may click through: Chrome's certificate errors (ERR_CERT_*), not the SSL protocol or hard-fail kinds. */
+export const isCertCode = (code: string): boolean => /^ERR_CERT_/.test(code) && !/ERR_CERT_(REVOKED|PINNED_KEY_MISSING|NO_REVOCATION_MECHANISM|UNABLE_TO_CHECK_REVOCATION)$/.test(code)
+
+/** Chrome's hidden bypass: the keys typed on the warning, in order. Returns the rolling buffer and whether it now ends with `thisisunsafe`. */
+export function typedUnsafe(buf: string, key: string): { buf: string; hit: boolean } {
+  const WORD = 'thisisunsafe'
+  const next = key.length === 1 ? (buf + key.toLowerCase()).slice(-WORD.length) : buf
+  return { buf: next, hit: next === WORD }
+}
