@@ -1,4 +1,4 @@
-import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
+import { engineLabel, type CodeEvent, type CodeLineageItem, type CodeSession } from '@boathouse/protocol'
 import { nextFollow, touchUp, wheelUp } from '../../../lib/followScroll'
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../../ui'
@@ -6,6 +6,8 @@ import { JumpToLatest, useJumpToLatest } from '../../../components/JumpToLatest'
 import { useApp } from '../../../context'
 import { capped, isEngineNote, visible } from './clean'
 import { agentCount, buildRows, foregroundWait, needsYou, reportedModels, type Row } from './model'
+import { withHelperRows } from './helperRows'
+import { detailsApi } from './viewApi'
 import { buildTimeline, withoutWork, zenItems, type Item, type Work } from './timeline'
 import { DiffOpen, type DiffNav } from './diffNav'
 import { openSubagentTab } from './subagentRef'
@@ -31,7 +33,7 @@ import { tabApi } from './api'
 import { RewindDialog } from './RewindDialog'
 import { openSession } from './Handoff'
 import { limitUntil } from '../status'
-import { on } from '../../../lib/bus'
+import { emit, on } from '../../../lib/bus'
 import { TurnRail } from './TurnRail'
 import { activeMark, turnMarks } from './turnMarks'
 import { keepScroll, keptScroll } from './viewKeep'
@@ -127,6 +129,10 @@ export function Rows(p: RowsProps) {
           : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent" data-seq={b.seq}><p><span className="badge" data-testid="sender-label">Agent</span> <strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> <Clipped text={b.text} /></p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
           : b.kind === 'plan' ? (!devMode && (b.status === 'accepted' || b.status === 'rejected' || b.status === 'answered') ? null /* answered: the card leaves, like a chat card (lib/visibility isSettledCard) */ : <div key={b.seq} data-seq={b.seq} style={{ display: 'contents' }}><PlanCard s={session} row={b} text={b.text} onDone={onPlanDone} /></div>)
           : b.kind === 'turn' ? <TurnEnd key={b.seq} row={b} rw={p.rw} sessionId={sessionId} />
+          : b.kind === 'divider' && b.setup ? <div key={b.seq} className="ct-reqcard" data-testid="ct-setup-card" data-state={b.setup.state} data-seq={b.seq}>
+            <p className="ct-reqcard-head"><span className={`cs-dot ${b.setup.state === 'running' ? 'running' : b.setup.state === 'done' ? 'ready' : 'failed'}`} aria-hidden="true" /><strong>Worktree setup</strong><span className="ct-divider-detail truncate">{b.detail}</span>{sessionId && <Button variant="ghost" size="sm" className="ct-divider-act" data-testid="ct-setup-terminal" onClick={() => emit('code:open-view', { sessionId, view: 'terminal' })}>Open terminal</Button>}</p>
+            {b.setup.log && <details className="ct-reqcard-log"><summary>Details</summary><pre className="ct-task-detail">{visible(capped(b.setup.log, 4000))}</pre></details>}
+          </div>
           : b.kind === 'divider' ? <div key={b.seq} className="ct-divider" role="separator" data-testid="ct-divider" data-seq={b.seq}><span>{b.text}</span>{b.detail && <span className="ct-divider-detail">{b.detail}</span>}
             {(b.open || (b.openParent && session.delegatedBy)) && <Button variant="ghost" size="sm" className="ct-divider-act" data-testid="ct-divider-open" onClick={() => openSession((b.open ?? session.delegatedBy)!, session.agentId, b.detail?.split(' \u00b7 ')[0] || b.text, true)}>Open chat</Button>}
             {b.limit && sessionId && limitUntil(session) && p.items.findLast((i) => i.kind === 'row' && i.row.kind === 'divider' && i.row.limit)?.seq === b.seq && <Button variant="ghost" size="sm" className="ct-divider-act" data-testid="ct-divider-resume" onClick={() => { void codeApi.resumeNow(sessionId) }}>Resume now</Button>}</div>
@@ -178,10 +184,19 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const live = session.live && session.state === 'running'
   const approval = w?.kind === 'approval' && !waitingPlan && w.toolName !== 'ExitPlanMode' ? { title: w.title.split('\n')[0]!, ...((w.command ?? w.detail) ? { command: w.command ?? w.detail } : {}) } : undefined
   const built = useMemo(() => buildTimeline(shown, { engine: session.engine, live, open: session.live, waitingPlan, ...(approval ? { approval } : {}) }), [shown, session.engine, live, session.live, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The helpers this session started, from their own records (one level deep: a helper never starts another), read again when the log grows.
+  const [helpers, setHelpers] = useState<CodeLineageItem[]>([])
+  useEffect(() => {
+    if (!sessionId || session.delegatedBy) return
+    let live = true
+    const t = setTimeout(() => void detailsApi.lineage(sessionId).then((l) => { if (live) setHelpers(l.filter((x) => x.relation === 'Helper')) }).catch(() => undefined), 1500)
+    return () => { live = false; clearTimeout(t) }
+  }, [sessionId, session.delegatedBy, events.length])
   const filter = settings.toolCallFilter // Settings > Chat > Tool calls: Hide successful keeps failures, Zen drops work rows and the narration between turns' first and last replies
   const [finding, setFinding] = useState(false) // ⌘F: Zen is lifted meanwhile, so a match in a hidden reply can be shown
   const [target, setTarget] = useState<number | null>(null)
-  const all = useMemo(() => (filter === 'zen' && !finding ? zenItems(withoutWork(built)) : showTools ? (filter === 'failures' ? withoutWork(built, true) : built) : withoutWork(built)), [built, showTools, filter, finding])
+  const withHelpers = useMemo(() => withHelperRows(built, helpers), [built, helpers])
+  const all = useMemo(() => (filter === 'zen' && !finding ? zenItems(withoutWork(withHelpers)) : showTools ? (filter === 'failures' ? withoutWork(withHelpers, true) : withHelpers) : withoutWork(withHelpers)), [withHelpers, showTools, filter, finding])
   const list = useMemo(() => all.slice(-limit), [all, limit])
   useEffect(() => { // the find bar's current match is drawn: widen the window to reach it
     const at = target === null ? -1 : holder(all, target)

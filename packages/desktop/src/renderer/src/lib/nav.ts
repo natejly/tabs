@@ -7,7 +7,7 @@ export type View = (typeof VIEWS)[number] | 'site'
 
 /** The Settings nav groups, in order and grouping, over the pages Tabs has. `heading` false: the heading is left out (space only, read by screen readers). The Dev mode group lists ADVANCED_PAGES and shows only in Dev mode. */
 export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages: readonly SettingsPage[] }[] = [
-  { label: msg('Preferences'), heading: false, pages: ['general', 'appearance', 'chat', 'shortcuts', 'voice'] },
+  { label: msg('Preferences'), heading: false, pages: ['general', 'appearance', 'chat', 'shortcuts', 'voice', 'snapshots'] },
   { label: msg('Agents'), heading: true, pages: ['models', 'tools', 'safety', 'archive'] },
   { label: msg('Connections'), heading: true, pages: ['backends', 'connections'] },
   { label: msg('More'), heading: false, pages: ['advanced', 'labs', 'about'] },
@@ -15,7 +15,7 @@ export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages:
 ]
 
 /** The everyday pages (General, Appearance, Chat, Keybindings, Serving, Models, Safety, Connections), then Advanced, Labs and About, then three Dev-only pages. `shortcuts` is the Keybindings page: the id is older than the name. */
-export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'voice', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
+export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** The Dev-only pages (the name is older than the plain Advanced page, which is listed for everyone). They sit in the Dev mode group. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/tuning', 'advanced/engines', 'advanced/server']

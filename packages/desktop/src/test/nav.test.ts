@@ -41,7 +41,7 @@ test('the retired ids still aliased resolve to their new home; the rest were rem
 })
 
 test('the everyday pages, Advanced, Labs and About, then the three Dev-only pages', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'voice', 'archive', 'advanced', 'labs', 'about'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about'])
   assert.deepEqual([...ADVANCED_PAGES], ['advanced/tuning', 'advanced/engines', 'advanced/server'])
   assert.deepEqual(visibleSettingsPages(true), [...visibleSettingsPages(false), ...ADVANCED_PAGES])
 })
@@ -98,7 +98,7 @@ test('iOS Parity.swift page lists mirror nav.ts', () => {
   const swift = fs.readFileSync(file, 'utf8')
   const arr = (name: string) => [...new RegExp(`static let ${name} = \\[([^\\]]*)\\]`).exec(swift)![1]!.matchAll(/"([\w/]+)"/g)].map((m) => m[1]!)
   const fix = 'update ios/BoathouseKit/Sources/BoathouseKit/Parity.swift to match packages/desktop/src/renderer/src/lib/nav.ts'
-  const desktopOnly = ['appearance', 'chat', 'tools', 'voice', 'archive', 'labs', 'about'] // the phone's General page holds its theme, tool-call and Dev mode switches; these pages have no phone screen
+  const desktopOnly = ['appearance', 'chat', 'tools', 'voice', 'snapshots', 'archive', 'labs', 'about'] // the phone's General page holds its theme, tool-call and Dev mode switches; these pages have no phone screen
   assert.deepEqual(arr('desktopPages'), visibleSettingsPages(false).filter((p) => !desktopOnly.includes(p)), `SettingsPage.desktopPages drifted from visibleSettingsPages(false): ${fix}`)
   assert.deepEqual(arr('devPages'), [...ADVANCED_PAGES], `SettingsPage.devPages drifted from ADVANCED_PAGES: ${fix}`)
   const phone = /case ([\w, ]+)\n/.exec(swift.slice(swift.indexOf('enum SettingsPage')))![1]!.split(',').map((x) => x.trim())

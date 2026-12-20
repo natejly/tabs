@@ -15,6 +15,8 @@ test('lifecycle notes become dividers with their actions', () => {
   assert.deepEqual(dividerOf('Started by session "Plan"'), { text: 'Created thread', detail: 'Plan', openParent: true })
   assert.equal(dividerOf('Worktree ready: tabs/x in /tmp/wt')?.detail, 'tabs/x')
   assert.equal(dividerOf('Worktree setup · Install: done')?.text, 'Worktree setup')
+  assert.deepEqual(dividerOf('Worktree setup · Install: failed (exit 1)\nnpm ERR! boom')?.setup, { state: 'failed', log: 'npm ERR! boom' })
+  assert.deepEqual(dividerOf('Worktree setup · Dev: running')?.setup, { state: 'running' })
   assert.equal(dividerOf('Compaction failed: prompt too long')?.detail, 'prompt too long')
   assert.equal(dividerOf('just a note'), undefined)
 })
