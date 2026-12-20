@@ -1,5 +1,8 @@
 // Pull requests page (T3 git-review-37..45, 57): read and act through gh, GitHub only; owner presses only.
 import type { Ctx } from '../../ctx.js'
+import { projectMergeMethod } from '../claude-code/projectdefaults.js'
+import { removeAgentCredits } from './credits.js'
+import { config } from '../claude-code/store.js'
 import { checksOf } from '../claude-code/gh.js'
 import { glabList } from './glab.js'
 import { DETAIL_FIELDS, getConfig, PR_URL, PREVIEW_FIELDS, Q, run, SEARCH_Q } from './ghrun.js'
@@ -92,10 +95,10 @@ export const previewPr = async (ctx: Ctx, url: string): Promise<PrRow | undefine
 export interface ActIn { url: string; action: Action; method?: Method; deleteBranch?: boolean; comment?: string; rebase?: boolean; id?: string; branch?: string; sha?: string; on?: boolean }
 const repoOf = (url: string): string => url.split('/').slice(3, 5).join('/')
 /** The gh calls of one owner-pressed action. Merge always names its method (the repo's own override, else the default setting). */
-export function actionCalls(a: ActIn, defMethod: Method): string[][] {
+export function actionCalls(a: ActIn, defMethod: Method, body?: string): string[][] {
   const m = `--${a.method ?? defMethod}`
   switch (a.action) {
-    case 'merge': return [['pr', 'merge', a.url, m, ...(a.deleteBranch ? ['--delete-branch'] : [])]]
+    case 'merge': return [['pr', 'merge', a.url, m, ...(body !== undefined ? ['--body', body] : []), ...(a.deleteBranch ? ['--delete-branch'] : [])]]
     case 'auto-merge': return [['pr', 'merge', a.url, '--auto', m, ...(a.deleteBranch ? ['--delete-branch'] : [])]]
     case 'disable-auto': return [['pr', 'merge', a.url, '--disable-auto']]
     case 'draft': return [['pr', 'ready', a.url, '--undo']]
@@ -111,7 +114,7 @@ export function actionCalls(a: ActIn, defMethod: Method): string[][] {
 }
 export async function act(ctx: Ctx, a: ActIn): Promise<string> {
   const c = getConfig(ctx)
-  const def = c.repoMethods[repoOf(a.url)] ?? c.mergeMethod
+  const def = (await projectMergeMethod(ctx, repoOf(a.url))) ?? c.repoMethods[repoOf(a.url)] ?? c.mergeMethod // a project's own override wins
   if (a.action === 'approve-workflows') { // a fork's first workflow runs wait for an owner approval
     const runs = JSON.parse(await run(ctx, ['api', `repos/${repoOf(a.url)}/actions/runs?head_sha=${a.sha}&status=action_required`])) as J
     const ids = arr(runs.workflow_runs).map((r) => n(r.id)).filter(Boolean)
@@ -119,7 +122,15 @@ export async function act(ctx: Ctx, a: ActIn): Promise<string> {
     return `${ids.length}`
   }
   let out = ''
-  for (const call of actionCalls(a, def)) out += await run(ctx, call, true, 60_000)
+  let body: string | undefined
+  const method = a.method ?? def
+  if (a.action === 'merge' && method === 'squash' && config(ctx).removeAgentCredits === true) { // the squash message GitHub would build, without agent credits (a merge commit has no body to clean)
+    const v = JSON.parse(await run(ctx, ['pr', 'view', a.url, '--json', 'title,commits'])) as J
+    const raw = arr(v.commits).map((c) => `* ${[s(c.messageHeadline, 500), s(c.messageBody, 20_000)].filter(Boolean).join('\n\n').replace(/\n/g, '\n  ')}`).join('\n\n')
+    const clean = removeAgentCredits(raw)
+    if (clean && clean !== raw.trimEnd()) body = clean // only when something was removed: otherwise GitHub's own message stands
+  }
+  for (const call of actionCalls(a, def, body)) out += await run(ctx, call, true, 60_000)
   return out
 }
 

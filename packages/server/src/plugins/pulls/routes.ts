@@ -31,6 +31,6 @@ export function pullRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/pulls/edit', owner(async (c) => { await edit(ctx, Edit.parse(await c.req.json())).catch(fail); return c.json({ ok: true }) }))
   app.post('/api/pulls/react', owner(async (c) => { const b = z.object({ id: Node, content: z.enum(REACTIONS as [string, ...string[]]), on: z.boolean() }).parse(await c.req.json()); await reactTo(ctx, b.id, b.content, b.on).catch(fail); return c.json({ ok: true }) }))
   app.post('/api/pulls/comment', owner(async (c) => { const b = z.object({ id: Node, body: z.string().min(1).max(60_000) }).parse(await c.req.json()); await editComment(ctx, b.id, b.body).catch(fail); return c.json({ ok: true }) }))
-  app.get('/api/pulls/config', owner(async (c) => c.json({ config: getConfig(ctx), machines: (await import('../claude-code/machines.js')).listCodeMachines(ctx).machines.filter((m) => !m.server && !m.peerId && m.online).map((m) => ({ id: m.id, label: m.label })) })))
+  app.get('/api/pulls/config', owner(async (c) => c.json({ config: getConfig(ctx), projectMethods: await (await import('../claude-code/projectdefaults.js')).projectMergeMethods(ctx), machines: (await import('../claude-code/machines.js')).listCodeMachines(ctx).machines.filter((m) => !m.server && !m.peerId && m.online).map((m) => ({ id: m.id, label: m.label })) })))
   app.put('/api/pulls/config', owner(async (c) => { const b: PullsConfig = Cfg.parse(await c.req.json()); setConfig(ctx, b); return c.json({ config: b }) }))
 }
