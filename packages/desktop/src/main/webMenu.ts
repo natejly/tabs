@@ -5,7 +5,7 @@ import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, nativeImage
 import { searchUrl, setSearchTemplate } from '../shared/webUrl'
 import { serverToken, serverUrl } from './server'
 import { fetchMedia, isFetchableMedia } from './mediaFetch'
-import { devKeyAction, highlightUrl, isPrintKey, webMenuItems, type MenuItem } from './webMenuLogic'
+import { devKeyAction, fileNameOf, highlightUrl, isPrintKey, webMenuItems, type MenuItem, type WebDev } from './webMenuLogic'
 import { hostOf, tabOf } from './popups'
 
 /** The engine the Open box uses (Settings, Browser); Google when the server cannot be asked. */
@@ -33,9 +33,21 @@ export async function viewSource(wc: WebContents): Promise<void> {
   void shell.openPath(file)
 }
 /** F12 / ⌥⌘I toggle, ⌥⌘J opens (and focuses) the console, ⌥⌘U view source. */
-export const devKey = (wc: WebContents, k: 'toggle' | 'console' | 'source'): void => {
+/** Save Page As (complete HTML) and Save as PDF (the page as printed, background graphics on), each through a save dialog on the app window. */
+export async function savePage(wc: WebContents, kind: 'html' | 'pdf'): Promise<void> {
+  const host = hostOf(wc), win = host ? BrowserWindow.fromWebContents(host) : null
+  if (!win || wc.isDestroyed() || !/^https?:/.test(wc.getURL())) return
+  const r = await dialog.showSaveDialog(win, { defaultPath: fileNameOf(wc.getTitle(), kind === 'pdf' ? 'pdf' : 'html') })
+  if (r.canceled || !r.filePath) return
+  if (kind === 'html') await wc.savePage(r.filePath, 'HTMLComplete').catch(() => undefined)
+  else { const data = await wc.printToPDF({ printBackground: true }).catch(() => null); if (data) writeFileSync(r.filePath, data) }
+}
+/** F12 / ⌥⌘I toggle, ⌥⌘J opens (and focuses) the console, ⌥⌘C starts the element picker, ⌥⌘U view source; the menus add Save Page As and Save as PDF. */
+export const devKey = (wc: WebContents, k: WebDev): void => {
   if (k === 'toggle') toggleDevTools(wc)
   else if (k === 'source') void viewSource(wc)
+  else if (k === 'save-page' || k === 'save-pdf') void savePage(wc, k === 'save-pdf' ? 'pdf' : 'html')
+  else if (k === 'inspect') { if (!wc.isDevToolsOpened()) showDevTools(wc); setTimeout(() => { if (!wc.isDestroyed() && wc.devToolsWebContents) void wc.devToolsWebContents.executeJavaScript('DevToolsAPI.enterInspectElementMode()', true).catch(() => undefined) }, 800) } // unverified live: the front end's own entry point for the picker
   else { if (!wc.isDevToolsOpened()) showDevTools(wc); setTimeout(() => { if (!wc.isDestroyed() && wc.devToolsWebContents) void wc.devToolsWebContents.executeJavaScript('DevToolsAPI.showPanel("console")', true).catch(() => undefined) }, 800) }
 }
 export const toggleDevTools = (wc: WebContents): void => { if (wc.isDevToolsOpened()) wc.closeDevTools(); else showDevTools(wc) }
@@ -93,7 +105,7 @@ export function installWebMenu(wc: WebContents, bot: boolean): void {
       'copy-link': () => clipboard.writeText(p.linkURL), 'save-link': () => wc.downloadURL(p.linkURL), 'save-image': () => wc.downloadURL(p.srcURL), 'save-media': () => wc.downloadURL(p.srcURL),
       'copy-media-url': () => clipboard.writeText(p.srcURL), 'open-media': () => open(p.srcURL, true), 'go-url': () => open(p.selectionText.trim()), 'add-dict': () => { wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) },
       loop: () => media(wc, p, 'e.loop=!e.loop'), controls: () => media(wc, p, 'e.controls=!e.controls'), pip: () => media(wc, p, 'document.pictureInPictureElement?document.exitPictureInPicture():e.requestPictureInPicture()'),
-      'save-page': () => { void dialog.showSaveDialog(win, { defaultPath: `${(wc.getTitle() || 'page').replace(/[\\/:*?"<>|]/g, '_')}.html` }).then((r) => { if (!r.canceled && r.filePath) void wc.savePage(r.filePath, 'HTMLComplete').catch(() => undefined) }) },
+      'save-page': () => { void savePage(wc, 'html') },
       'open-link-window': () => open(p.linkURL, false, true), 'copy-email': () => clipboard.writeText(decodeURIComponent(p.linkURL.slice(7).split('?')[0]!)),
       'copy-highlight': () => { const u = highlightUrl(wc.getURL(), p.selectionText); if (u) clipboard.writeText(u) },
       lens: () => open(`https://lens.google.com/uploadbyurl?url=${encodeURIComponent(p.srcURL)}`), translate: () => open(`https://translate.google.com/translate?sl=auto&u=${encodeURIComponent(wc.getURL())}`), 'translate-sel': () => open(`https://translate.google.com/?op=translate&text=${encodeURIComponent(p.selectionText.trim().slice(0, 5000))}`),

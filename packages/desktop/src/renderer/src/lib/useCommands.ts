@@ -51,6 +51,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     add('new-bot', 'New bot', 'new-bot', { create: true, keywords: 'create bot agent' })
     add('new-crew', 'New crew', 'new-crew', { create: true, keywords: 'create team' })
     add('new-routine', 'New routine', 'new-routine', { create: true, keywords: 'create schedule job' })
+    if (window.desktop.openFile) add('open-file', 'Open file…', 'open-file', { keywords: 'html page disk' })
     add('new-note', 'New note', 'new-note', { create: true, shortcut: keys('newnote'), keywords: 'create file' })
     add('start-task', 'Start a task', 'start-task', { always: true })
     if (selected) add('edit', `Edit ${selected.name}`, 'edit')
@@ -98,6 +99,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     const anyBot = selected ?? agents.find((a) => !a.archived)
     if (cmd === 'new-bot') setEditor({})
     else if (cmd === 'new-crew') emit('new-crew')
+    else if (cmd === 'open-file') void window.desktop.openFile?.()
     else if (cmd === 'new-routine' || cmd === 'more:routines') navigate('settings:bots')
     else if (cmd === 'new-note') {
       if (anyBot) api.saveToLibrary({ agentId: anyBot.id, text: '# Untitled note\n\n', format: 'md', name: 'Untitled note' }).then((f) => openInLibrary({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind }, anyBot.id)).catch(notifyError)
