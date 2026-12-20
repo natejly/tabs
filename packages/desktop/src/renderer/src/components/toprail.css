@@ -100,9 +100,8 @@
 /* The dividers between your tabs and a Bot's, and between Bots: a thin plain line (the Bot is named on each tab and in the divider's aria-label). */
 .top-rail .bs-sep { align-self: center; margin-bottom: 7px; }
 
-/* Without backdrop-filter, or with reduced transparency: solid surfaces. */
+/* Without backdrop-filter: solid surfaces (reduced transparency is the one block in ui/glass.css). */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .top-rail { background: var(--bg-sunk); } }
-@media (prefers-reduced-transparency: reduce) { .top-rail { background: var(--bg-sunk); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
 /* Chat only: just Open and the layouts, at the right end of the row. */
 .top-rail[data-layout='hidden'] .tr-stage { position: absolute; right: 0; top: 0; height: 100%; padding-left: var(--s-1); }

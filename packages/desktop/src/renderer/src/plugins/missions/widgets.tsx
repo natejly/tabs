@@ -4,6 +4,7 @@ import { Button } from '../../ui'
 import { Actions, ActionButton, Card, Chip, Done, Meta, Row, type WidgetProps } from '../../widgets/kit'
 import { STATUS } from './lib'
 import { t, localeTag } from '../../../../shared/i18n'
+import { clock } from '../../lib/timeFormat'
 
 interface NeedData { title: string; text: string; kind: string; actions: { id: string; label: string; confirm?: boolean; note?: boolean }[] }
 
@@ -40,7 +41,7 @@ const AskCard: FC<WidgetProps> = ({ data, state, note, act }) => {
     <Card>
       <Row><strong className="wg-title truncate">{d.title}</strong><Chip tone="warn">{d.kind || t('Question')}</Chip></Row>
       <Meta>{d.text}</Meta>
-      <Meta>{`Answer by ${new Date(d.expiresAt).toLocaleTimeString(localeTag(), { hour: 'numeric', minute: '2-digit' })}, or the step goes on with its own judgement.`}</Meta>
+      <Meta>{`Answer by ${clock(d.expiresAt, { hour: 'numeric', minute: '2-digit' })}, or the step goes on with its own judgement.`}</Meta>
       <Actions>
         {d.options.map((o) => <Button key={o} type="button" size="sm" variant={pick === o ? 'primary' : undefined} title={d.details?.[o]} onClick={() => (d.reasonFor?.includes(o) ? setPick(o) : void act('answer', { choice: o }))}>{o}</Button>)}
       </Actions>
