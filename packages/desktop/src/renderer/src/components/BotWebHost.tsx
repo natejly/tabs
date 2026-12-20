@@ -189,7 +189,6 @@ export function BotWebHost() {
   recPrefs.current = { fps: settings.browserRecordingFps === 60 ? 60 : 30, overlays: settings.browserRecordingOverlays === true, keepDays: settings.browserArtifactsAfterDays }
   useEffect(() => listenRecording(() => recPrefs.current), []) // a Bot's recording_start / recording_stop, and the input of any tab being recorded
   const wb = useStage()
-  const { settings } = useApp()
   const autoFloat = useRef(false); autoFloat.current = settings.autoFloatPreview === true
   const layer = useRef<HTMLDivElement>(null)
   const [el, setEl] = useState<HTMLDivElement | null>(null)
