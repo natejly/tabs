@@ -1,5 +1,8 @@
 import { useState } from 'react'
-import type { Agent, AgentStatus, Crew } from '@boathouse/protocol'
+import type { Agent, AgentStatus, Crew, ThreadInfo } from '@boathouse/protocol'
+import { api } from '../api'
+import { setThreads, threadsOf, threadTitle } from '../lib/threads'
+import { TagsDialog } from './TagsDialog'
 import { openPanel } from '../lib/stage'
 import { ChatIdentity, ContextMenu, CrewAvatar, type MenuItem } from '../ui'
 import { useChatItems } from './ChatMenu'
@@ -22,12 +25,14 @@ export function BotPillMenu(p: Props) {
 type Host = { at: { x: number; y: number } | null; toggle(r: DOMRect): void; close(): void }
 
 function BotPill({ extra, agent, sessionId, label, status, onFresh, onShow, at, toggle, close }: Host & { extra?: MenuItem[]; onShow?(): void; agent: Agent; sessionId: string; label?: string; status?: AgentStatus; onFresh(): void }) {
-  const base = useChatItems(agent.id, sessionId, onFresh)
+  const [tagging, setTagging] = useState<ThreadInfo | null>(null)
+  const base = useChatItems(agent.id, sessionId, onFresh, true, setTagging)
   const items: MenuItem[] = extra?.length ? [...extra, 'sep', ...base] : base
   return (
     <>
       <ChatIdentity agent={agent} status={status} label={label} open={!!at} onOpen={toggle} onShow={onShow} />
       {at && <ContextMenu x={at.x} y={at.y} items={items} onClose={close} />}
+      {tagging && <TagsDialog title={`Tags for "${threadTitle(tagging)}"`} initial={tagging.tags ?? []} onClose={() => setTagging(null)} run={(t) => api.threadTags(agent.id, tagging.id, t).then((i) => setThreads(agent.id, threadsOf(agent.id).map((x) => (x.id === i.id ? i : x))))} />}
     </>
   )
 }

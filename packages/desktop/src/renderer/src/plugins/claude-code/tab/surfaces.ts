@@ -1,0 +1,24 @@
+import type { IconName } from '../../../components/icons'
+import type { CodeSession } from '@boathouse/protocol'
+
+/** What the "+" of a coding session's panel can add: Files, Diff, Terminal, Subagents, Pull request, Issue, Workflow run, Device. A surface that cannot open says why (it is listed with the reason). */
+export interface PanelSurface { id: string; label: string; icon: IconName; /** Lower sorts first. */ order: number; /** Why it cannot open now; null when it can. */ unavailable(c: SurfaceEnv): string | null; open(c: SurfaceEnv): void }
+export interface SurfaceEnv { session: CodeSession; devMode: boolean; /** Running subagents of this session: Agent call id and label. */ agents: { id: string; label: string }[]; /** Kinds the Stage can draw (a later package registers its own). */ hasKind(kind: string): boolean; openView(view: string): void; openSub(id: string, label: string): void; openKind(kind: string, ref: string, title: string): void }
+
+const list: PanelSurface[] = []
+/** A later package (Issues, Workflows) calls this once at load; the same id replaces the placeholder below. */
+export const registerPanelSurface = (s: PanelSurface): void => void (list.some((x) => x.id === s.id) ? (list[list.findIndex((x) => x.id === s.id)] = s) : list.push(s))
+export const panelSurfaces = (): PanelSurface[] => [...list].sort((a, b) => a.order - b.order)
+/** The "+" menu rows: the label, the reason it is greyed out, if any. */
+export const surfaceRows = (env: SurfaceEnv): { id: string; label: string; icon: IconName; reason: string | null }[] => panelSurfaces().map((s) => ({ id: s.id, label: s.label, icon: s.icon, reason: s.unavailable(env) }))
+
+const noGit = (c: SurfaceEnv): string | null => (c.session.vcs === 'none' ? 'This folder is not a git repository' : null)
+registerPanelSurface({ id: 'files', label: 'Files', icon: 'folder', order: 1, unavailable: () => null, open: (c) => c.openView('files') })
+registerPanelSurface({ id: 'diff', label: 'Diff', icon: 'filediff', order: 2, unavailable: noGit, open: (c) => c.openView('diff') })
+registerPanelSurface({ id: 'terminal', label: 'Terminal', icon: 'terminal', order: 3, unavailable: () => null, open: (c) => c.openView('terminal') })
+registerPanelSurface({ id: 'subagents', label: 'Subagents', icon: 'chat', order: 4, unavailable: (c) => (c.agents.length ? null : 'No subagent is running in this session'), open: (c) => { const a = c.agents[0]; if (a) c.openSub(a.id, a.label) } })
+registerPanelSurface({ id: 'pr', label: 'Pull request', icon: 'branch', order: 5, unavailable: (c) => noGit(c) ?? (c.devMode ? null : 'Turn on Dev mode to see pull requests here'), open: (c) => c.openView('pr') })
+// ponytail: placeholders until the Issues page (P79) and durable workflows (P82) merge; they re-register under these ids with a real tab.
+registerPanelSurface({ id: 'issue', label: 'Issue', icon: 'file', order: 6, unavailable: (c) => (c.hasKind('issue') ? null : 'Issues are not available in this build'), open: (c) => c.openKind('issue', c.session.id, `Issue · ${c.session.title}`) })
+registerPanelSurface({ id: 'workflow', label: 'Workflow run', icon: 'redo', order: 7, unavailable: (c) => (c.hasKind('workflow') ? null : 'Workflows are not available in this build'), open: (c) => c.openKind('workflow', c.session.id, `Workflow run · ${c.session.title}`) })
+registerPanelSurface({ id: 'device', label: 'Device', icon: 'laptop', order: 8, unavailable: (c) => (c.hasKind('device') ? null : 'The device panel is not available in this build'), open: (c) => c.openKind('device', 'sim', 'Simulator') })
