@@ -200,7 +200,8 @@ export function installHtmlPages(o: { handle: (channel: string, fn: (...args: an
     if (wc.getType() === 'webview' && isHtmlSession(wc.session)) {
       const shut = () => { guestNet.start(wc.id); wc.setWebRTCIPHandlingPolicy(pageWebRtcPolicy(false)) }
       wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) shut() }) // before the new page can run: no network, no UDP, until it commits
-      wc.on('will-navigate', shut); wc.on('will-redirect', shut)
+      // no shut on will-navigate or will-redirect: web.ts prevents most file-page navigations (links out, location=), and a prevented one never commits, so nothing would reopen the guest
+      wc.on('did-stop-loading', () => { const t = parsePageUrl(wc.getURL())?.token; const net = !!t && regs.get(t)?.net === true; guestNet.settle(wc.id, net, wc.isLoading()); if (!wc.isLoading()) wc.setWebRTCIPHandlingPolicy(pageWebRtcPolicy(net)) }) // a navigation that never committed leaves the old page on screen with its own answer
       wc.on('did-navigate', (_ev, url) => { const t = parsePageUrl(url)?.token, net = !!t && regs.get(t)?.net === true; guestNet.commit(wc.id, net); wc.setWebRTCIPHandlingPolicy(pageWebRtcPolicy(net)); if (t && regs.has(t)) { const s = users.get(t) ?? new Set<number>(); s.add(wc.id); users.set(t, s) } })
       wc.once('destroyed', () => {
         guestNet.drop(wc.id)

@@ -88,6 +88,8 @@ export class GuestNet {
   commit(id: number, net: boolean): void { this.on.set(id, net) }
   allows(id: number | undefined): boolean { return id !== undefined && this.on.get(id) === true }
   drop(id: number): void { this.on.delete(id) }
+  /** A navigation that started and never committed (204, blocked download, failed load): once loading has stopped the page on screen is still the old one, so its answer comes back. Only for a guest already known. */
+  settle(id: number, net: boolean, loading: boolean): void { if (!loading && this.on.has(id)) this.on.set(id, net) }
 }
 
 /** After the owner cancels a file page's link prompt, that page may not ask again for this long. */

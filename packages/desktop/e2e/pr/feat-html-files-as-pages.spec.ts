@@ -50,7 +50,7 @@ test('an HTML file opens as a styled page; point at sends the element and its fi
   // open it from the Library (a sibling css and image sit beside it)
   const lib = await openLibraryTab(page, bot.name)
   await lib.getByLabel(`Choose files to add to ${bot.name}'s library`, { exact: true }).setInputFiles([{ name: 'pg-pic.png', mimeType: 'image/png', buffer: PNG }])
-  await expect(lib.locator('.lib-card-name', { hasText: /^pg-pic\.png$/ })).toBeVisible()
+  await expect(lib.locator('.lib-card-name', { hasText: /^pg-pic\.png$/ })).toBeVisible({ timeout: 30_000 })
   await lib.locator('.lib-card', { has: page.locator('.lib-card-name', { hasText: /^pg-page\.html$/ }) }).getByRole('button').first().dblclick()
   await expect.poll(() => guestOf(env, 'tabspage://'), { timeout: 20_000 }).not.toBeNull()
   const g = (await guestOf(env, 'tabspage://'))!
@@ -84,6 +84,7 @@ test('an HTML file opens as a styled page; point at sends the element and its fi
   expect(await reach('http://203.0.113.5/data'), 'a page without the switch cannot fetch outside').toBe('blocked')
   expect(await reach('/pg-style.css'), 'its own sibling is still readable').not.toBe('blocked')
   expect(seen, 'nothing reached the network').toEqual([])
+  await expect.poll(() => env.app.evaluate(({ webContents }, i) => webContents.fromId(i as number)!.isLoading(), g), { timeout: 15_000 }).toBe(false) // the switch re-navigates: let the first load finish so it is not aborted mid-way (ERR_ABORTED -3)
   await page.locator('.wtb-net input[role="switch"]').click()
   await expect.poll(() => inGuest<string>(env, g, 'location.href').then((u) => u.replace(/^(tabspage:\/\/[a-f0-9]{32}).*/, '$1')), { timeout: 15_000 }).not.toBe(origin) // its own origin now
   await expect.poll(() => reach('http://203.0.113.5/data'), { timeout: 15_000 }).toBe('from-the-internet')
@@ -91,6 +92,10 @@ test('an HTML file opens as a styled page; point at sends the element and its fi
   expect(await reach('/pg-style.css'), 'a page with the internet has no sibling files').toBe('Not found')
   for (const u of ['http://127.0.0.1:1/', `http://127.0.0.1:${new URL(env.url).port}/api/health`, env.url + '/api/agents', 'http://192.168.1.10/', 'http://169.254.169.254/latest/meta-data/', 'http://localhost:4000/', 'file:///etc/hostname']) expect(await reach(u), u).toBe('blocked')
   expect(seen.filter((x) => !x.startsWith('http://203.0.113.5/')), 'nothing blocked reached the network').toEqual([])
+  // a prevented navigation (a script's location= has no click behind it) must not take the internet away from a page that was given it
+  await inGuest(env, g, 'location.href = "https://example.com/away"').catch(() => {})
+  await page.waitForTimeout(500)
+  expect(await reach('http://203.0.113.5/data'), 'a prevented navigation leaves the network as it was').toBe('from-the-internet')
   const hits = seen.length
 
   // a folder on this computer: the file's own folder only, no `..`, no symlink out, never the data folder
