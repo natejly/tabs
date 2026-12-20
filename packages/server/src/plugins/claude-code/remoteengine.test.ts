@@ -342,11 +342,13 @@ test('Cursor over the bridge: the tripwire still asks the policy and kills the R
     const rec = { id: 'cs-remote', agentId: w.agentId, cwd: CWD, engine: 'cursor-cli', remote: true, machineId: 'mac', source: 'user', origin: 'user', parent: { agentId: 'owner' } } as unknown as Rec
     w.onSpawn((p) => setImmediate(() => { p.say({ type: 'system', subtype: 'init', session_id: 'chat-1', cwd: CWD, model: 'Auto', permissionMode: 'default', apiKeySource: 'login' }); p.say({ type: 'tool_call', subtype: 'started', call_id: 'c1', tool_call: { shellToolCall: { args: { command: 'git push --force origin main' } } }, session_id: 'chat-1' }) }))
     const input = (async function* () { yield { type: 'user', message: { role: 'user', content: 'go' }, parent_tool_use_id: null } as never; await new Promise(() => {}) })()
-    const q = cursorQuery(w.ctx, rec, { prompt: input, options: { cwd: CWD, env: {} } as never })
+    const q = cursorQuery(w.ctx, rec, { prompt: input, options: { cwd: CWD, env: {}, stderr: (s: string) => lines.push(s) } as never })
+    const lines: string[] = []
     let last: Record<string, any> = {}
     for (;;) { const r = await q.next(); if (r.done) break; last = r.value as Record<string, any>; if (last.type === 'result') break }
     assert.equal(last.subtype, 'error_during_execution')
-    assert.match(String(last.errors[0]), /may already have run/)
+    assert.match(String(last.errors[0]), /Cursor stopped this turn: a force push or hard reset/)
+    assert.match(lines.join('\n'), /may already have run/)
     assert.deepEqual(asked, [['Bash', { command: 'git push --force origin main' }]])
     assert.deepEqual(w.procs[0]!.killed.slice(0, 1), ['SIGKILL'], 'killed over the bridge')
     assert.equal(rec.pid, undefined)
