@@ -12,6 +12,8 @@ export const state = {
   keepAwake: true,
   /** Settings > General > Hold ⌘Q to quit. */
   warnBeforeQuit: true,
+  /** Settings > Browser > Always show full URLs. Off until the server says otherwise. */
+  showFullUrls: false,
   /** Settings › Notifications (`budget.ntfy`). On until the server says otherwise. */
   notify: true,
   agents: new Map<string, { name: string; status: AgentStatus; mate?: { shape: MateShape; color: MateColor } }>(),
