@@ -10,6 +10,23 @@ import { isHtmlName } from '../lib/uploads'
 import { Icon } from './icons'
 import { ResizableEmbed } from './ResizableEmbed'
 import { Button } from '../ui'
+import { emit } from '../lib/bus'
+import { ImageViewer } from './ImageViewer'
+
+const MEDIA = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg: 'audio/ogg', flac: 'audio/flac' } as const
+const mediaMime = (name: string): string | undefined => MEDIA[/\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() as keyof typeof MEDIA]
+
+/** An inline video or audio clip. A clip that fails to load says so and offers Retry (a fresh element, so the browser asks again). */
+function MediaPlayer({ src, mime, name }: { src: string; mime: string; name: string }) {
+  const [bad, setBad] = useState(false)
+  const [n, setN] = useState(0)
+  return (
+    <span className="md-media">
+      {mime.startsWith('video') ? <video key={n} src={src} controls preload="metadata" aria-label={name} onError={() => setBad(true)} /> : <audio key={n} src={src} controls preload="metadata" aria-label={name} onError={() => setBad(true)} />}
+      {bad && <span className="error-text" role="alert">Could not play {name} <Button type="button" variant="ghost" size="sm" onClick={() => { setBad(false); setN((v) => v + 1) }}>Retry</Button></span>}
+    </span>
+  )
+}
 
 /** Opt-in for `Markdown`: html canvases render inline. `html` set = static export (embed html by name, fixed-height frames). */
 export type Embeds = { agentId?: string; ownerKind?: 'crew'; html?: Record<string, string>; /** The doc's own folder in the Bot's files: relative images resolve against it. */ dir?: string; /** Static export: each image src as written (decoded) to its data uri, resolved up front. */ images?: Record<string, string> }
@@ -41,7 +58,7 @@ function imageIndex(agentId: string, ownerKind?: 'crew') {
   const k = `${agentId}:${ownerKind ?? ''}`
   const hit = imgIndexCache.get(k)
   if (hit && Date.now() - hit.at < 15_000) return hit.p
-  const p = api.fileTree(agentId, ownerKind).then((t) => new Map(t.files.filter((f) => f.kind === 'image' || isImageName(f.name)).map((f) => [(f.path ?? f.name).toLowerCase(), { id: f.id, version: f.version, name: f.name }] as const)))
+  const p = api.fileTree(agentId, ownerKind).then((t) => new Map(t.files.filter((f) => f.kind === 'image' || isImageName(f.name) || mediaMime(f.name)).map((f) => [(f.path ?? f.name).toLowerCase(), { id: f.id, version: f.version, name: f.name }] as const)))
   p.catch(() => imgIndexCache.delete(k))
   imgIndexCache.set(k, { at: Date.now(), p })
   return p
@@ -55,7 +72,7 @@ export async function botImageBlob(agentId: string, ownerKind: 'crew' | undefine
     const f = idx.get(c.toLowerCase())
     if (!f) continue
     const k = `${f.id}:${f.version}`
-    if (!imgBlobs.has(k)) { const p = api.bytes(`/api/files/${f.id}/blob`).then((b) => new Blob([b], { type: imageMime(f.name) })); p.catch(() => imgBlobs.delete(k)); imgBlobs.set(k, p) }
+    if (!imgBlobs.has(k)) { const p = api.bytes(`/api/files/${f.id}/blob`).then((b) => new Blob([b], { type: mediaMime(f.name) ?? imageMime(f.name) })); p.catch(() => imgBlobs.delete(k)); imgBlobs.set(k, p) }
     return imgBlobs.get(k)!
   }
   return null
@@ -131,6 +148,7 @@ export function MdImg({ src, alt, title, width, height }: { src?: string; alt?: 
   const own = ctx && src && !isEmbedSrc(name) ? imgCandidates(src, ctx.dir) : []
   const staged = src ? ctx?.images?.[name] : undefined
   const [bot, setBot] = useState<string | null | undefined>(undefined) // a Bot-file image: blob url, null = not found
+  const [big, setBig] = useState(false)
   useEffect(() => {
     if (!own.length || staged || ctx?.html || !ctx?.agentId) return setBot(null)
     let dead = false
@@ -144,8 +162,12 @@ export function MdImg({ src, alt, title, width, height }: { src?: string; alt?: 
   const remote = ctx?.html ? null : remoteImg(src) // a static export keeps <img>: markdownToHtml inlines each one as a data uri
   if (remote) return <a className="md-img-chip" href={remote.href} title={remote.href} onClick={(e) => { e.preventDefault(); noteVisit(remote.href); void window.desktop.openExternal(remote.href).catch(() => {}) }}><SiteIcon href={remote.href} fallback={<Icon name="image" size={13} />} /><span>{a.trim() || remote.hostname}</span></a>
   if (own.length && !staged && (ctx?.html || (ctx?.agentId && bot === null))) return <span className="hint">Not found: {name}</span>
-  const img = <img src={staged ?? bot ?? src} alt={a} title={title} width={w ? undefined : width} height={w ? undefined : height} style={w ? { width: w, height: h ?? 'auto', maxWidth: '100%' } : undefined} />
-  return !rz ? img : (
+  const shown = staged ?? bot ?? src ?? ''
+  const mime = mediaMime(name)
+  if (mime && !rz) return <MediaPlayer src={shown} mime={mime} name={a.trim() || name} />
+  const img = <img src={shown} alt={a} title={title} width={w ? undefined : width} height={w ? undefined : height} style={w ? { width: w, height: h ?? 'auto', maxWidth: '100%' } : undefined} {...(rz ? {} : { className: 'md-zoomable', onClick: () => setBig(true) })} />
+  if (!rz) return <>{img}{big && <ImageViewer src={shown} name={a.trim() || name.split('/').pop() || 'image'} onClose={() => setBig(false)} onAdd={ctx?.agentId ? (file) => { emit('composer-add-files', { agentId: ctx.agentId, files: [file] }); setBig(false) } : undefined} />}</>
+  return (
     <span className="md-img">
       {img}
       <span className="md-img-grip" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => {
