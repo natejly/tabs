@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bindable, chordOf, conflicts, effective, rebind, whenOk } from '../shared/keybindings'
+import { bindable, chordOf, chordsForMain, conflicts, effective, rebind, whenError, whenOk } from '../shared/keybindings'
+import { isAppChord, setActiveChords } from '../shared/appChords'
+import { remapAccelerators, toAccelerator } from '../main/menuLogic'
 
 const ev = (o: Partial<Parameters<typeof chordOf>[0]>) => ({ key: '', code: '', shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, ...o })
 
@@ -25,4 +27,24 @@ test('rebind, unbind, reset and conflicts', () => {
 test('when and bindable', () => {
   assert.ok(whenOk('', {}) && whenOk('!typing && web', { web: true }) && !whenOk('terminal', {}))
   assert.ok(bindable('F2') && bindable('Shift+F10') && bindable('Mod+J') && !bindable('J'))
+})
+test('when has not, and, or and parentheses', () => {
+  const c = { web: true, typing: false, terminal: false }
+  assert.ok(whenOk('web || terminal', c) && !whenOk('terminal || typing', c) && whenOk('!typing && (web || terminal)', c) && !whenOk('!(web) || typing', c))
+  assert.ok(!whenOk('web &&', c) && !whenOk('(web', c), 'malformed is false')
+  assert.equal(whenError('!typing && (web || terminal)'), null)
+  assert.match(whenError('nope') ?? '', /Unknown/)
+  assert.match(whenError('(web') ?? '', /closing/)
+})
+test('rebound keys reach main: pages forward the new key and the menu shows it', () => {
+  const eff = chordsForMain(rebind([], 'open', 'Mod+J'))
+  assert.equal(eff.open, 'Mod+J')
+  assert.ok(!('rename' in eff))
+  setActiveChords(Object.values(eff))
+  const press = (key: string) => ({ key, code: '', shift: false, meta: true, control: false, alt: false })
+  assert.ok(isAppChord(press('j'), true) && !isAppChord(press('k'), true))
+  assert.ok(isAppChord({ key: 'F6', code: 'F6', shift: false, meta: false, control: false, alt: false }, true), 'F6 comes from a page too')
+  assert.equal(toAccelerator('Mod+Alt+ArrowUp'), 'CmdOrCtrl+Alt+Up')
+  const m = remapAccelerators([{ label: 'x', submenu: [{ accelerator: 'CmdOrCtrl+Y' }, { accelerator: 'CmdOrCtrl+B' }] }], { 'CmdOrCtrl+Y': 'CmdOrCtrl+J', 'CmdOrCtrl+B': null })
+  assert.deepEqual(m[0]!.submenu!.map((i) => i.accelerator), ['CmdOrCtrl+J', undefined])
 })

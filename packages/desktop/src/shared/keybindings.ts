@@ -4,8 +4,10 @@ import type { KeyRule } from '@boathouse/protocol'
 import { APP_CHORDS } from './appChords'
 
 /** Defaults the app handles itself with no menu entry (renderer/lib/keyRules.ts runs them). */
-export const EXTRA_CHORDS: Record<string, string> = { areanext: 'F6', areaprev: 'Shift+F6', contextmenu: 'Shift+F10' }
-export const EXTRA_LABELS: Record<string, string> = { areanext: 'Next area (sidebar, chat, tabs)', areaprev: 'Previous area', contextmenu: 'Open the context menu of the focused item' }
+export const EXTRA_CHORDS: Record<string, string> = { areanext: 'F6', areaprev: 'Shift+F6', contextmenu: 'Shift+F10', rename: 'F2', sendnext: 'Mod+Shift+Enter' }
+export const EXTRA_LABELS: Record<string, string> = { areanext: 'Next area (sidebar, chat, tabs)', areaprev: 'Previous area', contextmenu: 'Open the context menu of the focused item', rename: 'Rename the focused Bot, crew or pinned site', sendnext: 'Send the message and go to the next Bot' }
+/** Where an extra chord applies unless the owner's rule says otherwise: F2 in a text field is the field's. */
+export const EXTRA_WHEN: Record<string, string> = { rename: '!typing' }
 export const DEFAULT_CHORDS: Record<string, string> = { ...APP_CHORDS, ...EXTRA_CHORDS }
 /** Chords the Settings page lets the owner rebind: the numbered ranges (Bot 1-9, section 1-3) stay fixed. */
 export const REBINDABLE = Object.keys(DEFAULT_CHORDS).filter((id) => !/^(agent|section):\d$/.test(id))
@@ -26,19 +28,52 @@ export function chordOf(e: KeyLike, mac: boolean): string | null {
 /** A chord worth binding: an F-key, or any key held with Mod, Ctrl or Alt; never a bare letter (those type). */
 export const bindable = (k: string): boolean => /^(Mod|Ctrl|Alt)\+/.test(k) || /(^|\+)F\d{1,2}$/.test(k)
 
-/** `when` over named flags: "!typing && terminal". Empty is always true; an unknown flag is false. */
-export const whenOk = (when: string | undefined, ctx: Record<string, boolean>): boolean =>
-  !when?.trim() || when.split('&&').every((t) => { const n = t.trim(), neg = n.startsWith('!'), v = !!ctx[neg ? n.slice(1).trim() : n]; return neg ? !v : v })
+/** Flags a `when` may name (renderer/lib/keyRules.ts fills them from the key press's target). */
+export const WHEN_FLAGS = ['typing', 'terminal', 'editor', 'web', 'modal', 'composer', 'sidebar', 'chat', 'stage'] as const
+
+function evalWhen(when: string, ctx: Record<string, boolean>): boolean {
+  const t = when.match(/[A-Za-z]+|&&|\|\||[!()]|\S/g) ?? []
+  let i = 0
+  const or = (): boolean => { let v = and(); while (t[i] === '||') { i++; const r = and(); v = v || r } return v }
+  const and = (): boolean => { let v = not(); while (t[i] === '&&') { i++; const r = not(); v = v && r } return v }
+  const not = (): boolean => {
+    if (t[i] === '!') { i++; return !not() }
+    if (t[i] === '(') { i++; const v = or(); if (t[i++] !== ')') throw new Error('Missing a closing )'); return v }
+    const w = t[i++]
+    if (!w || !/^[A-Za-z]+$/.test(w)) throw new Error('A condition name is missing')
+    return !!ctx[w]
+  }
+  const v = or()
+  if (i < t.length) throw new Error(`Unexpected "${t[i]}"`)
+  return v
+}
+/** `when` over named flags: `!typing && (terminal || web)`. `!`, `&&`, `||` and parentheses; `&&` binds tighter. Empty is always true; an unknown flag is false; a malformed condition is false (whenError says why). */
+export function whenOk(when: string | undefined, ctx: Record<string, boolean>): boolean {
+  if (!when?.trim()) return true
+  try { return evalWhen(when, ctx) } catch { return false }
+}
+/** Why a `when` does not parse or names an unknown flag, or null when it is fine (the Settings page shows it). */
+export function whenError(when: string): string | null {
+  if (!when.trim()) return null
+  const bad = (when.match(/[A-Za-z]+/g) ?? []).find((w) => !(WHEN_FLAGS as readonly string[]).includes(w))
+  if (bad) return `Unknown condition "${bad}". Use ${WHEN_FLAGS.join(', ')}.`
+  try { evalWhen(when, {}); return null } catch (e) { return (e as Error).message }
+}
 
 export interface Binding { key: string; when?: string; custom: boolean }
 /** Effective bindings: defaults, then the owner's rules in order. A rule with no usable key or "-id" unbinds. */
 export function effective(rules: readonly KeyRule[]): Record<string, Binding> {
-  const out: Record<string, Binding> = Object.fromEntries(Object.entries(DEFAULT_CHORDS).map(([id, key]) => [id, { key, custom: false }]))
+  const out: Record<string, Binding> = Object.fromEntries(Object.entries(DEFAULT_CHORDS).map(([id, key]) => [id, { key, ...(EXTRA_WHEN[id] ? { when: EXTRA_WHEN[id] } : {}), custom: false }]))
   for (const r of rules) {
     if (r.command.startsWith('-')) { delete out[r.command.slice(1)]; continue }
     if (r.command in DEFAULT_CHORDS) out[r.command] = { key: r.key, ...(r.when ? { when: r.when } : {}), custom: true }
   }
   return out
+}
+
+/** The chords main needs (id -> key): all bound commands, except keys that mean something inside a page (F2, Shift+F10, send-and-next). */
+export function chordsForMain(rules: readonly KeyRule[]): Record<string, string> {
+  return Object.fromEntries(Object.entries(effective(rules)).filter(([id]) => !['rename', 'contextmenu', 'sendnext'].includes(id)).map(([id, b]) => [id, b.key]))
 }
 
 /** Two bindings fight when they share a key and their contexts can both hold (either has no `when`, or they are equal). */
@@ -51,17 +86,17 @@ export function conflicts(rules: readonly KeyRule[]): { key: string; commands: s
   })
 }
 
-/** Rules after rebinding `id` to `key` (null = unbind, undefined = back to the default). The new key's bound commands are not touched: the page shows the conflict. */
-export function rebind(rules: readonly KeyRule[], id: string, key: string | null | undefined): KeyRule[] {
+/** Rules after rebinding `id` to `key` (null = unbind, undefined = back to the default; `when` limits where it applies). The new key's bound commands are not touched: the page shows the conflict. */
+export function rebind(rules: readonly KeyRule[], id: string, key: string | null | undefined, when?: string): KeyRule[] {
   const rest = rules.filter((r) => r.command.replace(/^-/, '') !== id)
   if (key === undefined) return rest
-  return [...rest, key === null ? { command: `-${id}`, key: DEFAULT_CHORDS[id] ?? '' } : { command: id, key }]
+  return [...rest, key === null ? { command: `-${id}`, key: DEFAULT_CHORDS[id] ?? '' } : { command: id, key, ...(when?.trim() ? { when: when.trim() } : {}) }]
 }
 
 /** Names for the Settings page; an id missing here shows as its id. */
 export const LABELS: Record<string, string> = {
   ...EXTRA_LABELS, new: 'New tab', open: 'Open anything', settings: 'Settings', stop: 'Stop the current run', stage: 'Split layout', chatkey: 'Chat only layout', fullkey: 'Full layout', details: 'Details tab', dev: 'Dev mode', files: 'Library tab', newnote: 'New note', approval: 'Jump to the waiting approval', code: 'Start a coding session',
-  composer: 'Focus the message box or address', sidebar: 'Hide or show the sidebar', hidesidebar: 'Hide or show the sidebar (second key)', find: 'Find in page', findnext: 'Next find match', findprev: 'Previous find match', findsel: 'Search for the selection', thread: 'New tab (second key)', reopen: 'Reopen closed tab', close: 'Close tab',
+  composer: 'Focus the message box or address', sidebar: 'Hide or show the sidebar', hidesidebar: 'Hide or show the sidebar (second key)', find: 'Find in page or in the thread', findnext: 'Next find match', findprev: 'Previous find match', findsel: 'Search for the selection', thread: 'New tab (second key)', reopen: 'Reopen closed tab', close: 'Close tab',
   layout: 'Cycle layouts', chatonly: 'Chat only (second key)', splitlayout: 'Split (second key)', fulllayout: 'Full (second key)', split: 'Split with previous tab', splitright: 'Split right', splitdown: 'Split below', prevpane: 'Previous pane', nextpane: 'Next pane',
   history: 'History', back: 'Back', forward: 'Forward', prevtab: 'Previous tab', nexttab: 'Next tab', ctrltab: 'Next tab (Ctrl Tab)', ctrltabback: 'Previous tab (Ctrl Shift Tab)', prevbot: 'Previous Bot', nextbot: 'Next Bot',
 }
