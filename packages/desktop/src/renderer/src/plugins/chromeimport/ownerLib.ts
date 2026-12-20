@@ -1,8 +1,7 @@
-import type { OwnerCounts, OwnerProfile, OwnerWant } from '@boathouse/protocol'
+import type { OwnerCounts, OwnerProfile, OwnerSource, OwnerWant } from '@boathouse/protocol'
 
 /** The pure side of the owner's Chrome import sheet and Settings page: fixed copy, counts as words. */
 export const STAYS_LOCAL = 'Stays on this Mac. Bots never see your passwords or logins unless you hand a page to one.'
-export const KEYCHAIN_NOTE = 'macOS will ask for Keychain access to Chrome’s data (cookies and passwords). Choose Allow once if you prefer.'
 export const WANTS: { key: keyof OwnerWant; title: string; sub: string; step: string; done: string }[] = [
   { key: 'cookies', title: 'Logins (cookies)', sub: 'Keeps you signed in on your sites', step: 'Reading cookies…', done: 'Read cookies' },
   { key: 'passwords', title: 'Passwords', sub: 'Sealed with your Mac Keychain; filled on matching sign-in pages, never for Bots', step: 'Reading passwords…', done: 'Read passwords' },
@@ -21,3 +20,11 @@ export const tiles = (c: OwnerCounts, w: OwnerWant): { n: string; l: string }[] 
   [w.cookies && { n: fmt(c.sites), l: 'sites signed in' }, w.passwords && { n: fmt(c.passwords), l: 'passwords' }, w.bookmarks && { n: fmt(c.bookmarks), l: 'bookmarks' }, w.history && { n: fmt(c.history), l: 'pages of history' }].filter((x): x is { n: string; l: string } => !!x)
 /** The steps the progress list shows: what was asked for, in the fixed order main reads them. */
 export const stepsOf = (w: OwnerWant): (typeof WANTS)[number][] => WANTS.filter((x) => w[x.key])
+
+/** Firefox, Zen and Safari bring cookies only. */
+export const COOKIES_ONLY: OwnerWant = { cookies: true, passwords: false, bookmarks: false, history: false }
+/** What macOS will show for this browser: a Keychain prompt (Chromium family), Full Disk Access (Safari) or nothing (Firefox, Zen). */
+export const sourceNote = (s: OwnerSource): string =>
+  s.engine === 'chromium' ? `macOS will ask for Keychain access to ${s.name}’s data (cookies and passwords). Choose Allow once if you prefer. Quit ${s.name} first if the import finds nothing.`
+    : s.engine === 'safari' ? 'Safari’s cookies are protected by macOS: Tabs needs Full Disk Access (System Settings > Privacy & Security). Only cookies come over.'
+      : `${s.name} keeps cookies unencrypted, so macOS asks nothing. Only cookies come over, and not from containers or private windows.`
