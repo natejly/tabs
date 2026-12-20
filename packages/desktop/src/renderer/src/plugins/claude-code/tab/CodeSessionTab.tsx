@@ -37,7 +37,9 @@ import { approvalView, buildRows, needsYou, planTextFor, phaseOf, planAskId, que
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { AgentsRunning } from './AgentsRunning'
+import { PanelPlus } from './PanelPlus'
 import { openSubagentTab } from './subagentTab'
+import { ProactiveAgents } from '../sessions/ProactiveAgents'
 import { subagentModel } from './subagentModel'
 import { Todos } from './Todos'
 import { ElicitCard } from './ElicitCard'
@@ -417,7 +419,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.linkAsk) && <Button size="sm" variant="ghost" data-testid="ct-link-ok" disabled={moving} title={`Keep it running without this computer: link ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`} onClick={() => void confirmIt()}>Link</Button>}
           {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.peerId) && <Button size="sm" variant="ghost" data-testid="ct-move" disabled={moving} onClick={() => void moveIt()}>{moving ? 'Moving…' : `Move to ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`}</Button>}
           {s.cwd && typeof window.desktop?.openInEditor === 'function' && <OpenInEditor file={s.cwd} sessionId={id} remote={filesHere ? undefined : { id: s.machineId ?? 'server', label: s.machineLabel }} />}
-          <span className="ct-actions">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.label}{v.id === 'terminal' && termRunning && <span className="tm-run" role="img" aria-label="A process is running in a terminal" />}</Button>)}<Button size="sm" variant="ghost" icon="terminal" aria-label="Terminal" aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="info" aria-label="Session details" aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
+          <span className="ct-actions">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.label}{v.id === 'terminal' && termRunning && <span className="tm-run" role="img" aria-label="A process is running in a terminal" />}</Button>)}<PanelPlus s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} /><Button size="sm" variant="ghost" icon="terminal" aria-label="Terminal" aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="info" aria-label="Session details" aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
         </div>
         {s.statusLine && <StatusLine text={s.statusLine} />}
         {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
@@ -444,6 +446,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
       )}
       {s.elicit && <div className="ct-ask"><ElicitCard key={s.elicit.id} sessionId={s.id} e={s.elicit} onDone={afterAnswer} /></div>}
+      <ProactiveAgents s={s} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} />
       <AgentsRunning n={agentsUp} models={upModels} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} onOpen={(tid) => { const r = upRows.find((x) => x.id === tid); if (r) openSubagentTab(s, { id: r.id, label: r.summary.replace(/^Subagent /, '') }) }} />
       <Todos todos={todos} />
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}

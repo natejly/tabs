@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { projectEngineOn, type CodeEngineId, codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
+import { projectEngineOn, type CodeEngineId, codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeSetupView, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
 import { errText } from '../api'
 import { revalidateStartCoding, startConfig, startEngines } from '../lib/startCoding'
 import { useCell } from '../lib/swrCell'
@@ -23,6 +23,7 @@ import { Icon, type IconName } from './icons'
 import { AddProjectDialog, type AddProjectMode } from './AddProjectDialog'
 import { CcOptionsToggle, CcStartOptions, checkCc, EMPTY_CC, toCcOptions, useCcCaps, type CcForm } from './CcStartOptions'
 import { scoped } from '../lib/workspace'
+import { chordOf, effective } from '../../../shared/keybindings'
 import { groupName, samePick, startVariant, toggleExtra, type Pick } from '../lib/sendVariants'
 import { showToast } from '../lib/toast'
 import type { OpenItem } from '../lib/stage'
@@ -33,6 +34,7 @@ import './ccstartoptions.css'
 
 const KEY = 'boathouse.newtab.coding'
 const ADD = '__add__'
+const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 const SCRATCH = 'scratch' // the server's SCRATCH_REPO: coding in a fresh folder with no project
 /** An effort the engine offers at start (Claude Code: low to max). */
 type StartEffort = NonNullable<CodeEngineView['efforts']>[number]
@@ -42,7 +44,9 @@ const clean = (p: Prefs): Prefs => (p.mode === 'act' ? { ...p, mode: undefined }
 const load = (): Prefs => { try { return clean(JSON.parse(localStorage.getItem(scoped(KEY)) ?? '{}') as Prefs) } catch { return {} } }
 const keep = (p: Prefs): void => { try { localStorage.setItem(scoped(KEY), JSON.stringify(clean(p))) } catch { /* private window: the choices just are not remembered */ } }
 /** `/clear` in a session: set the start box up with that session's repo, engine, model and (non-Skip) mode, to type the next prompt into. */
-export function primeStartBox(o: { repoId: string; engine: string; botId?: string; model?: string; mode?: PermissionStep }): void {
+let primedWt: string | undefined // a worktree path to start in, taken by the next box that lists the project's worktrees
+export function primeStartBox(o: { repoId: string; engine: string; botId?: string; model?: string; mode?: PermissionStep; worktree?: string }): void {
+  primedWt = o.worktree
   const p = load()
   keep({ ...p, repoId: o.repoId, engine: o.engine, engineBot: o.botId, ...(o.mode ? { mode: o.mode } : {}), models: { ...p.models, ...(o.model ? { [o.engine]: o.model } : {}) } })
 }
@@ -236,7 +240,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     setPickedWt(undefined); setWts([])
     if (!repoIdNow) return
     let live = true
-    void codeApi.worktrees(repoIdNow).then((l) => { if (live) setWts(l.slice(1)) }).catch(() => undefined)
+    void codeApi.worktrees(repoIdNow).then((l) => { if (live) { setWts(l.slice(1)); if (primedWt && l.some((w) => w.path === primedWt)) { setPickedWt(primedWt); primedWt = undefined } } }).catch(() => undefined)
     return () => { live = false }
   }, [repoIdNow])
   const scratch = prefs.repoId === SCRATCH && (!machine || machine.server) // a scratch folder is made on the server's computer
@@ -250,6 +254,25 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const continuing = ccOn && cc.continueLatest && !scratch // the latest conversation lives in the checkout itself (the server refuses a new worktree)
   const workspace = away ? 'current' : effectiveWorkspace(repo, continuing ? 'current' : pickedWs ?? repo?.defaults?.workspace ?? engine?.defaultWorkspace ?? 'current')
   const existingWt = away || continuing ? undefined : wts.find((w) => w.path === pickedWt)
+  const canSwitch = !scratch && !plain && !away && !continuing
+  useEffect(() => { // Mod+Shift+X (T3 mod+shift+x): flip New worktree / Current checkout, leaving an existing-worktree pick for the chip
+    const rules = settings.keybindings ?? []
+    const onKey = (e: KeyboardEvent): void => {
+      if (!canSwitch || chordOf(e, MAC) !== effective(rules).wsmode?.key) return
+      e.preventDefault(); setPickedWt(undefined); setWorkspace(workspace === 'new' ? 'current' : 'new')
+    }
+    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey)
+  }, [canSwitch, workspace, settings.keybindings])
+  const [pickedBase, setBase] = useState<string | undefined>(undefined) // a branch to start the new worktree from; undefined = the project's base
+  const [refs, setRefs] = useState<string[]>([])
+  const [setupId, setSetupId] = useState<string | null>(null) // the start in flight: its worktree setup is polled and can be cancelled
+  const [setup, setSetup] = useState<CodeSetupView | null>(null)
+  useEffect(() => { setBase(undefined); setRefs([]); if (!repoIdNow) return; let live = true; void codeApi.repoRefs(repoIdNow).then((r) => { if (live) setRefs(r) }).catch(() => undefined); return () => { live = false } }, [repoIdNow])
+  useEffect(() => {
+    if (!setupId) { setSetup(null); return }
+    const t = setInterval(() => void codeApi.setupView(setupId).then(setSetup).catch(() => undefined), 500)
+    return () => clearInterval(t)
+  }, [setupId])
   const lastModel = engine ? prefs.models?.[engine.id] : undefined
   const [modelTouched, setModelTouched] = useState(false) // a model picked in this box beats the project's default
   const projModel = engine?.id === 'claude-code' && !modelTouched ? repo?.defaults?.model : undefined
@@ -326,6 +349,8 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     if (ccOn && ccBad) { setCcOpen(true); setErr(CC_FIX); return }
     const ccOpts = ccOn ? toCcOptions(cc) : undefined
     setBusy(true); setErr(null)
+    const sid = crypto.randomUUID()
+    setSetupId(sid)
     try {
       const once = (eng: string, mdl: string | undefined, decides: boolean | undefined, stg: string | undefined) => codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: eng, ...(mdl ? { model: mdl } : {}), ...(effort && eng === engine.id ? { effort } : {}), ...(ccOpts && eng === engine.id ? { cc: ccOpts } : {}), ...(!decides ? { mode } : {}), ...(scratch ? {} : existingWt ? { workspace: 'current' as const, worktreePath: existingWt.path } : { workspace }), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(stg && att.ids.length ? { stage: stg, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
       const r = await once(engine.id, model, engine.decides, stage.current)
@@ -341,9 +366,9 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
       set({ repoId: repo?.id ?? SCRATCH, engine: engine.id, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
       if (background) showToast(`Started ${r.title ?? 'a session'} in the background`, { action: { label: 'Open', run: () => onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title }) } }) // the box stays, ready for the next prompt
       else onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
-      setText(''); setPlan(false); setBusy(false); att.clear(); att.setNotice(null); stage.current = newStage() // the files went with the session
+      setSetupId(null); setText(''); setPlan(false); setBusy(false); att.clear(); att.setNotice(null); stage.current = newStage() // the files went with the session
       setCc(EMPTY_CC); setCcOpen(false) // like Plan first, the options were for that start
-    } catch (e) { setErr(errText(e)); setBusy(false); void revalidateStartCoding(true); setRemoteTick((t) => t + 1) } // a refused start (an engine that is no longer ready) also means the list shown was old: refresh it now
+    } catch (e) { setSetupId(null); setErr(errText(e)); setBusy(false); void revalidateStartCoding(true); setRemoteTick((t) => t + 1) } // a refused start (an engine that is no longer ready) also means the list shown was old: refresh it now
   }
   /** One command, from the menu or typed whole. Boathouse's own act here; the engine's own and skills start the session with `/<name> args` as its first message. */
   const run = async (c: CodeCommand, arg: string, typed: string): Promise<void> => {
@@ -431,6 +456,9 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
       <div className="ncs-context">
         <CtxChip name={`Project: ${scratch ? 'No Repo' : repo?.label ?? 'No Repo'}`} text={scratch || !repo ? 'No Repo' : repo.label} items={repoItems} />
         <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : plain ? 'Current folder' : existingWt ? (existingWt.branch ? `On ${existingWt.branch}` : 'Existing worktree') : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
+        {!scratch && !plain && !away && !existingWt && !continuing && workspace === 'new' && refs.length > 0 && (
+          <CtxChip name={`Base branch: ${pickedBase ?? repo?.base ?? 'project default'}`} text={pickedBase ?? repo?.base ?? 'default'} items={[{ label: `Project default${repo?.base ? ` (${repo.base})` : ''}`, desc: 'The base set for this project', checked: !pickedBase, onSelect: () => setBase(undefined) }, 'sep' as const, ...refs.slice(0, 40).map((r): MenuEntry => ({ label: r, checked: pickedBase === r, onSelect: () => setBase(r) }))]} />
+        )}
         {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label="Plan first is on. Turn off" tip="Plan first, then wait for your approval. Click to turn off" onClick={() => setPlan(false)}>Plan first<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">With {bots.find((a) => a.id === withBot)?.name ?? 'a Bot'}</span>}
         <span className="grow" />
@@ -457,6 +485,12 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         <input ref={pickFile} type="file" multiple hidden data-testid="ncs-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
         {plain && !scratch && <p className="ncs-note" role="status" data-testid="ncs-plain">{PLAIN_NOTE}</p>}
         {engine?.decides && workspace === 'current' && !scratch && <p className="ncs-warn" role="status" data-testid="ncs-warn"><Icon name="warn" size={14} />{decidesSentence(engine.label)} This runs in your current checkout.</p>}
+        {busy && setup && !setup.finished && (
+          <div className="ncs-setup row gap" role="status" data-testid="ncs-setup">
+            <span className="grow"><b>{setup.stages.find((x) => x.state === 'running')?.label ?? 'Preparing'}</b> <span className="hint mono">{setup.tail ?? ''}</span> {setup.percent}%</span>
+            <Button type="button" size="sm" variant="ghost" data-testid="ncs-setup-cancel" disabled={setup.cancelled} onClick={() => setupId && void codeApi.setupCancel(setupId).catch(() => undefined)}>{setup.cancelled ? 'Cancelling' : 'Cancel'}</Button>
+          </div>
+        )}
         <div className="ncs-bar">
           <PlusMenu items={plusItems} />
           <span className="grow" />
