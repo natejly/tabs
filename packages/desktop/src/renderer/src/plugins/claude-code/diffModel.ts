@@ -92,3 +92,6 @@ export const matchLines = (lines: { text: string }[], q: string): number[] => {
   const n = q.toLowerCase()
   return n ? lines.flatMap((l, i) => (l.text.toLowerCase().includes(n) ? [i] : [])) : []
 }
+
+/** Where the editor should open: the first added line, if the patch has one. */
+export const firstChangedLine = (lines: DiffLine[]): { line: number } | undefined => { const n = lines.find((l) => l.kind === 'add' && l.no)?.no; return n ? { line: n } : undefined }
