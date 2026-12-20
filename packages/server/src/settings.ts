@@ -63,6 +63,8 @@ const patchSchema = z
     radius: z.enum(['default', 'sharp', 'round']),
     chatWidth: z.enum(['narrow', 'default', 'wide']),
     stageSide: z.enum(['right', 'left']),
+    liquidGlass: z.boolean(),
+    glassOpacity: z.number().int().min(40).max(100),
     searchEngine: z.enum(SEARCH_ENGINES.map((e) => e.id) as [SearchEngineId, ...SearchEngineId[]]),
     messageBubbles: z.enum(['auto', 'on', 'off']),
     showBotToolCalls: z.boolean(),
@@ -82,6 +84,8 @@ const patchSchema = z
     pluginCatalog: z.string().max(300),
     allowUnsignedPlugins: z.boolean(),
     allowWebhooks: z.boolean(),
+    routineGateScripts: z.boolean(),
+    agentSchedules: z.boolean(),
     toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
     capabilities: z.record(z.enum(SLOT_IDS), z.string().regex(/^[a-z0-9-]{1,40}$/)),
     budget: z
@@ -285,6 +289,8 @@ export class SettingsStore {
       activity: { enabled: s.activity?.enabled ?? DEFAULT_SETTINGS.activity.enabled }, // the old activity.model was folded into the Background model
       assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, ...d?.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
       stageSide: s.stageSide === 'left' ? 'left' : 'right',
+      liquidGlass: s.liquidGlass !== false,
+      glassOpacity: Math.min(100, Math.max(40, Math.round(Number(s.glassOpacity) || DEFAULT_SETTINGS.glassOpacity))),
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) !== false, // one `showToolCalls` switch used to cover both surfaces
       showCodeToolCalls: (s.showCodeToolCalls ?? s.showToolCalls) !== false,
