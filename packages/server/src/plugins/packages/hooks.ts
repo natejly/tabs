@@ -11,7 +11,7 @@ const sub = (v: unknown, vars: Record<string, string>): unknown =>
   : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sub(x, vars)]))
   : v
 
-/** Run a package's hooks for a run event on its own MCP servers. Same gates as a model call; results are discarded; never throws. */
+/** Run a package's hooks for a run event on its own MCP servers. Same gates as a model call (a tool set to Ask or Block does not run); results are discarded; never throws. */
 export async function runHooks(ctx: Ctx, row: Installed, e: RunEvent): Promise<void> {
   const vars = { hook_event_name: e.event, session_id: e.sessionId, turn_id: e.turnId, agent_id: e.agentId }
   await Promise.all((row.hooks?.[e.event] ?? []).flatMap((g) => g.hooks).map(async (h) => {
@@ -29,6 +29,7 @@ export async function runHooks(ctx: Ctx, row: Installed, e: RunEvent): Promise<v
         : !t || !name ? 'tool not approved'
         : sendLike({ name: t.name, description: t.description, write: true }) ? 'send-like tool'
         : ctx.settings.get().toolPolicy[name] === 'block' ? 'tool blocked'
+        : ctx.plugins.policy(`mcp:${id}`, name) !== 'allow' ? 'tool is set to Ask' // no card can be shown for a hook, so only a tool the owner set to Allow runs from one
         : ''
       if (skip) { log.warn('mcp', `[mcp] hook ${row.id} ${e.event} ${h.server}.${h.tool} skipped: ${skip}`); return }
       const r = await callHook(ctx, id, h.tool, sub(h.input ?? {}, vars) as Record<string, unknown>, (h.timeout ? h.timeout * 1000 : hookLimits.defaultMs))

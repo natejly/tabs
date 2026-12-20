@@ -555,6 +555,28 @@ test('B: a failed tab lookup or the 6-tab cap refuses tab_new and closes nothing
   } finally { await x.done() }
 })
 
+test('mcp-packages-11: the 6-tab cap is checked again after the card wait, and parallel opens cannot both take the last slot', async () => {
+  const x = await rig()
+  try {
+    const c = await x.client(0)
+    assert.equal((await x.call(c, { action: 'navigate', url: OK })).isError, false) // t1 (the Bot's chat tab) and this session's tab: 2 of 6
+    const q = x.call(c, { action: 'tab_new', url: NEW }) // asks: the count taken before the card is stale when it is answered
+    await waitFor(() => x.pending().length === 1)
+    for (const id of ['t2', 't3', 't4', 't5']) x.tabs.set(id, { targetId: id, type: 'page', title: 'Bot ' + id, url: OK + id }) // the Bot fills the cap meanwhile
+    const keep = [...x.tabs.keys()].join(',')
+    allow(x)
+    errs(await q, /already has 6 tabs/)
+    assert.equal([...x.tabs.keys()].join(','), keep, 'nothing was closed to make room')
+    assert.ok(!x.log.some((l) => l.startsWith('Target.closeTarget')))
+    // one free slot, two opens at once: one wins, the other is refused
+    x.tabs.delete('t5')
+    const rs = await Promise.all([x.call(c, { action: 'tab_new', url: OK + 'a' }), x.call(c, { action: 'tab_new', url: OK + 'b' })])
+    assert.equal(rs.filter((r) => !r.isError).length, 1, rs.map((r) => r.text).join(' | '))
+    assert.equal(rs.filter((r) => r.isError && /already has 6 tabs/.test(r.text)).length, 1)
+    assert.ok(!x.log.some((l) => l.startsWith('Target.closeTarget')))
+  } finally { await x.done() }
+})
+
 test('A04: a tab_new whose page fails to load closes its tab, so retries never fill the 6-tab cap (browser-agent-01)', async () => {
   const x = await rig()
   try {
