@@ -253,6 +253,8 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (menu && appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ type: 'separator' }), () => new MenuItem({ label: 'Dev mode', accelerator: 'CmdOrCtrl+Alt+Shift+D', registerAccelerator: false, click: () => navigate('dev:toggle') }))) Menu.setApplicationMenu(menu)
     // View > Toggle Sidebar: hides the rail (the renderer owns the state; the label can't track it).
     if (menu && appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+B', registerAccelerator: false, click: () => navigate('rail:toggle') }))) Menu.setApplicationMenu(menu)
+    // Edit > Paste as Text (⌘⇧V): plain-text paste into the focused field (the role acts on whichever window has focus).
+    if (menu && appendToMenu(menu.items, 'editMenu', () => new MenuItem({ label: 'Paste as Text', role: 'pasteAndMatchStyle', accelerator: 'CmdOrCtrl+Shift+V' }))) Menu.setApplicationMenu(menu)
     // Help > Reveal logs: where server.log and the desktop log live, for bug reports.
     const help = menu?.items.find((i) => i.role === 'help')?.submenu
     if (menu && help) {
