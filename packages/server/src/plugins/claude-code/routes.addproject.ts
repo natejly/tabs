@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { beginClone, createProject, initProject, publishProject } from './addproject.js'
+import { beginClone, createProject, githubRepos, initProject, publishProject } from './addproject.js'
 import { cancelClone, cloneParent, getClone, listClones } from './clonejobs.js'
 import { safeDir } from './routes.sessions.js'
 
@@ -31,6 +31,7 @@ export function addProjectRoutes(app: Hono, ctx: Ctx): void {
     const p = cloneParent(c.req.param('id'))
     return c.json(getClone(beginClone(ctx, p.url, p.parent, safeDir).id), 202)
   })
+  app.get('/api/claude-code/repos/github', async (c) => { const no = denyNonOwner(c); return no ?? c.json({ repos: await githubRepos() }) })
   app.post('/api/claude-code/repos/create', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Create)

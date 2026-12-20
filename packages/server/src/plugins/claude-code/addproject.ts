@@ -95,3 +95,13 @@ export async function publishProject(ctx: Ctx, id: string, visibility: 'private'
     return { ok: true as const, output: String(out.stdout).trim().slice(0, 500) }
   } catch (e) { return fail('Publish failed', e) }
 }
+
+/** The signed-in gh account's repositories, for the clone picker (T3 "connected source-control provider"). Empty when gh is missing or signed out. */
+export async function githubRepos(): Promise<{ name: string; description: string; private: boolean }[]> {
+  if (await ghProblem()) return []
+  try {
+    const out = await ghEnv.execFile('gh', ['repo', 'list', '--limit', '100', '--json', 'nameWithOwner,description,isPrivate'], { timeout: 30_000, maxBuffer: 2 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } })
+    const rows = JSON.parse(String(out.stdout)) as { nameWithOwner?: unknown; description?: unknown; isPrivate?: unknown }[]
+    return rows.filter((r) => typeof r.nameWithOwner === 'string' && /^[\w.-]+\/[\w.-]+$/.test(r.nameWithOwner)).map((r) => ({ name: r.nameWithOwner as string, description: typeof r.description === 'string' ? r.description.slice(0, 120) : '', private: r.isPrivate === true }))
+  } catch { return [] }
+}

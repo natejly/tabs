@@ -33,6 +33,7 @@ export const codeApi = {
   /** Add a project (P25), server's own computer, owner only. Each answers like addRepo. */
   cloneRepo: (url: string) => req<CloneSnapshot>('POST', `${B}/repos/clone`, { url }),
   cloneStatus: (id: string) => req<{ clones: CloneSnapshot[] }>('GET', `${B}/repos/clones`).then((r) => r.clones.find((c) => c.id === id)),
+  githubRepos: () => req<{ repos: { name: string; description: string; private: boolean }[] }>('GET', `${B}/repos/github`).then((r) => r.repos),
   cancelClone: (id: string) => req<CloneSnapshot>('POST', `${B}/repos/clones/${encodeURIComponent(id)}/cancel`),
   retryClone: (id: string) => req<CloneSnapshot>('POST', `${B}/repos/clones/${encodeURIComponent(id)}/retry`),
   createRepo: (name: string, remote?: 'private' | 'public') => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/create`, { name, ...(remote ? { remote } : {}) }),
