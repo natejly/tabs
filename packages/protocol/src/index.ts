@@ -2167,6 +2167,17 @@ export interface DownloadRow {
   openable: boolean
   viewable: boolean
   retryable: boolean
+  /** A running download the owner paused (it can be resumed). */
+  paused: boolean
+  /** Files of this type open by themselves when they finish ("Always open files of this type"). */
+  alwaysOpen: boolean
+}
+/** The owner's download choices, kept on this computer (main/downloads.ts). */
+export interface DownloadPrefs {
+  /** Ask where to save each file (a native Save panel) instead of saving into Downloads. */
+  ask: boolean
+  /** Extensions that open when they finish. Only types the open allowlist accepts. */
+  alwaysOpen: string[]
 }
 
 /** Why the home server could not be reached (desktop main probe). */
@@ -2313,15 +2324,21 @@ export interface DesktopApi {
     shot(guestId: number, x: number, y: number, w: number, h: number): Promise<{ ok: true; png: string; width: number; height: number } | { ok: false }>
     /** The wheel over the pick overlay, passed to the page under it. */
     pickWheel(guestId: number, x: number, y: number, dx: number, dy: number): void
+    /** Live style tweak on the page under annotation (P91): `read` the computed values, `set` one checked property inline, `revert` all. Values are computed strings, never trusted. */
+    style(guestId: number, mode: 'read' | 'set' | 'revert', selector?: string, property?: string, value?: string): Promise<{ ok: true; values: Record<string, string>; previous?: string } | { ok: false }>
     /** A page asked for camera, microphone, location, notifications or the clipboard: the host shows the prompt. `onPermissionEnd` = the request is over (tab left, timed out). */
     onPermission(cb: (e: { reqId: string; guestId: number; origin: string; kinds: SitePermKind[] }) => void): () => void
     onPermissionEnd(cb: (e: { reqId: string }) => void): () => void
     /** An owner page was granted pointer lock (no end signal exists for a webview): the host shows a timed "Press Esc to exit". */
     onPointerLock(cb: (e: { guestId: number }) => void): () => void
+    /** A page was allowed the camera, microphone or screen: its tab shows the recording dot until it navigates. */
+    onCapture(cb: (e: { guestId: number; kinds: string[] }) => void): () => void
     /** true/false = the owner chose (remembered); 'once' = allowed this time only (Allow this time); null = closed without choosing (denied once, not remembered). */
     permissionAnswer(reqId: string, allow: boolean | 'once' | null): Promise<void>
     /** Clears the cookies, storage and cache the owner's browser holds for one site (site-info bubble). */
     clearSiteData(origin: string, profile?: string): Promise<void>
+    /** Empties a profile's HTTP cache (all sites: Chromium keeps one cache per profile). */
+    clearCache(profile?: string): Promise<void>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
   }
   /** Browser profiles (main/webProfiles.ts): the named ones and which one new tabs open in. Default and Private are built in and not in `list`. */
@@ -2340,6 +2357,13 @@ export interface DesktopApi {
     list(): Promise<DownloadRow[]>
     onChange(cb: (rows: DownloadRow[]) => void): () => void
     cancel(id: string): Promise<void>
+    pause(id: string): Promise<boolean>
+    resume(id: string): Promise<boolean>
+    /** Turn "Always open files of this type" on or off for the type of this download. */
+    alwaysOpen(id: string, on: boolean): Promise<boolean>
+    prefs(): Promise<DownloadPrefs>
+    setAsk(on: boolean): Promise<DownloadPrefs>
+    forgetType(ext: string): Promise<DownloadPrefs>
     remove(id: string): Promise<void>
     clear(): Promise<void>
     retry(id: string): Promise<boolean>

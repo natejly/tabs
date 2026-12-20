@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { launchOf } from '../claude-code/enginelaunch.js'
 import { StringDecoder } from 'node:string_decoder'
 import { randomUUID } from 'node:crypto'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -107,7 +108,8 @@ export function grokQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asy
     interrupting = false
     stopRequested = false
     tripped = undefined
-    const bin = away ? 'grok' : deps.resolve() // on another computer the daemon looks the name up there
+    const ln = away ? { env: {}, args: [] as string[], bin: undefined } : launchOf(ctx, rec)
+    const bin = away ? 'grok' : ln.bin ?? deps.resolve() // on another computer the daemon looks the name up there
     if (!bin) { init(false); return result({ error: NOT_INSTALLED }) }
     const access = accessOf(rec, options)
     const force = access === 'force'
@@ -131,6 +133,7 @@ export function grokQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asy
     if (closed) return
     if (stopRequested) { stopRequested = false; init(false); return result({ empty: true }) }
     const argv = buildArgs({ prompt: words, ...(pick.model ? { model: pick.model } : {}), ...(chatId ? { resumeId: chatId } : {}), access, cwd })
+    if (ln.args.length) argv.splice(argv.length - 2, 0, ...ln.args) // before `-- <prompt>`
     let run: Run
     if (away) {
       try { run = await startRemoteEngine(ctx, rec, { command: bin, args: argv, cwd, env: remoteEnv(grokEnv, { home: awayHome! }), closeStdin: true, ...(options.stderr ? { onStderr: options.stderr } : {}) }) } catch (e) { return result({ error: `Grok could not be started on ${machineLabel(ctx, away)}: ${errMsg(e)}` }) }
@@ -138,7 +141,7 @@ export function grokQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asy
       if (stopRequested) { stopRequested = false; run.kill(); init(false); return result({ empty: true }) }
     } else {
       let child: ChildProcess
-      try { child = deps.spawn(bin, argv, { cwd, env: grokEnv(env), detached: true, stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { return result({ error: `Grok could not be started: ${errMsg(e)}` }) }
+      try { child = deps.spawn(bin, argv, { cwd, env: { ...grokEnv(env), ...ln.env }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { return result({ error: `Grok could not be started: ${errMsg(e)}` }) }
       child.on('error', (e) => options.stderr?.(`Grok: ${e.message}\n`)) // a spawn failure is an `error` event, not a throw: unhandled, it takes the whole server down
       if (!child.pid) return result({ error: `Grok could not be started. Check that ${bin} runs and that the folder ${cwd} exists.` })
       rec.pid = child.pid
