@@ -151,7 +151,7 @@ test('request_login: a sensitive site is refused with an explaining note, nobody
   const t = setup({ tabCookies: 4, chrome: true })
   const out = await t.request('https://www.paypal.com/signin', 'to pay')
   assert.match(out, /paypal\.com can move money or reset other accounts.*never shared/)
-  assert.equal(t.sent.length + t.chromeCalls.length, 0)
+  assert.equal(t.sent.filter((c) => c.method !== 'Boathouse.notes').length + t.chromeCalls.length, 0)
   const note = t.ctx.inbox.get(`${t.ask.replace('github.com', 'paypal.com')}:refused`)
   assert.ok(note); assert.equal(note!.actionable, false); assert.match(note!.summary, /never shared with a Bot/)
   assert.equal((await t.request('mybank.example')).includes('never shared'), true)

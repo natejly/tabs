@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
 import { buildRows, dividerOf } from '../renderer/src/plugins/claude-code/tab/model'
-import { activeMark, markAt, turnMarks } from '../renderer/src/plugins/claude-code/tab/turnRail'
+import { activeMark, markAt, turnMarks } from '../renderer/src/plugins/claude-code/tab/turnMarks'
 
 let n = 1000
 const ev = (e: Record<string, unknown>): CodeEvent => ({ seq: ++n, at: n * 1000, ...e }) as unknown as CodeEvent

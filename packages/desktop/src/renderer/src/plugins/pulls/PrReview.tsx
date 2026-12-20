@@ -11,6 +11,7 @@ import { HandoffMenu } from './PrCheckout'
 import type { PrRef } from './handoff'
 import { codeWrapDefault } from '../../lib/codeWrap'
 import { t } from '../../../../shared/i18n'
+import { t as tr } from '../../../../shared/i18n'
 
 const draftKey = (url: string): string => `tabs.pulls.drafts:${url}`
 /** Pending line comments live on this device until the review is submitted. */
@@ -42,7 +43,7 @@ function Editor({ initial = '', label, onSave, onCancel }: { initial?: string; l
   return (
     <div className="pr-edit">
       <textarea className="input" aria-label={label} rows={3} autoFocus value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && t.trim()) onSave(t.trim()); if (e.key === 'Escape') onCancel() }} />
-      <div className="pr-bar"><Button size="sm" disabled={!t.trim()} onClick={() => onSave(t.trim())}>{t('Save')}</Button><Button size="sm" variant="secondary" onClick={onCancel}>{t('Cancel')}</Button></div>
+      <div className="pr-bar"><Button size="sm" disabled={!t.trim()} onClick={() => onSave(t.trim())}>{tr('Save')}</Button><Button size="sm" variant="secondary" onClick={onCancel}>{tr('Cancel')}</Button></div>
     </div>
   )
 }
@@ -52,19 +53,19 @@ function ThreadView({ t, pr, act, busy }: { t: Thread; pr: PrRef; act(b: Paramet
   const [reply, setReply] = useState(false)
   const [edit, setEdit] = useState<string | null>(null)
   const items = t.comments.map((c) => ({ who: c.who, body: c.body, path: t.path, line: t.line }))
-  if (!shown) return <div className="pr-bar"><span className="pr-badge">{t('resolved')}</span><span className="pr-meta">{t.comments[0]?.who}: {t.comments[0]?.body.slice(0, 80)}</span><Button size="sm" variant="ghost" onClick={() => setShown(true)}>{t('Show')}</Button></div>
+  if (!shown) return <div className="pr-bar"><span className="pr-badge">{tr('resolved')}</span><span className="pr-meta">{t.comments[0]?.who}: {t.comments[0]?.body.slice(0, 80)}</span><Button size="sm" variant="ghost" onClick={() => setShown(true)}>{tr('Show')}</Button></div>
   return (
     <div className="pr-item" data-testid="pr-thread">
       {t.comments.map((c) => (
         <div key={c.id}>
-          <div className="pr-item-head"><strong>{c.who || t('Someone')}</strong><span className="pr-meta">{c.at.slice(0, 16).replace('T', ' ')}</span>{c.canEdit && edit !== c.id && <Button size="sm" variant="ghost" onClick={() => setEdit(c.id)}>{t('Edit')}</Button>}</div>
-          {edit === c.id ? <Editor initial={c.body} label={t('Edit comment')} onCancel={() => setEdit(null)} onSave={(b) => { setEdit(null); act({ kind: 'edit', id: c.id, body: b }) }} /> : <PlainMarkdown text={c.body} />}
+          <div className="pr-item-head"><strong>{c.who || tr('Someone')}</strong><span className="pr-meta">{c.at.slice(0, 16).replace('T', ' ')}</span>{c.canEdit && edit !== c.id && <Button size="sm" variant="ghost" onClick={() => setEdit(c.id)}>{tr('Edit')}</Button>}</div>
+          {edit === c.id ? <Editor initial={c.body} label={tr('Edit comment')} onCancel={() => setEdit(null)} onSave={(b) => { setEdit(null); act({ kind: 'edit', id: c.id, body: b }) }} /> : <PlainMarkdown text={c.body} />}
         </div>
       ))}
-      {reply ? <Editor label={t('Reply')} onCancel={() => setReply(false)} onSave={(b) => { setReply(false); act({ kind: 'reply', id: t.id, body: b }) }} /> : (
+      {reply ? <Editor label={tr('Reply')} onCancel={() => setReply(false)} onSave={(b) => { setReply(false); act({ kind: 'reply', id: t.id, body: b }) }} /> : (
         <div className="pr-bar">
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setReply(true)}>{t('Reply')}</Button>
-          {t.canResolve && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ kind: t.resolved ? 'unresolve' : 'resolve', id: t.id })}>{t.resolved ? t('Unresolve') : t('Resolve')}</Button>}
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setReply(true)}>{tr('Reply')}</Button>
+          {t.canResolve && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ kind: t.resolved ? 'unresolve' : 'resolve', id: t.id })}>{t.resolved ? tr('Unresolve') : tr('Resolve')}</Button>}
           <HandoffMenu pr={pr} items={items} />
         </div>
       )}
@@ -162,7 +163,7 @@ export function PrFiles({ d, toast, onSubmitted }: { d: Detail; toast(m: string)
       {elsewhere.length > 0 && (
         <div className="pr-edit" aria-label={t('Conversations not on this diff')}>
           <strong>{t('Other conversations')}</strong>
-          {elsewhere.map((t) => <div key={t.id}><span className="pr-meta">{t.path}{t.line ? `:${t.line}` : ''}{t.outdated ? t(' (outdated)') : ''}</span><ThreadView t={t} pr={pr} act={act} busy={busy} /></div>)}
+          {elsewhere.map((t) => <div key={t.id}><span className="pr-meta">{t.path}{t.line ? `:${t.line}` : ''}{t.outdated ? tr(' (outdated)') : ''}</span><ThreadView t={t} pr={pr} act={act} busy={busy} /></div>)}
         </div>
       )}
       {form && <ReviewForm d={d} drafts={drafts} onClose={() => setForm(false)} onDone={() => { setForm(false); setDrafts([]); toast(t('Review submitted')); onSubmitted() }} toast={toast} />}
