@@ -64,6 +64,9 @@ function Shell() {
   useForwardedKeys()
   const color = botColorOf(selected ?? undefined)
   const botVars = useMemo(() => botStyle(color), [color])
+  // The OS window title (Mission Control, Cmd+Tab, Windows taskbar) follows the open Bot or crew.
+  const chatName = view === 'chat' ? (selectedCrew?.name ?? selected?.name) : undefined
+  useEffect(() => { document.title = chatName ? `${chatName} - Tabs` : 'Tabs' }, [chatName])
   // An unfocused window pauses every CSS animation (html.blurred in styles.css): idle avatars otherwise burn CPU and GPU in the background.
   useEffect(() => {
     const el = document.documentElement
