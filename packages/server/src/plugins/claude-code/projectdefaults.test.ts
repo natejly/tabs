@@ -20,3 +20,9 @@ test('an engine switched off for a project is refused, others are not', () => {
 test('a project switches servers off and leaves the rest', () => {
   assert.deepEqual(dropOff({ a: { enabled: false }, ghost: { enabled: true } }, { a: 1, keep: 3 }), { keep: 3 })
 })
+
+test('a project may override response streaming, with the two values the Chat setting has', () => {
+  assert.equal(ProjectDefaultsSchema.safeParse({ responseStreaming: 'paragraph' }).success, true)
+  assert.equal(ProjectDefaultsSchema.safeParse({ responseStreaming: 'full' }).success, true)
+  assert.equal(ProjectDefaultsSchema.safeParse({ responseStreaming: 'live' }).success, false)
+})

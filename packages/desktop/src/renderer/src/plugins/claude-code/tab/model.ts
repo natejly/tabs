@@ -68,7 +68,7 @@ export type Row =
 
 const tokens = (v: string): string => { const n = Number(v); return Number.isFinite(n) && n >= 1000 ? `${Math.round(n / 1000)}k` : v }
 /** A break or lifecycle event in the conversation drawn as a divider: `open` = a session to Open chat, `limit` = a usage-limit wait (Resume now while it holds), `pending` = still going (folds into the result that follows). */
-export type Divider = { text: string; detail?: string; open?: string; openParent?: true; limit?: true; pending?: true }
+export type Divider = { text: string; detail?: string; open?: string; openParent?: true; limit?: true; pending?: true; /** T3's worktree setup card: the action, how it went and the tail of its output. */ setup?: { state: 'running' | 'done' | 'failed'; log?: string } }
 /** A server note that marks a break in the conversation, as a divider (the same texts clearctx.ts, sdkmsgs.ts, handoff.ts, delegate.ts and runner.ts write). */
 export function dividerOf(text: string): Divider | undefined {
   let m = /^Conversation compacted \(([^)]*)\): (\S+) \u2192 (\S+) tokens/.exec(text)
@@ -83,7 +83,7 @@ export function dividerOf(text: string): Divider | undefined {
   if ((m = /^Forked into session (\S+) \((.*)\)\.$/.exec(text))) return { text: 'Conversation fork', detail: m[2]!, open: m[1]! }
   if ((m = /^Started by session "([\s\S]*)"$/.exec(text))) return { text: 'Created thread', detail: m[1]!, openParent: true } // a helper's first row: the session that started it
   if ((m = /^Worktree ready: (\S+) in (.+)$/.exec(text))) return { text: 'Worktree created', detail: m[1]! }
-  if ((m = /^Worktree setup \u00b7 ([^\n]*)/.exec(text))) return { text: 'Worktree setup', detail: m[1]! }
+  if ((m = /^Worktree setup \u00b7 ([^\n]*)(?:\n([\s\S]*))?$/.exec(text))) return { text: 'Worktree setup', detail: m[1]!, setup: { state: /: running/.test(m[1]!) ? 'running' : /: done/.test(m[1]!) ? 'done' : 'failed', ...(m[2]?.trim() ? { log: m[2].trim() } : {}) } }
 }
 /** A result divider takes the "Compacting" one right before it (and its reason): one row says what happened. */
 export function pushDivider(rows: Row[], seq: number, d: Divider): void {
