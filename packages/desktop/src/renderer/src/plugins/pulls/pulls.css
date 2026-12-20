@@ -1,0 +1,8 @@
+.pr { display: flex; flex-direction: column; height: 100%; gap: var(--s-3); padding: var(--s-3); min-height: 0; }
+.pr-bar { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.pr-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--s-2); }
+.pr-row { display: flex; flex-direction: column; gap: 2px; padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--r-3, 8px); background: none; text-align: left; cursor: pointer; color: inherit; }
+.pr-row:hover { background: var(--hover, rgba(127, 127, 127, 0.1)); }
+.pr-meta { color: var(--text-dim, var(--muted)); font-size: 12px; }
+.pr-desc { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pr-tl { display: flex; flex-direction: column; gap: var(--s-1); }
