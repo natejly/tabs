@@ -29,6 +29,7 @@ import { CANVAS_CSP, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
 import { isWidgetUrl, themeById, THEMES } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
+import { showPermissionHelper } from './permHelper'
 import { filesState, micState, notifState } from './permsProbe'
 import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
@@ -76,7 +77,7 @@ async function htmlToPdf(html: string): Promise<Buffer> {
 
 export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
 /** A chat, session or tab window runs the app, so it may call what the main window may, except what describes the main window itself (its visible chat, its coding tabs) or changes where the app runs. */
-export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode', 'desktop:setRemoteOnly'])
+export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode', 'desktop:setRemoteOnly', 'snapShot:getSettings', 'snapShot:setSettings', 'snapShot:capture', 'snapShot:permissions'])
 
 export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
 
@@ -274,6 +275,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     const url = privacyPaneUrl(pane)
     if (!url) throw new Error('Unsupported pane')
     await shell.openExternal(url)
+    showPermissionHelper(pane === 'screen' || pane === 'accessibility' || pane === 'files' ? pane : null) // docks under Settings until the grant lands
   })
   // Owner gesture from the app window only (not in POPOUT_CHANNELS); a Bot tab has no app preload (only the sandboxed Google sign-in stub, which exposes nothing), so a page cannot reach it.
   handle('desktop:openInChrome', (url) => openInChrome(url, process.platform, chromeLauncher((u) => shell.openExternal(u))))
