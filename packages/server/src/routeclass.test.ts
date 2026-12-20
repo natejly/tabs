@@ -583,7 +583,7 @@ test('device-OK routes stay open: routines, files, memories, crews, approvals de
 const WS: Record<string, 'owner' | 'view-only' | 'device'> = {
   '^\\/api\\/agents\\/([^/]+)\\/display\\/ws$': 'view-only', // RfbClientFilter lets input through only for the owner (display.ts canType)
   '^\\/api\\/coding\\/terminals\\/([^/]+)\\/ws$': 'view-only', // termroutes.ts: principal.kind === 'owner' drives; iOS Terminal.swift:135 watches
-  '^\\/api\\/claude-code\\/sessions\\/([^/]+)\\/shells\\/([^/]+)\\/ws$': 'owner', // viewroutes.ts: refused for any non-owner principal, a phone cannot watch
+  '^\\/api\\/claude-code\\/sessions\\/([^/]+)\\/shells\\/([^/]+)\\/ws$': 'view-only', // viewroutes.ts: a non-owner is refused unless the owner turned on "Share terminals with a paired phone" (watch only; typing needs a second switch, sharedterm.ts)
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/ws$': 'owner',
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/peek$': 'owner',
   '^\\/api\\/boathouse-browser\\/relay$': 'owner',
