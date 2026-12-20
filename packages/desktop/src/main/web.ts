@@ -236,6 +236,17 @@ export function webPickWheel(guestId: number, x: number, y: number, dx: number, 
   if (wc && [dx, dy].every((n) => Number.isFinite(n) && Math.abs(n) <= 5000)) wc.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: -dx, deltaY: -dy })
 }
 
+/** The owner's annotation: a cropped picture of the page (px from the webview's top-left), as PNG base64. The renderer paints the marks on it. */
+export async function webShot(guestId: number, x: number, y: number, w: number, h: number): Promise<{ ok: true; png: string; width: number; height: number } | { ok: false }> {
+  const wc = pickGuest(guestId, x, y)
+  if (!wc || ![w, h].every((n) => Number.isFinite(n) && n >= 8 && n <= 8000)) return { ok: false }
+  try {
+    const img = await wc.capturePage({ x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) })
+    const s = img.getSize()
+    return s.width && s.height ? { ok: true, png: img.toPNG().toString('base64'), width: s.width, height: s.height } : { ok: false }
+  } catch { return { ok: false } }
+}
+
 // ---- favicons: fetched here (the renderer's CSP blocks remote images), sent as data: URLs, cached per origin in memory and in a small file ----
 const FAV_MAX = 150
 let favs: Map<string, string> | null = null
