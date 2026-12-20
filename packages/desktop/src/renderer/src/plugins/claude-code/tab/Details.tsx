@@ -28,6 +28,7 @@ import { useEndSessions } from '../sessions/EndSessions'
 import { isClaude, taskLive } from './claude'
 import { Tasks } from './Tasks'
 import { PullRequests } from './PullRequests'
+import { LinkedIssues } from './LinkedIssues'
 import { GoalSection } from './GoalSection'
 import { AutomationsSection } from './AutomationsSection'
 import './details.css'
@@ -237,6 +238,7 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
         )}
 
         {showVc && <Section label="pull-requests" title="Pull requests"><PullRequests s={s} /></Section>}
+        <Section label="linked-issues" title="Linked items"><LinkedIssues s={s} /></Section>
 
         {isClaude(s) && <CcUsage s={s} />}
         {s.engine === 'codex' && <CodexUsage s={s} />}
