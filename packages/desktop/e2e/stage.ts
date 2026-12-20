@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test'
+import { shownChat } from './shownChat'
 
 /** A Bot's panels are all ordinary tabs (nothing is pinned): Details opens from the Bot pill's name, Library and Computer from the New tab; Context opens as an ordinary tab from the context ring (Dev mode). The shown panel item: */
 export const PANEL = '.stage-item[data-kind="pane"]:not(.kept)'
@@ -11,7 +12,7 @@ export async function openStagePanel(page: Page, name: 'Details' | 'Computer' | 
   if (name === 'Context') { await showChat(page); await page.getByRole('button', { name: /^Context \d+% full/ }).click() } // the ring is in the composer: at 900px the chat has to be the view
   else if (name === 'Details') await page.keyboard.press('ControlOrMeta+Shift+i') // ⌘⇧I (the pill's name opens the chat in Full and a narrow window)
   else if (name === 'Library') { await openNewTab(page); await page.getByTestId('ntp-more-library').click() } // Show library: the New tab becomes the Library tab
-  else { await showChat(page); const c = page.locator('.composer textarea'); await c.fill('/screen'); await c.press('Enter') } // the New tab's "<Bot>'s computer" row opens the computer tab; the Computer panel is the /screen command
+  else { await showChat(page); const c = shownChat(page).box; await c.fill('/screen'); await c.press('Enter') } // the New tab's "<Bot>'s computer" row opens the computer tab; the Computer panel is the /screen command
   await panel.waitFor()
   return panel
 }

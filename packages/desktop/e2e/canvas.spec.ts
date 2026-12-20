@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from './fixtures'
+import { expect, test, shownChat } from './fixtures'
 
 const PROMPT = 'make the tsx canvas e2e'
 const tsx = `import { Section, Checkbox, Table, BarChart, Math, useCanvasState } from 'boathouse/canvas'
@@ -41,7 +41,7 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
   }
   await boot()
   await open()
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(PROMPT)
   await box.press('Enter')
   const card = page.locator('.transcript .canvas-card:has(iframe)').first()
