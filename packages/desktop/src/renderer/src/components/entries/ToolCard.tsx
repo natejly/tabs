@@ -139,7 +139,7 @@ export function ToolCard({ tool, entryId, agentId, retried }: { tool: Tool; entr
       {entryId && <div className="tool-undo"><UndoButton tool={tool} entryId={entryId} /></div>}
       {running && out && !open && <pre className="tool-tail" aria-label="Live output">{out.split('\n').slice(-4).join('\n')}</pre>}
       {Addon && !open && <Addon tool={tool} agentId={agentId} />}
-      {tool.thumb && !open && <img className="tool-thumb" alt="What the Bot saw" src={`data:image/jpeg;base64,${tool.thumb.dataBase64}`} onClick={() => emit('open-computer')} />}
+      {tool.thumb && !open && <Button variant="ghost" className="tool-thumb-btn" aria-label="Open what the Bot saw" onClick={() => emit('open-computer')}><img className="tool-thumb" alt="" src={`data:image/jpeg;base64,${tool.thumb.dataBase64}`} /></Button>}
       <Collapse open={open} lazy id={bodyId}>
         <div className="tool-body">
           <div className="tool-sect">Input<CopyButton text={scrubSecrets(JSON.stringify(tool.input, null, 2) ?? '')} what="input" /></div>

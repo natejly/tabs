@@ -15,7 +15,7 @@ import { prune } from './checkpoint.js'
 import { ownWorktree } from './ship.js'
 import { scratchRootProblem } from './scratch.js'
 import { candidates } from './candidates.js'
-import { checkPrefix, diffFiles, git, removeWorktree, worktrees } from './git.js'
+import { checkPrefix, diffFiles, git, REF_OK, refsOf, removeWorktree, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { claudeConfigDirs } from './profiles.js'
 import { dropFromIndex } from './search.js'
@@ -279,9 +279,23 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const other = onOtherComputer(ctx, s) // the folder is on a paired computer: read it there, never on this disk
     if (!other && !fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone, so there is no diff to show.')
     if (s.vcs === 'none') throw new HttpError(409, 'Not a git folder: there is no diff to show. What changed each turn is listed in the session.')
-    const base = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
-    if (!base) throw new HttpError(409, 'This task has no recorded base to compare against.')
-    try { return c.json({ base: s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(other ? gitOf(ctx, s) : s.cwd, base) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
+    const q = c.req.query()
+    const scope = q.scope === 'worktree' ? 'worktree' : 'branch'
+    if (q.base !== undefined && !REF_OK.test(q.base)) throw new HttpError(400, 'That is not a branch name.')
+    const recorded = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
+    const base = q.base ?? recorded
+    // No recorded base: the working tree against HEAD still reads, so the view is never a dead 409.
+    const use = scope === 'branch' && !base ? 'worktree' : scope
+    const ctxN = q.u !== undefined && /^\d{1,4}$/.test(q.u) ? Number(q.u) : undefined
+    try { return c.json({ base: use === 'worktree' ? 'HEAD' : q.base ?? s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(other ? gitOf(ctx, s) : s.cwd, base ?? 'HEAD', { scope: use, ignoreWs: q.w === '1', context: ctxN }) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
+  })
+  // Branches the Diff view can compare against (local and remote), newest first.
+  app.get('/api/claude-code/sessions/:id/refs', async (c) => {
+    const no = ownerOrPhone(c); if (no) return no
+    const s = get(c.req.param('id'))
+    const other = onOtherComputer(ctx, s)
+    if (s.vcs === 'none' || (!other && !fs.existsSync(s.cwd))) return c.json({ refs: [] })
+    try { return c.json({ refs: await refsOf(other ? gitOf(ctx, s) : s.cwd) }) } catch { return c.json({ refs: [] }) }
   })
   // Read-only: what is on disk for every stored session, with plain advice. Removes nothing.
   app.get('/api/claude-code/worktrees/report', async (c) => {

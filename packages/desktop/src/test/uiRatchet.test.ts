@@ -53,3 +53,9 @@ test('no new -pop or -menu popover classes: use Popover / Menu (class names endi
   const gone = base.popClasses.filter((c) => !now.popClasses.includes(c))
   if (gone.length) console.log(`ui ratchet: -pop/-menu classes gone, tighten with UPDATE_UI_RATCHET=1: ${gone.join(', ')}`)
 })
+
+test('icon-only <Button ... /> (no children) carries an aria-label or a tip', () => {
+  const bad: string[] = []
+  for (const f of files('.tsx')) for (const m of read(f).matchAll(/<Button\b((?:[^<>]|=>)*?)\/>/g)) if (!/aria-label|tip=/.test(m[1]!)) bad.push(`${f}: ${m[1]!.trim().slice(0, 60)}`)
+  assert.deepEqual(bad, [], 'icon-only buttons need an accessible name')
+})

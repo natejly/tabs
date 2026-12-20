@@ -6,6 +6,8 @@ export const lifecycle = { isQuitting: false }
 
 export const state = {
   halted: false,
+  /** Stop all / Resume was set locally but the server never confirmed it. */
+  stopFailed: false,
   /** Settings > General > Keep this Mac awake. On until the server says otherwise. */
   keepAwake: true,
   /** Settings › Notifications (`budget.ntfy`). On until the server says otherwise. */
