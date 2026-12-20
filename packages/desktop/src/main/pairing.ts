@@ -5,6 +5,8 @@ import { machineId, syncDaemonServers } from './daemon'
 import { addBackend, getBackendState } from './local-settings'
 import { mintJoinBundle, parseJoin } from './join'
 import { readLocalToken } from './server'
+import { reusablePairing } from './handoff'
+import { dataRoot } from './paths'
 import { instanceNameOf, nameForUrl } from './backends'
 import { switchBackend } from './workspaceMain'
 import { isPairableUrl, LOCAL_URL, normalizeServerUrl } from './remote'
@@ -25,33 +27,43 @@ export async function pairWithHome(s: { url: string; code: string }): Promise<{ 
   if (!isPairableUrl(n.url)) return { ok: false, error: 'Pairing needs https (or http to a Tailscale address)' }
   if (!(await confirmServerSwitch(n.url))) return { ok: false, error: 'Cancelled' }
   try {
-    const r = await fetch(`${n.url}/pair/complete`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ code: String(s.code).trim(), label: hostname(), platform: process.platform, machineId: machineId() }),
-      signal: AbortSignal.timeout(15_000),
-    })
-    const j = (await r.json().catch(() => null)) as { deviceToken?: string; error?: string; message?: string; grant?: PairGrant; secrets?: boolean } | null
-    if (!r.ok || !j?.deviceToken) return { ok: false, error: j?.error ?? j?.message ?? `Pairing failed (${r.status})` }
+    const reuse = await reusablePairing(dataRoot(), n.url, machineId())
+    let j: { deviceToken?: string; error?: string; message?: string; grant?: PairGrant; secrets?: boolean } | null
+    if (reuse) j = { deviceToken: reuse.token, grant: reuse.grant, secrets: false } // the code stays unspent
+    else {
+      const r = await fetch(`${n.url}/pair/complete`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: String(s.code).trim(), label: hostname(), platform: process.platform, machineId: machineId() }),
+        signal: AbortSignal.timeout(15_000),
+      })
+      j = (await r.json().catch(() => null)) as typeof j
+      if (!r.ok || !j?.deviceToken) return { ok: false, error: j?.error ?? j?.message ?? `Pairing failed (${r.status})` }
+    }
+    if (!j?.deviceToken) return { ok: false, error: 'Pairing failed' }
     const grant = j.grant === 'owner' ? 'owner' as const : 'device' as const // the grant is the server's answer, shown after the fact; the code's minter chose it
     const health = await fetch(`${n.url}/health`, { signal: AbortSignal.timeout(3000) }).then((h) => h.json()).catch(() => null)
     const name = nameForUrl(n.url, health)
     const backendId = addBackend({ url: n.url, token: j.deviceToken, name, grant, secrets: j.secrets === true })
     void syncDaemonServers().catch(() => {}) // the daemon serves this server too, no relaunch
-    const win = BrowserWindow.getFocusedWindow()
-    const ask = { type: 'question' as const, message: `Paired with ${name}`, detail: 'Switch to it now? Tabs restarts to connect to it. You can switch any time from the backend menu.', buttons: ['Switch now', 'Not now'], defaultId: 1, cancelId: 1 }
-    const now = (await (win ? dialog.showMessageBox(win, ask) : dialog.showMessageBox(ask))).response === 0
-    if (now) setTimeout(() => switchBackend(backendId), 300) // after the reply reaches the renderer
+    await offerSwitch(name, backendId)
     return { ok: true, grant, secrets: j.secrets === true, backendId, name }
   } catch (e) {
     return { ok: false, error: e instanceof Error && e.name !== 'TimeoutError' ? e.message : "Can't reach that address" }
   }
 }
 
+async function offerSwitch(name: string, backendId: string): Promise<void> {
+  const win = BrowserWindow.getFocusedWindow()
+  const ask = { type: 'question' as const, message: `Paired with ${name}`, detail: 'Switch to it now? Tabs restarts to connect to it. You can switch any time from the backend menu.', buttons: ['Switch now', 'Not now'], defaultId: 1, cancelId: 1 }
+  const now = (await (win ? dialog.showMessageBox(win, ask) : dialog.showMessageBox(ask))).response === 0
+  if (now) setTimeout(() => switchBackend(backendId), 300) // after the reply reaches the renderer
+}
+
 /** "Add a phone" QR content: a code for every node this computer can reach. Tokens stay here. */
 export const mintJoin = () => mintJoinBundle({ backends: getBackendState().backends, localUrl: LOCAL_URL, localToken: readLocalToken, fetch })
 
-/** Redeems a join link: pairs this computer with every node in it (one confirmation for all), adding each to the list (the same URL updates its token). The active backend does not change. */
+/** Redeems a join link: pairs this computer with every node in it (one confirmation for all), adding each to the list (the same URL updates its token). Only a one-server link offers to switch to it. */
 export async function joinNodes(link: string): Promise<{ ok: boolean; error?: string; results?: JoinResult[] }> {
   const nodes = parseJoin(String(link))
   if (!nodes) return { ok: false, error: 'That is not a valid join link' }
@@ -59,17 +71,26 @@ export async function joinNodes(link: string): Promise<{ ok: boolean; error?: st
   const win = BrowserWindow.getFocusedWindow()
   if ((await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response !== 0) return { ok: false, error: 'Cancelled' }
   const results: JoinResult[] = []
+  let only: { name: string; id: string } | undefined
   for (const n of nodes) { // one at a time: each node has one live code and a rate limit
     const r = { name: n.name, url: n.url }
     try {
-      const res = await fetch(`${n.url}/pair/complete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: n.code, label: hostname(), platform: process.platform, machineId: machineId() }), signal: AbortSignal.timeout(15_000) })
-      const j = (await res.json().catch(() => null)) as { deviceToken?: string; error?: string; grant?: PairGrant; secrets?: boolean } | null
-      if (!res.ok || !j?.deviceToken) { results.push({ ...r, ok: false, error: j?.error ?? `Pairing failed (${res.status})` }); continue }
+      const reuse = await reusablePairing(dataRoot(), n.url, machineId())
+      let j: { deviceToken?: string; error?: string; grant?: PairGrant; secrets?: boolean } | null
+      if (reuse) j = { deviceToken: reuse.token, grant: reuse.grant, secrets: false } // joined by hand already: the code stays unspent
+      else {
+        const res = await fetch(`${n.url}/pair/complete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: n.code, label: hostname(), platform: process.platform, machineId: machineId() }), signal: AbortSignal.timeout(15_000) })
+        j = (await res.json().catch(() => null)) as typeof j
+        if (!res.ok || !j?.deviceToken) { results.push({ ...r, ok: false, error: j?.error ?? `Pairing failed (${res.status})` }); continue }
+      }
+      if (!j?.deviceToken) continue
       const health = await fetch(`${n.url}/health`, { signal: AbortSignal.timeout(3000) }).then((h) => h.json()).catch(() => null)
-      addBackend({ url: n.url, token: j.deviceToken, name: instanceNameOf(health) ?? n.name, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true })
+      const name = instanceNameOf(health) ?? n.name
+      only = { name, id: addBackend({ url: n.url, token: j.deviceToken, name, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true }) }
       void syncDaemonServers().catch(() => {})
       results.push({ ...r, ok: true })
     } catch (e) { results.push({ ...r, ok: false, error: e instanceof Error && e.name !== 'TimeoutError' ? e.message : "Can't reach that address" }) }
   }
+  if (nodes.length === 1 && only) await offerSwitch(only.name, only.id) // a one-server link is "use that server": offer it, as a code does
   return { ok: results.some((x) => x.ok), results }
 }

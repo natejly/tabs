@@ -39,3 +39,20 @@ export function writeHandoff(root: string, mine: readonly HandoffEntry[]): boole
   renameSync(tmp, f)
   return true
 }
+
+/**
+ * `boathouse-daemon join` already paired this computer (same machine id) with `url`: its token, so the app reuses it instead of
+ * redeeming a code the server would refuse with "already paired" (one pairing per computer). Undefined when there is none or the server no longer accepts it.
+ */
+export async function reusablePairing(root: string, url: string, machineId: string, f: typeof fetch = fetch): Promise<{ token: string; grant: 'owner' | 'device' } | undefined> {
+  let raw: unknown
+  try { raw = JSON.parse(readFileSync(join(root, 'daemon-servers.json'), 'utf8')) } catch { return undefined }
+  const e = (Array.isArray(raw) ? raw : []).find((x): x is HandoffEntry => typeof x?.url === 'string' && typeof x.deviceToken === 'string' && x.source !== 'desktop' && norm(x.url) === norm(url))
+  if (!e) return undefined
+  try {
+    const r = await f(`${norm(url)}/api/devices/me`, { headers: { authorization: `Bearer ${e.deviceToken}` }, signal: AbortSignal.timeout(5000) })
+    const j = (await r.json().catch(() => null)) as { deviceId?: string; grant?: string } | null
+    if (!r.ok || j?.deviceId !== machineId) return undefined
+    return { token: e.deviceToken, grant: j.grant === 'owner' ? 'owner' : 'device' }
+  } catch { return undefined }
+}

@@ -238,3 +238,36 @@ test('with no owner lease set, an owner-started spawn is never killed by losing 
     process.kill(-started.pid, 'SIGKILL') // test cleanup: the spawn's own process group
   } finally { await m.close(); a.close() }
 })
+
+test('status: each server reports connecting, then connected, an error with its cause, and removal', async () => {
+  const a = stub({ cred: 'ca' })
+  const ua = await a.listen()
+  const dead = stub({ cred: 'x' }), ud = await dead.listen(); dead.close() // a port nothing listens on (undici refuses port 1 outright)
+  const seen: [string, string | null, string?][] = []
+  const m = mesh({ onStatus: (url, s) => seen.push([url, s?.state ?? null, s?.error]) })
+  try {
+    m.sync([{ url: ua, credential: 'ca' }, { url: ud, credential: 'x' }])
+    await until(() => seen.some(([u, s]) => u === ua && s === 'connected') && seen.some(([u, s]) => u === ud && s === 'error'))
+    assert.deepEqual(seen.find(([u]) => u === ua)?.[1], 'connecting')
+    assert.match(seen.find(([u, s]) => u === ud && s === 'error')![2]!, /ECONNREFUSED/) // the cause, not fetch's bare "fetch failed"
+    m.sync([{ url: ua, credential: 'ca' }])
+    assert.deepEqual(seen.at(-1), [ud, null, undefined])
+  } finally { await m.close(); a.close() }
+})
+
+test('a re-join (new device token for the same address) reconnects with the new token instead of keeping the old mint', async () => {
+  const a = stub({ cred: 'cred-old' })
+  const ua = await a.listen()
+  const m = mesh()
+  try {
+    m.sync([{ url: ua, key: 'k1', mint: async () => 'cred-old' }])
+    await until(() => a.got.hellos === 1)
+    a.st.cred = 'cred-new' // the server revoked the old pairing; the new token mints a new credential
+    m.sync([{ url: ua, key: 'k2', mint: async () => 'cred-new' }])
+    await until(() => a.got.hellos >= 2)
+    m.sync([{ url: ua, key: 'k2', mint: async () => 'cred-new' }]) // same key: no churn
+    const h = a.got.hellos
+    await new Promise((r) => setTimeout(r, 200))
+    assert.equal(a.got.hellos, h)
+  } finally { await m.close(); a.close() }
+})

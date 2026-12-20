@@ -3,11 +3,13 @@
 // Shows the port, data root and grant first and asks before sending anything (the wrong-server guard), then prints the address to enter on the other computer and the code. Prints nothing else secret.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { pathToFileURL } from 'node:url'
 import { isTailnetBindHost, type BindStatus, type PairStartResponse } from '../packages/protocol/src/index.js'
 import { dataRootId, resolveDataRoot } from '../packages/protocol/src/dataroot.js'
+import { encodeJoin } from '../packages/protocol/src/joinlink.js'
 import { loadEnvFiles } from '../packages/server/src/config.js'
 
 export interface Opts { codeOnly: boolean; owner: boolean; secrets: boolean; /** A server-link code (owner grant, scope mesh): for `pnpm mesh-link` on another Tabs server. */ link?: boolean; bind: boolean; yes: boolean; label?: string; port: number; dataRoot: string }
@@ -134,7 +136,11 @@ export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
     `  Grants:   ${grantText({ owner: code.grant === 'owner', secrets: code.secrets, codeOnly: o.codeOnly, link: o.link })}`,
     '',
     `The code works once and expires in ${mins} minutes.`,
-    o.link ? 'This code is for linking another Tabs server. On that server run: pnpm mesh-link <address above> <code> [--reverse <this server as that one sees it>]' : 'On the other computer: Settings > Devices > Connect to another Tabs. Enter the address and the code.',
+    ...(o.link ? ['This code is for linking another Tabs server. On that server run: pnpm mesh-link <address above> <code> [--reverse <this server as that one sees it>]'] : [
+      'In Tabs on the other computer, click or paste this link (Settings > Serving > Pair a new server), or type the address and code there:',
+      `  ${encodeJoin([{ name: os.hostname(), url: address, code: code.code }])}`,
+      `Or in a terminal there, no app needed: bin/boathouse-daemon join ${address} ${code.code}`,
+    ]),
     '',
   ]
 }

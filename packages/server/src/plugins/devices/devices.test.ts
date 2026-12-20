@@ -764,3 +764,20 @@ test('devices: a refused re-pair keeps the code; an expired row can be re-paired
     assert.equal((await complete(await start(), 'm-exp')).status, 200)
   } finally { s.close() }
 })
+
+test('devices: /me says whether the computer is online (boathouse-daemon join confirms with it); leaving drops it from the list', async () => {
+  const s = await liveServer()
+  try {
+    const { code } = (await (await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.owner, body: JSON.stringify({ url: 'http://100.64.0.9:4000', grant: 'owner' }) })).json()) as { code: string }
+    const done = (await (await fetch(s.base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, label: 'linux-box', platform: 'linux', machineId: 'm-box' }) })).json()) as { deviceToken: string }
+    const me = async () => (await (await fetch(s.base + '/api/devices/me', { headers: s.dev(done.deviceToken) })).json()) as { deviceId: string; online: boolean }
+    assert.deepEqual(await me(), { ...(await me()), deviceId: 'm-box', online: false })
+    s.ctx.bridge.hello('m-box', { label: 'linux-box', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' }, false)
+    assert.equal((await me()).online, true)
+    const listed = (await (await fetch(s.base + '/api/devices', { headers: s.owner })).json()) as { id: string; online: boolean }[]
+    assert.equal(listed.find((d) => d.id === 'm-box')?.online, true) // Settings > Devices shows it online
+    assert.equal((await fetch(s.base + '/api/devices/me', { method: 'DELETE', headers: s.dev(done.deviceToken) })).status, 200)
+    const after = (await (await fetch(s.base + '/api/devices', { headers: s.owner })).json()) as { id: string }[]
+    assert.ok(!after.some((d) => d.id === 'm-box'), 'no offline ghost row after the computer leaves')
+  } finally { s.close() }
+})

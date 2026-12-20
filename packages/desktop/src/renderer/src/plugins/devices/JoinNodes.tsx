@@ -61,9 +61,9 @@ export function JoinWithLink({ onDone }: { onDone(): void }) {
   }
   return (
     <div className="stack gap">
-      <p className="hint">Or paste a join link from another computer to add all of its servers here.</p>
+      <p className="hint">Or paste a join link (boathouse://join…) from that computer's Add a computer screen or <span className="mono">pnpm pair</span>.</p>
       <Field label="Join link">{(id) => <input id={id} value={link} placeholder="boathouse://join?v=1&n=…" onChange={(e) => setLink(e.target.value)} />}</Field>
-      <div className="row gap"><Button disabled={busy || !link.trim()} loading={busy} onClick={go}>Join all</Button></div>
+      <div className="row gap"><Button disabled={busy || !link.trim()} loading={busy} onClick={go}>Join</Button></div>
       {err && <div className="error-text" role="alert">{err}</div>}
       {results && <ul className="stack gap-2">{results.map((r) => <li key={r.url}><span className={`badge ${r.ok ? 'ok' : 'bad'}`}>{r.ok ? 'Joined' : 'Failed'}</span> {r.name}{r.error && <span className="hint"> {errText(r.error)}</span>}</li>)}</ul>}
     </div>

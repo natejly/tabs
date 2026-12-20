@@ -1,34 +1,12 @@
 import type { Backend, JoinBundle, JoinNode } from '@boathouse/protocol'
 import { isTailnetBindHost } from '@boathouse/protocol'
-import { isPairableUrl } from './remote'
 // "Scan one QR to join every node": a link carrying a one-time pairing code for each server this computer knows. Pure (fetch and tokens injected) so it can be unit-tested.
+// The link format lives in @boathouse/protocol/joinlink (the daemon CLI reads it too).
+import { encodeJoin } from '@boathouse/protocol/joinlink'
+export { JOIN_MAX_NODES, encodeJoin, parseJoin } from '@boathouse/protocol/joinlink'
 
-export const JOIN_MAX_NODES = 16
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
 const hostOf = (url: string): string => { try { return new URL(url).hostname } catch { return '' } }
-
-/** boathouse://join?v=1&n=<base64url(JSON [{name,url,code}])>. */
-export function encodeJoin(nodes: readonly JoinNode[]): string {
-  const n = Buffer.from(JSON.stringify(nodes.map(({ name, url, code }) => ({ name: name.slice(0, 40), url, code })))).toString('base64url')
-  return `boathouse://join?v=1&n=${n}`
-}
-
-/** The nodes in a join link; anything malformed, oversize, of another version, or pointing somewhere unpairable is undefined. */
-export function parseJoin(link: string): JoinNode[] | undefined {
-  try {
-    const u = new URL(link.trim())
-    const n = u.searchParams.get('n')
-    if (u.protocol !== 'boathouse:' || u.host !== 'join' || u.searchParams.get('v') !== '1' || !n || n.length > 8192 || !/^[A-Za-z0-9_-]+$/.test(n)) return undefined
-    const arr = JSON.parse(Buffer.from(n, 'base64url').toString('utf8')) as unknown
-    if (!Array.isArray(arr) || !arr.length || arr.length > JOIN_MAX_NODES) return undefined
-    const out: JoinNode[] = []
-    for (const x of arr as Array<Partial<JoinNode>>) {
-      if (typeof x?.url !== 'string' || typeof x.code !== 'string' || typeof x.name !== 'string' || !isPairableUrl(x.url) || !/^(\d{6}|\d{8})$/.test(x.code)) return undefined
-      out.push({ name: x.name.slice(0, 40) || hostOf(x.url), url: x.url.replace(/\/+$/, ''), code: x.code })
-    }
-    return out
-  } catch { return undefined }
-}
 
 export interface MintDeps {
   backends: readonly Backend[]
