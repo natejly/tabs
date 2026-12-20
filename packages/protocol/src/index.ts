@@ -234,7 +234,8 @@ export interface Settings {
   talkWake: boolean
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
-  accent: 'default' | AccentId
+  /** `default` = the system accent in Dark and Light and the theme's own elsewhere; `system` = the macOS accent in every theme; `ink` = the old near-black or near-white. */
+  accent: 'default' | 'system' | 'ink' | AccentId
   radius: 'default' | 'sharp' | 'round'
   chatWidth: 'narrow' | 'default' | 'wide' | 'full'
   /** Width of an HTML preview card: the chat column, wider, or the full pane. */
@@ -2502,6 +2503,8 @@ export interface DesktopApi {
   onA11y?(cb: (s: { vibrancy: boolean; highContrast: boolean }) => void): () => void
   /** The accent for the selected Bot row and owner bubble, already darkened for white text. */
   onGlassAccent?(cb: (a: { fill: string; fg: string }) => void): () => void
+  /** NM-003/NM-004: the macOS colours (`--sys-*`, `#rrggbb[aa]`) and accent, on load, on focus and when the system changes them. */
+  onSystemLook?(cb: (l: { colors: Record<string, string>; accent: { accent: string; fg: string; graphite: boolean; multicolor: boolean }; dark: boolean }) => void): () => void
   getDevMode(): Promise<boolean>
   /** The app's version (app.getVersion()). */
   appVersion?(): Promise<string>
