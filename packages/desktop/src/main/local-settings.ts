@@ -3,7 +3,7 @@ import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { hostname } from 'node:os'
 import { LOCAL_URL, type RemoteServer } from './remote'
-import { activeRemote, LOCAL_ID, readBackends, removeBackend as dropBackend, renameBackend as nameBackend, upsertRemote } from './backends'
+import { activeRemote, LOCAL_ID, readBackends, removeBackend as dropBackend, renameBackend as nameBackend, setPinned, setRoutes, upsertRemote } from './backends'
 import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateAccelerator } from './shortcuts'
 import { cleanSitePerms } from './sitePerms'
@@ -81,6 +81,8 @@ export function addBackend(p: { url: string; token: string; name: string; grant?
 }
 export const setActiveBackend = (id: string): boolean => mutate((s) => (s.backends.some((b) => b.id === id) ? { ...s, activeId: id, backends: s.backends.map((b) => (b.id === id ? { ...b, lastUsedAt: Date.now() } : b)) } : null))
 export const renameBackend = (id: string, name: string): boolean => mutate((s) => { const b = nameBackend(s.backends, id, name); return b && { ...s, backends: b } })
+export const setBackendRoutes = (id: string, routes: unknown[]): boolean => mutate((s) => { const b = setRoutes(s.backends, id, routes); return b && { ...s, backends: b } })
+export const setBackendPinned = (id: string, pinned: boolean): boolean => mutate((s) => { const b = setPinned(s.backends, id, pinned); return b && { ...s, backends: b } })
 /** Removing the active backend makes local active. */
 export const removeBackend = (id: string): boolean => mutate((s) => dropBackend(s.backends, s.activeId, id))
 /** This run connected to `id`: remember when. */

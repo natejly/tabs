@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { app, dialog, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
-import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
+import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, setBackendRoutes, setBackendPinned, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
 import { openInEditor } from './openInEditor'
 import { officeExternal } from './officeExternal'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
@@ -13,7 +13,8 @@ import { enableServing, localComputers, mintComputerCode, servingStatus, type Se
 import * as tailscale from './tailscale'
 import { refreshDeviceToken } from './authRefresh'
 import { adoptRemoteToken, homeAnswers, readLocalToken, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
-import { toViews } from './backends'
+import { toViews, cleanRoutes } from './backends'
+import { diagnose, raceRoutes } from './connection'
 import { LOCAL_URL } from './remote'
 import { relaunchInto, removeBackendAndSwitch, retryHomeNow, switchBackend, tryHomeAgain } from './workspaceMain'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
@@ -156,6 +157,27 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:switchBackend', (id) => switchBackend(String(id)))
   handle('desktop:renameBackend', (id, name) => (renameBackend(String(id), String(name)) ? { ok: true } : { ok: false, error: 'Could not rename that backend.' }))
   handle('desktop:removeBackend', (id) => removeBackendAndSwitch(String(id)))
+  handle('desktop:diagnoseBackend', async (id) => {
+    const b = getBackendState().backends.find((x) => x.id === String(id))
+    if (!b) throw new Error('Unknown server')
+    const local = b.kind === 'local'
+    const url = local ? LOCAL_URL : b.url
+    const token = local ? readLocalToken() : b.token
+    return diagnose({ name: b.name, url, token }, {
+      tailscale: tailscale.status,
+      devices: async (u, t) => { const r = await fetch(`${u}/api/devices`, { headers: { authorization: `Bearer ${t}` }, signal: AbortSignal.timeout(4000) }); return r.ok ? { list: (await r.json()) as { kind?: string; online?: boolean }[] } : { status: r.status } },
+    })
+  })
+  handle('desktop:probeRoutes', (id) => {
+    const b = getBackendState().backends.find((x) => x.id === String(id))
+    return raceRoutes(b ? [b.kind === 'local' ? LOCAL_URL : b.url, ...(b.routes ?? [])] : [])
+  })
+  handle('desktop:setBackendRoutes', (id, routes) => {
+    const b = getBackendState().backends.find((x) => x.id === String(id))
+    const c = b ? cleanRoutes('', Array.isArray(routes) ? routes : []) : { routes: [], error: 'Unknown server' }
+    return c.error || !setBackendRoutes(String(id), c.routes) ? { ok: false, error: c.error ?? 'Could not save the addresses.' } : { ok: true }
+  })
+  handle('desktop:pinBackend', (id, pinned) => ({ ok: setBackendPinned(String(id), pinned === true) }))
   handle('desktop:tailscaleStatus', () => tailscale.status())
   handle('desktop:tailscaleServe', () => tailscale.serve())
   handle('desktop:tailscaleUnserve', () => tailscale.unserve())
@@ -168,7 +190,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:refreshAuth', () => refreshDeviceToken({
     remote: () => remoteServer(),
     fetch,
-    persist: (url, token) => { const b = getBackendState().backends.find((x) => x.kind === 'remote' && x.url === url); if (b) addBackend({ url, token, name: b.name, grant: b.grant, secrets: b.secrets }) },
+    persist: (url, token) => { const b = getBackendState().backends.find((x) => x.kind === 'remote' && (x.url === url || x.routes?.includes(url))); if (b) addBackend({ url: b.url, token, name: b.name, grant: b.grant, secrets: b.secrets }) },
     adopt: adoptRemoteToken,
   }))
   handle('desktop:mintJoinBundle', () => mintJoin())
