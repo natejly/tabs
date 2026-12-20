@@ -10,11 +10,12 @@ export interface Summary extends Ref {
   host: string; displayKey: string; title: string; url: string; author: Actor | null; state: IssueState; createdAt: string; updatedAt: string; closedAt: string | null
   assignees: Actor[]; labels: Label[]; commentCount: number; scopeTitle?: string
 }
-export interface Comment { id: string; author: Actor | null; body: string; createdAt: string; url: string | null; internal?: boolean }
+export interface Reaction { content: string; count: number }
+export interface Comment { id: string; author: Actor | null; body: string; createdAt: string; url: string | null; internal?: boolean; reactions?: Reaction[] }
 export interface Event { id: string; kind: string; actor: Actor | null; createdAt: string; detail: string | null; url?: string }
 export interface LinkedPr { repository: string; number: number; title: string; url: string; state: 'open' | 'merged' | 'closed'; isDraft: boolean; closesIssue: boolean }
-export interface Caps { create: boolean; edit: boolean; comment: boolean; labels: boolean; assignees: boolean; linkedPullRequests: boolean; events: boolean; search: boolean; mentions: boolean; internalComments?: boolean }
-export interface Detail extends Summary { body: string; caps: Caps; states: IssueState[]; viewer: string | null; comments: Comment[]; events: Event[]; linkedPullRequests: LinkedPr[]; commentAudiences?: boolean }
+export interface Caps { create: boolean; edit: boolean; comment: boolean; labels: boolean; assignees: boolean; linkedPullRequests: boolean; events: boolean; search: boolean; mentions: boolean; internalComments?: boolean; reactions?: boolean }
+export interface Detail extends Summary { body: string; caps: Caps; states: IssueState[]; viewer: string | null; comments: Comment[]; events: Event[]; linkedPullRequests: LinkedPr[]; commentAudiences?: boolean; reactions?: Reaction[] }
 export interface Account { id: string; kind: 'linear' | 'jira'; label: string; site?: string; email?: string }
 export interface Scope { id: string; tracker: Tracker; scope: string; host?: string; accountId?: string; title?: string }
 export interface IssuesConfig { accounts: Account[]; scopes: Scope[]; detected: Scope[]; trackers: { kind: Tracker; label: string; caps: Caps }[] }
@@ -37,6 +38,7 @@ export const issuesApi = {
   byUrl: (url: string) => req<Detail>('GET', `/api/issues/by-url?url=${q(url)}`),
   update: (ref: Ref, patch: Patch) => req<Detail>('POST', '/api/issues/update', { ref: refOf(ref), patch }),
   comment: (ref: Ref, body: string, audience?: 'internal' | 'public') => req<Detail>('POST', '/api/issues/comment', { ref: refOf(ref), body, ...(audience ? { audience } : {}) }),
+  react: (ref: Ref, content: string, on: boolean, commentId?: string) => req<Detail>('POST', '/api/issues/react', { ref: refOf(ref), content, on, ...(commentId ? { commentId } : {}) }),
   options: (r: Omit<Ref, 'key'>) => req<{ labels: Label[]; people: string[] }>('GET', `/api/issues/options?${qs(r)}`),
 }
 export const issueLinkApi = {

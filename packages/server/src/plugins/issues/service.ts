@@ -150,6 +150,12 @@ export async function comment(ctx: Ctx, ref: IssueRef, body: string, audience?: 
   await t.comment(c, ref.key, body, audience)
   return t.detail(c, ref.key)
 }
+export async function react(ctx: Ctx, ref: IssueRef, commentId: string | undefined, content: string, on: boolean): Promise<IssueDetail> {
+  const t = impl[ref.tracker], c = connFor(ctx, ref)
+  if (!t.react) throw new HttpError(400, 'This tracker has no reactions')
+  await t.react(c, ref.key, commentId, content, on)
+  return t.detail(c, ref.key)
+}
 export async function create(ctx: Ctx, tracker: TrackerKind, scope: string, accountId: string | undefined, n: NewIssue): Promise<IssueSummary> {
   const t = impl[tracker]
   writeOk(t, 'create')

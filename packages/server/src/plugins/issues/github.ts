@@ -1,6 +1,6 @@
 // GitHub issues through gh (an allowlist of argv shapes, no shell). Reads use `gh api` REST, writes use `gh issue`.
 import { cliFor, type Pat } from '../claude-code/forge/cli.js'
-import { commentOf, summaryOf, timelineOf } from './rest.js'
+import { commentOf, REACTIONS, reactionsOf, summaryOf, timelineOf } from './rest.js'
 import { IssueError, type Caps, type Conn, type IssueDetail, type IssueState, type IssueSummary, type ListQuery, type Options, type Patch, type Tracker } from './types.js'
 
 export const REPO = /^[\w.-]{1,100}\/[\w.-]{1,100}$/
@@ -15,6 +15,9 @@ export const SHAPES: Pat[][] = [
   ['api', re(new RegExp(`^repos/${R}/issues/\\d{1,9}$`))],
   ['api', re(new RegExp(`^repos/${R}/issues/\\d{1,9}/(comments|timeline)\\?per_page=100$`))],
   ['api', re(new RegExp(`^repos/${R}/(labels|assignees)\\?per_page=100$`))],
+  ['api', re(new RegExp(`^repos/${R}/issues/(\\d{1,9}|comments/\\d{1,15})/reactions\\?per_page=100$`))],
+  ['api', '-X', 'POST', re(new RegExp(`^repos/${R}/issues/(\\d{1,9}|comments/\\d{1,15})/reactions$`)), '-f', (a) => a.startsWith('content=') && REACTIONS.includes(a.slice(8))],
+  ['api', '-X', 'DELETE', re(new RegExp(`^repos/${R}/issues/(\\d{1,9}|comments/\\d{1,15})/reactions/\\d{1,15}$`))],
   ['issue', 'close', num, '-R', repo], ['issue', 'close', num, '-R', repo, '--reason', (a) => a === 'completed' || a === 'not planned'], ['issue', 'reopen', num, '-R', repo],
   ['issue', 'comment', num, '-R', repo, '--body', text(60_000)],
   ...labels(5).map((l): Pat[] => ['issue', 'create', '-R', repo, '--title', text(300), '--body', (a) => a.length <= 60_000, ...l]),
@@ -22,7 +25,7 @@ export const SHAPES: Pat[][] = [
   ...['--add-label', '--remove-label'].map((f): Pat[] => ['issue', 'edit', num, '-R', repo, f, name]),
   ...['--add-assignee', '--remove-assignee'].map((f): Pat[] => ['issue', 'edit', num, '-R', repo, f, login]),
 ]
-const caps: Caps = { create: true, edit: true, comment: true, labels: true, assignees: true, linkedPullRequests: true, events: true, search: false, mentions: true }
+const caps: Caps = { create: true, edit: true, comment: true, labels: true, assignees: true, linkedPullRequests: true, events: true, search: false, mentions: true, reactions: true }
 const STATES: IssueState[] = [{ category: 'open', name: 'Open' }, { category: 'closed', name: 'Closed', closeReason: 'completed' }, { category: 'closed', name: 'Closed as not planned', closeReason: 'not planned' }]
 const gh = (c: Conn) => cliFor('gh', SHAPES, { GH_PROMPT_DISABLED: '1', ...(c.scope.host && c.scope.host !== 'github.com' ? { GH_HOST: c.scope.host } : {}) })
 const host = (c: Conn): string => c.scope.host ?? 'github.com'
@@ -48,7 +51,7 @@ export const github: Tracker = {
     const s = summaryOf(j as never, 'github', r, host(c))
     if (!s) throw new IssueError('That is a pull request, not an issue', 404)
     const t = timelineOf(json<unknown[]>(timeline) as never)
-    return { ...s, body: String(j.body ?? ''), caps, states: STATES, viewer: me || null, comments: json<unknown[]>(comments).map((x) => commentOf(x as never)), events: t.events, linkedPullRequests: t.prs }
+    return { ...s, body: String(j.body ?? ''), reactions: reactionsOf(j.reactions), caps, states: STATES, viewer: me || null, comments: json<unknown[]>(comments).map((x) => commentOf(x as never)), events: t.events, linkedPullRequests: t.prs }
   },
   async update(c, key, p: Patch) {
     const r = repoOf(c), k = keyOf(key), cli = gh(c), by = ['-R', r]
@@ -74,6 +77,16 @@ export const github: Tracker = {
     const cli = gh(c), r = repoOf(c)
     const [l, p] = await Promise.all([cli(['api', `repos/${r}/labels?per_page=100`]).catch(() => '[]'), cli(['api', `repos/${r}/assignees?per_page=100`]).catch(() => '[]')])
     return { labels: json<{ name: string; color?: string }[]>(l).map((x) => ({ name: x.name, ...(x.color ? { color: x.color } : {}) })), people: json<{ login: string }[]>(p).map((x) => x.login) }
+  },
+  async react(c, key, commentId, content, on) {
+    const base = `repos/${repoOf(c)}/issues/${commentId ? `comments/${commentId}` : keyOf(key)}/reactions`
+    if (commentId !== undefined && !/^\d{1,15}$/.test(commentId)) throw new IssueError('Not a comment id', 400)
+    if (!REACTIONS.includes(content)) throw new IssueError(`GitHub has no reaction "${content}"`, 400)
+    const cli = gh(c)
+    if (on) { await cli(['api', '-X', 'POST', base, '-f', `content=${content}`]); return }
+    const me = await who(c)
+    const mine = json<{ id: number; content: string; user?: { login?: string } }[]>(await cli(['api', `${base}?per_page=100`])).find((r) => r.content === content && r.user?.login === me)
+    if (mine) await cli(['api', '-X', 'DELETE', `${base}/${mine.id}`])
   },
   viewer: who,
 }
