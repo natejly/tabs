@@ -20,6 +20,7 @@ import { PluginPanels, PluginSyncGate } from './components/PluginSurfaces'
 import { desktopPlugins } from './lib/pluginHost'
 import { pluginDesktops } from './plugins/registry'
 import { botColorOf, botStyle } from './lib/botColor'
+import { POP_APP } from './lib/popScope'
 import { clearHelp, useHelpLine } from './lib/helpme'
 import { initRail, toggleRail, useRailHidden } from './lib/railHidden'
 import { useForwardedKeys } from './lib/forwardedKeys'
@@ -58,10 +59,17 @@ function RailReveal({ hidden }: { hidden: boolean }) {
   )
 }
 
+/** A chat, session or tab window: one way back to the main window, where the sidebar's toggle sits in the main one. */
+function PopDock() {
+  if (!POP_APP) return null
+  return <Button type="button" variant="ghost" size="sm" className="pop-dock" onClick={() => void window.desktop.dock?.(POP_APP as never).catch(() => {})}>Return to main window</Button>
+}
+
 function Shell() {
   const { view, selected, selectedCrew, editor, setEditor, offline, authExpired, navigate } = useApp()
   const railOff = useRailHidden()
   useForwardedKeys()
+  useEffect(() => { if (POP_APP) document.documentElement.setAttribute('data-rail-hidden', '') }, []) // no sidebar in a chat, session or tab window
   const color = botColorOf(selected ?? undefined)
   const botVars = useMemo(() => botStyle(color), [color])
   // The OS window title (Mission Control, Cmd+Tab, Windows taskbar) follows the open Bot or crew.
@@ -88,9 +96,9 @@ function Shell() {
     <div className="app" data-site={view === 'site' || undefined} data-offline={offline || undefined} style={botVars}>
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); emit('focus-composer') }}>Skip to chat</a>
       <div id="a11y-live" className="sr-only" role="status" aria-live="polite" />
-      <div className="window-row"><div id="top-rail-slot" /><RailReveal hidden={railOff} /></div> {/* the toggle follows the rail in the DOM: Chromium resolves overlapping app regions in tree order, and the rail (drag) spans under the toggle, so before it the toggle was a dead zone to a real mouse (CDP clicks ignore app regions) */}
+      <div className="window-row"><div id="top-rail-slot" />{POP_APP ? <PopDock /> : <RailReveal hidden={railOff} />}</div> {/* the toggle follows the rail in the DOM: Chromium resolves overlapping app regions in tree order, and the rail (drag) spans under the toggle, so before it the toggle was a dead zone to a real mouse (CDP clicks ignore app regions) */}
       <div className="app-body">
-      <Sidebar />
+      {!POP_APP && <Sidebar />}
       <main className="main">
         <div className="main-drag" />
         {authExpired && <Banner kind="error" className="auth-expired-banner" retryLabel="Pair again" onRetry={() => navigate('settings:backends')}>Sign-in expired. This computer was signed out of the server; pair it again to reconnect.</Banner>}
