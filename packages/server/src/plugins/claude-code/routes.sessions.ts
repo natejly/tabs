@@ -16,7 +16,8 @@ import { prune } from './checkpoint.js'
 import { ownWorktree } from './ship.js'
 import { scratchRootProblem } from './scratch.js'
 import { candidates } from './candidates.js'
-import { checkPrefix, diffFiles, git, REF_OK, refsOf, removeWorktree, worktrees } from './git.js'
+import { cleanupTick } from './wtcleanup.js'
+import { checkPrefix, diffFiles, git, REF_OK, refsOf, removeWorktree, SPARSE_PATH, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { claudeConfigDirs } from './profiles.js'
 import { dropFromIndex } from './search.js'
@@ -37,6 +38,7 @@ import { folderProblem } from './sidechat.js'
 import { PEER_PREFIX, peerSessions } from './peers.js'
 import { ProjectDefaultsSchema } from './projectdefaults.js'
 import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
+import { hiddenSessionIds } from './tagfilter.js'
 import { endBypassAll } from './sessionctl.js'
 import { sdkSessions } from './sdksessions.js'
 import { sdkCwd } from './runner.js'
@@ -55,9 +57,11 @@ export function safeDir(p: string): string | undefined {
   return undefined
 }
 const absDir = z.string().max(1000) // safeDir is checked in the route, only for values this save changes (a folder that has since gone must not block other saves)
+const Rules = z.object({ enabled: z.boolean(), inactiveDays: z.number().int().min(1).max(3650).optional(), settledDays: z.number().int().min(1).max(3650).optional(), onMerged: z.boolean().optional(), noCommits: z.boolean().optional(), keep: z.enum(['uncommitted', 'files', 'tracked']).optional() })
 const Repo = z.object({
   id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string(), // isRepo is checked in the route, only for paths that changed
   base: z.string().max(200), vcs: z.enum(['git', 'none']).optional(), machineId: z.string().max(100).optional(), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), projectScripts: z.boolean().optional(), trusted: z.boolean().optional(), ghUser: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/).optional(), color: z.enum(PROJECT_COLORS).optional(), icon: z.string().max(16).optional(), iconImage: z.string().max(300).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), grouping: z.enum(['repository', 'path', 'separate']).optional(), defaults: ProjectDefaultsSchema.optional(),
+  cleanup: z.union([z.literal('off'), Rules]).optional(), sparsePaths: z.array(z.string().regex(SPARSE_PATH)).max(50).optional(),
 })
 const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
@@ -70,6 +74,7 @@ const Config = z.object({
   codexGlobalSetup: z.boolean().optional(), // owner-only with the rest of this route: loads the owner's own Codex plugins, apps and MCP servers into Codex sessions
   branchPrefix: z.string().max(40).optional().superRefine(async (p, x) => { const m = await checkPrefix(p ?? ''); if (m) x.addIssue({ code: 'custom', message: m }) }),
   worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(), cloneHostFolders: z.boolean().optional(), autoPull: z.boolean().optional(), workspace: z.enum(['new', 'current']).optional(), fetchMinutes: z.union([z.literal(0), z.literal(1), z.literal(5), z.literal(15), z.literal(30), z.literal(60)]).optional(),
+  deleteWorktreeWithThread: z.enum(['ask', 'always', 'never']).optional(), cleanup: Rules.optional(), captureRetentionDays: z.number().int().min(0).max(3650).optional(), logRetentionDays: z.number().int().min(0).max(3650).optional(),
   commitStyle: z.enum(['repo', 'conventional']).optional(), commitNotes: z.string().max(500).optional(),
   writerModel: z.string().max(100).regex(/^[\w-]+:\S+$/).optional(), reviewModel: z.string().max(100).regex(/^[\w-]+:\S+$/).optional(), reviewNotes: z.string().max(500).optional(), branchNaming: z.enum(['static', 'semantic', 'custom']).optional(), branchNotes: z.string().max(500).optional(), followPrTemplate: z.boolean().optional(), removeAgentCredits: z.boolean().optional(), worktreeSubmodules: z.enum(['recursive', 'top', 'skip']).optional(),
   permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean(), /* E16: accepted for old clients, ignored */ agentDecides: z.boolean().optional() }).optional(),
@@ -128,6 +133,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (p.data.worktreeFolder && p.data.worktreeFolder !== config(ctx).worktreeFolder) { const m = safeDir(p.data.worktreeFolder); if (m) throw new HttpError(400, `worktreeFolder: ${m}`) }
     const wasBypass = config(ctx).allowBypass === true
     saveConfig(ctx, { ...p.data, permissions: { ...config(ctx).permissions, ...p.data.permissions } })
+    void cleanupTick(ctx, true).catch(() => {}) // a rule change takes effect now, not at the next hour
     if ((p.data.allowBypass === true) !== wasBypass) ctx.audit.log('code_bypass_setting', undefined, { allowBypass: p.data.allowBypass === true, by: 'owner' })
     if (wasBypass && p.data.allowBypass !== true) await endBypassAll(ctx)
     return c.json(config(ctx))
@@ -143,6 +149,11 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ ...cfg, repoId: repo.id })
   })
 
+  app.get('/api/claude-code/repos/:id/refs', async (c) => { // the New tab's base-branch picker
+    const r = repoOf(ctx, c.req.param('id'))
+    if (!r || r.vcs === 'none') return c.json({ refs: [] })
+    return c.json({ refs: await refsOf(r.path).catch(() => []) })
+  })
   app.get('/api/claude-code/repos/:id/worktrees', async (c) => {
     const r = repoOf(ctx, c.req.param('id'))
     if (!r) throw new HttpError(404, 'No such repo')
@@ -167,7 +178,8 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     // Archived sessions are out of the list (`?archived=1` is the Archive page's list, archived only); `?settled=0` leaves Settled to its own paged route.
     const archived = c.req.query('archived') === '1'
     const noSettled = c.req.query('settled') === '0'
-    const mine = sessions(ctx).list().filter((s) => !!s.archivedAt === archived && !(noSettled && s.settledAt) && (!s.sideOf || c.req.query('side') === '1')).map((s) => pub(s, machineView(ctx)))
+    const hidden = hiddenSessionIds(ctx)
+    const mine = sessions(ctx).list().filter((s) => !hidden.has(s.id) && !!s.archivedAt === archived && !(noSettled && s.settledAt) && (!s.sideOf || c.req.query('side') === '1')).map((s) => pub(s, machineView(ctx)))
     // Linked servers' sessions ride along (owner only), each tagged `peer`; this server's own are untouched when none are linked or one is unreachable.
     const theirs = !archived && !ownerOrPhone(c) ? await peerSessions(ctx).catch(() => []) : [] // the home device or a paired phone (the phone is the owner away from the Mac)
     return c.json([...mine, ...theirs].sort((a, b) => b.createdAt - a.createdAt))
@@ -319,8 +331,11 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     await settled(s.id) // a measure still reading git (a Stop just before) would save the record again after the delete
     const rp = repoOf(ctx, s.repoId)
     let kept: string | undefined // a worktree git refused to remove (dirty, unmerged): unlocked so it is the owner's plain folder, and reported
+    const wtQ = c.req.query('worktree') // the delete dialog's choice; absent (a Bot, a script) follows the setting
+    const dropWt = wtQ === 'remove' || (wtQ !== 'keep' && config(ctx).deleteWorktreeWithThread !== 'never')
     if (rp && !s.remote && s.branch && s.cwd !== rp.path && ownWorktree(s, rp.path) && !sharedWorktree(ctx, s)) {
-      if (fs.existsSync(s.cwd)) await removeWorktree(rp.path, s.cwd, s.id).then(() => git(rp.path, ['branch', '-d', s.branch!])).catch(async () => { kept = s.cwd; await git(rp.path, ['worktree', 'unlock', s.cwd]).catch(() => {}) })
+      if (!dropWt) await git(rp.path, ['worktree', 'unlock', s.cwd]).catch(() => {}) // kept on purpose: no longer a session's, so the owner's plain folder
+      else if (fs.existsSync(s.cwd)) await removeWorktree(rp.path, s.cwd, s.id).then(() => git(rp.path, ['branch', '-d', s.branch!])).catch(async () => { kept = s.cwd; await git(rp.path, ['worktree', 'unlock', s.cwd]).catch(() => {}) })
       else await git(rp.path, ['worktree', 'prune']).catch(() => {})
     }
     if (rp && ownWorktree(s, rp.path)) await prune(rp.path, s.id) // from the repo, even when the folder is already gone
