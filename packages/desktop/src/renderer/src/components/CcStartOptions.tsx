@@ -5,6 +5,7 @@ import { codeApi } from '../plugins/claude-code/api'
 import { Button, Checkbox, Field, Select, type SelectOption } from '../ui'
 import { Combobox } from '../ui/index'
 import { Icon } from './icons'
+import { t } from '../../../shared/i18n'
 
 // No CSS import here (NewTabCoding loads ccstartoptions.css) so the tests can render this file.
 
@@ -58,25 +59,25 @@ export const EMPTY_CC: CcForm = {
 
 /** Same steps as the session tab's thinking menu (tab/claude.ts THINKING). */
 export const CC_THINKING: { value: CcThinking; label: string }[] = [
-  { value: '', label: 'Default' }, { value: 'adaptive', label: 'Adaptive' }, { value: 'off', label: 'Off' },
-  { value: '4096', label: '4k tokens' }, { value: '16384', label: '16k tokens' }, { value: '32768', label: '32k tokens' },
+  { value: '', get label() { return t('Default') } }, { value: 'adaptive', get label() { return t('Adaptive') } }, { value: 'off', get label() { return t('Off') } },
+  { value: '4096', get label() { return t('4k tokens') } }, { value: '16384', get label() { return t('16k tokens') } }, { value: '32768', get label() { return t('32k tokens') } },
 ]
 const TOGGLES: { key: Toggle; label: string; note?: string }[] = [
-  { key: 'sandbox', label: 'Sandbox', note: 'Bash runs isolated' },
-  { key: 'bare', label: 'Bare' },
-  { key: 'restricted', label: 'Restricted' },
-  { key: 'safeMode', label: 'Safe mode' },
-  { key: 'disableSlashCommands', label: 'Disable slash commands' },
-  { key: 'brief', label: 'Brief (SendUserMessage)' },
-  { key: 'promptSuggestions', label: 'Prompt suggestions', note: 'costs a model call per turn' },
-  { key: 'forwardSubagentText', label: 'Subagent text', note: 'shown in the transcript' },
-  { key: 'debug', label: 'Debug log' },
-  { key: 'strictMcp', label: 'Only listed MCP servers', note: 'from the MCP config file' },
-  { key: 'continueLatest', label: 'Continue the most recent conversation', note: 'runs in the current checkout' },
+  { key: 'sandbox', get label() { return t('Sandbox') }, note: 'Bash runs isolated' },
+  { key: 'bare', get label() { return t('Bare') } },
+  { key: 'restricted', get label() { return t('Restricted') } },
+  { key: 'safeMode', get label() { return t('Safe mode') } },
+  { key: 'disableSlashCommands', get label() { return t('Disable slash commands') } },
+  { key: 'brief', get label() { return t('Brief (SendUserMessage)') } },
+  { key: 'promptSuggestions', get label() { return t('Prompt suggestions') }, note: 'costs a model call per turn' },
+  { key: 'forwardSubagentText', get label() { return t('Subagent text') }, note: 'shown in the transcript' },
+  { key: 'debug', get label() { return t('Debug log') } },
+  { key: 'strictMcp', get label() { return t('Only listed MCP servers') }, note: 'from the MCP config file' },
+  { key: 'continueLatest', get label() { return t('Continue the most recent conversation') }, note: 'runs in the current checkout' },
 ]
 const MODES: SelectOption[] = CODE_CC_MODES.map((m) => ({ value: m, label: CODE_CC_MODE_LABELS[m] }))
-const SYS_MODES: SelectOption[] = [{ value: 'append', label: 'Append' }, { value: 'replace', label: 'Replace' }]
-const AUTOCOMPACT: SelectOption[] = [{ value: '', label: 'Default' }, { value: 'auto', label: 'Auto' }]
+const SYS_MODES: SelectOption[] = [{ value: 'append', get label() { return t('Append') } }, { value: 'replace', get label() { return t('Replace') } }]
+const AUTOCOMPACT: SelectOption[] = [{ value: '', get label() { return t('Default') } }, { value: 'auto', get label() { return t('Auto') } }]
 const SOURCE_LABEL: Record<CodeSettingSource, string> = { user: 'User', project: 'Project', local: 'Local' }
 
 // The server's own limits (claude-code/ccopts.ts), checked here so a mistake shows before the start is sent.
@@ -197,7 +198,7 @@ function Choice({ label, value, options, onChange, loading, hint }: { label: str
     <Field label={label}>
       {(id) => (
         <>
-          {loading ? <Select id={id} label={label} value="" options={[]} onChange={() => undefined} disabled placeholder="Loading…" />
+          {loading ? <Select id={id} label={label} value="" options={[]} onChange={() => undefined} disabled placeholder={t('Loading…')} />
             : options.length > 8 ? <Combobox id={id} label={label} value={value} options={options} onChange={onChange} />
             : <Select id={id} label={label} value={value} options={options} onChange={onChange} />}
           {hint && <span className="cco-note">{hint}</span>}
@@ -246,48 +247,48 @@ export function CcStartOptions({ id, value: f, onChange, caps, capsErr, errors }
   const loading = caps === undefined
   const p = ccPicks(caps)
   return (
-    <div id={id} className="cco" role="group" aria-label="Claude Code options" data-testid="cc-options">
+    <div id={id} className="cco" role="group" aria-label={t('Claude Code options')} data-testid="cc-options">
       <div className="cco-grid">
-        {capsErr && <p className="cco-note cco-wide" role="status">Could not read what Claude Code offers here: {capsErr}</p>}
-        <Choice label="Mode" value={f.mode} options={MODES} onChange={(v) => set('mode')(v as CodeCcMode)} hint={CODE_CC_MODE_HINTS[f.mode]} />
-        <Choice label="Thinking" value={f.thinking} options={CC_THINKING} onChange={(v) => set('thinking')(v as CcThinking)} />
-        {(loading || p.models.length > 0) && <Choice label="Fallback model" value={f.fallbackModel} options={[{ value: '', label: 'None' }, ...p.models]} onChange={set('fallbackModel')} loading={loading} />}
-        {(loading || p.agents.length > 0) && <Choice label="Agent" value={f.agent} options={[{ value: '', label: 'Default' }, ...p.agents]} onChange={set('agent')} loading={loading} />}
-        {(loading || p.styles.length > 0) && <Choice label="Output style" value={f.outputStyle} options={[{ value: '', label: 'Default' }, ...p.styles]} onChange={set('outputStyle')} loading={loading} />}
-        <Choice label="Auto-compact" value={f.autocompact} options={AUTOCOMPACT} onChange={(v) => set('autocompact')(v as '' | 'auto')} />
+        {capsErr && <p className="cco-note cco-wide" role="status">{t('Could not read what Claude Code offers here: {capsErr}', { capsErr })}</p>}
+        <Choice label={t('Mode')} value={f.mode} options={MODES} onChange={(v) => set('mode')(v as CodeCcMode)} hint={CODE_CC_MODE_HINTS[f.mode]} />
+        <Choice label={t('Thinking')} value={f.thinking} options={CC_THINKING} onChange={(v) => set('thinking')(v as CcThinking)} />
+        {(loading || p.models.length > 0) && <Choice label={t('Fallback model')} value={f.fallbackModel} options={[{ value: '', label: t('None') }, ...p.models]} onChange={set('fallbackModel')} loading={loading} />}
+        {(loading || p.agents.length > 0) && <Choice label={t('Agent')} value={f.agent} options={[{ value: '', label: t('Default') }, ...p.agents]} onChange={set('agent')} loading={loading} />}
+        {(loading || p.styles.length > 0) && <Choice label={t('Output style')} value={f.outputStyle} options={[{ value: '', label: t('Default') }, ...p.styles]} onChange={set('outputStyle')} loading={loading} />}
+        <Choice label={t('Auto-compact')} value={f.autocompact} options={AUTOCOMPACT} onChange={(v) => set('autocompact')(v as '' | 'auto')} />
 
         <div className="cco-wide field" role="group" aria-labelledby={`${uid}-tools`}>
-          <span className="label" id={`${uid}-tools`}>Tools</span>
-          {loading ? <span className="cco-note">Loading…</span>
+          <span className="label" id={`${uid}-tools`}>{t('Tools')}</span>
+          {loading ? <span className="cco-note">{t('Loading…')}</span>
             : p.tools?.length
-              ? <><div className="cco-checks">{p.tools.map((t) => <Checkbox key={t} checked={f.tools.includes(t)} onChange={(on) => flip('tools', t, on)} label={t} />)}</div><span className="cco-note">None checked: every tool.</span></>
-              : <span className="cco-note">The list appears once a session has run here. Until then every tool is on.</span>}
+              ? <><div className="cco-checks">{p.tools.map((t) => <Checkbox key={t} checked={f.tools.includes(t)} onChange={(on) => flip('tools', t, on)} label={t} />)}</div><span className="cco-note">{t('None checked: every tool.')}</span></>
+              : <span className="cco-note">{t('The list appears once a session has run here. Until then every tool is on.')}</span>}
         </div>
 
         <div className="cco-wide">
-          <Field label="System prompt" error={errors.sysText}>
+          <Field label={t('System prompt')} error={errors.sysText}>
             {(fid) => (
               <>
-                <Select label="System prompt: append or replace" value={f.sysMode} options={SYS_MODES} onChange={(v) => set('sysMode')(v as 'append' | 'replace')} className="inline cco-sysmode" />
-                <textarea id={fid} rows={2} value={f.sysText} aria-invalid={!!errors.sysText || undefined} placeholder={f.sysMode === 'replace' ? "Replaces Claude Code's whole system prompt" : "Added after Claude Code's system prompt"} onChange={(e) => set('sysText')(e.target.value)} />
+                <Select label={t('System prompt: append or replace')} value={f.sysMode} options={SYS_MODES} onChange={(v) => set('sysMode')(v as 'append' | 'replace')} className="inline cco-sysmode" />
+                <textarea id={fid} rows={2} value={f.sysText} aria-invalid={!!errors.sysText || undefined} placeholder={f.sysMode === 'replace' ? t('Replaces Claude Code\'s whole system prompt') : t('Added after Claude Code\'s system prompt')} onChange={(e) => set('sysText')(e.target.value)} />
               </>
             )}
           </Field>
         </div>
-        <Lines label="Extra deny rules" value={f.deny} onChange={set('deny')} error={errors.deny} placeholder={'One per line, like Bash(rm -rf *)'} />
-        <Lines label="Environment" value={f.env} onChange={set('env')} error={errors.env} placeholder={'NAME=value, one per line'} />
-        <Lines label="Extra folders" value={f.addDirs} onChange={set('addDirs')} error={errors.addDirs} placeholder={'One absolute path per line'} />
-        <Lines label="Plugin folders" value={f.pluginDirs} onChange={set('pluginDirs')} error={errors.pluginDirs} placeholder={'One absolute path per line'} />
-        <Text label="MCP config file" value={f.mcpConfig} onChange={set('mcpConfig')} error={errors.mcpConfig} placeholder="/absolute/path/mcp.json" />
-        <Text label="Settings file" value={f.settings} onChange={set('settings')} error={errors.settings} placeholder="/absolute/path/settings.json" />
+        <Lines label={t('Extra deny rules')} value={f.deny} onChange={set('deny')} error={errors.deny} placeholder={t('One per line, like Bash(rm -rf *)')} />
+        <Lines label={t('Environment')} value={f.env} onChange={set('env')} error={errors.env} placeholder={t('NAME=value, one per line')} />
+        <Lines label={t('Extra folders')} value={f.addDirs} onChange={set('addDirs')} error={errors.addDirs} placeholder={t('One absolute path per line')} />
+        <Lines label={t('Plugin folders')} value={f.pluginDirs} onChange={set('pluginDirs')} error={errors.pluginDirs} placeholder={t('One absolute path per line')} />
+        <Text label={t('MCP config file')} value={f.mcpConfig} onChange={set('mcpConfig')} error={errors.mcpConfig} placeholder={t('/absolute/path/mcp.json')} />
+        <Text label={t('Settings file')} value={f.settings} onChange={set('settings')} error={errors.settings} placeholder={t('/absolute/path/settings.json')} />
 
         <div className="cco-wide field" role="group" aria-labelledby={`${uid}-src`}>
-          <span className="label" id={`${uid}-src`}>Setting sources</span>
+          <span className="label" id={`${uid}-src`}>{t('Setting sources')}</span>
           <div className="cco-row">{CODE_SETTING_SOURCES.map((s) => <Checkbox key={s} checked={f.settingSources.includes(s)} onChange={(on) => flip('settingSources', s, on)} label={SOURCE_LABEL[s]} />)}</div>
-          <span className="cco-note">None checked: Claude Code's default.</span>
+          <span className="cco-note">{t('None checked: Claude Code\'s default.')}</span>
         </div>
-        <Text label="Max turns" type="number" min={1} max={1000} step={1} value={f.maxTurns} onChange={set('maxTurns')} error={errors.maxTurns} placeholder="No limit" />
-        <Text label="Budget (USD)" type="number" min={0} max={1000} step="any" value={f.budget} onChange={set('budget')} error={errors.budget} placeholder="Global setting" />
+        <Text label={t('Max turns')} type="number" min={1} max={1000} step={1} value={f.maxTurns} onChange={set('maxTurns')} error={errors.maxTurns} placeholder={t('No limit')} />
+        <Text label={t('Budget (USD)')} type="number" min={0} max={1000} step="any" value={f.budget} onChange={set('budget')} error={errors.budget} placeholder={t('Global setting')} />
 
         <div className="cco-wide cco-checks">
           {TOGGLES.map((t) => <Checkbox key={t.key} checked={f[t.key]} onChange={(on) => set(t.key)(on)} label={t.note ? <>{t.label} <span className="cco-note">· {t.note}</span></> : t.label} />)}

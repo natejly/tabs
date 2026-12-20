@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { MoreSec } from '../pages/common'
 import { PluginSettings } from './PluginSurfaces'
+import { t } from '../../../shared/i18n'
 
 /** Registry ids that live inside the collapsed section (search opens it before it scrolls to one). */
 const INSIDE = /^models\.(coding-engine|coding-models|codex|cursor|acp-agents|engine-accounts|accounts\.)/
@@ -16,8 +17,8 @@ export function CodingAgents() {
     return () => window.removeEventListener('coding-agents-reveal', on)
   }, [])
   return (
-    <MoreSec title="Coding agents" open={open} onOpen={setOpen}>
-      <p className="hint">Command-line tools that run coding sessions for your Bots. Set up only the ones you use.</p>
+    <MoreSec title={t('Coding agents')} open={open} onOpen={setOpen}>
+      <p className="hint">{t('Command-line tools that run coding sessions for your Bots. Set up only the ones you use.')}</p>
       <div className="stack provider-routes"><PluginSettings place="coding-agents" /></div>
     </MoreSec>
   )

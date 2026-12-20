@@ -4,13 +4,14 @@ import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { Button, Checkbox, Select, Skeleton } from '../../ui'
 import { profilesApi } from './api'
+import { t } from '../../../../shared/i18n'
 
 /** Known variables per engine: the API-key and endpoint instances ("a second Claude on a proxy, a Codex on an API key"). */
 const PRESETS: Record<LaunchEngine, { label: string; key: string; sensitive: boolean }[]> = {
-  'claude-code': [{ label: 'Anthropic API key', key: 'ANTHROPIC_API_KEY', sensitive: true }, { label: 'Anthropic endpoint', key: 'ANTHROPIC_BASE_URL', sensitive: false }, { label: 'Auth token', key: 'ANTHROPIC_AUTH_TOKEN', sensitive: true }],
-  codex: [{ label: 'OpenAI API key', key: 'OPENAI_API_KEY', sensitive: true }, { label: 'OpenAI endpoint', key: 'OPENAI_BASE_URL', sensitive: false }],
-  'cursor-cli': [{ label: 'Cursor API key', key: 'CURSOR_API_KEY', sensitive: true }],
-  grok: [{ label: 'xAI API key', key: 'XAI_API_KEY', sensitive: true }],
+  'claude-code': [{ get label() { return t('Anthropic API key') }, key: 'ANTHROPIC_API_KEY', sensitive: true }, { get label() { return t('Anthropic endpoint') }, key: 'ANTHROPIC_BASE_URL', sensitive: false }, { get label() { return t('Auth token') }, key: 'ANTHROPIC_AUTH_TOKEN', sensitive: true }],
+  codex: [{ get label() { return t('OpenAI API key') }, key: 'OPENAI_API_KEY', sensitive: true }, { get label() { return t('OpenAI endpoint') }, key: 'OPENAI_BASE_URL', sensitive: false }],
+  'cursor-cli': [{ get label() { return t('Cursor API key') }, key: 'CURSOR_API_KEY', sensitive: true }],
+  grok: [{ get label() { return t('xAI API key') }, key: 'XAI_API_KEY', sensitive: true }],
 }
 
 /** Environment variables, launch arguments and CLI path for an engine (`profile` = `default`) or one account. A saved sensitive value is never shown again: leave it blank to keep it. */
@@ -38,19 +39,19 @@ export function LaunchEditor({ engine, profile }: { engine: LaunchEngine; profil
       <p className="hint">{profile === 'default' ? `Every ${CODE_ENGINE_LABELS[engine]} session gets these variables.` : 'Added on top of the engine\'s own variables, and its arguments replace the engine\'s.'} A value can be <span className="mono">{'{{vault:name}}'}</span> to read a Vault secret, or read from a 1Password account added under Safety. Sensitive values are stored sealed and never shown again.</p>
       {env.map((v, i) => (
         <div className="row gap" key={i}>
-          <input type="text" className="mono" aria-label="Variable name" placeholder="NAME" maxLength={64} value={v.key} onChange={(e) => set(i, { key: e.target.value })} />
-          <SecretSourceInput label={`Value of ${v.key || 'variable'}`} value={v.value ?? ''} onChange={(t) => set(i, { value: t })} input={(p) => <input type={v.sensitive ? 'password' : 'text'} autoComplete="off" className="grow" aria-label={`Value of ${v.key || 'variable'}`} placeholder={v.sensitive && v.set ? 'Saved. Leave blank to keep' : 'Value'} value={p.value} onChange={(e) => p.onChange(e.target.value)} />} />
-          <Checkbox checked={!!v.sensitive} onChange={(on) => set(i, { sensitive: on })} label="Sensitive" />
-          <Button size="sm" onClick={() => { setSaved(false); setEnv(env.filter((_, j) => j !== i)) }}>Remove</Button>
+          <input type="text" className="mono" aria-label={t('Variable name')} placeholder={t('NAME')} maxLength={64} value={v.key} onChange={(e) => set(i, { key: e.target.value })} />
+          <SecretSourceInput label={`Value of ${v.key || 'variable'}`} value={v.value ?? ''} onChange={(t) => set(i, { value: t })} input={(p) => <input type={v.sensitive ? 'password' : 'text'} autoComplete="off" className="grow" aria-label={`Value of ${v.key || 'variable'}`} placeholder={v.sensitive && v.set ? t('Saved. Leave blank to keep') : t('Value')} value={p.value} onChange={(e) => p.onChange(e.target.value)} />} />
+          <Checkbox checked={!!v.sensitive} onChange={(on) => set(i, { sensitive: on })} label={t('Sensitive')} />
+          <Button size="sm" onClick={() => { setSaved(false); setEnv(env.filter((_, j) => j !== i)) }}>{t('Remove')}</Button>
         </div>
       ))}
       <div className="row gap">
-        <Button size="sm" disabled={env.length >= LAUNCH_ENV_MAX} onClick={() => { setSaved(false); setEnv([...env, { key: '', value: '' }]) }}>Add variable</Button>
-        <Select label="Add a known variable" value="" options={[{ value: '', label: 'Add a known variable…' }, ...PRESETS[engine].map((p) => ({ value: p.key, label: p.label }))]} onChange={(k) => { const p = PRESETS[engine].find((x) => x.key === k); if (p && !env.some((v) => v.key === p.key)) { setSaved(false); setEnv([...env, { key: p.key, value: '', sensitive: p.sensitive }]) } }} />
+        <Button size="sm" disabled={env.length >= LAUNCH_ENV_MAX} onClick={() => { setSaved(false); setEnv([...env, { key: '', value: '' }]) }}>{t('Add variable')}</Button>
+        <Select label={t('Add a known variable')} value="" options={[{ value: '', label: t('Add a known variable…') }, ...PRESETS[engine].map((p) => ({ value: p.key, label: p.label }))]} onChange={(k) => { const p = PRESETS[engine].find((x) => x.key === k); if (p && !env.some((v) => v.key === p.key)) { setSaved(false); setEnv([...env, { key: p.key, value: '', sensitive: p.sensitive }]) } }} />
       </div>
-      <label className="stack gap-1"><span>Launch arguments, one per line (up to {LAUNCH_ARGS_MAX})</span><textarea rows={3} className="mono" aria-label="Launch arguments" value={args} onChange={(e) => { setSaved(false); setArgs(e.target.value) }} /></label>
-      <label className="stack gap-1"><span>CLI path (empty uses the usual one)</span><input type="text" className="mono" aria-label="CLI path" placeholder="/absolute/path/to/cli" value={binary} onChange={(e) => { setSaved(false); setBinary(e.target.value) }} /></label>
-      <div className="row gap"><Button size="sm" variant="primary" onClick={() => void save()}>Save</Button>{saved && <span className="hint" role="status">Saved. Applies to the next session.</span>}</div>
+      <label className="stack gap-1"><span>{t('Launch arguments, one per line (up to {LAUNCH_ARGS_MAX})', { LAUNCH_ARGS_MAX })}</span><textarea rows={3} className="mono" aria-label={t('Launch arguments')} value={args} onChange={(e) => { setSaved(false); setArgs(e.target.value) }} /></label>
+      <label className="stack gap-1"><span>{t('CLI path (empty uses the usual one)')}</span><input type="text" className="mono" aria-label={t('CLI path')} placeholder={t('/absolute/path/to/cli')} value={binary} onChange={(e) => { setSaved(false); setBinary(e.target.value) }} /></label>
+      <div className="row gap"><Button size="sm" variant="primary" onClick={() => void save()}>{t('Save')}</Button>{saved && <span className="hint" role="status">{t('Saved. Applies to the next session.')}</span>}</div>
       {err && <p className="error-text" role="alert">{err}</p>}
     </div>
   )

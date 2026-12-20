@@ -51,6 +51,7 @@ import { msgTime } from '../../lib/msgTime'
 import { PlanRecord } from '../SteerPlan'
 import { MessageThumbs } from './MessageThumbs'
 import { clock } from '../../lib/timeFormat'
+import { t } from '../../../../shared/i18n'
 
 const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
 
@@ -75,7 +76,7 @@ function SubagentResult({ title, result }: { title: string; result: string }) {
     <div className="subagent-result">
       <div className="subagent-head">Helper finished · <strong>{title}</strong></div>
       <Markdown text={long && !open ? lines.slice(0, LONG).join('\n') + '\n\n…' : result} />
-      {long && <Button type="button" onClick={() => setOpen((v) => !v)} variant="ghost" size="sm">{open ? 'Show less' : 'Show more'}</Button>}
+      {long && <Button type="button" onClick={() => setOpen((v) => !v)} variant="ghost" size="sm">{open ? t('Show less') : t('Show more')}</Button>}
     </div>
   )
 }
@@ -85,7 +86,7 @@ function RetryTask({ id }: { id: string }) {
   const { tasks } = useApp()
   const t = tasks.find((x) => x.id === id)
   if (!t || !canRetry(t)) return null
-  return <Button type="button" onClick={() => { api.retryTask(id).catch(notifyError) }} size="sm">Retry</Button>
+  return <Button type="button" onClick={() => { api.retryTask(id).catch(notifyError) }} size="sm">{t('Retry')}</Button>
 }
 
 export function Thinking({ summary, streaming, ms }: { summary: string; streaming: boolean; ms?: number }) {
@@ -122,18 +123,18 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
   const openArtifact = (version?: number, background?: boolean) => openInLibrary({ type: b.type, id: b.id, title: b.title, ...(version ? { version } : {}) }, entry.agentId, background ? { focus: false } : undefined)
   if (b.type === 'ui') return <UiCard agentId={entry.agentId} id={b.id} title={b.title} version={b.version} />
   const versions = hist.length > 1 && (
-    <PopoverTrigger label="Version history" align="start" content={(close) => (
+    <PopoverTrigger label={t('Version history')} align="start" content={(close) => (
       <ul className="version-list">
         {[...hist].reverse().map((v, i) => (
           <li key={i}>
             {b.type === 'canvas' && v.version
               ? <button type="button" className="link-btn" onClick={() => { close(); openArtifact(v.version) }}>v{v.version}</button>
-              : <span>{v.version ? `v${v.version}` : 'Earlier'}</span>}
+              : <span>{v.version ? `v${v.version}` : t('Earlier')}</span>}
             <span className="hint"> · {formatRelative(v.at, now)}</span>
           </li>
         ))}
       </ul>
-    )}>{(p) => <Button {...p} variant="ghost" size="sm" aria-label="Version history">History</Button>}</PopoverTrigger>
+    )}>{(p) => <Button {...p} variant="ghost" size="sm" aria-label={t('Version history')}>{t('History')}</Button>}</PopoverTrigger>
   )
   const changes = settings.docDiffs !== false && (b.type === 'file' || b.type === 'canvas') && (b.version ?? 0) > 1 && <ChangesMenu kind={b.type} id={b.id} version={b.version!} onAll={() => openArtifact(b.type === 'canvas' ? b.version : undefined)} />
   const hist2 = changes || versions ? <>{changes}{versions}</> : undefined
@@ -154,7 +155,7 @@ function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entr
       actions={gone ? undefined : <>
         <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatShort(entry.createdAt, now)}</span>
         <span className="spacer" />
-        {history || <Button type="button" onClick={(e) => onOpen(backgroundClick(e))} variant="ghost" size="sm">Open</Button>}
+        {history || <Button type="button" onClick={(e) => onOpen(backgroundClick(e))} variant="ghost" size="sm">{t('Open')}</Button>}
         <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={history ? [] : ['open']} />
       </>} />
   )
@@ -171,15 +172,15 @@ const SKIPPED_PLAN: Partial<Record<PayReason, string>> = {
 function TurnFooter({ t }: { t: TurnStats }) {
   const model = t.model.slice(t.model.indexOf(':') + 1)
   return (
-    <div className="turn-foot hint tnum" aria-label="Turn details">
+    <div className="turn-foot hint tnum" aria-label={t('Turn details')}>
       <span className="row gap"><ProviderLogo model={t.model} size={12} />{model}</span>
       <span>{tokenParts(t).join(' · ')}</span>
       <span>{costLabel(t.usd, t.priced ? 1 : 0, t.priced ? 0 : 1)}</span>
       <span>{formatMs(t.ms)}</span>
-      {t.billing === 'subscription' && <span>ChatGPT plan</span>}
-      {t.billing === 'api_key' && <span>Your key</span>}
-      {t.billing === 'local' && <span>On this Mac</span>}
-      {t.toolCalls > 0 && <span>{t.toolCalls} tool call{t.toolCalls === 1 ? '' : 's'}</span>}
+      {t.billing === 'subscription' && <span>{t('ChatGPT plan')}</span>}
+      {t.billing === 'api_key' && <span>{t('Your key')}</span>}
+      {t.billing === 'local' && <span>{t('On this Mac')}</span>}
+      {t.toolCalls > 0 && <span>{t('{toolCalls} tool call{v1}', { toolCalls: t.toolCalls, v1: t.toolCalls === 1 ? '' : 's' })}</span>}
     </div>
   )
 }
@@ -195,13 +196,13 @@ function IncomingBubble({ b }: { b: Extract<Entry['body'], { kind: 'user_message
         <div className="incoming-head">
           <Icon name="arrowIn" size={12} />
           <Avatar agent={sender ?? { id: b.from.agentId, name: b.from.name }} size="sm" />
-          <span className="badge" data-testid="sender-label">Agent</span>
+          <span className="badge" data-testid="sender-label">{t('Agent')}</span>
           <span>from{' '}
             {sender ? <button type="button" className="link-btn" onClick={() => select(sender.id)}>{b.from.name}</button> : <strong>{b.from.name}</strong>}
           </span>
-          {b.from.hop > 1 && <span className="badge">hop {b.from.hop}</span>}
-          {del && <span className="badge">Delegated by {b.from.name}</span>}
-          {del && sender && <button type="button" className="link-btn" onClick={() => { select(sender.id); setFocusEntry({ agentId: sender.id, entryId: del.messageId }) }}>View original</button>}
+          {b.from.hop > 1 && <span className="badge">{t('hop {hop}', { hop: b.from.hop })}</span>}
+          {del && <span className="badge">{t('Delegated by {name}', { name: b.from.name })}</span>}
+          {del && sender && <button type="button" className="link-btn" onClick={() => { select(sender.id); setFocusEntry({ agentId: sender.id, entryId: del.messageId }) }}>{t('View original')}</button>}
         </div>
         <div className="pre-wrap"><MentionText text={plain(b.text)} /></div>
       </div>
@@ -234,7 +235,7 @@ function UserText({ text }: { text: string }) {
   return (
     <>
       <div className="pre-wrap" data-testid="user-text"><MentionText text={long && !open ? long : text} /></div>
-      {long && <Button type="button" onClick={() => setOpen((v) => !v)} variant="ghost" size="sm" aria-expanded={open}>{open ? 'Show less' : 'Show more'}</Button>}
+      {long && <Button type="button" onClick={() => setOpen((v) => !v)} variant="ghost" size="sm" aria-expanded={open}>{open ? t('Show less') : t('Show more')}</Button>}
     </>
   )
 }
@@ -259,7 +260,7 @@ function UserBubble({ entry, unsent, children }: { entry: Entry; unsent?: boolea
   const p = usePending(entry.entryId)
   const failed = !!p?.failed
   // Every send shows at once, grey until the server has it (a failed one stays grey, with Retry under it).
-  return <div className={`bubble user${q ? ' queued' : ''}${p && !q ? ' sending' : ''}${failed ? ' failed' : ''}`} {...(q ? { title: 'Queued: the Bot reads it at its next step', 'aria-label': 'Queued' } : {})}>{children}</div>
+  return <div className={`bubble user${q ? ' queued' : ''}${p && !q ? ' sending' : ''}${failed ? ' failed' : ''}`} {...(q ? { title: t('Queued: the Bot reads it at its next step'), 'aria-label': 'Queued' } : {})}>{children}</div>
 }
 
 /** Under a waiting bubble: "Queued", plus Send now / Don't send once the server holds it in the queue. A failed send: "Not sent" with Retry and Edit. */
@@ -270,16 +271,16 @@ function SendState({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
     const h = pendingActions(entry.agentId)
     return (
       <div className="send-failed" role="alert">
-        <span className="send-state-label">Not sent: {p.failed}</span>
-        {h && <Button variant="ghost" size="sm" data-testid="outbox-retry" onClick={() => h.retry(p.id)}>Retry</Button>}
-        {h && <Button variant="ghost" size="sm" data-testid="outbox-edit" onClick={() => h.edit(p.id)}>Edit</Button>}
+        <span className="send-state-label">{t('Not sent: {failed}', { failed: p.failed })}</span>
+        {h && <Button variant="ghost" size="sm" data-testid="outbox-retry" onClick={() => h.retry(p.id)}>{t('Retry')}</Button>}
+        {h && <Button variant="ghost" size="sm" data-testid="outbox-edit" onClick={() => h.edit(p.id)}>{t('Edit')}</Button>}
       </div>
     )
   }
   if (!waiting) return null
   return (
     <div className="send-waiting">
-      <span className="send-state-label">Queued</span>
+      <span className="send-state-label">{t('Queued')}</span>
       {!p && <QueuedActions entry={entry} unsent={unsent} />}
     </div>
   )
@@ -299,11 +300,11 @@ function QueuedActions({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
   if (!isQueuedSend({ unsent, queued: entry.body.kind === 'user_message' && (entry.body.queued || entry.body.steering) })) return null
   const go = (action: 'now' | 'cancel' | 'remove') => { setBusy(true); api.queuedAction(entry.agentId, entry.entryId, action).catch(notifyError).finally(() => setBusy(false)) }
   return (
-    <div className="queued-actions" role="group" aria-label="Waiting to send">
-      <Button variant="ghost" size="sm" icon="send" disabled={busy} onClick={() => go('now')}>Send now</Button>
-      <Button variant="ghost" size="sm" disabled={busy} onClick={() => go('cancel')}>Don't send</Button>
-      <Button variant="ghost" size="sm" icon="edit" disabled={busy} aria-label="Edit queued message" onClick={() => { setBusy(true); void editQueued(entry).then((err) => { if (err) notifyError(new Error(err)) }).finally(() => setBusy(false)) }}>Edit</Button>
-      <Button variant="ghost" size="sm" icon="trash" disabled={busy} aria-label="Remove queued message" onClick={() => go('remove')}>Remove</Button>
+    <div className="queued-actions" role="group" aria-label={t('Waiting to send')}>
+      <Button variant="ghost" size="sm" icon="send" disabled={busy} onClick={() => go('now')}>{t('Send now')}</Button>
+      <Button variant="ghost" size="sm" disabled={busy} onClick={() => go('cancel')}>{t('Don\'t send')}</Button>
+      <Button variant="ghost" size="sm" icon="edit" disabled={busy} aria-label={t('Edit queued message')} onClick={() => { setBusy(true); void editQueued(entry).then((err) => { if (err) notifyError(new Error(err)) }).finally(() => setBusy(false)) }}>{t('Edit')}</Button>
+      <Button variant="ghost" size="sm" icon="trash" disabled={busy} aria-label={t('Remove queued message')} onClick={() => go('remove')}>{t('Remove')}</Button>
     </div>
   )
 }
@@ -334,10 +335,10 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
       if (b.initiator !== 'user') {
         return (
           <div className="sysline">
-            <span className="badge" data-testid="sender-label">{b.initiator === 'agent' || !(b.initiator in SYSTEM_LINE) ? 'Agent' : 'Automation'}</span>
-            <span>{SYSTEM_LINE[b.initiator as keyof typeof SYSTEM_LINE] ?? 'Bot message'}</span>
-            {b.initiator === 'routine' && <button type="button" className="link-btn" onClick={() => navigate('routines')}>Open automation</button>}
-            {b.text && <details><summary className="sr-only">Show prompt</summary><div className="pre-wrap">{b.text}</div></details>}
+            <span className="badge" data-testid="sender-label">{b.initiator === 'agent' || !(b.initiator in SYSTEM_LINE) ? t('Agent') : t('Automation')}</span>
+            <span>{SYSTEM_LINE[b.initiator as keyof typeof SYSTEM_LINE] ?? t('Bot message')}</span>
+            {b.initiator === 'routine' && <button type="button" className="link-btn" onClick={() => navigate('routines')}>{t('Open automation')}</button>}
+            {b.text && <details><summary className="sr-only">{t('Show prompt')}</summary><div className="pre-wrap">{b.text}</div></details>}
           </div>
         )
       }
@@ -386,10 +387,10 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
                 {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={devMode && b.held} />}
                 {devMode && !b.proactive && b.held && <ProactiveBadge source="" why="" held />}
               </>}
-          {!text && !b.streaming ? <p className="hint">(empty response)</p> : b.plain ? <p className="pre-wrap">{text}</p> : <Markdown text={text} streaming={b.streaming} caret={devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
-          {b.stopped && !b.streaming && <div className="stopped-mark hint">Stopped</div>}
+          {!text && !b.streaming ? <p className="hint">{t('(empty response)')}</p> : b.plain ? <p className="pre-wrap">{text}</p> : <Markdown text={text} streaming={b.streaming} caret={devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
+          {b.stopped && !b.streaming && <div className="stopped-mark hint">{t('Stopped')}</div>}
           {!b.streaming && <PreviewCard text={text} agentId={entry.authorAgentId ?? entry.agentId} />}
-          {b.turn?.billing === 'api_key' && b.turn.payReason && SKIPPED_PLAN[b.turn.payReason] && !b.streaming && <div className="turn-foot hint" title={SKIPPED_PLAN[b.turn.payReason]}>Billed to API key</div>}
+          {b.turn?.billing === 'api_key' && b.turn.payReason && SKIPPED_PLAN[b.turn.payReason] && !b.streaming && <div className="turn-foot hint" title={SKIPPED_PLAN[b.turn.payReason]}>{t('Billed to API key')}</div>}
           {devMode && <Sources items={b.turn?.manifest} agentId={entry.agentId} />}
           {devMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
           <ReactionPills entry={entry} reactions={b.reactions} />
@@ -405,7 +406,7 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
       return <>{byline}<ApprovalCard key={b.approvalId} approval={b} agentId={entry.agentId} /></>
     case 'routine_event':
       return (
-        <div className="meta-row hint">Routine {b.event} · {b.name}</div>
+        <div className="meta-row hint">{t('Routine {event} · {name}', { event: b.event, name: b.name })}</div>
       )
     case 'routine_report':
       return (
@@ -420,9 +421,9 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
       if (b.taskKind === 'subagent' && b.event === 'finished' && b.result) return <SubagentResult title={b.title} result={b.result} />
       return (
         <div className={`quiet-card task-${b.event}`}>
-          <span className="quiet-label">{b.taskKind === 'subagent' ? 'Helper' : b.taskKind === 'cli' ? 'Coding' : b.taskKind === 'build' ? 'Build' : 'Shell task'} {b.event}</span>
+          <span className="quiet-label">{b.taskKind === 'subagent' ? t('Helper') : b.taskKind === 'cli' ? t('Coding') : b.taskKind === 'build' ? t('Build') : t('Shell task')} {b.event}</span>
           <strong className="truncate">{b.title}</strong>
-          {b.result && <details className="quiet-more"><summary>Result</summary><pre>{b.result}</pre></details>}
+          {b.result && <details className="quiet-more"><summary>{t('Result')}</summary><pre>{b.result}</pre></details>}
           {b.event === 'failed' && <RetryTask id={b.taskId} />}
         </div>
       )
@@ -432,7 +433,7 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
           <span className="quiet-label"><Icon name="file" size={13} /> Document</span>
           <strong className="truncate">{b.title}</strong>
           <span className="spacer" />
-          <Button onClick={() => openInLibrary({ type: 'doc', id: b.documentId, title: b.title }, entry.agentId)} variant="ghost" size="sm">Open</Button>
+          <Button onClick={() => openInLibrary({ type: 'doc', id: b.documentId, title: b.title }, entry.agentId)} variant="ghost" size="sm">{t('Open')}</Button>
         </div>
       )
     case 'artifact':
@@ -454,21 +455,21 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
     case 'notice': {
       if (isFinishedLine(b.text)) return null
       const nb = noticeBlock(b.text)
-      if (nb) return <details className="notice-block quiet-more"><summary title="Full report">{nb.head}</summary><div className="notice-body"><Markdown text={nb.body} /></div></details> /* one folded line: the result card above already says the same facts */
+      if (nb) return <details className="notice-block quiet-more"><summary title={t('Full report')}>{nb.head}</summary><div className="notice-body"><Markdown text={nb.body} /></div></details> /* one folded line: the result card above already says the same facts */
       return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${clock(entry.createdAt)}` : sessionNoticeTitle(b.text) !== null ? `Started coding session ${sessionNoticeTitle(b.text)}` : b.text}</span></div>
     }
     case 'error': {
       const v = errorView(b, devMode)
       const actions = <>
-        {v.retry && again && <Button type="button" onClick={() => { api.sendPrompt(entry.agentId, again).catch((e) => reportChatError(entry.agentId, e)) }} size="sm">Try again</Button>}
-        {v.detail && <details className="quiet-more"><summary>Details</summary><pre>{v.detail}</pre></details>}
+        {v.retry && again && <Button type="button" onClick={() => { api.sendPrompt(entry.agentId, again).catch((e) => reportChatError(entry.agentId, e)) }} size="sm">{t('Try again')}</Button>}
+        {v.detail && <details className="quiet-more"><summary>{t('Details')}</summary><pre>{v.detail}</pre></details>}
         {b.code === NEEDS_UNATTENDED_MODEL && <BackgroundModelFix lead="" retry={b.routineId ? () => api.runRoutine(b.routineId!) : again ? () => api.sendPrompt(entry.agentId, again) : undefined} />}
       </>
       // The failure itself is an error toast (lib/chatToasts.ts); the chat keeps a small marker on that turn that opens to the message and the same actions.
       if (!devMode) {
         return (
           <details className="error-entry error-mark">
-            <summary aria-label={`This turn failed: ${v.text}`}><Icon name="x" size={12} /><span>Failed</span></summary>
+            <summary aria-label={`This turn failed: ${v.text}`}><Icon name="x" size={12} /><span>{t('Failed')}</span></summary>
             <div className="error-mark-body">{v.text}{actions}</div>
           </details>
         )
@@ -496,6 +497,6 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
     case 'plan':
       return <PlanRecord todos={b.todos} entry={entry} />
     default: // a kind from a newer server
-      return <div className="sysline" role="status">This item needs a newer version of Tabs.</div>
+      return <div className="sysline" role="status">{t('This item needs a newer version of Tabs.')}</div>
   }
 })

@@ -10,6 +10,7 @@ import { toolAddonOf } from '../../lib/toolAddons'
 import { Button } from '../../ui'
 import { Collapse } from './Collapse'
 import { CopyButton } from './CopyButton'
+import { t as tl } from '../../../../shared/i18n'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
 
@@ -33,43 +34,43 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
 function describeRaw(t: Tool): { label: string; preview: string; mono: boolean } {
   const i = (t.input ?? {}) as Record<string, unknown>
   switch (t.name) {
-    case 'box_shell': return { label: 'Ran', preview: `$ ${str(i.command)}`, mono: true }
+    case 'box_shell': return { label: tl('Ran'), preview: `$ ${str(i.command)}`, mono: true }
     case 'host_shell': return { label: str(i.description).trim() || 'Ran', preview: `$ ${str(i.command)}`, mono: true }
-    case 'box_read_file': return { label: 'Read', preview: str(i.path), mono: true }
-    case 'box_write_file': return { label: 'Write', preview: str(i.path), mono: true }
-    case 'box_edit_file': return { label: 'Edit', preview: str(i.path), mono: true }
-    case 'box_list_directory': return { label: 'List', preview: str(i.path), mono: true }
-    case 'host_read_file': return { label: 'Read', preview: str(i.path), mono: true }
-    case 'host_write_file': return { label: 'Write', preview: str(i.path), mono: true }
-    case 'host_edit_file': return { label: 'Edit', preview: str(i.path), mono: true }
-    case 'host_session_start': return { label: 'Terminal session', preview: `${str(i.name)}: ${str(i.command)}`, mono: true }
-    case 'host_session_send': return { label: 'Terminal session', preview: `${str(i.name)} <- ${str(i.input) || str(i.key)}`, mono: true }
-    case 'host_session_read': return { label: 'Terminal session', preview: str(i.name), mono: true }
-    case 'host_session_stop': return { label: 'Terminal session', preview: `stop ${str(i.name)}`, mono: true }
-    case 'host_list_directory': return { label: 'List', preview: str(i.path), mono: true }
-    case 'Bash': return { label: 'Command', preview: `$ ${str(i.command)}`, mono: true }
+    case 'box_read_file': return { label: tl('Read'), preview: str(i.path), mono: true }
+    case 'box_write_file': return { label: tl('Write'), preview: str(i.path), mono: true }
+    case 'box_edit_file': return { label: tl('Edit'), preview: str(i.path), mono: true }
+    case 'box_list_directory': return { label: tl('List'), preview: str(i.path), mono: true }
+    case 'host_read_file': return { label: tl('Read'), preview: str(i.path), mono: true }
+    case 'host_write_file': return { label: tl('Write'), preview: str(i.path), mono: true }
+    case 'host_edit_file': return { label: tl('Edit'), preview: str(i.path), mono: true }
+    case 'host_session_start': return { label: tl('Terminal session'), preview: `${str(i.name)}: ${str(i.command)}`, mono: true }
+    case 'host_session_send': return { label: tl('Terminal session'), preview: `${str(i.name)} <- ${str(i.input) || str(i.key)}`, mono: true }
+    case 'host_session_read': return { label: tl('Terminal session'), preview: str(i.name), mono: true }
+    case 'host_session_stop': return { label: tl('Terminal session'), preview: `stop ${str(i.name)}`, mono: true }
+    case 'host_list_directory': return { label: tl('List'), preview: str(i.path), mono: true }
+    case 'Bash': return { label: tl('Command'), preview: `$ ${str(i.command)}`, mono: true }
     case 'Read': case 'Write': case 'Edit': return { label: t.name, preview: str(i.file_path), mono: true }
-    case 'MultiEdit': return { label: 'Edit', preview: str(i.file_path), mono: true }
-    case 'NotebookEdit': return { label: 'Edit notebook', preview: str(i.file_path), mono: true }
-    case 'Grep': return { label: 'Search files', preview: str(i.pattern), mono: true }
-    case 'Glob': return { label: 'Find files', preview: str(i.pattern), mono: true }
-    case 'WebFetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
-    case 'Task': return { label: 'Subagent', preview: str(i.description), mono: false }
-    case 'computer': return { label: "Bot's screen", preview: describeComputer(i), mono: false }
-    case 'web_search': return { label: 'Web search', preview: str(i.query), mono: false }
-    case 'web_fetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
-    case 'memory_note': return { label: 'Save memory', preview: str(i.text), mono: false }
-    case 'memory_recall': return { label: 'Search memory', preview: str(i.query ?? i.regex), mono: false }
-    case 'memory_nap': return { label: 'Compress memories', preview: str(i.range), mono: true }
-    case 'memory_zoom': return { label: 'Open memory', preview: str(i.range), mono: true }
-    case 'memory_forget': return { label: 'Forget summary', preview: str(i.range), mono: true }
-    case 'log_capability_gap': return { label: 'Logged as improvement idea', preview: str(i.title), mono: false }
-    case 'routine_create': return { label: 'Create routine', preview: `${str(i.name)} (${str(i.cron)})`, mono: false }
-    case 'routine_update': return { label: 'Update routine', preview: str(i.name) || str(i.id), mono: false }
-    case 'routine_delete': return { label: 'Delete routine', preview: str(i.id), mono: true }
-    case 'routine_list': return { label: 'List routines', preview: '', mono: false }
-    case 'spawn_subagent': return { label: 'Subagent', preview: str(i.title), mono: false }
-    case 'write_document': return { label: 'Write document', preview: str(i.title), mono: false }
+    case 'MultiEdit': return { label: tl('Edit'), preview: str(i.file_path), mono: true }
+    case 'NotebookEdit': return { label: tl('Edit notebook'), preview: str(i.file_path), mono: true }
+    case 'Grep': return { label: tl('Search files'), preview: str(i.pattern), mono: true }
+    case 'Glob': return { label: tl('Find files'), preview: str(i.pattern), mono: true }
+    case 'WebFetch': return { label: tl('Web fetch'), preview: str(i.url), mono: true }
+    case 'Task': return { label: tl('Subagent'), preview: str(i.description), mono: false }
+    case 'computer': return { label: tl('Bot\'s screen'), preview: describeComputer(i), mono: false }
+    case 'web_search': return { label: tl('Web search'), preview: str(i.query), mono: false }
+    case 'web_fetch': return { label: tl('Web fetch'), preview: str(i.url), mono: true }
+    case 'memory_note': return { label: tl('Save memory'), preview: str(i.text), mono: false }
+    case 'memory_recall': return { label: tl('Search memory'), preview: str(i.query ?? i.regex), mono: false }
+    case 'memory_nap': return { label: tl('Compress memories'), preview: str(i.range), mono: true }
+    case 'memory_zoom': return { label: tl('Open memory'), preview: str(i.range), mono: true }
+    case 'memory_forget': return { label: tl('Forget summary'), preview: str(i.range), mono: true }
+    case 'log_capability_gap': return { label: tl('Logged as improvement idea'), preview: str(i.title), mono: false }
+    case 'routine_create': return { label: tl('Create routine'), preview: `${str(i.name)} (${str(i.cron)})`, mono: false }
+    case 'routine_update': return { label: tl('Update routine'), preview: str(i.name) || str(i.id), mono: false }
+    case 'routine_delete': return { label: tl('Delete routine'), preview: str(i.id), mono: true }
+    case 'routine_list': return { label: tl('List routines'), preview: '', mono: false }
+    case 'spawn_subagent': return { label: tl('Subagent'), preview: str(i.title), mono: false }
+    case 'write_document': return { label: tl('Write document'), preview: str(i.title), mono: false }
     default: return { label: toolLabel(t.name, t.input), preview: '', mono: false }
   }
 }
@@ -99,10 +100,10 @@ const tailOf = (s: string | undefined) => (s && s.length > TAIL_CHARS ? '…' + 
 export const undoOpen = (tool: Tool, now = Date.now()): boolean => !!tool.undo && !tool.undo.done && now <= tool.undo.expiresAt
 function UndoButton({ tool, entryId }: { tool: Tool; entryId: string }) {
   const [state, setState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle')
-  if (tool.undo?.done || state === 'done') return <span className="hint">Undone</span>
+  if (tool.undo?.done || state === 'done') return <span className="hint">{tl('Undone')}</span>
   if (!undoOpen(tool)) return null
   return (
-    <Button type="button" loading={state === 'busy'} tip={state === 'failed' ? 'Could not undo; try again' : tool.undo!.label} onClick={(e) => { e.stopPropagation(); if (state !== 'busy') { setState('busy'); api.undo(entryId).then(() => setState('done'), () => setState('failed')) } }} size="sm">{state === 'failed' ? 'Retry undo' : 'Undo'}</Button>
+    <Button type="button" loading={state === 'busy'} tip={state === 'failed' ? 'Could not undo; try again' : tool.undo!.label} onClick={(e) => { e.stopPropagation(); if (state !== 'busy') { setState('busy'); api.undo(entryId).then(() => setState('done'), () => setState('failed')) } }} size="sm">{state === 'failed' ? tl('Retry undo') : tl('Undo')}</Button>
   )
 }
 
@@ -133,13 +134,13 @@ export function ToolCard({ tool, entryId, agentId, retried }: { tool: Tool; entr
         {where && <span className="tool-where truncate">{where}</span>}
         <span className="spacer" />
         {tool.endedAt != null && <span className="hint tnum">{formatMs(tool.endedAt - tool.startedAt)}</span>}
-        {retried && <span className="hint">retried</span>}
+        {retried && <span className="hint">{tl('retried')}</span>}
         <StatusGlyph status={tool.status} retried={retried} />
       </button>
       {entryId && <div className="tool-undo"><UndoButton tool={tool} entryId={entryId} /></div>}
-      {running && out && !open && <pre className="tool-tail" aria-label="Live output">{out.split('\n').slice(-4).join('\n')}</pre>}
+      {running && out && !open && <pre className="tool-tail" aria-label={tl('Live output')}>{out.split('\n').slice(-4).join('\n')}</pre>}
       {Addon && !open && <Addon tool={tool} agentId={agentId} />}
-      {tool.thumb && !open && <Button variant="ghost" className="tool-thumb-btn" aria-label="Open what the Bot saw" onClick={() => emit('open-computer')}><img className="tool-thumb" alt="" src={`data:image/jpeg;base64,${tool.thumb.dataBase64}`} /></Button>}
+      {tool.thumb && !open && <Button variant="ghost" className="tool-thumb-btn" aria-label={tl('Open what the Bot saw')} onClick={() => emit('open-computer')}><img className="tool-thumb" alt="" src={`data:image/jpeg;base64,${tool.thumb.dataBase64}`} /></Button>}
       <Collapse open={open} lazy id={bodyId}>
         <div className="tool-body">
           <div className="tool-sect">Input<CopyButton text={scrubSecrets(JSON.stringify(tool.input, null, 2) ?? '')} what="input" /></div>

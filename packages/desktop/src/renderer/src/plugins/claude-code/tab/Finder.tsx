@@ -3,6 +3,7 @@ import { errText } from '../../../api'
 import { emit } from '../../../lib/bus'
 import { Banner, Checkbox, Dialog } from '../../../ui'
 import { viewApi } from './viewApi'
+import { t } from '../../../../../shared/i18n'
 
 type Hit = { path: string; line: number; text: string; ranges: [number, number][] }
 
@@ -43,20 +44,20 @@ export function Finder({ id, mode, onClose, onPick, fromPalette }: { id: string;
     return () => window.removeEventListener('keydown', k, true)
   }, [fromPalette])
   return (
-    <Dialog bare size="lg" label={mode === 'file' ? 'Go to file' : 'Search in files'} onClose={onClose} className="fd-panel" scrimClassName="fd-scrim"
+    <Dialog bare size="lg" label={mode === 'file' ? t('Go to file') : t('Search in files')} onClose={onClose} className="fd-panel" scrimClassName="fd-scrim"
       onKeyDown={(e) => {
         if (e.key === 'ArrowDown') { e.preventDefault(); setAt((a) => Math.min(a + 1, n - 1)) }
         else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((a) => Math.max(a - 1, 0)) }
         else if (e.key === 'Enter') { e.preventDefault(); pick(at) }
       }}>
-      <input className="ui-field ui-input fd-input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={mode === 'file' ? 'Go to file…' : 'Search in files…'} aria-label={mode === 'file' ? 'File name' : 'Text to find'} spellCheck={false} />
+      <input className="ui-field ui-input fd-input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={mode === 'file' ? t('Go to file…') : t('Search in files…')} aria-label={mode === 'file' ? t('File name') : t('Text to find')} spellCheck={false} />
       {mode === 'text' && <div className="fd-opts">
-        <Checkbox checked={o.matchCase} onChange={(v) => setO({ ...o, matchCase: v })} label="Match case" />
-        <Checkbox checked={o.word} onChange={(v) => setO({ ...o, word: v })} label="Whole word" />
-        <Checkbox checked={o.regex} onChange={(v) => setO({ ...o, regex: v })} label="Regular expression" />
+        <Checkbox checked={o.matchCase} onChange={(v) => setO({ ...o, matchCase: v })} label={t('Match case')} />
+        <Checkbox checked={o.word} onChange={(v) => setO({ ...o, word: v })} label={t('Whole word')} />
+        <Checkbox checked={o.regex} onChange={(v) => setO({ ...o, regex: v })} label={t('Regular expression')} />
       </div>}
       {err && <Banner kind="error">{err}</Banner>}
-      <ul className="fd-list" role="listbox" aria-label="Results">
+      <ul className="fd-list" role="listbox" aria-label={t('Results')}>
         {mode === 'file' ? files.map((f, i) => (
           <li key={f.path} role="option" aria-selected={i === at} data-active={i === at || undefined} onMouseEnter={() => setAt(i)} onClick={() => pick(i)}><span className="fd-file truncate"><Marked s={f.path} ranges={f.ranges} /></span></li>
         )) : res?.hits.map((h, i) => (
@@ -64,10 +65,10 @@ export function Finder({ id, mode, onClose, onPick, fromPalette }: { id: string;
             <span className="fd-where truncate">{h.path}:{h.line}</span><code className="fd-line truncate"><Marked s={h.text} ranges={h.ranges} /></code>
           </li>
         ))}
-        {busy && n === 0 && !err && <li className="hint fd-none">{mode === 'file' ? 'Indexing files…' : 'Searching…'}</li>}
-        {!busy && !err && n === 0 && (mode === 'file' || res) && <li className="hint fd-none">{mode === 'file' ? 'No file matches.' : 'No matches.'}</li>}
+        {busy && n === 0 && !err && <li className="hint fd-none">{mode === 'file' ? t('Indexing files…') : t('Searching…')}</li>}
+        {!busy && !err && n === 0 && (mode === 'file' || res) && <li className="hint fd-none">{mode === 'file' ? t('No file matches.') : t('No matches.')}</li>}
       </ul>
-      {mode === 'text' && res && n > 0 && <p className="hint fd-foot tnum">{res.hits.length}{res.truncated ? '+' : ''} matches in {res.files} files{res.truncated ? ' (more than shown)' : ''}</p>}
+      {mode === 'text' && res && n > 0 && <p className="hint fd-foot tnum">{t('{length}{v1} matches in {files} files{v3}', { length: res.hits.length, v1: res.truncated ? '+' : '', files: res.files, v3: res.truncated ? ' (more than shown)' : '' })}</p>}
     </Dialog>
   )
 }

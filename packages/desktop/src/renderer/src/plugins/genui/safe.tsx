@@ -4,6 +4,7 @@ import type { CP } from './GenUi'
 import { genuiLink } from '@boathouse/protocol'
 import { isFileId, isImageType, safeLink, show } from './logic'
 import { Button, Tip } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 /** Opens a UI link in the system browser through the same preload bridge widgets use. Returns false when the URL is not allowed. */
 export function openSafe(url: unknown): boolean {
@@ -28,10 +29,10 @@ export function useOpen(ctx: CP['ctx']): { ask(url: unknown): boolean; confirm: 
     return true
   }
   const confirm = pending && (
-    <span className="gu-confirm" role="group" aria-label="Confirm link">
+    <span className="gu-confirm" role="group" aria-label={t('Confirm link')}>
       <span>Open <strong>{pending.host}</strong>?</span>
-      <Button type="button" autoFocus onClick={() => { openSafe(pending.href); setPending(null) }} variant="primary" size="sm">Open</Button>
-      <Button type="button" onClick={() => setPending(null)} variant="ghost" size="sm">Cancel</Button>
+      <Button type="button" autoFocus onClick={() => { openSafe(pending.href); setPending(null) }} variant="primary" size="sm">{t('Open')}</Button>
+      <Button type="button" onClick={() => setPending(null)} variant="ghost" size="sm">{t('Cancel')}</Button>
     </span>
   )
   return { ask, confirm }

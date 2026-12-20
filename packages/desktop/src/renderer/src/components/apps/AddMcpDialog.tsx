@@ -5,13 +5,14 @@ import { mcpUrlError, runOAuth } from '../../lib/apps'
 import { parseMcpJson, type Pasted } from '../../lib/mcpJson'
 import { SecretSourceInput } from '../../plugins/secrets/SecretSourceInput'
 import { Banner, Field, Modal, Segmented, Button, Checkbox } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 interface Review { tools: { name: string; description: string }[]; hash: string; ticket?: string }
 type Kind = 'url' | 'local'
 
 const Tools = ({ tools }: { tools: Review['tools'] }) => (
-  <section aria-label="Tools">
-    <p className="hint">This server offers {tools.length} tool{tools.length === 1 ? '' : 's'}. They are third-party code: read them, then add. They are pinned, and you review any later change.</p>
+  <section aria-label={t('Tools')}>
+    <p className="hint">{t('This server offers {length} tool{v1}. They are third-party code: read them, then add. They are pinned, and you review any later change.', { length: tools.length, v1: tools.length === 1 ? '' : 's' })}</p>
     <ul className="list">{tools.map((t) => <li key={t.name}><div className="stack grow"><span className="mono">{t.name}</span><span className="hint app-desc">{t.description}</span></div></li>)}</ul>
   </section>
 )
@@ -89,52 +90,52 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
 
   const ready = !!name.trim() && (kind === 'url' ? !!url.trim() && !urlErr : !!command.trim())
   return (
-    <Modal title="Add MCP server" onClose={onClose} footer={
+    <Modal title={t('Add MCP server')} onClose={onClose} footer={
       <>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>{t('Cancel')}</Button>
         {review || local
-          ? <Button disabled={busy} loading={busy} onClick={add} variant="primary">Add</Button>
+          ? <Button disabled={busy} loading={busy} onClick={add} variant="primary">{t('Add')}</Button>
           : needsSignIn && canLocal
-            ? <Button disabled={busy} loading={busy} onClick={signIn} variant="primary">Sign in</Button>
-            : <Button disabled={busy || !ready || needsSignIn} loading={busy} onClick={connect} variant="primary">Connect</Button>}
+            ? <Button disabled={busy} loading={busy} onClick={signIn} variant="primary">{t('Sign in')}</Button>
+            : <Button disabled={busy || !ready || needsSignIn} loading={busy} onClick={connect} variant="primary">{t('Connect')}</Button>}
       </>
     }>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {(how?.kind === 'mcp' || how?.kind === 'local') && how.note && <p className="hint">{how.note}</p>}
       {canLocal && !locked && (
         <>
-          <Segmented<Kind> label="Kind of server" value={kind} onChange={setKind} options={[{ value: 'url', label: 'Web address' }, { value: 'local', label: 'Local command' }]} />
+          <Segmented<Kind> label={t('Kind of server')} value={kind} onChange={setKind} options={[{ value: 'url', label: t('Web address') }, { value: 'local', label: t('Local command') }]} />
           <details>
-            <summary>Paste a server block</summary>
-            <p className="hint">The <span className="mono">mcpServers</span> JSON from Claude Desktop, Cursor or a <span className="mono">.mcp.json</span> file. It only fills the form below; nothing starts until you press Connect.</p>
-            <textarea className="textarea mono" aria-label="Server block" rows={5} value={paste} placeholder={'{ "mcpServers": { "name": { "command": "npx", "args": ["-y", "some-server"] } } }'} onChange={(e) => setPaste(e.target.value)} />
-            <div className="row gap"><Button type="button" disabled={!paste.trim()} onClick={parse} size="sm">Fill the form</Button></div>
+            <summary>{t('Paste a server block')}</summary>
+            <p className="hint">The <span className="mono">{t('mcpServers')}</span> JSON from Claude Desktop, Cursor or a <span className="mono">{t('.mcp.json')}</span> file. It only fills the form below; nothing starts until you press Connect.</p>
+            <textarea className="textarea mono" aria-label={t('Server block')} rows={5} value={paste} placeholder={t('{ "mcpServers": { "name": { "command": "npx", "args": ["-y", "some-server"] } } }')} onChange={(e) => setPaste(e.target.value)} />
+            <div className="row gap"><Button type="button" disabled={!paste.trim()} onClick={parse} size="sm">{t('Fill the form')}</Button></div>
             {pasted.length > 1 && (
-              <Field label="Which server">{(id) => <select id={id} className="select" defaultValue="" onChange={(e) => { const p = pasted.find((x) => x.name === e.target.value); if (p) fill(p) }}><option value="" disabled>Choose one…</option>{pasted.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}</select>}</Field>
+              <Field label={t('Which server')}>{(id) => <select id={id} className="select" defaultValue="" onChange={(e) => { const p = pasted.find((x) => x.name === e.target.value); if (p) fill(p) }}><option value="" disabled>{t('Choose one…')}</option>{pasted.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}</select>}</Field>
             )}
-            {pasted.some((p) => p.kind === 'remote' && p.ignored?.length) && <p className="hint">Headers other than a bearer token are not supported and were left out.</p>}
+            {pasted.some((p) => p.kind === 'remote' && p.ignored?.length) && <p className="hint">{t('Headers other than a bearer token are not supported and were left out.')}</p>}
           </details>
         </>
       )}
-      <Field label="Name">{(id) => <input id={id} className="input" value={name} disabled={locked} onChange={(e) => setName(e.target.value)} />}</Field>
+      <Field label={t('Name')}>{(id) => <input id={id} className="input" value={name} disabled={locked} onChange={(e) => setName(e.target.value)} />}</Field>
       {kind === 'url' ? (
         <>
-          <Field label="URL" error={urlErr}>{(id) => <input id={id} className="input" placeholder="https://example.com/mcp" value={url} disabled={locked} onChange={(e) => setUrl(e.target.value)} />}</Field>
-          <Field label="Bearer token (optional)">{(id) => <SecretSourceInput id={id} label="Bearer token" value={token} onChange={setToken} disabled={locked || needsSignIn} input={(p) => <input id={id} className="input" type="password" autoComplete="off" value={p.value} disabled={locked || needsSignIn} onChange={(e) => p.onChange(e.target.value)} />} />}</Field>
+          <Field label={t('URL')} error={urlErr}>{(id) => <input id={id} className="input" placeholder={t('https://example.com/mcp')} value={url} disabled={locked} onChange={(e) => setUrl(e.target.value)} />}</Field>
+          <Field label={t('Bearer token (optional)')}>{(id) => <SecretSourceInput id={id} label={t('Bearer token')} value={token} onChange={setToken} disabled={locked || needsSignIn} input={(p) => <input id={id} className="input" type="password" autoComplete="off" value={p.value} disabled={locked || needsSignIn} onChange={(e) => p.onChange(e.target.value)} />} />}</Field>
           {needsSignIn && !review && (
-            <section aria-label="Sign in">
-              <Banner kind="info">{canLocal ? 'This server asks you to sign in. Sign in opens its page in your browser; Tabs keeps the tokens encrypted and never shows them to a Bot.' : 'This server asks you to sign in. Do that from Tabs on the Mac this runs on.'}</Banner>
+            <section aria-label={t('Sign in')}>
+              <Banner kind="info">{canLocal ? t('This server asks you to sign in. Sign in opens its page in your browser; Tabs keeps the tokens encrypted and never shows them to a Bot.') : t('This server asks you to sign in. Do that from Tabs on the Mac this runs on.')}</Banner>
               <details>
-                <summary>OAuth client ID (only if the server asks for one)</summary>
-                <Field label="Client ID">{(id) => <input id={id} className="input mono" value={clientId} onChange={(e) => setClientId(e.target.value)} />}</Field>
-                <Field label="Client secret (optional)">{(id) => <input id={id} className="input mono" type="password" autoComplete="off" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} />}</Field>
+                <summary>{t('OAuth client ID (only if the server asks for one)')}</summary>
+                <Field label={t('Client ID')}>{(id) => <input id={id} className="input mono" value={clientId} onChange={(e) => setClientId(e.target.value)} />}</Field>
+                <Field label={t('Client secret (optional)')}>{(id) => <input id={id} className="input mono" type="password" autoComplete="off" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} />}</Field>
               </details>
               {cimd && (
                 <details>
-                  <summary>Client metadata document (unverified)</summary>
-                  <p className="hint">Publish this JSON at your OAuth client metadata URL (Settings, MCP servers). Servers that support client ID metadata documents then use it instead of registering Tabs. Not tested against a real server yet.</p>
+                  <summary>{t('Client metadata document (unverified)')}</summary>
+                  <p className="hint">{t('Publish this JSON at your OAuth client metadata URL (Settings, MCP servers). Servers that support client ID metadata documents then use it instead of registering Tabs. Not tested against a real server yet.')}</p>
                   <pre className="mono pre-wrap">{JSON.stringify(cimd, null, 2)}</pre>
-                  <div className="row gap"><Button type="button" size="sm" icon={copied ? 'check' : 'copy'} onClick={() => void navigator.clipboard.writeText(JSON.stringify(cimd, null, 2)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})}>{copied ? 'Copied' : 'Copy JSON'}</Button></div>
+                  <div className="row gap"><Button type="button" size="sm" icon={copied ? 'check' : 'copy'} onClick={() => void navigator.clipboard.writeText(JSON.stringify(cimd, null, 2)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})}>{copied ? t('Copied') : t('Copy JSON')}</Button></div>
                 </details>
               )}
             </section>
@@ -142,48 +143,48 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
         </>
       ) : (
         <>
-          <Field label="Command">{(id) => <input id={id} className="input mono" placeholder="npx" value={command} disabled={locked} onChange={(e) => setCommand(e.target.value)} />}</Field>
-          <Field label="Arguments (one per line)">{(id) => <textarea id={id} className="textarea mono" rows={3} placeholder={'-y\nsome-mcp-server'} value={argsText} disabled={locked} onChange={(e) => setArgsText(e.target.value)} />}</Field>
-          <p className="hint">Put keys and passwords in Environment variables below, not in the arguments.</p>
-          <section aria-label="Environment variables">
-            <strong>Environment variables</strong>
+          <Field label={t('Command')}>{(id) => <input id={id} className="input mono" placeholder={t('npx')} value={command} disabled={locked} onChange={(e) => setCommand(e.target.value)} />}</Field>
+          <Field label={t('Arguments (one per line)')}>{(id) => <textarea id={id} className="textarea mono" rows={3} placeholder={t('-y\nsome-mcp-server')} value={argsText} disabled={locked} onChange={(e) => setArgsText(e.target.value)} />}</Field>
+          <p className="hint">{t('Put keys and passwords in Environment variables below, not in the arguments.')}</p>
+          <section aria-label={t('Environment variables')}>
+            <strong>{t('Environment variables')}</strong>
             {env.map((e, i) => (
               <div key={i} className="row gap">
-                <input className="input mono" aria-label="Variable name" placeholder="NAME" value={e.name} disabled={locked} onChange={(ev) => setEnv(env.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)))} />
-                <input className="input mono" type="password" autoComplete="off" aria-label="Variable value" placeholder="value" value={e.value} disabled={locked} onChange={(ev) => setEnv(env.map((x, j) => (j === i ? { ...x, value: ev.target.value } : x)))} />
-                {!locked && <Button type="button" aria-label="Remove variable" onClick={() => setEnv(env.filter((_, j) => j !== i))} size="sm">Remove</Button>}
+                <input className="input mono" aria-label={t('Variable name')} placeholder={t('NAME')} value={e.name} disabled={locked} onChange={(ev) => setEnv(env.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)))} />
+                <input className="input mono" type="password" autoComplete="off" aria-label={t('Variable value')} placeholder={t('value')} value={e.value} disabled={locked} onChange={(ev) => setEnv(env.map((x, j) => (j === i ? { ...x, value: ev.target.value } : x)))} />
+                {!locked && <Button type="button" aria-label={t('Remove variable')} onClick={() => setEnv(env.filter((_, j) => j !== i))} size="sm">{t('Remove')}</Button>}
               </div>
             ))}
-            {!locked && <div><Button type="button" onClick={() => setEnv([...env, { name: '', value: '' }])} size="sm">Add variable</Button></div>}
-            <p className="hint">Only these variables reach the program, stored encrypted. Tabs's own keys never do.</p>
+            {!locked && <div><Button type="button" onClick={() => setEnv([...env, { name: '', value: '' }])} size="sm">{t('Add variable')}</Button></div>}
+            <p className="hint">{t('Only these variables reach the program, stored encrypted. Tabs\'s own keys never do.')}</p>
           </section>
-          <section aria-label="Folder access">
-            <strong>Folder access</strong>
-            <p className="hint">The program can read and write only its own scratch folder. Add the folders it needs.</p>
+          <section aria-label={t('Folder access')}>
+            <strong>{t('Folder access')}</strong>
+            <p className="hint">{t('The program can read and write only its own scratch folder. Add the folders it needs.')}</p>
             {folders.map((f, i) => (
               <div key={f.path} className="stack">
                 <span className="mono pre-wrap">{f.path}</span>
-                <div className="row gap"><select className="select" aria-label={`Access to ${f.path}`} value={f.write ? 'rw' : 'ro'} disabled={locked} onChange={(e) => setFolders(folders.map((x, j) => (j === i ? { ...x, write: e.target.value === 'rw' } : x)))}><option value="ro">Read only</option><option value="rw">Read and write</option></select>
-                {!locked && <Button type="button" aria-label={`Remove ${f.path}`} onClick={() => setFolders(folders.filter((_, j) => j !== i))} size="sm">Remove</Button>}</div>
+                <div className="row gap"><select className="select" aria-label={`Access to ${f.path}`} value={f.write ? 'rw' : 'ro'} disabled={locked} onChange={(e) => setFolders(folders.map((x, j) => (j === i ? { ...x, write: e.target.value === 'rw' } : x)))}><option value="ro">{t('Read only')}</option><option value="rw">{t('Read and write')}</option></select>
+                {!locked && <Button type="button" aria-label={`Remove ${f.path}`} onClick={() => setFolders(folders.filter((_, j) => j !== i))} size="sm">{t('Remove')}</Button>}</div>
               </div>
             ))}
-            {!locked && <div><Button type="button" onClick={() => void pick()} size="sm">Choose folder…</Button></div>}
+            {!locked && <div><Button type="button" onClick={() => void pick()} size="sm">{t('Choose folder…')}</Button></div>}
           </section>
-          <section aria-label="Where it runs">
-            <strong>Where it runs</strong>
-            <p className="hint">On this Mac, {unsandboxed ? 'with no sandbox.' : 'inside a sandbox: no access to your other files, passwords or apps.'}</p>
-            <Checkbox disabled={locked} className="row gap" checked={unsandboxed} onChange={(v) => setUnsandboxed(v)} label="Run without sandbox on this Mac" />
-            {unsandboxed && <Banner kind="warn">This program will run on your Mac with your user's access.</Banner>}
+          <section aria-label={t('Where it runs')}>
+            <strong>{t('Where it runs')}</strong>
+            <p className="hint">{t('On this Mac, {v0}', { v0: unsandboxed ? 'with no sandbox.' : 'inside a sandbox: no access to your other files, passwords or apps.' })}</p>
+            <Checkbox disabled={locked} className="row gap" checked={unsandboxed} onChange={(v) => setUnsandboxed(v)} label={t('Run without sandbox on this Mac')} />
+            {unsandboxed && <Banner kind="warn">{t('This program will run on your Mac with your user\'s access.')}</Banner>}
           </section>
           {command.trim() && <p className="hint">It will run: <span className="mono pre-wrap">{[command.trim(), ...args].join(' ')}</span></p>}
-          {!locked && <p className="hint">Connect starts the program once to see which tools it offers. Nothing is saved until you press Add.</p>}
+          {!locked && <p className="hint">{t('Connect starts the program once to see which tools it offers. Nothing is saved until you press Add.')}</p>}
         </>
       )}
       {review && <Tools tools={review.tools} />}
       {local && (
         <>
           <p className="hint">Exact command: <span className="mono pre-wrap">{local.commandLine}</span></p>
-          {!local.sandboxed && <Banner kind="warn">This program will run on your Mac with your user's access. It will be labelled "Not sandboxed".</Banner>}
+          {!local.sandboxed && <Banner kind="warn">{t('This program will run on your Mac with your user\'s access. It will be labelled "Not sandboxed".')}</Banner>}
           <Tools tools={local.tools} />
         </>
       )}

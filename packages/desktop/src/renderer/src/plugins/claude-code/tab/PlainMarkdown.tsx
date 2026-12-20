@@ -8,6 +8,7 @@ import { RowSession } from './ToolThumbs'
 import { Blockquote, CodeBlock, MdTable, TemplateCard, headingComponent, textOf } from '../../../components/Markdown'
 import { insightToAlert, splitTemplates, templatePrompt } from '../../../lib/mdActions'
 import { emit } from '../../../lib/bus'
+import { t as tl } from '../../../../../shared/i18n'
 
 /**
  * Markdown for worker text. The chat Markdown turns links and images into chips that ask the server for favicons, and a hostile worker can put
@@ -32,7 +33,7 @@ export const PlainMarkdown = React.memo(function PlainMarkdown({ text, onCommit 
   const parts = onCommit ? {
     ...plain,
     a: ({ href, children }: { href?: string; children?: React.ReactNode }) => { const sha = href ? shaOfUrl(href) : undefined; return sha ? <button type="button" className="ct-link ct-sha" onClick={() => onCommit(sha)}>{children}</button> : <Anchor href={href}>{children}</Anchor> },
-    code: ({ children, className }: { children?: React.ReactNode; className?: string }) => { const t = typeof children === 'string' ? children.trim() : ''; return !className && SHA.test(t) ? <button type="button" className="ct-sha" title="Open this commit in the Diff view" onClick={() => onCommit(t)}><code>{children}</code></button> : <code className={className}>{children}</code> },
+    code: ({ children, className }: { children?: React.ReactNode; className?: string }) => { const t = typeof children === 'string' ? children.trim() : ''; return !className && SHA.test(t) ? <button type="button" className="ct-sha" title={tl('Open this commit in the Diff view')} onClick={() => onCommit(t)}><code>{children}</code></button> : <code className={className}>{children}</code> },
   } : plain
   const sid = useContext(RowSession)
   return <div className="md">{splitTemplates(insightToAlert(text)).map((p, i) => typeof p !== 'string'

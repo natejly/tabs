@@ -32,6 +32,7 @@ import { pushUndo } from '../../../lib/undoStack'
 import './sessions.css'
 import { useViewActive } from '../../../components/KeepAlive'
 import { emit, on } from '../../../lib/bus'
+import { t } from '../../../../../shared/i18n'
 
 /** Open a coding session as its own tab under `botId`, the Bot whose panel it is opened from, so the chat stays put (⌘-click opens it beside). The session's home Bot (`agentId`) is not used: opening a tab is a view, not a join. */
 export const openCode = (s: Pick<CodeSession, 'id' | 'title'>, botId: string, beside = false): void => openItem(itemFor({ type: 'code', id: s.id, title: s.title }, botId), beside ? { beside: true } : {})
@@ -161,7 +162,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const snooze = async (ss: readonly CodeSession[], until: number | null) => {
     const done: CodeSession[] = []
     for (const s of ss) {
-      try { await codeApi.snooze(s.id, until); done.push(s) } catch (e) { if (isOffline(e)) { enqueue({ id: s.id, op: 'snooze', until }); showToast('Offline: it snoozes when Tabs reconnects', { ms: 6000 }) } else fail(e) }
+      try { await codeApi.snooze(s.id, until); done.push(s) } catch (e) { if (isOffline(e)) { enqueue({ id: s.id, op: 'snooze', until }); showToast(t('Offline: it snoozes when Tabs reconnects'), { ms: 6000 }) } else fail(e) }
     }
     if (!done.length) return
     void load()
@@ -171,8 +172,8 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const snoozeMenu = (ss: readonly CodeSession[]): MenuEntry[] => [
     ...presets.flatMap((sp): MenuEntry[] => (snoozeAt(sp, now) ? [{ label: snoozeLabel(sp), onSelect: () => void snooze(ss, snoozeAt(sp, Date.now()) ?? Date.now() + 60_000) }] : [])),
     ...(presets.length ? ['sep' as const] : []),
-    { label: 'Custom…', onSelect: () => setCustom([...ss]) },
-    { label: 'Indefinitely', onSelect: () => void snooze(ss, SNOOZE_FOREVER) },
+    { label: t('Custom…'), onSelect: () => setCustom([...ss]) },
+    { label: t('Indefinitely'), onSelect: () => void snooze(ss, SNOOZE_FOREVER) },
   ]
   const archive = (ss: readonly CodeSession[], on: boolean) => {
     const todo = ss.filter((s) => !s.live && !s.peer)
@@ -233,7 +234,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     const settle = ss.some((s) => !s.settledAt)
     const run = (p: Promise<unknown>) => void p.catch(fail)
     const items: MenuEntry[] = []
-    if (one) items.push({ label: 'Open beside', icon: 'panel', onSelect: () => openCode(one, agent.id, true) }, { label: 'Rename', icon: 'edit', shortcut: 'F2', onSelect: () => setRenaming(one) }, { label: 'Tags…', icon: 'tag', disabled: !!one.peer, onSelect: () => setTagging(one) })
+    if (one) items.push({ label: t('Open beside'), icon: 'panel', onSelect: () => openCode(one, agent.id, true) }, { label: t('Rename'), icon: 'edit', shortcut: 'F2', onSelect: () => setRenaming(one) }, { label: t('Tags…'), icon: 'tag', disabled: !!one.peer, onSelect: () => setTagging(one) })
     items.push(
       { label: ss.length > 1 ? `Regenerate titles${n}` : 'Regenerate title', onSelect: () => run(regenTitles(mutable, load)) },
       { label: anyRead ? `Mark unread${n}` : `Mark read${n}`, icon: 'bell', onSelect: () => run(markUnread(ss, anyRead, load)) },
@@ -241,24 +242,24 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       { label: settle ? `Settle${n}` : `Bring back${n}`, icon: settle ? 'check' : 'redo', disabled: settle && ss.every((s) => s.live), onSelect: () => run(settleMany(ss, settle, load, drawn())) },
       ...(ss.every((s) => !s.settledAt && !s.archivedAt) ? [ss.some((s) => isSnoozed(s, now)) ? { label: `Wake${n}`, icon: 'bell' as const, onSelect: () => void snooze(ss, null) } : { label: `Snooze${n}`, icon: 'clock' as const, sub: snoozeMenu(ss) }] : []),
       { label: `Archive${n}`, icon: 'folder', disabled: anyLive, onSelect: () => archive(mutable, true) },
-      { label: 'Never settle automatically', checked: ss.every((s) => s.autoSettle === 'never'), onSelect: () => neverSettle(mutable) },
+      { label: t('Never settle automatically'), checked: ss.every((s) => s.autoSettle === 'never'), onSelect: () => neverSettle(mutable) },
     )
     if (prefs.threadGroups) {
       items.push({ label: ss.length > 1 ? `Add to group${n}` : 'Group', sub: [
         ...sortedGroups.map((x): MenuEntry => ({ label: x.name, checked: ss.every((s) => s.groupId === x.id), onSelect: () => run(groupMany(ss, x.id, load)) })),
         ...(sortedGroups.length ? ['sep' as const] : []),
-        { label: 'New group…', onSelect: () => setGroupDlg({ ids: ss.map((s) => s.id) }) },
-        { label: 'Remove from group', disabled: !ss.some((s) => s.groupId), onSelect: () => run(groupMany(ss, null, load)) },
+        { label: t('New group…'), onSelect: () => setGroupDlg({ ids: ss.map((s) => s.id) }) },
+        { label: t('Remove from group'), disabled: !ss.some((s) => s.groupId), onSelect: () => run(groupMany(ss, null, load)) },
       ] })
     }
     if (one) {
       items.push('sep',
-        { label: 'Link pull request…', onSelect: () => emit('code:link-pr', { id: one.id }) },
-        { label: 'Copy', icon: 'copy', sub: [
-          { label: 'Thread ID', onSelect: () => copy(ss, 'id') }, { label: 'Path', onSelect: () => copy(ss, 'path') }, { label: 'Branch', disabled: !one.branch, onSelect: () => copy(ss, 'branch') },
-          { label: 'Pull request link', shortcut: '⌘⌥C', onSelect: () => void copyPr(one.id, 'url') }, { label: 'Pull request number', shortcut: '⌘⌥K', onSelect: () => void copyPr(one.id, 'number') },
+        { label: t('Link pull request…'), onSelect: () => emit('code:link-pr', { id: one.id }) },
+        { label: t('Copy'), icon: 'copy', sub: [
+          { label: t('Thread ID'), onSelect: () => copy(ss, 'id') }, { label: t('Path'), onSelect: () => copy(ss, 'path') }, { label: t('Branch'), disabled: !one.branch, onSelect: () => copy(ss, 'branch') },
+          { label: t('Pull request link'), shortcut: '⌘⌥C', onSelect: () => void copyPr(one.id, 'url') }, { label: t('Pull request number'), shortcut: '⌘⌥K', onSelect: () => void copyPr(one.id, 'number') },
         ] },
-        { label: 'Project settings', onSelect: () => navigate('settings:connections') },
+        { label: t('Project settings'), onSelect: () => navigate('settings:connections') },
       )
     }
     items.push('sep', { label: `Delete${n}`, icon: 'trash', danger: true, disabled: anyLive, onSelect: () => askDelete(ss) })
@@ -282,7 +283,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           <Button variant="ghost" className="pane-row ss-row" data-session={s.id} data-state={st} data-unread={unread ? '' : undefined} aria-pressed={sel.size ? sel.has(s.id) : undefined} onClick={(e) => click(e, s)}>
             <span className={`cs-dot ${dotClass(s)}`} aria-hidden="true" />
             <span className="ss-main"><RowLines layout={layout} s={s} ctx={ctx} /></span>
-            {s.pinnedAt && <span className="ss-pinned" aria-label="Pinned"><Icon name="pin" size={13} /></span>}
+            {s.pinnedAt && <span className="ss-pinned" aria-label={t('Pinned')}><Icon name="pin" size={13} /></span>}
           </Button>
         </Tooltip>
         <span className="ss-acts">
@@ -293,7 +294,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
             : <MenuTrigger label={`Snooze ${s.title}`} items={snoozeMenu([s])} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" size="sm" className="icon" icon="clock" aria-label={`Snooze ${s.title}`} tip="Snooze" data-testid="ss-snooze" />}</MenuTrigger>)}
           <Button variant="ghost" size="sm" className="icon" icon={s.settledAt ? 'redo' : 'check'} aria-label={s.settledAt ? `Bring back ${s.title}` : `Settle ${s.title}`} disabled={!s.settledAt && s.live} tip={s.settledAt ? 'Bring back' : s.live ? 'Stop it to settle it' : 'Settle: put it away (drag over rows to settle several)'} data-testid="ss-settle"
             onPointerDown={(e) => { if (e.button !== 0 || (!s.settledAt && s.live)) return; sweep.current = { on: !s.settledAt, from: s.id, ids: [s.id] }; setSweepIds([s.id]) }} onClick={() => void settle([s], !s.settledAt).catch(notifyError)} />
-          <MenuTrigger label={`More for ${s.title}`} items={[{ label: 'Archive', icon: 'folder', disabled: s.live || !!s.peer, onSelect: () => archive([s], true) }, { label: 'Never settle automatically', checked: s.autoSettle === 'never', disabled: !!s.peer, onSelect: () => neverSettle([s]) }]} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" size="sm" className="icon" icon="moreH" aria-label={`More for ${s.title}`} tip="More" data-testid="ss-more" />}</MenuTrigger>
+          <MenuTrigger label={`More for ${s.title}`} items={[{ label: t('Archive'), icon: 'folder', disabled: s.live || !!s.peer, onSelect: () => archive([s], true) }, { label: t('Never settle automatically'), checked: s.autoSettle === 'never', disabled: !!s.peer, onSelect: () => neverSettle([s]) }]} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" size="sm" className="icon" icon="moreH" aria-label={`More for ${s.title}`} tip="More" data-testid="ss-more" />}</MenuTrigger>
           <Button variant="ghost" size="sm" className="icon" icon="trash" aria-label={`Delete ${s.title}`} data-testid="ss-delete" disabled={s.live} tip={s.live ? 'Stop it to delete it' : 'Delete'} onClick={() => askDelete([s])} />
         </span>
       </li>
@@ -309,17 +310,17 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     const members = g.rows.filter((s) => s.groupId === x.id)
     const key = `g:${x.id}`, open = !collapsed.has(key)
     const items: MenuEntry[] = [
-      { label: 'Rename or recolour…', onSelect: () => setGroupDlg({ group: x }) },
+      { label: t('Rename or recolour…'), onSelect: () => setGroupDlg({ group: x }) },
       { label: x.pinnedAt ? 'Unpin group' : 'Pin group', icon: 'pin', onSelect: () => void codeApi.patchGroup(x.id, { pinned: !x.pinnedAt }).then(loadGroups).catch(fail) },
-      { label: 'New session in group', icon: 'plus', onSelect: () => { setPendingGroup(x); emit('code-compose') } },
-      { label: 'Settle all', icon: 'check', disabled: !members.some((s) => !s.live), onSelect: () => void settleMany(members, true, load, drawn()).catch(fail) },
-      'sep', { label: 'Ungroup', danger: true, onSelect: () => void ungroup(x, members).catch(fail) },
+      { label: t('New session in group'), icon: 'plus', onSelect: () => { setPendingGroup(x); emit('code-compose') } },
+      { label: t('Settle all'), icon: 'check', disabled: !members.some((s) => !s.live), onSelect: () => void settleMany(members, true, load, drawn()).catch(fail) },
+      'sep', { label: t('Ungroup'), danger: true, onSelect: () => void ungroup(x, members).catch(fail) },
     ]
     return (
       <section key={x.id} className="pane-section ss-group" aria-label={`Group ${x.name}`} data-testid="sessions-thread-group">
         <SectionHead open={open} onToggle={() => toggleCollapsed(key)} mark={groupMark(x)} name={x.name} count={members.length} rows={members} onDropSession={(id) => { const d = byId.get(id); if (d) void groupMany([d], x.id, load).catch(fail) }}
           actions={<MenuTrigger label={`Group ${x.name} actions`} items={items}>{(p) => <Button {...p} variant="ghost" size="sm" className="icon" icon="moreH" aria-label={`Group ${x.name} actions`} />}</MenuTrigger>} />
-        {open && (members.length ? <ul className="list compact">{members.map(row)}</ul> : <p className="hint ss-empty">Drop a session here, or use its menu.</p>)}
+        {open && (members.length ? <ul className="list compact">{members.map(row)}</ul> : <p className="hint ss-empty">{t('Drop a session here, or use its menu.')}</p>)}
       </section>
     )
   }
@@ -345,24 +346,24 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       <div className="ss-hero">
         <CodingComposer agent={agent} onStarted={(item) => { const gid = pendingGroup?.id; setPendingGroup(null); if (gid) void codeApi.setGroup(item.ref, gid).catch(() => undefined); replaceItem(itemId('pane', 'Sessions', agent.id), itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} /* the start turns this tab into the thread (replace opens it when the panel is not a tab) */ />
       </div>
-      {pendingGroup && <div className="ss-pending" data-testid="sessions-pending-group"><span className="grow">The next session joins "{pendingGroup.name}"</span><Button variant="ghost" size="sm" onClick={() => setPendingGroup(null)}>Cancel</Button></div>}
-      {sel.size > 0 && <div className="ss-pending" data-testid="sessions-selection"><span className="grow">{sel.size} selected · right-click for actions</span><Button variant="ghost" size="sm" onClick={() => setSel(new Set())}>Clear</Button></div>}
+      {pendingGroup && <div className="ss-pending" data-testid="sessions-pending-group"><span className="grow">{t('The next session joins "{name}"', { name: pendingGroup.name })}</span><Button variant="ghost" size="sm" onClick={() => setPendingGroup(null)}>{t('Cancel')}</Button></div>}
+      {sel.size > 0 && <div className="ss-pending" data-testid="sessions-selection"><span className="grow">{t('{size} selected · right-click for actions', { size: sel.size })}</span><Button variant="ghost" size="sm" onClick={() => setSel(new Set())}>{t('Clear')}</Button></div>}
       {!hits && <UnsentDrafts byId={byId} onOpen={(s) => openCode(s, agent.id)} />}
       {!hits && <ActiveSessions sessions={active} repo={label} now={now} onOpen={(s, beside) => openCode(s, agent.id, beside)} onChanged={() => void load()} />}
       {!quiet && (
         <div className="ss-recent">
-          <h3 className="ss-recent-h">Recent</h3>
-          <Select className="ss-sort" label="Sort sessions by" value={sort} options={[{ value: 'updated', label: 'Last activity' }, { value: 'created', label: 'Created' }]} onChange={setSortBy} />
-          {scopes.projects.length > 2 && <Select className="ss-scope" label="Project" value={projNow} options={scopes.projects} onChange={pick('ss-project', setProj)} />}
-          {scopes.machines.length > 2 && <Select className="ss-scope" label="Computer" value={machNow} options={scopes.machines} onChange={pick('ss-machine', setMach)} />}
-          <input className="ss-search" type="search" placeholder="Search" aria-label="Search sessions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
-          {prefs.threadGroups && <Button variant="ghost" size="sm" className="ss-import" data-testid="sessions-new-group" tip="Group sessions that share a goal" onClick={() => setGroupDlg({})}>New group</Button>}
-          <Button variant="ghost" size="sm" className="ss-import" data-testid="sessions-import" tip="Import sessions from Claude Code or Codex" onClick={() => setImporting(true)}>Import</Button>
+          <h3 className="ss-recent-h">{t('Recent')}</h3>
+          <Select className="ss-sort" label={t('Sort sessions by')} value={sort} options={[{ value: 'updated', label: t('Last activity') }, { value: 'created', label: t('Created') }]} onChange={setSortBy} />
+          {scopes.projects.length > 2 && <Select className="ss-scope" label={t('Project')} value={projNow} options={scopes.projects} onChange={pick('ss-project', setProj)} />}
+          {scopes.machines.length > 2 && <Select className="ss-scope" label={t('Computer')} value={machNow} options={scopes.machines} onChange={pick('ss-machine', setMach)} />}
+          <input className="ss-search" type="search" placeholder={t('Search')} aria-label={t('Search sessions')} value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
+          {prefs.threadGroups && <Button variant="ghost" size="sm" className="ss-import" data-testid="sessions-new-group" tip="Group sessions that share a goal" onClick={() => setGroupDlg({})}>{t('New group')}</Button>}
+          <Button variant="ghost" size="sm" className="ss-import" data-testid="sessions-import" tip="Import sessions from Claude Code or Codex" onClick={() => setImporting(true)}>{t('Import')}</Button>
         </div>
       )}
-      {menu && <ContextMenu x={menu.x} y={menu.y} label="Session actions" items={menuItems(menu.ids.map((id) => byId.get(id)).filter((s): s is CodeSession => !!s))} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} label={t('Session actions')} items={menuItems(menu.ids.map((id) => byId.get(id)).filter((s): s is CodeSession => !!s))} onClose={() => setMenu(null)} />}
       {tagging && <TagsDialog title={`Tags for "${tagging.title}"`} initial={tagging.tags ?? []} onClose={() => setTagging(null)} run={(t) => codeApi.tags(tagging.id, t).then(load)} />}
-      {renaming && <NameDialog title="Rename session" initial={renaming.title} cta="Rename" onClose={() => setRenaming(null)} run={(t) => codeApi.rename(renaming.id, t).then(load)} />}
+      {renaming && <NameDialog title={t('Rename session')} initial={renaming.title} cta="Rename" onClose={() => setRenaming(null)} run={(t) => codeApi.rename(renaming.id, t).then(load)} />}
       {groupDlg && (
         <GroupDialog group={groupDlg.group} onClose={() => setGroupDlg(null)} run={async (name, color) => {
           if (groupDlg.group) await codeApi.patchGroup(groupDlg.group.id, { name, color })
@@ -371,18 +372,18 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
         }} />
       )}
       {del && (
-        <Dialog role="alertdialog" size="sm" title={del.length === 1 ? `Delete "${del[0]!.title}"?` : `Delete ${del.length} sessions?`} onClose={() => setDel(null)} footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delBusy} onClick={() => void remove(del)} data-testid="ss-delete-confirm">Delete</Button></>}>
-          <p>{del.length === 1 ? 'The session and its transcript are removed.' : 'The sessions and their transcripts are removed.'} This cannot be undone.</p>
+        <Dialog role="alertdialog" size="sm" title={del.length === 1 ? `Delete "${del[0]!.title}"?` : `Delete ${del.length} sessions?`} onClose={() => setDel(null)} footer={<><Button variant="ghost" onClick={() => setDel(null)}>{t('Cancel')}</Button><Button variant="danger" loading={delBusy} onClick={() => void remove(del)} data-testid="ss-delete-confirm">{t('Delete')}</Button></>}>
+          <p>{t('{v0} This cannot be undone.', { v0: del.length === 1 ? 'The session and its transcript are removed.' : 'The sessions and their transcripts are removed.' })}</p>
           {del.some(hasWorktree) && (
             <>
-              <Checkbox checked={dropWt} onChange={setDropWt} label={del.length === 1 ? 'Also remove its worktree and branch' : 'Also remove their worktrees and branches'} data-testid="ss-delete-worktree" />
-              <p className="hint ss-purge-hint">Only when nothing would be lost: a worktree with uncommitted changes, unpushed commits or another session in it stays. Change the default in Settings, Coding.</p>
+              <Checkbox checked={dropWt} onChange={setDropWt} label={del.length === 1 ? t('Also remove its worktree and branch') : t('Also remove their worktrees and branches')} data-testid="ss-delete-worktree" />
+              <p className="hint ss-purge-hint">{t('Only when nothing would be lost: a worktree with uncommitted changes, unpushed commits or another session in it stays. Change the default in Settings, Coding.')}</p>
             </>
           )}
           {del.some(canPurge) && (
             <>
-              <Checkbox checked={purge} onChange={setPurge} label="Also delete Claude Code's own transcript" data-testid="ss-delete-purge" />
-              <p className="hint ss-purge-hint">So it no longer shows in Claude Code's resume list. A session you imported keeps its original.</p>
+              <Checkbox checked={purge} onChange={setPurge} label={t('Also delete Claude Code\'s own transcript')} data-testid="ss-delete-purge" />
+              <p className="hint ss-purge-hint">{t('So it no longer shows in Claude Code\'s resume list. A session you imported keeps its original.')}</p>
             </>
           )}
           {delErr && <Banner kind="error">{delErr}</Banner>}
@@ -390,9 +391,9 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       )}
       {list === null && <Skeleton lines={4} />}
       {hits && (
-        <section className="pane-section" aria-label="Search results" data-testid="sessions-hits">
+        <section className="pane-section" aria-label={t('Search results')} data-testid="sessions-hits">
           <h3 className="pane-title">{hits.filter((h) => byId.has(h.sessionId)).length} {hits.filter((h) => byId.has(h.sessionId)).length === 1 ? 'match' : 'matches'}</h3>
-          {!hits.some((h) => byId.has(h.sessionId)) && <EmptyState title="No sessions match" desc="Search covers titles, prompts, file names and what was said." />}
+          {!hits.some((h) => byId.has(h.sessionId)) && <EmptyState title={t('No sessions match')} desc={t('Search covers titles, prompts, file names and what was said.')} />}
           <ul className="list compact">
             {hits.filter((h) => byId.has(h.sessionId)).map((h) => (
               <li key={h.sessionId} className="item-col pane-tile">
@@ -408,17 +409,17 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           </ul>
         </section>
       )}
-      {!hits && list !== null && !g.rows.length && !g.snoozed.length && !settledRows.length && q.trim() && <EmptyState title="No sessions match" />}
-      {quiet && <Button variant="ghost" size="sm" className="ss-import-quiet" data-testid="sessions-import" onClick={() => setImporting(true)}>Import sessions</Button>}
+      {!hits && list !== null && !g.rows.length && !g.snoozed.length && !settledRows.length && q.trim() && <EmptyState title={t('No sessions match')} />}
+      {quiet && <Button variant="ghost" size="sm" className="ss-import-quiet" data-testid="sessions-import" onClick={() => setImporting(true)}>{t('Import sessions')}</Button>}
       {!hits && prefs.threadGroups && sortedGroups.map(groupSection)}
       {!hits && prefs.sessionsLayout === 'project' && (
         <>
-          {lead.length > 0 && <section className="pane-section ss-group" aria-label="Pinned" data-testid="sessions-group"><ul className="list compact">{lead.map(row)}</ul></section>}
+          {lead.length > 0 && <section className="pane-section ss-group" aria-label={t('Pinned')} data-testid="sessions-group"><ul className="list compact">{lead.map(row)}</ul></section>}
           {folders.map(folderSection)}
         </>
       )}
       {!hits && prefs.sessionsLayout !== 'project' && history.length > 0 && (
-        <section className="pane-section ss-group" aria-label="Sessions" data-testid="sessions-group">
+        <section className="pane-section ss-group" aria-label={t('Sessions')} data-testid="sessions-group">
           {byDate(history, now, sort).map((b) => (
             <Fragment key={b.label ?? 'lead'}>
               {b.label && <h4 className="ss-date" data-testid="sessions-date">{b.label}</h4>}
@@ -428,19 +429,19 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
         </section>
       )}
       {!hits && g.snoozed.length > 0 && (
-        <section className="pane-section ss-group" aria-label="Snoozed">
-          <Button variant="ghost" size="sm" className="ss-settled" aria-expanded={snoozedOpen} data-testid="sessions-snoozed-toggle" onClick={() => setSnoozedOpen((v) => !v)}>Snoozed · {g.snoozed.length}</Button>
+        <section className="pane-section ss-group" aria-label={t('Snoozed')}>
+          <Button variant="ghost" size="sm" className="ss-settled" aria-expanded={snoozedOpen} data-testid="sessions-snoozed-toggle" onClick={() => setSnoozedOpen((v) => !v)}>{t('Snoozed · {length}', { length: g.snoozed.length })}</Button>
           {snoozedOpen && <ul className="list compact" data-testid="sessions-snoozed">{g.snoozed.map(row)}</ul>}
         </section>
       )}
       {!hits && settled.total > 0 && (
-        <section className="pane-section ss-group" aria-label="Settled">
+        <section className="pane-section ss-group" aria-label={t('Settled')}>
           <div className="ss-head" onDragOver={(e) => { if (drag) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); const d = drag && byId.get(drag); setDrag(null); if (d) void settle([d], true).catch(fail) }}>
-            <Button variant="ghost" size="sm" className="ss-settled" aria-expanded={settledOpen} data-testid="sessions-settled-toggle" tip="Drop a session here to settle it" onClick={() => setSettledOpen((v) => !v)}>Settled · {settled.total}</Button>
+            <Button variant="ghost" size="sm" className="ss-settled" aria-expanded={settledOpen} data-testid="sessions-settled-toggle" tip="Drop a session here to settle it" onClick={() => setSettledOpen((v) => !v)}>{t('Settled · {total}', { total: settled.total })}</Button>
           </div>
           {settledOpen && <ul className="list compact" data-testid="sessions-settled">{settledRows.map(row)}</ul>}
-          {settledOpen && settled.err && <Banner kind="error">{settled.err} <Button variant="ghost" size="sm" onClick={() => void loadSettled(true)}>Retry</Button></Banner>}
-          {settledOpen && !settled.err && settled.rows.length < settled.total && <Button variant="ghost" size="sm" className="ss-more" loading={settled.busy} data-testid="sessions-settled-more" onClick={() => void loadSettled(true)}>Show more</Button>}
+          {settledOpen && settled.err && <Banner kind="error">{settled.err} <Button variant="ghost" size="sm" onClick={() => void loadSettled(true)}>{t('Retry')}</Button></Banner>}
+          {settledOpen && !settled.err && settled.rows.length < settled.total && <Button variant="ghost" size="sm" className="ss-more" loading={settled.busy} data-testid="sessions-settled-more" onClick={() => void loadSettled(true)}>{t('Show more')}</Button>}
         </section>
       )}
       {custom && <CustomSnooze title={custom.length === 1 ? custom[0]!.title : `${custom.length} sessions`} onClose={() => setCustom(null)} onPick={(until) => { const c = custom; setCustom(null); void snooze(c, until) }} />}
