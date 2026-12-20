@@ -5,15 +5,16 @@ import { Button, Combobox, Dialog, Field, Segmented, Tip, askConfirm } from '../
 import { setThemePreview } from '../lib/appearance'
 import { inspectElement, type Found } from '../lib/themeInspect'
 import { openThemeEditor } from '../lib/themeEditor'
+import { t } from '../../../shared/i18n'
 import './theme-editor.css'
 
 // T3's editor groups its colour roles; these are Tabs' tokens under the same four headings plus syntax.
 const GROUPS: { title: string; tokens: ThemeToken[] }[] = [
-  { title: 'Foundation', tokens: ['bg', 'surface', 'surface2', 'surfaceHover', 'border', 'borderStrong', 'codeBg'] },
-  { title: 'Text', tokens: ['text', 'text2', 'text3'] },
-  { title: 'Brand', tokens: ['accent', 'accentHover', 'accentFg'] },
-  { title: 'Status', tokens: ['ok', 'warn', 'bad', 'info'] },
-  { title: 'Code', tokens: ['synKeyword', 'synString', 'synComment', 'synNumber'] },
+  { get title() { return t('Foundation') }, tokens: ['bg', 'surface', 'surface2', 'surfaceHover', 'border', 'borderStrong', 'codeBg'] },
+  { get title() { return t('Text') }, tokens: ['text', 'text2', 'text3'] },
+  { get title() { return t('Brand') }, tokens: ['accent', 'accentHover', 'accentFg'] },
+  { get title() { return t('Status') }, tokens: ['ok', 'warn', 'bad', 'info'] },
+  { get title() { return t('Code') }, tokens: ['synKeyword', 'synString', 'synComment', 'synNumber'] },
 ]
 const LABEL: Record<ThemeToken, string> = {
   bg: 'Background', surface: 'Panel', surface2: 'Card', surfaceHover: 'Hover', border: 'Border', borderStrong: 'Control border', codeBg: 'Code background',
@@ -21,7 +22,7 @@ const LABEL: Record<ThemeToken, string> = {
   ok: 'Success', warn: 'Warning', bad: 'Error', info: 'Info', synKeyword: 'Keyword', synString: 'String', synComment: 'Comment', synNumber: 'Number',
 }
 const HEX = /^#[0-9a-f]{6}$/i
-const fresh = (list: CustomTheme[]): CustomTheme => ({ id: freeThemeId('My theme', list.map((c) => c.id)), label: 'My theme', base: 'dark', t: {} })
+const fresh = (list: CustomTheme[]): CustomTheme => ({ id: freeThemeId('My theme', list.map((c) => c.id)), label: t('My theme'), base: 'dark', t: {} })
 
 /** Download text as a file (the export button): a Blob link, nothing leaves the machine. */
 function saveText(name: string, text: string): void {
@@ -92,31 +93,31 @@ export function ThemeEditor({ id, themes, onSave, onClose }: { id: string; theme
   const canSave = draft.label.trim().length > 0 && !nameTaken && !cssWhy && (existing !== undefined || themes.length < CUSTOM_THEME_LIMIT)
 
   return createPortal(
-    <aside ref={panel} className="theme-editor g-surface xl" role="complementary" aria-label={existing ? 'Edit theme' : 'Create theme'}>
+    <aside ref={panel} className="theme-editor g-surface xl" role="complementary" aria-label={existing ? t('Edit theme') : t('Create theme')}>
       <header className="te-head">
-        <h2>{existing ? 'Edit theme' : 'Create theme'}</h2>
-        <Button variant="ghost" size="sm" icon="x" aria-label="Close" onClick={onClose} />
+        <h2>{existing ? t('Edit theme') : t('Create theme')}</h2>
+        <Button variant="ghost" size="sm" icon="x" aria-label={t('Close')} onClick={onClose} />
       </header>
       <div className="te-body">
-        <Field label="Name" error={nameTaken ? 'Another theme has this name' : undefined}>{(fid) => <input id={fid} className="input" value={draft.label} maxLength={48} onChange={(e) => setDraft({ ...draft, label: e.target.value })} />}</Field>
-        <Field label="Light or dark">
-          <Segmented<string> label="Light or dark" value={draft.base} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(v) => setDraft({ ...draft, base: v as 'light' | 'dark', from: undefined })} />
+        <Field label={t('Name')} error={nameTaken ? 'Another theme has this name' : undefined}>{(fid) => <input id={fid} className="input" value={draft.label} maxLength={48} onChange={(e) => setDraft({ ...draft, label: e.target.value })} />}</Field>
+        <Field label={t('Light or dark')}>
+          <Segmented<string> label={t('Light or dark')} value={draft.base} options={[{ value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }]} onChange={(v) => setDraft({ ...draft, base: v as 'light' | 'dark', from: undefined })} />
         </Field>
-        <Field label="Start from"><Combobox label="Start from" value={THEMES.find((t) => t.id === draft.from)?.label ?? `Tabs ${draft.base === 'dark' ? 'Dark' : 'Light'}`} options={startOptions.map((t) => t.label)} onChange={(v) => { const t = startOptions.find((x) => x.label === v); if (t) setDraft({ ...draft, from: t.id }) }} /></Field>
-        <Segmented<string> label="Colours" value={mode} options={[{ value: 'quick', label: 'Quick' }, { value: 'advanced', label: 'Advanced' }]} onChange={(v) => setMode(v as 'quick' | 'advanced')} />
+        <Field label={t('Start from')}><Combobox label={t('Start from')} value={THEMES.find((t) => t.id === draft.from)?.label ?? `Tabs ${draft.base === 'dark' ? 'Dark' : 'Light'}`} options={startOptions.map((t) => t.label)} onChange={(v) => { const t = startOptions.find((x) => x.label === v); if (t) setDraft({ ...draft, from: t.id }) }} /></Field>
+        <Segmented<string> label={t('Colours')} value={mode} options={[{ value: 'quick', label: t('Quick') }, { value: 'advanced', label: t('Advanced') }]} onChange={(v) => setMode(v as 'quick' | 'advanced')} />
         <div className="te-inspect">
-          <Button variant="secondary" size="sm" icon="pick" onClick={() => { setFound(null); setInspecting((v) => !v) }}>{inspecting ? 'Click an element, Esc cancels' : 'Inspect'}</Button>
-          {found && <span className="hint" role="status">{found.length ? found.map((f) => `${LABEL[f.token]} (${f.paint})`).join(', ') : 'No theme colour paints that element.'}</span>}
+          <Button variant="secondary" size="sm" icon="pick" onClick={() => { setFound(null); setInspecting((v) => !v) }}>{inspecting ? t('Click an element, Esc cancels') : t('Inspect')}</Button>
+          {found && <span className="hint" role="status">{found.length ? found.map((f) => `${LABEL[f.token]} (${f.paint})`).join(', ') : t('No theme colour paints that element.')}</span>}
         </div>
         {mode === 'quick' ? (
           <div className="te-quick">
-            <Field label="Background"><ColorRow value={qBg} label="Background" onChange={(v) => { setQBg(v); quick(v, qAccent) }} /></Field>
-            <Field label="Accent"><ColorRow value={qAccent} label="Accent" onChange={(v) => { setQAccent(v); quick(qBg, v) }} /></Field>
-            <p className="hint">The other colours are derived from these two. Switch to Advanced to set each one.</p>
+            <Field label={t('Background')}><ColorRow value={qBg} label={t('Background')} onChange={(v) => { setQBg(v); quick(v, qAccent) }} /></Field>
+            <Field label={t('Accent')}><ColorRow value={qAccent} label={t('Accent')} onChange={(v) => { setQAccent(v); quick(qBg, v) }} /></Field>
+            <p className="hint">{t('The other colours are derived from these two. Switch to Advanced to set each one.')}</p>
           </div>
         ) : (
           <>
-            <Field label="Filter colours">{(fid) => <input id={fid} className="input" type="search" value={filter} placeholder="Filter colours" onChange={(e) => setFilter(e.target.value)} />}</Field>
+            <Field label={t('Filter colours')}>{(fid) => <input id={fid} className="input" type="search" value={filter} placeholder={t('Filter colours')} onChange={(e) => setFilter(e.target.value)} />}</Field>
             {GROUPS.map((g) => g.tokens.some(shown) && (
               <section key={g.title} className="te-group"><h3>{g.title}</h3>
                 {g.tokens.filter(shown).map((k) => <div key={k} data-token={k} className={'te-row' + (hot === k ? ' hot' : '')}><span>{LABEL[k]}</span><ColorRow value={def.t[k]} label={LABEL[k]} onChange={(v) => set(k, v)} /></div>)}
@@ -124,12 +125,12 @@ export function ThemeEditor({ id, themes, onSave, onClose }: { id: string; theme
             ))}
           </>
         )}
-        <Field label="Custom CSS" error={cssWhy}>{(fid) => <textarea id={fid} className="textarea te-css" rows={6} spellCheck={false} value={draft.css ?? ''} placeholder={'.dark [data-slot] { }'} onChange={(e) => setDraft({ ...draft, css: e.target.value })} />}</Field>
-        <p className="hint">Applies only with this theme, after the app's styles. No @import, image-set() or url() except data: and #id. If it hides the UI, press ⌘⌥⇧R to return to a built-in theme.</p>
+        <Field label={t('Custom CSS')} error={cssWhy}>{(fid) => <textarea id={fid} className="textarea te-css" rows={6} spellCheck={false} value={draft.css ?? ''} placeholder={t('.dark [data-slot] { }')} onChange={(e) => setDraft({ ...draft, css: e.target.value })} />}</Field>
+        <p className="hint">{t('Applies only with this theme, after the app\'s styles. No @import, image-set() or url() except data: and #id. If it hides the UI, press ⌘⌥⇧R to return to a built-in theme.')}</p>
       </div>
       <footer className="te-foot">
-        <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" disabled={!canSave} onClick={save}>Save</Button>
+        <Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button>
+        <Button variant="primary" disabled={!canSave} onClick={save}>{t('Save')}</Button>
       </footer>
     </aside>,
     document.body,
@@ -174,11 +175,11 @@ export function ThemeImportDialog({ themes, onDone, onClose }: { themes: CustomT
     onDone(next, last)
   }
   return (
-    <Dialog title="Add theme" size="md" onClose={onClose} footer={clash.length ? <><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="secondary" onClick={() => apply(false)}>Keep both</Button><Button variant="primary" onClick={() => apply(true)}>Update existing</Button></> : <><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!incoming.length} onClick={() => apply(false)}>Add{incoming.length > 1 ? ` ${incoming.length} themes` : ''}</Button></>}>
+    <Dialog title={t('Add theme')} size="md" onClose={onClose} footer={clash.length ? <><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="secondary" onClick={() => apply(false)}>{t('Keep both')}</Button><Button variant="primary" onClick={() => apply(true)}>{t('Update existing')}</Button></> : <><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" disabled={!incoming.length} onClick={() => apply(false)}>{t('Add{v0}', { v0: incoming.length > 1 ? ` ${incoming.length} themes` : '' })}</Button></>}>
       <div className={'te-drop' + (over ? ' over' : '')} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => void drop(e)}>
-        <Field label="Theme JSON" error={error}>{(fid) => <textarea id={fid} className="textarea te-css" rows={10} spellCheck={false} value={text} placeholder="Paste a T3 Code or VS Code theme, or drop a .json file here" onChange={(e) => { setErr(null); setText(e.target.value) }} />}</Field>
+        <Field label={t('Theme JSON')} error={error}>{(fid) => <textarea id={fid} className="textarea te-css" rows={10} spellCheck={false} value={text} placeholder={t('Paste a T3 Code or VS Code theme, or drop a .json file here')} onChange={(e) => { setErr(null); setText(e.target.value) }} />}</Field>
       </div>
-      {incoming.length > 0 && <p className="hint" role="status">{incoming.map((t) => `${t.label} (${t.base})`).join(', ')}{clash.length ? `. Already installed: ${clash.map((t) => t.label).join(', ')}.` : ''}{incoming.some((t) => t.t.synKeyword) ? ' Includes code colours.' : ''}</p>}
+      {incoming.length > 0 && <p className="hint" role="status">{incoming.map((t) => `${t.label} (${t.base})`).join(', ')}{clash.length ? `. Already installed: ${clash.map((t) => t.label).join(', ')}.` : ''}{incoming.some((t) => t.t.synKeyword) ? t(' Includes code colours.') : ''}</p>}
     </Dialog>
   )
 }
@@ -186,20 +187,20 @@ export function ThemeImportDialog({ themes, onDone, onClose }: { themes: CustomT
 /** The list under the Appearance rows: every custom theme with Edit, Duplicate, Export and Remove, plus Create and Add. */
 export function CustomThemeList({ themes, onChange, onImport }: { themes: CustomTheme[]; onChange: (next: CustomTheme[], pick?: CustomTheme) => void; onImport: () => void }) {
   const copy = (c: CustomTheme): void => { const n = { ...c, id: freeThemeId(`${c.label} copy`, themes.map((x) => x.id)), label: `${c.label} copy`.slice(0, 48) }; onChange([...themes, n]); openThemeEditor(n.id) }
-  const remove = async (c: CustomTheme): Promise<void> => { if (await askConfirm({ title: `Remove ${c.label}?`, body: 'The theme is deleted. Export it first to keep a copy.', confirmLabel: 'Remove', danger: true })) onChange(themes.filter((x) => x.id !== c.id)) }
+  const remove = async (c: CustomTheme): Promise<void> => { if (await askConfirm({ title: `Remove ${c.label}?`, body: 'The theme is deleted. Export it first to keep a copy.', confirmLabel: t('Remove'), danger: true })) onChange(themes.filter((x) => x.id !== c.id)) }
   return (
     <div className="te-list">
       {themes.map((c) => (
-        <div key={c.id} className="te-item"><span className="te-swatch" style={{ background: themeFromCustom(c).t.bg, borderColor: themeFromCustom(c).t.accent }} aria-hidden /><span className="te-name">{c.label}<span className="hint"> {c.base}{c.source?.kind === 'openvsx' ? ` · ${c.source.ext}` : c.source?.kind === 'env' ? ' · published by this computer' : ''}</span></span>
-          <Tip label="Edit"><Button variant="ghost" size="sm" icon="edit" aria-label={`Edit ${c.label}`} onClick={() => openThemeEditor(c.id)} /></Tip>
-          <Tip label="Duplicate"><Button variant="ghost" size="sm" icon="copy" aria-label={`Duplicate ${c.label}`} onClick={() => copy(c)} /></Tip>
-          <Tip label="Export JSON"><Button variant="ghost" size="sm" icon="download" aria-label={`Export ${c.label}`} onClick={() => downloadTheme(c)} /></Tip>
-          <Tip label="Remove"><Button variant="ghost" size="sm" icon="trash" aria-label={`Remove ${c.label}`} onClick={() => void remove(c)} /></Tip>
+        <div key={c.id} className="te-item"><span className="te-swatch" style={{ background: themeFromCustom(c).t.bg, borderColor: themeFromCustom(c).t.accent }} aria-hidden /><span className="te-name">{c.label}<span className="hint"> {c.base}{c.source?.kind === 'openvsx' ? ` · ${c.source.ext}` : c.source?.kind === 'env' ? t(' · published by this computer') : ''}</span></span>
+          <Tip label={t('Edit')}><Button variant="ghost" size="sm" icon="edit" aria-label={`Edit ${c.label}`} onClick={() => openThemeEditor(c.id)} /></Tip>
+          <Tip label={t('Duplicate')}><Button variant="ghost" size="sm" icon="copy" aria-label={`Duplicate ${c.label}`} onClick={() => copy(c)} /></Tip>
+          <Tip label={t('Export JSON')}><Button variant="ghost" size="sm" icon="download" aria-label={`Export ${c.label}`} onClick={() => downloadTheme(c)} /></Tip>
+          <Tip label={t('Remove')}><Button variant="ghost" size="sm" icon="trash" aria-label={`Remove ${c.label}`} onClick={() => void remove(c)} /></Tip>
         </div>
       ))}
       <div className="te-actions">
-        <Button variant="secondary" size="sm" icon="plus" onClick={() => openThemeEditor('new')}>Create theme</Button>
-        <Button variant="secondary" size="sm" icon="upload" onClick={onImport}>Add theme</Button>
+        <Button variant="secondary" size="sm" icon="plus" onClick={() => openThemeEditor('new')}>{t('Create theme')}</Button>
+        <Button variant="secondary" size="sm" icon="upload" onClick={onImport}>{t('Add theme')}</Button>
       </div>
     </div>
   )

@@ -1,4 +1,5 @@
 import type { BoxState } from '@boathouse/protocol'
+import { localeTag } from '../../../../shared/i18n'
 
 export const MEMORY_CHOICES = [1, 2, 4, 8] as const
 export const BOX_BADGE: Record<BoxState, { text: string; badge: string }> = {
@@ -28,5 +29,5 @@ export const UPDATE_COPY = 'Moves to a fresh computer. Files and logins are kept
 /** The explanation shown once Reset is armed; without a snapshot it says Reset erases everything and `wipe` is true. */
 export function resetCopy(snapshotAt?: number): { text: string; wipe: boolean } {
   if (!snapshotAt) return { text: "No snapshot yet: Reset erases this computer's files and logins.", wipe: true }
-  return { text: `Restores the last snapshot (${new Date(snapshotAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}). Anything since then is lost.`, wipe: false }
+  return { text: `Restores the last snapshot (${new Date(snapshotAt).toLocaleString(localeTag(), { dateStyle: 'medium', timeStyle: 'short' })}). Anything since then is lost.`, wipe: false }
 }

@@ -2,6 +2,7 @@ import type { WidgetState } from '@boathouse/protocol'
 import { useMemo, useRef, useState, type FC } from 'react'
 import { Icon } from '../components/icons'
 import { createActor, type WidgetProps } from './kit'
+import { t, localeTag } from '../../../shared/i18n'
 
 export type Renderers = Record<string, FC<WidgetProps>>
 const DAY = 86_400_000
@@ -36,10 +37,10 @@ export function WidgetFrame({ entry, renderers, post, now = Date.now() }: {
         <Render data={b.data} state={b.state} note={b.note} createdAt={entry.createdAt} act={act} />
       </fieldset>
       {b.state === 'done' && b.note && !(Render as { ownNote?: (s: string, d: unknown) => boolean }).ownNote?.(b.state, b.data) && <div className="wg-foot done"><Icon name="check" size={13} /> {b.note}</div>}
-      {b.state === 'failed' && (b.note || !(Render as { ownFailure?: boolean }).ownFailure) && <div className="wg-foot bad" role="alert">{b.note ?? 'Failed'}</div>}
+      {b.state === 'failed' && (b.note || !(Render as { ownFailure?: boolean }).ownFailure) && <div className="wg-foot bad" role="alert">{b.note ?? t('Failed')}</div>}
       {b.state === 'active' && b.note && !err && <div className="wg-foot">{b.note}</div>}
       {err && <div className="wg-foot bad" role="alert">{err}</div>}
-      {old && <div className="wg-foot muted">as of {new Date(entry.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div>}
+      {old && <div className="wg-foot muted">{t('as of {v0}', { v0: new Date(entry.createdAt).toLocaleString(localeTag(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })}</div>}
     </div>
   )
 }
