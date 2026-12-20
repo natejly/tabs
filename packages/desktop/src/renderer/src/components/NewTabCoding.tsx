@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { codeCommands, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
+import { codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
 import { errText } from '../api'
 import { revalidateStartCoding, startConfig, startEngines } from '../lib/startCoding'
 import { useCell } from '../lib/swrCell'
@@ -295,10 +295,12 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   }
 
   // "/" commands and skills, "@" files and projects (the session box's own Picker)
-  const found = useEngineCommands(repo?.id, engine?.id === 'claude-code')
+  const found = useEngineCommands(repo?.id, engine?.id)
   const all = useMemo(() => codeCommands(engine?.id, 'start', found), [engine?.id, found])
   const at = hush ? undefined : mentionAt(text, caret)
-  const sq = hush || at ? undefined : slashQuery(text)
+  const dollar = hush || at ? undefined : skillAt(text, caret) // the skill picker
+  const dollarHits = dollar ? rankSkills(found, dollar.query, settings.disabledSkills ?? []) : []
+  const sq = hush || at || dollar ? undefined : slashQuery(text)
   const cmds = sq !== undefined ? filterCommands(all, sq) : []
   useEffect(() => {
     if (!at || !repo) { setFiles(null); return }
@@ -311,13 +313,13 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     const q = at.query.toLowerCase()
     return [...(repos ?? []).filter((r) => r.label.toLowerCase().includes(q) && r.id !== repo?.id).slice(0, 5).map((r): Mention => ({ kind: 'repo', id: r.id, label: r.label })), ...(files ?? []).map((f): Mention => ({ kind: 'file', path: f }))]
   }, [at, repos, files, repo?.id])
-  const rows: Row[] = at ? mentions.map((m) => (m.kind === 'repo' ? { key: `repo:${m.id}`, label: `@${m.label}`, desc: 'Switch project' } : { key: m.path, label: m.path })) : cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc }))
-  const pickerOpen = !!(at ? mentions.length || files : cmds.length)
+  const rows: Row[] = dollar ? dollarHits.map((c) => ({ key: `skill:${c.name}`, label: `$${c.name}`, desc: c.desc })) : at ? mentions.map((m) => (m.kind === 'repo' ? { key: `repo:${m.id}`, label: `@${m.label}`, desc: 'Switch project' } : { key: m.path, label: m.path })) : cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc }))
+  const pickerOpen = !!(dollar ? dollarHits.length : at ? mentions.length || files : cmds.length)
   useEffect(() => { setPick(0); setHush(false) }, [text])
 
   const can = (!!text.trim() || !att.ids.length) && (!!repo || scratch) && !!engine && !busy && !att.busy // an empty box opens the folder idle; files need words to ride
   const go = async (override?: string, confirm = false, background = false) => {
-    const body = (override ?? text).trim()
+    const body = skillForEngine((override ?? text).trim(), engine?.id, found.filter((f) => f.source === 'skill').map((f) => f.name))
     if ((!body && att.ids.length) || (!repo && !scratch) || !engine || busy || att.busy) return
     if (ccOn && ccBad) { setCcOpen(true); setErr(CC_FIX); return }
     const ccOpts = ccOn ? toCcOptions(cc) : undefined
@@ -349,8 +351,17 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     else if (c.action === 'review') await go(reviewPrompt(arg))
     else if (c.action === 'help') { setText('/'); setCaret(1); focusBox() } // the menu is the list: every command with its line
     else if (c.action === 'send') await go(typed)
+    else if (c.action === 'skill') { setText(`$${c.name} `); setCaret(c.name.length + 2); focusBox() }
   }
   const choose = (i: number) => {
+    if (dollar) {
+      const k = dollarHits[i]
+      if (!k) return
+      const word = `$${k.name}`, c = dollar.start + word.length + 1
+      setText(`${text.slice(0, dollar.start)}${word} ${text.slice(caret)}`)
+      requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(c, c); setCaret(c) })
+      return
+    }
     if (at) {
       const m = mentions[i]
       if (!m) return
@@ -426,7 +437,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
       <div className="ncs-card" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const files = !machine || machine.server ? dropFolders(e) : Array.from(e.dataTransfer.files); if (files.length) take(files) }}>
         {folder.dialog}
         {dlg && <AddProjectDialog mode={dlg} repoId={repo?.id} onClose={() => setDlg(null)} onDone={(out) => { setDlg(null); if (out) { setCfg(out); set({ repoId: out.repoId }) } setErr(null) }} />}
-        {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and projects' : 'Commands'} testid={at ? 'ncs-files' : 'ncs-slash'} />}
+        {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={dollar ? 'Skills' : at ? 'Files and projects' : 'Commands'} testid={at ? 'ncs-files' : 'ncs-slash'} />}
         <textarea ref={box} aria-label="Coding request" rows={2} value={text} maxLength={50_000} placeholder="Plan, Build, / for skills, @ for context" disabled={busy}
           onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart) }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
