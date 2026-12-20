@@ -16,7 +16,7 @@ export interface CodeEngine {
   /** For an engine that runs a command the owner configured: which one will run, for the Bot-start card (`name` and the command line). undefined = use the engine's label. */
   describe?(ctx: Ctx, model?: string): { name: string; runs: string } | undefined
   /** Turns only run when the owner started them (an agent's own sign-in may be a subscription). Checked again for every later message to the session. */
-  attendedOnly?: boolean | ((ctx: Ctx) => boolean | Promise<boolean>)
+  attendedOnly?: boolean | ((ctx: Ctx, rec?: Pick<Rec, 'profile' | 'engine'>) => boolean | Promise<boolean>)
   /** false = the worker's sandbox cannot commit or push (Codex: .git read-only, no network), so a finish is done by Tabs itself (shipself.ts). Absent = true. */
   shipsItself?: boolean
   /** The agent can make its own git worktree and Boathouse follows it (Claude Code's EnterWorktree). Absent = it cannot: a new session gets a worktree from Boathouse (runner.defaultWorkspace). */
