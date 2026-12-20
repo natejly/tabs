@@ -6,6 +6,7 @@ import { webTarget } from '../../../shared/webUrl'
 import { Avatar, Button, Menu, MenuTrigger, type MenuEntry } from '../ui'
 import { Icon } from './icons'
 import { DownloadsButton } from './DownloadsButton'
+import { FloatButton } from './FloatingPreview'
 import { AddressBar, addressPlaceholder } from './AddressBar'
 import { useAddressSuggest } from './AddressSuggest'
 import { openFromOmnibox } from '../lib/webTab'
@@ -107,6 +108,7 @@ export function WebToolbar({ slim, zoom, onFind, more, blocked, file, botId, tab
       )}
       {file && <Button variant={file.viewing ? 'secondary' : 'ghost'} icon="code" className="wtb-source" aria-pressed={file.viewing} onClick={file.toggle}>{file.viewing ? 'View page' : 'View source'}</Button>}
       {!slim && <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label="Point at an element" aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />}
+      {!slim && <FloatButton id={tabId} />}
       {!slim && <DownloadsButton botId={botId} />}
       {slim && <Button variant="ghost" icon="search" aria-label="Find in page" tip="Find in page" disabled={!url} onClick={onFind} />}
       <MenuTrigger label="More" items={more} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreV" aria-label="More" tip="More" />}</MenuTrigger>
