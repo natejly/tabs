@@ -4,6 +4,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { askConfirm, Avatar, Combobox, Field, Modal, Button } from '../ui'
 import { BotFiles } from './BotFiles'
+import { t } from '../../../shared/i18n'
 
 export const COLOR_LABEL: Record<CrewColor, string> = { blue: 'Blue', green: 'Green', amber: 'Amber', red: 'Red', violet: 'Violet', gray: 'Gray' }
 
@@ -35,51 +36,51 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
     .then(() => Promise.all([api.crews().then(setCrews), refreshAgents()]))
     .catch((e2) => setErr(errText(e2)))
   return (
-    <Modal title="Crew settings" size="lg" onClose={onClose} footer={
+    <Modal title={t('Crew settings')} size="lg" onClose={onClose} footer={
       <>
-        <Button type="button" onClick={() => void askConfirm({ title: `Delete ${crew.name}?`, confirmLabel: 'Delete crew', body: `This removes the crew, its chat and its routines. Its shared files move to the main Bot. The Bots in it stay, with their own chats. It can't be undone.`, danger: true }).then((ok) => { if (ok) void remove() })} variant="danger">Delete crew</Button>
+        <Button type="button" onClick={() => void askConfirm({ title: `Delete ${crew.name}?`, confirmLabel: t('Delete crew'), body: `This removes the crew, its chat and its routines. Its shared files move to the main Bot. The Bots in it stay, with their own chats. It can't be undone.`, danger: true }).then((ok) => { if (ok) void remove() })} variant="danger">{t('Delete crew')}</Button>
         <span className="spacer" />
-        <Button type="button" onClick={onClose}>Cancel</Button>
-        <Button type="submit" form="crew-settings" disabled={busy || !name.trim()} loading={busy} variant="primary">Save</Button>
+        <Button type="button" onClick={onClose}>{t('Cancel')}</Button>
+        <Button type="submit" form="crew-settings" disabled={busy || !name.trim()} loading={busy} variant="primary">{t('Save')}</Button>
       </>
     }>
       <form id="crew-settings" className="stack gap-4 crew-settings-form" onSubmit={save}>
         <div className="row gap-3">
-          <div className="grow"><Field label="Name">{(fid) => <input id={fid} required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field></div>
-          <Field label="Color">{(fid) => (
+          <div className="grow"><Field label={t('Name')}>{(fid) => <input id={fid} required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field></div>
+          <Field label={t('Color')}>{(fid) => (
             <select id={fid} value={color} onChange={(e) => setColor(e.target.value as CrewColor)}>
               {CREW_COLORS.map((c) => <option key={c} value={c}>{COLOR_LABEL[c]}</option>)}
             </select>
           )}</Field>
         </div>
         <fieldset>
-          <legend>Members</legend>
-          {members.length === 0 ? <span className="hint">No Bots in this crew yet. Add one below.</span> : (
+          <legend>{t('Members')}</legend>
+          {members.length === 0 ? <span className="hint">{t('No Bots in this crew yet. Add one below.')}</span> : (
             <ul className="list compact">
               {members.map((a) => (
                 <li key={a.id} className="row gap">
                   <Avatar agent={a} size="sm" /><span className="truncate grow">{a.name}</span>
-                  <Button type="button" aria-label={`Remove ${a.name} from ${crew.name}`} onClick={() => void setMembers(crew.memberIds.filter((m) => m !== a.id))} variant="ghost" size="sm">Remove</Button>
+                  <Button type="button" aria-label={`Remove ${a.name} from ${crew.name}`} onClick={() => void setMembers(crew.memberIds.filter((m) => m !== a.id))} variant="ghost" size="sm">{t('Remove')}</Button>
                 </li>
               ))}
             </ul>
           )}
           {others.length > 0 && (
-            <Field label="Add Bot">{(fid) => (
-              <Combobox id={fid} label="Add Bot" value="" options={[...byLabel.keys()]}
+            <Field label={t('Add Bot')}>{(fid) => (
+              <Combobox id={fid} label={t('Add Bot')} value="" options={[...byLabel.keys()]}
                 onChange={(l) => { const bid = byLabel.get(l); if (bid) void setMembers([...crew.memberIds, bid]) }} />
             )}</Field>
           )}
         </fieldset>
-        <Field label="Instructions">{(fid) => (
+        <Field label={t('Instructions')}>{(fid) => (
           <>
-            <textarea id={fid} rows={6} maxLength={MAX_CREW_INSTRUCTIONS} value={text} placeholder="A brief every Bot in this crew reads before it replies."
+            <textarea id={fid} rows={6} maxLength={MAX_CREW_INSTRUCTIONS} value={text} placeholder={t('A brief every Bot in this crew reads before it replies.')}
               onChange={(e) => setText(e.target.value)} />
             <span className="hint tnum crew-count" aria-live="polite">{text.length.toLocaleString()} / {MAX_CREW_INSTRUCTIONS.toLocaleString()}</span>
           </>
         )}</Field>
         <fieldset>
-          <legend>Files</legend>
+          <legend>{t('Files')}</legend>
           <BotFiles section={crew} onOpen={onClose} />
         </fieldset>
         {err && <div className="error-text" role="alert">{err}</div>}

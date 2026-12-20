@@ -11,6 +11,7 @@ import { CROP_EXT, cropThumb } from '../lib/thumbCrop'
 import { qlKey } from '../lib/quicklook'
 import { backgroundClick } from '../lib/openClick'
 import { ContextMenu, Tip } from '../ui'
+import { t } from '../../../shared/i18n'
 
 const key = qlKey
 /** Width over height of every card's picture area (CSS `.lib-thumb` says the same). */
@@ -90,7 +91,7 @@ export function LibraryCard({ i, bot, delay, fresh, naming, onNameCommit, onName
     </div>
   ) : (
     <Tip label={i.external ? open : name}><button type="button" className="lib-card-main" data-nav-item="" aria-label={name} {...tile}>
-      <span className="lib-thumb">{thumb}{i.pinned && <span className="pin-badge lib-pin" title="Pinned" role="img" aria-label="Pinned"><Icon name="pin" size={12} /></span>}</span>
+      <span className="lib-thumb">{thumb}{i.pinned && <span className="pin-badge lib-pin" title={t('Pinned')} role="img" aria-label={t('Pinned')}><Icon name="pin" size={12} /></span>}</span>
       {caption}
     </button></Tip>
   )
@@ -112,8 +113,8 @@ export function ExternalMenu({ url, children }: { url: string; children: React.R
     }}>
       {children}
       {at && <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)} items={[
-        { label: 'Open in browser', icon: 'panel', onSelect: () => void window.desktop.openWidgetUrl(url).catch(() => {}) },
-        { label: 'Copy link', icon: 'copy', onSelect: () => void navigator.clipboard.writeText(url).catch(() => {}) },
+        { label: t('Open in browser'), icon: 'panel', onSelect: () => void window.desktop.openWidgetUrl(url).catch(() => {}) },
+        { label: t('Copy link'), icon: 'copy', onSelect: () => void navigator.clipboard.writeText(url).catch(() => {}) },
       ]} />}
     </span>
   )
