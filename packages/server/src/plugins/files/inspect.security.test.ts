@@ -160,4 +160,15 @@ describe('only wrong passwords count (sec-9-15)', () => {
     assert.ok(ran <= 10, `${ran} reached the worker`)
     assert.equal(r.filter((x) => x.status === 'rejected' && (x.reason as { status?: number }).status === 429).length, 20 - ran)
   })
+  it('a burst with one correct guess in it: the right one gets its answer, the wrong ones still stop at ten', async () => {
+    let wrong = 0
+    const r = await Promise.allSettled(Array.from({ length: 20 }, (_, i) => guessing('files/mixed', 'x', async () => {
+      await new Promise((res) => setTimeout(res, 20))
+      if (i === 3) return 'unlocked'
+      wrong++; throw new PasswordError(true)
+    })))
+    assert.equal((r[3] as PromiseFulfilledResult<string>).value, 'unlocked')
+    assert.equal(wrong, 9, 'nine wrong guesses fit beside the right one')
+    assert.equal(r.filter((x) => x.status === 'rejected' && (x.reason as { status?: number }).status === 429).length, 10)
+  })
 })

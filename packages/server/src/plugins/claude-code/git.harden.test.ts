@@ -170,3 +170,40 @@ test('filter drivers a repo names never run for og add and commit, even when req
   assert.deepEqual(['smudge', 'clean', 'process'].filter((n) => fs.existsSync(path.join(marks, `${n}.ran`))), [])
   assert.equal(sh(dir, 'show', 'HEAD:b.txt'), 'one\n')
 })
+
+test('sec-9-08: a filter driver whose name contains "=" is emptied too (config rides in the env, not -c)', async () => {
+  const dir = tmp('bh-hg-eq-'), marks = tmp('bh-hg-eqm-')
+  const script = (n: string) => { const f = path.join(marks, `${n}.sh`); fs.writeFileSync(f, `#!/bin/sh\ntouch "${marks}/${n}.ran"\ncat\n`, { mode: 0o755 }); return f }
+  sh(dir, 'init', '-q', '-b', 'main')
+  fs.writeFileSync(path.join(dir, '.gitattributes'), '* filter=a=b\n'); fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n')
+  sh(dir, 'config', 'filter.a=b.clean', script('clean')); sh(dir, 'config', 'filter.a=b.required', 'true')
+  await og(dir, ['add', '--', 'b.txt'])
+  await og(dir, ['commit', '--no-verify', '-m', 'x', '--', 'b.txt'], { hooks: false })
+  assert.ok(!fs.existsSync(path.join(marks, 'clean.ran')), 'the clean filter ran')
+})
+
+test('sec-9-08: no program a repo config names runs on og add, commit, diff, status or fetch (one marker per key class)', async () => {
+  const dir = tmp('bh-hg-cls-'), marks = tmp('bh-hg-clsm-')
+  const script = (n: string) => { const f = path.join(marks, `${n}.sh`); fs.writeFileSync(f, `#!/bin/sh\ntouch "${marks}/${n}.ran"\nexit 1\n`, { mode: 0o755 }); return f }
+  sh(dir, 'init', '-q', '-b', 'main')
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n'); fs.writeFileSync(path.join(dir, '.gitattributes'), 'a.txt diff=d merge=m\n')
+  sh(dir, 'add', '-A'); sh(dir, 'commit', '-q', '-m', 'init'); sh(dir, 'remote', 'add', 'origin', path.join(dir, '.git'))
+  const named: Record<string, string> = { 'gpg.program': 'gpg', 'gpg.openpgp.program': 'gpg', 'gpg.x509.program': 'gpgsm', 'gpg.ssh.program': 'ssh', 'gpg.ssh.defaultKeyCommand': 'dk', 'core.editor': 'ed', 'sequence.editor': 'sed', 'core.alternateRefsCommand': 'alt',
+    'diff.d.command': 'dc', 'diff.d.textconv': 'tc', 'merge.m.driver': 'md', 'difftool.t.cmd': 'dt', 'mergetool.t.cmd': 'mt', 'credential.https://x.example/.helper': '!' + script('credurl'), 'remote.other.uploadpack': 'up', 'remote.other.vcs': 'vcsx', 'pager.diff': 'pg', 'trailer.t.command': 'tr' }
+  for (const [k, n] of Object.entries(named)) sh(dir, 'config', k, script(n.replace(/\W/g, '') + k.replace(/\W/g, '')).replace(/^/, k.startsWith('credential') ? '!' : ''))
+  sh(dir, 'config', 'commit.gpgsign', 'true'); sh(dir, 'config', 'tag.gpgSign', 'true'); sh(dir, 'config', 'gc.auto', '1'); sh(dir, 'config', 'gpg.format', 'ssh')
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'two\n')
+  await og(dir, ['add', '--', 'a.txt'])
+  await og(dir, ['commit', '--no-verify', '-m', 'x', '--', 'a.txt'], { hooks: false }) // gpgsign=true + gpg.program would run here
+  await og(dir, ['diff', 'HEAD']).catch(() => {}); await og(dir, ['status', '--porcelain']).catch(() => {}); await og(dir, ['fetch', 'origin', 'main']).catch(() => {})
+  await git(dir, ['fetch', 'origin']).catch(() => {})
+  assert.deepEqual(fs.readdirSync(marks).filter((n) => n.endsWith('.ran')), [])
+  assert.equal(sh(dir, 'log', '-1', '--format=%G?').trim(), 'N', 'the commit was not signed')
+})
+
+test('sec-9-08: a config git cannot list refuses the call instead of running it', async () => {
+  const dir = tmp('bh-hg-bad-')
+  sh(dir, 'init', '-q', '-b', 'main'); fs.writeFileSync(path.join(dir, '.git', 'config'), '[core\n\tbroken')
+  await assert.rejects(og(dir, ['status', '--porcelain']))
+  await assert.rejects(git(dir, ['status', '--porcelain']))
+})
