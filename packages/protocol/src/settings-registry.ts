@@ -324,6 +324,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('pulls.merge-method', 'Pull request merge method', 'connections', { g: 'detail', cond: true, kw: ['merge', 'squash', 'rebase', 'pull request', 'default', 'per repository', 'github'] }),
   e('pulls.routing', 'Read pull requests on another computer', 'connections', { g: 'detail', cond: true, kw: ['pull request', 'gh', 'paired computer', 'route', 'read and act', 'github', 'machine'] }),
   e('coding.submodules', 'Submodules in new worktrees', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'submodule', 'recursive', 'skip', 'git', 'coding'] }),
+  e('coding.fast-worktree', 'Fast worktree checkout (Labs)', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'checkout', 'apfs', 'copy-on-write', 'clone', 'cache', 'speed', 'labs', 'macos', 'coding'] }),
   e('coding.pr-templates', 'Follow pull request templates', 'connections', { g: 'detail', cond: true, kw: ['pull request', 'template', 'description', 'writer', 'git', 'coding'] }),
   e('coding.agent-credits', 'Remove agent credits when merging', 'connections', { g: 'detail', cond: true, kw: ['co-authored-by', 'generated with', 'trailer', 'squash', 'merge message', 'claude', 'codex', 'coding'] }),
   e('coding.review-guide', 'Review guide model and instructions', 'connections', { g: 'detail', cond: true, kw: ['review', 'guide', 'model', 'instructions', 'pull request', 'diff', 'coding'] }),
