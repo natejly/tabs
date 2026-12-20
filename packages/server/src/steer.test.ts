@@ -9,7 +9,7 @@ import { log } from './log.js'
 import { ProviderError } from './providers/wire.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { holdSend, outbox } from './plugins/google/outbox.js'
-import { addMac, FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { addMac, FakeBox, FakeClaude, holdFirstCall, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { Target } from './tools/types.js'
 
 type Ctx = ReturnType<typeof makeCtx>['ctx']
@@ -933,4 +933,23 @@ test('routed send: a turn that ends before any tool boundary reads the message r
   } finally {
     cleanup()
   }
+})
+
+test('A03 loop-turns-05: an owner message that preempts a Bot-to-Bot turn runs the colleague\'s request again afterwards', async () => {
+  const claude = new FakeClaude([[text('unused')], [text('owner answer')], [text('colleague answer')]])
+  const hold = holdFirstCall(claude)
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const done: { source: string; messageId?: string }[] = []
+    const core = ctx.plugins.list()[0]!
+    const was = core.turnDone
+    core.turnDone = (c, e) => { done.push({ source: e.source, messageId: e.messageId }); was?.(c, e) }
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'please check X', initiator: 'agent', from: { agentId: 'other', name: 'Other', hop: 1, exchangeId: 'x1', replyTo: 'me' } })
+    await waitFor(() => hold.started())
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'u1', text: 'hi from owner' })
+    hold.release()
+    await ctx.loop.idle(main.id)
+    assert.ok(done.some((d) => d.source === 'agent' && d.messageId === 'm1'), `colleague turn completed after the owner's: ${JSON.stringify(done)}`)
+  } finally { cleanup() }
 })

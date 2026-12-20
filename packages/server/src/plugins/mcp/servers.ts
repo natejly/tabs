@@ -3,7 +3,7 @@ import { presentMcp } from './present.js'
 import { createHash } from 'node:crypto'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { log } from '../../log.js'
@@ -11,11 +11,17 @@ import { cap, errMsg, HttpError } from '../../util.js'
 import type { ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
+import net from 'node:net'
+import { deps } from '../packages/net.js'
+import { isBlockedIp } from '../web/tools.js'
+import { authFetch, checkStepUp, finishSignIn, needsOwner, revokeAll, startSignIn, type McpOAuth } from './oauth.js'
 import { assertStartable, commandLine, crashed, forgetSup, stdioStatus, idleStdio, removeScratch, started, stdioTransport, touch, type ProcTransport, type StdioConfig } from './stdio.js'
 
 /** Tunable for tests. */
 export const limits = { connectMs: 10_000, callMs: 60_000, perMinute: 30 }
 /** Tunable for tests: the default time a package hook gets. */
+/** Tunable for tests: package servers must resolve to public addresses (tests serve from loopback). */
+export const netGuard = { publicOnly: true }
 export const hookLimits = { defaultMs: 10_000 }
 const MAX_RESULT = 100_000
 const MAX_TOOLS = 100
@@ -44,6 +50,8 @@ export interface McpServer {
   lastConnectedAt?: number
   /** Owning plugin (`pkg:<id>`) when a package declared this server: managed under Engines & Macs (Dev mode), not removable here. */
   source?: string
+  /** OAuth sign-in (oauth.ts): tokens sealed inside, never leave the server. Absent for bearer-token and open servers. */
+  oauth?: McpOAuth
   /** Package-declared servers only: whether the owner must enter a bearer token on first connect. */
   auth?: 'none' | 'bearer'
   /** Package-declared servers only: `.mcp.json` knobs the package asked for. */
@@ -83,9 +91,20 @@ const withTimeout = <T>(p: Promise<T>, ms: number, what: string): Promise<T> => 
   return Promise.race([p, new Promise<never>((_, rej) => { t = setTimeout(() => rej(new Error(`${what} timed out after ${Math.round(ms / 1000)} s`)), ms) })]).finally(() => clearTimeout(t))
 }
 
-export async function connectClient(target: string | Transport, token?: string, ms = limits.connectMs): Promise<Client> {
+/** A package-declared server: its host must resolve to public addresses only (the text check in validate.ts cannot see `127.0.0.1.nip.io`). */
+export async function assertPublicHost(url: string): Promise<void> {
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
+  const addrs = net.isIP(host) ? [{ address: host }] : await deps.resolve(host).catch(() => [])
+  if (!addrs.length) throw new Error(`Could not find ${host}.`)
+  if (addrs.some((a) => isBlockedIp(a.address))) throw new Error('That address is private or local, so Tabs will not connect to it.')
+}
+
+/** A bearer token, or a fetch that adds the current OAuth token to every request (refreshing it). */
+export type Auth = string | FetchLike
+/** `strict` (package servers): no redirects, so a public host cannot bounce the bearer token to an internal address. */
+export async function connectClient(target: string | Transport, auth?: Auth, ms = limits.connectMs, strict = false): Promise<Client> {
   const client = new Client({ name: 'boathouse', version: '1.0.0' }, {})
-  const transport = typeof target === 'string' ? new StreamableHTTPClientTransport(new URL(target), { requestInit: token ? { headers: { Authorization: `Bearer ${token}` } } : {} }) : target
+  const transport = typeof target === 'string' ? new StreamableHTTPClientTransport(new URL(target), typeof auth === 'function' ? { fetch: auth } : { requestInit: { ...(strict ? { redirect: 'manual' as const } : {}), ...(auth ? { headers: { Authorization: `Bearer ${auth}` } } : {}) } }) : target
   try {
     await withTimeout(client.connect(transport), ms, 'Connecting')
   } catch (e) {
@@ -145,7 +164,7 @@ export async function listTools(client: Client, skipped: string[] = [], ms = lim
 }
 
 /** One-off look at a server (add flow): connect, list, close. */
-export async function peek(url: string, token?: string, skipped?: string[]): Promise<McpTool[]> {
+export async function peek(url: string, token?: Auth, skipped?: string[]): Promise<McpTool[]> {
   const c = await connectClient(url, token)
   try { return await listTools(c, skipped) } finally { void c.close().catch(() => {}) }
 }
@@ -155,7 +174,7 @@ export async function peekStdio(ctx: Ctx, id: string, cfg: StdioConfig, skipped?
   const c = await connectClient(stdioTransport(ctx, id, cfg))
   try { return await listTools(c, skipped) } finally { await c.close().catch(() => {}) }
 }
-export const peekRec = (ctx: Ctx, rec: McpServer, skipped?: string[]): Promise<McpTool[]> => (rec.stdio ? peekStdio(ctx, rec.id, rec.stdio, skipped) : peek(rec.url, tokenOf(ctx, rec), skipped))
+export const peekRec = (ctx: Ctx, rec: McpServer, skipped?: string[]): Promise<McpTool[]> => (rec.stdio ? peekStdio(ctx, rec.id, rec.stdio, skipped) : peek(rec.url, authOf(ctx, rec), skipped))
 
 // ---- live sessions, state, rate limit (per Ctx) ----
 interface Live { sessions: Map<string, Promise<Client>>; calls: Map<string, number[]> }
@@ -167,6 +186,7 @@ const L = (ctx: Ctx): Live => {
 }
 
 const tokenOf = (ctx: Ctx, r: McpServer): string | undefined => (r.token ? open(ctx.cfg.dataRoot, r.token) : undefined)
+const authOf = (ctx: Ctx, r: McpServer): Auth | undefined => (r.oauth ? authFetch(ctx, r.id) : tokenOf(ctx, r))
 
 /**
  * A connected client. Every (re)connect compares the server's tools to the approved hash: a mismatch parks the new list
@@ -198,7 +218,9 @@ export function session(ctx: Ctx, id: string): Promise<Client> {
           throw e
         }
       } else {
-        client = await connectClient(r.url, tokenOf(ctx, r), r.knobs?.startupMs)
+        if (r.source && netGuard.publicOnly) await assertPublicHost(r.url)
+        if (r.oauth?.needs) throw new Error(`${r.name} needs you to ${needsOwner(r)}`)
+        client = await connectClient(r.url, authOf(ctx, r), r.knobs?.startupMs, !!r.source)
         tools = await listTools(client, skipped, r.knobs?.startupMs)
       }
       const hash = hashTools(tools)
@@ -213,7 +235,7 @@ export function session(ctx: Ctx, id: string): Promise<Client> {
       return client
     })()
     l.sessions.set(id, s)
-    s.catch(() => { l.sessions.delete(id) }) // a failed connect is retried by the next call; the error surfaces there, not in the plugin state
+    s.catch(() => { if (l.sessions.get(id) === s) l.sessions.delete(id) }) // a failed connect is retried by the next call; the error surfaces there, not in the plugin state
   }
   return s
 }
@@ -325,10 +347,12 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
       const owner = cur.source ? ctx.plugins.get(cur.source) : undefined
       if (cur.source && (!owner || ctx.plugins.status(owner).state !== 'ready')) return { state: 'needs_connection', hint: ctx.plugins.isOff(cur.source) ? `Turn it on in ${SETTINGS_PATHS.builtIn}.` : `Review the package in ${SETTINGS_PATHS.builtIn}.` }
       if (!cur.hash) return { state: 'needs_connection', hint: 'Connect this server with its URL.' }
+      if (cur.oauth?.needs) return { state: 'needs_connection', hint: `${cur.name} ${needsOwner(cur)}.`.replace(/^(.)/, (c) => c.toUpperCase()) }
       if (cur.stdio) { const st = stdioStatus(ctx, id); if (st.state === 'stopped') return { state: 'error', error: `Stopped${st.reason ? `: ${st.reason}` : ''}` } }
       if (cur.pending) return { state: 'needs_review' }
       return { state: 'ready' }
     },
+    connectVia: () => (servers(ctx).get(id)?.oauth?.needs ? { kind: 'oauth' as const } : undefined),
     connectFirst: () => {
       const cur = servers(ctx).get(id)
       return cur && !cur.hash ? { auth: cur.auth ?? 'none' } : undefined
@@ -336,6 +360,7 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
     source: rec.source,
     async connect(_c, input) {
       const cur = servers(ctx).get(id)
+      if (cur?.oauth && (input.step === 'start' || input.step === 'finish')) return reSignIn(ctx, cur, input)
       if (cur && !cur.hash) return connectFirst(ctx, cur, input)
       if (input.step !== 'accept') throw new Error('step must be "accept"')
       return acceptChanges(ctx, id)
@@ -346,6 +371,22 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
       await forget(ctx, id)
     },
   }
+}
+
+/** The owner's click on "Sign in again" (or a step-up): same browser round trip as the first sign-in, replacing the sealed tokens. */
+async function reSignIn(ctx: Ctx, rec: McpServer, input: Record<string, unknown>): Promise<{ step: string; url?: string }> {
+  if (input.step === 'start') {
+    checkStepUp(rec)
+    return { step: 'start', url: await startSignIn(ctx, { serverUrl: rec.url, redirectUri: input.redirectUri, rec, scope: rec.oauth!.want ?? rec.oauth!.scope }) }
+  }
+  const r = await finishSignIn(ctx, input)
+  if (r.rec !== rec.id) throw new Error('Sign-in expired or unknown: start again')
+  const cur = servers(ctx).get(rec.id) ?? rec
+  servers(ctx).put({ ...cur, oauth: r.oauth })
+  await closeSession(ctx, rec.id)
+  ctx.audit.log('mcp_oauth_grant', undefined, { id: rec.id, issuer: r.oauth.issuer, scope: r.oauth.scope, resource: r.oauth.resource, again: true })
+  void session(ctx, rec.id).catch(() => {})
+  return { step: 'done' }
 }
 
 /** First connection of a package-declared server: look at its tools (with the owner's token, if it wants one), then approve them. */
@@ -394,6 +435,7 @@ export async function closeAll(ctx: Ctx): Promise<void> {
 export async function forget(ctx: Ctx, id: string): Promise<void> {
   await closeSession(ctx, id)
   const gone = servers(ctx).get(id)
+  if (gone?.oauth) await revokeAll(ctx, gone) // the tokens die at the server too; the sealed copy goes with the record
   servers(ctx).del(id)
   if (gone?.stdio) { forgetSup(ctx, id); removeScratch(ctx, id) }
   const pol = ctx.settings.get().toolPolicy // the slug may be reused: a new server must not inherit this one's Allow/Block
