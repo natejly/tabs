@@ -1,4 +1,5 @@
 import { effective } from './projectdefaults.js'
+import { backgroundPaused, lookedAt, scaledMs } from '../health/background.js'
 import fs from 'node:fs'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
@@ -64,7 +65,8 @@ const last = new Map<string, number>() // ponytail: per-folder memory, a restart
  * idle, unshared checkout that has no commits of its own. Best effort: offline or a refusal just keeps the last state.
  */
 export async function syncRemotes(ctx: Ctx, now = Date.now()): Promise<void> {
-  const every = fetchEveryMs(ctx)
+  if (backgroundPaused(ctx)) return // locked, Low Power Mode or Battery saver on battery: the fetch waits
+  const every = scaledMs(ctx, fetchEveryMs(ctx))
   const seen = new Set<string>()
   let n = 0
   for (const s of sessions(ctx).list()) {
@@ -72,6 +74,7 @@ export async function syncRemotes(ctx: Ctx, now = Date.now()): Promise<void> {
     const r = liveRec(ctx, s.id) ?? s
     if (r.discardedAt || r.machineId || !r.branch || seen.has(r.cwd) || !fs.existsSync(r.cwd) || (r.live && r.state !== 'idle')) continue
     seen.add(r.cwd)
+    if (!lookedAt(ctx, r.id, now)) continue // Battery saver: only a session someone has open
     if (now - (last.get(r.cwd) ?? 0) < every) continue
     last.set(r.cwd, now); n++
     try {
