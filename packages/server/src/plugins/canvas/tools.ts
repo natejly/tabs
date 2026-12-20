@@ -130,6 +130,7 @@ export const canvasTools: ToolDef[] = [
   },
   {
     name: 'canvas_style',
+    readOnly: true,
     description: "Owner's dashboard style guide and checklist. Call before writing or redesigning a canvas.",
     properties: {},
     required: [],
