@@ -265,7 +265,7 @@ export const taskTools: ToolDef[] = [
       worker: S('Id of a worker from an earlier task to continue in the same workstream (it keeps everything it already did and read)'),
       background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)' },
       model: S('Optional model id from the enabled models; omit to use the default for this job'),
-      tools: { type: 'array', items: { type: 'string' }, description: 'Allowlist of tool names the subagent may use. "terminal" grants shell tools (box_shell, host_shell, host_session_*); box_shell also grants computer (the same box screen). Omit or ["*"] for all default tools (no shell); [] for no tools. Unknown names are an error. task cannot be granted.' },
+      tools: { type: 'array', items: { type: 'string' }, description: 'Tool names the subagent may use. "terminal" grants the shell tools; box_shell also grants computer. Omit or ["*"]: all default tools (no shell); []: none. Unknown names error. task cannot be granted.' },
     },
     required: [],
     surface: 'subagent',
