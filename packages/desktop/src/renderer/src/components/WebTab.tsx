@@ -226,7 +226,16 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const focusedRef = useRef(focused)
   focusedRef.current = focused
   // Swipe and the mouse's Back/Forward buttons (main/window.ts) step the tab in front.
-  useEffect(() => window.desktop.web?.onNav((d) => { if (focusedRef.current) { try { if (d === 'back') wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } }), [])
+  useEffect(() => window.desktop.web?.onNav((d) => {
+    if (!focusedRef.current) return
+    const el = wv.current as unknown as { goBack(): void; goForward(): void; stop(): void; reloadIgnoringCache(): void; print(): void; getWebContentsId(): number } | null
+    try {
+      if (d === 'back') el?.goBack(); else if (d === 'forward') el?.goForward()
+      else if (d === 'stop') el?.stop(); else if (d === 'hard-reload') el?.reloadIgnoringCache(); else if (d === 'print') el?.print()
+      else if (d === 'open-location') openAddr()
+      else if ((d === 'console' || d === 'source') && el) void window.desktop.web?.dev(el.getWebContentsId(), d)
+    } catch { /* not ready */ }
+  }), []) // eslint-disable-line react-hooks/exhaustive-deps
   const sync = useCallback(() => {
     const el = wv.current
     if (!el || !ready.current) return
@@ -420,13 +429,16 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     },
     inspect: () => { try { (wv.current as unknown as { openDevTools(): void } | null)?.openDevTools() } catch { /* not ready */ } },
     importLogins: () => setImporting(true),
+    print: () => { try { (wv.current as unknown as { print(): void } | null)?.print() } catch { /* not ready */ } },
+    hardReload: () => { try { (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() } catch { /* not ready */ } },
+    viewSource: () => { try { const el = wv.current as unknown as { getWebContentsId(): number } | null; if (el) void window.desktop.web?.dev(el.getWebContentsId(), 'source') } catch { /* not ready */ } },
     fill: (id) => { const l = saved.find((x) => x.id === id); if (l) void fillLogin(l) },
     stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
     ask: () => void askBot(), hand: openHand,
   }
   const proxy = useMemo<WebBar['act']>(() => ({
     back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
-    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), importLogins: () => act.current!.importLogins(),
+    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), viewSource: () => act.current!.viewSource(), importLogins: () => act.current!.importLogins(),
     fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), hand: () => act.current!.hand(),
   }), [])
   const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource])
