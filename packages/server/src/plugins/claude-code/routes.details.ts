@@ -102,15 +102,17 @@ export function detailsRoutes(app: Hono, ctx: Ctx): void {
       if (!id || seen.has(id)) return
       seen.add(id)
       const x = byId.get(id)
-      items.push({ id, agentId: x?.agentId, title: x?.title ?? title ?? 'Coding session', relation, state: x?.state, ...(relation === 'Delegated by' || relation === 'Helper' ? { engine: x?.engine ?? 'claude-code', ...(relation === 'Helper' ? { phase: x?.phase, live: !!x?.live } : {}) } : {}) })
+      items.push({ id, agentId: x?.agentId, title: x?.title ?? title ?? 'Coding session', relation, state: x?.state, ...(relation === 'Side chat' ? { engine: x?.engine ?? 'claude-code', phase: x?.phase, live: !!x?.live, ...(x?.mergedBackAt ? { mergedBack: true } : {}) } : {}), ...(relation === 'Delegated by' || relation === 'Helper' ? { engine: x?.engine ?? 'claude-code', ...(relation === 'Helper' ? { phase: x?.phase, live: !!x?.live } : {}) } : {}) })
     }
     add(s.parent?.sessionId, 'Started by')
     add(s.delegatedBy, 'Delegated by', 'Coding session')
     add(s.continuedFrom?.sessionId, 'Continued from', s.continuedFrom?.title)
     add(s.forkedFrom?.sessionId, 'Forked from', s.forkedFrom?.title)
+    add(s.sideOf?.sessionId, 'Side chat of', s.sideOf?.title)
     add(s.continuedOn?.sessionId, 'Continued on', s.continuedOn?.title)
     if (s.importedFrom) items.push({ title: `Imported from ${s.importedFrom.engine}`, relation: 'Imported' })
     for (const x of all) if (x.parent?.sessionId === s.id) add(x.id, 'Started')
+    for (const x of all) if (x.sideOf?.sessionId === s.id) add(x.id, 'Side chat')
     for (const x of all) if (x.delegatedBy === s.id && !x.discardedAt) add(x.id, 'Helper')
     for (const x of all) if (x.forkedFrom?.sessionId === s.id || x.continuedFrom?.sessionId === s.id) add(x.id, x.forkedFrom?.sessionId === s.id ? 'Forked' : 'Continued')
     return c.json({ items } satisfies CodeLineageRes)

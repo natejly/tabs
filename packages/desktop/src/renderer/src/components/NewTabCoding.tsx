@@ -46,6 +46,7 @@ export function primeStartBox(o: { repoId: string; engine: string; botId?: strin
 }
 /** ⌘K > "New session in <project>": the start box opens on that project (or the scratch folder, `scratch`). */
 export const pickStartRepo = (repoId: string): void => keep({ ...load(), repoId })
+const DRAFT_KEY = 'boathouse.start-draft'
 const WORKSPACES = [{ value: 'current', label: 'Current checkout' }, { value: 'new', label: 'New worktree' }]
 /** A fresh id the start page's files are staged under (the server's STAGE pattern). */
 const newStage = (): string => `st-${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')}`
@@ -179,7 +180,8 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const [pickedWt, setPickedWt] = useState<string | undefined>(undefined) // an existing worktree's path: start there instead of making one
   const [wts, setWts] = useState<{ path: string; branch?: string }[]>([])
   const [withBot, setWithBot] = useState('none') // "With: <Bot>": nobody unless the owner picks one; not remembered
-  const [text, setText] = useState('')
+  const [text, setText] = useState(() => { try { return localStorage.getItem(scoped(DRAFT_KEY)) ?? '' } catch { return '' } }) // a draft survives switching away; a start clears it
+  useEffect(() => { try { if (text) localStorage.setItem(scoped(DRAFT_KEY), text.slice(0, 20_000)); else localStorage.removeItem(scoped(DRAFT_KEY)) } catch { /* private window: no draft kept */ } }, [text])
   const [caret, setCaret] = useState(0)
   const [plan, setPlan] = useState(false)
   const [busy, setBusy] = useState(false)
