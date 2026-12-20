@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
-import { dropKeywords, execRuns, peel, SHELL_NAMES, shellScript, WRAPPERS } from '../../destructive.js'
+import { dropKeywords, execRuns, inlineCodeDeletes, peel, SHELL_NAMES, shellScript, WRAPPERS } from '../../destructive.js'
 import { real } from '../claude-code/realpath.js'
 import { under } from '../claude-code/secretpaths.js'
 import { botRoot, homeOf, ownerSecret } from './home.js'
@@ -28,8 +28,8 @@ const READONLY_GIT = new Set(['log', 'show', 'diff', 'status', 'branch', 'rev-pa
 const NETWORK = /^(curl|wget|nc|ncat|netcat|socat|telnet|ssh|scp|sftp|ftp|rsync|nmap|dig|nslookup|ping|http|httpie|aria2c)$/
 const MAIL = /^(sendmail|mail|mailx|msmtp|mutt|swaks|osascript|imsg|ssmtp|postfix|slackcat|telegram-send)$/
 const MONEY = /^(stripe|aws|gcloud|az|doctl|flyctl|fly|heroku|vercel|netlify|terraform|pulumi|kubectl|eksctl|railway|wrangler|ibmcloud)$/
-const DESTRUCTIVE = /^(rm|rmdir|mv|dd|truncate|shred|chmod|chown|chgrp|ln|unlink|cp|install|rsync)$/
-const NEVER = /^(sudo|su|doas|pkexec|crontab|at|batch|systemctl|launchctl|service|docker|podman|nsenter|chroot|mount|umount|kill|pkill|killall|setsid|nohup-root|passwd|useradd|visudo|iptables|ufw|tmux|screen|reboot|shutdown|halt)$/
+const DESTRUCTIVE = /^(rm|rmdir|mv|dd|truncate|shred|chmod|chown|chgrp|ln|unlink|cp|install|rsync|trash|srm|diskutil|wipefs|newfs_apfs|newfs_hfs|fdisk|gdisk|parted)$/
+const NEVER = /^(sudo|su|doas|pkexec|crontab|at|batch|systemctl|launchctl|service|docker|podman|nsenter|chroot|mount|umount|kill|pkill|killall|setsid|nohup-root|passwd|useradd|visudo|iptables|ufw|tmux|screen|reboot|shutdown|halt|diskutil|wipefs|fdisk|gdisk|parted|newfs_apfs|newfs_hfs|tmutil)$/
 const shq = (t: string): string => `'${t.replace(/'/g, `'\\''`)}'`
 
 /** Split a command line on its separators so each simple command is judged alone. Quoting is respected well enough to keep `;` inside a quoted string whole. */
@@ -117,6 +117,7 @@ export function classify(i: PolicyInput): Verdict {
       if (ex.open) set(unreadable('find -exec without its terminator'))
       for (const c of ex.cmds) set(classify({ ...i, command: c.map(shq).join(' ') }))
     }
+    if (inlineCodeDeletes(head, args)) { set(unreadable('An interpreter running inline code that deletes or runs programs')); continue }
     if (SHELL_NAMES.includes(head)) {
       if (shellScript(args) !== undefined) { set({ v: 'queue', kind: 'untrusted_code', why: 'Runs a nested shell command' }); continue }
       const operand = (x: string, k: number) => !x.startsWith('-') && !REDIR.test(x) && !/^[-+][oO]$/.test(args[k - 1] ?? '') && !REDIR_OP.test(args[k - 1] ?? '') // a script file; not a flag, a redirect or their values
