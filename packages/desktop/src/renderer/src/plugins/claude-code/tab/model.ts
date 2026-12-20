@@ -54,6 +54,8 @@ export type Row =
   | { kind: 'imported'; seq: number; text: string }
   | { kind: 'bot'; seq: number; text: string; botId?: string; attachments?: CodeAttachmentRef[]; /** An outside agent's own name (it is not a Bot here). */ name?: string }
   | { kind: 'note'; seq: number; text: string }
+  /** A Claude Code workflow started: its block groups the agents the script runs and offers the script and Stop entire workflow (WorkflowBlock). */
+  | { kind: 'workflow'; seq: number; taskId: string; name: string; description: string }
   /** Files the agent deliberately sent the owner (its send_to_owner tool). */
   | { kind: 'media'; seq: number; items: CodeMediaRef[]; caption?: string }
   /** An MCP App view the session's server linked to a call. */
@@ -198,6 +200,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         break
       }
       case 'note': {
+        if (e.workflow) { rows.push({ kind: 'workflow', seq: e.seq, taskId: e.workflow.taskId, name: e.workflow.name, description: e.workflow.description }); break }
         if (isStatusNote(e)) break // status is a notice and a notification, not chat (older logs still carry the rows)
         // Who sent it is the server's structured `from`, never the wording: a Bot's message must not be drawn as the owner's.
         const m = /^(?:Owner|Bot|Relay|Terminal)( \(queued\))?: ([\s\S]*)$/.exec(e.text)

@@ -1,4 +1,4 @@
-import { DEFAULT_QUICK_SHORTCUT, PERMISSION_ORDER, type Backend, type PairGrant, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type SnapShotSettings, type SitePermissions } from '@boathouse/protocol'
+import { DEFAULT_APPLE_SPEECH, DEFAULT_QUICK_SHORTCUT, PERMISSION_ORDER, type AppleSpeechPrefs, type CommandPrefs, type DictationPrefs, type Backend, type PairGrant, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type SnapShotSettings, type SitePermissions } from '@boathouse/protocol'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { hostname } from 'node:os'
@@ -6,6 +6,8 @@ import { LOCAL_URL, type RemoteServer } from './remote'
 import { activeRemote, LOCAL_ID, readBackends, removeBackend as dropBackend, renameBackend as nameBackend, setPinned, setRoutes, upsertRemote } from './backends'
 import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateAccelerator } from './shortcuts'
+import { commandPrefs } from './commands'
+import { dictationPrefs, shortcutClash, validateDictationPatch } from './dictationLogic'
 import { snapShotWithDefaults, validateSnapShotPatch } from './snapShotLogic'
 import { cleanSitePerms } from './sitePerms'
 
@@ -152,4 +154,36 @@ export function setSitePermissions(next: SitePermissions): SitePermissions {
   const clean = cleanSitePerms(next)
   write({ ...read(), sitePermissions: clean })
   return clean
+}
+
+// ---- Dictate anywhere, instant commands, Apple speech (all off by default) ----
+export const getCommands = (): CommandPrefs => commandPrefs(read().commands)
+export function setCommands(next: CommandPrefs): void { write({ ...read(), commands: commandPrefs(next) }) }
+
+export const getDictation = (): DictationPrefs => dictationPrefs(read().dictation)
+
+/** The shortcut must not collide with another Tabs one, and a registration failure changes nothing. */
+export function setDictation(patch: unknown, apply: (next: DictationPrefs) => { ok: boolean; error?: string }): { ok: true; settings: DictationPrefs } | { ok: false; error: string } {
+  const v = validateDictationPatch(patch)
+  if ('error' in v) return { ok: false, error: v.error }
+  const next = { ...getDictation(), ...v.patch }
+  const others = [getQuickShortcut(), ...Object.values(getOverlay()).filter((x): x is string => typeof x === 'string')]
+  if (next.on && shortcutClash(next.shortcut, others)) return { ok: false, error: 'That shortcut is already used by another Tabs action' }
+  const r = apply(next)
+  if (!r.ok) return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
+  write({ ...read(), dictation: next })
+  return { ok: true, settings: next }
+}
+
+/** A BCP-47 tag ("en-US", "zh-Hans-CN") or '' to follow the Voice language. */
+const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/
+export function appleSpeechPrefs(raw: unknown): AppleSpeechPrefs {
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  return { on: o.on === true, locale: typeof o.locale === 'string' && LOCALE.test(o.locale) ? o.locale : DEFAULT_APPLE_SPEECH.locale }
+}
+export const getAppleSpeech = (): AppleSpeechPrefs => appleSpeechPrefs(read().appleSpeech)
+export function setAppleSpeech(patch: unknown): AppleSpeechPrefs {
+  const next = appleSpeechPrefs({ ...getAppleSpeech(), ...(patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {}) })
+  write({ ...read(), appleSpeech: next })
+  return next
 }

@@ -3,7 +3,7 @@ import { editGroup, GROUP_COLORS, ungroup, type TabGroup } from '../lib/tabGroup
 import { LayerPortal } from './BotWebHost'
 
 /** Chrome's group editor bubble: a name field, the nine colours, then new tab in group, ungroup and close group. It sits in the webview layer, above the page (like the tab menu). */
-export function GroupBubble({ group, anchor, onClose, onNewTab, onCloseGroup }: { group: TabGroup; anchor: HTMLElement; onClose(): void; onNewTab(): void; onCloseGroup(): void }) {
+export function GroupBubble({ group, anchor, onClose, onNewTab, onMoveWindow, onCloseGroup }: { group: TabGroup; anchor: HTMLElement; onClose(): void; onNewTab(): void; /** Absent without the desktop bridge. */ onMoveWindow?(): void; onCloseGroup(): void }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('input')?.focus()
@@ -23,6 +23,7 @@ export function GroupBubble({ group, anchor, onClose, onNewTab, onCloseGroup }: 
         <div className="bs-menu-sep" role="separator" />
         {row('New tab in group', onNewTab)}
         {row('Ungroup', () => ungroup(group.id))}
+        {onMoveWindow && row('Move group to new window', onMoveWindow)}
         {row('Close group', onCloseGroup)}
       </div>
     </LayerPortal>
