@@ -1,0 +1,205 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { errText } from '../../api'
+import { Button, MenuTrigger, Select, Spinner, Switch, askConfirm, Dialog, SegmentedControl, type MenuEntry } from '../../ui'
+import { Combobox, PopoverTrigger } from '../../ui/index'
+import { PlainMarkdown } from '../claude-code/tab/PlainMarkdown'
+import { Badges } from './Badges'
+import { pullsApi, type ActBody, type Detail, type Method, type PullsConfig, type TimelineItem } from './api'
+import { mergeRisk } from './model'
+
+const METHODS: { value: Method; label: string }[] = [{ value: 'squash', label: 'Squash and merge' }, { value: 'merge', label: 'Create a merge commit' }, { value: 'rebase', label: 'Rebase and merge' }]
+const EMOJI: Record<string, string> = { THUMBS_UP: '+1', THUMBS_DOWN: '-1', LAUGH: 'laugh', HOORAY: 'hooray', CONFUSED: 'confused', HEART: 'heart', ROCKET: 'rocket', EYES: 'eyes' }
+const copy = (t: string): void => void navigator.clipboard.writeText(t).catch(() => {})
+const ago = (iso: string): string => iso.slice(0, 16).replace('T', ' ')
+
+/** Text prompt in a dialog, for a comment on close/reopen. */
+function CommentDialog({ title, confirm, onDone, onClose }: { title: string; confirm: string; onDone(c: string): void; onClose(): void }) {
+  const [c, setC] = useState('')
+  return (
+    <Dialog title={title} size="md" onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={() => onDone(c)}>{confirm}</Button></>}>
+      <textarea className="input" aria-label="Comment (optional)" rows={4} autoFocus placeholder="Comment (optional)" value={c} onChange={(e) => setC(e.target.value)} />
+    </Dialog>
+  )
+}
+
+/** Reaction chips and an add menu. gh does not say which reactions are the owner's own, so a chip pressed here toggles for the rest of this view. */
+function Reactions({ id, groups, onReact }: { id: string; groups: TimelineItem['reactions']; onReact(id: string, content: string, on: boolean): void }) {
+  const [mine, setMine] = useState<Set<string>>(() => new Set(groups.filter((g) => g.mine).map((g) => g.content)))
+  const [extra, setExtra] = useState<Record<string, number>>({})
+  const flip = (content: string) => { const on = !mine.has(content); setMine((m) => { const n = new Set(m); if (on) n.add(content); else n.delete(content); return n }); setExtra((x) => ({ ...x, [content]: (x[content] ?? 0) + (on ? 1 : -1) })); onReact(id, content, on) }
+  const counts = new Map(groups.map((g) => [g.content, g.count]))
+  const shown = [...new Set([...counts.keys(), ...mine])].filter((c) => (counts.get(c) ?? 0) + (extra[c] ?? 0) > 0)
+  return (
+    <div className="pr-react">
+      {shown.map((c) => <Button key={c} size="sm" variant={mine.has(c) ? 'secondary' : 'ghost'} aria-pressed={mine.has(c)} onClick={() => flip(c)}>{EMOJI[c] ?? c} {(counts.get(c) ?? 0) + (extra[c] ?? 0)}</Button>)}
+      <Select label="Add reaction" value="" placeholder="React" options={Object.entries(EMOJI).filter(([v]) => !mine.has(v)).map(([value, label]) => ({ value, label }))} onChange={(v) => flip(v)} />
+    </div>
+  )
+}
+
+function Item({ it, onReact, onEdit }: { it: TimelineItem; onReact(id: string, content: string, on: boolean): void; onEdit(it: TimelineItem): void }) {
+  return (
+    <div className="pr-item" data-dim={it.dismissed || it.minimized || undefined}>
+      <div className="pr-item-head">
+        <strong>{it.who || 'Someone'}</strong><span className="pr-meta">{it.kind} {ago(it.at)}</span>
+        {it.bot && <span className="pr-badge">bot</span>}{it.minimized && <span className="pr-badge">resolved</span>}{it.dismissed && <span className="pr-badge" data-tone="warn">dismissed</span>}
+        {it.stale && <span className="pr-badge" data-tone="warn">before the latest commits</span>}
+        {it.kind === 'comment' && it.id && <Button size="sm" variant="ghost" onClick={() => onEdit(it)}>Edit</Button>}
+        {it.url && <a className="pr-meta pr-link" href={it.url} target="_blank" rel="noreferrer">Open on GitHub</a>}
+      </div>
+      {it.text && <PlainMarkdown text={it.text} />}
+      {it.id && it.kind !== 'commit' && <Reactions id={it.id} groups={it.reactions} onReact={onReact} />}
+    </div>
+  )
+}
+
+/** One pull request: summary (description, labels, reviewers, checks, change breakdown, comments), timeline, and owner-press actions. */
+export function PrDetailView({ url, back, toast }: { url: string; back(): void; toast(m: string): void }) {
+  const [d, setD] = useState<Detail | null>(null)
+  const [cfg, setCfg] = useState<PullsConfig | null>(null)
+  const [method, setMethod] = useState<Method>('squash')
+  const [delBranch, setDelBranch] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [tab, setTab] = useState<'summary' | 'timeline'>('summary')
+  const [newest, setNewest] = useState(true)
+  const [showBots, setShowBots] = useState(true)
+  const [showResolved, setShowResolved] = useState(false)
+  const [showDismissed, setShowDismissed] = useState(false)
+  const [editing, setEditing] = useState<{ title: string; body: string } | null>(null)
+  const [preview, setPreview] = useState(false)
+  const [comment, setComment] = useState<'close' | 'reopen' | null>(null)
+  const [editComment, setEditComment] = useState<{ it: TimelineItem; text: string } | null>(null)
+  const [opts, setOpts] = useState<{ labels: { name: string }[]; people: string[]; teams: string[] } | null>(null)
+  const load = useCallback(() => pullsApi.view(url).then(setD).catch((e) => toast(errText(e))), [url, toast])
+  useEffect(() => { void load(); void pullsApi.config().then((c) => setCfg(c.config)).catch(() => {}) }, [load])
+  useEffect(() => { if (d && cfg) setMethod(cfg.repoMethods[d.repo] ?? cfg.mergeMethod) }, [d?.repo, cfg]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (d && !opts) void pullsApi.options(d.repo).then(setOpts).catch(() => setOpts({ labels: [], people: [], teams: [] })) }, [d?.repo]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Copy link (Mod+Shift+C) and copy number (Mod+Shift+K) while this pull request is open; the app's own Mod+Shift+C does not run here.
+  useEffect(() => {
+    if (!d) return
+    const on = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || !['c', 'k'].includes(e.key.toLowerCase())) return
+      e.preventDefault(); e.stopImmediatePropagation()
+      copy(e.key.toLowerCase() === 'c' ? d.url : String(d.number)); toast(e.key.toLowerCase() === 'c' ? 'Link copied' : 'Number copied')
+    }
+    window.addEventListener('keydown', on, true)
+    return () => window.removeEventListener('keydown', on, true)
+  }, [d, toast])
+
+  const run = async (b: ActBody, ask?: string, danger = false) => {
+    if (ask && !(await askConfirm({ title: ask, confirmLabel: 'Yes', danger }))) return
+    setBusy(true)
+    try { await pullsApi.act(url, b); await load() } catch (e) { toast(errText(e)) } finally { setBusy(false) }
+  }
+  const guarded = async (f: () => Promise<unknown>) => { setBusy(true); try { await f(); await load() } catch (e) { toast(errText(e)) } finally { setBusy(false) } }
+  const react = (id: string, c: string, on: boolean) => void pullsApi.react(id, c, on).catch((e) => toast(errText(e)))
+  const items = useMemo(() => {
+    const list = (d?.timeline ?? []).filter((t) => tab === 'timeline' || ((showBots || !t.bot) && (showResolved || !t.minimized) && (showDismissed || !t.dismissed)))
+    return newest ? [...list].reverse() : list
+  }, [d, tab, showBots, showResolved, showDismissed, newest])
+  if (!d) return <Spinner />
+  const open = d.state === 'open'
+  const menu: MenuEntry[] = [
+    { label: 'Copy link', icon: 'copy', shortcut: '⌘⇧C', onSelect: () => copy(d.url) },
+    { label: 'Copy number', icon: 'copy', shortcut: '⌘⇧K', onSelect: () => copy(String(d.number)) },
+    { label: 'Copy branch name', icon: 'copy', onSelect: () => copy(d.head) },
+    { label: 'Copy checkout command', icon: 'copy', onSelect: () => copy(`gh pr checkout ${d.number} -R ${d.repo}`) },
+    { label: 'Open on GitHub', icon: 'branch', onSelect: () => void window.desktop.openExternal(d.url) },
+    'sep',
+    ...(open ? [
+      { label: 'Update branch by merge', onSelect: () => void run({ action: 'update-branch' }) },
+      { label: 'Update branch by rebase', onSelect: () => void run({ action: 'update-branch', rebase: true }) },
+      { label: 'Remove from merge queue', onSelect: () => void run({ action: 'dequeue', id: d.id }, `Remove #${d.number} from the merge queue?`) },
+    ] : []),
+    ...(d.state === 'merged' ? [{ label: 'Revert this pull request', onSelect: () => void run({ action: 'revert', id: d.id }, `Open a pull request that reverts #${d.number}?`) }] : []),
+    ...(d.state !== 'open' && !d.cross ? [{ label: `Delete branch ${d.head}`, danger: true, onSelect: () => void run({ action: 'delete-branch', branch: d.head }, `Delete the branch ${d.head} on GitHub?`, true) }] : []),
+    ...(d.cross ? [{ label: 'Approve workflow runs from this fork', onSelect: () => void run({ action: 'approve-workflows', sha: d.sha }, 'Approve the waiting workflow runs of this fork?') }] : []),
+  ]
+  const title = (label: string, list: string[], remove: (v: string) => void, add: { options: string[]; onAdd(v: string): void; label: string }) => (
+    <div className="pr-bar">
+      <strong>{label}</strong>
+      {list.map((v) => <span key={v} className="pr-badge">{v} <button type="button" aria-label={`Remove ${v}`} className="pr-link" onClick={() => remove(v)}>x</button></span>)}
+      {opts && add.options.length > 0 && <Combobox label={add.label} value="" options={add.options} onChange={(v) => v && add.onAdd(v)} />}
+    </div>
+  )
+  const checks = d.checkRuns
+  return (
+    <>
+      {comment && <CommentDialog title={comment === 'close' ? `Close #${d.number}` : `Reopen #${d.number}`} confirm={comment === 'close' ? 'Close' : 'Reopen'} onClose={() => setComment(null)} onDone={(c) => { const a = comment; setComment(null); void run({ action: a, ...(c.trim() ? { comment: c } : {}) }) }} />}
+      {editComment && (
+        <Dialog title="Edit comment" size="md" onClose={() => setEditComment(null)} footer={<><Button variant="secondary" onClick={() => setEditComment(null)}>Cancel</Button><Button disabled={!editComment.text.trim()} onClick={() => { const e = editComment; setEditComment(null); void guarded(() => pullsApi.editComment(e.it.id!, e.text)) }}>Save</Button></>}>
+          <textarea className="input" aria-label="Comment" rows={8} value={editComment.text} onChange={(e) => setEditComment({ ...editComment, text: e.target.value })} />
+        </Dialog>
+      )}
+      <div className="pr-bar">
+        <Button size="sm" variant="secondary" onClick={back}>Back</Button>
+        <strong>{d.title} #{d.number}</strong><Badges r={d} />
+        <MenuTrigger label="More actions" items={menu}>{(p) => <Button size="sm" variant="secondary" {...p}>More</Button>}</MenuTrigger>
+      </div>
+      <div className="pr-meta">{d.repo}: {d.head} into {d.base} by {d.author}{d.autoMerge ? ' - auto-merge is on' : ''}{d.mergeState && d.mergeState !== 'clean' ? ` - ${d.mergeState}` : ''}</div>
+      {open && (
+        <div className="pr-bar">
+          <Select label="Merge method" value={method} options={METHODS} onChange={(v) => setMethod(v as Method)} />
+          <Switch label="Delete branch after" showLabel checked={delBranch} onChange={setDelBranch} />
+          <Button size="sm" disabled={busy || d.draft} onClick={() => void run({ action: 'merge', method, deleteBranch: delBranch }, `${mergeRisk(d)}Merge #${d.number} into ${d.base}?`)}>Merge</Button>
+          {d.autoMerge
+            ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run({ action: 'disable-auto' })}>Turn off auto-merge</Button>
+            : <Button size="sm" variant="secondary" disabled={busy || d.draft} onClick={() => void run({ action: 'auto-merge', method, deleteBranch: delBranch })}>Auto-merge</Button>}
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run({ action: d.draft ? 'ready' : 'draft' })}>{d.draft ? 'Ready for review' : 'Convert to draft'}</Button>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setComment('close')}>Close</Button>
+          {d.cross && <Switch label="Allow maintainer edits" showLabel checked={d.maintainerEdits} onChange={(on) => void run({ action: 'maintainer-edits', on })} />}
+        </div>
+      )}
+      {d.state === 'closed' && <div className="pr-bar"><Button size="sm" variant="secondary" disabled={busy} onClick={() => setComment('reopen')}>Reopen</Button></div>}
+      <SegmentedControl label="View" value={tab} options={[{ value: 'summary', label: 'Summary' }, { value: 'timeline', label: 'Timeline' }]} onChange={setTab} />
+      <div className="pr-body">
+        {tab === 'summary' ? (
+          <>
+            {editing ? (
+              <div className="pr-edit">
+                <input className="input" aria-label="Title" maxLength={300} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
+                <SegmentedControl label="Description mode" value={preview ? 'preview' : 'write'} options={[{ value: 'write', label: 'Write' }, { value: 'preview', label: 'Preview' }]} onChange={(v) => setPreview(v === 'preview')} />
+                {preview ? <PlainMarkdown text={editing.body} /> : <textarea className="input mono" aria-label="Description" rows={10} value={editing.body} onChange={(e) => setEditing({ ...editing, body: e.target.value })} />}
+                <div className="pr-bar">
+                  <Button size="sm" disabled={busy || !editing.title.trim()} onClick={() => { const e = editing; void guarded(() => pullsApi.edit(url, { ...(e.title !== d.title ? { title: e.title } : {}), ...(e.body !== d.body ? { body: e.body } : {}) }).then(() => setEditing(null))) }}>Save</Button>
+                  <Button size="sm" variant="secondary" onClick={() => setEditing(null)}>Cancel</Button>
+                </div>
+              </div>
+            ) : (
+              <div className="pr-edit">
+                {d.body ? <PlainMarkdown text={d.body} /> : <span className="pr-meta">No description.</span>}
+                <Reactions id={d.id} groups={d.reactions} onReact={react} />
+                <div><Button size="sm" variant="secondary" onClick={() => { setEditing({ title: d.title, body: d.body }); setPreview(false) }}>Edit title and description</Button></div>
+              </div>
+            )}
+            {title('Labels', d.labels, (v) => void guarded(() => pullsApi.edit(url, { removeLabels: [v] })), { label: 'Add label', options: (opts?.labels ?? []).map((l) => l.name).filter((n) => !d.labels.includes(n)), onAdd: (v) => void guarded(() => pullsApi.edit(url, { addLabels: [v] })) })}
+            {title('Reviewers', d.reviewers, (v) => void guarded(() => pullsApi.edit(url, { removeReviewers: [v] })), { label: 'Add reviewer', options: [...(opts?.people ?? []), ...(opts?.teams ?? [])].filter((n) => !d.reviewers.includes(n) && n !== d.author), onAdd: (v) => void guarded(() => pullsApi.edit(url, { addReviewers: [v] })) })}
+            <div className="pr-bar">
+              <strong>Checks</strong>
+              <PopoverTrigger label="Check details" content={() => <div className="pr-pop">{checks.length === 0 ? <span className="pr-meta">No checks.</span> : checks.map((c, i) => <div key={i} className="pr-meta">{c.url ? <a className="pr-link" href={c.url} target="_blank" rel="noreferrer">{c.name}</a> : c.name}: {c.state || 'pending'}</div>)}</div>}>
+                {(p) => <Button size="sm" variant="secondary" {...p}>{d.checks === 'none' ? 'No checks' : `${checks.filter((c) => /success|neutral|skipped/.test(c.state)).length} of ${checks.length} passed`}</Button>}
+              </PopoverTrigger>
+            </div>
+            <div className="pr-bd" aria-label="Change breakdown">
+              {(['code', 'tests', 'mocks', 'generated', 'docs'] as const).map((k) => <div key={k}><b>{d.breakdown[k]}</b><span className="pr-meta">{k} lines</span></div>)}
+            </div>
+            <div className="pr-bar">
+              <strong>Comments</strong>
+              <Switch label="Bots" showLabel checked={showBots} onChange={setShowBots} />
+              <Switch label="Resolved" showLabel checked={showResolved} onChange={setShowResolved} />
+              <Switch label="Dismissed" showLabel checked={showDismissed} onChange={setShowDismissed} />
+              <Select label="Order" value={newest ? 'new' : 'old'} options={[{ value: 'new', label: 'Newest first' }, { value: 'old', label: 'Oldest first' }]} onChange={(v) => setNewest(v === 'new')} />
+            </div>
+            <div className="pr-tl">{items.filter((t) => t.kind !== 'commit').map((it, i) => <Item key={i} it={it} onReact={react} onEdit={(x) => setEditComment({ it: x, text: x.text })} />)}</div>
+          </>
+        ) : (
+          <>
+            <div className="pr-bar"><Select label="Order" value={newest ? 'new' : 'old'} options={[{ value: 'new', label: 'Newest first' }, { value: 'old', label: 'Oldest first' }]} onChange={(v) => setNewest(v === 'new')} /></div>
+            <div className="pr-tl">{items.map((it, i) => <Item key={i} it={it} onReact={react} onEdit={(x) => setEditComment({ it: x, text: x.text })} />)}</div>
+          </>
+        )}
+      </div>
+          </>
+  )
+}
