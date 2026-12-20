@@ -5,7 +5,7 @@ import type { Rec } from './store.js'
 export const cleanGoal = (t: string): string => t.replace(/[\u0000-\u001f\u007f­​-‏‪-‮⁠-⁯﻿]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1000)
 
 /** A Bot's prompt is words. A leading `/command` (`/goal`, `/compact`) would act on the engine itself, which only the owner may do from the tab; a namespaced `/plugin:command` is one too; `/etc/hosts` is a path, not a command (invisible marks in front are dropped first). */
-export const commandRefusal = (text: string): string | undefined => (/^\/[a-z][\w:.-]*(\s|$)/i.test(cleanGoal(text).normalize('NFKC')) ? 'a message to a coding session is plain words, not a / command. Say what you want in a sentence; only the owner sets a goal.' : undefined)
+export const commandRefusal = (text: string): string | undefined => (/^\/[a-z][\w:.-]*(\s|$)/i.test(cleanGoal(text.replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '')).normalize('NFKC')) ? 'a message to a coding session is plain words, not a / command. Say what you want in a sentence; only the owner sets a goal.' : undefined)
 
 /** A goal the engine does not hold itself (any engine without a native goal) rides the front of every turn's first message, so a long session cannot forget it. */
 export const pinnedGoal = (s: Pick<Rec, 'goal'>, text: string): string =>

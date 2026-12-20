@@ -75,7 +75,7 @@ export class Inbox {
     const bot = this.home(p.agentId)
     if (!bot) throw new Error('no Bot to post to')
     const data: NoticeData = {
-      id: p.id, pluginId: p.pluginId, kind: p.kind, title: clean(redactSecrets(p.title), 120), summary: clean(redactSecrets(p.summary), 300), actionable: p.actionable,
+      id: p.id, pluginId: p.pluginId, kind: p.kind, title: clean(redactSecrets(p.title), 120), summary: clean(redactSecrets(p.summary), p.pluginId === 'botcomputer' && p.kind === 'approval' ? 5000 : 300), actionable: p.actionable,
       createdAt: p.createdAt ?? Date.now(),
       ...(p.fix ? { fix: p.fix } : {}),
       ...(p.row ? { row: p.row } : {}),
