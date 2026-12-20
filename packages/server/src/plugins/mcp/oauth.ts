@@ -13,6 +13,8 @@ import { CtxWeakMap } from '../../rawctx.js'
 import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
 import { errMsg } from '../../util.js'
+import { parseSecretRef } from '@boathouse/protocol'
+import { derefSecret, readRef } from '../secrets/providers.js'
 import { privateDnsBlocked } from '../web/tools.js'
 import type { McpServer } from './servers.js'
 
@@ -177,6 +179,14 @@ export function cimdDocument(clientId: string): Record<string, unknown> {
 
 export interface StartOpts { serverUrl: string; redirectUri: unknown; clientId?: string; clientSecret?: string; scope?: string; rec?: McpServer }
 
+/** The client as the token endpoint needs it: a client secret that is a secret-provider reference is read now. The stored client keeps the reference, never the value. */
+async function withSecret(ctx: Ctx, c: OAuthClientInformationMixed): Promise<OAuthClientInformationMixed> {
+  if (!c.client_secret || !parseSecretRef(c.client_secret)) return c
+  const v = await derefSecret(ctx, c.client_secret)
+  rememberSecret(v)
+  return { ...c, client_secret: v }
+}
+
 /** Discovery, registration (pre-registered client, else dynamic registration as a native app), PKCE and `resource`. Returns the page the owner's browser opens. */
 export async function startSignIn(ctx: Ctx, o: StartOpts): Promise<string> {
   const redirectUri = checkRedirect(o.redirectUri)
@@ -195,7 +205,9 @@ export async function startSignIn(ctx: Ctx, o: StartOpts): Promise<string> {
       clientMetadata: { client_name: 'Tabs', redirect_uris: [redirectUri], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', application_type: 'native' } as never,
     })
   } else throw new Error('This sign-in server needs a client ID registered for Tabs. Enter one under OAuth client ID')
-  if (client.client_secret) rememberSecret(client.client_secret)
+  const ref = client.client_secret ? parseSecretRef(client.client_secret) : undefined
+  if (ref) await readRef(ctx, ref.provider, ref.ref) // checked now, so a wrong reference is caught before the browser opens
+  else if (client.client_secret) rememberSecret(client.client_secret)
   const state = b64(16)
   const { authorizationUrl, codeVerifier } = await startAuthorization(d.asUrl, { metadata: d.meta, clientInformation: client, redirectUrl: redirectUri, scope, state, resource: d.resource })
   const m = mapOf(pending, ctx)
@@ -214,7 +226,7 @@ export async function finishSignIn(ctx: Ctx, cb: Callback): Promise<{ ticket?: s
   checkIss(p.d.meta, cb.iss)
   if (cb.error) throw new Error(`The server refused the sign-in: ${String(cb.error).replace(/[^\w .-]/g, '').slice(0, 60)}`)
   if (typeof cb.code !== 'string' || !cb.code) throw new Error('Sign-in returned no code')
-  const t = await exchangeAuthorization(p.d.asUrl, { metadata: p.d.meta, clientInformation: p.client, authorizationCode: cb.code, codeVerifier: p.verifier, redirectUri: p.redirectUri, resource: p.d.resource, fetchFn: guardedFetch(localHostsFor(p.serverUrl)) })
+  const t = await exchangeAuthorization(p.d.asUrl, { metadata: p.d.meta, clientInformation: await withSecret(ctx, p.client), authorizationCode: cb.code, codeVerifier: p.verifier, redirectUri: p.redirectUri, resource: p.d.resource, fetchFn: guardedFetch(localHostsFor(p.serverUrl)) })
   if (String(t.token_type).toLowerCase() !== 'bearer') throw new Error('The server issued a token Tabs cannot use')
   rememberSecret(t.access_token)
   if (t.refresh_token) rememberSecret(t.refresh_token)
@@ -286,7 +298,7 @@ async function refresh(ctx: Ctx, id: string, rec: McpServer, s: Secret): Promise
   try {
     const meta = await discoverAuthorizationServerMetadata(s.asUrl, { fetchFn: f })
     if (!meta || meta.issuer !== o.issuer) throw Object.assign(new Error('The sign-in server is not the one this sign-in came from: refused'), { fatal: true })
-    const t = await refreshAuthorization(s.asUrl, { metadata: meta, clientInformation: s.client, refreshToken: s.tokens.refresh, resource: o.resource, fetchFn: f })
+    const t = await refreshAuthorization(s.asUrl, { metadata: meta, clientInformation: await withSecret(ctx, s.client), refreshToken: s.tokens.refresh, resource: o.resource, fetchFn: f })
     rememberSecret(t.access_token)
     if (t.refresh_token) rememberSecret(t.refresh_token)
     const next: Secret = { ...s, tokens: { access: t.access_token, refresh: t.refresh_token ?? s.tokens.refresh, exp: Date.now() + (t.expires_in ?? 3600) * 1000 } } // a rotated refresh token replaces the old one
@@ -335,20 +347,20 @@ export function checkStepUp(rec: McpServer): void {
 export async function signOut(ctx: Ctx, rec: McpServer): Promise<void> {
   if (!rec.oauth) return
   const s = secretOf(ctx, rec.oauth)
-  await revoke(s, rec)
+  await revoke(ctx, s, rec)
   recs(ctx, rec.id).put({ ...rec, oauth: { ...rec.oauth, needs: 'signin', sealed: seal(ctx.cfg.dataRoot, JSON.stringify({ ...s, tokens: undefined })) } })
 }
 
 /** RFC 7009 at the issuer's revocation endpoint, refresh token first. Never throws: removal must not hang on a dead server. */
-export async function revoke(s: Secret, rec: McpServer): Promise<void> {
+export async function revoke(ctx: Ctx, s: Secret, rec: McpServer): Promise<void> {
   if (!s.tokens) return
   try {
     const f = guardedFetch(localHostsFor(rec.url))
     const meta = await discoverAuthorizationServerMetadata(s.asUrl, { fetchFn: f })
     const ep = (meta as { revocation_endpoint?: string } | undefined)?.revocation_endpoint
     if (!meta || meta.issuer !== rec.oauth?.issuer || !ep) return
-    const body = new URLSearchParams({ token: s.tokens.refresh ?? s.tokens.access, token_type_hint: s.tokens.refresh ? 'refresh_token' : 'access_token', client_id: s.client.client_id, ...(s.client.client_secret ? { client_secret: s.client.client_secret } : {}) })
+    const body = new URLSearchParams({ token: s.tokens.refresh ?? s.tokens.access, token_type_hint: s.tokens.refresh ? 'refresh_token' : 'access_token', client_id: s.client.client_id, ...(s.client.client_secret ? { client_secret: (await withSecret(ctx, s.client)).client_secret! } : {}) })
     await f(ep, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: body.toString() })
   } catch { /* best effort */ }
 }
-export const revokeAll = (ctx: Ctx, rec: McpServer): Promise<void> => (rec.oauth ? revoke(secretOf(ctx, rec.oauth), rec) : Promise.resolve())
+export const revokeAll = (ctx: Ctx, rec: McpServer): Promise<void> => (rec.oauth ? revoke(ctx, secretOf(ctx, rec.oauth), rec) : Promise.resolve())

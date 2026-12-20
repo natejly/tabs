@@ -23,6 +23,7 @@ if (!UI_LANGUAGES.every((l) => l === 'system' || LOCALES.some((x) => x.id === l)
 /** Real translations register here (one file per language, loaded by id). English has none: its text is the key. */
 const catalogs = new Map<string, Catalog>()
 export const registerCatalog = (id: string, c: Catalog): void => { catalogs.set(id, c) }
+export const getCatalog = (id: string): Catalog | undefined => catalogs.get(id)
 registerCatalog('es', ES)
 
 /** `system` becomes the first of the computer's languages that has a catalog (en-GB -> en, pt-BR -> pt-BR or pt), else English. The pseudo-locale is never picked from the system. */

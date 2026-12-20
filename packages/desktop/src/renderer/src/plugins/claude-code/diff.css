@@ -8,7 +8,7 @@
 .cd-tn.ui-btn, .cd-tn { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 26px; padding-right: var(--s-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: var(--t-12); text-align: left; cursor: pointer; }
 .cd-tn:hover { background: var(--hover, var(--surface-2, transparent)); color: var(--text); }
 .cd-tn.on { background: var(--accent-soft); color: var(--text); }
-.cd-tn:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.cd-tn:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 .cd-tn > .truncate { flex: 1; min-width: 0; }
 .cd-tn svg { flex: none; color: var(--text-3); }
 .cd-chev { display: inline-flex; transition: transform var(--dur-1) var(--ease); }
@@ -22,7 +22,7 @@
 .cd-head > svg { flex: none; color: var(--text-3); transition: transform var(--dur-1) var(--ease); }
 .cd-file[data-open='true'] > .cd-head > svg { transform: rotate(90deg); }
 .cd-file[data-open='true'] > .cd-head { border-radius: var(--radius-md) var(--radius-md) 0 0; }
-.cd-head:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.cd-head:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 .cd-status { flex: none; font-size: var(--t-12); color: var(--text-3); }
 .cd-count { flex: none; display: inline-flex; gap: var(--s-2); font: var(--t-12)/1 var(--mono); font-variant-numeric: tabular-nums; }
 .cd-no { display: inline-block; width: 4ch; margin-right: var(--s-2); text-align: right; color: var(--text-3); user-select: none; flex: none; }
@@ -75,5 +75,5 @@
 .cd-line { position: relative; }
 .cd-add { position: absolute; left: 0; top: 0; opacity: 0; min-height: 0; padding: 0 2px; }
 .cd-line:hover .cd-add, .cd-add:focus-visible { opacity: 1; }
-.cd-ext { white-space: normal; padding: var(--s-2) var(--s-3); border-block: 1px solid var(--border); background: var(--surface-2, var(--surface)); font-family: var(--font-sans, inherit); position: sticky; left: 0; max-width: 80ch; }
+.cd-ext { white-space: normal; padding: var(--s-2) var(--s-3); border-block: 1px solid var(--border); background: var(--surface-2, var(--surface)); font-family: var(--font); position: sticky; left: 0; max-width: 80ch; }
 .cd-img { padding: var(--s-2); max-height: 60vh; overflow: auto; }

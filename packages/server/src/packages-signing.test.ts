@@ -216,3 +216,40 @@ test('a Tabs package still fails on hidden, executable and binary files (same me
   const both = validate(fromFolder({ ...g, '.mcp.json': '{}' }, true)) // Claude Code files next to a Tabs manifest are just not loaded
   assert.ok(both.ok && both.skipped.some((s) => s.path === '.mcp.json') && !both.files.has('.mcp.json'))
 })
+
+test('mcp-packages-12: a Claude Code plugin header other than a bearer Authorization is kept as that header, never as a bearer token', () => {
+  const v = (headers: unknown) => { const r = validate(fromFolder({ ...claudeFixture(), '.mcp.json': JSON.stringify({ a: { type: 'http', url: 'https://a.example.com/', headers } }) }, true)); assert.ok(r.ok); return r.ok ? r : (undefined as never) }
+  assert.deepEqual(v({ 'X-API-Key': 'sk-1' }).manifest.mcp, [{ id: 'a', name: 'a', url: 'https://a.example.com/', auth: 'header', auth_header: 'X-API-Key' }])
+  assert.deepEqual(v({ Authorization: 'Basic abc' }).manifest.mcp, [{ id: 'a', name: 'a', url: 'https://a.example.com/', auth: 'header', auth_header: 'Authorization' }])
+  assert.deepEqual(v({ authorization: 'bearer ${TOKEN}' }).manifest.mcp, [{ id: 'a', name: 'a', url: 'https://a.example.com/', auth: 'bearer' }])
+  assert.deepEqual(v(undefined).manifest.mcp, [{ id: 'a', name: 'a', url: 'https://a.example.com/', auth: 'none' }])
+  for (const bad of [{ 'X-A': '1', 'X-B': '2' }, { Host: 'evil.example' }, { 'Content-Type': 'x' }, { 'Mcp-Session-Id': 'x' }, { 'X Bad': '1' }, { 'X-Ünï': '1' }]) {
+    const r = v(bad)
+    assert.deepEqual(r.manifest.mcp, [], JSON.stringify(bad)) // listed as skipped, not imported
+    assert.ok(r.skipped.some((x) => x.path === '.mcp.json#a'))
+  }
+  // a Tabs manifest cannot claim a protocol-owned header, or half of the pair
+  const bad = (mcp: Record<string, unknown>) => { const g = goodFolder(); const m = JSON.parse(g['boathouse-plugin.json']!); m.mcp = [{ id: 'r', name: 'R', url: 'https://mcp.acme.example/mcp', ...mcp }]; const r = validate(fromFolder({ ...g, 'boathouse-plugin.json': JSON.stringify(m) })); return r.ok ? '' : r.problems.join('\n') }
+  assert.equal(bad({ auth: 'header', auth_header: 'X-Key' }), '')
+  assert.match(bad({ auth: 'header', auth_header: 'Host' }), /cannot be set/)
+  assert.match(bad({ auth: 'header' }), /needs auth_header/)
+  assert.match(bad({ auth: 'bearer', auth_header: 'X-Key' }), /needs auth_header/)
+})
+
+test('mcp-packages-06: package integrity is hashed once, not on every status; a change on disk is still caught', async () => {
+  const t = mk()
+  await doInstall(t, sign(goodFolder()))
+  setOff(t.ctx, t.id, false)
+  const row = () => t.ctx.plugins.get(t.id)!
+  assert.equal(status(t).state, 'ready')
+  const reads: string[] = []
+  const orig = fs.readFileSync
+  ;(fs as { readFileSync: unknown }).readFileSync = (f: unknown, ...a: unknown[]) => { reads.push(String(f)); return (orig as (...x: unknown[]) => unknown)(f, ...a) }
+  try {
+    for (let i = 0; i < 25; i++) assert.equal(t.ctx.plugins.status(row()).state, 'ready')
+    assert.equal(reads.filter((r) => r.includes(`${path.sep}packages${path.sep}acme-research${path.sep}`)).length, 0, 'no package file was read again')
+  } finally { ;(fs as { readFileSync: unknown }).readFileSync = orig }
+  fs.appendFileSync(path.join(t.root, 'packages', 'acme-research', 'guide.md'), 'x') // same size class of edit: still seen (ctime and size move)
+  assert.equal(status(t).state, 'needs_review')
+  assert.equal(status(t).state, 'needs_review')
+})
