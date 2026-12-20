@@ -95,3 +95,13 @@ export const matchLines = (lines: { text: string }[], q: string): number[] => {
 
 /** Where the editor should open: the first added line, if the patch has one. */
 export const firstChangedLine = (lines: DiffLine[]): { line: number } | undefined => { const n = lines.find((l) => l.kind === 'add' && l.no)?.no; return n ? { line: n } : undefined }
+
+/** Multi-repository turn diffs: the files' repositories in first-seen order, and the files stably ordered by them. Null when fewer than two repositories are involved (the plain list). */
+export function groupRepos<T extends { path: string; repo?: string }>(files: T[]): { repos: string[]; files: T[] } | null {
+  const repos = [...new Set(files.flatMap((f) => (f.repo ? [f.repo] : [])))]
+  return repos.length < 2 ? null : { repos, files: [...files].sort((a, b) => repos.indexOf(a.repo ?? repos[0]!) - repos.indexOf(b.repo ?? repos[0]!)) }
+}
+/** The tree for those groups: one top folder per repository, its changed files below. */
+export const REPO_NODE = '\0repo:'
+export const repoTree = (g: { repos: string[]; files: { path: string; repo?: string }[] }): TreeNode[] =>
+  g.repos.map((r) => ({ name: r, path: `${REPO_NODE}${r}`, dir: true, children: buildTree(g.files.filter((f) => (f.repo ?? g.repos[0]) === r).map((f) => f.path)) }))
