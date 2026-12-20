@@ -24,7 +24,7 @@ test('core owns every Settings page label; plugins only join pages that exist', 
   const plug = pluginBlocks()
   for (const [plugin, pages] of Object.entries(plug)) for (const p of pages) assert.ok((SETTINGS_PAGES as readonly string[]).includes(p), `${plugin} -> ${p}`)
   assert.deepEqual({ memory: plug.memory, computer: plug.computer, devices: plug.devices, routines: plug.routines }, {
-    memory: ['advanced'], computer: ['advanced/engines'], devices: ['connections', 'advanced', 'advanced/server'], routines: [],
+    memory: ['advanced'], computer: ['advanced'], devices: ['connections', 'advanced', 'advanced/server'], routines: [],
   })
 })
 

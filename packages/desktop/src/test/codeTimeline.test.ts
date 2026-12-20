@@ -200,8 +200,8 @@ test('an orchestrating session: hundreds of auto-approval notes from subagent ca
   for (let i = 0; i < 300; i++) evs.push(note(i % 4 === 0 ? 'Skip permissions: Run 5 commands: python3, sed, sed (`cd /x/feature-cut/packages/server`)' : i % 4 === 1 ? 'Skip permissions: approved Bash' : i % 4 === 2 ? 'Approved at start: push the task branch (git push)' : 'Auto-approved by Coder: Bash ls \u2014 inside the worktree'))
   const none = buildTimeline([...evs, text('Working on it.')], { live: true })
   assert.deepEqual(kinds(none), ['row'], 'only the assistant text is drawn')
-  const some = buildTimeline([use('a', 'Read', { file_path: 'a.ts' }), res('a'), ...evs, note('Usage limit reached.'), text('Done.')])
-  assert.equal(some.flatMap((x) => (x.kind === 'row' && x.row.kind === 'note' ? [x.row.text] : [])).join('|'), 'Usage limit reached.', 'a different note is still drawn')
+  const some = buildTimeline([use('a', 'Read', { file_path: 'a.ts' }), res('a'), ...evs, note('Compaction failed: boom'), text('Done.')])
+  assert.equal(some.flatMap((x) => (x.kind === 'row' && x.row.kind === 'note' ? [x.row.text] : [])).join('|'), 'Compaction failed: boom', 'a different note is still drawn')
 })
 
 test('a running subagent card stays at the foot of the transcript; finished, it settles where it started', () => {

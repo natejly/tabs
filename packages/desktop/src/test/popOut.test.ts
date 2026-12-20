@@ -142,7 +142,7 @@ test('re-dock: closes the pop-out, then the main window is shown and told to ope
 test('pop-out channel set covers every desktop method the viewer tree calls and no privileged ones', async () => {
   const { readdirSync } = await import('node:fs')
   const R = 'renderer/src/'
-  const files = [...['plugins/docs', 'plugins/deck', 'plugins/genui'].flatMap((d) => readdirSync(new URL(`../${R}${d}`, import.meta.url)).map((f) => `${R}${d}/${f}`)),
+  const files = [...['plugins/docs', 'plugins/deck', 'plugins/genui'].flatMap((d) => readdirSync(new URL(`../${R}${d}`, import.meta.url), { recursive: true }).map(String).filter((f) => /\.tsx?$/.test(f)).map((f) => `${R}${d}/${f}`)),
     ...['components/Viewer.tsx', 'components/FileMenu.tsx', 'components/Markdown.tsx', 'components/MdEmbed.tsx', 'lib/exportMd.tsx', 'lib/delivered.ts'].map((f) => R + f)]
   const used = new Set<string>()
   for (const f of files) for (const m of src(f).matchAll(/window\.desktop\??\.(\w+)/g)) used.add(m[1])

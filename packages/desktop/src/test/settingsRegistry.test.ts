@@ -38,7 +38,8 @@ test('every registry id is marked in the renderer exactly once, and nothing else
 
 /** A row written as `<SettingRow setting="id" label="X"` (both on one line) must carry the registry's label, so search names what the page shows. */
 test('registry labels match the labels the rows render', () => {
-  const OK = new Set(['memory.corrections']) // a "Show" filter that switches between memories and corrections
+  // memory.corrections: a "Show" filter that switches between memories and corrections. The two tool-call rows keep a short label under their Bot chats / Coding sessions section titles, which carry the surface; the registry uses long search labels.
+  const OK = new Set(['memory.corrections', 'appearance.bot-tool-calls', 'appearance.code-tool-calls'])
   const bad: string[] = []
   for (const f of walk(R)) for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
     if (!/<(SettingRow|Field)\b/.test(line)) continue
