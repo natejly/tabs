@@ -25,7 +25,7 @@ export interface CodePlanAnswerReq { decision: 'accept' | 'reject'; approvalId?:
 export type CodePlanAnswerRes = { ok: true; how: 'gate' | 'message'; queued?: boolean }
 /** One pending question of a session (a Claude AskUserQuestion, a Codex question, or a post-restart resume card), as the tab draws it. */
 export interface CodeQuestionCard { entryId: string; title: string; questions: { id: string; header?: string; question: string; options: { id: string; label: string }[]; multi: boolean }[]; /** The Bot answered for the owner; the owner may override or keep. */ decided?: { by: 'bot'; answers: string[]; reason: string } }
-/** POST /api/claude-code/sessions/:id/question: `answers` is the card's JSON (Record<questionId, { options?: string[]; other?: string }>); `dismiss` closes it without answering. */
+/** POST /api/claude-code/sessions/:id/question: `answers` is the card's JSON (Record<questionId, { options?: string[]; other?: string; files?: string[] }>), where `files` are attachment ids uploaded to the session (up to 100 across the set); `dismiss` closes it without answering. */
 export interface CodeQuestionAnswerReq { entryId: string; answers?: string; dismiss?: boolean }
 /** Plan and todo limits shared by the server's event cap and the tab. */
 export const CODE_PLAN_MAX = 20_000

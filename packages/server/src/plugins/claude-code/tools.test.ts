@@ -72,7 +72,7 @@ const idOf = (s: string) => /session (\S+)/.exec(s)![1]!
 
 t('tool metadata: the acting tools are gated through their surface, not a blanket write flag', () => [], async (x) => {
   const tools = x.ctx.plugins.get('claude-code')!.tools
-  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['code', false], ['code_control', false], ['code_terminal', false], ['terminal_read', false], ['code_status', false]])
+  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['code', false], ['code_control', false], ['code_terminal', false], ['terminal_read', false], ['code_status', false], ['code_pr', false]])
   const sf = tools.find((d) => d.name === 'code_control')!.surface
   assert.ok(typeof sf === 'function' ? sf({}) : sf, 'code_control acts on a session: it is gated like code')
 })
