@@ -295,6 +295,8 @@ export const api = {
       breakdown: u?.breakdown,
     }
   },
+  dbStorage: () => req<{ bytes: number; walBytes: number; reclaimableBytes: number; suggested: boolean; freeDiskBytes: number }>('GET', '/api/tabscli/db'),
+  dbReclaim: () => req<{ reclaimedBytes: number }>('POST', '/api/tabscli/db/reclaim', {}),
   usageRange: (range: UsageRange, granularity: 'hour' | 'day' = 'day') => req<UsageRangeResponse>('GET', `/api/usage/range${q({ range, granularity })}`),
   usageLimits: (refresh = false) => req<UsageLimitsResponse>('GET', `/api/usage/limits${refresh ? '?refresh=1' : ''}`),
   stopAll: async (): Promise<void> => {
