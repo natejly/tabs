@@ -24,6 +24,7 @@ const CLASS: Record<string, Class> = {
   'PUT /api/tabscli/theme': 'owner',
   'DELETE /api/tabscli/theme': 'owner',
   'POST /api/tabscli/feedback': 'owner',
+  'POST /api/voice/command-audit': 'owner', // the desktop records an instant command it ran: a fixed kind and target only
   'POST /api/botcomputer/host/exec': 'owner', // a linked server runs a Bot's command here (also refused unless this owner allowed hosting)
   'POST /api/botcomputer/host/stop': 'owner',
   'POST /api/botcomputer/host/wipe': 'owner',
