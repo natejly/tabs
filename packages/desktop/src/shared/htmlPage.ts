@@ -78,6 +78,18 @@ export const fileLinkPrompt = (url: string): { message: string; detail: string }
 /** WebRTC bypasses both the CSP and webRequest (STUN/TURN over UDP or a name lookup): a file page the owner did not give the internet gets no UDP at all. */
 export const pageWebRtcPolicy = (net: boolean): 'default_public_interface_only' | 'disable_non_proxied_udp' => (net ? 'default_public_interface_only' : 'disable_non_proxied_udp')
 
+/**
+ * Whether each file-page guest may use the internet right now. Fail closed: a guest is shut the moment any navigation starts (so a net-on page replaced by a net-off one never runs
+ * with the network, even before the new page commits) and only opens again when a committed page's registration says so. A guest nothing is known about is shut.
+ */
+export class GuestNet {
+  private on = new Map<number, boolean>()
+  start(id: number): void { this.on.set(id, false) }
+  commit(id: number, net: boolean): void { this.on.set(id, net) }
+  allows(id: number | undefined): boolean { return id !== undefined && this.on.get(id) === true }
+  drop(id: number): void { this.on.delete(id) }
+}
+
 /** After the owner cancels a file page's link prompt, that page may not ask again for this long. */
 export const LINK_COOLDOWN_MS = 30_000
 export const linkCooledDown = (cancelledAt: number | undefined, now: number): boolean => cancelledAt === undefined || now - cancelledAt >= LINK_COOLDOWN_MS
