@@ -159,6 +159,47 @@ export function readFile(c: Confine, rel: string): Preview {
   } finally { fs.closeSync(fd) }
 }
 
+export const MAX_RANGE = 1024 * 1024
+export const MAX_RAW = 64 * 1024 * 1024
+/** Previewable media by extension; anything else is not served raw. */
+export const MEDIA_MIME: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', gif: 'image/gif', apng: 'image/apng', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon', svg: 'image/svg+xml',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/mp4',
+  mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac', aac: 'audio/aac', m4a: 'audio/mp4', opus: 'audio/ogg', aiff: 'audio/aiff', weba: 'audio/webm',
+}
+
+/** One slice of a text file from byte `offset`, at most `len` bytes (cap MAX_RANGE), never cut inside a UTF-8 character. `next` is the offset to ask for after it, or null at the end. For files over MAX_PREVIEW the viewer reads in slices. */
+export function readRange(c: Confine, rel: string, offset: number, len = MAX_RANGE): { path: string; size: number; offset: number; next: number | null; binary: boolean; text: string } {
+  const { fd, at, size } = openChecked(c, rel, fs.constants.O_RDONLY)
+  try {
+    const off = Math.max(0, Math.min(Math.floor(offset) || 0, size))
+    const buf = Buffer.alloc(Math.min(Math.max(1, len), MAX_RANGE, size - off))
+    const n = buf.length ? fs.readSync(fd, buf, 0, buf.length, off) : 0
+    if (buf.subarray(0, Math.min(n, 8000)).includes(0)) return { path: at.rel, size, offset: off, next: null, binary: true, text: '' }
+    let end = n
+    if (off + n < size) { // cut at the last whole character
+      let i = n - 1, k = 0
+      while (i > 0 && k < 3 && (buf[i]! & 0xc0) === 0x80) { i--; k++ }
+      const b = buf[i]!
+      if ((b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc0 ? 2 : 1) > n - i) end = i
+    }
+    return { path: at.rel, size, offset: off, next: off + end < size ? off + end : null, binary: false, text: buf.subarray(0, end).toString('utf8') }
+  } finally { fs.closeSync(fd) }
+}
+
+/** The bytes of an image, video or audio file (by extension) up to MAX_RAW, with its content type. */
+export function readRaw(c: Confine, rel: string): { bytes: Buffer; mime: string } {
+  const mime = MEDIA_MIME[path.extname(rel).slice(1).toLowerCase()]
+  if (!mime) throw new FileRefused(400, 'No preview for this kind of file')
+  const { fd, size } = openChecked(c, rel, fs.constants.O_RDONLY)
+  try {
+    if (size > MAX_RAW) throw new FileRefused(413, `Too large to preview (over ${MAX_RAW / 1024 / 1024} MB)`)
+    const bytes = Buffer.alloc(size)
+    fs.readSync(fd, bytes, 0, size, 0)
+    return { bytes, mime }
+  } finally { fs.closeSync(fd) }
+}
+
 /**
  * Saves the owner's edit of an existing text file (never creates one). `version` is the token readFile gave when the file was opened: if the bytes on disk hash differently now (the agent, a formatter or the owner's
  * editor changed it), nothing is written and the answer is 409. The same containment as readFile applies (resolved, O_NOFOLLOW, inode checked, no secrets, no .git, no multi-link file); a file over
