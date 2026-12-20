@@ -13,6 +13,7 @@ import { enroll, parseTargets, verifyConnected, type JoinResult } from './join.j
 import { checkDevice, describeCheck, loadServers, removeServer, serversFile, urlKey, type ServerEntry } from './servers.js'
 import { protect } from './memprotect.js'
 import { installService, serviceInstalled, serviceSpec, uninstallService } from './service.js'
+import { checkoutIO, updateCheckout } from './update.js'
 import { readStatus, serverStatus } from './status.js'
 
 export const USAGE = `boathouse-daemon: connect this computer to your Boathouse servers.
@@ -26,6 +27,7 @@ export const USAGE = `boathouse-daemon: connect this computer to your Boathouse 
   boathouse-daemon service install          run the daemon as a login service (launchd on macOS, systemd on Linux)
   boathouse-daemon service uninstall | status
   boathouse-daemon service protect [--tailscale] [--ssh] [--undo]   Linux: keep the OOM killer off the daemon (sudo)
+  boathouse-daemon update                   fast-forward this checkout to origin/build, install, restart; goes back if the daemon does not come up
   boathouse-daemon install-cli              put boathouse-daemon on your PATH (~/.local/bin)
 
   <server>  e.g. http://100.99.2.50:4000 (a Tailscale address; "100.99.2.50:4000" works too) or https://host.tailnet.ts.net
@@ -261,6 +263,17 @@ async function cmdRestart(f: Flags): Promise<number> {
   return cmdStart(f)
 }
 
+async function cmdUpdate(f: Flags): Promise<number> {
+  const io = checkoutIO(async () => (await cmdRestart(f)) === 0 && !!(await waitForDaemon(f.dataRoot, 20_000)), out)
+  if ('error' in io) { err(io.error); return 1 }
+  const r = await updateCheckout(io)
+  if (r.kind === 'current') out(`Already up to date (${r.head.slice(0, 9)}).`)
+  else if (r.kind === 'updated') out(`Updated ${r.from.slice(0, 9)} -> ${r.to.slice(0, 9)}; the daemon is running.`)
+  else if (r.kind === 'rolled-back') err(`The daemon did not come back on ${r.to.slice(0, 9)}; went back to ${r.from.slice(0, 9)}.`)
+  else err(r.reason)
+  return r.kind === 'current' || r.kind === 'updated' ? 0 : 1
+}
+
 /** Links bin/boathouse-daemon into ~/.local/bin so it runs from any folder. */
 export function installCli(home = homedir(), pathEnv = process.env.PATH ?? ''): { ok: boolean; message: string } {
   const target = fileURLToPath(new URL('../../../bin/boathouse-daemon', import.meta.url))
@@ -288,6 +301,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     case 'stop': { const r = await stopDaemon(f.dataRoot); (r.ok ? out : err)(r.message); if (r.ok && serviceInstalled(serviceSpec(f.dataRoot))) out('The login service starts it again at the next login; `boathouse-daemon service uninstall` removes it.'); return r.ok ? 0 : 1 }
     case 'restart': return cmdRestart(f)
     case 'service': return cmdService(f)
+    case 'update': return cmdUpdate(f)
     case 'install-cli': { const r = installCli(); (r.ok ? out : err)(r.message); return r.ok ? 0 : 1 }
     case 'help': out(USAGE); return 0
     default:

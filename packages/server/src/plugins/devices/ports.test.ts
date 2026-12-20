@@ -3,7 +3,7 @@ import net from 'node:net'
 import { test } from 'node:test'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { Ctx } from '../../ctx.js'
-import { listenForward, offered, pipeSocket } from './ports.js'
+import { listenForward, mayTunnel, offered, pipeSocket } from './ports.js'
 
 test('a forwarded local port reaches the far end through the WebSocket and back', async () => {
   // Far end: a WebSocket server standing in for the peer's tunnel, wired to a TCP echo server like the host does.
@@ -24,4 +24,14 @@ test('nothing is offered to a linked server unless Port forwarding is on, and on
   const ctx = (v: string) => ({ settings: { pluginSetting: () => v } }) as unknown as Ctx
   assert.deepEqual(offered(ctx('off'), scan), [])
   assert.deepEqual(offered(ctx('on'), scan), [{ port: 5173, name: 'node', folder: 'app' }])
+})
+
+test('a typed port is tunnelled only with Any port on, from 1024 up; listed dev servers also with Dev servers only', () => {
+  const listed = [{ port: 5173, name: 'node' }]
+  const ctx = (v: string) => ({ settings: { pluginSetting: () => v } }) as unknown as Ctx
+  assert.equal(mayTunnel(ctx('off'), 5173, listed), false)
+  assert.equal(mayTunnel(ctx('on'), 5173, listed), true)
+  assert.equal(mayTunnel(ctx('on'), 8080, listed), false)
+  assert.equal(mayTunnel(ctx('any'), 8080, listed), true)
+  assert.equal(mayTunnel(ctx('any'), 22, listed), false)
 })
