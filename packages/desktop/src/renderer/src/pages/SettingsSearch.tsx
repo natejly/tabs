@@ -4,6 +4,7 @@ import { useApp } from '../context'
 import { useDismiss } from '../ui/index'
 import { Icon } from '../components/icons'
 import { setAppsFilter } from '../lib/appsFilter'
+import { flashSetting } from '../lib/settingsFocus'
 import { revealCodingAgents } from '../components/CodingAgents'
 import type { BotTab, SettingsPage } from '../lib/nav'
 
@@ -15,15 +16,6 @@ export const whereOf = (x: SettingsEntry): string => x.section.startsWith('bot/'
 /** The Bot editor tab a `bot/<tab>` section opens. Model and Permissions are parts of the General tab. */
 export const botTabOfSection = (section: string): BotTab => { const t = section.slice(4); return t === 'model' || t === 'permissions' ? 'general' : (t as BotTab) }
 
-const flash = (id: string) => {
-  let tries = 0
-  const t = setInterval(() => {
-    const el = document.querySelector<HTMLElement>(`.settings-page [data-setting="${id}"]`)
-    if (el) { clearInterval(t); el.scrollIntoView({ block: 'center' }); el.classList.add('set-hit'); setTimeout(() => el.classList.remove('set-hit'), 1800) }
-    else if (++tries > 20) clearInterval(t)
-  }, 100)
-}
-
 /** Settings search: a combobox over every row, found by name, keyword or an old name; picking one opens the page (or the Bot) it lives on. */
 export function SettingsSearch() {
   const { devMode, setPage, setEditor, agents, selected, page } = useApp()
@@ -34,9 +26,22 @@ export function SettingsSearch() {
   const box = useRef<HTMLDivElement>(null)
   const onApps = page === 'connections'
   useEffect(() => { setAppsFilter(onApps ? q : ''); return () => setAppsFilter('') }, [q, onApps])
-  const hits = useMemo(() => searchSettings(q).filter((x) => x.tier !== 'dev' || devMode).slice(0, 8), [q, devMode])
+  const hits = useMemo(() => searchSettings(q).filter((x) => x.tier !== 'dev' || devMode).slice(0, 12), [q, devMode])
   const gone = useMemo(() => searchRemoved(q), [q])
   useEffect(() => setActive(0), [q])
+  // T3's shortcut: ⌘F or / focuses the search, unless a field, menu or dialog above Settings has the keys.
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable
+      if (!((e.key === 'f' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey))) return
+      if (document.querySelectorAll('[aria-modal="true"]:not(.fullview)').length > 1 || document.querySelector('[role="menu"]')) return // a dialog or menu above Settings has the keys
+      e.preventDefault(); input.current?.focus(); input.current?.select()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   // Close on a press outside, not on blur: a click on a result must land first. Escape and Tab are handled on the input.
   useDismiss({ active: open && !!q.trim(), onDismiss: () => setOpen(false), inside: [box], escape: false })
   const go = (x: SettingsEntry) => {
@@ -49,7 +54,7 @@ export function SettingsSearch() {
     }
     revealCodingAgents(x.id)
     setPage(x.section as SettingsPage)
-    flash(x.id)
+    flashSetting(x.id)
   }
   const showing = open && !!q.trim()
   const optId = (i: number) => `${list}-${i}`
@@ -57,7 +62,7 @@ export function SettingsSearch() {
   return (
     <div className="set-search" role="search" ref={box} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
       <Icon name="search" size={14} />
-      <input type="search" role="combobox" aria-label="Search settings" aria-autocomplete="list" aria-expanded={showing} aria-controls={list} aria-activedescendant={showing && hits[active] ? optId(active) : undefined}
+      <input ref={input} type="search" role="combobox" aria-label="Search settings" aria-autocomplete="list" aria-expanded={showing} aria-controls={list} aria-activedescendant={showing && hits[active] ? optId(active) : undefined}
         placeholder={onApps ? 'Search settings, apps and skills' : 'Search settings'} value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
