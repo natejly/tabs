@@ -573,6 +573,8 @@ export const api = {
   chromeSigninDone: (b: { agentId: string; site: string; expiry?: ChromeExpiry; allowSensitive?: string[] }) => req<{ imported: Record<string, number> }>('POST', '/api/chromeimport/signin/done', b),
   chromeRevoke: (id: string) => req<{ status: 'removed' | 'pending' }>('DELETE', `/api/chromeimport/grants/${encodeURIComponent(id)}`),
   // Details > Logins of a Bot (plugin boathouse-browser, served from chromeimport's grants): no values anywhere
+  localServers: () => req<{ servers: { port: number; pid: number; name: string; cwd?: string; ours: boolean }[] }>('GET', '/api/boathouse-browser/servers'),
+  stopLocalServer: (pid: number, port: number) => req<{ ok: true }>('POST', '/api/boathouse-browser/servers/stop', { pid, port }),
   botLogins: (id: string) => req<{ logins: BotLogin[] }>('GET', `/api/boathouse-browser/${encodeURIComponent(id)}/logins`),
   botLoginSites: (id: string) => req<{ sites: { site: string; from: 'tab' | 'chrome'; cookies: number }[] }>('GET', `/api/boathouse-browser/${encodeURIComponent(id)}/login-sites`),
   botLoginShare: (id: string, site: string) => req<{ ok: true }>('POST', `/api/boathouse-browser/${encodeURIComponent(id)}/logins`, { site }),

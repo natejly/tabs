@@ -70,7 +70,7 @@ export function getRemoteServer(): RemoteServer | null {
 }
 
 /** Pairing: adds the backend (or updates the token of the same URL). Does not switch to it. */
-export function addBackend(p: { url: string; token: string; name: string; grant?: PairGrant; secrets?: boolean }): string {
+export function addBackend(p: { url: string; token: string; name: string; grant?: PairGrant; secrets?: boolean; noServe?: boolean }): string {
   let id = ''
   mutate((s) => { const r = upsertRemote(s.backends, p); id = r.id; return { backends: r.backends, activeId: s.activeId } })
   return id
