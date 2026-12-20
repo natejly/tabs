@@ -37,7 +37,7 @@ export async function autorecall(ctx: Ctx, agent: Agent, text: string): Promise<
   let used = 0
   for (const h of hits) {
     if ((h.source && h.source !== 'owner') || !h.strong) continue // 'owner' = the owner's own note; anything else is untrusted content
-    const line = h.chunk.replace(/\s+/g, ' ').replaceAll('</recalled>', '').trim()
+    const line = h.chunk.replace(/\s+/g, ' ').replaceAll('<', '‹').trim()
     if (!line) continue
     if (used + line.length > MAX && lines.length) break
     used += line.length
