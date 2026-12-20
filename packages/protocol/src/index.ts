@@ -234,7 +234,8 @@ export interface Settings {
   talkWake: boolean
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
-  accent: 'default' | AccentId
+  /** `default` = the system accent in Dark and Light and the theme's own elsewhere; `system` = the macOS accent in every theme; `ink` = the old near-black or near-white. */
+  accent: 'default' | 'system' | 'ink' | AccentId
   radius: 'default' | 'sharp' | 'round'
   chatWidth: 'narrow' | 'default' | 'wide' | 'full'
   /** Width of an HTML preview card: the chat column, wider, or the full pane. */
@@ -2502,6 +2503,8 @@ export interface DesktopApi {
   onA11y?(cb: (s: { vibrancy: boolean; highContrast: boolean }) => void): () => void
   /** The accent for the selected Bot row and owner bubble, already darkened for white text. */
   onGlassAccent?(cb: (a: { fill: string; fg: string }) => void): () => void
+  /** NM-003/NM-004: the macOS colours (`--sys-*`, `#rrggbb[aa]`) and accent, on load, on focus and when the system changes them. */
+  onSystemLook?(cb: (l: { colors: Record<string, string>; accent: { accent: string; fg: string; graphite: boolean; multicolor: boolean }; dark: boolean }) => void): () => void
   getDevMode(): Promise<boolean>
   /** The app's version (app.getVersion()). */
   appVersion?(): Promise<string>
@@ -2542,6 +2545,7 @@ export interface DesktopApi {
     onPopupBlocked(cb: (e: { guestId: number; site: string; count: number }) => void): () => void
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     certProceed(guestId: number, url: string): Promise<boolean>
+    certInfo(guestId: number, url: string): Promise<{ issuer: string; subject: string; validFrom: string; validTo: string; sha256: string } | null>
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
     /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
     onNav(cb: (dir: string) => void): () => void
@@ -2793,6 +2797,10 @@ export interface DesktopApi {
   /** Focus moved into or out of an <iframe> of this window (canvas, html preview): main then forwards the app's shortcuts a frame would swallow (main/appKeys.ts). */
   /** The effective keybindings (id -> chord): main forwards these from pages and shows them in the menu. */
   setChords?(chords: Record<string, string>): void
+  /** What the menu bar needs to know about the window (front tab, layout, sidebar...): main flips labels, checks and enabled flags (main/appMenu.ts MenuState). */
+  /** The macOS Text Replacements (System Settings > Keyboard), for the composer and opted-in prose fields. */
+  textReplacements?(): Promise<{ on?: number; replace?: string; with?: string }[]>
+  menuState?(state: Record<string, unknown>): void
   frameFocus?(inFrame: boolean): void
   /** Open a doc/canvas/file in its own window (one per item; focuses it if open). Desktop only. */
   popOut?(item: PopOutItem): Promise<void>
@@ -3016,7 +3024,7 @@ export interface AppRow {
   /** Owning plugin (`pkg:<id>`) for package-declared MCP servers. */
   source?: string
   /** MCP server that still needs its first connection (and maybe a bearer token). */
-  connectFirst?: { auth: 'none' | 'bearer' }
+  connectFirst?: { auth: 'none' | 'bearer' | 'header'; /** `header`: the request header the value goes in. */ header?: string }
   /** Present on `GET /api/plugins/manage` rows of installed packages. */
   package?: PackageInfo
 }
@@ -3048,7 +3056,7 @@ export interface PackagePreview {
   skipped: { path: string; reason: string }[]
   guide?: string
   skills: { name: string; description: string; body: string; files: string[] }[]
-  mcp: { id: string; name: string; url: string; auth: 'none' | 'bearer' }[]
+  mcp: { id: string; name: string; url: string; auth: 'none' | 'bearer' | 'header'; authHeader?: string }[]
   hooks?: { event: string; server: string; tool: string }[]
   files: { path: string; size: number }[]
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
-import { devKeyAction, highlightUrl, isDevToolsKey, isPrintKey, webMenuItems, type MenuParams } from './webMenuLogic'
+import { devKeyAction, highlightUrl, isDevToolsKey, isPrintKey, mailOf, safeDecode, webMenuItems, type MenuParams } from './webMenuLogic'
 
 const labels = (p: MenuParams, o: Partial<{ bot: boolean; canGoBack: boolean; canGoForward: boolean }> = {}) =>
   webMenuItems(p, { bot: false, canGoBack: false, canGoForward: false, ...o }).map((i) => (i.separator ? '|' : i.label))
@@ -105,4 +105,46 @@ test('link menu: incognito and other profiles only when offered, owner tabs only
   assert.deepEqual(got.filter((i) => /^open-link-(private|as)/.test(i.id)).map((i) => [i.id, i.label]), [['open-link-private', 'Open link in incognito window'], ['open-link-as:default', 'Open link as Default'], ['open-link-as:ab12cd34', 'Open link as Work']])
   assert.ok(!webMenuItems(link, { bot: true, canGoBack: false, canGoForward: false, incognito: true, profiles: [{ id: 'x', name: 'X' }] }).some((i) => i.id.startsWith('open-link-')))
   assert.ok(!webMenuItems({ linkURL: 'mailto:a@b.c' }, { bot: false, canGoBack: false, canGoForward: false, incognito: true }).some((i) => i.id === 'open-link-private'))
+})
+
+test('app text menu (NM-018): NSTextView order in Title Case, Look Up on a selection, system submenus, nothing on blank', async () => {
+  const { appTextItems } = await import('./webMenuLogic')
+  const ids = (l: { id: string }[]) => l.map((i) => i.id)
+  const ed = appTextItems({ isEditable: true, selectionText: 'word', misspelledWord: 'wrod', dictionarySuggestions: ['word'], editFlags: { canCut: true, canCopy: true, canPaste: true } }, { spellEnabled: true })
+  assert.deepEqual(ids(ed).filter((i) => i !== 'sep'), ['spell:0', 'add-dict', 'lookup', 'cut', 'copy', 'paste', 'paste-plain', 'select-all', 'spelling', 'substitutions', 'transformations', 'speech', 'services', 'share'])
+  assert.equal(ed.find((i) => i.id === 'paste-plain')!.label, 'Paste and Match Style'); assert.equal(ed.find((i) => i.id === 'add-dict')!.label, 'Learn Spelling'); assert.equal(ed.find((i) => i.id === 'lookup')!.label, 'Look Up “word”')
+  assert.equal(ed.find((i) => i.id === 'share')!.share, 'word'); assert.equal(ed.find((i) => i.id === 'services')!.role, 'services')
+  assert.deepEqual(ids(appTextItems({ selectionText: 'hi' }, { spellEnabled: true })).filter((i) => i !== 'sep'), ['lookup', 'copy', 'services', 'share'])
+  assert.deepEqual(appTextItems({}, { spellEnabled: true }), [])
+  assert.deepEqual(ids(appTextItems({ isEditable: true }, { spellEnabled: false })).filter((i) => i !== 'sep'), ['cut', 'copy', 'paste', 'paste-plain', 'select-all', 'spelling', 'substitutions', 'speech', 'services'])
+})
+
+test('page menu adds Look Up, Services and Share on a selection and a link, on the Mac only', async () => {
+  const { webMenuItems } = await import('./webMenuLogic')
+  const o = { bot: false, canGoBack: false, canGoForward: false }
+  const sel = webMenuItems({ selectionText: 'hello' }, { ...o, mac: true }).map((i) => i.id)
+  assert.ok(sel.includes('lookup') && sel.includes('services') && sel.includes('share'))
+  assert.ok(webMenuItems({ linkURL: 'https://a.test/' }, { ...o, mac: true }).some((i) => i.id === 'share'))
+  assert.ok(!webMenuItems({ selectionText: 'hello' }, o).some((i) => i.id === 'share'))
+  assert.ok(!webMenuItems({ selectionText: 'hello' }, { ...o, bot: true, mac: true }).some((i) => i.id === 'share'))
+})
+
+test('Transformations: upper, lower and capitalize each word; only for a selection in a field', async () => {
+  const { transformText, appTextItems } = await import('./webMenuLogic')
+  assert.equal(transformText('upper', 'a b'), 'A B'); assert.equal(transformText('lower', 'A B'), 'a b'); assert.equal(transformText('capitalize', "hELLO wORLD it's"), "Hello World It's")
+  assert.ok(!appTextItems({ isEditable: true }, { spellEnabled: true }).some((i) => i.id === 'transformations'))
+  assert.ok(!appTextItems({ selectionText: 'x'.repeat(1000), isEditable: true }, { spellEnabled: true }).some((i) => i.id === 'transformations'))
+})
+
+// sec-2-03
+test('a mailto: link with a bad percent escape builds the menu and copies the text as written', () => {
+  for (const u of ['mailto:%E0%A4%A@x.example', 'mailto:%', 'mailto:a%zz@b.c?subject=%']) {
+    assert.doesNotThrow(() => webMenuItems({ linkURL: u } as MenuParams, { bot: false, canGoBack: false, canGoForward: false }), u)
+    assert.ok(webMenuItems({ linkURL: u } as MenuParams, { bot: false, canGoBack: false, canGoForward: false }).some((i) => i.id === 'copy-email'), u)
+  }
+  assert.equal(mailOf('mailto:%E0%A4%A@x.example'), '%E0%A4%A@x.example')
+  assert.equal(mailOf('MAILTO:a%20b@c.d?x=1'), 'a b@c.d')
+  assert.equal(mailOf('https://x.example'), undefined)
+  assert.equal(safeDecode('%E0%A4%A'), '%E0%A4%A')
+  assert.equal(safeDecode('a%2Fb'), 'a/b')
 })

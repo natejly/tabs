@@ -45,9 +45,19 @@ test('literal durations are <=120ms except progress and ambient animations', () 
     for (const [, n, u] of d.matchAll(/(?<![\w-])(\d*\.?\d+)(ms|s)\b/g)) assert.ok(Number(n) * (u === 's' ? 1000 : 1) <= 120, d)
 })
 
-test('radius tokens are 8px and 16px (#737)', () => {
-  assert.match(css, /--radius-sm:\s*8px/)
+// NM-008 (native Mac look): controls are 6.5 pt (6), cards 10, dialogs and bubbles 16, the panel concentric with the 21 pt window corner. REFERENCE-HIG 5.3.
+test('radius tokens: controls 6, cards 10, large 16, window 21', () => {
+  assert.match(css, /--r-control:\s*6px/)
+  assert.match(css, /--radius-sm:\s*var\(--r-control\)/)
+  assert.match(css, /--r-card:\s*10px/)
+  assert.match(css, /--radius-md:\s*var\(--r-card\)/)
   assert.match(css, /--radius-lg:\s*16px/)
+  assert.match(css, /--window-r:\s*21px/)
+})
+
+test('control size tokens: 16 / 20 / 24 / 28 / 36 (NM-009)', () => {
+  for (const [k, v] of [['mini', 16], ['small', 20], ['medium', 24], ['large', 28], ['xl', 36]]) assert.match(css, new RegExp(`--ctl-h-${k}:\\s*${v}px`))
+  for (const [k, v] of [['small', 24], ['medium', 32], ['large', 40]]) assert.match(css, new RegExp(`--row-h-${k}:\\s*${v}px`))
 })
 
 test('markdown follows the theme; a pdf page stays white; exports are light', () => {
@@ -103,9 +113,9 @@ test('Settings text is never dimmed by opacity', () => {
 const allCss = (await import('node:fs')).readdirSync(new URL('../renderer/src/', import.meta.url), { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile() && f.name.endsWith('.css')).map((f) => ({ name: f.name, css: strip(`${f.parentPath.split('renderer/src/')[1] ?? ''}/${f.name}`.replace(/^\//, '')) }))
 
-test('radius scale: xl and panel are 16, bubbles 16', () => {
+test('radius scale: xl is 16, the panel is concentric with the window corner (21 - 8 inset), bubbles 16', () => {
   assert.match(css, /--radius-xl:\s*16px/)
-  assert.match(css, /--radius-panel:\s*16px/)
+  assert.match(css, /--radius-panel:\s*calc\(var\(--window-r\) - var\(--s-2\)\)/)
   assert.match(css, /--radius-bubble:\s*16px/)
 })
 
@@ -151,7 +161,7 @@ test('status pulse: the keyframes outside chat and browser share dot-pulse', () 
 
 test('buttons: primary is weight 500; splitters have a focus ring; small controls keep a 24px hit area', () => {
   assert.match(css, /\.btn\.primary \{[^}]*font-weight: 500/)
-  assert.match(css, /\.splitter:focus-visible \{ outline: 2px solid var\(--info\)/)
+  assert.match(css, /\.splitter:focus-visible \{ outline: 3px solid var\(--focus-ring-color\)/)
   assert.match(css, /\.reaction-bar button \{ min-width: 24px; min-height: 24px/)
   assert.match(css, /\.attachment button::after \{[^}]*inset: -6px/)
 })
@@ -199,11 +209,11 @@ test('chat status pulses all use dot-pulse; the status text shimmer is the only 
 
 // PR fix/cards-needs-you: the one approval card (measured by e2e/pr/fix-cards-needs-you.spec.ts).
 const approvalCss = strip('components/entries/approval-fidelity.css')
-test('approval card: 720 wide, radius 12, 3px amber bar, 32px footer, neutral Approve, hints only on focus', () => {
+test('approval card: 720 wide, radius 12, 3px amber bar, 32px footer, accent Approve, hints only on focus', () => {
   assert.match(approvalCss, /\.approval\.approval:not\(\.resolved\) \{[^}]*max-width: var\(--col-w, 720px\)[^}]*border-radius: var\(--radius-md\)/) // the radius token (12px), since the corner-following bar
   assert.match(approvalCss, /linear-gradient\(var\(--needs, var\(--warn\)\), var\(--needs, var\(--warn\)\)\) left \/ 3px 100% no-repeat/) // the 3px bar is a gradient that follows the card's corner (#1249)
   assert.match(approvalCss, /\.approval-actions \.btn[^{]*\{ min-height: 32px; height: 32px;/)
-  assert.match(approvalCss, /\.approval-actions \.btn\.primary[^{]*\{ order: 3; background: var\(--text\); border-color: var\(--text\); color: var\(--bg\)/)
+  assert.match(approvalCss, /\.approval-actions \.btn\.primary[^{]*\{ order: 3; background: var\(--accent\); border-color: var\(--accent\); color: var\(--accent-fg\)/) // NM-004: the default button is the system accent, no longer ink
   assert.doesNotMatch(approvalCss, /background: var\(--bot\)/)
   assert.match(approvalCss, /\.approval-actions \.kbd \{ display: none;/)
   assert.match(approvalCss, /\.approval:focus-within \.approval-actions \.kbd \{ display: inline-flex/)
@@ -252,6 +262,7 @@ test('glass tokens: each theme block defines materials, rim, sheen and shadow; t
     for (const t of need) assert.match(body, new RegExp(`${t}:`), `${sel} ${t}`)
   }
   assert.match(g, /--glass-k:\s*calc\(var\(--glass-p, 80\)/)
-  for (const [k, v] of [[1, 6], [2, 8], [3, 10], [4, 14], [5, 20]]) assert.match(g, new RegExp(`--gr-${k}:\\s*${v}px`))
+  // re-derived from the window corner (NM-008): 6 = control, 10 = card, 14 = window * 2/3, 21 = window
+  for (const [k, v] of [[1, 'var\\(--r-control\\)'], [2, '8px'], [3, 'var\\(--r-card\\)'], [4, 'calc\\(var\\(--window-r\\) \\* 2 / 3\\)'], [5, 'var\\(--window-r\\)']]) assert.match(g, new RegExp(`--gr-${k}:\\s*${v}`))
   assert.match(g, /--gr-bubble:\s*18px/)
 })

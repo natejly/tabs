@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { externalAllowed, isOpenableExternally, isPromptableExternally, promptableScheme, withExternalAllowed } from '../main/external'
+import { readFileSync } from 'node:fs'
+import { externalAllowed, externalDetail, externalRemembers, isOpenableExternally, isPromptableExternally, promptableScheme, withExternalAllowed } from '../main/external'
 import { osHtmlFile, osLinkTarget, parseDraftLink, parseSigninLink } from '../main/links'
 import { osTarget, promptLink } from '../renderer/src/lib/osLink'
 
@@ -19,6 +20,34 @@ describe('external app links', () => {
     assert.equal(externalAllowed(a, 'slack', 'zoom.us'), false)
     assert.equal(externalAllowed(a, 'zoommtg', 'evil.com'), false)
     assert.deepEqual(withExternalAllowed({}, 'zoommtg', null), {})
+  })
+})
+
+describe('external app links: editor schemes and gestures (sec-1-05, sec-2-04)', () => {
+  it('vscode, cursor and obsidian are never remembered, even from an old or hand-edited list', () => {
+    for (const sc of ['vscode', 'cursor', 'obsidian']) {
+      assert.equal(externalRemembers(sc), false)
+      assert.deepEqual(withExternalAllowed({}, sc, 'https://x.example'), {})
+      assert.equal(externalAllowed({ [sc]: ['https://x.example'] }, sc, 'https://x.example'), false)
+    }
+    assert.equal(externalRemembers('zoommtg'), true)
+  })
+  it('a remembered answer is per origin: another subdomain, port or scheme does not match', () => {
+    const a = withExternalAllowed({}, 'zoommtg', 'https://zoom.us')
+    assert.equal(externalAllowed(a, 'zoommtg', 'https://zoom.us'), true)
+    for (const o of ['https://evil.zoom.us', 'http://zoom.us', 'https://zoom.us:8443', 'zoom.us']) assert.equal(externalAllowed(a, 'zoommtg', o), false, o)
+  })
+  it('an editor link is shown whole, one too long to read is refused, other links are cut at 200', () => {
+    const u = 'vscode://vscode.git/clone?url=' + 'a'.repeat(500)
+    assert.equal(externalDetail('vscode', u), u)
+    assert.equal(externalDetail('cursor', 'cursor://x/' + 'a'.repeat(2500)), null)
+    assert.equal(externalDetail('slack', 'slack://' + 'a'.repeat(500))!.length, 200)
+  })
+  it('navigation and redirects reach the prompt only through a spent user gesture', () => {
+    const src = readFileSync(new URL('../main/web.ts', import.meta.url), 'utf8')
+    assert.match(src, /isPromptableExternally\(url\) && !isBotSession\(wc\.session\) && takeGesture\(wc\)\) confirmExternal/)
+    const dlg = readFileSync(new URL('../main/pageDialogs.ts', import.meta.url), 'utf8')
+    assert.match(dlg, /!isGuestHanded\(wc\.id\) && externalAllowed/)
   })
 })
 
