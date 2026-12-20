@@ -210,8 +210,10 @@ public final class BoathouseAPI: @unchecked Sendable {
     // MARK: approvals and suggestions
 
     /// POST /api/approvals/:id/resolve {resolution, actionHash}. A 409 = card out of date, 410 = expired, a 404 (`APIError.notFound`) means someone else decided first.
-    public func resolveApproval(_ id: String, _ resolution: ApprovalResolution, actionHash: String) async throws {
-        let _: Empty = try await call("POST", "/api/approvals/\(id)/resolve", body: ResolveApprovalRequest(resolution: resolution, actionHash: actionHash))
+    /// `peer`: the card belongs to a session a linked Tabs server owns, so the answer goes through this server's relay to that one.
+    public func resolveApproval(_ id: String, _ resolution: ApprovalResolution, actionHash: String, peer: String? = nil) async throws {
+        let base = peer.map { "/api/claude-code/peers/\($0)/relay" } ?? ""
+        let _: Empty = try await call("POST", "\(base)/api/approvals/\(id)/resolve", body: ResolveApprovalRequest(resolution: resolution, actionHash: actionHash))
     }
     /// GET /api/approvals: everything still waiting on the owner.
     public func pendingApprovals() async throws -> [PendingApproval] { try await call("GET", "/api/approvals") }

@@ -279,6 +279,10 @@ if (!e2e && !app.requestSingleInstanceLock()) {
           { label: 'View Source', accelerator: 'CmdOrCtrl+Alt+U', registerAccelerator: false, click: web('source') },
           { label: 'JavaScript Console', accelerator: 'CmdOrCtrl+Alt+J', registerAccelerator: false, click: web('console') },
         ] }))
+      // Zoom is the page's, as Chrome's: Electron's own zoom roles resize the app, so they go and these step the front Browser tab (Chrome's list, per site). The accelerators work from anywhere in the window; with a page focused its own key handler runs first.
+      const viewItems = menu.items.find((i) => i.role?.toLowerCase() === 'viewmenu')?.submenu?.items ?? []
+      for (const i of viewItems) if (/^(zoomin|zoomout|resetzoom)$/i.test(i.role ?? '')) { i.visible = false; i.enabled = false }
+      appendToMenu(menu.items, 'viewMenu', sep, () => new MenuItem({ label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: web('zoom-reset') }), () => new MenuItem({ label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: web('zoom-in') }), () => new MenuItem({ label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: web('zoom-out') }))
       appendToMenu(menu.items, 'help', item('Report an Issue…', () => void shell.openExternal('https://github.com/natejly/tabs/issues/new')))
       const app0 = menu.items[0]?.submenu
       if (process.platform === 'darwin' && app0) { const at = app0.items.findIndex((i) => i.role === 'services'); app0.insert(Math.max(at, 1) - 0, new MenuItem({ label: 'Settings…', accelerator: 'CmdOrCtrl+,', registerAccelerator: false, click: () => navigate('settings') })) }

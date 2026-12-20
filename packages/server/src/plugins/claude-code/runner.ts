@@ -59,6 +59,8 @@ import { assertRoom, makeScratch, removeScratchDir } from './scratch.js'
 import { canCheckpoint, endTurn, openTurn, takeUndoNote, undoGuard } from './checkpoint.js'
 import { CONTINUE_AFTER_CRASH, CONTINUE_AFTER_PAUSE, MAX_RESTARTS, STDERR_KEEP, allowRestart, errorExcerpt, forgetRestarts } from './recover.js'
 import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
+import { BEFORE_EXPIRY_MS, compactBeforeExpiry } from './idlecompact.js'
+import { clearLimited, markLimited, refusedDelay, startModel } from './limitpolicy.js'
 import { capsFromInit, discoverLive, mergeCaps } from './caps.js'
 import { cachedPct, ctxOf, partsOf, usageTokens, windowFor } from './ctxcalc.js'
 import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOptions, settingsGrantBypass } from './ccopts.js'
@@ -139,8 +141,14 @@ interface Live {
   retries?: number
   retryTimer?: NodeJS.Timeout
   limitTimer?: NodeJS.Timeout
+  compactTimer?: NodeJS.Timeout
   /** Ends the usage-limit wait now (the timer calls it too). */
   liftLimit?: (early: boolean) => void
+  /** Turns the provider refused again right after a limit lifted (retry.ts refusedDelay), and whether the turn now running is such a resumed one. */
+  limitTries?: number
+  afterLimit?: boolean
+  /** The current limit wait is a snooze: nothing is sent at the reset time; the owner resumes. */
+  snoozed?: boolean
   /** A crash restart is waiting out its backoff: messages are queued for the new process. */
   respawn?: () => void
   /** Waiting for a computer that is offline: drops the subscription to its next hello. */
@@ -719,8 +727,14 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
 }
 function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean): void {
   const s = l.rec
-  const at = err && !byOwner && !l.pty && isUsageLimit(err) ? resetAt(err, clock.now()) : undefined
-  if (at) return pauseUntilReset(ctx, l, at)
+  const limited = !!err && !byOwner && !l.pty && isUsageLimit(err)
+  const mode = ctx.settings.get().codeLimitRecovery
+  let at = limited && mode !== 'off' ? resetAt(err!, clock.now()) : undefined
+  if (limited && mode !== 'off' && !at && l.afterLimit) { // a turn sent right after the limit lifted was refused again: 2, 5, 15 minutes
+    const d = refusedDelay(l.limitTries ?? 0)
+    if (d !== undefined) { l.limitTries = (l.limitTries ?? 0) + 1; at = clock.now() + d }
+  }
+  if (at) { markLimited(s.engine ?? 'claude-code', at); return pauseUntilReset(ctx, l, at, mode === 'snooze') }
   clearTimeout(l.steerEnd) // a result the owner's interrupt caused must not leave an older timer to close the session later
   l.steerEnd = undefined
   if (!byOwner) dropInCli(ctx, l, false) // an owner Stop leaves them: the CLI runs its queue as the next turn, and the echo clears each bubble
@@ -897,8 +911,10 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   delete s.step
   delete l.toolSince
   l.retries = 0
+  l.limitTries = 0; l.afterLimit = false; clearLimited(s.engine ?? 'claude-code')
   endProblem(ctx, s) // a turn that ended cleanly closes a restart or a provider error
   l.idleAt = clock.now()
+  armIdleCompact(ctx, l)
   delete l.bgWait; clearTimeout(l.bgTimer); l.bgTimer = undefined
   settleForeground(ctx, l)
   const bg = heldTasks(l).length
@@ -912,6 +928,20 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
     return shut(l)
   }
   sealThen(ctx, l, () => { setState(ctx, s, 'idle'); if (!flushQueued(ctx, l)) env.report(ctx, s, 'finished its turn') })
+}
+
+/** "Before the cache expires" compaction: a minute before the idle session's prompt cache lapses, a long one is compacted so the next message does not re-read it all. */
+function armIdleCompact(ctx: Ctx, l: Live): void {
+  clearTimeout(l.compactTimer)
+  const s = l.rec
+  if (ctx.settings.get().codeIdleCompaction !== 'before-expiry') return
+  l.compactTimer = setTimeout(() => {
+    l.compactTimer = undefined
+    if (l.done || !compactBeforeExpiry({ mode: ctx.settings.get().codeIdleCompaction, engine: s.engine, tokens: s.context?.tokens, idle: s.state === 'idle' && s.live })) return
+    sayLog(ctx, s, 'Compacting the long context before its cache expires')
+    void steer(ctx, s.id, '/compact', 'next').catch(() => undefined)
+  }, Math.round(BEFORE_EXPIRY_MS * timing.retryScale))
+  l.compactTimer.unref?.()
 }
 
 /** Running tasks the CLI itself holds in the background. A foreground subagent also sends task_started, and one that never gets its notification (aborted, interrupted) must not hold a session open. With no level yet, every running task counts. */
@@ -1074,29 +1104,40 @@ function retryInPlace(ctx: Ctx, l: Live, err: string): boolean {
 }
 
 /** The turn hit a usage or rate limit that says when it lifts: hold the live session as `waiting` and send it on at that time. The owner stopping or messaging it cancels the wait. */
-function pauseUntilReset(ctx: Ctx, l: Live, at: number): void {
+function pauseUntilReset(ctx: Ctx, l: Live, at: number, snooze = false): void {
   const s = l.rec
   const day = new Date(at).toDateString() === new Date(clock.now()).toDateString() ? '' : `${new Date(at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ` // a weekly limit resets days away: say which day
   const when = `${day}${hhmm(at)}`
   clearTimeout(l.steerEnd); l.steerEnd = undefined
   delete s.error; delete s.waiting; delete l.base
-  setNotice(ctx, s, { kind: 'info', text: `Usage limit reached. Resumes at ${when}` })
+  l.snoozed = snooze
+  setNotice(ctx, s, { kind: 'info', text: snooze ? `Usage limit reached. Snoozed until ${when}` : `Usage limit reached. Resumes at ${when}` })
   ctx.audit.log('claude_code_limit_wait', s.agentId, { sessionId: s.id, resumeAt: at })
-  s.step = `Resumes at ${when}`
+  s.step = snooze ? `Snoozed until ${when}` : `Resumes at ${when}`
   l.liftLimit = (early) => {
     clearTimeout(l.limitTimer)
     l.limitTimer = undefined
     l.liftLimit = undefined
     if (l.done || l.interrupted || ctx.settings.get().halted) return // stopped, or Stop all, while it waited
     clearNotice(s)
-    sayLog(ctx, s, early ? 'Resumed by the owner before the limit lifted' : 'Usage limit lifted: continuing')
+    l.snoozed = false
+    l.afterLimit = true
+    sayLog(ctx, s, early && clock.now() < at ? 'Resumed by the owner before the limit lifted' : early ? 'Resumed by the owner' : 'Usage limit lifted: continuing')
     s.step = 'Thinking'
     l.activeAt = clock.now()
     l.seq = (l.seq ?? 0) + 1
     setState(ctx, s, 'running')
     l.input.push(userMsg(CONTINUE_AFTER_PAUSE))
   }
-  l.limitTimer = setTimeout(() => l.liftLimit?.(false), Math.round((at - clock.now()) * timing.retryScale))
+  l.limitTimer = setTimeout(() => {
+    if (!l.snoozed) return l.liftLimit?.(false)
+    clearLimited(s.engine ?? 'claude-code')
+    setNotice(ctx, s, { kind: 'info', text: 'Usage limit lifted. Resume when you are ready' })
+    s.step = 'Limit lifted'
+    save(ctx, s, true)
+    l.limitTimer = setTimeout(() => undefined, 7 * 86_400_000) // still held: Resume now or a message ends it
+    l.limitTimer.unref?.()
+  }, Math.round((at - clock.now()) * timing.retryScale))
   l.limitTimer.unref?.()
   setState(ctx, s, 'waiting')
 }
@@ -1125,7 +1166,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   if (s.elicit) delete s.elicit
   if (l.partial !== undefined) { delete l.partial; codeBus.emit('partial', s.id, null) }
   clearTimeout(l.steerEnd); clearTimeout(l.bgTimer); l.bgWait = false
-  clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); clearTimeout(l.healthyTimer); l.respawn = undefined; l.unwait?.(); l.unwait = undefined
+  clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); clearTimeout(l.compactTimer); clearTimeout(l.healthyTimer); l.respawn = undefined; l.unwait?.(); l.unwait = undefined
   if (state === 'stopped') (delete s.error, forgetRestarts(s.id))
   if (state !== 'failed') endProblem(ctx, s) // a stop or a clean end closes the problem (a failure keeps its own line) // a stale trust-prompt or start error does not describe a session the owner stopped
   denyWaiting(ctx, s)
@@ -1616,6 +1657,8 @@ function startsAway(ctx: Ctx, o: { machineId?: string; repoId: string; scratch?:
 }
 async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: string): Promise<Rec> {
   const engine = o.engine ?? pickEngine(ctx, o.agentId, { remote: startsAway(ctx, o) }) // throws when the chosen engine is not available (on another computer: when its plugin is off)
+  const autoCompactAt = ctx.settings.get().codeAutoCompact || undefined // the owner's auto-compact threshold, unless the start named its own
+  const start = startModel({ model: o.model, engine, fallback: ctx.settings.get().codeFallbackModel, now: clock.now() }) // the fallback model while the plan is out of usage
   const prof = o.profile && o.profile !== 'default' ? getProfile(ctx, engine, o.profile) : undefined
   if (o.profile && o.profile !== 'default' && !prof) throw new HttpError(400, `No such ${CODE_ENGINE_LABELS[engine]} account`)
   let repo = o.scratch ? undefined : repoOf(ctx, o.repoId)
@@ -1671,7 +1714,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(o.cc && engine === 'claude-code' ? { cc: o.cc } : {}), ...(o.bypass ? { bypassPermissions: true as const } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
+    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(start.model ? { model: start.model } : {}), ...(start.usingFallback ? { usingFallback: start.usingFallback } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(engine === 'claude-code' && (o.cc || autoCompactAt) ? { cc: { ...o.cc, ...(autoCompactAt && o.cc?.autocompact === undefined ? { autocompact: autoCompactAt } : {}) } } : {}), ...(o.bypass ? { bypassPermissions: true as const } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   // A start refused after its worktree was made (over budget, a clash) leaves no record, so nothing would ever list that worktree: take it back. Unforced: git keeps anything it could lose.
@@ -1872,6 +1915,9 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   l.idleAt = clock.now()
   await new Promise<void>((done) => sealThen(ctx, l, () => { setState(ctx, s, 'idle'); if (!ctx.settings.get().halted) flushQueued(ctx, l); done() }, done)) // messages the owner queued still go out as the next turn (not after Stop all)
 }
+
+/** When the live session last went idle, if it is idle. */
+export const idleSinceOf = (ctx: Ctx, id: string): number | undefined => livesOf(ctx).get(id)?.idleAt
 
 /** The owner ends a usage-limit wait early ("Resume now"): the held turn goes out at once. */
 export function resumeNow(ctx: Ctx, id: string): void {
