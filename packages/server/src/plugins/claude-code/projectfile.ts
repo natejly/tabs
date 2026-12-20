@@ -42,13 +42,26 @@ export function parseProjectFile(text: string): ProjectAction[] {
   return File.parse({ actions: out }).actions
 }
 
-export function readProjectFile(repoPath: string): ProjectAction[] {
+function projectFileText(repoPath: string): string {
   try {
     const f = path.join(repoPath, PROJECT_FILE)
-    if (fs.lstatSync(f).isSymbolicLink() || fs.statSync(f).size > MAX_FILE) return []
-    return parseProjectFile(fs.readFileSync(f, 'utf8'))
-  } catch { return [] }
+    if (fs.lstatSync(f).isSymbolicLink() || fs.statSync(f).size > MAX_FILE) return ''
+    return fs.readFileSync(f, 'utf8')
+  } catch { return '' }
 }
+
+export function readProjectFile(repoPath: string): ProjectAction[] { return parseProjectFile(projectFileText(repoPath)) }
+
+/** `worktreeLayout`: shell commands that build (`create`) and tear down (`remove`) a session's workspace. Run only after the owner approved the exact strings (wtlayout.ts). */
+export interface WorktreeLayout { create?: string; remove?: string }
+const Layout = z.object({ create: z.string().trim().min(1).max(2000).optional(), remove: z.string().trim().min(1).max(2000).optional() })
+export function parseLayout(text: string): WorktreeLayout {
+  try {
+    const p = Layout.safeParse((JSON.parse(text) as { worktreeLayout?: unknown } | null)?.worktreeLayout)
+    return p.success ? { ...(p.data.create ? { create: p.data.create } : {}), ...(p.data.remove ? { remove: p.data.remove } : {}) } : {}
+  } catch { return {} }
+}
+export const readWorktreeLayout = (repoPath: string): WorktreeLayout => parseLayout(projectFileText(repoPath))
 
 /** The first localhost URL a command printed (`http://localhost:5173`, `127.0.0.1:3000`, `[::1]:8080`), or undefined. */
 export function detectPreviewUrl(out: string): string | undefined {

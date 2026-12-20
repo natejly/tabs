@@ -1,0 +1,15 @@
+# UNVERIFIED winget manifest template. There is no Windows build of Tabs yet (scripts/package.mjs builds macOS and Linux only), so nothing can be submitted.
+PackageIdentifier: Natejly.Tabs
+PackageVersion: 0.0.0
+PackageLocale: en-US
+Publisher: natejly
+PackageName: Tabs
+License: Proprietary
+ShortDescription: Bots and coding agents in one window
+Installers:
+  - Architecture: x64
+    InstallerType: nsis
+    InstallerUrl: https://github.com/natejly/tabs/releases/download/v0.0.0/Tabs-Setup-0.0.0.exe
+    InstallerSha256: REPLACE_WITH_RELEASE_SHA256
+ManifestType: singleton
+ManifestVersion: 1.6.0

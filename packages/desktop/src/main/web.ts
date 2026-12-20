@@ -3,16 +3,19 @@ import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync
 import { dataFile } from './paths'
 import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails } from './webGuard'
 import { installWebZoom } from './webZoom'
 import { displayMediaRequest, permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
+import { DEFAULT_PROFILE, profileOfPartition } from '../shared/webProfiles'
+import { profileKnown } from './webProfiles'
 import { parsePageUrl } from '../shared/htmlPage'
 import { isHtmlSession } from './htmlPages'
 import { isPreviewOrigin } from '../shared/previewUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
+import { cleanStyleValue, STYLE_MAX, styleJs } from '../shared/styleTweak'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { boundComponent, boundHover, boundPick, pickJs, reactJs, type PickBox, type PickedElement } from '../shared/pickElement'
 import { remoteServer, serverToken, serverUrl } from './server'
@@ -39,7 +42,10 @@ const botSessions = new WeakSet<Session>()
 export const isBotSession = (s: Session): boolean => botSessions.has(s)
 /** Sessions of the previews a Bot opened (`agentpreview:<id>`), added by main/preview.ts when it locks one. */
 export const agentPreviewSessions = new WeakSet<Session>()
-export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s)
+/** Owner sessions of the Private profile and the named profiles: guarded like the Default one, but their visits never feed address suggestions. */
+const profileSessions = new WeakSet<Session>()
+export const isProfileSession = (s: Session): boolean => profileSessions.has(s)
+export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s) || profileSessions.has(s)
 
 /** Guests whose focus is in a text field (preload/popupGesture.ts reports it): ⌘I/U/K stay with the page there. */
 const editing = new Set<number>()
@@ -47,10 +53,11 @@ export function installWebGuard(appUrls: () => string[]): void {
   installPopupIpc()
   ipcMain.on('web:editing', (e, on: unknown) => { if (on === true) editing.add(e.sender.id); else editing.delete(e.sender.id) })
   const locked = new WeakSet<Session>() // each session (the owner's, and one per Bot) is configured once
-  const lock = (ses: Session, bot: boolean, botId?: string | null) => {
+  const lock = (ses: Session, bot: boolean, botId?: string | null, profile = false) => {
     if (locked.has(ses)) return
     locked.add(ses)
     if (bot) botSessions.add(ses)
+    if (profile) profileSessions.add(ses)
     ses.setUserAgent(chromeUA(ses.getUserAgent(), app.getName())) // a plain Chrome UA: Electron/ and app tokens make WhatsApp Web and Google sign-in refuse the browser
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/popupGesture.cjs'), matches: ['http://*/*', 'https://*/*'] }) // trusted clicks and keys, so a popup from a click can be told from one a page opened alone (main/popups.ts)
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/googleSignin.cjs'), matches: ['https://accounts.google.com/*'] }) // Google sign-in only (the script re-checks the host): Electron's empty window.chrome is what it rejects
@@ -69,16 +76,17 @@ export function installWebGuard(appUrls: () => string[]): void {
       if (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL())) return item.cancel()
       const dir = app.getPath('downloads')
       const name = downloadName(item.getFilename(), (n) => existsSync(join(dir, n)) || isReserved(join(dir, n)))
-      item.setSavePath(join(dir, name))
-      trackDownload(item, join(dir, name))
-      item.once('done', (_ev, state) => { if (host && !host.isDestroyed()) host.send('web:download', { name, ok: state === 'completed' }) }) // never opened
+      trackDownload(item, join(dir, name)) // sets the save path itself, or asks the owner where (main/downloads.ts)
+      item.once('done', (_ev, state) => { if (state === 'cancelled' && !item.getSavePath()) return; if (host && !host.isDestroyed()) host.send('web:download', { name: basename(item.getSavePath() || name), ok: state === 'completed' }) }) // never opened
     })
   }
   app.on('web-contents-created', (_e, wc) => {
     wc.on('will-attach-webview', (e, prefs, params) => {
       if (!isWebPartition(params.partition)) return // the Preview guard handles its own
       if (!guardWebAttach(prefs as unknown as Record<string, unknown>, params)) return e.preventDefault()
-      lock(session.fromPartition(params.partition!), params.partition !== WEB_PARTITION, botOfPartition(params.partition))
+      const prof = profileOfPartition(params.partition)
+      if (prof && !profileKnown(prof)) return e.preventDefault() // a removed profile's tab does not reopen its session
+      lock(session.fromPartition(params.partition!), !prof, botOfPartition(params.partition), !!prof && prof !== DEFAULT_PROFILE)
     })
     const file = wc.getType() === 'webview' && isHtmlSession(wc.session) // an HTML file shown as a page (main/htmlPages.ts): guarded like an owner tab, but it never leaves its own file origin
     const guest = wc.getType() === 'webview' && (isWebSession(wc.session) || file)
@@ -111,14 +119,15 @@ export function installWebGuard(appUrls: () => string[]): void {
     installWebZoom(wc, isBotSession(wc.session)) // ⌘= ⌘+ ⌘- ⌘0, Ctrl+wheel, pinch, per-site levels (a popup too)
     if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
-    if (!isBotSession(wc.session) && !file) { // a file page and a Bot's visits and favicons never feed the owner's autocomplete
+    if (!isBotSession(wc.session) && !isProfileSession(wc.session) && !file) { // a file page, a Private or named profile's and a Bot's visits and favicons never feed the owner's autocomplete
       wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
       wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle()) })
       wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
       wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
     }
     wc.on('before-input-event', (e, input) => {
-      if (!forwardsKey(input, process.platform === 'darwin', !isBotSession(wc.session))) return
+      const stopKey = input.type === 'keyDown' && input.key === 'Escape' && !input.shift && !input.alt && !input.control && !input.meta && !isBotSession(wc.session) && wc.isLoading() // Esc stops a load, as Chrome (only while one runs, so a page keeps Esc otherwise)
+      if (!stopKey && !forwardsKey(input, process.platform === 'darwin', !isBotSession(wc.session))) return
       if (editing.has(wc.id) && !input.shift && !input.alt && /^([iuk]|Arrow(Left|Right))$/i.test(input.key)) return // ⌘I/U/K are italic, underline and link in a rich-text field, ⌘←/→ move the caret: the page keeps them while a field has focus
       const host: WebContents | null = wc.hostWebContents
       if (!host || host.isDestroyed()) return
@@ -242,6 +251,27 @@ export async function webShot(guestId: number, x: number, y: number, w: number, 
     const img = await wc.capturePage({ x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) })
     const s = img.getSize()
     return s.width && s.height ? { ok: true, png: img.toPNG().toString('base64'), width: s.width, height: s.height } : { ok: false }
+  } catch { return { ok: false } }
+}
+
+/**
+ * Live style tweaks while the owner annotates (P91). Same guard as the pick: an app-window sender and a page the owner is looking at. Only an allowed property with a value that fits its kind is applied (shared/styleTweak.ts);
+ * the page is told nothing but a style change, and the strings that come back are bounded plain text. `revert` puts every inline value back (Cancel).
+ */
+export async function webStyle(guestId: number, mode: 'read' | 'set' | 'revert', selector?: unknown, property?: unknown, value?: unknown): Promise<{ ok: true; values: Record<string, string>; previous?: string } | { ok: false }> {
+  const wc = pickGuest(guestId, 0, 0)
+  if (!wc) return { ok: false }
+  const sel = typeof selector === 'string' && selector.length <= STYLE_MAX.selector ? selector : ''
+  if (mode !== 'revert' && !sel) return { ok: false }
+  const prop = typeof property === 'string' ? property : '', val = mode === 'set' ? cleanStyleValue(prop, value) : ''
+  if (mode === 'set' && val === null) return { ok: false }
+  try {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const raw = await Promise.race([wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: styleJs(mode, sel, prop, val ?? '') }]), new Promise<null>((r) => { timer = setTimeout(() => r(null), 2000) })]).finally(() => clearTimeout(timer)) as { values?: unknown; previous?: unknown } | null
+    if (!raw || typeof raw.values !== 'object' || !raw.values) return { ok: false }
+    const values: Record<string, string> = {}
+    for (const [k, v] of Object.entries(raw.values as Record<string, unknown>)) if (typeof v === 'string' && k.length < 32) values[k] = v.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, STYLE_MAX.value)
+    return { ok: true, values, ...(typeof raw.previous === 'string' ? { previous: raw.previous.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, STYLE_MAX.value) } : {}) }
   } catch { return { ok: false } }
 }
 

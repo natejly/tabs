@@ -17,7 +17,7 @@ import { enqueue, flushQueue, isOffline, readQueue } from './offlineQueue'
 import { showToast } from '../../../lib/toast'
 import { ActiveSessions } from './ActiveSessions'
 import { activeSessions, isActive } from './active'
-import { canPurge, deleteSession } from './deleteSession'
+import { canPurge, deleteSession, hasWorktree } from './deleteSession'
 import { ImportPane } from './ImportPane'
 import { UnsentDrafts } from './UnsentDrafts'
 import { isUnread } from './pills'
@@ -26,6 +26,7 @@ import { byDate, byProject, inScope, rangeIds, recent, scopeOptions, snippetPart
 import { copyText, copyPr, groupMany, markUnread, pinMany, regenTitles, settleMany, currentSessionId } from './actions'
 import { Capped, groupMark, ProjectMark, SectionHead } from './Folders'
 import { GroupDialog, NameDialog } from './Dialogs'
+import { TagsDialog } from '../../../components/TagsDialog'
 import { useListPrefs } from './listPrefs'
 import { pushUndo } from '../../../lib/undoStack'
 import './sessions.css'
@@ -128,6 +129,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const anchor = useRef<string | undefined>(undefined)
   const [menu, setMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null)
   const [renaming, setRenaming] = useState<CodeSession | null>(null)
+  const [tagging, setTagging] = useState<CodeSession | null>(null)
   const [groupDlg, setGroupDlg] = useState<{ group?: CodeGroup; ids?: string[] } | null>(null)
   const [pendingGroup, setPendingGroup] = useState<CodeGroup | null>(null) // "New session in group": the next start joins it
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => { try { return new Set<string>(JSON.parse(localStorage.getItem('boathouse.sessions.collapsed') ?? '[]')) } catch { return new Set() } })
@@ -184,12 +186,13 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const [delBusy, setDelBusy] = useState(false)
   const [delErr, setDelErr] = useState<string | null>(null)
   const [purge, setPurge] = useState(false) // asked each time, never remembered
-  const askDelete = (ss: CodeSession[]) => { setDelErr(null); setPurge(false); setDel(ss) }
+  const [dropWt, setDropWt] = useState(true)
+  const askDelete = (ss: CodeSession[]) => { setDelErr(null); setPurge(false); setDropWt(true); setDel(ss); void codeApi.config().then((c) => setDropWt(c.deleteWorktreeWithThread !== 'never')).catch(() => {}) }
   const remove = async (ss: CodeSession[]) => {
     setDelBusy(true); setDelErr(null)
     try {
       for (const s of ss) {
-        await deleteSession(s.id, purge && canPurge(s))
+        await deleteSession(s.id, purge && canPurge(s), hasWorktree(s) ? dropWt : undefined)
         for (const i of stageGet().items) if (i.kind === 'code' && i.ref === s.id) stageDispatch({ t: 'close', id: i.id }) // its open tab goes with it
       }
       setDel(null); setSel(new Set()); void load()
@@ -230,7 +233,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     const settle = ss.some((s) => !s.settledAt)
     const run = (p: Promise<unknown>) => void p.catch(fail)
     const items: MenuEntry[] = []
-    if (one) items.push({ label: 'Open beside', icon: 'panel', onSelect: () => openCode(one, agent.id, true) }, { label: 'Rename', icon: 'edit', shortcut: 'F2', onSelect: () => setRenaming(one) })
+    if (one) items.push({ label: 'Open beside', icon: 'panel', onSelect: () => openCode(one, agent.id, true) }, { label: 'Rename', icon: 'edit', shortcut: 'F2', onSelect: () => setRenaming(one) }, { label: 'Tags…', icon: 'tag', disabled: !!one.peer, onSelect: () => setTagging(one) })
     items.push(
       { label: ss.length > 1 ? `Regenerate titles${n}` : 'Regenerate title', onSelect: () => run(regenTitles(mutable, load)) },
       { label: anyRead ? `Mark unread${n}` : `Mark read${n}`, icon: 'bell', onSelect: () => run(markUnread(ss, anyRead, load)) },
@@ -358,6 +361,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
         </div>
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} label="Session actions" items={menuItems(menu.ids.map((id) => byId.get(id)).filter((s): s is CodeSession => !!s))} onClose={() => setMenu(null)} />}
+      {tagging && <TagsDialog title={`Tags for "${tagging.title}"`} initial={tagging.tags ?? []} onClose={() => setTagging(null)} run={(t) => codeApi.tags(tagging.id, t).then(load)} />}
       {renaming && <NameDialog title="Rename session" initial={renaming.title} cta="Rename" onClose={() => setRenaming(null)} run={(t) => codeApi.rename(renaming.id, t).then(load)} />}
       {groupDlg && (
         <GroupDialog group={groupDlg.group} onClose={() => setGroupDlg(null)} run={async (name, color) => {
@@ -368,7 +372,13 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       )}
       {del && (
         <Dialog role="alertdialog" size="sm" title={del.length === 1 ? `Delete "${del[0]!.title}"?` : `Delete ${del.length} sessions?`} onClose={() => setDel(null)} footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delBusy} onClick={() => void remove(del)} data-testid="ss-delete-confirm">Delete</Button></>}>
-          <p>{del.length === 1 ? 'The session and its transcript are removed.' : 'The sessions and their transcripts are removed.'} This cannot be undone. {del.length === 1 ? 'Its worktree folder and branch stay' : 'Their worktree folders and branches stay'} on disk.</p>
+          <p>{del.length === 1 ? 'The session and its transcript are removed.' : 'The sessions and their transcripts are removed.'} This cannot be undone.</p>
+          {del.some(hasWorktree) && (
+            <>
+              <Checkbox checked={dropWt} onChange={setDropWt} label={del.length === 1 ? 'Also remove its worktree and branch' : 'Also remove their worktrees and branches'} data-testid="ss-delete-worktree" />
+              <p className="hint ss-purge-hint">Only when nothing would be lost: a worktree with uncommitted changes, unpushed commits or another session in it stays. Change the default in Settings, Coding.</p>
+            </>
+          )}
           {del.some(canPurge) && (
             <>
               <Checkbox checked={purge} onChange={setPurge} label="Also delete Claude Code's own transcript" data-testid="ss-delete-purge" />

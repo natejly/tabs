@@ -24,6 +24,11 @@ import { PlanCard } from './PlanCard'
 import { codeApi } from '../api'
 import { tabApi } from './api'
 import { RewindDialog } from './RewindDialog'
+import { openSession } from './Handoff'
+import { limitUntil } from '../status'
+import { on } from '../../../lib/bus'
+import { TurnRail } from './TurnRail'
+import { activeMark, turnMarks } from './turnRail'
 import { keepScroll, keptScroll } from './viewKeep'
 import { CodingFind } from './CodingFind'
 import { FindTarget } from './FindTarget'
@@ -91,7 +96,9 @@ export function Rows(p: RowsProps) {
           : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent" data-seq={b.seq}><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> <Clipped text={b.text} /></p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
           : b.kind === 'plan' ? (!devMode && (b.status === 'accepted' || b.status === 'rejected' || b.status === 'answered') ? null /* answered: the card leaves, like a chat card (lib/visibility isSettledCard) */ : <div key={b.seq} data-seq={b.seq} style={{ display: 'contents' }}><PlanCard s={session} row={b} text={b.text} onDone={onPlanDone} /></div>)
           : b.kind === 'turn' ? <TurnEnd key={b.seq} row={b} rw={p.rw} sessionId={sessionId} />
-          : b.kind === 'divider' ? <div key={b.seq} className="ct-divider" role="separator" data-testid="ct-divider" data-seq={b.seq}><span>{b.text}</span>{b.detail && <span className="ct-divider-detail">{b.detail}</span>}</div>
+          : b.kind === 'divider' ? <div key={b.seq} className="ct-divider" role="separator" data-testid="ct-divider" data-seq={b.seq}><span>{b.text}</span>{b.detail && <span className="ct-divider-detail">{b.detail}</span>}
+            {(b.open || (b.openParent && session.delegatedBy)) && <Button variant="ghost" size="sm" className="ct-divider-act" data-testid="ct-divider-open" onClick={() => openSession((b.open ?? session.delegatedBy)!, session.agentId, b.detail?.split(' \u00b7 ')[0] || b.text, true)}>Open chat</Button>}
+            {b.limit && sessionId && limitUntil(session) && p.items.findLast((i) => i.kind === 'row' && i.row.kind === 'divider' && i.row.limit)?.seq === b.seq && <Button variant="ghost" size="sm" className="ct-divider-act" data-testid="ct-divider-resume" onClick={() => { void codeApi.resumeNow(sessionId) }}>Resume now</Button>}</div>
           : b.kind === 'task' ? (b.detail ? <details key={b.seq} className="ct-line task" data-seq={b.seq}><summary>{visible(b.text)}</summary><pre className="ct-task-detail">{visible(capped(b.detail, 4000))}</pre></details> : <p key={b.seq} className="ct-line task" data-seq={b.seq}>{visible(b.text)}</p>)
           : b.kind === 'media' ? (sessionId ? <MediaRow key={b.seq} sessionId={sessionId} items={b.items} caption={b.caption} /> : null)
           : b.kind === 'mcpapp' ? (sessionId ? <McpAppCard key={b.seq} data={{ ref: b.ref, title: b.title, base: `/api/claude-code/sessions/${encodeURIComponent(sessionId)}/mcp-app` }} state="done" createdAt={0} act={async () => false} /> : null)
@@ -199,6 +206,37 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
     if (t !== undefined) b.scrollTo({ top: b.scrollTop + t, behavior: 'smooth' })
     else if (dir > 0) b.scrollTo({ top: b.scrollHeight, behavior: 'smooth' })
   }
+  const marks = useMemo(() => turnMarks(rows), [rows])
+  const [onMark, setOnMark] = useState(0)
+  const wantJump = useRef<number | null>(null)
+  const scrollToTurn = (seq: number, smooth: boolean): boolean => {
+    const b = box.current, el = b?.querySelector<HTMLElement>(`.ct-owner[data-seq="${seq}"]`)
+    if (!b || !el) return false
+    b.scrollTo({ top: b.scrollTop + el.getBoundingClientRect().top - b.getBoundingClientRect().top, behavior: smooth ? 'smooth' : 'auto' })
+    return true
+  }
+  /** A mark on the rail (or a step): scroll to that owner message, drawing the rows above first when the window dropped them. */
+  const jumpMark = (i: number, smooth = false) => {
+    const m = marks[i]
+    if (!m) return
+    stick.current = false
+    setOnMark(i)
+    if (scrollToTurn(m.seq, smooth)) return
+    const at = holder(all, m.seq)
+    if (at >= 0) { wantJump.current = m.seq; setLimit(all.length - at) }
+  }
+  useLayoutEffect(() => { if (wantJump.current !== null) { const q = wantJump.current; wantJump.current = null; scrollToTurn(q, false) } }, [limit]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { // the mark the view is on follows the scroll
+    const b = box.current
+    if (!b || marks.length < 2) return
+    let raf = 0
+    const read = () => { raf = 0; const top = b.getBoundingClientRect().top; setOnMark(activeMark(marks.map((m) => { const el = b.querySelector<HTMLElement>(`.ct-owner[data-seq="${m.seq}"]`); return el ? el.getBoundingClientRect().top - top : -1e9 }))) }
+    const sched = () => { if (!raf) raf = requestAnimationFrame(read) }
+    b.addEventListener('scroll', sched, { passive: true })
+    sched()
+    return () => { b.removeEventListener('scroll', sched); if (raf) cancelAnimationFrame(raf) }
+  }, [marks, limit])
+  useEffect(() => on('code:step-turn', (d) => { const x = d as { dir: -1 | 1; done?: boolean } | undefined; if (x && wrap.current?.offsetParent && !x.done) { stepTurn(x.dir); x.done = true } }), []) // eslint-disable-line react-hooks/exhaustive-deps -- the bindable Previous turn / Next turn keys (Settings > Keybindings)
   const hasFork = !!onFork
   const lastTurn = useMemo(() => rows.filter((r) => r.kind === 'turn').pop()?.seq, [rows])
   const rw = useMemo(() => (settledNow && (points.length || none) ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: (turn: number) => setRewindTurn({ turn }), onEdit: (turn: number, text: string) => setRewindTurn({ turn, edit: text }), ...(hasFork ? { onFork: fork } : {}), ...(none ? { none } : {}), lastSeq: lastTurn } : undefined), [settledNow, points, none, ranges, hasFork, fork, lastTurn])
@@ -223,7 +261,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
         {drawn}
         {partial ? <PartialRow text={partial} /> : null}
         {sendNow && <div className="ct-owner ct-queue-row" data-testid="ct-queue"><Button size="sm" className="ct-queue-now" data-testid="ct-send-now" tip={fg ? 'Send it now: it stops the agents running and interrupts the step' : 'Send it now: it interrupts the step that is running'} aria-label={fg ? `Send now (stops ${agentCount(fg)})` : undefined} disabled={sendNow.busy} onClick={sendNow.run}>{fg ? `Send now (stops ${agentCount(fg)})` : 'Send now'}</Button></div>}
-        {lb && sessionId && <Lightbox sessionId={sessionId} items={lb.items} index={lb.index} opener={lb.opener} onIndex={(i) => setLb({ ...lb, index: i })} onClose={() => setLb(null)} />}
+        {lb && sessionId && <Lightbox sessionId={sessionId} agentId={session.agentId} items={lb.items} index={lb.index} opener={lb.opener} onIndex={(i) => setLb({ ...lb, index: i })} onClose={() => setLb(null)} />}
         {rewindTurn !== null && sessionId && <RewindDialog id={sessionId} turn={rewindTurn.turn} edit={rewindTurn.edit} onClose={() => setRewindTurn(null)} onDone={() => { setRewindTurn(null); onPlanDone() }} />}
         <div ref={end} />
       </div>
@@ -231,6 +269,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
       </RowSession.Provider>
       </FindTarget.Provider>
     </div>
+    {marks.length >= 2 && <TurnRail marks={marks} active={Math.min(onMark, marks.length - 1)} onJump={(i) => jumpMark(i)} />}
     {turnRows >= 2 && <div className="ct-turnnav" role="group" aria-label="Turn navigation">
       <Button variant="ghost" size="sm" icon="chevron" className="ct-turnnav-prev" data-testid="ct-prev-turn" aria-label="Previous turn" tip="Previous turn" onClick={() => stepTurn(-1)} />
       <Button variant="ghost" size="sm" icon="chevron" className="ct-turnnav-next" data-testid="ct-next-turn" aria-label="Next turn" tip="Next turn" onClick={() => stepTurn(1)} />

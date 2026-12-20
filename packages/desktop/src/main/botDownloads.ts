@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { downloadName } from './webGuard'
 import { BLOCKED, BotNotes, downloadNote } from '../shared/botNotes'
+import { serverToken, serverUrl } from './server'
 import { MAX_PENDING_PROMPTS, addBotDownload, botDownloadPrompt, botDownloadRefusal, type BotDownload } from '../shared/botDownloads'
 
 /**
@@ -14,6 +15,17 @@ let asking = 0
 /** What the Bot has not been told yet about its downloads (Boathouse.notes drains it). */
 export const botNotes = new BotNotes()
 
+/** Downloads waiting for the owner or being written, per Bot: what `downloads` reports as in progress, and what the Bot may cancel by name. */
+const live = new Map<string, Map<DownloadItem, string>>()
+const track = (agentId: string, item: DownloadItem): void => { (live.get(agentId) ?? live.set(agentId, new Map()).get(agentId)!).set(item, item.getFilename()) }
+const untrack = (agentId: string, item: DownloadItem): void => { live.get(agentId)?.delete(item) }
+export const botActiveOf = (agentId: string): { name: string; received: number; total: number; waiting: boolean }[] =>
+  [...(live.get(agentId) ?? [])].map(([it, name]) => ({ name, received: it.getReceivedBytes(), total: Math.max(0, it.getTotalBytes()), waiting: it.isPaused() }))
+/** Cancels the Bot's own in-progress download of that name (not yet saved ones included). True when one was. */
+export function cancelBotDownload(agentId: string, name: string): boolean {
+  for (const [it, n] of live.get(agentId) ?? []) if (n === name) { try { it.cancel() } catch { /* done */ } return true }
+  return false
+}
 export const botDownloadsOf = (agentId: string): BotDownload[] => done.get(agentId) ?? []
 
 export function offerBotDownload(item: DownloadItem, agentId: string, wc: WebContents | undefined): void {
@@ -29,17 +41,29 @@ export function offerBotDownload(item: DownloadItem, agentId: string, wc: WebCon
   item.setSavePath(path)
   item.pause() // nothing is written until the owner says yes
   asking++
+  track(agentId, item)
   botNotes.push(agentId, downloadNote('asked', item.getFilename()))
-  const { message, detail } = botDownloadPrompt(item.getFilename(), host, total)
-  const parent = (wc?.hostWebContents && BrowserWindow.fromWebContents(wc.hostWebContents)) || BrowserWindow.getAllWindows()[0]
-  const o = { type: 'question' as const, buttons: ['Save', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Bot download', message, detail }
-  void (parent ? dialog.showMessageBox(parent, o) : dialog.showMessageBox(o)).then((r) => {
+  void askOwner(agentId, item.getFilename(), host, total, wc).then((yes) => {
     asking--
-    if (r.response !== 0) { botNotes.push(agentId, downloadNote('declined', item.getFilename())); item.cancel(); return }
+    if (!yes) { untrack(agentId, item); botNotes.push(agentId, downloadNote('declined', item.getFilename())); item.cancel(); return }
     item.resume()
     item.once('done', (_e, state) => {
+      untrack(agentId, item)
       if (state === 'completed') { done.set(agentId, addBotDownload(botDownloadsOf(agentId), { name: path.split('/').pop() ?? 'file', path, size: item.getReceivedBytes(), host, at: Date.now() })); botNotes.push(agentId, downloadNote('saved', item.getFilename())) }
       else { botNotes.push(agentId, downloadNote('failed', item.getFilename())); try { rmSync(path, { force: true }) } catch { /* never written */ } }
     })
-  }, () => { asking--; item.cancel() })
+  }, () => { asking--; untrack(agentId, item); item.cancel() })
+}
+
+
+/** The owner's yes: a card in the Bot's chat (server), or, when the server cannot be reached, the native Save/Cancel box. Any error or a timeout is no. */
+async function askOwner(agentId: string, name: string, host: string, total: number, wc: WebContents | undefined): Promise<boolean> {
+  try {
+    const r = await fetch(`${serverUrl()}/api/boathouse-browser/download`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ agentId, name, host, size: total }), signal: AbortSignal.timeout(125_000) })
+    if (r.ok) return ((await r.json().catch(() => null)) as { allow?: unknown } | null)?.allow === true
+  } catch { /* no server: ask here */ }
+  const { message, detail } = botDownloadPrompt(name, host, total)
+  const parent = (wc?.hostWebContents && BrowserWindow.fromWebContents(wc.hostWebContents)) || BrowserWindow.getAllWindows()[0]
+  const o = { type: 'question' as const, buttons: ['Save', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Bot download', message, detail }
+  return (await (parent ? dialog.showMessageBox(parent, o) : dialog.showMessageBox(o))).response === 0
 }

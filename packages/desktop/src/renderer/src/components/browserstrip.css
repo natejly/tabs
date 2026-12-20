@@ -11,6 +11,8 @@
 .bs-ft.t-blue { --tint: var(--gc-blue); } .bs-ft.t-orange { --tint: var(--gc-orange); } .bs-ft.t-amber { --tint: var(--gc-amber); } .bs-ft.t-green { --tint: var(--gc-green); } .bs-ft.t-purple { --tint: var(--gc-purple); } .bs-ft.t-red { --tint: var(--gc-red); } .bs-ft.t-gray { --tint: var(--text-2); }
 .bs-ico { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
 .bs-title { flex: 1; min-width: 0; }
+.bs-prof { flex: none; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--s-2); border-radius: var(--radius-full); background: var(--bg-hover); color: var(--text-2); font-size: var(--t-12); line-height: 16px; }
+.bs-prof[data-private] { background: var(--text); color: var(--surface); }
 .bs-lock { flex: none; display: inline-flex; color: var(--text-3); }
 .bs-x { position: absolute; right: var(--s-1); top: 6px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-3); display: grid; place-items: center; cursor: pointer; opacity: 0; }
 .bs-tab:hover .bs-x, .bs-tab.on .bs-x, .bs-x:focus-visible { opacity: 1; }
@@ -78,10 +80,22 @@ html[data-input='key'] .bs-tab[data-fresh] { animation: none; }
 .bs-spin { width: 14px; height: 14px; box-sizing: border-box; border-radius: var(--radius-full); border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: bs-rot .8s linear infinite; }
 @keyframes bs-rot { to { transform: rotate(360deg); } }
 .bs-sad { display: inline-flex; color: var(--warn); }
-.bs-aud { position: absolute; right: 26px; top: 8px; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-2); display: grid; place-items: center; cursor: pointer; }
+.bs-alerts { position: absolute; right: 26px; top: 8px; display: flex; align-items: center; gap: 2px; }
+.bs-aud { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-2); display: grid; place-items: center; cursor: pointer; }
 .bs-aud:hover { background: var(--glass-fill-hover); color: var(--text); }
 .bs-aud[data-muted] { color: var(--text-3); text-decoration: line-through; opacity: .7; }
 .bs-aud[data-muted]::after { content: ''; position: absolute; width: 14px; height: 1.5px; background: currentColor; transform: rotate(-45deg); }
+.bs-rec { width: 8px; height: 8px; margin: 0 4px; border-radius: var(--radius-full); background: var(--danger, #b3261e); }
+/* Chrome's alert timing: fade in 200 ms, a recording dot pulses twice then stays, fade out 1 s (ease-in) after the 5 s hold (lib/tabLive.ts useAlert). */
+:is(.bs-aud, .bs-rec) { animation: bs-alert-in 200ms ease-out; transition: opacity 1s ease-in; }
+.bs-rec { animation: bs-alert-in 200ms ease-out, bs-pulse 1s ease-in-out 200ms 2; }
+:is(.bs-aud, .bs-rec)[data-phase='fade'] { opacity: 0; }
+@keyframes bs-alert-in { from { opacity: 0; } }
+@keyframes bs-pulse { 50% { opacity: .25; } }
+/* The favicon grows in when a load ends (Chrome's 250 ms): the spinner gives way to the icon. */
+.bs-ico :is(.favicon, .favicon-tile) { animation: bs-grow 250ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
+@keyframes bs-grow { from { transform: scale(.5); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { :is(.bs-aud, .bs-rec, .bs-ico .favicon, .bs-ico .favicon-tile) { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .bs-spin { animation-duration: 2s; } }
 
 /* User tab groups (lib/tabGroups.ts, GroupBubble.tsx). Chrome's nine colours (light and dark); chip 20 tall radius 6, a 2px underline in the colour, the front tab outlined in it. */
@@ -109,3 +123,6 @@ html[data-input='key'] .bs-tab[data-fresh] { animation: none; }
 .top-rail .bs-tab[data-pinned], .bs-tab[data-pinned] { flex: 0 0 64px; width: 64px; min-width: 64px; }
 .bs-tab[data-pinned] .bs-title { display: none; }
 .bs-tab[data-pinned] .bs-body { justify-content: center; padding: 0; }
+/* Multi-selected tabs (shift or cmd-click): a ring in the accent colour over the hover fill. */
+.bs-tab[data-sel] { background: var(--tab-hover-bg); box-shadow: inset 0 0 0 1px var(--accent); }
+.bs-tab[data-sel].on { background: var(--tab-raised-bg); }

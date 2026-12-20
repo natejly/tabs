@@ -36,6 +36,7 @@ const P = {
   copy: 'M5.5 5.5h7v8h-7zM3.5 10.5v-8h7',
   terminal: 'M2.5 3.5h11v9h-11zM5 6.5 7 8.5 5 10.5M8.5 10.5H11',
   file: 'M4 2h5l3 3v9H4zM9 2v3h3',
+  home: 'M2 8 8 2.5 14 8M3.5 7v6.5h3.5V10h2v3.5h3.5V7',
   globe: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12',
   brain: 'M8 13.5V3M5.5 3.5A2.5 2.5 0 0 0 3 6c0 .8.4 1.5 1 2-.6.5-1 1.2-1 2a2.5 2.5 0 0 0 2.5 2.5M10.5 3.5A2.5 2.5 0 0 1 13 6c0 .8-.4 1.5-1 2 .6.5 1 1.2 1 2a2.5 2.5 0 0 1-2.5 2.5',
   tool: 'M10 3.5a3 3 0 0 0-3.5 4L2.5 11.5l2 2 4-4a3 3 0 0 0 4-3.5L11 8 9 6z',
@@ -45,6 +46,7 @@ const P = {
   apps: 'M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z',
   folder: 'M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z',
   pin: 'M9.5 2.5l4 4-2 .8-2.2 2.2.4 2.5-1 1-2.5-2.5L3 13.5M9.5 2.5 8 4 5.5 4.5 5 6l5 5',
+  tag: 'M2.5 2.5h5.2l6 6-5.2 5.2-6-6V2.5zM5.5 5.5h.01',
   plug: 'M6 2v3.5M10 2v3.5M4.5 5.5h7V8a3.5 3.5 0 0 1-7 0zM8 11.5V14',
   eye: 'M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
   eyeoff: 'M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM3 13 13 3',
@@ -68,10 +70,10 @@ const P = {
   money: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM9.7 6c-.3-.7-1-1-1.8-1-1 0-1.7.5-1.7 1.3 0 1.9 3.6.9 3.6 2.8 0 .8-.8 1.4-1.9 1.4-.9 0-1.6-.4-1.9-1.1M8 4v1M8 11v1',
   computer: 'M2.5 3h11v7.5h-11zM6 13.5h4M8 10.5v3',
   laptop: 'M3.5 4h9v6.5h-9zM1.5 12.5h13',
-  phone: 'M5 1.5h6a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM7 12.5h2',
   code: 'M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3.5l-2 9',
   chat: 'M3 3h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5V11H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z',
   play: 'M5 3l8 5-8 5z',
+  pause: 'M5.5 3.5v9M10.5 3.5v9',
   trash: 'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 9h6l.5-9',
   bell: 'M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3zM6.5 14.5h3',
   expand: 'M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9',
@@ -103,11 +105,14 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
 }
 
 /** Rail icons (22px box): 2px strokes in currentColor, no cut-outs, so they read on any ground (vibrancy, hover and selected fills) and the three share one weight. */
-export function DuoIcon({ name, size = 22 }: { name: 'library' | 'search' | 'gear'; size?: number }) {
+export function DuoIcon({ name, size = 22 }: { name: 'library' | 'search' | 'gear' | 'pr' | 'issue' | 'usage'; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true" focusable="false" className="duo-icon" style={{ flex: 'none' }}>
       {name === 'library' && <><rect x="4" y="3" width="14" height="16" rx="3.25" fill="none" stroke="currentColor" strokeWidth="2" /><rect x="8" y="8" width="6" height="2" rx="1" fill="currentColor" /><rect x="8" y="12" width="4" height="2" rx="1" fill="currentColor" /></>}
       {name === 'search' && <><circle cx="9.5" cy="9.5" r="6" fill="none" stroke="currentColor" strokeWidth="2" /><rect x="14.5" y="15" width="2" height="7" rx="1" fill="currentColor" transform="rotate(-45 15.5 18.5)" /></>}
+      {name === 'pr' && <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="6" cy="5.5" r="2" /><circle cx="6" cy="16.5" r="2" /><circle cx="16" cy="16.5" r="2" /><path d="M6 7.5v7M16 14.5V9.5a3 3 0 0 0-3-3h-2.5" /></g>}
+      {name === 'issue' && <g fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7.5" /><circle cx="11" cy="11" r="1.5" fill="currentColor" /></g>}
+      {name === 'usage' && <g fill="currentColor"><rect x="4" y="11" width="3.5" height="7" rx="1.25" /><rect x="9.25" y="6" width="3.5" height="12" rx="1.25" /><rect x="14.5" y="3" width="3.5" height="15" rx="1.25" /></g>}
       {name === 'gear' && <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M9.1 5.0L9.7 2.9L12.3 2.9L12.9 5.0L13.9 5.4L15.8 4.3L17.7 6.2L16.6 8.1L17.0 9.1L19.1 9.7L19.1 12.3L17.0 12.9L16.6 13.9L17.7 15.8L15.8 17.7L13.9 16.6L12.9 17.0L12.3 19.1L9.7 19.1L9.1 17.0L8.1 16.6L6.2 17.7L4.3 15.8L5.4 13.9L5.0 12.9L2.9 12.3L2.9 9.7L5.0 9.1L5.4 8.1L4.3 6.2L6.2 4.3L8.1 5.4z" /><circle cx="11" cy="11" r="2.5" /></g>}
     </svg>
   )

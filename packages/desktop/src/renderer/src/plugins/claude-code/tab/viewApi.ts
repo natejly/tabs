@@ -9,7 +9,7 @@ export interface ShellInfo { id: string; kind: 'shell' | 'script'; title: string
 export interface FileEntry { name: string; path: string; kind: 'dir' | 'file' | 'link'; size?: number; ignored?: boolean; blocked?: boolean }
 export interface Listing { path: string; entries: FileEntry[]; truncated: boolean }
 /** `version` only on a whole text file the owner may edit: a save hands it back, and the server refuses if the file changed since. */
-export interface Preview { path: string; size: number; binary: boolean; truncated: boolean; text: string; version?: string }
+export interface Preview { path: string; size: number; binary: boolean; truncated: boolean; text: string; version?: string; /** Last change on disk (ms). */ mtimeMs?: number; /** Set when the file is not UTF-8: the charset it was decoded from (read only). */ encoding?: string }
 /** One slice of a large text file; `next` is the offset to ask for after it (null at the end). */
 export interface Slice { path: string; size: number; offset: number; next: number | null; binary: boolean; text: string }
 export interface ScriptInfo { name: string; command: string; pre?: string; post?: string }

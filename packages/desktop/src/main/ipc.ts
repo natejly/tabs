@@ -2,7 +2,9 @@ import { execFile } from 'node:child_process'
 import { app, dialog, nativeImage, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, setBackendRoutes, setBackendPinned, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
-import { openInEditor } from './openInEditor'
+import { installedEditors, openInEditor, remoteEditorUrl } from './openInEditor'
+import { copyToDownloads, readTextFileCapped } from './fileOps'
+import { cliAddToPath, cliInstall, cliStatus, cliUninstall, realDeps } from './cliCommand'
 import { officeExternal } from './officeExternal'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
 import { startLoopback } from './loopback'
@@ -18,7 +20,7 @@ import { diagnose, raceRoutes } from './connection'
 import { LOCAL_URL } from './remote'
 import { relaunchInto, removeBackendAndSwitch, retryHomeNow, switchBackend, tryHomeAgain } from './workspaceMain'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
-import { dataFile } from './paths'
+import { dataFile, repoRoot } from './paths'
 import { emitState, state } from './state'
 import { writeFileAtomic } from './jsonFile'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -38,8 +40,9 @@ import { openExternalSafe } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
 import { webZoom } from './webZoom'
 import { omniboxClipboardText, omniboxSuggest } from './omnibox'
-import { ownerGoogleSignedIn, webFavicon, webPageIcon, webAppearance, webCapture, webHoverInfo, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShot, webShare, webTake } from './web'
+import { ownerGoogleSignedIn, webFavicon, webPageIcon, webAppearance, webCapture, webHoverInfo, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShot, webStyle, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
+import { registerWebProfiles } from './webProfiles'
 import { registerBotLoginCopy } from './botLoginCopy'
 import { sealer } from './seal'
 import { nativeNote } from './notify'
@@ -141,6 +144,11 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:touchidAuthorize', (id, reason) => touchid.authorize(String(id), String(reason).slice(0, 200)))
   handle('desktop:getDevMode', () => getDevMode())
   handle('desktop:appVersion', () => app.getVersion())
+  const cli = () => realDeps({ packaged: app.isPackaged, resources: process.resourcesPath, repoRoot: repoRoot() })
+  handle('desktop:cliStatus', () => cliStatus(cli()))
+  handle('desktop:cliInstall', () => cliInstall(cli()))
+  handle('desktop:cliUninstall', () => cliUninstall(cli()))
+  handle('desktop:cliAddToPath', () => cliAddToPath(cli()))
   handle('desktop:setDevMode', (v) => {
     if (typeof v !== 'boolean') throw new Error('Invalid value')
     setDevMode(v)
@@ -294,8 +302,31 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:openOfficeCopy', (name, data) => office.open(name, data))
   handle('desktop:readOfficeCopy', (id) => office.read(id))
   handle('desktop:closeOfficeCopy', (id) => office.close(id))
-  handle('desktop:openInEditor', (file, editor, pos) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f), openApp: (a, f) => new Promise((ok) => execFile('/usr/bin/open', ['-a', a, f], (err) => ok(!err))), roots: [homedir(), tmpdir()] }, editor, pos))
+  handle('desktop:openInEditor', (file, editor, pos) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f), openApp: (a, f) => new Promise((ok) => execFile('/usr/bin/open', ['-a', a, f], (err) => ok(!err))), appDirs: [ '/Applications', path.join(homedir(), 'Applications'), path.join(homedir(), 'Applications/JetBrains Toolbox') ], run: (bin, args) => new Promise((ok) => execFile(bin, args, (err) => ok(!err))), roots: [homedir(), tmpdir()] }, editor, pos))
+  handle('desktop:openRemoteEditor', async (editor, host, file, pos) => {
+    const u = typeof editor === 'string' && typeof host === 'string' && typeof file === 'string' ? remoteEditorUrl(editor, host, file, pos) : null
+    if (!u) return false
+    try { await shell.openExternal(u); return true } catch { return false }
+  })
+  handle('desktop:installedEditors', () => installedEditors(existsSync, homedir()))
+  handle('desktop:downloadFile', (file) => copyToDownloads(file, { roots: [homedir(), tmpdir()], downloads: app.getPath('downloads') }))
+  handle('desktop:readTextFile', (file) => readTextFileCapped(file, { roots: [homedir(), tmpdir()] }))
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
+  // Native drag out of a Library file (macOS and Windows). The file is staged first; the drag starts from the dragstart event.
+  const dragIcons = new Map<string, Electron.NativeImage>()
+  handle('desktop:stageDrag', async (key, name, data) => {
+    if (process.platform !== 'darwin' && process.platform !== 'win32') return false
+    await delivered.stage(key, name, data)
+    const f = delivered.staged(key)
+    if (f) dragIcons.set(String(key), await app.getFileIcon(f, { size: 'normal' }).catch(() => nativeImage.createEmpty()))
+    return !!f
+  })
+  ipcMain.on('desktop:startDrag', (event, key) => {
+    const win = getWindow()
+    if (!win || event.sender !== win.webContents) return
+    const file = delivered.staged(key)
+    if (file) event.sender.startDrag({ file, icon: dragIcons.get(String(key)) ?? nativeImage.createEmpty() })
+  })
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
@@ -321,6 +352,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webPageText', (guestId) => webPageText(Number(guestId)))
   handle('desktop:webPick', (guestId, x, y, commit) => webPick(Number(guestId), Number(x), Number(y), commit === true))
   handle('desktop:webShot', (guestId, x, y, w, h) => webShot(Number(guestId), Number(x), Number(y), Number(w), Number(h)))
+  handle('desktop:webStyle', (guestId, mode, selector, property, value) => webStyle(Number(guestId), mode === 'set' ? 'set' : mode === 'revert' ? 'revert' : 'read', selector, property, value))
   handle('desktop:webPickWheel', (guestId, x, y, dx, dy) => webPickWheel(Number(guestId), Number(x), Number(y), Number(dx), Number(dy)))
   handle('desktop:webPageIcon', (guestId) => webPageIcon(Number(guestId)))
   handle('desktop:webDev', (guestId, k) => webDev(Number(guestId), k === 'console' ? 'console' : 'source'))
@@ -335,6 +367,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webPinned', (guestId, home) => webPinned(Number(guestId), typeof home === 'string' ? home : null))
   handle('desktop:webFavicon', (url, probe) => webFavicon(String(url), probe === true))
   registerChromeOwner(handle, getWindow)
+  registerWebProfiles(handle)
   registerBotLoginCopy(handle)
   registerSitePermsIpc(handle)
   handle('desktop:popOut', (item) => { if (!deps.popouts.open(item)) throw new Error('Invalid item') })

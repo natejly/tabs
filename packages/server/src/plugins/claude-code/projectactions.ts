@@ -21,7 +21,7 @@ export async function runProjectAction(ctx: Ctx, s: Rec, a: ProjectAction, trigg
   if (prior) return { ok: true, code: null, output: '', previewUrl: prior.url, running: true }
   const say = (r: ActionResult, tail = true) => {
     const t = tail && r.output ? `\n${r.output.split('\n').slice(-12).join('\n')}` : ''
-    note(ctx, s, `${a.name}: ${r.running ? 'running' : r.ok ? 'done' : r.timedOut ? 'timed out' : `failed (exit ${r.code ?? 'none'})`}${r.previewUrl ? `. Preview: ${r.previewUrl}` : ''}${t}`)
+    note(ctx, s, `${trigger === 'worktree-create' ? 'Worktree setup \u00b7 ' : ''}${a.name}: ${r.running ? 'running' : r.ok ? 'done' : r.timedOut ? 'timed out' : `failed (exit ${r.code ?? 'none'})`}${r.previewUrl ? `. Preview: ${r.previewUrl}` : ''}${t}`)
   }
   let stop = () => {}
   let early: (r: ActionResult) => void = () => {}
