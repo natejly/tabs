@@ -2756,7 +2756,7 @@ export interface DesktopApi {
   /** Diagnostics > Resource monitor: power source, Low Power Mode, idle, thermal state, CPU speed limit and Electron's own process metrics. Desktop only. */
   hostSignals(): Promise<HostSignals>
   /** Start an OS drag of a file (Finder, another app); false when it is not an existing absolute file. Desktop only. */
-  startFileDrag(file: string): Promise<boolean>
+  startFileDrag(file: string | string[]): Promise<boolean>
   /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
   /** Open a folder or file on another computer in a local editor over SSH (a deep link built in main from `host`). false = the editor has no remote link or the host is not valid. */
   openRemoteEditor(editor: string, host: string, file: string, pos?: { line: number; column?: number }): Promise<boolean>
