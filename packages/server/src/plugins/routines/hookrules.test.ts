@@ -145,3 +145,14 @@ test('sec-4-03: wrong keys from a shared source cannot lock out keyed senders; s
     assert.equal(out.length - out.filter((o) => o === 'rate_limited').length, fired.length)
   } finally { cleanup() }
 })
+
+test('sec-4-03: a flood of forged sources cannot reset a real sender\'s counter (new sources overflow into one shared bucket instead of evicting)', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([[text('x')]]))
+  try {
+    const w = state(ctx).perSource
+    for (let i = 0; i < 29; i++) assert.equal(w.hit('real', 30, 60_000, 1000), 0)
+    for (let i = 0; i < 6000; i++) w.hit(`10.${i >> 8}.${i & 255}.1`, 30, 60_000, 1000) // forged sources fill the table
+    assert.equal(w.hit('real', 30, 60_000, 1000), 0) // 30th
+    assert.ok(w.hit('real', 30, 60_000, 1000) > 0, 'the real sender is still at its limit: its counter was not evicted')
+  } finally { cleanup() }
+})

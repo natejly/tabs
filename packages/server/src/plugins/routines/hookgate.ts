@@ -12,9 +12,9 @@ class Window {
   private w = new Map<string, { start: number; n: number }>()
   /** 0 when allowed, else seconds to wait. */
   hit(key: string, limit: number, ms: number, now: number): number {
-    if (this.w.size > 5000) { // expired entries go first; a flood of distinct sources (a forged header per request) is then bounded by dropping the oldest, so memory never grows past the cap
+    if (this.w.size >= 5000 && !this.w.has(key)) { // full: expired entries go first; if it is still full, new sources share one overflow bucket, so forged sources can never evict (reset) a real sender's counter
       for (const [k, v] of this.w) if (now - v.start >= ms) this.w.delete(k)
-      for (const k of this.w.keys()) { if (this.w.size <= 5000) break; this.w.delete(k) }
+      if (this.w.size >= 5000) key = '\0overflow'
     }
     let e = this.w.get(key)
     if (!e || now - e.start >= ms) this.w.set(key, (e = { start: now, n: 0 }))
