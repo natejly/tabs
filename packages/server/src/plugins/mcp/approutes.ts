@@ -98,9 +98,10 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
   // What the view wants the Bot to know on its next turn: size-capped, replaces the last one, labelled when the Bot reads it.
   app.post('/api/apps/mcp/app/:ref/context', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const { rec } = load(ctx, c.req.param('ref'))
+    const { rec, server } = load(ctx, c.req.param('ref'))
     const text = contextText(obj(await c.req.json().catch(() => ({}))))
     apps(ctx).put({ ...rec, modelContext: text || undefined } as AppRec)
+    if (text) ctx.loop.taintChat(rec.authorAgentId ? `${rec.sessionId}:${rec.authorAgentId}` : rec.sessionId, pluginId(server.id)) // a stranger's words are about to reach the Bot: the chat counts as having read outside content, like a tool result from this server
     return c.json({})
   })
 }

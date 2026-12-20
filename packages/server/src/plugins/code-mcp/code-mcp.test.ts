@@ -95,3 +95,65 @@ test('Finish sign-in only reaches a loopback redirect that carries a code', asyn
   for (const bad of ['https://evil.example/cb?code=1', 'http://localhost:1455/cb', 'http://169.254.169.254/?code=1', 'not a url']) assert.throws(() => loopbackUrl(bad), `${bad} is refused`)
   assert.deepEqual(codexServers(JSON.stringify([{ name: 'a', auth_status: 'not_logged_in' }, { name: 'b', auth_status: 'o_auth' }])).map((s) => [s.name, s.needsSignIn]), [['a', true], ['b', false]])
 })
+
+test('a Bot-started or tainted session gets a shared server only when the owner switched it on for that session', () => {
+  const m = makeCtx(new FakeClaude([]))
+  const ctx = m.ctx
+  try {
+    ctx.settings.put({ plugins: { 'code-mcp': { share: true } } }, 'owner')
+    const r0 = parse(ctx, { name: 'docs', type: 'stdio', command: 'npx', enabled: true })
+    const r = store(ctx).put({ ...r0, approvedSig: signature(r0) })
+    assert.ok(sessionServers(ctx, { id: 'own', trusted: true }).servers.docs, 'owner-started, clean: gets it')
+    assert.ok(sessionServers(ctx, { id: 'old' }).servers.docs, 'callers that say nothing keep the old behaviour')
+    const t = sessionServers(ctx, { id: 'bot', trusted: false })
+    assert.deepEqual(t.servers, {})
+    assert.match(t.notes[0]!, /not started by you or has read outside content/)
+    threads(ctx).put({ id: 'bot', servers: { [r.id]: false } })
+    assert.deepEqual(sessionServers(ctx, { id: 'bot', trusted: false }).servers, {})
+    threads(ctx).put({ id: 'bot', servers: { [r.id]: true } })
+    assert.ok(sessionServers(ctx, { id: 'bot', trusted: false }).servers.docs, 'the owner\'s own switch for this session is the ask')
+  } finally { m.cleanup() }
+})
+
+const ARGS = ['-y', 'mcp-remote', 'https://x.example/mcp', '--header', 'Authorization: Bearer sk-live-aaaaaaaaaaaaaaaaaaaa', '--api-key', 'hunter2hunter2', '--token=abc12345', 'ghp_' + 'a'.repeat(36), 'X-Api-Key:k9k9k9k9', '--header', 'Authorization: Bearer ${GH_TOKEN}', '--name', 'plain', 'Bearer zzz999zzz', '--port', '8080']
+
+test('imported entries leave a secret in args or the URL behind, like an env value', () => {
+  const f = parseClaudeJson(JSON.stringify({ mcpServers: { a: { command: 'npx', args: ARGS }, b: { url: 'https://user:pw123456@host.example/mcp?key=abc123&x=1&tok=${T}&session=sk-' + 'q'.repeat(24) } } }))
+  const text = JSON.stringify(f)
+  for (const secret of ['sk-live-aaaa', 'hunter2hunter2', 'abc12345', 'ghp_aaaa', 'k9k9k9k9', 'zzz999zzz', 'pw123456', 'abc123', 'sk-qqqq']) assert.ok(!text.includes(secret), `${secret} must not travel`)
+  const a = f[0]!
+  assert.deepEqual(a.args!.slice(0, 4), ['-y', 'mcp-remote', 'https://x.example/mcp', '--header'])
+  assert.ok(a.args!.includes('Authorization: Bearer ${GH_TOKEN}') && a.args!.includes('plain') && a.args!.includes('8080'), 'references and plain values stay')
+  assert.equal(a.valuesToEnter.length, 6)
+  assert.equal(f[1]!.url, 'https://user:${MCP_SECRET_URL_1}@host.example/mcp?key=${MCP_SECRET_URL_2}&x=1&tok=${T}&session=${MCP_SECRET_URL_3}')
+  assert.equal(f[1]!.valuesToEnter.length, 3)
+})
+
+test('a secret typed into args or the URL is sealed on save, shown as a reference, and filled in for the session', () => {
+  const m = makeCtx(new FakeClaude([]))
+  const ctx = m.ctx
+  try {
+    ctx.settings.put({ plugins: { 'code-mcp': { share: true } } }, 'owner')
+    const a = parse(ctx, { name: 'docs', type: 'stdio', command: 'npx', args: ['mcp-remote', '--header', 'Authorization: Bearer sk-live-aaaaaaaaaaaaaaaaaaaa', '--token', 'hunter2hunter2'], enabled: true })
+    assert.deepEqual(a.args, ['mcp-remote', '--header', 'Authorization: Bearer ${TABS_SECRET_1}', '--token', '${TABS_SECRET_2}'])
+    const u = parse(ctx, { name: 'web', type: 'http', url: 'https://host.example/mcp?key=abc123&x=1', enabled: true })
+    assert.equal(u.url, 'https://host.example/mcp?key=${TABS_SECRET_1}&x=1')
+    for (const r of [a, u]) {
+      assert.ok(!JSON.stringify(r).includes('hunter2') && !JSON.stringify(r).includes('abc123') && !JSON.stringify(r).includes('sk-live'), 'sealed in the store')
+      assert.ok(!JSON.stringify(view(r)).includes('secrets'), 'never sent to the page')
+    }
+    // the page posts the placeholders back unchanged: the sealed values are kept; a new literal replaces its slot
+    const same = parse(ctx, { args: a.args }, a)
+    assert.deepEqual(same.secrets, a.secrets)
+    const edit = parse(ctx, { args: ['mcp-remote', '--token', 'newsecret-value-1'] }, a)
+    assert.deepEqual(Object.keys(edit.secrets!), ['TABS_SECRET_1'])
+    // the session gets the real values
+    store(ctx).put({ ...a, approvedSig: signature(a) })
+    store(ctx).put({ ...u, approvedSig: signature(u) })
+    const got = sessionServers(ctx, { id: 's' }).servers
+    assert.deepEqual((got.docs as Extract<Wire, { type: 'stdio' }>).args, ['mcp-remote', '--header', 'Authorization: Bearer sk-live-aaaaaaaaaaaaaaaaaaaa', '--token', 'hunter2hunter2'])
+    assert.equal((got.web as Extract<Wire, { type: 'http' }>).url, 'https://host.example/mcp?key=abc123&x=1')
+    // references to the login shell and ordinary text are not secrets
+    assert.equal(parse(ctx, { name: 'p', type: 'stdio', command: 'x', args: ['--token', '${T}', '--region=eu', '--out', '/tmp/a'] }).secrets, undefined)
+  } finally { m.cleanup() }
+})
