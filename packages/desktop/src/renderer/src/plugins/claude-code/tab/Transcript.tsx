@@ -44,6 +44,12 @@ export function Clipped({ text, max = 4000 }: { text: string; max?: number }) {
   if (all || text.length <= max) return <>{visible(text)}</>
   return <>{visible(text.slice(0, max))}{'\u2026 '}<Button size="sm" variant="ghost" className="ct-showmore" data-testid="ct-showmore" onClick={() => setAll(true)}>Show more</Button></>
 }
+/** Assistant text past the display cap: the first part as markdown, and Show all for the rest (never cut with no way to read it). */
+function LongText({ text, max = 20_000 }: { text: string; max?: number }) {
+  const [all, setAll] = useState(false)
+  if (all || text.length <= max) return <PlainMarkdown text={visible(text)} />
+  return <><PlainMarkdown text={visible(text.slice(0, max))} /><Button size="sm" variant="ghost" className="ct-showmore" data-testid="ct-showmore" onClick={() => setAll(true)}>Show all ({(text.length - max).toLocaleString('en-US')} more characters)</Button></>
+}
 /** A held message the session ended before it could deliver: one click sends it again (a closed session wakes with it). */
 function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
@@ -70,7 +76,7 @@ function Rows(p: RowsProps) {
       case 'approval': return p.cardBelow ? null : <ApprovalRow key="approval" a={it.a} />
       case 'row': {
         const b = it.row
-        return b.kind === 'text' ? <div key={b.seq} className="ct-text"><PlainMarkdown text={visible(capped(b.text))} /></div>
+        return b.kind === 'text' ? <div key={b.seq} className="ct-text"><LongText text={b.text} /></div>
           : b.kind === 'owner' ? <div key={b.seq} className="ct-owner">{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className={`ct-bubble${b.queued ? ' queued' : ''}${b.cmd ? ' cmd' : ''}`} {...(b.cmd ? { 'data-command': '' } : {})} {...(b.queued ? { title: 'Waiting to send', 'aria-label': 'Waiting to send' } : {})}><Clipped text={b.text} /></div><span className="ct-owner-meta">{b.queued ? (onQueued ? <span className="ct-queued-actions" role="group" aria-label="Waiting to send">{p.wait ? <span className="ct-queued-why">Waiting on {agentCount(p.wait)}</span> : null}<button type="button" className="ct-queued-act" aria-label="Edit queued message" onClick={() => onQueued(b.seq, 'edit')}>Edit</button><button type="button" className="ct-queued-act" aria-label="Remove queued message" onClick={() => onQueued(b.seq, 'remove')}>Remove</button></span> : '') : b.undelivered ? (sessionId ? <SendAgain sessionId={sessionId} text={b.text} /> : 'Not delivered') : (() => { const pt = !b.cmd && p.rw?.onEdit ? pointBefore(b.seq, p.rw.points) : undefined; return pt ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="edit-from-here" aria-label="Edit from here" title="Edit from here: rewind to before this message and edit it" onClick={() => p.rw!.onEdit!(pt.turn, b.text)} /> : '' })()}</span></div>
           : b.kind === 'typed' ? <p key={b.seq} className="ct-typed"><span className="ct-typed-meta">Typed in terminal</span> <Clipped text={b.text} /></p>
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble"><Clipped text={b.text} /></div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
