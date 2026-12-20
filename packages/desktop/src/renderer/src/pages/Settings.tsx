@@ -254,9 +254,17 @@ function ChatSettings({ save }: { save: Save }) {
 function Webhooks({ save }: { save: Save }) {
   const { settings, devMode } = useApp()
   return (
+    <>
     <SettingRow setting="health.webhooks" label="Let other apps start routines" desc={devMode ? 'Lets a routine be started by a web link (webhook).' : 'Lets another app start a routine by opening a private link.'}>
       <Switch checked={settings.allowWebhooks !== false} label="Let other apps start routines" onChange={(v) => void save({ allowWebhooks: v })} />
     </SettingRow>
+    <SettingRow setting="health.gate-scripts" label="Gate scripts on routines" desc="Lets a routine run a shell command before each timed run and skip the run when it fails. Off by default: the command runs on this computer.">
+      <Switch checked={settings.routineGateScripts === true} label="Gate scripts on routines" onChange={(v) => void save({ routineGateScripts: v })} />
+    </SettingRow>
+    <SettingRow setting="health.agent-schedules" label="Let coding agents schedule tasks" desc="Lets a coding session's agent create, list, run and delete scheduled tasks. Off by default: the tasks run unattended later.">
+      <Switch checked={settings.agentSchedules === true} label="Let coding agents schedule tasks" onChange={(v) => void save({ agentSchedules: v })} />
+    </SettingRow>
+    </>
   )
 }
 

@@ -34,7 +34,7 @@ import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
-import { ownerGoogleSignedIn, webFavicon, webPageIcon, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShare, webTake } from './web'
+import { ownerGoogleSignedIn, webFavicon, webPageIcon, webAppearance, webCapture, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
 import { registerBotLoginCopy } from './botLoginCopy'
 import { sealer } from './seal'
@@ -73,6 +73,9 @@ async function htmlToPdf(html: string): Promise<Buffer> {
 }
 
 export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
+/** A chat, session or tab window runs the app, so it may call what the main window may, except what describes the main window itself (its visible chat, its coding tabs) or changes where the app runs. */
+export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode'])
+
 export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
@@ -84,7 +87,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       const fromQuick = event.sender === deps.quick.window()?.webContents && QUICK_CHANNELS.has(channel)
       const ov = deps.overlay()
       const fromOverlay = !!ov && event.sender === ov.window()?.webContents && OVERLAY_CHANNELS.has(channel)
-      const fromPop = !!deps.popouts.owns(event.sender) && POPOUT_CHANNELS.has(channel)
+      const fromPop = !!deps.popouts.owns(event.sender) && (POPOUT_CHANNELS.has(channel) || (deps.popouts.isApp(event.sender) && !MAIN_ONLY_CHANNELS.has(channel)))
       if (!fromMain && !fromQuick && !fromOverlay && !fromPop) throw new Error('Untrusted sender')
       return fn(...args)
     })
@@ -278,6 +281,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webPickWheel', (guestId, x, y, dx, dy) => webPickWheel(Number(guestId), Number(x), Number(y), Number(dx), Number(dy)))
   handle('desktop:webPageIcon', (guestId) => webPageIcon(Number(guestId)))
   handle('desktop:webDev', (guestId, k) => webDev(Number(guestId), k === 'console' ? 'console' : 'source'))
+  handle('desktop:webCapture', (guestId) => webCapture(Number(guestId)))
+  handle('desktop:webAppearance', (guestId, mode) => webAppearance(Number(guestId), String(mode)))
   handle('desktop:webNavList', (guestId) => webNavList(Number(guestId)))
   handle('desktop:webGoToIndex', (guestId, i) => webGoToIndex(Number(guestId), Number(i)))
   handle('desktop:webPinned', (guestId, home) => webPinned(Number(guestId), typeof home === 'string' ? home : null))

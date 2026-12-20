@@ -66,6 +66,8 @@ const api: DesktopApi = {
     onKey: (cb) => sub('web:key', cb),
     onNav: (cb) => sub('web:nav', cb),
     dev: (guestId, k) => ipcRenderer.invoke('desktop:webDev', guestId, k),
+    capture: (guestId) => ipcRenderer.invoke('desktop:webCapture', guestId),
+    appearance: (guestId, mode) => ipcRenderer.invoke('desktop:webAppearance', guestId, mode),
     navList: (guestId) => ipcRenderer.invoke('desktop:webNavList', guestId),
     goToIndex: (guestId, index) => ipcRenderer.invoke('desktop:webGoToIndex', guestId, index),
     onFavicon: (cb) => sub('web:favicon', cb),
@@ -87,6 +89,7 @@ const api: DesktopApi = {
       set: (origin, kind, value) => ipcRenderer.invoke('web:sitePermissions:set', origin, kind, value),
       forget: (origin) => ipcRenderer.invoke('web:sitePermissions:forget', origin),
     },
+    clearSiteData: (origin) => ipcRenderer.invoke('web:clearSiteData', origin),
   },
   downloads: {
     list: () => ipcRenderer.invoke('downloads:list'),
