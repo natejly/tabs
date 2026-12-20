@@ -14,17 +14,17 @@ export function RewindDialog({ id, turn, edit, onClose, onDone }: { id: string; 
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [keep, setKeep] = useState(false) // Edit from here: cut only the conversation
-  useEffect(() => { codeApi.rewindPlan(id, turn).then(setPlan, (e) => setErr(errText(e))) }, [id, turn])
+  useEffect(() => { codeApi.rewindPlan(id, turn).then((p) => { setPlan(p); if (p.filesOff) setKeep(true) }, (e) => setErr(errText(e))) }, [id, turn])
   const go = async () => {
     setBusy(true); setErr(null)
-    try { await codeApi.rewind(id, turn, !keep); if (edit !== undefined) emit('code-edit-queued', { sessionId: id, text: edit }); onDone() } catch (e) { setErr(errText(e)); setBusy(false) }
+    try { await codeApi.rewind(id, turn, !keep && !plan?.filesOff); if (edit !== undefined) emit('code-edit-queued', { sessionId: id, text: edit }); onDone() } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   const blocked = (plan?.conflicts?.length ?? 0) > 0
   return (
     <Dialog title={edit !== undefined ? 'Edit from here?' : `Rewind to the end of turn ${turn}?`} size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="danger" loading={busy} disabled={!plan || (blocked && !keep) || (keep && !!plan.conversationNote)} onClick={() => void go()} data-testid="rewind-confirm">Rewind</Button></>}>
       {err && <Banner kind="error">{err}</Banner>}
       {!plan && !err && <Skeleton lines={3} />}
-      {edit !== undefined && <Checkbox checked={keep} onChange={setKeep} label="Keep my files as they are (only the conversation goes back)" data-testid="edit-keep-files" />}
+      {edit !== undefined && <Checkbox checked={keep} onChange={setKeep} disabled={plan?.filesOff} label={plan?.filesOff ? 'Keep my files as they are (nothing is recorded for this session\'s files)' : 'Keep my files as they are (only the conversation goes back)'} data-testid="edit-keep-files" />}
       {plan && (
         <div className="cd-undo" data-testid="rewind-plan">
           {keep ? <p>The conversation goes back to before that message and it returns to the composer. Your files stay as they are.</p> : <>

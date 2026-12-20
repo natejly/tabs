@@ -38,6 +38,8 @@ struct WorkView: View {
             }
             Section {
                 Button { quick = true } label: { Label("Send a task to a Bot", systemImage: "paperplane") }
+                NavigationLink { PullRequestsView() } label: { Label("Pull requests", systemImage: "arrow.triangle.pull") }
+                NavigationLink { BrowserWatchListView() } label: { Label("Bot browsers", systemImage: "safari") }
             }
             Section {
                 Button { newSession = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") }

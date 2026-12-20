@@ -262,6 +262,12 @@ export interface Settings {
   codeIdleCompaction: 'never' | 'on-return' | 'before-expiry'
   /** How the coding model chip shows the effort: its name or level bars. */
   codeEffortDisplay: 'label' | 'bars'
+  /** Terminal text size in pixels, 8 to 20 (T3's range). */
+  terminalFontSize: number
+  /** Ask before closing a terminal that may still be running something. */
+  terminalConfirmClose: boolean
+  /** Screen-reader mode of the terminal: xterm announces the visible rows, the current line and the caret. */
+  terminalScreenReader: boolean
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
   /** One-knob preset for approvalModes + assistant.decide. PUTting a different level applies it (see `autonomyPatch`); the same level is a no-op. */
@@ -570,6 +576,9 @@ export const DEFAULT_SETTINGS: Settings = {
   codeAutoCompact: 0,
   codeIdleCompaction: 'never',
   codeEffortDisplay: 'label',
+  terminalFontSize: 12,
+  terminalConfirmClose: true,
+  terminalScreenReader: false,
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   autonomy: 'high',
@@ -3023,7 +3032,7 @@ export interface CodeCardData {
   discarded?: boolean
   mergedLocally?: boolean
 }
-export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; error?: string }
+export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; /** A turn diff: this file came in with a pull, merge or rebase, not from the turn's own edits. */ brought?: boolean; error?: string }
 /** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
 export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
 export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number }
