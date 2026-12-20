@@ -373,6 +373,7 @@ const CLASS: Record<string, Class> = {
   'POST /hooks/:id': 'public',
   'POST /mcp': 'public', // outside agents: own token, loopback peer, no Origin, Host checked (claude-code/outside.ts)
   'DELETE /mcp': 'public',
+  'POST /mcp/pair': 'public', // an outside agent trades a one-time code for its token: loopback only, rate limited (claude-code/outside.ts)
   'POST /pair/complete': 'public',
   'POST /uc/hello': 'public',
   'POST /uc/poll': 'public',
@@ -589,6 +590,7 @@ const WS: Record<string, 'owner' | 'view-only' | 'device'> = {
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/ws$': 'owner',
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/peek$': 'owner',
   '^\\/api\\/boathouse-browser\\/relay$': 'owner',
+  '^\\/api\\/mesh\\/tunnel\\/(\\d{1,5})$': 'owner', // devices/ports.ts: only a linked server's mesh token (principal.scope === 'mesh') is let in
 }
 
 test('every websocket upgrade route is classified', () => {
