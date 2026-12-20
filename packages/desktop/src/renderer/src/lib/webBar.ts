@@ -18,7 +18,7 @@ export interface WebBar {
   shared: { id: string; label: string }[]
   act: {
     back(): void; forward(): void; reload(): void; stop(): void; find(): void
-    copyLink(): void; openInChrome(): void; inspect(): void; print(): void; hardReload(): void; viewSource(): void; importLogins(): void
+    copyLink(): void; openInChrome(): void; inspect(): void; print(): void; hardReload(): void; clearCookies(): void; clearCache(): void; viewSource(): void; importLogins(): void
     fill(id: string): void; stopSharing(id: string): void
     /** The toolbar Bot chip's two actions; in Full the rail's Bot chip carries them in its menu. */
     ask(): void; hand(): void
@@ -48,7 +48,7 @@ export const webMoreItems = (bar: WebBar): MenuEntry[] => [
   ...(bar.file ? [] : [{ label: 'Open in Chrome', icon: 'globe', disabled: !bar.url, onSelect: bar.act.openInChrome } as MenuEntry]),
   { label: bar.file ? 'Copy file path' : 'Copy link', icon: 'copy', disabled: !bar.url, onSelect: bar.act.copyLink },
   ...(bar.file ? [{ label: 'View source', icon: 'code', onSelect: bar.file.source } as MenuEntry] : []),
-  ...(bar.file ? [] : [{ label: 'Print…', icon: 'file', disabled: !bar.url, onSelect: bar.act.print } as MenuEntry, { label: 'Hard reload', icon: 'routines', disabled: !bar.url, onSelect: bar.act.hardReload } as MenuEntry, { label: 'View page source', icon: 'code', disabled: !bar.url, onSelect: bar.act.viewSource } as MenuEntry]),
+  ...(bar.file ? [] : [{ label: 'Print…', icon: 'file', disabled: !bar.url, onSelect: bar.act.print } as MenuEntry, { label: 'Hard reload', icon: 'routines', shortcut: `${MOD}⇧R`, disabled: !bar.url, onSelect: bar.act.hardReload } as MenuEntry, { label: 'Clear cookies and site data', icon: 'x', disabled: !bar.url, onSelect: bar.act.clearCookies } as MenuEntry, { label: 'Clear cache', icon: 'x', onSelect: bar.act.clearCache } as MenuEntry, { label: 'View page source', icon: 'code', disabled: !bar.url, onSelect: bar.act.viewSource } as MenuEntry]),
   ...(bar.file ? [] : [
     { label: 'Capture screenshot', icon: 'image', disabled: !bar.url, onSelect: bar.act.capture } as MenuEntry,
     { label: 'Device toolbar', icon: 'laptop', checked: bar.device, onSelect: bar.act.toggleDevice } as MenuEntry,

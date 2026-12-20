@@ -13,7 +13,7 @@ import { HAND_MIME, attachPage, registerWebView } from '../lib/pageAttach'
 import { pageContextOf } from '../lib/pageContext'
 import { type TabViewProps } from '../lib/tabKinds'
 import { formatRelative } from '../lib/format'
-import { browserWho, clearOffer, dismissOffer, offersOff, lastWebBot, openWebTab, registerWebNav, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
+import { browserWho, clearOffer, dismissOffer, offersOff, lastWebBot, openFromOmnibox, openWebTab, registerWebNav, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
 import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { emit, on } from '../lib/bus'
@@ -29,7 +29,9 @@ import { Button, Combobox, ContextMenu, Tip } from '../ui'
 import { DEVICES, clampSize, rotate, type Appearance, type DeviceSize } from '../../../shared/devices'
 import { useLinkBubble, useWebToast } from '../lib/linkBubble'
 import { InfoBar } from './InfoBar'
-import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
+import { siteOfUrl, webLabel } from '../../../shared/webUrl'
+import { DEFAULT_PROFILE, partitionOfProfile } from '../../../shared/webProfiles'
+import { handRefusal, profileOfTab } from '../lib/webProfiles'
 import { HTML_PARTITION, addressOfSource, codeContext, filePathOf, parsePageUrl } from '../../../shared/htmlPage'
 import { fileSourceOf, fileTitle } from '../lib/htmlPage'
 import { getDraft, setDraft } from '../lib/composerDrafts'
@@ -111,6 +113,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   setTitleRef.current = setTitle
   const pending = useRef<string | null>(null)
   const webStart = useMemo(() => webUrlOf(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const profile = useMemo(() => profileOfTab(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps -- a tab keeps its profile for life
+  const onDefault = profile === DEFAULT_PROFILE // Bots, hand-off and the Chrome import offers only ever work with the Default profile
   // File mode: an HTML file shown as a page (lib/htmlPage.ts, main/htmlPages.ts). Main makes the page's address (a fresh token each launch); the webview is only created once it has one.
   const fsrc = useMemo(() => fileSourceOf(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps
   const fileAddr = fsrc ? addressOfSource(fsrc) : ''
@@ -137,6 +141,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [audible, setAudible] = useState(false)
   const [muted, setMuted] = useState(false)
   const [crashed, setCrashed] = useState(false)
+  const [capture, setCapture] = useState(false) // the page was allowed camera, microphone or screen: the chip shows a recording dot until it navigates away
   const crashes = useRef<number[]>([])
   const [failMore, setFailMore] = useState<{ code: string; host: string } | null>(null) // the Chrome-style ERR_ line under the plain reason
   const [finding, setFinding] = useState<{ q: string; at: number; n: number } | null>(null)
@@ -181,13 +186,14 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const closePop = useCallback(() => setPop(false), [])
   // A page asked for camera, microphone, location, notifications or the clipboard (main/sitePermsMain.ts). Allow/Block is remembered for the site; closing this, leaving the page or waiting 60 s denies once.
   const [perm, setPerm] = useState<{ reqId: string; origin: string; kinds: SitePermKind[] } | null>(null)
-  const answerPerm = useCallback((allow: boolean | 'once' | null) => { if (!perm) return; setPerm(null); void window.desktop.web?.permissionAnswer(perm.reqId, allow).catch(() => {}) }, [perm])
+  const answerPerm = useCallback((allow: boolean | 'once' | null) => { if (!perm) return; setPerm(null); void window.desktop.web?.permissionAnswer(perm.reqId, allow).catch(() => {}).finally(() => window.dispatchEvent(new Event('site-perms'))) }, [perm])
   const dismissPerm = useCallback(() => answerPerm(null), [answerPerm])
   // Clickjacking guard (as Chrome): the buttons ignore input for the first half second, so a click aimed at the page cannot land on Allow.
   const [armed, setArmed] = useState(false)
   useEffect(() => { setArmed(false); if (!perm) return; const t = setTimeout(() => setArmed(true), 500); return () => clearTimeout(t) }, [perm?.reqId]) // eslint-disable-line react-hooks/exhaustive-deps -- re-arm per request only
   useEffect(() => { if (!perm) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') dismissPerm() }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k) }, [perm, dismissPerm]) // a bar, not a popover: a click into the page must not answer it
   useEffect(() => window.desktop.web?.onPermission((e) => { if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setPerm({ reqId: e.reqId, origin: e.origin, kinds: e.kinds }) }), [])
+  useEffect(() => window.desktop.web?.onCapture((e) => { if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setCapture(true) }), [])
   useEffect(() => window.desktop.web?.onPermissionEnd((e) => setPerm((p) => (p?.reqId === e.reqId ? null : p))), [])
   // Electron draws no "Press Esc to exit" for pointer lock or a page's fullscreen: show ours (lib/lockHint.ts).
   const [lh, setLh] = useReducer(lockHintStep, { fs: false, lock: false })
@@ -251,6 +257,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       if (d === 'back') el?.goBack(); else if (d === 'forward') el?.goForward()
       else if (d === 'stop') el?.stop(); else if (d === 'hard-reload') el?.reloadIgnoringCache(); else if (d === 'print') el?.print()
       else if (d === 'open-location') openAddr()
+      else if (d === 'home') emit('new-tab')
       else if (d === 'zoom-in' || d === 'zoom-out' || d === 'zoom-reset') { const g = el?.getWebContentsId(); if (g !== undefined) void window.desktop.web?.zoom(g, d === 'zoom-in' ? 'in' : d === 'zoom-out' ? 'out' : 'reset') }
       else if (d === 'find') openFind()
       else if (d === 'find-next' || d === 'find-prev' || d === 'find-sel') findAct.current(d === 'find-next' ? 'next' : d === 'find-prev' ? 'prev' : 'sel')
@@ -323,7 +330,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       ['did-stop-loading', () => { setLoading(false); sync(); afterLoad(); if (focusedRef.current && !handedRef.current && (document.activeElement === document.body || !document.activeElement)) el.focus() }],
       ['did-navigate', () => { setLh('navigate'); sync() }], ['did-navigate-in-page', sync],
       // back, forward, reload and links leave the old failure card behind otherwise; a failed load reports again through did-fail-load
-      ['did-start-navigation', (e) => { const n = e as Event & { isMainFrame: boolean; isInPlace: boolean }; if (n.isMainFrame && !n.isInPlace) { setFail(''); setFailMore(null) } }],
+      ['did-start-navigation', (e) => { const n = e as Event & { isMainFrame: boolean; isInPlace: boolean }; if (n.isMainFrame && !n.isInPlace) { setFail(''); setFailMore(null); setCapture(false) } }],
       ['render-process-gone', (e) => { setLoading(false); setFail(`The page's process ended (${(e as Event & { reason?: string }).reason ?? 'crashed'}). Try again to reload it.`); setFailMore(null) }],
       ['unresponsive', () => setFail(STUCK)], ['responsive', () => setFail((f) => (f === STUCK ? '' : f))],
       ['enter-html-full-screen', () => setLh('enter-fs')], ['leave-html-full-screen', () => setLh('leave-fs')],
@@ -352,6 +359,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       if (!e.background) select(to)
       return
     }
+    if (e.window) { openFromOmnibox(tab.botId, e.url, 'window'); return }
     openWebTab(tab.botId, e.url, { from: tab.id, background: e.background })
   }), [tab.botId, tab.id, tab.ref, bots, select, go])
   // A popup the page opened with no click behind it was blocked (main/popups.ts): the toolbar says so, with Allow and Always allow for this site.
@@ -364,7 +372,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setPopupBlocked(e.count > 0 ? { site: e.site, count: e.count } : null)
   }), [])
   const answerPopup = (answer: boolean | null) => { const g = ready.current && wv.current ? wv.current.getWebContentsId() : null; setPopupBlocked(null); if (g !== null) void window.desktop.web?.popupAnswer(g, answer) }
-  useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name} to Downloads` : `Could not save ${e.name}`) }), [focused, toast])
+  useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name}` : `Could not save ${e.name}`) }), [focused, toast])
   // The query is shared by every tab (Chrome's find pasteboard): a new bar opens with it already searched.
   const openFind = useCallback(() => {
     const q = lastFind()
@@ -392,6 +400,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => {
     if (!focused) return
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && loading && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !finding && !document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]') && !(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) { try { wv.current?.stop() } catch { /* not ready */ } return } // Esc stops a load (Chrome); a forwarded page Esc arrives only while loading (main/web.ts)
+      if (e.shiftKey && !e.altKey && e.key.toLowerCase() === 'h' && modOnly(e, mac)) { e.preventDefault(); emit('new-tab'); return } // ⌘⇧H: Home (the New tab page)
       if (e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r' && modOnly(e, mac)) { e.preventDefault(); try { (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() } catch { /* not ready */ } return } // ⌘⇧R: hard reload
       if (e.defaultPrevented || !modOnly(e, mac) || e.altKey) return
       const k = e.key.toLowerCase()
@@ -407,7 +417,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     }
     window.addEventListener('keydown', onKey, true) // capture: KeyNav also binds ⌘L (focus composer) and ⌘F (search) and skips events already handled
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [focused, loading, openFind, openAddr])
+  }, [focused, loading, finding, openFind, openAddr])
   useEffect(() => { if (focused && !webStart && !fsrc) openAddr() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- a blank page asks where to go
 
   const runFind = (q: string, forward = true, next = false) => {
@@ -439,7 +449,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
     select(bot.id); emit('focus-composer', { at: Date.now() })
   }
-  const openHand = () => { if (fsrc) { toast('This page is a file in Tabs, so a Bot\u2019s browser cannot open it. Use Ask instead.'); return } setPop(false); setSheet(true) }
+  const openHand = () => { if (!onDefault) { toast(handRefusal(profile)); return } if (fsrc) { toast('This page is a file in Tabs, so a Bot\u2019s browser cannot open it. Use Ask instead.'); return } setPop(false); setSheet(true) }
   // "Ask <Bot> about this page": the page rides on that Bot's composer, which gets the chat and focus (a narrow window gives the chat back the whole window).
   const askBot = async () => {
     if (!bot) return
@@ -451,6 +461,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => on('hand-page', (d) => { const e = d as { botId: string; itemId: string }; if (e.itemId === tab.id && url) { pickBot(e.botId); openHand() } }), [tab.id, url]) // eslint-disable-line react-hooks/exhaustive-deps
   // The sheet (HandOffSheet) shares the login and posts the task; this tab swaps itself for the Bot's view of the page.
   const moveToBot = async (id: string, _at: string) => {
+    if (!onDefault) { toast(handRefusal(profile)); return }
     const g = guestId()
     if (g === null) return
     rememberOrigin(tab.id, tab.botId)
@@ -515,6 +526,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     importLogins: () => setImporting(true),
     print: () => { try { (wv.current as unknown as { print(): void } | null)?.print() } catch { /* not ready */ } },
     hardReload: () => { try { (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() } catch { /* not ready */ } },
+    clearCookies: () => { let o = ''; try { o = new URL(url).origin } catch { /* no address */ } if (o) void window.desktop.web?.clearSiteData(o, profileOfTab(tab.ref)).then(() => toast('Cleared cookies and site data for this site')).catch(() => toast('Could not clear the site data')) },
+    clearCache: () => void window.desktop.web?.clearCache(profileOfTab(tab.ref)).then(() => toast('Cleared the cache')).catch(() => toast('Could not clear the cache')),
     viewSource: () => { try { const el = wv.current as unknown as { getWebContentsId(): number } | null; if (el) void window.desktop.web?.dev(el.getWebContentsId(), 'source') } catch { /* not ready */ } },
     fill: (id) => { const l = saved.find((x) => x.id === id); if (l) void fillLogin(l) },
     stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
@@ -533,13 +546,15 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }
   const proxy = useMemo<WebBar['act']>(() => ({
     back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
-    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), viewSource: () => act.current!.viewSource(), importLogins: () => act.current!.importLogins(),
+    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), clearCookies: () => act.current!.clearCookies(), clearCache: () => act.current!.clearCache(), viewSource: () => act.current!.viewSource(), importLogins: () => act.current!.importLogins(),
     fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), zoom: (op) => act.current!.zoom(op), capture: () => act.current!.capture(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
   }), [])
   const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, appearance, zoom: zoom?.percent ?? 100, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, appearance, zoom])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
   const toggleMute = useCallback(() => { try { const m = !wv.current!.isAudioMuted(); wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
-  useEffect(() => { setTabLive(tab.id, { loading, audible, muted, crashed, mute: toggleMute, guest: guestId }) }, [tab.id, loading, audible, muted, crashed, toggleMute])
+  const setMute = useCallback((m: boolean) => { try { wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
+  const siteHost = useMemo(() => { try { return new URL(url).hostname } catch { return '' } }, [url])
+  useEffect(() => { setTabLive(tab.id, { loading, audible, muted, crashed, capture, host: siteHost, mute: toggleMute, setMute, guest: guestId }) }, [tab.id, loading, audible, muted, crashed, capture, siteHost, toggleMute, setMute])
   useEffect(() => () => setTabLive(tab.id, null), [tab.id])
   useEffect(() => () => setWebBar(tab.id, null), [tab.id])
   const label = sharedLabel(shared, bot?.id)
@@ -557,22 +572,22 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const offerHost = (() => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } })()
   const shown = (() => { try { const u = new URL(url); return { host: u.host.replace(/^www\./, ''), rest: `${u.pathname === '/' ? '' : u.pathname}${u.search}` } } catch { return { host: url, rest: '' } } })()
   useEffect(() => registerWebNav(tab.id, go), [tab.id, go])
+  const permPrompt = perm ? (
+    <div className="web-perm-bar" role="alertdialog" aria-label="Site permission">
+      <span className="web-perm-t">{permOrigin(perm.origin)} wants to {wantsText(perm.kinds)}. <span className="hint">Remembered for this site; change it in {SETTINGS_PATHS.browser}.</span></span>
+      <span className="web-perm-act">
+        <button type="button" className="btn sm primary" disabled={!armed} onClick={() => answerPerm(true)}>Allow</button>
+        <Button size="sm" disabled={!armed} onClick={() => answerPerm('once')}>Allow this time</Button>
+        <button type="button" className="btn sm" disabled={!armed} onClick={() => answerPerm(false)}>Block</button>
+        <button type="button" className="btn sm ghost icon" aria-label="Not now" onClick={dismissPerm}><Icon name="x" size={12} /></button>
+      </span>
+    </div>
+  ) : null
   return (
     <div className="wb-item web">
       {hintOn(lh) && <div className="web-esc-hint" role="status">Press Esc to exit</div>}
-      {perm && (
-        <div className="web-perm-bar" role="alertdialog" aria-label="Site permission">
-          <span className="web-perm-t"><Icon name="lock" size={14} /> {permOrigin(perm.origin)} wants to {wantsText(perm.kinds)}. <span className="hint">Remembered for this site; change it in {SETTINGS_PATHS.browser}.</span></span>
-          <span className="web-perm-act">
-            <button type="button" className="btn sm primary" disabled={!armed} onClick={() => answerPerm(true)}>Allow</button>
-            <Button size="sm" disabled={!armed} onClick={() => answerPerm('once')}>Allow this time</Button>
-            <button type="button" className="btn sm" disabled={!armed} onClick={() => answerPerm(false)}>Block</button>
-            <button type="button" className="btn sm ghost icon" aria-label="Not now" onClick={dismissPerm}><Icon name="x" size={12} /></button>
-          </span>
-        </div>
-      )}
-      <WebToolbar slim={!!pin} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
-        act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
+      <WebToolbar slim={!!pin} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
+        act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), hardReload: () => act.current!.hardReload(), clearCache: () => act.current!.clearCache(), home: () => emit('new-tab'), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
       <div className={`web-load${loading ? ' on' : ''}`} role="status" aria-label={loading ? 'Loading' : 'Loaded'} />
@@ -586,12 +601,12 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           <button type="button" className="btn sm ghost icon" aria-label="Close find" onClick={closeFind}><Icon name="x" size={12} /></button>
         </div>
       )}
-      {(google ? google.rejected || gIn === false : form) && !driver && !!offerHost && !offerOff.includes(offerHost) && ( // never over a Bot's tab: it hands a sign-in wall to the owner instead
+      {(google ? google.rejected || gIn === false : form) && !driver && onDefault && !!offerHost && !offerOff.includes(offerHost) && ( // never over a Bot's tab: it hands a sign-in wall to the owner instead
         <SignInOffer key={offerHost} host={offerHost} saved={saved} google={google} guestId={() => (ready.current && wv.current ? wv.current.getWebContentsId() : null)}
           onFill={(l) => { void fillLogin(l); setForm(false) }} onChrome={(u) => { void (async () => { const d = window.desktop; const r = d.openInChrome ? await d.openInChrome(u) : (await d.openExternal(u), 'default'); toast(r === 'chrome' ? 'Opened in Chrome' : r === 'bad-url' ? 'That address cannot be opened outside Tabs' : 'Opened in your browser') })().catch(() => toast('Could not open Chrome')) }}
           onBrought={(next) => { toast(`Signed in to ${offerHost} from Chrome`); if (next) void wv.current?.loadURL(next); else wv.current?.reload() }} onClose={() => dismiss(offerHost)} />
       )}
-      {onGoogle && gIn && !driver && !offerOff.includes('google-connect') && (
+      {onDefault && onGoogle && gIn && !driver && !offerOff.includes('google-connect') && (
         <InfoBar label="Connect Google" icon="info" message={gAccts ? 'Connect another Google account?' : 'Connect Google to Tabs?'} detail="Opens Google sign-in in your browser so your Bots can use Gmail, Calendar and Drive."
           actions={<Button size="sm" variant="primary" onClick={() => navigate('connect:google')}>{gAccts ? 'Connect another Google account' : 'Connect Google to Tabs'}</Button>} onClose={() => dismiss('google-connect')} />
       )}
@@ -606,7 +621,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         </div>
       )}
       <div className={device && deviceBar ? 'web-stage web-stage-device' : 'web-stage'}>
-        {(!fsrc || fileUrl) && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view', ...(device && deviceBar ? { style: { width: device.w, height: device.h } } : {}) })}
+        {(!fsrc || fileUrl) && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : partitionOfProfile(profile), allowpopups: 'true', src: start || 'about:blank', className: 'web-view', ...(device && deviceBar ? { style: { width: device.w, height: device.h } } : {}) })}
         {device && deviceBar && <div className="web-device-grip" role="separator" aria-label="Resize the page" style={{ left: `calc(50% + ${device.w / 2 - 12}px)`, top: device.h - 12 }} onPointerDown={drag} />}
         {toastMsg && <div className="web-toast" role="status">{toastMsg}</div>}
         {bubble && <div className={`web-bubble${dodge ? ' right' : ''}${wide ? ' wide' : ''}`} role="status" onMouseEnter={() => setDodge((d) => !d)}>{bubble}</div>}

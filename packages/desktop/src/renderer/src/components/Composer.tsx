@@ -21,9 +21,11 @@ import { ComposerShell } from './ComposerShell'
 import { PluginPanels } from './PluginSurfaces'
 import { pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
 import { useStage } from '../lib/stage'
+import { takeDrop } from '../lib/railDrop'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
+import { ImageAnnotator } from './ImageAnnotator'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
 import { askConfirm, Avatar, Banner, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
@@ -43,6 +45,8 @@ import { addPending, dropPending, onPendingActions, outbox } from '../lib/pendin
 import { scoped } from '../lib/workspace'
 import type { OutboxEntry } from '../lib/outbox'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
+import { DictateButton, DictateStatus, useDictateInsert, useDictationOn } from './DictateButton'
+import { dictateShortcut, getDictation } from '../lib/dictation'
 import { useViewActive } from './KeepAlive'
 import { useGlass } from '../lib/glass'
 import { showToast } from '../lib/toast'
@@ -96,6 +100,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const [images, setImages] = useState<ImageInput[]>([])
   const [docs, setDocs] = useState<Doc[]>([])
   const [attachErr, setAttachErr] = useState<string | null>(null)
+  const [annotate, setAnnotate] = useState<number | null>(null) // index of the attached picture being drawn on
   const [preparing, setPreparing] = useState(0)
   const dropped = useRef(new Set<string>()) // chips removed while still uploading
   const pasteInline = useRef(false)
@@ -143,6 +148,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const [chips, setChips] = useState<MentionChip[]>([])
   const [caret, setCaret] = useState(0)
   const pendingCaret = useRef<number | null>(null)
+  const dictOn = useDictationOn() && !isCrew
+  useDictateInsert(agentId, area, (v, c) => { pendingCaret.current = c; setText(v) })
   const last = useRef<(Payload & { queue: boolean }) | null>(null)
   const recall = useRef({ at: -1, draft: '' }) // ArrowUp history: where the walk is, and the draft typed before it began
   const walk = (dir: 'up' | 'down'): boolean => {
@@ -357,6 +364,11 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     take()
     return on('attach-library', (d) => { if ((d as { agentId?: string } | undefined)?.agentId === agentId) take() })
   }, [agentId])
+  useEffect(() => { // files dropped on this chat's sidebar row
+    const take = () => { const f = takeDrop(agentId); if (f) void add.current(f) }
+    take()
+    return on('attach-files', (d) => { if (d === agentId) take() })
+  }, [agentId])
   useEffect(() => {
     const inChat = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.chat, .composer, .cs-chat')
     // The side panel is its own zone: a drop there belongs to what is under it (a coding composer, a page), never this chat. Without this a file dropped on the panel's page landed in the Bot's chat.
@@ -559,6 +571,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   return (
     <div className="composer-wrap" ref={wrap}>
       {above}
+      {dictOn && <DictateStatus target={agentId} />}
       {error && (
         <Banner
           kind={stoppedMsg ? 'warn' : 'error'}
@@ -616,7 +629,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
             ))}
             {images.map((im, i) => (
               <span className="attachment" key={i}>
-                <img alt={`Attachment ${i + 1}`} src={`data:${im.mediaType};base64,${im.dataBase64}`} />
+                <button type="button" className="annot-open" aria-label={`Draw on attachment ${i + 1}`} title="Draw on picture" onClick={() => setAnnotate(i)}><img alt={`Attachment ${i + 1}`} src={`data:${im.mediaType};base64,${im.dataBase64}`} /></button>
                 <Tip label="Remove" side="top"><button type="button" aria-label={`Remove attachment ${i + 1}`} onClick={() => setImages((c) => c.filter((_, j) => j !== i))}>
                   <Icon name="x" size={10} />
                 </button></Tip>
@@ -624,6 +637,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
             ))}
           </div>
         )}
+        {annotate !== null && images[annotate] && <ImageAnnotator src={`data:${images[annotate]!.mediaType};base64,${images[annotate]!.dataBase64}`} mediaType={images[annotate]!.mediaType} onCancel={() => setAnnotate(null)} onDone={(im) => { setImages((c) => c.map((x, j) => (j === annotate ? im : x))); setAnnotate(null) }} />}
         {attachErr && <div className="attach-error error-text pre-wrap" role="alert">{attachErr}</div>}
         {lengthErr && <div className="attach-error error-text" role="alert">{lengthErr}</div>}
         </>}
@@ -643,6 +657,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
           <ComposerModel agentId={agentId} />
         </> : undefined}
         send={<>
+          {dictOn && <DictateButton target={agentId} className={`cshell-icon${glass ? ' g-round' : ''}`} disabled={halted} />}
           {stopShows ? (
             <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className={`send stop cshell-send${glass ? ' g-round accent' : ''}`} aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
           ) : (
@@ -672,7 +687,10 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
               if (files.length) { e.preventDefault(); void addFiles(files); return }
               pasted.paste(e, inline)
             }}
+            data-dictate
             onKeyDown={(e) => {
+              const dk = dictOn ? dictateShortcut(e, mac, getDictation().target === agentId) : null
+              if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', agentId); return }
               if ((e.key === 'v' || e.key === 'V') && e.shiftKey && (mac ? e.metaKey : e.ctrlKey)) pasteInline.current = true // ⌘/Ctrl+Shift+V pastes a long text inline
               if (isModeCycleKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); cycleMode(); return }
               if (stash.onKeyDown(e)) return
