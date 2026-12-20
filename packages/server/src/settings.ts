@@ -100,6 +100,7 @@ const patchSchema = z
     largePasteAttach: z.boolean(),
     secretPasteGuard: z.boolean(),
     recentSwitcher: z.boolean(),
+    openLinksIn: z.enum(['tab', 'system']),
     showBotNames: z.boolean(),
     docDiffs: z.boolean(),
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
@@ -345,6 +346,7 @@ export class SettingsStore {
       searchTemplate: typeof s.searchTemplate === 'string' && validSearchTemplate(s.searchTemplate) ? s.searchTemplate : '',
       searchSuggestions: s.searchSuggestions === true,
       showFullUrls: s.showFullUrls === true,
+      openLinksIn: s.openLinksIn === 'system' ? 'system' : 'tab',
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) !== false, // one `showToolCalls` switch used to cover both surfaces
       showCodeToolCalls: (s.showCodeToolCalls ?? s.showToolCalls) !== false,
