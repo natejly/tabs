@@ -55,3 +55,10 @@ test('cite selection has no default key, can be bound, and stays out of main', (
   assert.equal(effective(r)['citeselection']?.key, 'Mod+Shift+Q')
   assert.equal(chordsForMain(r)['citeselection'], undefined)
 })
+
+test('the recent-tab and message-jump chords are rebindable defaults, and the jump keys stay inside the window', async () => {
+  const { DEFAULT_CHORDS, REBINDABLE } = await import('../shared/keybindings')
+  for (const id of ['recentnext', 'recentprev', 'turnprev', 'turnnext']) assert.ok(DEFAULT_CHORDS[id] && REBINDABLE.includes(id), id)
+  const main = chordsForMain([])
+  assert.ok(main.recentnext && !main.turnprev && !main.turnnext)
+})
