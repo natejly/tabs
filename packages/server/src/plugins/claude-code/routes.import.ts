@@ -8,6 +8,7 @@ import { allSessions, adopt, isNativeEngine, listFor, previewFor, terminalSessio
 import { validId } from './nativesessions.js'
 import { searchSessions } from './search.js'
 import { setFlag } from './flags.js'
+import { setUnread } from './unread.js'
 
 const Adopt = z.object({ engine: z.string(), id: z.string().max(100), repo: z.string().min(1).max(200), botId: z.string().min(1).max(100) })
 const Flag = z.object({ on: z.boolean() })
@@ -49,6 +50,12 @@ export function importRoutes(app: Hono, ctx: Ctx): void {
     const q = (c.req.query('q') ?? '').slice(0, 200)
     const n = Number(c.req.query('limit'))
     return c.json(searchSessions(ctx, q, Number.isFinite(n) && n > 0 ? Math.floor(n) : 30))
+  })
+  app.post(`${B}/sessions/:id/unread`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const p = Flag.safeParse(await c.req.json().catch(() => null))
+    if (!p.success) throw new HttpError(400, 'Say on: true or false')
+    return c.json(pub(setUnread(ctx, c.req.param('id'), p.data.on)))
   })
   for (const flag of ['pinned', 'settled'] as const) {
     app.post(`${B}/sessions/:id/${flag === 'pinned' ? 'pin' : 'settle'}`, async (c) => {

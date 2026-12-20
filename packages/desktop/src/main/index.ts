@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol, shell, type MenuItemConstructorOptions } from 'electron'
 import { appendToMenu, moveCloseAccelerator, type MenuTpl } from './menuLogic'
+import { menuTpl } from './menuTpl'
 import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell, withRtcStub } from './canvas'
 import { stopAll } from './control'
 import { installCrashReporting } from './crashes'
@@ -303,7 +304,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     // Cmd+W belongs to the renderer (it closes the open chat thread, never the window): Close Window moves to Cmd+Shift+W. Rebuilt from the live menu so the Dev mode and Reveal logs items above survive.
     const live = Menu.getApplicationMenu()
     if (live) {
-      const tpl = (it: MenuItem): MenuItemConstructorOptions => ({ role: it.role as MenuItemConstructorOptions['role'], type: it.type, label: it.label.replace(/Boathouse/g, 'Tabs'), accelerator: it.accelerator ?? undefined, registerAccelerator: it.registerAccelerator, enabled: it.enabled, visible: it.visible, checked: it.checked, click: it.role ? undefined : (it.click as MenuItemConstructorOptions["click"]), submenu: it.submenu ? it.submenu.items.map(tpl) : undefined })
+      const tpl = menuTpl
       Menu.setApplicationMenu(Menu.buildFromTemplate(moveCloseAccelerator(live.items.map(tpl) as MenuTpl[]) as MenuItemConstructorOptions[]))
     }
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll().catch(() => {}))
