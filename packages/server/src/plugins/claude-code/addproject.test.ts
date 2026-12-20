@@ -34,3 +34,54 @@ test('create makes a git folder with a README and first commit; init turns a pla
     await assert.rejects(initProject(ctx, p.id), /already a git/)
   } finally { cleanup(); fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('clone progress stages, protocol fallback and host-folder layout', async () => {
+  const { parseCloneProgress, fallbackUrl, urlParts, cloneDest } = await import('./clonejobs.js')
+  assert.deepEqual(parseCloneProgress('Receiving objects:  42% (5/12)')?.stage, 'receiving')
+  assert.equal(parseCloneProgress('remote: Counting objects: 90% (9/10)')?.percent, 90)
+  assert.equal(parseCloneProgress('Resolving deltas: 5% (1/20)')?.stage, 'resolving')
+  assert.equal(parseCloneProgress('Updating files: 100% (3/3)')?.stage, 'checkout')
+  assert.equal(parseCloneProgress('warning: something'), undefined)
+  assert.equal(fallbackUrl('git@gitlab.com:o/r.git'), 'https://gitlab.com/o/r.git')
+  assert.equal(fallbackUrl('https://github.com/o/r.git'), 'git@github.com:o/r.git')
+  assert.equal(fallbackUrl('https://gitlab.com/o/r.git'), undefined)
+  assert.deepEqual(urlParts('https://github.com/o/r.git'), { host: 'github.com', owner: 'o', repo: 'r' })
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'p25c-'))
+  try {
+    assert.equal(cloneDest(root, 'https://github.com/o/r.git', true, 'r'), path.join(root, 'github.com/o/r'))
+    assert.equal(cloneDest(root, 'https://github.com/o/r.git', false, 'r'), path.join(root, 'r'))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('a clone job streams stages, cancels and cleans up', async () => {
+  const { EventEmitter } = await import('node:events')
+  const { startClone, cancelClone, getClone, env } = await import('./clonejobs.js')
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'p25j-')))
+  const real = env.spawn
+  try {
+    env.spawn = ((_c: string, args: string[]) => {
+      const p = new EventEmitter() as any; p.stderr = new EventEmitter(); p.kill = () => { p.emit('close', 143) }
+      fs.mkdirSync(args[args.length - 1]!); setTimeout(() => p.stderr.emit('data', Buffer.from('Receiving objects:  50% (1/2)\r')), 5)
+      return p
+    }) as typeof env.spawn
+    const j = startClone(ctx, 'https://example.com/o/r.git', undefined, root, 'r')
+    await new Promise((r) => setTimeout(r, 40))
+    assert.equal(getClone(j.id)?.stage, 'receiving'); assert.equal(getClone(j.id)?.percent, 50)
+    cancelClone(j.id)
+    assert.equal((await j.done).phase, 'cancelled')
+    assert.equal(fs.existsSync(path.join(root, 'r')), false)
+  } finally { env.spawn = real; cleanup(); fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('github picker lists valid owner/repo names only, empty when gh fails', async () => {
+  const { githubRepos } = await import('./addproject.js')
+  const { env: ghE } = await import('./gh.js')
+  const real = ghE.execFile
+  try {
+    ghE.execFile = (async (_f: string, a: string[]) => ({ stdout: a[0] === 'repo' ? JSON.stringify([{ nameWithOwner: 'o/r', description: 'd', isPrivate: true }, { nameWithOwner: '--bad', description: null }]) : '' })) as typeof ghE.execFile
+    assert.deepEqual(await githubRepos(), [{ name: 'o/r', description: 'd', private: true }])
+    ghE.execFile = (async () => { throw new Error('no') }) as typeof ghE.execFile
+    assert.deepEqual(await githubRepos(), [])
+  } finally { ghE.execFile = real }
+})
