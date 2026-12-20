@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
+import { isChatGptWorkspaceLimit } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvSet } from '../../db.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
@@ -21,7 +22,7 @@ import { matchListedModel } from './models.js'
 import { switchModel } from '../claude-code/modelswitch.js'
 import { limitsOf, resetAtOf } from './usage.js'
 import { asksEscalation, commandCall, mcpApprovalCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
-import { APPROVAL_POLICY, failure, OWNER_GIT_NOTE, PROFILE_REFUSED, usageLimitLine } from './query.js'
+import { APPROVAL_POLICY, failure, limitLine, OWNER_GIT_NOTE, PROFILE_REFUSED, usageLimitLine } from './query.js'
 import { denyPaths, PROFILE, profileConfig } from './profile.js'
 import { patchOutside } from './perm.js'
 import { contractFor } from '../claude-code/ship.js'
@@ -1166,6 +1167,14 @@ test('the usage-limit sentence is short, one line and free of the word error, wh
   assert.equal(usageLimitLine(at), 'Codex usage limit reached. Resets at 2033-05-18T03:33:20.000Z')
   assert.equal(usageLimitLine(undefined), 'Codex usage limit reached.')
   assert.equal(failure({ message: 'boom' }), 'boom') // other failures are unchanged
+})
+
+test('a ChatGPT workspace cap is stored as its own short line with no reset time, so the session can offer "Copy request for admin"', () => {
+  const fixture = { message: "You reached your workspace's limit for using ChatGPT in other apps. Ask your workspace admin to increase it. (subscription_sharing_workplace_individual_usage_limit_exceeded)", codexErrorInfo: 'usageLimitExceeded' }
+  const line = failure(fixture)
+  assert.equal(line, limitLine(fixture, 2_000_000_000_000))
+  assert.ok(isChatGptWorkspaceLimit(line) && /usage limit reached/.test(line) && !/Resets at|[\r\n]|error/i.test(line) && line.length <= 160, line)
+  assert.equal(limitLine({ message: 'plain personal limit' }, 2_000_000_000_000), 'Codex usage limit reached. Resets at 2033-05-18T03:33:20.000Z') // a personal limit keeps its reset time
 })
 
 /** Fails the test if the process gets an uncaught exception while `fn` runs (an unhandled `error` event is one). */

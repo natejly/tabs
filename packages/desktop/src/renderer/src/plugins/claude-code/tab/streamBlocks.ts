@@ -28,3 +28,14 @@ export function streamBlocks(text: string): { done: string[]; tail: string } {
   }
   return { done, tail: lines.slice(start).join('\n') }
 }
+
+/** How a coding session's streaming reply shows: live text (the default), finished paragraphs only, or nothing until the reply lands. A project's own setting wins; otherwise Chat's "Show finished paragraphs" applies and "Wait for the full reply" leaves the live text as it was. */
+export type CodeStreaming = 'live' | 'paragraph' | 'full'
+export const codeStreaming = (project: 'full' | 'paragraph' | undefined, global: 'full' | 'paragraph' | undefined): CodeStreaming => (project === 'full' ? 'full' : project === 'paragraph' || (!project && global === 'paragraph') ? 'paragraph' : 'live')
+/** The part of the streaming text to show under `mode` (null = nothing yet). */
+export function shownPartial(text: string | null, mode: CodeStreaming): string | null {
+  if (!text || mode === 'live') return text
+  if (mode === 'full') return null
+  const d = streamBlocks(text).done.join('\n\n')
+  return d || null
+}
