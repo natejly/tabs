@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync
 import { dataFile } from './paths'
 import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails } from './webGuard'
 import { installWebZoom } from './webZoom'
@@ -24,7 +24,7 @@ import { botOfPartition, registrableDomain, type ChromeCookie } from '@boathouse
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { devKey, installWebMenu } from './webMenu'
 import { isReserved, trackDownload } from './downloads'
-import { confirmExternal, installLeavePrompt } from './pageDialogs'
+import { confirmExternal, installJsDialogs, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
 import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
@@ -76,9 +76,8 @@ export function installWebGuard(appUrls: () => string[]): void {
       if (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL())) return item.cancel()
       const dir = app.getPath('downloads')
       const name = downloadName(item.getFilename(), (n) => existsSync(join(dir, n)) || isReserved(join(dir, n)))
-      item.setSavePath(join(dir, name))
-      trackDownload(item, join(dir, name))
-      item.once('done', (_ev, state) => { if (host && !host.isDestroyed()) host.send('web:download', { name, ok: state === 'completed' }) }) // never opened
+      trackDownload(item, join(dir, name)) // sets the save path itself, or asks the owner where (main/downloads.ts)
+      item.once('done', (_ev, state) => { if (state === 'cancelled' && !item.getSavePath()) return; if (host && !host.isDestroyed()) host.send('web:download', { name: basename(item.getSavePath() || name), ok: state === 'completed' }) }) // never opened
     })
   }
   app.on('web-contents-created', (_e, wc) => {
@@ -116,6 +115,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     // no 'certificate-error' listener on purpose: an unhandled error is denied by default, and calling the callback synchronously inside a listener
     // frees Chromium's SSLErrorHandler before Electron's app-level emit reads its URL (use-after-free, electron/electron#55799, open in 45.6.0)
     installLeavePrompt(wc, isBotSession(wc.session))
+    installJsDialogs(wc, isBotSession(wc.session)) // alert/confirm/prompt as "<origin> says" with prevent-more (owner tabs); a Bot tab's sign-in ask for its status
     installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
     installWebZoom(wc, isBotSession(wc.session)) // ⌘= ⌘+ ⌘- ⌘0, Ctrl+wheel, pinch, per-site levels (a popup too)
     if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding

@@ -24,6 +24,7 @@ import { FullView } from './FullView'
 const BrowserTab = lazy(() => import('../plugins/boathouse-browser/BrowserTab').then((m) => ({ default: m.BrowserTab })))
 const WebTab = lazy(() => import('./WebTab').then((m) => ({ default: m.WebTab })))
 const BotWebTab = lazy(() => import('./BotWebTab').then((m) => ({ default: m.BotWebTab })))
+const DownloadsPage = lazy(() => import('./DownloadsPage').then((m) => ({ default: m.DownloadsPage })))
 const DownloadTab = lazy(() => import('./DownloadTab').then((m) => ({ default: m.DownloadTab })))
 const PreviewTab = lazy(() => import('./PreviewTab').then((m) => ({ default: m.PreviewTab })))
 
@@ -73,6 +74,9 @@ function BrowserKind({ tab, setTitle }: TabViewProps) {
 function Download(p: TabViewProps) {
   return <Suspense fallback={null}><DownloadTab {...p} /></Suspense>
 }
+function DownloadsKind(p: TabViewProps) {
+  return <Suspense fallback={null}><DownloadsPage {...p} /></Suspense>
+}
 function Web(p: TabViewProps) {
   return <Suspense fallback={null}><WebTab {...p} /></Suspense>
 }
@@ -97,6 +101,7 @@ registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'newtab', icon: 'globe', title: () => 'New tab', component: NewTabTab })
 registerTabKind({ kind: 'preview', icon: (t) => (t.item?.kind === 'file' ? 'file' : 'globe'), title: (t) => t.title || (t.item?.kind === 'file' ? 'Preview' : previewLabel(t.ref)), component: Preview })
 registerTabKind({ kind: 'dlview', icon: (t) => fileIconOf(t.title || ''), title: (t) => t.title || 'Download', component: Download })
+registerTabKind({ kind: 'downloads', icon: 'download', title: () => 'Downloads', component: DownloadsKind })
 registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New page', component: Web, onClose: (t) => { if (!stageGet().closed.some((c) => c.id === t.id)) { forgetWeb(t.ref); forgetFileSource(t.ref) } } }) // a page in Recently closed keeps its address, so reopening (even after a restart) loads it
 /** Closing the page a Bot is working in stops that run: ask first ("Stop Kite?"). Any other Bot tab closes plainly. */
 async function confirmDriven(t: StageItem, env: TabCloseEnv): Promise<boolean> {

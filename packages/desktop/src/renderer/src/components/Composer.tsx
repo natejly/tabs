@@ -165,6 +165,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const [reply, setReply] = useState<{ entryId: string; quote: string } | null>(null)
   useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); if (active.current) area.current?.focus() } }), [agentId])
   useEffect(() => on('composer-add-image', (d) => { const r = d as { agentId: string; image: ImageInput }; if (r.agentId === agentId) setImages((cur) => [...cur, r.image]) }), [agentId])
+  useEffect(() => on('composer-append', (d) => { const r = d as { agentId: string; text: string }; if (r.agentId !== agentId) return; const t = (area.current?.value ?? '').replace(/\s+$/, ''); const next = t ? `${t}\n\n${r.text}` : r.text; pendingCaret.current = next.length; setText(next); area.current?.focus() }), [agentId])
   useEffect(() => on('composer-add-files', (d) => { const r = d as { agentId: string; files: File[] }; if (r.agentId === agentId) void add.current(r.files) }), [agentId])
   useEffect(() => on('focus-composer', () => { if (active.current) area.current?.focus() }), [])
   // Edit a waiting message: the server has withdrawn it, its words come back here; saving sends it again (at the end of what is waiting); Esc sends the original back unchanged.
