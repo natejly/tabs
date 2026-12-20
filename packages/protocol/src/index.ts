@@ -57,8 +57,8 @@ export interface BackgroundModelInfo {
   /** Legacy: always false (the attended-only OpenCode models are gone). */
   blocked: boolean
 }
-/** Stored `reviewerModel` meaning "Automatic": the background default of the provider in use (see TIERS). Kept at the old default id so saved settings keep working. */
-export const REVIEWER_MODEL = 'claude-cli:claude-haiku-5-5'
+/** Stored `reviewerModel` meaning "Automatic": the background default of the provider in use (see TIERS). Not a model id, so every real model (Haiku included) can be picked. */
+export const REVIEWER_MODEL = 'auto'
 /** First-run steps, in order. Server persists the current one; the desktop draws them. */
 export const ONBOARDING_STEPS = ['welcome', 'model', 'browser', 'apps', 'bot'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
@@ -209,6 +209,8 @@ export interface Settings {
   responseStreaming: 'full' | 'paragraph'
   /** A paste of 32 KiB or more becomes a text-file attachment (⌘/Ctrl+Shift+V pastes it inline). */
   largePasteAttach: boolean
+  /** An API key pasted into the composer becomes a chip to save to the vault instead of text (⌘/Ctrl+Shift+V skips the check). */
+  secretPasteGuard: boolean
   /** Pre-split name of the two above (one switch for both surfaces); read as their fallback only. */
   showToolCalls?: boolean
   /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
@@ -505,6 +507,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sendShortcut: 'enter',
   responseStreaming: 'full',
   largePasteAttach: true,
+  secretPasteGuard: true,
   showBotNames: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
