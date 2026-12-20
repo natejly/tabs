@@ -13,6 +13,8 @@ const devicepanel: PluginManifest = {
     { key: 'useDevices', kind: 'toggle', label: 'Use devices', desc: 'Lets the device panel list, open and drive iOS Simulators on this Mac. Off: nothing is started and the panel stays empty.', default: false },
     { key: 'agentDevices', kind: 'toggle', label: 'Agents can use devices', desc: 'Lets a Bot with the Simulator plugin open, screenshot, inspect, tap, swipe and type on a simulator. Open, tap, swipe, type and close still ask. Needs Use devices.', default: false },
     { key: 'phoneDevices', kind: 'toggle', label: 'Let a paired phone use devices', desc: 'Off (default): only this computer sees and drives the simulators. On: a paired iPhone gets a device button, with the screen, taps and swipes. The screen can show anything on the simulator. Needs Use devices. Not verified on a device yet.', default: false },
+    { key: 'remoteSources', kind: 'toggle', label: 'Remote device sources', desc: 'Lets you add other Macs over SSH (key login only) and cloud simulator services as places to run devices, and lets a Bot with the Simulator plugin use them. Off: only simulators on this Mac. Built against fakes; not tried against a real host or account yet.', default: false },
+    { key: 'poolsLabs', kind: 'toggle', label: 'Device pools (Labs)', desc: 'Adds device pools, including enrolled phones, as a kind of source. Untried. Needs Remote device sources.', default: false },
     { key: 'floatOnOpen', kind: 'toggle', label: 'Float a device a Bot opens', desc: 'A simulator a Bot opens floats over the chat. Off: it only shows in the panel when you open it.', default: true },
   ] },
 }
