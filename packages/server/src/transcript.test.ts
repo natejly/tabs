@@ -152,4 +152,6 @@ test('find returns this session\'s matching owner and Bot messages, case-insensi
   const c = tx.add('a', 's', { kind: 'assistant_text', text: 'the THING is up', streaming: false })
   assert.deepEqual(tx.find('a', 's', 'thing').map((m) => m.entryId), [a.entryId, c.entryId])
   assert.deepEqual(tx.find('a', 's', '  '), [])
+  const p = tx.add('a', 's', { kind: 'plan', todos: [{ content: 'Ship the THING', status: 'pending' }] } as never)
+  assert.deepEqual(tx.find('a', 's', 'thing').map((m) => m.entryId), [a.entryId, c.entryId, p.entryId]) // plan steps are searched too
 })

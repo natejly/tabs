@@ -49,6 +49,7 @@ import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { resumeAtOptions } from './rewind.js'
 import { placeholderTitle, nameSession } from './autotitle.js'
+import { branchPlan } from './branchname.js'
 import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { phaseOf } from './phase.js'
 import { addEvent, codeBus, config, env as clock, staleMs, events, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
@@ -1710,8 +1711,9 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
       if (o.base && !REF_OK.test(o.base)) throw new HttpError(400, 'That base branch name is not usable')
       setup.stage('fetch', `git fetch origin ${o.base ?? repo.base}`)
       const rb = await resolveBase(repo.path, o.base ?? repo.base, setup.signal)
+      const plan = o.branch?.trim() ? undefined : await branchPlan(ctx, o.agentId, o.prompt, title, config(ctx))
       setup.stage('checkout', `git worktree add ${rb.ref}`)
-      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title, config(ctx).branchPrefix), o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)), signal: setup.signal }, false, id)
+      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(plan!.title, plan!.prefix), o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)), signal: setup.signal }, false, id)
       cwd = made.path
       branch = made.branch
       madeWt = made.path
