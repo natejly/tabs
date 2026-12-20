@@ -143,6 +143,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Shortcuts (the page was Voice & shortcuts until voice was archived)
   e('shortcuts.sidebar-key', 'Hide the sidebar', 'shortcuts', { g: 'shortcuts', scope: 'mac', kw: ['command backslash', 'sidebar', 'rail', 'hide', 'shortcut'] }),
+  e('shortcuts.keybindings', 'Customize keybindings', 'shortcuts', { g: 'shortcuts', key: 'keybindings', kw: ['rebind', 'remap', 'chord', 'key binding', 'conflict', 'reset', 'f6', 'shift f10', 'when'] }),
   e('shortcuts.quick', 'Quick entry shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', key: 'quickShortcut', kw: ['quick chat', 'global', 'hotkey', 'alt space', 'floating'], was: ['Open voice shortcut'] }),
 
   // Routines
@@ -242,6 +243,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.auto-pull', 'Keep checkouts up to date', 'connections', { g: 'detail', cond: true, kw: ['pull', 'fast-forward', 'fetch', 'behind', 'sync', 'git', 'coding'] }),
   e('coding.commit-style', 'Commit and PR wording', 'connections', { g: 'detail', cond: true, kw: ['commit', 'message', 'pull request', 'conventional', 'template', 'writer', 'git', 'coding'] }),
   e('coding.notify', 'Notify me about coding sessions', 'connections', { g: 'detail', cond: true, kw: ['notification', 'alert', 'banner', 'push', 'phone', 'needs me', 'finished', 'failed', 'merged', 'coding'] }),
+  e('coding.notify-how', 'How to tell me about coding sessions', 'connections', { g: 'detail', cond: true, kw: ['sound only', 'banner', 'notification sound', 'alert', 'coding'] }),
+  e('coding.notify-toast', 'Toast instead of a banner while Tabs is in front', 'connections', { g: 'detail', cond: true, kw: ['in-app', 'toast', 'banner', 'focus', 'coding'] }),
+  e('coding.row-layout', 'Session rows', 'connections', { g: 'detail', cond: true, kw: ['sidebar', 'row', 'layout', 'branch', 'pull request', 'provider', 'project', 'coding'] }),
   e('coding.report-to', 'When a coding session you started finishes', 'connections', { g: 'detail', cond: true, kw: ['report', 'tell the bot', 'finished', 'chat', 'notice', 'coding'] }),
   e('coding.global-setup', 'Use my global Claude Code setup', 'connections', { g: 'detail', cond: true, kw: ['claude', 'mcp', 'hooks', 'plugins', 'claude.md', 'user settings', 'serena', 'coding'] }),
 ]

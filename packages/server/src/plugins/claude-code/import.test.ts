@@ -369,3 +369,14 @@ test('allSessions: every Claude Code session on this computer, in any folder, ap
     assert.equal((await allSessions(ctx)).find((r) => r.id === ID1)!.adopted, session.id)
   } finally { cleanup() }
 })
+
+test('unread: set on, cleared off, unknown session 404', async () => {
+  const { setUnread } = await import('./unread.js')
+  const { ctx, cleanup, agentId } = mk()
+  try {
+    sessions(ctx).put(newRec(agentId, repo, { id: 'u', state: 'idle' }))
+    assert.ok(setUnread(ctx, 'u', true).unreadAt); assert.ok(sessions(ctx).get('u')!.unreadAt)
+    assert.equal(setUnread(ctx, 'u', false).unreadAt, undefined)
+    assert.throws(() => setUnread(ctx, 'ghost', true), (e: { status?: number }) => e.status === 404)
+  } finally { cleanup() }
+})
