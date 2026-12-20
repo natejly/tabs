@@ -3,6 +3,8 @@ import { currentItem, stageGet } from '../../../lib/stage'
 import { showToast } from '../../../lib/toast'
 import { pushUndo } from '../../../lib/undoStack'
 import { codeApi } from '../api'
+import { enqueue, isOffline } from './offlineQueue'
+import { advanceFromOpen } from './settleAdvance'
 
 type Load = () => unknown
 const names = (l: readonly CodeSession[]): string => (l.length === 1 ? `"${l[0]!.title}"` : `${l.length} sessions`)
@@ -19,13 +21,19 @@ export async function pinMany(list: readonly CodeSession[], on: boolean, load: L
   pushUndo(`${on ? 'Pinned' : 'Unpinned'} ${names(todo)}`, async () => { await Promise.all(todo.map((s) => codeApi.pin(s.id, !on).catch(() => undefined))); await load() }, { kind: 'pin' })
 }
 
-/** Settle (put away; a running one cannot be) or bring back. */
-export async function settleMany(list: readonly CodeSession[], on: boolean, load: Load): Promise<void> {
+/** Settle (put away; a running one cannot be) or bring back. A tap made while the server cannot be reached waits in the offline queue and is sent when it is back. Settling the open session shows the next one (`order`: the rows as drawn). */
+export async function settleMany(list: readonly CodeSession[], on: boolean, load: Load, order?: readonly CodeSession[]): Promise<void> {
   const todo = list.filter((s) => !!s.settledAt !== on && !(on && s.live))
   if (!todo.length) return
-  await Promise.all(todo.map((s) => codeApi.settle(s.id, on)))
+  const done: CodeSession[] = []
+  let queued = 0
+  for (const s of todo) {
+    try { await codeApi.settle(s.id, on); done.push(s) } catch (e) { if (!isOffline(e)) throw e; enqueue({ id: s.id, op: 'settle', on }); queued++ }
+  }
+  if (on) { const gone = new Set(done.map((s) => s.id)); for (const s of done) await advanceFromOpen(s, order?.filter((x) => x.id === s.id || !gone.has(x.id))).catch(() => undefined) }
   await load()
-  pushUndo(`${on ? 'Settled' : 'Brought back'} ${names(todo)}`, async () => { await Promise.all(todo.map((s) => codeApi.settle(s.id, !on).catch(() => undefined))); await load() }, { kind: 'settle' })
+  if (queued) showToast(`Offline: ${queued === 1 ? 'it ' + (on ? 'settles' : 'comes back') : `${queued} sessions ${on ? 'settle' : 'come back'}`} when Tabs reconnects`, { ms: 6000 })
+  if (done.length) pushUndo(`${on ? 'Settled' : 'Brought back'} ${names(done)}`, async () => { await Promise.all(done.map((s) => codeApi.settle(s.id, !on).catch(() => undefined))); await load() }, { kind: 'settle' })
 }
 
 /** Move into a group (null = out of any group). Undo puts each back where it was. */
