@@ -100,6 +100,9 @@ const patchSchema = z
     codeAutoCompact: z.number().int().refine((n) => n === 0 || (n >= 100_000 && n <= 1_000_000), 'Use 0 or 100000 to 1000000'),
     codeIdleCompaction: z.enum(['never', 'on-return', 'before-expiry']),
     codeEffortDisplay: z.enum(['label', 'bars']),
+    terminalFontSize: z.number().int().min(8).max(20),
+    terminalConfirmClose: z.boolean(),
+    terminalScreenReader: z.boolean(),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),

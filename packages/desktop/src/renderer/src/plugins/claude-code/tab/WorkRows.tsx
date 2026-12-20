@@ -165,8 +165,9 @@ export function LiveRow({ latest, works, thought, still, paused, since }: { late
 }
 
 /** "Worked for 22s": a settled turn's work and chatter behind one line. */
-export function FoldRow({ label, calls, children }: { label: string; /** Tool calls inside: "Worked for 22s · 8 tool calls". */ calls?: number; children: ReactNode }) {
+export function FoldRow({ label, calls, reveal, children }: { /** The find bar's match is inside: open. */ reveal?: boolean; label: string; /** Tool calls inside: "Worked for 22s · 8 tool calls". */ calls?: number; children: ReactNode }) {
   const [open, setOpen] = useState(false)
+  useEffect(() => { if (reveal) setOpen(true) }, [reveal])
   return (
     <div className="tl-fold">
       <Button variant="ghost" className="tl-foldbtn" aria-expanded={open} onClick={() => setOpen((v) => !v)}><span>{label}</span>{calls ? <span className="tl-foldmeta">{`\u00b7 ${calls} ${calls === 1 ? 'tool call' : 'tool calls'}`}</span> : null}<span className={`tl-chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span></Button>

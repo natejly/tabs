@@ -75,6 +75,8 @@ struct CodeReviewView: View {
 struct PatchView: View {
     let file: CodeDiffFile
     @Binding var comments: [InlineComment]
+    /// A pull request's diff is read only: no comment sheet.
+    var readOnly = false
     @State private var picked: PatchLine?
     @State private var draft = ""
 
@@ -89,7 +91,7 @@ struct PatchView: View {
                     Text(l.text.isEmpty ? " " : l.text).font(.system(size: 12, design: .monospaced)).foregroundStyle(color(l)).lineLimit(1)
                         .padding(.horizontal, 8).padding(.vertical, 1).frame(maxWidth: .infinity, alignment: .leading).background(tint(l))
                         .overlay(alignment: .trailing) { if comments.contains(where: { $0.path == file.path && $0.line.id == l.id }) { Image(systemName: "text.bubble.fill").foregroundStyle(Theme.accent).padding(.trailing, 4) } }
-                        .contentShape(Rectangle()).onTapGesture { if l.commentable { draft = ""; picked = l } }
+                        .contentShape(Rectangle()).onTapGesture { if l.commentable && !readOnly { draft = ""; picked = l } }
                 }
             }.fixedSize(horizontal: true, vertical: false)
         }
