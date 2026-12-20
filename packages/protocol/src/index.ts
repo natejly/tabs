@@ -2671,8 +2671,28 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   gitHooks?: boolean
   /** The owner trusts this project: a session they start in it defaults to Act on its own (sending as you, payments and saved secrets still ask). Default off. */
   trusted?: boolean
+  /** Cleanup rules for this repo only: 'off' or its own rules. Missing = follow `CodeConfig.cleanup`. */
+  cleanup?: 'off' | CodeCleanupRules
+  /** Folders a new worktree checks out (sparse checkout, cone mode); repo-relative. Missing or empty = everything. */
+  sparsePaths?: string[]
   /** Run the project file's (.tabs/project.json) setup and settle actions by themselves for sessions the owner starts. Default off: the file is repo content. */
   projectScripts?: boolean }
+/** Worktree cleanup rules (wtcleanup.ts). A worktree goes when ANY rule matches and nothing can be lost: never one a live or shared session holds, never one with unpushed commits. */
+export interface CodeCleanupRules {
+  enabled: boolean
+  /** Days since the session last did anything. */
+  inactiveDays?: number
+  /** Days since the session was settled (marked done). */
+  settledDays?: number
+  /** When its pull request is merged. */
+  onMerged?: boolean
+  /** When the branch has no commits of its own and the folder is clean. */
+  noCommits?: boolean
+  /** What stops a removal: 'uncommitted' (default) = any change or new file git sees; 'files' = also ignored files such as node_modules. */
+  keep?: 'uncommitted' | 'files'
+}
+/** One run of the cleanup (also GET /api/claude-code/cleanup/report): what went, what stayed and why, what no session owns. */
+export interface CodeCleanupReport { at: number; dryRun: boolean; removed: { id: string; title: string; path: string; rule: string; bytes?: number }[]; kept: { id: string; title: string; path: string; why: string }[]; orphaned: { path: string; branch?: string }[]; failed: { id?: string; path: string; why: string }[]; files: { captures: number; logs: number }; bytes: number }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2708,6 +2728,15 @@ export interface CodeConfig {
   worktreeFolder?: string
   /** Remove a finished or merged task's worktree when nothing can be lost. Default true. */
   autoCleanup?: boolean
+  /** Deleting a session whose worktree nothing else uses: 'ask' (the delete dialog offers it, ticked) or 'always' or 'never' remove it or not without asking. Plain remove only: git keeps anything that holds work. Default 'ask'. */
+  deleteWorktreeWithThread?: 'ask' | 'always' | 'never'
+  /** Automatic worktree cleanup rules (off until `enabled`): runs at startup, on a change and hourly. A repo's own `cleanup` overrides it. */
+  cleanup?: CodeCleanupRules
+  /** Days to keep browser captures and rotated logs; 0 or missing = keep. */
+  captureRetentionDays?: number
+  logRetentionDays?: number
+  /** Submodules in a new worktree: 'recursive' (default), 'top' (top level only) or 'skip'. A repo without .gitmodules is untouched. */
+  worktreeSubmodules?: 'recursive' | 'top' | 'skip'
   /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
   autoPull?: boolean
   /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */

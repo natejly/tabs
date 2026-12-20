@@ -34,6 +34,7 @@ import { afterTheFact } from './engines.js'
 import { watchStartEngines } from './startengines.js'
 import { startAutoMove } from './automove.js'
 import { watchPeers } from './peers.js'
+import { cleanupTick } from './wtcleanup.js'
 
 afterTheFact.needsHuman = needsHuman // engines whose agent decides what it asks check unasked calls against this policy
 
@@ -126,8 +127,10 @@ const plugin: PluginManifest = {
     resumeWakes(ctx) // helper results still owed to a parent from before the restart
     void lockSessionWorktrees(ctx).catch(() => {}) // sessions made before locking existed
     pending = []
+    setTimeout(() => void cleanupTick(ctx, true).catch(() => {}), 90_000).unref() // once soon after start
     const t = setInterval(() => {
       tick(ctx)
+      if (!recovering) void cleanupTick(ctx).catch(() => {}) // worktree and file cleanup, off until a rule is on; at most hourly
       if (!recovering) void pollPrs(ctx).catch(() => {}) // about every 2 min per session, never overlapping; not while boot facts are being written to the same records
       if (!recovering) void pollWatches(ctx).catch(() => {}) // watched pull requests, about every 2 min each
       if (!recovering) void syncRemotes(ctx).catch(() => {}) // fresh ahead/behind, and the optional fast-forward
