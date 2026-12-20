@@ -5,6 +5,7 @@ import { open, seal } from '../../secrets.js'
 import { rememberSecret } from '../../redact.js'
 import { HttpError } from '../../util.js'
 import { liveToken, needsOwner, type McpOAuth } from '../mcp/oauth.js'
+import { gatewayOn, gatewayWire } from './gateway.js'
 
 /** MCP servers the owner hands to coding sessions (Claude Code and Codex), next to Tabs's own `boathouse` server. Kept apart from the Bot servers in plugins/mcp: these run inside the agent's own process. */
 export const NAME_RE = /^[a-z][a-z0-9_-]{0,47}$/
@@ -159,23 +160,25 @@ const plain = (ctx: Ctx, v: Val): string => (v.secret ? open(ctx.cfg.dataRoot, v
 export const shareOn = (ctx: Ctx): boolean => ctx.settings.pluginSetting('code-mcp', 'share') === true
 
 /** One server as the agent's config shape, references filled. Undefined with `why` when it cannot start (an unset variable, a sign-in that waits for the owner). */
-export function wireOf(ctx: Ctx, r: CodeMcp, get: (n: string) => string | undefined): { wire?: Wire; why?: string } {
+export function wireOf(ctx: Ctx, r: CodeMcp, get: (n: string) => string | undefined, sid?: string): { wire?: Wire; why?: string } {
   const unset = new Set<string>()
   const ex = (s: string) => expand(s, get, unset)
   const map = (m?: Record<string, Val>) => Object.fromEntries(Object.entries(m ?? {}).map(([k, v]) => { const x = ex(plain(ctx, v)); if (v.secret) rememberSecret(x); return [k, x] }))
   let wire: Wire
   if (r.type === 'stdio') wire = { type: 'stdio', command: ex(r.command!), args: (r.args ?? []).map(ex), env: map(r.env) }
   else {
+    const gw = sid !== undefined && gatewayOn(ctx) // Labs: the agent gets a loopback gateway URL, not the upstream URL and its secrets (gateway.ts)
     const headers = map(r.headers)
     if (!r.oauth && r.signInNeeded) return { why: r.muted ? undefined : `${r.name} wants a sign-in first (Settings > Tools)` }
     if (r.oauth) {
       const why = needsOwner(r as never)
       if (why) return { why: r.muted ? undefined : `${r.name} needs you to sign in again (Settings > Tools)` }
-      const tok = liveToken(ctx, r.id)
-      if (!tok) return { why: r.muted ? undefined : `${r.name} was left out: its sign-in is being refreshed. Send a message to start it again` } // the 30 s background refresh runs ahead of expiry, so this is rare
-      headers.Authorization = `Bearer ${tok}`
+      const tok = gw ? undefined : liveToken(ctx, r.id) // through the gateway the token is fetched (and refreshed) per request, never put in the config
+      if (!gw && !tok) return { why: r.muted ? undefined : `${r.name} was left out: its sign-in is being refreshed. Send a message to start it again` } // the 30 s background refresh runs ahead of expiry, so this is rare
+      if (tok) headers.Authorization = `Bearer ${tok}`
     }
-    wire = { type: 'http', url: ex(r.url!), headers }
+    const url = ex(r.url!)
+    wire = gw ? gatewayWire(ctx, r.name, sid!) : { type: 'http', url, headers }
   }
   if (unset.size) return { why: `${r.name} was left out: ${[...unset].map((n) => '$' + n).join(', ')} ${unset.size === 1 ? 'is' : 'are'} not set` }
   return { wire }
@@ -192,7 +195,7 @@ export function sessionServers(ctx: Ctx, s: { id: string; repoId?: string }): { 
     const on = sw[r.id] ?? (r.enabled && (!r.projects.length || (!!s.repoId && r.projects.includes(s.repoId))))
     if (!on) continue
     if (!approved(r)) { notes.push(`${r.name} was left out: approve it in Settings > Tools first`); continue }
-    const w = wireOf(ctx, r, get)
+    const w = wireOf(ctx, r, get, s.id)
     if (w.wire) out[r.name] = w.wire
     else if (w.why) notes.push(w.why)
   }
