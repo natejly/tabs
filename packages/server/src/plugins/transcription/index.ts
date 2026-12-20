@@ -7,7 +7,7 @@ import type { Ctx } from '../../ctx.js'
 import { TranscriptionError } from './errors.js'
 import { getOpenAiKey } from './key.js'
 import { openAiFor, type Deps } from './transcriber.js'
-import { downloadModel, findBrew, installWhisper, isInstalling, localProvision, localStatus, MODELS, setModel, whisperTranscriber, type WhisperDeps } from './whisper.js'
+import { discoverExisting, downloadModel, findBrew, installWhisper, isInstalling, linkModel, localProvision, localStatus, MODELS, removeModel, setModel, unloadNow, whisperTranscriber, type WhisperDeps } from './whisper.js'
 
 export { openAiFor }
 
@@ -85,6 +85,26 @@ export function makeTranscription(deps: Deps & WhisperDeps = {}): PluginManifest
         if (!localStatus(ctx).models.find((x) => x.id === m.id)!.ready) void downloadModel(ctx, m.id, deps)
         return c.json(localStatus(ctx))
       })
+      // Voice > Speech models: files already on this Mac, "Use existing", remove, and "Unload now".
+      app.get('/api/transcription/local/existing', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json({ files: discoverExisting(ctx) }) })
+      app.post('/api/transcription/local/link', async (c) => {
+        const no = denyNonOwner(c); if (no) return no
+        const b = (await c.req.json().catch(() => ({}))) as { model?: unknown; path?: unknown }
+        if (typeof b.model !== 'string' || typeof b.path !== 'string') return c.json({ error: 'bad_request', message: 'Name a model and a file.' }, 400)
+        try { linkModel(ctx, b.model, b.path) } catch (e) { return c.json({ error: 'bad_file', message: e instanceof Error ? e.message : 'That file cannot be used.' }, 400) }
+        setModel(ctx, b.model)
+        ctx.audit.log('transcription.local_link', undefined, { model: b.model })
+        return c.json(localStatus(ctx))
+      })
+      app.delete('/api/transcription/local/models/:id', (c) => {
+        const no = denyNonOwner(c); if (no) return no
+        const id = c.req.param('id')
+        if (!MODELS.some((m) => m.id === id)) return c.json({ error: 'bad_model', message: 'Unknown model.' }, 400)
+        try { removeModel(ctx, id) } catch (e) { return c.json({ error: 'in_use', message: e instanceof Error ? e.message : 'Could not remove it.' }, 400) }
+        ctx.audit.log('transcription.local_remove', undefined, { model: id })
+        return c.json(localStatus(ctx))
+      })
+      app.post('/api/transcription/local/unload', (c) => { const no = denyNonOwner(c); if (no) return no; unloadNow(); return c.json(localStatus(ctx)) })
     },
   }
 }
