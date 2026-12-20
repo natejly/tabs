@@ -42,6 +42,7 @@ import { webZoom } from './webZoom'
 import { omniboxClipboardText, omniboxSuggest } from './omnibox'
 import { ownerGoogleSignedIn, webFavicon, webPageIcon, webAppearance, webCapture, webHoverInfo, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShot, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
+import { registerWebProfiles } from './webProfiles'
 import { registerBotLoginCopy } from './botLoginCopy'
 import { sealer } from './seal'
 import { nativeNote } from './notify'
@@ -365,6 +366,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webPinned', (guestId, home) => webPinned(Number(guestId), typeof home === 'string' ? home : null))
   handle('desktop:webFavicon', (url, probe) => webFavicon(String(url), probe === true))
   registerChromeOwner(handle, getWindow)
+  registerWebProfiles(handle)
   registerBotLoginCopy(handle)
   registerSitePermsIpc(handle)
   handle('desktop:popOut', (item) => { if (!deps.popouts.open(item)) throw new Error('Invalid item') })
