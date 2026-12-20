@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
 import type { HostPressure } from '@boathouse/protocol'
 import type { Diagnostics } from './lib/hostPressure'
 import type { OtlpCheck, OtlpInfo, Resources, Signal } from './lib/resources'
@@ -323,6 +323,12 @@ export const api = {
   providerUpdateCancel: () => req<ProviderUpdateState>('POST', '/api/provider-updates/cancel', {}),
   dbReclaim: () => req<{ reclaimedBytes: number }>('POST', '/api/tabscli/db/reclaim', {}),
   usageRange: (range: UsageRange, granularity: 'hour' | 'day' = 'day') => req<UsageRangeResponse>('GET', `/api/usage/range${q({ range, granularity })}`),
+  usageSources: () => req<UsageSourcesResponse>('GET', '/api/usage/sources'),
+  usageSourceAdd: (b: { kind: 'http' | 'cliproxy'; label?: string; url: string; key?: string; profile?: string | null }) => req<UsageSourcesResponse>('POST', '/api/usage/sources', b),
+  usageSourceTest: (b: { kind: 'http' | 'cliproxy'; url: string; key?: string }) => req<{ ok: boolean; accounts?: number; unreadProviders?: string[]; error?: string }>('POST', '/api/usage/sources/test', b),
+  usageSourceEdit: (id: string, b: { label?: string; profile?: string | null; key?: string | null }) => req<UsageSourcesResponse>('PATCH', `/api/usage/sources/${id}`, b),
+  usageSourceRemove: (id: string) => req<UsageSourcesResponse>('DELETE', `/api/usage/sources/${id}`),
+  usageReset: (b: UsageResetRequest) => req<UsageResetResult>('POST', '/api/usage/reset', b),
   usageLimits: (refresh = false) => req<UsageLimitsResponse>('GET', `/api/usage/limits${refresh ? '?refresh=1' : ''}`),
   stopAll: async (): Promise<void> => {
     if (window.desktop.stopAll) await window.desktop.stopAll()
@@ -511,7 +517,11 @@ export const api = {
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
   /** Server-side look inside an archive, SQLite file or EPUB (`base` is `/api/files/:id` or `/api/attachments/:id`). */
-  inspect: <T,>(base: string, params: Record<string, string | number | undefined> = {}) => req<T>('GET', `${base}/inspect${q(params)}`),
+  inspect: <T,>(base: string, params: Record<string, string | number | undefined> = {}, password?: string) => (password === undefined ? req<T>('GET', `${base}/inspect${q(params)}`) : req<T>('POST', `${base}/inspect`, { ...params, password })),
+  /** What password-protects the original (null = nothing). The password itself only ever goes in a POST body. */
+  protection: (base: string) => req<{ protection: 'pdf' | 'zip' | 'office' | 'odf' | null }>('GET', `${base}/protection`),
+  unlockText: (base: string, password: string) => req<{ text: string }>('POST', `${base}/unlock-text`, { password }),
+  unlockBytes: async (base: string, password: string): Promise<ArrayBuffer> => (await rawOk(await rawFetch(`${base}/unlock`, jsonInit('POST', { password })))).arrayBuffer(),
   bytes,
   thumb,
   slides: (path: string) => req<SlidesDoc>('GET', path),
@@ -629,7 +639,7 @@ export const api = {
   bookmarkImport: (rows: { title: string; url: string; path?: string }[]) => req<{ added: number }>('POST', '/api/bookmarks/import', { rows }),
   localServers: () => req<{ servers: { port: number; pid: number; name: string; cwd?: string; ours: boolean }[] }>('GET', '/api/boathouse-browser/servers'),
   /** Linked servers' dev-server ports (each peer lists none while its Port forwarding setting is off) and the forwards open on this computer. */
-  remotePorts: () => req<{ peers: { id: string; name: string; ports: { port: number; name: string; folder?: string }[]; error?: string }[]; forwards: { id: string; peer: string; peerName: string; remotePort: number; localPort: number }[] }>('GET', '/api/mesh/remote-ports'),
+  remotePorts: () => req<{ peers: { id: string; name: string; ports: { port: number; name: string; folder?: string }[]; any?: boolean; error?: string }[]; forwards: { id: string; peer: string; peerName: string; remotePort: number; localPort: number }[] }>('GET', '/api/mesh/remote-ports'),
   forwardPort: (peer: string, port: number) => req<{ forward: { id: string; peer: string; peerName: string; remotePort: number; localPort: number } }>('POST', '/api/mesh/forward', { peer, port }),
   unforwardPort: (id: string) => req<{ ok: true }>('DELETE', `/api/mesh/forward/${encodeURIComponent(id)}`),
   stopLocalServer: (pid: number, port: number) => req<{ ok: true }>('POST', '/api/boathouse-browser/servers/stop', { pid, port }),

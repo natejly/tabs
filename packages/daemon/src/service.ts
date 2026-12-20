@@ -11,6 +11,7 @@ import { dataRootId, resolveDataRoot } from '@boathouse/protocol/dataroot'
 /** How to run the daemon from this checkout: this Node, tsx's loader, main.ts. One process (no tsx CLI wrapper), so its pid is the daemon's. */
 export interface DaemonCommand { node: string; args: string[]; cwd: string }
 export function daemonCommand(node = process.execPath): DaemonCommand {
+  if (import.meta.url.endsWith('.mjs')) return { node, args: [fileURLToPath(new URL('./main.mjs', import.meta.url))], cwd: homedir() } // the bundled runtime an SSH host runs (plugins/sshenv): no tsx there
   const main = fileURLToPath(new URL('./main.ts', import.meta.url))
   return { node, args: ['--import', import.meta.resolve('tsx'), main], cwd: homedir() }
 }

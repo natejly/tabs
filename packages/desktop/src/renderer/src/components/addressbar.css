@@ -1,7 +1,13 @@
 /* The address and search pill (AddressBar.tsx): Chrome's omnibox look, 36px, fully round, a subtle border. */
-.ab { position: relative; flex: 1; min-width: 200px; height: 34px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-4) 0 var(--s-3); border: 1px solid transparent; border-radius: var(--radius-full); background: var(--surface-hover); transition: background var(--dur-hover, 200ms); color: var(--text-3); box-sizing: border-box; }
+.ab { position: relative; flex: 1; min-width: 200px; height: 34px; display: flex; align-items: center; gap: var(--s-2); padding: 0 12px 0 var(--s-3); border: 1px solid transparent; border-radius: var(--radius-full); background: var(--surface-hover); transition: background var(--dur-hover, 200ms); color: var(--text-3); box-sizing: border-box; }
 .ab:hover { background: var(--glass-fill-hover); }
 .ab.focus { background: var(--surface); color: var(--text); outline: 2px solid var(--info); outline-offset: -1px; }
+/* Editing (chrome-visual-080/085): the popup becomes one rounded frame that wraps the bar (6px sideways, 5px above); the icon and text shift 7 and 6px to line up with its rows. */
+.ab[data-open] { background: transparent; outline: none; padding-left: calc(var(--s-3) + 7px); }
+.ab[data-open] .ab-field { margin-left: -1px; }
+.ab[data-open] > :not(.ab-drop) { position: relative; z-index: 31; }
+/* Typed text left in the bar after it lost focus (chrome-visual-084): a 1px border says it is not the page's address. */
+.ab[data-dirty] { border-color: var(--border-strong); }
 .ab-ico { flex: none; display: inline-flex; }
 .ab-ico.ok { color: var(--ok); }
 .ab-field { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; }
@@ -15,10 +21,20 @@
 .ab-shown > span { flex: 0 100 auto; }
 
 /* The address drop-down (AddressSuggest.tsx): under the pill, above the page's webview (the toolbar row stacks over the stage). */
-.ab-drop { position: absolute; top: calc(100% + var(--s-1)); left: 0; right: 0; min-width: 320px; z-index: 30; max-height: min(60vh, 440px); overflow-y: auto; padding: var(--s-2); animation: ab-fade 82ms ease-out; border: 1px solid var(--overlay-border); border-radius: var(--radius-lg); background: var(--overlay-bg); box-shadow: var(--overlay-shadow); color: var(--text); -webkit-app-region: no-drag; }
-.ab-row { display: flex; align-items: center; gap: var(--s-1); height: 40px; padding: 0 var(--s-3) 0 0; border-radius: var(--radius-sm); font-size: 14px; cursor: pointer; }
+.ab-drop { position: absolute; top: -5px; left: -6px; right: -6px; min-width: 320px; z-index: 30; max-height: min(70vh, 480px); overflow-y: auto; padding: 39px 0 var(--s-2); animation: ab-fade 82ms ease-out; border: 1px solid var(--overlay-border); border-radius: 16px; background: var(--overlay-bg); box-shadow: var(--overlay-shadow); color: var(--text); -webkit-app-region: no-drag; }
+.ab-drop::before { content: ''; position: absolute; top: 5px; left: 6px; right: 6px; height: 34px; border-radius: var(--radius-full); background: var(--surface); outline: 2px solid var(--info); outline-offset: -1px; pointer-events: none; } /* the bar's own fill and focus ring, inside the frame */
+.ab-rowwrap { position: relative; margin-right: 16px; }
+.ab-row { position: relative; display: flex; align-items: center; gap: var(--s-1); height: 40px; padding: 0 7px 0 4px; border-radius: 0 20px 20px 0; font-size: 14px; cursor: pointer; }
 .ab-row:hover, .ab-row.sel { background: var(--glass-fill-hover); }
-.ab-row.sel { box-shadow: inset 3px 0 0 var(--accent); } /* keyboard selection: Chrome's accent bar */
+.ab-row.sel::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: 0 2px 2px 0; background: var(--accent); } /* keyboard selection: Chrome's 4px accent bar */
+.ab-row b { font-weight: 700; color: var(--text); }
+.ab-row-sub.url { color: var(--info); } /* addresses read as links (kColorSysPrimary) */
+.ab-row .ab-row-x.ui-btn { display: none; flex: none; width: 24px; height: 24px; border-radius: var(--radius-full); }
+.ab-row:hover .ab-row-x.ui-btn, .ab-row.sel .ab-row-x.ui-btn { display: inline-flex; }
+/* Action chips under a row (chrome-visual-090): small outlined buttons, 8px radius, insets 4 and 8. */
+.ab-acts { padding: 0 8px 4px 44px; }
+.ab-act.ui-btn { height: auto; padding: 4px 8px; border-radius: 8px; background: transparent; font-size: 13px; }
+.ab-act.on { outline: 2px solid var(--info); outline-offset: 1px; }
 .ab-row-ico { flex: none; width: 40px; height: 16px; display: grid; place-items: center; color: var(--text-3); }
 .ab-row-t { flex: 0 1 auto; min-width: 0; color: var(--text); }
 .ab-row-sub { flex: 1 1 0; min-width: 0; font-size: 13px; color: var(--text-3); }
@@ -27,12 +43,17 @@
 .wtb { position: relative; z-index: 20; flex: none; height: 46px; display: flex; align-items: center; gap: 2px; padding: 0 6px; border-bottom: 1px solid var(--border); box-sizing: border-box; background: var(--bg); container-type: inline-size; }
 .wtb .ui-btn.icon { width: 34px; height: 34px; flex: none; border-radius: var(--radius-full); } /* Chrome's 34px round hover */
 .wtb .ui-btn.icon svg { width: 20px; height: 20px; }
+.wtb .ui-btn.icon { transition: background-color 300ms ease-in-out; } /* chrome-visual-116 */
+.wtb .ui-btn.icon:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 10%, transparent); } /* chrome-visual-063: hover 6% light, 10% dark; press 8% / 16% */
+.wtb .ui-btn.icon:active:not(:disabled) { background: color-mix(in srgb, var(--text) 16%, transparent); }
+[data-theme='light'] .wtb .ui-btn.icon:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); }
+[data-theme='light'] .wtb .ui-btn.icon:active:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .wtb-reload svg { animation: ab-swap 300ms ease-out; }
 @keyframes ab-swap { from { opacity: 0; transform: rotate(-90deg) scale(.8); } }
 @keyframes ab-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .wtb-reload svg, .ab-drop { animation: none; } }
 .wtb-back:disabled, .wtb-fwd:disabled { opacity: .35; }
-.wtb .ab { margin: 0 var(--s-1); min-width: 72px; } /* the address field gives way first: in a split pane the icons and the Bot chip stay in view */
+.wtb .ab { margin: 0 7px; min-width: 72px; } /* the address field gives way first: in a split pane the icons and the Bot chip stay in view */
 .wtb-agent { flex: none; gap: var(--s-2); padding: 0 var(--s-2); }
 .wtb-agent { max-width: 160px; min-width: 0; overflow: hidden; }
 /* Full (and a narrow window, where the Stage has the window): the rail's Bot chip is the one Bot chip and carries Ask and Hand off in its menu. Split and Chat only keep this one. */
@@ -83,3 +104,11 @@
 /* macOS full screen (chrome-visual-004): Back's hit area runs to the left screen edge (Fitts). */
 .native-fs .wb-item.web > .wtb .wtb-back { position: relative; }
 .native-fs .wb-item.web > .wtb .wtb-back::before { content: ''; position: absolute; top: 0; bottom: 0; right: 100%; width: 6px; }
+
+/* Page-action chips inside the bar (chrome-visual-082/083): 12px radius, 16px icon, 4px padding and icon gap, medium 12.5px label; the label slides open in 600ms. */
+.ab .wtb-zoom, .ab .wtb-popup { flex: 0 1 auto; max-width: 50%; height: 26px; padding: 0 4px; gap: 4px; border-radius: 12px; font-size: 12.5px; font-weight: 500; overflow: hidden; animation: ab-chip-in 600ms ease-out; }
+.ab .wtb-zoom svg, .ab .wtb-popup svg { width: 16px; height: 16px; }
+@keyframes ab-chip-in { from { max-width: 0; opacity: 0; } }
+/* The ⋯ button while an update waits (chrome-visual-071): a tinted pill with a label, padding 7/4/7/6, 2px gap. */
+.wtb .ui-btn.wtb-more-update { width: auto; height: 34px; flex: none; padding: 0 4px 0 6px; gap: 2px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--info) 16%, transparent); color: var(--info); font-weight: 500; animation: ab-chip-in 250ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .ab .wtb-zoom, .ab .wtb-popup, .wtb .ui-btn.wtb-more-update { animation: none; } }

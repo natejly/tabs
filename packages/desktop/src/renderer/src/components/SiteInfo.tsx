@@ -26,7 +26,7 @@ export function SiteInfoButton({ url, prompt }: { url: string; /** A pending per
   const set = (k: SitePermKind, v: string) => void web?.sitePermissions.set(info.origin, k, v as 'allow' | 'block' | 'ask').then((p) => { setPerms(p); changed() }).catch(() => {})
   return (
     <>
-      <Button ref={ref} variant="ghost" size="sm" className={`ab-ico site-info ${info.kind}`} icon={info.kind === 'secure' ? 'lock' : 'info'} aria-label={`Site information: ${info.connection}`} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)}>{info.label ?? undefined}</Button>
+      <Button ref={ref} variant="ghost" size="sm" className={`ab-ico site-info ${info.kind}`} icon="tune" aria-label={`Site information: ${info.connection}`} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)}>{info.label ?? undefined}</Button>
       {prompt && !open && <Popover anchor={ref} onClose={() => {}} side="bottom" align="start" role="dialog" label="Site permission" className="site-info-card site-perm-prompt" takeFocus={false} trapFocus={false}>{prompt}</Popover>}
       {open && (
         <Popover anchor={ref} onClose={() => setOpen(false)} side="bottom" align="start" role="dialog" label="Site information" className="site-info-card">
