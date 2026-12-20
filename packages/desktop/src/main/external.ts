@@ -1,4 +1,4 @@
-const OPEN_EXTERNALLY = new Set(['http:', 'https:', 'mailto:'])
+const OPEN_EXTERNALLY = new Set(['http:', 'https:', 'mailto:', 'tel:'])
 
 /** The allowlist behind openExternalSafe (kept electron-free so it is testable). Settings deep links are not on it; see privacy.ts. */
 export function isOpenableExternally(raw: string): boolean {
