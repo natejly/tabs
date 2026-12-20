@@ -111,11 +111,12 @@ test('glass: no highlight, one overlay shadow layer, neutral selected-row overla
   assert.doesNotMatch(css, /--accent-soft:\s*rgba\(190/)
 })
 
-test('backdrop blur only on the Quick panel, the top rail and the plan dock (the dock floats over the transcript)', () => {
+// Frosted glass is on purpose: Quick panel (quick-card), top rail, plan dock (floats over the transcript) and the Full-layout edge tab (chat-edge).
+test('backdrop blur only on the Quick panel, the top rail, the plan dock and the chat edge tab', () => {
   for (const { name, css: c } of allCss)
     for (const d of c.split(/[;{}]/).map((x) => x.trim()).filter((x) => /backdrop-filter\s*:/.test(x) && !/:\s*none/.test(x) && !x.startsWith('@supports'))) {
       const rule = c.slice(0, c.indexOf(d)).split('}').pop() ?? ''
-      assert.match(rule, /quick-card|top-rail|sp-dock/, `${name}: ${d}`)
+      assert.match(rule, /quick-card|top-rail|sp-dock|chat-edge/, `${name}: ${d}`)
     }
 })
 
@@ -168,12 +169,14 @@ test('type tokens are whole px and the column is 960', () => {
   assert.match(strip('styles.css'), /--col-w:\s*960px/)
   assert.match(strip('styles.css'), /--chat-col:\s*var\(--col-w\)/)
 })
-test('composer: 48px, radius 16, flat, neutral focus border, 32px radius-8 buttons', () => {
-  assert.match(composerCss, /\.composer\.composer \{ min-height: 48px; padding: 7px;[^}]*border-radius: 16px;[^}]*box-shadow: none/)
-  assert.match(composerCss, /\.composer\.composer:focus-within \{ border-color: var\(--text-2\); box-shadow: none; \}/)
-  assert.match(composerCss, /\.btn\.btn\.icon[^{]*\{[^}]*width: 32px; height: 32px;[^}]*border-radius: 8px/)
+test('composer: radius 16, flat, faint-fill focus (no border), 28px radius-8 buttons', () => {
+  const shell = strip('components/composer-shell.css')
+  assert.match(shell, /\.cshell\.cshell \{[^}]*border-radius: 16px;[^}]*box-shadow: none/)
+  assert.match(shell, /\.cshell\.cshell:focus-within \{ background: color-mix/)
+  assert.doesNotMatch(shell, /:focus-within[^{]*\{[^}]*border-color/)
+  assert.match(shell, /\.cshell\.cshell \.cshell-icon \{[^}]*width: 28px; height: 28px;[^}]*border-radius: 8px/)
   assert.doesNotMatch(globalCss, /\.composer:focus-within\s*\{[^}]*box-shadow:\s+(?!none)/)
-  assert.doesNotMatch(composerCss, /bot-ring/)
+  assert.doesNotMatch(shell, /bot-ring/)
 })
 test('bubbles: owner 14% Bot tint, Bot raised with no border, radius 16, 2px runs', () => {
   assert.match(chatCss, /\.bubble\.user \{[^}]*border: 0; border-radius: 16px; background: color-mix\(in srgb, var\(--bot\) 14%, var\(--surface\)\)/)
@@ -186,7 +189,7 @@ test('chat status pulses all use dot-pulse; the status text shimmer is the only 
   const sc = strip('styles.css')
   const clipped = [...sc.matchAll(/([^{}]+)\{[^{}]*background-clip: text[^{}]*\}/g)].map((m) => m[1]!.trim())
   assert.deepEqual(clipped, ['.shimmer'])
-  assert.match(sc, /\.shimmer \{[^}]*linear-gradient\(90deg, var\(--text-2\) 0%, var\(--text-2\) 40%, var\(--text\) 50%[^}]*animation: shimmer-text 2s linear infinite/)
+  assert.match(sc, /\.shimmer \{[^}]*linear-gradient\(90deg, var\(--text-2\) 0%, var\(--text-2\) 40%, var\(--text\) 50%[^}]*animation: shimmer-text 2s steps\(30\) infinite/)
   assert.doesNotMatch(sc, /\.skeleton[^{]*\{[^}]*gradient/)
   assert.match(sc, /prefers-reduced-motion: reduce\) \{[^\n]*\.shimmer \{ background: none; -webkit-text-fill-color: currentColor; \}/)
 })
