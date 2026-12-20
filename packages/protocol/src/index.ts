@@ -199,6 +199,8 @@ export interface Settings {
   stageSide: 'right' | 'left'
   /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
   keepAwake: boolean
+  /** Cmd+Q needs a hold or a double press (Chrome's Warn Before Quitting). */
+  warnBeforeQuit: boolean
   /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery; performance ignores battery. */
   powerProfile: 'balanced' | 'performance' | 'battery'
   /** Pause background indexing while the screen is locked. */
@@ -233,6 +235,8 @@ export interface Settings {
   largePasteAttach: boolean
   /** An API key pasted into the composer becomes a chip to save to the vault instead of text (⌘/Ctrl+Shift+V skips the check). */
   secretPasteGuard: boolean
+  /** Ctrl+Tab steps through tabs by last visit with a list that stays open while Ctrl is held (off: strip order, as Chrome does). Ctrl+Alt+Tab always does. */
+  recentSwitcher: boolean
   /** Pre-split name of the two above (one switch for both surfaces); read as their fallback only. */
   showToolCalls?: boolean
   /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
@@ -534,6 +538,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatWidth: 'default',
   stageSide: 'right',
   keepAwake: true,
+  warnBeforeQuit: true,
   powerProfile: 'balanced',
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
@@ -551,6 +556,7 @@ export const DEFAULT_SETTINGS: Settings = {
   responseStreaming: 'full',
   largePasteAttach: true,
   secretPasteGuard: true,
+  recentSwitcher: false,
   showBotNames: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
@@ -2289,6 +2295,8 @@ export interface DesktopApi {
   onWindowHidden?(cb: () => void): () => void
   /** macOS native full screen entered or left (the window's traffic lights go away). Fires once on load if already full screen. Returns an unsubscribe. */
   onFullScreen?(cb: (on: boolean) => void): () => void
+  /** Cmd+Q was pressed once: show the 'Hold ⌘Q to quit' hint. */
+  onQuitHint?(cb: () => void): () => void
   /** A coding note delivered as an in-app toast (Settings > Coding): the target to open and the words. */
   onCodeToast?(cb: (t: { target: string; text: string }) => void): () => void
   /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */
@@ -2685,7 +2693,9 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   /** Pinned projects sort first in pickers; archived ones leave the pickers (their sessions stay). */
   pinned?: boolean; archived?: boolean
   /** Overrides Settings > Group checkouts for this project (SIDEBAR_GROUPINGS). */
-  grouping?: 'repository' | 'path' | 'separate' }
+  grouping?: 'repository' | 'path' | 'separate'
+  /** GitHub: the gh login this repo's pull request work and its sessions' `gh` act as. The token is read from gh at each use and never stored. Absent = the owner-wide login for the repo's owner, else the active one. */
+  ghUser?: string }
 /** The 18 project colours (a name each, so the Settings page uses a select) and the icons a project may use besides an emoji. */
 export const PROJECT_COLORS = ['red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose', 'slate'] as const
 export const PROJECT_ICONS = ['folder', 'code', 'globe', 'cube', 'branch', 'bell', 'check', 'pin'] as const
@@ -2706,6 +2716,10 @@ export interface CodePermissions {
 export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'auto', allowedTools: [], skipPermissions: false, agentDecides: true }
 export interface CodeConfig {
   repos: CodeRepo[]
+  /** GitHub: which gh login acts for a repository owner (lower-case owner -> login). A repo's own `ghUser` wins. */
+  ghOwners?: Record<string, string>
+  /** Source-control providers switched off ("offer when adding or publishing"). */
+  forgesOff?: CodeForge[]
   /** Where scratch sessions get their folders (absolute; never inside the data root or a secret folder). Default ~/boathouse-scratch. */
   scratchRoot?: string
   /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
@@ -2793,9 +2807,11 @@ export interface CodePage { id: string; kind: 'web' | 'preview'; title: string; 
 export const CODE_NOTICE_KINDS = ['offline', 'restarting', 'crashed', 'failed', 'info'] as const
 export interface CodeNotice { kind: (typeof CODE_NOTICE_KINDS)[number]; /** Plain words, already cleaned of secrets. */ text: string; /** The computer it is about (its label). */ machine?: string; at: number }
 /** A pull request linked to a coding session by hand (the one Tabs opened rides `result.pr`). `watch`: poll it and wake the session's Bots on a failed check, a new comment or review, or a conflict (Settings-free, off until switched on). */
-export interface CodeLinkedPr { url: string; watch?: boolean }
+export interface CodeLinkedPr { url: string; watch?: boolean; /** Last read of the change request (set when linked and by the watch): shown in the header, the Details panel and the session list. */ number?: number; state?: 'open' | 'merged' | 'closed'; checks?: 'pending' | 'passed' | 'failed' | 'none' | 'unknown'; title?: string }
 /** One source-control provider for Settings: its CLI and whether it can open and read change requests from here. `problem` absent = ready. */
-export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub only so far). */ watch: boolean }
+export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub, GitLab, Azure DevOps and Forgejo; Bitbucket has no CLI). */ watch: boolean; /** CI logs and re-run through the Bot's code_pr tool (GitHub and GitLab). */ ci: boolean; /** Off = this provider is not offered when a PR is opened or a repo's host is picked. Default on. */ offer: boolean; /** GitHub only: the signed-in gh logins, to choose one per repository owner. */ accounts?: string[] }
+/** The provider list for Settings plus the GitHub owners of the owner's repos (for the per-owner account choice). */
+export interface CodeForgesInfo { forges: CodeForgeStatus[]; owners: string[] }
 export interface CodeSession {
   /** Suspended for being stale (idle past the owner's limit): its process exited cleanly, the record and transcript stay, and the next message resumes it. */
   sleepingAt?: number
@@ -2814,6 +2830,8 @@ export interface CodeSession {
   branch?: string
   /** Pull requests linked by hand, with their watch switch. */
   linkedPrs?: CodeLinkedPr[]
+  /** The PR Tabs opened or found for the session, dismissed from its list by the owner (the url). */
+  dismissedPrs?: string[]
   title: string
   prompt: string
   model?: string

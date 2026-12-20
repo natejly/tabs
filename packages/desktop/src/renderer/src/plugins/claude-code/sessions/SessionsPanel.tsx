@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type Mouse
 import { notifyError, useApp } from '../../../context'
 import { api, errText } from '../../../api'
 import { Icon } from '../../../components/icons'
-import { NewTabCoding as CodingComposer, setStartRepo } from '../../../components/NewTabCoding'
+import { NewTabCoding as CodingComposer, pickStartRepo } from '../../../components/NewTabCoding'
 import { formatRelative } from '../../../lib/format'
 import { itemFor, itemId, openItem, replaceItem, stageDispatch, stageGet } from '../../../lib/stage'
 import { Banner, Button, Checkbox, Dialog, EmptyState, Skeleton, Tooltip, useNow } from '../../../ui'
@@ -227,7 +227,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     return (
       <section key={f.key} className="pane-section ss-group" aria-label={`Project ${f.label}`} data-testid="sessions-folder">
         <SectionHead open={open} onToggle={() => toggleCollapsed(key)} mark={<ProjectMark repo={repo} label={f.label} />} name={f.label} count={f.rows.length} rows={f.rows} testid="sessions-folder-toggle"
-          actions={repo && !repo.machineId ? <Button variant="ghost" size="sm" className="icon" icon="plus" aria-label={`New session in ${f.label}`} tip="New session here" onClick={() => { setStartRepo(f.repoId); emit('code-compose') }} /> : undefined} />
+          actions={repo && !repo.machineId ? <Button variant="ghost" size="sm" className="icon" icon="plus" aria-label={`New session in ${f.label}`} tip="New session here" onClick={() => { pickStartRepo(f.repoId); emit('code-compose') }} /> : undefined} />
         {open && <Capped rows={f.rows} open={more.has(key)} onMore={() => setMore((m) => flip(m, key))} render={row} />}
       </section>
     )

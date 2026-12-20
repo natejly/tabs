@@ -55,11 +55,12 @@ export function safeDir(p: string): string | undefined {
 const absDir = z.string().max(1000) // safeDir is checked in the route, only for values this save changes (a folder that has since gone must not block other saves)
 const Repo = z.object({
   id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string(), // isRepo is checked in the route, only for paths that changed
-  base: z.string().max(200), vcs: z.enum(['git', 'none']).optional(), machineId: z.string().max(100).optional(), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), projectScripts: z.boolean().optional(), trusted: z.boolean().optional(), color: z.enum(PROJECT_COLORS).optional(), icon: z.string().max(16).optional(), iconImage: z.string().max(300).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), grouping: z.enum(['repository', 'path', 'separate']).optional(),
+  base: z.string().max(200), vcs: z.enum(['git', 'none']).optional(), machineId: z.string().max(100).optional(), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), projectScripts: z.boolean().optional(), trusted: z.boolean().optional(), ghUser: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/).optional(), color: z.enum(PROJECT_COLORS).optional(), icon: z.string().max(16).optional(), iconImage: z.string().max(300).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), grouping: z.enum(['repository', 'path', 'separate']).optional(),
 })
 const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
   ...SCALAR,
+  ghOwners: z.record(z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,38})$/), z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/)).optional(), forgesOff: z.array(z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo'])).max(5).optional(),
   interactive: z.boolean().optional(),
   denyRules: z.array(z.string().trim().min(1).max(200).regex(/^[^\n\r\0]+$/)).max(50).optional(), // added to Tabs's fixed deny list on every session
   scratchRoot: absDir.optional(), // owner-only with the rest of this route; refused below when it is inside the data root or a secret folder
@@ -288,7 +289,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     // No recorded base: the working tree against HEAD still reads, so the view is never a dead 409.
     const use = scope === 'branch' && !base ? 'worktree' : scope
     const ctxN = q.u !== undefined && /^\d{1,4}$/.test(q.u) ? Number(q.u) : undefined
-    try { return c.json({ base: use === 'worktree' ? 'HEAD' : q.base ?? s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(other ? gitOf(ctx, s) : s.cwd, base ?? 'HEAD', { scope: use, ignoreWs: q.w === '1', context: ctxN }) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
+    try { return c.json({ base: use === 'worktree' ? 'HEAD' : q.base ?? s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(other ? gitOf(ctx, s) : s.cwd, base ?? 'HEAD', { scope: use, ignoreWs: q.w === '1', context: ctxN, only: q.file }) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
   })
   // Branches the Diff view can compare against (local and remote), newest first.
   app.get('/api/claude-code/sessions/:id/refs', async (c) => {
