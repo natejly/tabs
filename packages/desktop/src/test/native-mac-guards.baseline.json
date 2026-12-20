@@ -282,7 +282,7 @@
   "plugins/claude-code/tab/view.css": 5,
   "plugins/pulls/pulls.css": 1,
   "plugins/voice/talk.css": 1,
-  "styles.css": 36,
+  "styles.css": 37,
   "widgets/widgets.css": 3
  },
  "G-09": {
@@ -318,6 +318,7 @@
   "plugins/claude-code/diff.css#600": 1,
   "plugins/claude-code/sessions/sessions.css#600": 3,
   "plugins/claude-code/tab/tab.css#600": 3,
+  "plugins/claude-code/tab/view.css#600": 1,
   "plugins/claude-code/tab/view.css#700": 2,
   "plugins/genui/genui.css#600": 5,
   "plugins/pulls/pulls.css#600": 1,
@@ -537,6 +538,7 @@
   "plugins/claude-code/tab/details.css#bg": 2,
   "plugins/claude-code/tab/tab.css#bg": 1,
   "plugins/claude-code/tab/timeline.css#bg": 1,
+  "plugins/claude-code/tab/view.css#bg": 1,
   "plugins/pulls/pulls.css#bg": 1,
   "styles.css#bg": 18,
   "styles.css#input": 3,
@@ -571,7 +573,7 @@
   "plugins/claude-code/tab/timeline.css": 2,
   "plugins/claude-code/tab/view.css": 5,
   "plugins/devicepanel/devicepanel.css": 1,
-  "plugins/voice/talk.css": 1,
+  "plugins/voice/talk.css": 2,
   "styles.css": 57,
   "ui/primitives.css": 1,
   "widgets/widgets.css": 2
