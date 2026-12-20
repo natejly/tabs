@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, errText } from '../../../api'
 import { nameForId, useApp } from '../../../context'
-import { Banner, Button, EmptyState, MenuTrigger, Tabs, Tip } from '../../../ui'
+import { askConfirm, Banner, Button, EmptyState, MenuTrigger, Tabs, Tip } from '../../../ui'
 import { usePoll } from '../../coding/hooks'
-import { TermView } from '../../coding/TermView'
+import type { TermCmd } from '../../coding/termKeys'
+import { TermPane } from './TermPane'
+import { addSplit, cycle, flat, groupLabel, groupOf, reconcile, shellLabel, type Group } from './termGroups'
 import { SessionTerm } from '../CodeLog'
 import { SessionLog, peekShell, pickTerminal, takeShell } from './sessionLog'
 import { codeApi } from '../api'
@@ -14,9 +16,10 @@ import './view.css'
 
 const SESSION = 'session'
 const noop = () => {}
+const layouts = new Map<string, Group[]>() // session id -> its split layout, kept while the tab remounts
 
 /** One owner terminal: the live socket, typing always allowed (it is the owner's own shell; no card). Exit is shown by the strip's poll. */
-function Shell({ sessionId, sh, bot, onClose, onAgain, onHand }: { sessionId: string; sh: ShellInfo; bot: { id: string; name: string }; onClose: () => void; onAgain?: () => void; onHand: (on: boolean) => void }) {
+function Shell({ sessionId, sh, bot, onClose, onAgain, onHand, onCmd }: { sessionId: string; sh: ShellInfo; bot: { id: string; name: string }; onClose: () => void; onAgain?: () => void; onHand: (on: boolean) => void; onCmd: (c: TermCmd) => boolean }) {
   const handed = !!sh.bots?.includes(bot.id)
   const load = useCallback((after: number) => viewApi.shellTerm(sessionId, sh.id, after), [sessionId, sh.id])
   const open = useCallback(() => viewApi.shellSocket(sessionId, sh.id), [sessionId, sh.id])
@@ -29,7 +32,7 @@ function Shell({ sessionId, sh, bot, onClose, onAgain, onHand }: { sessionId: st
           <Button size="sm" variant={handed ? 'ghost' : 'secondary'} data-testid="code-shell-hand-btn" onClick={() => onHand(!handed)}>{handed ? 'Take back' : `Hand to ${bot.name}`}</Button>
         </div>
       )}
-      <TermView key={sh.id} load={load} open={open} onData={sh.live ? noop : undefined} onResize={noop} surface />
+      <TermPane key={sh.id} label={shellLabel(sh)} sessionId={sessionId} cwd={sh.cwd} load={load} open={open} onData={sh.live ? noop : undefined} onResize={noop} onCmd={onCmd} />
       {!sh.live && (
         <div className="tv-exit" role="status">
           <span>{sh.exitCode === 0 ? 'Finished.' : sh.exitCode === null ? 'Stopped.' : `Exited with code ${sh.exitCode}.`}</span>
@@ -71,20 +74,44 @@ export default function TerminalView({ session }: TabCtx) {
   }, [active, shells.data, id])
   const [confirm, setConfirm] = useState<string | null>(null)
   const ask = async (name: string) => { await scripts.reload(); setConfirm(name) } // read fresh: what the sheet shows is what package.json says now
-  const start = async (script?: ScriptInfo) => {
+  const [groups, setGroups] = useState<Group[]>(() => layouts.get(id) ?? [])
+  useEffect(() => { if (shells.data) setGroups((g) => { const next = reconcile(g, shells.data!.map((x) => x.id)); layouts.set(id, next); return next }) }, [shells.data, id])
+  const start = async (script?: ScriptInfo, split?: Group['dir']) => {
     setBusy(true); setErr(null)
-    try { const s = await viewApi.startShell(id, script ? { script: script.name, command: script.command } : {}); setConfirm(null); await shells.reload(); setActive(s.id) } catch (e) { setErr(e instanceof ApiError && e.status === 409 ? errText(e) : errText(e)) } finally { setBusy(false) }
+    try {
+      const s = await viewApi.startShell(id, script ? { script: script.name, command: script.command } : {})
+      setConfirm(null)
+      if (split && active !== SESSION) setGroups((g) => { const next = addSplit(reconcile(g, [...flat(g), s.id]), active, s.id, split); layouts.set(id, next); return next })
+      await shells.reload(); setActive(s.id)
+    } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
-  const close = async (sid: string) => {
+  const close = async (sid: string, ask = true) => {
+    const sh = list.find((x) => x.id === sid)
+    if (ask && sh?.live && app.settings.terminalConfirmClose && !(await askConfirm({ title: 'Close this terminal?', body: 'This stops the running process and clears its history.', confirmLabel: 'Close', danger: true }))) return
     try { await viewApi.closeShell(id, sid) } catch (e) { setErr(errText(e)) }
-    setActive(SESSION); void shells.reload()
+    const order = flat(groups).filter((x) => x !== sid)
+    if (sid === active) setActive(order[0] ?? SESSION)
+    void shells.reload()
   }
+  const cmd = (c: TermCmd): boolean => {
+    if (c === 'new') void start()
+    else if (c === 'split' || c === 'stack') void start(undefined, c === 'split' ? 'side' : 'stack')
+    else if (c === 'close') { if (active !== SESSION) void close(active) }
+    else setActive((a) => cycle(flat(groups), a, c === 'next' ? 1 : -1))
+    return true
+  }
+  const ended = list.filter((x) => x.kind === 'shell' && !x.live && x.exitCode !== null).map((x) => x.id).join(',')
+  useEffect(() => { // a shell that exits on its own prints [terminal] Process exited, then its tab goes (T3)
+    if (!ended) return
+    const t = setTimeout(() => { for (const sid of ended.split(',')) void close(sid, false) }, 1500)
+    return () => clearTimeout(t)
+  }, [ended]) // eslint-disable-line react-hooks/exhaustive-deps
   const cur = list.find((s) => s.id === active)
   const items = (scripts.data?.scripts ?? []).map((s) => ({ label: s.name, icon: 'play' as const, onSelect: () => void ask(s.name) }))
   return (
     <div className="tv" data-testid="code-terminal">
       <div className="tv-bar">
-        <Tabs label="Terminals" value={active} onChange={setActive} tabs={[{ value: SESSION, label: 'Session' }, ...list.map((s) => ({ value: s.id, label: s.title }))]} />
+        <Tabs label="Terminals" value={active} onChange={setActive} tabs={[{ value: SESSION, label: 'Session' }, ...list.map((s) => ({ value: s.id, label: shellLabel(s) }))]} />
         <span className="grow" />
         {!denied && <Tip label="New terminal in the worktree"><Button size="sm" variant="ghost" icon="plus" aria-label="New terminal" disabled={busy} onClick={() => void start()} /></Tip>}
         {!denied && (
@@ -92,16 +119,47 @@ export default function TerminalView({ session }: TabCtx) {
             {(p) => <Button {...p} size="sm" variant="ghost" icon="code">Scripts</Button>}
           </MenuTrigger>
         )}
+        {cur && cur.kind === 'shell' && cur.live && !denied && (
+          <>
+            <Tip label="Split side by side (⌘D)"><Button size="sm" variant="ghost" icon="panel" aria-label="Split terminal side by side" disabled={busy || (groupOf(groups, cur.id)?.ids.length ?? 1) >= 4} onClick={() => cmd('split')} /></Tip>
+            <Tip label="Split stacked (⌘⇧D)"><Button size="sm" variant="ghost" icon="collapse" aria-label="Split terminal stacked" disabled={busy || (groupOf(groups, cur.id)?.ids.length ?? 1) >= 4} onClick={() => cmd('stack')} /></Tip>
+          </>
+        )}
         {cur && <Tip label="Close this terminal"><Button size="sm" variant="ghost" icon="x" aria-label="Close terminal" onClick={() => void close(cur.id)} /></Tip>}
       </div>
       {confirm && scripts.data && scripts.data.scripts.find((x) => x.name === confirm) && <ConfirmRun info={scripts.data} script={scripts.data.scripts.find((x) => x.name === confirm)!} busy={busy} onClose={() => setConfirm(null)} onRun={() => void start(scripts.data!.scripts.find((x) => x.name === confirm))} />}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {denied && active !== SESSION ? <EmptyState title="Terminals are for the home device" desc="A paired phone can watch the session terminal only." />
-        : active === SESSION || !cur ? (
-          <div className="tv-pane" data-testid="code-term-view">
-            {kind === 'log' ? <SessionLog load={(after) => codeApi.term(id, after)} /> : kind === 'pty' ? <SessionTerm id={id} agentId={session.agentId} live={session.live} typing surface load={(after) => codeApi.term(id, after)} /> : null}
-          </div>
-        ) : <Shell sessionId={id} sh={cur} bot={{ id: session.agentId, name: nameForId(app.agents, app.crews.crews, session.agentId) }} onHand={(on) => void (on ? viewApi.handShell(id, cur.id, session.agentId) : viewApi.takeBackShell(id, cur.id, session.agentId)).then(() => shells.reload()).catch((e) => setErr(errText(e)))} onClose={() => void close(cur.id)} onAgain={cur.script ? () => void ask(cur.script!) : undefined} />}
+      <div className="tm-body">
+        {denied && active !== SESSION ? <EmptyState title="Terminals are for the home device" desc="A paired phone can watch the session terminal only." />
+          : active === SESSION || !cur ? (
+            <div className="tv-pane" data-testid="code-term-view">
+              {kind === 'log' ? <SessionLog load={(after) => codeApi.term(id, after)} /> : kind === 'pty' ? <SessionTerm id={id} agentId={session.agentId} live={session.live} typing surface load={(after) => codeApi.term(id, after)} /> : null}
+            </div>
+          ) : (
+            <div className="tm-split" data-dir={groupOf(groups, cur.id)?.dir ?? 'side'} data-testid="term-group">
+              {(groupOf(groups, cur.id)?.ids ?? [cur.id]).map((sid) => list.find((x) => x.id === sid)).filter((x): x is ShellInfo => !!x).map((sh) => (
+                <div key={sh.id} className="tm-cell" data-active={sh.id === cur.id || undefined} onMouseDownCapture={() => { if (sh.id !== active) setActive(sh.id) }}>
+                  <Shell sessionId={id} sh={sh} bot={{ id: session.agentId, name: nameForId(app.agents, app.crews.crews, session.agentId) }} onCmd={cmd} onHand={(on) => void (on ? viewApi.handShell(id, sh.id, session.agentId) : viewApi.takeBackShell(id, sh.id, session.agentId)).then(() => shells.reload()).catch((e) => setErr(errText(e)))} onClose={() => void close(sh.id, false)} onAgain={sh.script ? () => void ask(sh.script!) : undefined} />
+                </div>
+              ))}
+            </div>
+          )}
+        {list.length > 1 && !denied && (
+          <nav className="tm-side" aria-label="Terminals" data-testid="term-list">
+            {groups.map((g, i) => (
+              <div key={`${i}:${g.ids[0]}`} role="group" aria-label={groupLabel(g)}>
+                <div className="tm-group">{groupLabel(g)}</div>
+                {g.ids.map((sid) => list.find((x) => x.id === sid)).filter((x): x is ShellInfo => !!x).map((sh) => (
+                  <Button key={sh.id} size="sm" variant="ghost" className="tm-row" aria-current={sh.id === active ? 'true' : undefined} onClick={() => setActive(sh.id)}>
+                    {sh.running && <span className="tm-run" role="img" aria-label="A process is running" />}
+                    <span className="truncate">{shellLabel(sh)}</span>
+                  </Button>
+                ))}
+              </div>
+            ))}
+          </nav>
+        )}
+      </div>
     </div>
   )
 }

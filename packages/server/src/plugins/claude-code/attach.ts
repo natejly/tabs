@@ -49,7 +49,7 @@ export function sniff(b: Buffer): { kind: CodeAttachKind; mime: string; ext: str
 const ID = /^[0-9a-f]{32}$/
 const SID = /^[\w-]{1,80}$/
 const root = (ctx: Ctx): string => path.join(ctx.cfg.dataRoot, 'code-attachments')
-const dirOf = (ctx: Ctx, sid: string): string => { if (!SID.test(sid)) throw new HttpError(400, 'Bad session id'); return path.join(root(ctx), sid) }
+export const dirOf = (ctx: Ctx, sid: string): string => { if (!SID.test(sid)) throw new HttpError(400, 'Bad session id'); return path.join(root(ctx), sid) }
 const mine = (ctx: Ctx, sid: string): string => { // the folder, created private; a link planted in its place is refused
   const d = dirOf(ctx, sid)
   fs.mkdirSync(root(ctx), { recursive: true, mode: 0o700 })
