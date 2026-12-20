@@ -23,6 +23,7 @@ import { useHandedTabs } from '../lib/handedTabs'
 import { useOwnerDriving } from '../lib/ownerDriving'
 import { takeBack } from '../lib/handOff'
 import { Button, ContextMenu, Tip } from '../ui'
+import { useLinkBubble } from '../lib/linkBubble'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
 import { HTML_PARTITION, addressOfSource, codeContext, filePathOf, parsePageUrl } from '../../../shared/htmlPage'
 import { fileSourceOf, fileTitle } from '../lib/htmlPage'
@@ -285,12 +286,15 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => (token ? window.desktop.htmlPage?.onChanged((e) => { if (e.token === token) void reloadPage() }) : undefined), [token, reloadPage]) // a folder page: the file or an asset changed on disk
   useEffect(() => (fsrc?.kind === 'library' ? subscribeCanvas((m) => { if (m.type === 'updated' && (m.id === fsrc.id || served.current.has(m.id))) void reloadPage() }) : undefined), [subscribeCanvas, reloadPage]) // eslint-disable-line react-hooks/exhaustive-deps -- a Library page: the Bot saved a new version
 
+  const [target, setTarget] = useState(''), [dodge, setDodge] = useState(false) // the hovered link (Chrome's status bubble); the bubble hops to the right when the pointer reaches it
+  const bubble = useLinkBubble(target)
   useEffect(() => {
     const el = wv.current
     if (!el) return
     const on: [string, (e: Event) => void][] = [
       ['dom-ready', () => { ready.current = true; if (pending.current) { const u = pending.current; pending.current = null; el.loadURL(u).catch(() => {}) } sync() }],
       ['did-start-loading', () => { setLoading(true); setCrashed(false) }],
+      ['update-target-url', (e) => setTarget((e as Event & { url?: string }).url ?? '')], ['did-start-navigation', () => setTarget('')],
       ['media-started-playing', () => setAudible(true)], ['media-paused', () => setAudible(false)],
       // The page's renderer died: reload after a short back-off (3 tries in 30 s), then leave the crash card with Try again (Chrome's "Aw, Snap").
       ['render-process-gone', (e) => {
@@ -343,9 +347,15 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name} to Downloads` : `Could not save ${e.name}`) }), [focused, toast])
   const openFind = useCallback(() => { setFinding((f) => f ?? { q: '', at: 0, n: 0 }); setTimeout(() => find.current?.select(), 0) }, [])
   const closeFind = () => { setFinding(null); try { wv.current?.stopFindInPage('clearSelection') } catch { /* gone */ } }
+  useEffect(() => on('web-reload', (d) => { // the tab menu's Reload and Hard reload
+    const e = d as { id: string; hard: boolean }
+    if (e.id !== tab.id) return
+    try { e.hard ? (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() : wv.current?.reload() } catch { /* not ready */ }
+  }), [tab.id])
   useEffect(() => {
     if (!focused) return
     const onKey = (e: KeyboardEvent) => {
+      if (e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r' && modOnly(e, mac)) { e.preventDefault(); try { (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() } catch { /* not ready */ } return } // ⌘⇧R: hard reload
       if (e.defaultPrevented || !modOnly(e, mac) || e.altKey || e.shiftKey) return
       const k = e.key.toLowerCase()
       if (e.code === 'BracketLeft' || e.code === 'BracketRight') { e.preventDefault(); try { if (e.code === 'BracketLeft') wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } // ⌘[ and ⌘]: Back and Forward
@@ -525,6 +535,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
       <div className="web-stage">
         {(!fsrc || fileUrl) && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
+        {bubble && <div className={`web-bubble${dodge ? ' right' : ''}`} role="status" onMouseEnter={() => setDodge((d) => !d)}>{bubble}</div>}
         {source !== null && <pre className="viewer-source web-source" aria-label="Source" tabIndex={0}>{source}</pre>}
         {picking && gid !== null && <PickOverlay guestId={gid} onPick={(e) => void picked(e)} onCancel={stopPick} />}
         {pick && !driverId && wv.current && (() => { const b = wv.current!.getBoundingClientRect(); return <ContextMenu x={b.left + pick.field.x} y={b.top + pick.field.y + 4} onClose={() => closePick2()} items={pick.accounts.map((a) => ({ label: a.username ? `${a.username} \u00b7 ${a.host}` : a.host, icon: 'key' as const, onSelect: () => void fillLogin(a) }))} /> })()}
