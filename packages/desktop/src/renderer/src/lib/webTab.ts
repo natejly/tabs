@@ -1,6 +1,7 @@
 import { isSensitiveSite, type ChromeWebShare } from '@boathouse/protocol'
 import { webLabel } from '../../../shared/webUrl'
 import { markFresh, placeAfterOpener } from './browserTabs'
+import { popOutApp } from './popout'
 import { itemId, openItem, replaceItem, stageGet, type OpenItem } from './stage'
 
 /**
@@ -119,4 +120,11 @@ export function sharedLabel(rows: Pick<ChromeWebShare, 'agentId' | 'agentName'>[
   if (!rows.length) return null
   const first = rows.find((r) => r.agentId === prefer) ?? rows[0]!
   return `Shared with ${first.agentName}${rows.length > 1 ? ` +${rows.length - 1}` : ''}`
+}
+
+/** Where the address bar's modified Enter sends a page: ⌘/⌥ a new tab, ⌘⇧/⌥⇧ a background tab, ⇧ a new window (a fresh tab shown in its own window, as "Open in new window" does). */
+export function openFromOmnibox(botId: string, url: string, open: 'tab' | 'background' | 'window', from?: string): void {
+  if (open !== 'window') return openWebTab(botId, url, { ...(from ? { from } : {}), ...(open === 'background' ? { background: true } : {}) })
+  const t = newWebTab(botId, url)
+  popOutApp({ type: 'web', id: t.ref, kind: botId, title: t.title })
 }

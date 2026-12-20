@@ -52,6 +52,7 @@ const SHAPES: Pat[][] = [
   ['diff', flagArg, ref, '--', pathArg], ['diff', flagArg, flagArg, ref, '--', pathArg], ['diff', flagArg, '--no-index', '--', '/dev/null', pathArg], ['diff', flagArg, flagArg, '--no-index', '--', '/dev/null', pathArg],
   ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads', 'refs/remotes'],
   ['ls-files', '--others', '--exclude-standard', '-z'],
+  ['ls-files', '-o', '-i', '--exclude-standard', '-z'], // files .gitignore hides that a `!` line in `.ignore` may bring back (searchindex.ts)
   ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], // the @file picker: tracked and new files, never ignored ones (attach.ts)
   // diff v2: a range between two refs (checkpoints or commits), the commits list, and the hidden checkpoint refs (checkpoint.ts)
   ['diff', '--name-status', '--no-renames', '-z', ref, ref, '--'], ['diff', ref, ref, '--', pathArg], ['diff', '-w', ref, ref, '--', pathArg],

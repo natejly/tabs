@@ -2,8 +2,8 @@ import type { BrowserServerMsg, BrowserStep } from '@boathouse/protocol'
 
 export type BrowserState = Extract<BrowserServerMsg, { t: 'state' }>
 /** Splits an address into its bold host and the muted rest for the bar. Page data: text only. */
-export function addrParts(url: string): { host: string; rest: string; secure: boolean } {
-  try { const u = new URL(url); return { host: u.host.replace(/^www\./, ''), rest: `${u.pathname === '/' ? '' : u.pathname}${u.search}`, secure: u.protocol === 'https:' } } catch { return { host: url.slice(0, 80), rest: '', secure: false } }
+export function addrParts(url: string): { host: string; rest: string; secure: boolean; scheme: string; rawHost: string } {
+  try { const u = new URL(url); return { host: u.host.replace(/^www\./, ''), rest: `${u.pathname === '/' ? '' : u.pathname}${u.search}`, secure: u.protocol === 'https:', scheme: `${u.protocol}//`, rawHost: u.host } } catch { return { host: url.slice(0, 80), rest: '', secure: false, scheme: '', rawHost: url.slice(0, 80) } }
 }
 
 /** Chip next to the address: whether the site is on the owner's allowlist. */
