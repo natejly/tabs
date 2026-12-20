@@ -4,6 +4,7 @@ import type { AccentId, ThemeSetting } from './themes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 import type { MissionView } from './missions.js'
+import type { BrowserSource, BrowserSourceId } from './browsersources.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
 export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer' | 'browser'
@@ -1776,8 +1777,8 @@ export type RequestFrame =
    * (coding sessions are then owned by the server on the computer they run on). `authorizedBy` must be 'approval': the owner's click on the asking server.
    */
   | { type: 'link_offer'; requestId: string; authorizedBy: AuthorizedBy }
-  | { type: 'chrome_origins'; requestId: string; profile?: string; authorizedBy: AuthorizedBy }
-  | { type: 'chrome_cookies'; requestId: string; profile?: string; origins: string[]; authorizedBy: AuthorizedBy }
+  | { type: 'chrome_origins'; requestId: string; profile?: string; /** Another Chromium browser (default chrome). */ browser?: string; authorizedBy: AuthorizedBy }
+  | { type: 'chrome_cookies'; requestId: string; profile?: string; browser?: string; origins: string[]; authorizedBy: AuthorizedBy }
   /** Start a long-lived process on the daemon's computer (a coding session's `claude`). stdout/stderr stream back as `client` frames; `control` `started` carries the pid, `exit` ends it. `command` is absolute, or a bare name the daemon looks up (`lookup`: login-shell PATH, ~/.local/bin, Homebrew). The env is the caller's whole child env (the daemon adds nothing but PATH if it is missing). Gated like `exec` (run-command). Flow control: the daemon pauses the child's output once `SPAWN_WINDOW` bytes are unacknowledged (`spawn_ctl` `ack`). */
   | { type: 'spawn'; requestId: string; command: string; args: string[]; cwd: string; env?: Record<string, string>; lookup?: boolean; pty?: { cols: number; rows: number }; authorizedBy: AuthorizedBy; /** The server can re-attach to this process after it restarts: stdout chunks carry `off`, and the daemon keeps them until the server `commit`s them. */ replay?: true }
   /** Act on a running `spawn` (its requestId is `spawnId`). Needs no new permission: the spawn was already allowed. `stdin`: `data` is utf8 text; the daemon answers with a `control` `drain` when it is written. */
@@ -1844,6 +1845,8 @@ export interface CopyLoginsResult { ok: boolean; error?: string; copied: { agent
 export interface CopiedLogin { agentId: string; agentName: string; site: string; copiedAt: number; expiresAt?: number; expired: boolean; cookies: number; passwords: number; status: ChromeGrant['status'] }
 /** The owner's own Chrome import into the Browser tab (desktop main only; no Bot, server or model involved). Passwords never appear in any of these types. */
 export interface OwnerProfile { dir: string; name: string; email?: string }
+/** A browser the owner can import from; only cookies come from the Firefox and Safari engines. */
+export interface OwnerSource { id: BrowserSourceId; name: string; engine: BrowserSource['engine'] }
 export interface OwnerLoginInfo { id: string; site: string; host: string; username: string }
 export interface OwnerSite { kind: 'bookmark' | 'visited'; title: string; url: string; /** ms since epoch; 0 = unknown */ at: number; /** Visit count (history rows). */ visits?: number; /** A bookmark Chrome shows on its bookmarks bar (a direct child of the bar, not of a folder): the Open box's favorites. */ bar?: boolean }
 /** What the address bar gets for typed text: at most a few rows, and the completed text for inline completion (absent = nothing to complete). */
@@ -2212,8 +2215,10 @@ export interface DesktopApi {
   }
   /** The owner's own Chrome import for the Browser tab (main/chromeOwner.ts). Saved passwords stay in main: the lists below carry site and username only. */
   chromeOwner?: {
-    profiles(): Promise<OwnerProfile[]>
-    run(profile: string, want: OwnerWant): Promise<{ ok: true; counts: OwnerCounts; skipped: number } | { ok: false; error: string }>
+    /** Browsers found on this Mac that can be imported from. */
+    sources(): Promise<OwnerSource[]>
+    profiles(source?: BrowserSourceId): Promise<OwnerProfile[]>
+    run(profile: string, want: OwnerWant, source?: BrowserSourceId): Promise<{ ok: true; counts: OwnerCounts; skipped: number } | { ok: false; error: string }>
     onProgress(cb: (step: keyof OwnerWant) => void): () => void
     status(): Promise<OwnerCounts & { importedAt: number }>
     removeAll(): Promise<void>
@@ -2233,7 +2238,7 @@ export interface DesktopApi {
     /** Does the page in this Browser tab show a sign-in form (true or false; main looks, the page's text never leaves it). */
     loginForm(guestId: number): Promise<boolean>
     /** Brings only this page's site (its cookies and saved logins) from a Chrome profile. Owner gesture; main reads the page's address itself. */
-    runSite(guestId: number, profile: string): Promise<{ ok: true; cookies: number; passwords: number } | { ok: false; error: string }>
+    runSite(guestId: number, profile: string, source?: BrowserSourceId): Promise<{ ok: true; cookies: number; passwords: number } | { ok: false; error: string }>
     sites(query: string): Promise<OwnerSite[]>
     /** The bookmarks-bar items only, in Chrome's order (the Open box's favorites). Empty until a Bookmarks import that carries the bar flag. */
     favorites(): Promise<OwnerSite[]>
@@ -2770,15 +2775,16 @@ export interface CodeConfig {
   commitNotes?: string
   /** Use the repo's pull request template when writing PR text. Default on. */
   followPrTemplate?: boolean
-  /** Model that writes commit and PR text (a model id). Empty = the background model. */
-  writerModel?: string
-  /** Strip recognised agent co-author and "generated by" lines from the message of a GitHub merge or squash commit made from the Pull requests page. Default off. */
+  /** Strip recognised agent co-author and "generated by" lines from the message of a GitHub squash commit made from the Pull requests page. Default off. */
   removeAgentCredits?: boolean
   /** What `git submodule update --init` does in a new task worktree: 'recursive' (default), 'top' level only, or 'skip'. */
   worktreeSubmodules?: 'recursive' | 'top' | 'skip'
-  /** How a task branch is named: 'prefix' (default, `branchPrefix`), 'semantic' (a model picks feat/, fix/, docs/ ...) or 'custom' (a model follows `branchNamingNotes`). */
-  branchNaming?: 'prefix' | 'semantic' | 'custom'
-  branchNamingNotes?: string
+  /** The model that writes commit messages and PR text, `<provider>:<id>`. Default: the background model. */
+  writerModel?: string
+  /** How a new task branch is named: 'static' (default) prefix + title, 'semantic' the background model adds feat/ or fix/, 'custom' it names the branch by `branchNotes`. */
+  branchNaming?: 'static' | 'semantic' | 'custom'
+  /** Naming instructions for 'custom' (max 500 characters). */
+  branchNotes?: string
   /** More Claude Code deny rules (rule syntax, e.g. `Bash(rm -rf *)`), added to Tabs's fixed list on every session. */
   denyRules?: string[]
 }
@@ -2932,6 +2938,10 @@ export interface CodeSession {
   queued?: number
   /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */
   forkedFrom?: CodeLink & { turn?: number }
+  /** A side chat (sidechat.ts): the session it was asked from. It shares that session's folder, starts from its record, is hidden from the sessions list and is listed in the parent's Lineage. */
+  sideOf?: CodeLink
+  /** When this fork or side chat's reply was last merged back into the session it came from. */
+  mergedBackAt?: number
   /** A scratch session (codeScratch.ts): `cwd` is a fresh git-init'd folder with no remote and no project; `repoId` is SCRATCH_REPO. Gone once turned into a project. */
   scratch?: true
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
@@ -3161,3 +3171,4 @@ export interface CodeBrowseRes { path: string; parent?: string; home: string; di
 /** A Tabs server on another computer this server is linked to (`GET /api/claude-code/peers`). It owns the sessions started there; this server lists, starts, steers and stops them through it. Never carries the token. */
 export interface CodePeer { id: string; name: string; url: string; online: boolean; pairedAt: number; lastOkAt?: number; error?: string; /** The computer that server runs on. */ machineId?: string; machineLabel?: string; sessions?: number }
 export * from './sseDelta.js'
+export * from './browsersources.js'

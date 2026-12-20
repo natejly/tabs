@@ -28,7 +28,7 @@ const sharedCheckout = (ctx: Ctx, cwd: string): boolean => config(ctx).repos.som
 export function clashOf(ctx: Ctx, botId: string | undefined, cwd: string | undefined, resumeId: string | undefined): string | undefined {
   const want = cwd && !sharedCheckout(ctx, cwd) ? real(cwd) : undefined
   if (want && reserved.has(want)) return 'another start on that worktree is in progress'
-  const hit = sessions(ctx).list().find((s) => !s.discardedAt && ((want && real(s.cwd) === want) || (resumeId && s.sdkSessionId === resumeId)) && (s.live || s.state === 'queued' || (botId !== undefined && !botsOf(s).includes(botId)))) // an ended session is refused only to a Bot that is not part of it
+  const hit = sessions(ctx).list().find((s) => !s.discardedAt && ((want && real(s.cwd) === want) || (resumeId && s.sdkSessionId === resumeId)) && !s.sideOf && (s.live || s.state === 'queued' || (botId !== undefined && !botsOf(s).includes(botId)))) // an ended session is refused only to a Bot that is not part of it
   if (!hit) return undefined
   const what = want && real(hit.cwd) === want ? 'that worktree' : 'that session'
   if (!hit.live && hit.state !== 'queued') return `${what} belongs to "${hit.title}" and you are not part of it; ask the owner, then use code join (a second worker there would read or change its work)`
@@ -38,10 +38,11 @@ export function clashOf(ctx: Ctx, botId: string | undefined, cwd: string | undef
 /** Why this ended session must not start a worker again, or undefined: it was continued on another engine (the newer session owns the worktree now), or another session is live or queued in the same folder, or a start or switch holds it. Every way back to life (a Bot's message, the owner's Resume, the owner typing in the old tab, the card) goes through resume(), which asks this once. */
 export function resumeProblem(ctx: Ctx, s: Rec): string | undefined {
   if (s.continuedOn) return `"${s.title}" was continued on ${CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']} (session ${s.continuedOn.sessionId}); use that session. Two workers in one worktree would overwrite each other.`
+  if (s.sideOf) return undefined // a side chat shares its parent's folder on purpose (read-only by its brief)
   const want = real(s.cwd)
   if (sharedCheckout(ctx, s.cwd)) return undefined
   if (reserved.has(want)) return 'another start or switch on that worktree is in progress'
-  const o = sessions(ctx).list().find((x) => x.id !== s.id && !x.discardedAt && real(x.cwd) === want && (x.live || x.state === 'queued'))
+  const o = sessions(ctx).list().find((x) => x.id !== s.id && !x.sideOf && !x.discardedAt && real(x.cwd) === want && (x.live || x.state === 'queued'))
   return o ? `"${o.title}" (${o.id}) is running in that worktree; only one session runs per worktree, so this one cannot be resumed now` : undefined
 }
 
