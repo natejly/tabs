@@ -34,5 +34,8 @@ export function detectForge(remote: Remote | undefined): CodeForge {
   if (h === 'gitlab.com' || has('gitlab')) return 'gitlab'
   if (h === 'dev.azure.com' || h.endsWith('.dev.azure.com') || h.endsWith('.visualstudio.com') || h === 'visualstudio.com') return 'azure'
   if (h === 'bitbucket.org' || has('bitbucket')) return 'bitbucket'
+  if (h === 'git.cafe' || h === 'staging.git.cafe') return 'gitcafe'
+  if (h === 'source.tanstack.com') return 'tanstack'
+  if (h === 'origin.cursor.com') return 'origin'
   return 'github'
 }

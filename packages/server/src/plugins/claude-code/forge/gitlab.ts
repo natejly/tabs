@@ -1,3 +1,4 @@
+import { cliEnvFor } from '../../sourcecontrol/tokens.js'
 import { apiRule, cliFor, type Pat, createLine, errText, firstLine, host, isMissing, ref, REF, sub2 } from './cli.js'
 import { GITLAB_API, glabReview } from './gitlabapi.js'
 import type { Forge, PrLookup, PrView, RuleResult } from './types.js'
@@ -14,7 +15,7 @@ export const glab = cliFor('glab', [
   ['ci', 'trace', (a) => /^\d{1,15}$/.test(a), '--branch', ref],
   ['ci', 'retry', (a) => /^\d{1,15}$/.test(a), '--branch', ref],
   ...GITLAB_API,
-], { NO_PROMPT: '1', GLAB_SEND_TELEMETRY: 'false' })
+], { NO_PROMPT: '1', GLAB_SEND_TELEMETRY: 'false' }, () => cliEnvFor('gitlab'))
 
 const PIPE_BAD = new Set(['failed', 'canceled', 'cancelled'])
 const PIPE_GOOD = new Set(['success', 'skipped'])

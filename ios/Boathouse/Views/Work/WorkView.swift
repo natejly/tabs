@@ -39,6 +39,7 @@ struct WorkView: View {
             Section {
                 Button { quick = true } label: { Label("Send a task to a Bot", systemImage: "paperplane") }
                 NavigationLink { PullRequestsView() } label: { Label("Pull requests", systemImage: "arrow.triangle.pull") }
+                NavigationLink { WorkflowsView() } label: { Label("Workflows", systemImage: "list.bullet.rectangle") }
                 NavigationLink { BrowserWatchListView() } label: { Label("Bot browsers", systemImage: "safari") }
             }
             Section {
