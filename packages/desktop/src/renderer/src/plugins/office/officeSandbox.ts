@@ -41,7 +41,7 @@ function scrubCss(css: string): { css: string; blocked: number } {
   let blocked = 0
   let out = css.replace(/@import[^;]*;?/gi, () => (blocked++, ''))
   out = out.replace(/url\(\s*(['"]?)([^)'"]*)\1\s*\)/gi, (m, _q, u: string) => (/^(data:image\/|blob:|#)/i.test(u.trim()) ? m : (blocked++, 'none')))
-  out = out.replace(/image-set\([^)]*\)|expression\([^)]*\)|-moz-binding[^;}]*/gi, () => (blocked++, 'none'))
+  out = out.replace(/image-set\([^)]*\)|(?<![\w-])(?:src|paint|element|cross-fade|-webkit-cross-fade|-webkit-image-set)\([^)]*\)|expression\([^)]*\)|-moz-binding[^;}]*/gi, () => (blocked++, 'none'))
   return { css: out, blocked }
 }
 

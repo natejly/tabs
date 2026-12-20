@@ -2,7 +2,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { Ctx } from '../../ctx.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { log } from '../../log.js'
-import { cap, errMsg, uid } from '../../util.js'
+import { cap, errMsg, HttpError, uid } from '../../util.js'
 import type { McpTool } from './servers.js'
 
 /** MCP Apps (spec 2026-01-26, extension io.modelcontextprotocol/ui): what a server's tool may attach and how Tabs shows it. */
@@ -104,6 +104,8 @@ export function withCsp(html: string, csp: string): string {
 /** `allow` attribute of the frame for the permissions the view declared. */
 export const allowOf = (p?: AppPermissions): string => [p?.camera && 'camera', p?.microphone && 'microphone', p?.geolocation && 'geolocation', p?.clipboardWrite && 'clipboard-write'].filter(Boolean).join('; ')
 
+/** A view already stored over the cap (kept before it was lowered) is refused when it is opened. */
+export const checkViewSize = (html: string): void => { if (Buffer.byteLength(html) > MAX_HTML) throw new HttpError(413, tooBig().message) }
 const tooBig = (): Error => new Error(`The app view is larger than ${MAX_HTML / 1024 / 1024} MB, so it is not shown`)
 interface Content { uri?: string; mimeType?: string; text?: string; blob?: string; _meta?: unknown }
 /** A `ui://` document from resource contents or an embedded resource: the exact MIME type, at most 2 MB (a larger one throws; the callers log it and the Bot still gets the text result). */
@@ -115,7 +117,7 @@ export function viewOf(c: Content | undefined): AppView | undefined {
     if (c.blob.length > Math.ceil(MAX_HTML / 3) * 4 + 4) throw tooBig()
     html = Buffer.from(c.blob, 'base64').toString('utf8')
   } else return undefined
-  if (Buffer.byteLength(html) > MAX_HTML) throw tooBig()
+  checkViewSize(html)
   const csp = cspOf(c._meta), permissions = permissionsOf(c._meta)
   return { html, ...(csp ? { csp } : {}), ...(permissions ? { permissions } : {}) }
 }
