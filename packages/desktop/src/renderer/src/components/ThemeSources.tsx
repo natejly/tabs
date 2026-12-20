@@ -2,9 +2,10 @@ import type { CustomTheme } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText, type EnvThemeInfo, type OpenVsxHit } from '../api'
 import { Button, Select, askConfirm } from '../ui'
+import { t, t as tl } from '../../../shared/i18n'
 import './theme-editor.css'
 
-const SORTS = [{ value: 'downloads', label: 'Most downloaded' }, { value: 'rating', label: 'Best rated' }, { value: 'newest', label: 'Newest' }, { value: 'relevance', label: 'Most relevant' }]
+const SORTS = [{ value: 'downloads', get label() { return t('Most downloaded') } }, { value: 'rating', get label() { return t('Best rated') } }, { value: 'newest', get label() { return t('Newest') } }, { value: 'relevance', get label() { return t('Most relevant') } }]
 const compact = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n))
 
 /** The Open VSX extensions installed as custom themes, with their variants. */
@@ -50,15 +51,15 @@ export function CommunityThemes({ themes, onChange }: { themes: CustomTheme[]; o
     } catch (e) { setErr(errText(e)) } finally { setBusy(null) }
   }
   const removeAll = async (ext: string): Promise<void> => {
-    if (await askConfirm({ title: `Remove ${ext}?`, body: 'Every theme from this extension is deleted.', confirmLabel: 'Remove', danger: true })) onChange(themes.filter((t) => !(t.source?.kind === 'openvsx' && t.source.ext === ext)))
+    if (await askConfirm({ title: `Remove ${ext}?`, body: 'Every theme from this extension is deleted.', confirmLabel: t('Remove'), danger: true })) onChange(themes.filter((t) => !(t.source?.kind === 'openvsx' && t.source.ext === ext)))
   }
   useEffect(() => { if (hits === null) void search('', sort) }, []) // eslint-disable-line react-hooks/exhaustive-deps -- Popular on first show
   return (
     <div className="te-list">
       <form className="te-search" role="search" onSubmit={(e) => { e.preventDefault(); void search(q, sort) }}>
-        <input className="input" type="search" aria-label="Search community themes" value={q} placeholder="Search community themes" onChange={(e) => setQ(e.target.value)} />
-        <Select label="Sort by" value={sort} options={SORTS} onChange={(v) => { setSort(v); void search(q, v) }} />
-        <Button variant="secondary" size="sm" type="submit" disabled={busy === 'search'}>Search</Button>
+        <input className="input" type="search" aria-label={t('Search community themes')} value={q} placeholder={t('Search community themes')} onChange={(e) => setQ(e.target.value)} />
+        <Select label={t('Sort by')} value={sort} options={SORTS} onChange={(v) => { setSort(v); void search(q, v) }} />
+        <Button variant="secondary" size="sm" type="submit" disabled={busy === 'search'}>{t('Search')}</Button>
       </form>
       {err && <p className="hint te-err" role="alert">{err}</p>}
       {note && <p className="hint" role="status">{note}</p>}
@@ -67,19 +68,19 @@ export function CommunityThemes({ themes, onChange }: { themes: CustomTheme[]; o
         const stale = have && have.version !== h.version
         return (
           <div key={h.ext} className="te-item te-hit">
-            <span className="te-name">{h.name}<span className="hint"> {h.ext} · {compact(h.downloads)} installs{h.ratings ? ` · ${h.rating.toFixed(1)} (${h.ratings})` : ''}{h.description ? ` · ${h.description}` : ''}</span></span>
-            <a className="hint" href={h.url} target="_blank" rel="noreferrer">Source</a>
-            <Button variant={have && !stale ? 'ghost' : 'secondary'} size="sm" disabled={busy === h.ext || (!!have && !stale)} onClick={() => void install(h)}>{busy === h.ext ? 'Installing' : have ? (stale ? 'Update' : 'Installed') : 'Install'}</Button>
+            <span className="te-name">{h.name}<span className="hint"> {t('{ext} · {v1} installs{v2}{v3}', { ext: h.ext, v1: compact(h.downloads), v2: h.ratings ? ` · ${h.rating.toFixed(1)} (${h.ratings})` : '', v3: h.description ? ` · ${h.description}` : '' })}</span></span>
+            <a className="hint" href={h.url} target="_blank" rel="noreferrer">{t('Source')}</a>
+            <Button variant={have && !stale ? 'ghost' : 'secondary'} size="sm" disabled={busy === h.ext || (!!have && !stale)} onClick={() => void install(h)}>{busy === h.ext ? t('Installing') : have ? (stale ? t('Update') : t('Installed')) : t('Install')}</Button>
           </div>
         )
       })}
-      {hits && !hits.length && !busy && <p className="hint">Nothing matched. Try another word.</p>}
-      {hits && hits.length < total && <Button variant="ghost" size="sm" disabled={busy === 'search'} onClick={() => void search(q, sort, hits.length)}>Show more</Button>}
-      {installed.size > 0 && <h3 className="te-sub">Installed collections</h3>}
+      {hits && !hits.length && !busy && <p className="hint">{t('Nothing matched. Try another word.')}</p>}
+      {hits && hits.length < total && <Button variant="ghost" size="sm" disabled={busy === 'search'} onClick={() => void search(q, sort, hits.length)}>{t('Show more')}</Button>}
+      {installed.size > 0 && <h3 className="te-sub">{t('Installed collections')}</h3>}
       {[...installed].map(([ext, c]) => (
         <div key={ext} className="te-item">
           <span className="te-name">{ext}<span className="hint"> {c.version} · {c.variants.map((v) => v.label).join(', ')}</span></span>
-          <a className="hint" href={c.url} target="_blank" rel="noreferrer">Source</a>
+          <a className="hint" href={c.url} target="_blank" rel="noreferrer">{t('Source')}</a>
           <Button variant="ghost" size="sm" icon="trash" aria-label={`Remove ${ext}`} onClick={() => void removeAll(ext)} />
         </div>
       ))}
@@ -101,20 +102,20 @@ export function EnvironmentThemes({ themes }: { themes: CustomTheme[] }) {
     setErr(null); setBusy(true)
     try { await api.envThemeAdd(id, follow, pick) } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
-  if (!info) return <p className="hint">{err ?? 'Loading'}</p>
+  if (!info) return <p className="hint">{err ?? t('Loading')}</p>
   return (
     <div className="te-list">
       {err && <p className="hint te-err" role="alert">{err}</p>}
-      {!info.themes.length && <p className="hint">No themes yet. Put a theme file in the themes folder of your data folder, or run `tabs theme set theme.json`.</p>}
+      {!info.themes.length && <p className="hint">{t('No themes yet. Put a theme file in the themes folder of your data folder, or run `tabs theme set theme.json`.')}</p>}
       {info.themes.map((t) => {
         const mine = themes.some((c) => c.source?.kind === 'env' && c.source.id === t.id)
         return (
           <div key={t.id} className="te-item">
             <span className="te-name">{t.name}<span className="hint"> {t.error ? `can't be read: ${t.error}` : `${t.base}${t.image ? ' · background image' : ''}${info.current?.id === t.id ? ' · default' : ''}${mine ? ' · followed' : ''}`}</span></span>
             {!t.error && <>
-              <Button variant="secondary" size="sm" disabled={busy} onClick={() => void act(t.id, true, true)}>Use</Button>
-              <Button variant="ghost" size="sm" disabled={busy || mine} onClick={() => void act(t.id, true, false)}>Follow</Button>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act(t.id, false, false)}>Duplicate</Button>
+              <Button variant="secondary" size="sm" disabled={busy} onClick={() => void act(t.id, true, true)}>{tl('Use')}</Button>
+              <Button variant="ghost" size="sm" disabled={busy || mine} onClick={() => void act(t.id, true, false)}>{tl('Follow')}</Button>
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act(t.id, false, false)}>{tl('Duplicate')}</Button>
             </>}
           </div>
         )

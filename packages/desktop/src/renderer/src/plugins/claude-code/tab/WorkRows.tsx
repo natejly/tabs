@@ -15,7 +15,7 @@ import { buildGroups, duration, mid, toolTitle, type Approval, type Changes, typ
 import { Collapse } from '../../../components/entries/Collapse'
 import './timeline.css'
 import { clock } from '../../../lib/timeFormat'
-import { t } from '../../../../../shared/i18n'
+import { t, localeTag } from '../../../../../shared/i18n'
 
 const ICON: Record<Tone, IconName> = { command: 'terminal', edit: 'edit', read: 'file', search: 'search', web: 'globe', tool: 'tool', agent: 'asterisk', thought: 'brain' }
 const MAX_STRIP = 6
@@ -53,7 +53,7 @@ function Diff({ lines }: { lines: NonNullable<Work['diff']> }) {
 function Body({ w }: { w: Work }) {
   const openDiff = useContext(DiffOpen)
   const out = w.output?.trim()
-  const output = out ? <>{w.cut !== undefined && <div className="tl-cut" data-testid="tl-cut">{t('{v0}Tabs keeps only the end of a command\'s output; the rest is not stored.', { v0: w.cut > 0 ? `\u2026 ${w.cut.toLocaleString('en-US')} earlier ${w.cut === 1 ? 'line' : 'lines'} hidden. ` : '\u2026 Output cut. ' })}</div>}<pre className="tl-out" tabIndex={0}>{visible(capped(out, 8000))}</pre></> : null
+  const output = out ? <>{w.cut !== undefined && <div className="tl-cut" data-testid="tl-cut">{t('{v0}Tabs keeps only the end of a command\'s output; the rest is not stored.', { v0: w.cut > 0 ? `\u2026 ${w.cut.toLocaleString(localeTag())} earlier ${w.cut === 1 ? 'line' : 'lines'} hidden. ` : '\u2026 Output cut. ' })}</div>}<pre className="tl-out" tabIndex={0}>{visible(capped(out, 8000))}</pre></> : null
   if (w.tone === 'thought') return <div className="tl-body tl-md"><PlainMarkdown text={visible(capped(w.text ?? '', 8000))} /></div>
   if (w.tone === 'command') {
     return (

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { DownloadRow } from '@boathouse/protocol'
 import type { IconName } from '../components/icons'
 import { extOf } from '../../../shared/downloads'
+import { localeTag } from '../../../shared/i18n'
 
 /** The owner's download list as main keeps it (main/downloads.ts): one subscription for every Browser toolbar. */
 let rows: DownloadRow[] = []
@@ -65,8 +66,8 @@ const formatWhen = (ts: number, now: number): string => {
   if (diff < 45_000) return 'just now'
   if (diff < 3_600_000) return `${Math.max(1, Math.round(diff / 60_000))}m ago`
   const d = new Date(ts), t = new Date(now)
-  if (d.toDateString() === t.toDateString()) return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  if (d.toDateString() === t.toDateString()) return d.toLocaleTimeString(localeTag(), { hour: 'numeric', minute: '2-digit' })
+  return d.toLocaleDateString(localeTag(), { month: 'short', day: 'numeric' })
 }
 
 /** Chrome shows the toolbar button only while something runs, is unseen, or finished recently; after this long idle it goes (the list stays on ⌘⇧J). */
@@ -93,7 +94,7 @@ export function dayLabel(ts: number, now: number): string {
   const d = new Date(ts), t = new Date(now)
   if (d.toDateString() === t.toDateString()) return 'Today'
   if (d.toDateString() === new Date(now - 86_400_000).toDateString()) return 'Yesterday'
-  return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', ...(d.getFullYear() !== t.getFullYear() ? { year: 'numeric' } : {}) })
+  return d.toLocaleDateString(localeTag(), { weekday: 'long', month: 'long', day: 'numeric', ...(d.getFullYear() !== t.getFullYear() ? { year: 'numeric' } : {}) })
 }
 export function groupByDay(r: DownloadRow[], now: number): { label: string; rows: DownloadRow[] }[] {
   const out: { label: string; rows: DownloadRow[] }[] = []
