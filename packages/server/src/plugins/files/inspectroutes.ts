@@ -6,9 +6,10 @@ import { HttpError } from '../../util.js'
 import { attachments } from './attach.js'
 import { diskFiles } from './disk.js'
 import { fileSource } from './dmg.js'
-import { ENTRY_MAX, epubChapter, INSPECT_MAX, inspectKind, listArchive, readEntry, sqlitePage } from './inspect.js'
+import { ENTRY_MAX, INSPECT_MAX, inspectKind, listArchive, readEntry } from './inspect.js'
 import { files } from './tools.js'
-import { decryptOffice, PasswordError, protectionOf, unlockOdf } from './unlock.js'
+import { inspectIn } from './inspectjob.js'
+import { PasswordError, protectionOf } from './unlock.js'
 
 const DMG_MAX = 4 * 1024 * 1024 * 1024
 type Q = (k: string) => string | undefined
@@ -18,22 +19,34 @@ interface Target { name: string; bytes?: Buffer; path?: string }
  * `/api/files/:id/…` and `/api/attachments/:id/…`:
  * - `inspect` (GET, or POST when a password rides along): `entry` opens one archive entry, `table` and `page` page a database, `chapter` reads an EPUB chapter.
  * - `protection`: what password-protects the original, if anything. `unlock` returns the decrypted Office package; `unlock-text` the text of an OpenDocument file.
- * The password only ever travels in a POST body and is never stored.
+ * The password only ever travels in a POST body (a GET ignores one) and is never stored; guesses are limited per file, and every read of the file itself runs in a worker with a time limit.
  */
+const tries = new Map<string, number[]>()
+/** At most 10 password attempts a minute per file. Key stretching is deliberately slow, so guessing is made slower still. */
+export function passwordAttempt(key: string, now = Date.now()): void {
+  const recent = (tries.get(key) ?? []).filter((t) => now - t < 60_000)
+  if (recent.length >= 10) throw new HttpError(429, 'Too many password attempts. Wait a minute and try again.')
+  tries.set(key, [...recent, now])
+  if (tries.size > 500) for (const [k, v] of tries) if (now - v[v.length - 1]! >= 60_000) tries.delete(k)
+}
+
 export function inspectRoutes(app: Hono, ctx: Ctx): void {
   const pw = (e: unknown): never => { throw e instanceof PasswordError ? new HttpError(409, e.message) : e instanceof HttpError ? e : new HttpError(400, `Could not read this file: ${(e as Error).message}`) }
-  const run = async (t: Target, q: Q) => {
+  const run = async (t: Target, q: Q, key: string) => {
     const kind = inspectKind(t.name)
     if (!kind || kind === 'font' || kind === 'audio') throw new HttpError(400, 'Nothing to inspect in this file')
     const dmg = /\.dmg$/i.test(t.name)
     if (dmg ? !t.path && !t.bytes : !t.bytes) throw new HttpError(404, 'The original is gone')
     if (!dmg && t.bytes!.length > INSPECT_MAX) throw new HttpError(400, `Larger than ${INSPECT_MAX / 1024 / 1024} MB; download it instead`)
     try {
-      if (kind === 'sqlite') return { kind, ...sqlitePage(t.bytes!, q('table'), Number(q('page'))) }
-      if (kind === 'epub') return { kind, ...(await epubChapter(t.bytes!, Number(q('chapter')))) }
-      const src = dmg ? (t.path ? fileSource(t.path) : t.bytes!) : t.bytes!, entry = q('entry')
-      if (dmg && t.path && fs.statSync(t.path).size > DMG_MAX) throw new HttpError(400, 'Larger than 4 GB; download it instead')
-      return entry ? { kind, entry: await readEntry(src, t.name, entry, q('password')), limit: ENTRY_MAX } : { kind, ...(await listArchive(src, t.name, q('password'))) }
+      if (kind === 'sqlite') return { kind, ...(await inspectIn<object>({ fn: 'sqlite', table: q('table'), page: Number(q('page')) }, t.bytes!)) }
+      if (kind === 'epub') return { kind, ...(await inspectIn<object>({ fn: 'epub', chapter: Number(q('chapter')) }, t.bytes!)) }
+      const entry = q('entry'), password = q('password')
+      if (password !== undefined) passwordAttempt(key)
+      if (!dmg) return entry ? { kind, entry: await inspectIn<object>({ fn: 'entry', name: t.name, entry, password }, t.bytes!), limit: ENTRY_MAX } : { kind, ...(await inspectIn<object>({ fn: 'list', name: t.name, password }, t.bytes!)) }
+      const src = t.path ? fileSource(t.path) : t.bytes!
+      if (t.path && fs.statSync(t.path).size > DMG_MAX) throw new HttpError(400, 'Larger than 4 GB; download it instead')
+      return entry ? { kind, entry: await readEntry(src, t.name, entry), limit: ENTRY_MAX } : { kind, ...(await listArchive(src, t.name)) }
     } catch (e) { return pw(e) }
   }
   const fileTarget = (id: string): Target => {
@@ -55,8 +68,8 @@ export function inspectRoutes(app: Hono, ctx: Ctx): void {
   }
   const body = async (c: { req: { json(): Promise<unknown> } }) => ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, string | number | undefined>
   const mount = (base: string, target: (id: string) => Target) => {
-    app.get(`${base}/:id/inspect`, async (c) => c.json(await run(target(c.req.param('id')), (k) => c.req.query(k))))
-    app.post(`${base}/:id/inspect`, async (c) => { const b = await body(c); return c.json(await run(target(c.req.param('id')), (k) => (b[k] === undefined ? undefined : String(b[k])))) })
+    app.get(`${base}/:id/inspect`, async (c) => c.json(await run(target(c.req.param('id')), (k) => (k === 'password' ? undefined : c.req.query(k)), `${base}/${c.req.param('id')}`))) // a password in a URL lands in logs and history: only the POST carries one
+    app.post(`${base}/:id/inspect`, async (c) => { const b = await body(c); return c.json(await run(target(c.req.param('id')), (k) => (b[k] === undefined ? undefined : String(b[k])), `${base}/${c.req.param('id')}`)) })
     app.get(`${base}/:id/protection`, async (c) => {
       const t = target(c.req.param('id'))
       let probe: Buffer | undefined = t.bytes
@@ -66,11 +79,11 @@ export function inspectRoutes(app: Hono, ctx: Ctx): void {
     })
     app.post(`${base}/:id/unlock`, async (c) => {
       const b = await body(c)
-      try { return c.body(new Uint8Array(decryptOffice(whole(target(c.req.param('id'))), typeof b.password === 'string' ? b.password : undefined)), 200, { 'content-type': 'application/octet-stream' }) } catch (e) { return pw(e) }
+      try { if (typeof b.password === 'string') passwordAttempt(`${base}/${c.req.param('id')}`); return c.body(new Uint8Array(await inspectIn<Uint8Array>({ fn: 'office', password: typeof b.password === 'string' ? b.password : undefined }, whole(target(c.req.param('id'))), 60_000)), 200, { 'content-type': 'application/octet-stream' }) } catch (e) { return pw(e) }
     })
     app.post(`${base}/:id/unlock-text`, async (c) => {
       const b = await body(c)
-      try { return c.json({ text: await unlockOdf(whole(target(c.req.param('id'))), typeof b.password === 'string' ? b.password : undefined) }) } catch (e) { return pw(e) }
+      try { if (typeof b.password === 'string') passwordAttempt(`${base}/${c.req.param('id')}`); return c.json({ text: await inspectIn<string>({ fn: 'odf', password: typeof b.password === 'string' ? b.password : undefined }, whole(target(c.req.param('id'))), 60_000) }) } catch (e) { return pw(e) }
     })
   }
   mount('/api/files', fileTarget)

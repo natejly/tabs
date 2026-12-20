@@ -275,14 +275,14 @@ test('Q5: a branch switch or commit refuses with the branch-moved message', opts
 
 test('Q7: a nested .gitignore the turn emptied: an old ignored file is not deleted as "created by the turn"', opts, async () => {
   const { wt } = fixture()
-  w(wt, 'sub/.gitignore', 'secret.key\n'); g(wt, 'add', '.'); g(wt, 'commit', '-qm', 'nested ignore')
-  w(wt, 'sub/secret.key', 'KEY\n')
+  w(wt, 'sub/.gitignore', 'secret.dat\n'); g(wt, 'add', '.'); g(wt, 'commit', '-qm', 'nested ignore')
+  w(wt, 'sub/secret.dat', 'KEY\n')
   await turn(wt, 'q7', () => { w(wt, 'sub/.gitignore', ''); w(wt, 'a.txt', 'a2\n'); w(wt, 'sub/made.txt', 'made\n') })
   const pl = await previewMove(wt, 'q7', 'undo', 1, O)
   assert.deepEqual(pl.remove, ['sub/made.txt'], 'only what the turn made is listed as created')
-  assert.ok(pl.skipped.some((s) => s.path === 'sub/secret.key' && /before the turn began/.test(s.reason)))
+  assert.ok(pl.skipped.some((s) => s.path === 'sub/secret.dat' && /before the turn began/.test(s.reason)))
   await undo(wt, 'q7', 1)
-  assert.equal(r(wt, 'sub/secret.key'), 'KEY\n'); assert.ok(!fs.existsSync(path.join(wt, 'sub/made.txt'))); assert.equal(r(wt, 'sub/.gitignore'), 'secret.key\n')
+  assert.equal(r(wt, 'sub/secret.dat'), 'KEY\n'); assert.ok(!fs.existsSync(path.join(wt, 'sub/made.txt'))); assert.equal(r(wt, 'sub/.gitignore'), 'secret.dat\n')
 })
 
 test('Q8: file names go into the worker note quoted, stripped of control characters, capped and labelled as data', () => {
@@ -304,37 +304,37 @@ test('Q9: a same-size edit made in the same second shows up in the snapshot', op
 
 function nested() {
   const f = fixture()
-  w(f.wt, 'sub/.gitignore', '*.key\n'); w(f.wt, 'sub/keep.txt', 'k\n'); g(f.wt, 'add', '.'); g(f.wt, 'commit', '-qm', 'nested'); return f
+  w(f.wt, 'sub/.gitignore', '*.dat\n'); w(f.wt, 'sub/keep.txt', 'k\n'); g(f.wt, 'add', '.'); g(f.wt, 'commit', '-qm', 'nested'); return f
 }
 
 test('A1: the owner creates a nested-ignored file during the turn and the turn empties sub/.gitignore: the backup survives the next turn and Redo restores it', opts, async () => {
   const { repo, wt } = nested()
   await beginTurn(wt, 'a1')
-  w(wt, 'sub/owner.key', 'OWNER SECRET\n'); w(wt, 'sub/.gitignore', '\n') // the owner, then the turn
+  w(wt, 'sub/owner.dat', 'OWNER SECRET\n'); w(wt, 'sub/.gitignore', '\n') // the owner, then the turn
   await endTurn(wt, 'a1')
   await undo(wt, 'a1', 1)
-  assert.ok(!fs.existsSync(path.join(wt, 'sub/owner.key')), 'undo cannot tell it from the turn\'s own files')
+  assert.ok(!fs.existsSync(path.join(wt, 'sub/owner.dat')), 'undo cannot tell it from the turn\'s own files')
   const bk = (await refs(wt, 'a1')).find((x) => x.leaf.startsWith('undo-'))!
-  assert.equal(g(repo, 'show', `${bk.sha}:sub/owner.key`), 'OWNER SECRET\n', 'the backup holds it')
+  assert.equal(g(repo, 'show', `${bk.sha}:sub/owner.dat`), 'OWNER SECRET\n', 'the backup holds it')
   await beginTurn(wt, 'a1') // the next turn begins: backups are not dropped
   assert.ok((await refs(wt, 'a1')).some((x) => x.leaf === bk.leaf), 'the undo backup is still there')
-  await applyMove(wt, 'a1', 'redo', undefined, O) // the undo restored the *.key rule; Redo puts back what the undo removed anyway
-  assert.equal(r(wt, 'sub/owner.key'), 'OWNER SECRET\n')
+  await applyMove(wt, 'a1', 'redo', undefined, O) // the undo restored the *.dat rule; Redo puts back what the undo removed anyway
+  assert.equal(r(wt, 'sub/owner.dat'), 'OWNER SECRET\n')
 })
 
 test('A2: an old nested-ignored file re-saved during the turn (atomic rename, or cp) is not deleted', opts, async () => {
   for (const how of ['rename', 'cp']) {
     const { wt } = nested()
-    w(wt, 'sub/old.key', 'OLD KEY\n')
+    w(wt, 'sub/old.dat', 'OLD KEY\n')
     await beginTurn(wt, `a2${how}`)
-    if (how === 'rename') { w(wt, 'sub/.old.key.tmp', 'OLD KEY v2\n'); fs.renameSync(path.join(wt, 'sub/.old.key.tmp'), path.join(wt, 'sub/old.key')) }
-    else { fs.rmSync(path.join(wt, 'sub/old.key')); w(wt, 'sub/old.key', 'OLD KEY v2\n') } // a fresh inode and birthtime
+    if (how === 'rename') { w(wt, 'sub/.old.dat.tmp', 'OLD KEY v2\n'); fs.renameSync(path.join(wt, 'sub/.old.dat.tmp'), path.join(wt, 'sub/old.dat')) }
+    else { fs.rmSync(path.join(wt, 'sub/old.dat')); w(wt, 'sub/old.dat', 'OLD KEY v2\n') } // a fresh inode and birthtime
     w(wt, 'sub/.gitignore', '\n'); w(wt, 'a.txt', 'a2\n')
     await endTurn(wt, `a2${how}`)
     const pl = await previewMove(wt, `a2${how}`, 'undo', 1, O)
-    assert.ok(pl.skipped.some((s) => s.path === 'sub/old.key' && /before the turn began/.test(s.reason)), how)
+    assert.ok(pl.skipped.some((s) => s.path === 'sub/old.dat' && /before the turn began/.test(s.reason)), how)
     await undo(wt, `a2${how}`, 1)
-    assert.equal(r(wt, 'sub/old.key'), 'OLD KEY v2\n', how)
+    assert.equal(r(wt, 'sub/old.dat'), 'OLD KEY v2\n', how)
     assert.equal(r(wt, 'a.txt'), 'a1\n')
   }
 })

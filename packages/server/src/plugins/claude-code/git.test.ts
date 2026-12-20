@@ -63,9 +63,9 @@ test('a per-file diff failure marks that file instead of failing the endpoint', 
   const orig = env.execFile
   env.execFile = async (_f, a) => {
     if (a[0] === 'merge-base') return { stdout: 'abc\n' }
-    if (a[1] === '--name-status') return { stdout: 'M\0a.txt\0M\0b.txt\0' }
+    if (a.includes('--name-status')) return { stdout: 'M\0a.txt\0M\0b.txt\0' }
     if (a[0] === 'ls-files') return { stdout: '' }
-    if (a[3] === 'a.txt') throw new Error('stdout maxBuffer length exceeded')
+    if (a.at(-1) === 'a.txt') throw new Error('stdout maxBuffer length exceeded')
     return { stdout: 'diff --git\n+ok\n' }
   }
   try {
