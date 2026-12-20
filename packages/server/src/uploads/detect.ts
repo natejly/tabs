@@ -19,6 +19,14 @@ const BY_EXT: Record<string, Detected> = {
   txt: { kind: 'text', fileKind: 'txt', mediaType: 'text/plain', ext: 'txt' },
   json: { kind: 'text', fileKind: 'json', mediaType: 'application/json', ext: 'json' },
 }
+/** Files a composer or the Files list keeps as originals with no extracted text of their own: the viewers open them (archives, databases, books, fonts, audio, disk images, OpenDocument). */
+const OTHER_EXT: Record<string, string> = {
+  zip: 'application/zip', jar: 'application/java-archive', tar: 'application/x-tar', gz: 'application/gzip', tgz: 'application/gzip', dmg: 'application/x-apple-diskimage',
+  sqlite: 'application/vnd.sqlite3', sqlite3: 'application/vnd.sqlite3', db: 'application/vnd.sqlite3', epub: 'application/epub+zip',
+  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', flac: 'audio/flac', aac: 'audio/aac',
+  odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet', odp: 'application/vnd.oasis.opendocument.presentation',
+}
+export const OTHER_EXTS = Object.keys(OTHER_EXT)
 export const byExt = (name: string): Detected | undefined => BY_EXT[extOf(name)]
 export const extOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? ''
 /** Source and config files a Bot may keep next to its notes; stored as plain text. */
@@ -74,7 +82,8 @@ const sniff = (b: Buffer): Sniff =>
  */
 export function detectKind(name: string, b: Buffer, partial = false): Detected {
   const ext = extOf(name)
-  const d = BY_EXT[ext]
+  if (OTHER_EXT[ext]) return { kind: 'other', fileKind: 'other', mediaType: OTHER_EXT[ext]!, ext }
+  const d = BY_EXT[ext] ?? (CODE_EXT.has(ext) ? { ...BY_EXT.txt!, ext } : undefined)
   if (!d) throw new Error(UNSUPPORTED)
   const fake = new Error(`That file isn't a real ${ext}`)
   const s = b.length >= 12 ? sniff(b) : 'other'
@@ -84,6 +93,7 @@ export function detectKind(name: string, b: Buffer, partial = false): Detected {
     return { ...d, mediaType: `image/${s}` }
   }
   if (d.kind === 'docx' || d.kind === 'pptx' || (d.kind === 'xlsx' && ext === 'xlsx')) {
+    if (s === 'ole' && ext !== 'xls') return d // a password-protected Office file: an OLE container around the encrypted package (the files plugin confirms it)
     if (s !== 'zip') throw fake
     if (!partial && !checkZip(b).includes(d.kind === 'docx' ? 'word/document.xml' : d.kind === 'pptx' ? 'ppt/presentation.xml' : 'xl/workbook.xml')) throw fake
   }
