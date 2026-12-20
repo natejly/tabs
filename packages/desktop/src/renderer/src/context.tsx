@@ -34,7 +34,10 @@ import { appKey, inEditor } from './lib/inEditor'
 import { inWebTab, MODAL } from './lib/keynav'
 import { refetchThreads, setThreads } from './lib/threads'
 import { aimSettings } from './lib/botSettings'
-import { htmlPageItem } from './lib/htmlPage'
+import { htmlPageItem, newFileTab } from './lib/htmlPage'
+import { osTarget } from './lib/osLink'
+import { PR_LINK } from './plugins/pulls/PrLink'
+import { newWebTab } from './lib/webTab'
 import { itemFor, openItem, openPanel, setLayout, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
 import { parseCodeTarget, viewingCodeIds } from './lib/codeNote'
 import { failedAfter, type FailedChat } from './lib/failedChats'
@@ -374,12 +377,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [select])
 
   const openCodeSession = useCallback((agentId: string, sessionId: string, title = 'Coding session') => { openItem(itemFor({ type: 'code', id: sessionId, title }, agentId)); select(agentId) }, [select])
+  /** The Bot a link from outside opens on: the open chat's, else the main Bot. */
+  const linkOwner = () => (agentsRef.current.find((x) => x.id === selectedIdRef.current && x.kind === 'bot') ?? agentsRef.current.find((x) => x.isMain) ?? agentsRef.current[0])?.id
+  const runOsTarget = (t: NonNullable<ReturnType<typeof osTarget>>) => {
+    const id = linkOwner()
+    if (t.kind === 'signin') { if (t.provider) { setPage('models'); return setView('settings') } showToast('Signed in. You can close the browser tab.'); return }
+    if (!id) return
+    if (t.kind === 'link' || t.kind === 'file') { setView('chat'); select(id); const item = t.kind === 'link' ? (PR_LINK.test(t.url) ? { kind: 'pulls' as const, ref: t.url, botId: id, title: t.url.replace('https://github.com/', '').replace('/pull/', ' #') } : newWebTab(id, t.url)) : newFileTab(id, { kind: 'path', path: t.path }); return void setTimeout(() => openItem(item), 60) }
+    if (t.kind === 'draft') { // only ever fills the draft: the owner reads it, then sends
+      select(t.agentId && agentsRef.current.some((x) => x.id === t.agentId) ? t.agentId : id)
+      showToast(t.stripped ? 'A link filled your draft. Hidden characters were removed from it. Read it before you send.' : 'A link filled your draft. Read it before you send.', { id: 'draft-link' })
+      return void setTimeout(() => emit('prefill', { text: t.text, append: true }), 150)
+    }
+  }
   const navigate = useCallback((raw: string) => {
     const target = viewTarget(raw)
     const code = parseCodeTarget(target) // a coding note was clicked: that session's tab
     if (code) return openCodeSession(code.agentId, code.sessionId)
     if (target.startsWith('chat:')) { return select(target.slice(5).split('?')[0]!) } // chat:<id> (an old `?thread=` suffix is ignored: a Bot has one chat)
     if (target.startsWith('connect:') && target.length > 8) { const c = parseConnect(target.slice(8)); openAppNext(c.id, !c.account, c.account); emit('apps:open'); setPage('connections'); return setView('settings') } // open the app's page and start its connect flow (or one account's Reconnect)
+    const os = osTarget(target) // a link another app handed to Tabs: a page tab, a draft, a sign-in return, an HTML file
+    if (os) return runOsTarget(os)
     if (target === 'chat') {
       const a = agentsRef.current
       const main = a.find((x) => x.isMain) ?? a[0]

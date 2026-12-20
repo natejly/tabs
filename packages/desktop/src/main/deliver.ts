@@ -38,6 +38,15 @@ export function createDelivered(io: DeliveredIo) {
       saved.set(safeKey(key), to)
       return true
     },
+    /** A copy written for a native drag out; the path is only ever looked up by key, never named by the renderer. */
+    async stage(key: unknown, name: unknown, data: unknown): Promise<boolean> {
+      const k = safeKey(key)
+      const to = path.join(io.scratchDir(), k, safeName(name))
+      await io.write(to, bytes(data))
+      saved.set(k, to)
+      return true
+    },
+    staged(key: unknown): string | undefined { const f = saved.get(safeKey(key)); return f && io.exists(f) ? f : undefined },
     async reveal(key: unknown, name: unknown, data?: unknown): Promise<boolean> {
       const k = safeKey(key)
       const had = saved.get(k)
