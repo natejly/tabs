@@ -749,6 +749,7 @@ Tooltip for icon-only controls: appears after a hover delay or at once on keyboa
 
 | Prop | Type | Notes |
 |---|---|---|
+| `card?` | `boolean` |  |
 | `label` | `ReactNode` |  |
 | `side?` | `'top' \| 'bottom' \| 'right' \| 'left'` |  |
 | `shortcut?` | `string` |  |
