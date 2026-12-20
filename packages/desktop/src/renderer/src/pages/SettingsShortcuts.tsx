@@ -9,7 +9,6 @@ import { Button, Switch } from '../ui'
 import { Sec } from './common'
 import { SettingRow } from './settingRow'
 import { ShortcutField } from './ShortcutField'
-import { SnapShotRows } from './SettingsSnapShots'
 
 /** Settings > Shortcuts: the global quick-entry shortcut and the full list. */
 export function ShortcutsPage() {
@@ -29,7 +28,6 @@ export function ShortcutsPage() {
         {(id) => quick !== null && <ShortcutField id={id} ariaLabel="Quick entry shortcut" value={quick} defaultValue={DEFAULT_QUICK_SHORTCUT} onChange={(s) => void save(s)} />}
       </SettingRow>
       {err && <div className="error-text" role="alert">{err}</div>}
-      <SnapShotRows />
       <SettingRow setting="shortcuts.sidebar-key" label="Hide the sidebar" desc={sidebarKeyLabel(isMac())} />
       <SettingRow setting="shortcuts.recent-switcher" label="Ctrl+Tab switches by recent use" desc="Ctrl+Tab lists your tabs by last visit and stays open while Ctrl is held. Off steps through them in strip order, as Chrome does. Ctrl+Alt+Tab always shows the list.">
         <Switch checked={settings.recentSwitcher === true} label="Ctrl+Tab switches by recent use" onChange={(v) => void patchSettings({ recentSwitcher: v })} />

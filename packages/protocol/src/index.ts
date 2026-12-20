@@ -3528,6 +3528,8 @@ export interface CodeSession {
   pinnedAt?: number
   /** Where a pinned session sits among the pinned ones (0 first), set by dragging; absent = newest pin first. */
   pinOrder?: number
+  /** Where an unpinned session sits in the "Custom order" sort (0 first), set by dragging; absent = newest first, ahead of dragged ones. */
+  manualOrder?: number
   /** The thread group it belongs to (CodeGroup.id). */
   groupId?: string
   settledAt?: number
