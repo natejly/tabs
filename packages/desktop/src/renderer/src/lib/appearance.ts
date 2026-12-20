@@ -119,6 +119,23 @@ function paintCss(css: string | undefined): void {
 }
 
 type LookIn = Partial<Look> & Partial<Pick<Settings, 'theme' | 'themeLight' | 'themeDark' | 'customThemes'>>
+// A published theme's background image: fetched with the app's token into a blob URL and exposed as --theme-background-image.
+let bgFor = ''
+let bgUrl = ''
+function paintBackground(id: string, image: boolean): void {
+  const root = document.documentElement
+  const want = image ? id : ''
+  if (want === bgFor) return
+  bgFor = want
+  if (bgUrl) { URL.revokeObjectURL(bgUrl); bgUrl = '' }
+  root.style.removeProperty('--theme-background-image'); root.removeAttribute('data-theme-bg')
+  if (!want) return
+  void import('../api').then(({ api }) => api.envThemeBackground(id.replace(/^custom-env-/, ''))).then((u) => {
+    if (bgFor !== want) { URL.revokeObjectURL(u); return }
+    bgUrl = u; root.style.setProperty('--theme-background-image', `url("${u}")`); root.setAttribute('data-theme-bg', '')
+  }, () => { bgFor = '' })
+}
+
 let lastLook: LookIn | null = null
 let preview: CustomTheme | null = null
 /** Show an unsaved theme (the editor's draft) on the whole app, or null to go back to the saved look. Nothing is cached while a preview shows. */
@@ -141,6 +158,8 @@ export function applyLook(look: LookIn): void {
   paint(attrs, vars, glass)
   const css = customs?.find((c) => c.id === attrs.id)?.css
   paintCss(css)
+  const src = customs?.find((c) => c.id === attrs.id)?.source
+  paintBackground(src?.kind === 'env' ? src.id : '', src?.kind === 'env' && !!src.image)
   if (preview) return
   try { localStorage.setItem(CACHE, JSON.stringify({ attrs, vars, glass, flags, css })) } catch { /* no storage */ }
 }

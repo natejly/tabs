@@ -1,7 +1,7 @@
 // tabs doctor, trace, theme, feedback, browser and triage: small commands that each call one route of a running server (or run a local tool).
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { api, bytes, CliError, flags, ms, out, printJson, sinceOf, type Conn, type Global } from './client.js'
 import { runningDaemon } from '../control.js'
 
@@ -80,32 +80,40 @@ export async function trace(argv: readonly string[], g: Global, c: () => Promise
 }
 
 // ---- theme ------------------------------------------------------------------------------------------------------------------
-/** `--name: value;` lines (or a { "--name": "value" } JSON object) as variables. */
-export function parseVars(text: string): Record<string, string> {
-  const t = text.trim()
-  if (t.startsWith('{')) { try { const o = JSON.parse(t) as Record<string, unknown>; return Object.fromEntries(Object.entries(o).map(([k, v]) => [k.startsWith('--') ? k : `--${k}`, String(v)])) } catch { throw new CliError('That file is not valid JSON.') } }
-  return Object.fromEntries([...t.matchAll(/(--[\w-]+)\s*:\s*([^;}\n]+)\s*;?/g)].map((m) => [m[1]!, m[2]!.trim()]))
-}
+interface EnvList { current: { id: string; setAt: number } | null; themes: { id: string; name: string; base: string; image?: string; error?: string }[] }
+const THEME_HELP = `tabs theme list                       the themes in the server's themes folder (<data root>/themes/<id>.json, optional <id>.jpg|png|webp)
+tabs theme set <id>                  make that theme the default and switch every connected window to it, once
+tabs theme set <file.json> [--id x] [--image bg.jpg]   publish a theme file (VS Code format), then set it
+tabs theme show                      what is set now
+tabs theme clear                     stop publishing a default (themes already added stay)`
 export async function theme(argv: readonly string[], g: Global, c: () => Promise<Conn>): Promise<number> {
   const [sub, ...rest] = argv
-  if (sub === 'show') {
-    const r = await api<{ theme: { name: string; vars: Record<string, string> } | null }>(await c(), 'GET', '/api/tabscli/theme')
+  if (sub === 'list' || sub === 'show') {
+    const r = await api<EnvList>(await c(), 'GET', '/api/themes/environment')
     if (g.json) { printJson(r); return 0 }
-    if (!r.theme) out('No environment theme is published.')
-    else { out(r.theme.name); for (const [k, v] of Object.entries(r.theme.vars)) out(`  ${k}: ${v}`) }
+    if (sub === 'show') { out(r.current ? `${r.current.id} (set ${new Date(r.current.setAt).toISOString().slice(0, 16).replace('T', ' ')})` : 'No environment theme is set.'); return 0 }
+    if (!r.themes.length) out('No themes in the themes folder yet.')
+    for (const t of r.themes) out(`${r.current?.id === t.id ? '*' : ' '} ${t.id.padEnd(24)} ${t.error ? `unreadable: ${t.error}` : `${t.name} (${t.base})${t.image ? ', background image' : ''}`}`)
     return 0
   }
-  if (sub === 'clear') { const r = await api<{ cleared: boolean }>(await c(), 'DELETE', '/api/tabscli/theme'); out(r.cleared ? 'Cleared.' : 'No environment theme was published.'); return 0 }
+  if (sub === 'clear') { const r = await api<{ cleared: boolean }>(await c(), 'DELETE', '/api/themes/environment'); out(r.cleared ? 'Cleared.' : 'No environment theme was set.'); return 0 }
   if (sub === 'set') {
-    const f = flags(rest, { options: { name: { type: 'string' }, var: { type: 'string', multiple: true } } })
-    const file = f.positionals[0]
-    const vars = { ...(file ? parseVars(readFileSync(file === '-' ? 0 : file, 'utf8')) : {}), ...parseVars(((f.values.var ?? []) as string[]).map((v) => (v.startsWith('--') ? v : `--${v}`).replace('=', ':') + ';').join('\n')) }
-    if (!Object.keys(vars).length) throw new CliError('Usage: tabs theme set <file.css|file.json|-> [--var accent=#336699] [--name <name>]\n  A file of `--name: value;` lines or a JSON object of CSS custom properties.')
-    const r = await api<{ theme: { name: string; vars: Record<string, string> } }>(await c(), 'PUT', '/api/tabscli/theme', { name: f.values.name ?? 'Custom', vars })
-    out(`Published "${r.theme.name}" with ${Object.keys(r.theme.vars).length} variable${Object.keys(r.theme.vars).length === 1 ? '' : 's'}.`)
+    const f = flags(rest, { options: { id: { type: 'string' }, image: { type: 'string' } } })
+    const arg = f.positionals[0]
+    if (!arg) throw new CliError('Usage: tabs theme set <id | file.json> [--id <id>] [--image <file>]')
+    const conn = await c()
+    if (existsSync(arg) && statSync(arg).isFile()) {
+      const id = f.values.id ?? basename(arg).replace(/\.theme\.json$|\.json$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)
+      const image = f.values.image ? readFileSync(f.values.image).toString('base64') : undefined
+      const r = await api<{ ids: string[] }>(conn, 'POST', '/api/themes/environment/publish', { id, text: readFileSync(arg, 'utf8'), ...(image ? { imageBase64: image } : {}) })
+      out(`Published "${id}" and switched connected windows to it (${r.ids.length} theme${r.ids.length === 1 ? '' : 's'}).`)
+      return 0
+    }
+    const r = await api<{ ids: string[] }>(conn, 'PUT', '/api/themes/environment', { id: arg })
+    out(`Switched connected windows to "${arg}" (${r.ids.length} theme${r.ids.length === 1 ? '' : 's'}).`)
     return 0
   }
-  out('tabs theme set <file|-> [--var name=value] [--name <name>]\ntabs theme clear\ntabs theme show'); return sub ? 2 : 0
+  out(THEME_HELP); return sub ? 2 : 0
 }
 
 // ---- feedback ---------------------------------------------------------------------------------------------------------------
