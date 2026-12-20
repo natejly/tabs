@@ -181,6 +181,14 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
               ))}
               {rep.features.length === 0 && <EmptyState title="Nothing yet" />}
             </section>
+            {rep.cache.input + rep.cache.cacheRead > 0 && (
+              <section className="sec u-card" aria-label="Prompt cache">
+                <h2 className="sec-title">Prompt cache</h2>
+                <div className="u-row"><span className="grow muted">Cache hit rate</span><span className="u-num tnum">{Math.round(rep.cache.hitRate * 100)}%</span></div>
+                <div className="u-row"><span className="grow muted">Saved by cache reads</span><span className="u-num tnum">{formatUsd(rep.cache.savedUsd)}</span></div>
+                <div className="u-row"><span className="grow muted">Read / written / uncached tokens</span><span className="u-num tnum">{[rep.cache.cacheRead, rep.cache.cacheWrite, rep.cache.input].map((n) => n.toLocaleString()).join(' / ')}</span></div>
+              </section>
+            )}
             <section className="sec u-card" aria-label="Paid with">
               <h2 className="sec-title">Paid with</h2>
               {rep.routes.map((r) => (
