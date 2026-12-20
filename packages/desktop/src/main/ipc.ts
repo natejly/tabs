@@ -108,8 +108,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   handle('desktop:setGlass', (on) => deps.quick.setGlass(on === true))
   handle('desktop:setTheme', (t) => {
-    if (!THEMES.some((x) => x.id === t)) throw new Error('Invalid theme')
-    nativeTheme.themeSource = themeById(t).base // native chrome follows the theme's light/dark base
+    if (t !== 'system' && !THEMES.some((x) => x.id === t)) throw new Error('Invalid theme')
+    nativeTheme.themeSource = t === 'system' ? 'system' : themeById(t as string).base // native chrome follows the theme's light/dark base, or the OS
   })
   // Touch ID (macOS) or a confirm dialog elsewhere; the device key is sealed with safeStorage and enrolled with the local server once.
   const keyFile = () => dataFile('touchid.key')
@@ -132,6 +132,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:touchidReveal', (id, reason) => touchid.reveal(String(id), String(reason).slice(0, 200)))
   handle('desktop:touchidAuthorize', (id, reason) => touchid.authorize(String(id), String(reason).slice(0, 200)))
   handle('desktop:getDevMode', () => getDevMode())
+  handle('desktop:appVersion', () => app.getVersion())
   handle('desktop:setDevMode', (v) => {
     if (typeof v !== 'boolean') throw new Error('Invalid value')
     setDevMode(v)
