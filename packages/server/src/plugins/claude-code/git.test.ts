@@ -112,6 +112,14 @@ test('worktrees, addWorktree, isClean, branchOf and diffFiles on a temp repo', o
     // Uncommitted scope: only the working tree against HEAD, so the committed a.txt change is not in it.
     const wtree = await diffFiles(wt.path, 'main', { scope: 'worktree' })
     assert.deepEqual(wtree.map((f) => f.path).sort(), ['bin.dat', 'gone.txt', 'new.txt'])
+    // One file read in full: a patch over the 200 KB cut comes back whole when asked by path.
+    fs.writeFileSync(path.join(wt.path, 'big.txt'), 'x'.repeat(100) + '\n'.repeat(1) + Array.from({ length: 4000 }, (_, i) => `line ${i} ${'y'.repeat(60)}`).join('\n') + '\n')
+    const cut = (await diffFiles(wt.path, 'main')).find((f) => f.path === 'big.txt')!
+    assert.equal(cut.cut, true)
+    const whole = await diffFiles(wt.path, 'main', { only: 'big.txt' })
+    assert.deepEqual(whole.map((f) => f.path), ['big.txt'])
+    assert.equal(whole[0]!.cut, undefined)
+    assert.ok(whole[0]!.patch!.length > cut.patch!.length)
     assert.ok((await refsOf(wt.path)).includes('main'))
     assert.ok(REF_OK.test('origin/feat-1') && !REF_OK.test('--output=x') && !REF_OK.test('a b'))
     assert.equal(by['bin.dat']!.patch, undefined)

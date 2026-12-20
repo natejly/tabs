@@ -1,3 +1,4 @@
+import type { CodeDiffFile } from '@boathouse/protocol'
 import { req } from '../../api'
 import type { Row, StateFilter } from './model'
 
@@ -5,8 +6,13 @@ export interface Lists { me: string; review: Row[]; authored: Row[]; others: Row
 export interface TimelineItem { at: string; who: string; kind: 'commit' | 'review' | 'comment'; text: string; id?: string; url?: string; bot?: boolean; minimized?: boolean; dismissed?: boolean; stale?: boolean; reactions: { content: string; count: number; mine: boolean }[] }
 export interface Detail extends Row {
   id: string; body: string; base: string; head: string; sha: string; autoMerge: boolean; mergeState: string; cross: boolean; maintainerEdits: boolean
-  reactions: TimelineItem['reactions']; checkRuns: { name: string; state: string; url: string }[]; timeline: TimelineItem[]; breakdown: Record<'code' | 'tests' | 'mocks' | 'generated' | 'docs', number>
+  commits: { sha: string; subject: string }[]; reactions: TimelineItem['reactions']; checkRuns: { name: string; state: string; url: string }[]; timeline: TimelineItem[]; breakdown: Record<'code' | 'tests' | 'mocks' | 'generated' | 'docs', number>
 }
+export interface ThreadComment { id: string; who: string; body: string; at: string; url: string; canEdit: boolean }
+export interface Thread { id: string; path: string; line: number; startLine: number; side: 'LEFT' | 'RIGHT'; resolved: boolean; outdated: boolean; canResolve: boolean; comments: ThreadComment[] }
+export interface Review { sha: string; prId: string; threads: Thread[] }
+export interface Draft { id: string; path: string; line: number; side: 'LEFT' | 'RIGHT'; body: string }
+export type Verdict = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT'
 export type Method = 'merge' | 'squash' | 'rebase'
 export type Action = 'merge' | 'auto-merge' | 'disable-auto' | 'ready' | 'draft' | 'close' | 'reopen' | 'update-branch' | 'revert' | 'dequeue' | 'delete-branch' | 'maintainer-edits' | 'approve-workflows'
 export interface ActBody { action: Action; method?: Method; deleteBranch?: boolean; comment?: string; rebase?: boolean; id?: string; branch?: string; sha?: string; on?: boolean }
@@ -21,6 +27,12 @@ export const pullsApi = {
   edit: (url: string, b: { title?: string; body?: string; addLabels?: string[]; removeLabels?: string[]; addReviewers?: string[]; removeReviewers?: string[] }) => req('POST', '/api/pulls/edit', { url, ...b }),
   react: (id: string, content: string, on: boolean) => req('POST', '/api/pulls/react', { id, content, on }),
   editComment: (id: string, body: string) => req('POST', '/api/pulls/comment', { id, body }),
+  diff: (url: string, commit?: string) => req<{ files: CodeDiffFile[] }>('GET', `/api/pulls/diff?url=${q(url)}${commit ? `&commit=${commit}` : ''}`),
+  review: (url: string) => req<Review>('GET', `/api/pulls/review?url=${q(url)}`),
+  head: (url: string) => req<{ sha: string }>('GET', `/api/pulls/head?url=${q(url)}`),
+  thread: (b: { kind: 'resolve' | 'unresolve'; id: string } | { kind: 'reply' | 'edit'; id: string; body: string }) => req('POST', '/api/pulls/thread', b),
+  submit: (b: { url: string; prId: string; sha: string; event: Verdict; body: string; comments: Omit<Draft, 'id'>[] }) => req('POST', '/api/pulls/submit-review', b),
+  prRepos: (input: string) => req<{ id: string; label: string; path: string }[]>('GET', `/api/claude-code/pr-repos?input=${q(input)}`),
   config: () => req<{ config: PullsConfig; machines: { id: string; label: string }[] }>('GET', '/api/pulls/config'),
   putConfig: (c: PullsConfig) => req<{ config: PullsConfig }>('PUT', '/api/pulls/config', c),
 }
