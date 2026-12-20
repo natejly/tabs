@@ -43,7 +43,7 @@ test('upgrade: chosen models survive; unlisted OpenAI ids move to the OpenAI def
     [{ model: 'anthropic:claude-sonnet-5-5' }, 'claude-cli:claude-sonnet-5-5', 'claude-cli:claude-haiku-4-5'], // the old default stays Sonnet; it is not bumped to the new Opus default
     [{ model: 'openai:gpt-5.4', reviewerModel: 'openai:gpt-5.4-mini' }, 'openai:gpt-5.4', OPENAI_CHEAP], // still-listed main kept; old small reviewer -> background default
     [{ model: 'openai:gpt-4o', reviewerModel: 'openai:gpt-4o-mini' }, OPENAI_DEFAULT, OPENAI_CHEAP],
-    [{ model: undefined, reviewerModel: undefined }, DEFAULT_MODEL, 'claude-cli:claude-haiku-5-5'], // unset = Automatic
+    [{ model: undefined, reviewerModel: undefined }, DEFAULT_MODEL, 'auto'], // unset = Automatic
   ]
   for (const [over, main, reviewer] of cases) {
     const { root } = oldDataRoot(over)
