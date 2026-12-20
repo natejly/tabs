@@ -10,7 +10,8 @@ import { jarDetails } from './webGuard'
 export interface OwnerLogin { id: string; origin: string; username: string; password: string }
 /** What main keeps, sealed with Electron safeStorage in one file. `cookies` are names and addresses only (no values), kept so "Remove imported Chrome data" can take them back out. */
 /** A visited page: `imported` rows came from Chrome (removed with the import); the rest were recorded from the owner's own Browser-tab visits. */
-export type HistoryRow = OwnerSite & { visits: number; imported?: boolean }
+/** `botIds`: the Bots whose Browser tabs recorded the visit (the per-project history); imported rows have none. */
+export type HistoryRow = OwnerSite & { visits: number; imported?: boolean; botIds?: string[] }
 export interface OwnerStore { importedAt: number; cookies: { url: string; name: string }[]; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Chrome's own favicons for bookmarked and recent sites (origin to data: URL), read at import and sealed with the bookmarks. */ icons: Record<string, string>; /** Settings > Browser > Autofill passwords; unset means on. */ autofill?: boolean; /** The browser the stored cookies came from; a new import from the same one replaces them, from another adds. */ source?: string }
 export const emptyStore = (): OwnerStore => ({ importedAt: 0, cookies: [], logins: [], bookmarks: [], history: [], icons: {} })
 /** The store read back from disk, forced to its shape: arrays that are arrays, rows that are objects with string titles and addresses. A hand-edited or half-written file costs its bad rows, never the New tab. */
@@ -19,7 +20,7 @@ export function cleanStore(raw: unknown): OwnerStore {
   const rows = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : [])
   const site = (x: Record<string, unknown>): OwnerSite | null => (typeof x.url === 'string' && x.url ? { kind: x.kind === 'bookmark' ? 'bookmark' : 'visited', title: typeof x.title === 'string' ? x.title : String(x.url), url: x.url, at: Number(x.at) || 0, ...(x.bar ? { bar: true } : {}) } : null)
   const bookmarks = rows(r.bookmarks).flatMap((x) => { const s = site(x); return s ? [s] : [] })
-  const history = rows(r.history).flatMap((x): HistoryRow[] => { const s = site(x); return s ? [{ ...s, visits: Math.max(1, Number(x.visits) || 1), ...(x.imported ? { imported: true } : {}) }] : [] })
+  const history = rows(r.history).flatMap((x): HistoryRow[] => { const s = site(x); return s ? [{ ...s, visits: Math.max(1, Number(x.visits) || 1), ...(x.imported ? { imported: true } : {}), ...(Array.isArray(x.botIds) ? { botIds: x.botIds.filter((b): b is string => typeof b === 'string').slice(0, 20) } : {}) }] : [] })
   const logins = rows(r.logins).filter((x): x is Record<string, unknown> & OwnerLogin => ['id', 'origin', 'username', 'password'].every((k) => typeof x[k] === 'string'))
   const cookies = rows(r.cookies).filter((x): x is Record<string, unknown> & { url: string; name: string } => typeof x.url === 'string' && typeof x.name === 'string')
   const icons = r.icons && typeof r.icons === 'object' && !Array.isArray(r.icons) ? Object.fromEntries(Object.entries(r.icons).filter(([, v]) => typeof v === 'string')) as Record<string, string> : {}
@@ -210,25 +211,25 @@ export const FOCUS_PROBE_SCRIPT = `(() => { ${USABLE_JS}
 const urlKey = (u: string): string => u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '').toLowerCase()
 
 /** Records one visit of the owner's own Browser tab: web addresses only (no credentials, no other scheme), the fragment dropped, one row per address with a count. Returns false when nothing was recorded. */
-export function recordVisit(history: HistoryRow[], url: string, title: string, nowMs: number): boolean {
+export function recordVisit(history: HistoryRow[], url: string, title: string, nowMs: number, botId?: string): boolean {
   if (!isWebUrl(url)) return false
   const u = new URL(url)
   u.hash = ''
   const key = u.href
   const row = history.find((h) => h.url === key)
-  if (row) { row.visits++; row.at = nowMs; if (title) row.title = str(title, 200) }
+  if (row) { row.visits++; row.at = nowMs; if (title) row.title = str(title, 200); if (botId && !row.botIds?.includes(botId)) row.botIds = [...(row.botIds ?? []), botId].slice(-20) }
   else {
-    history.push({ kind: 'visited', title: str(title || key, 200), url: key, at: nowMs, visits: 1 })
+    history.push({ kind: 'visited', title: str(title || key, 200), url: key, at: nowMs, visits: 1, ...(botId ? { botIds: [botId] } : {}) })
     if (history.length > CAPS.recorded) { history.sort((a, b) => b.at - a.at); history.length = CAPS.recorded }
   }
   return true
 }
 /** The title of the page just visited (it arrives after the navigation). */
-export function setVisitTitle(history: HistoryRow[], url: string, title: string): void {
+export function setVisitTitle(history: HistoryRow[], url: string, title: string, botId?: string): void {
   if (!title || !isWebUrl(url)) return
   const u = new URL(url); u.hash = ''
   const row = history.find((h) => h.url === u.href)
-  if (row) row.title = str(title, 200)
+  if (row) { row.title = str(title, 200); if (botId && !row.botIds?.includes(botId)) row.botIds = [...(row.botIds ?? []), botId].slice(-20) } // the tab's Bot is known by now even if the first navigation beat it
 }
 
 /** How well `s` answers typed text `q`, 0 = not at all. Host-prefix matches lead, then word starts in the title, then substrings; visits (log) and recency (week half-life) order the rest; a bookmark gets a lift. */
@@ -270,18 +271,21 @@ export function suggest(store: Pick<OwnerStore, 'bookmarks' | 'history'>, text: 
 }
 
 /** Chrome's "most visited": the pages visited most (recency breaks ties), one per site, never sign-in or redirect pages or pages with no title. */
-export function topSites(store: Pick<OwnerStore, 'history'>, limit = 6): OwnerSite[] {
+export function topSites(store: Pick<OwnerStore, 'history'>, limit = 6, botId?: string): OwnerSite[] {
   const sites = new Set<string>()
-  return [...store.history].filter((s) => isWebUrl(s.url) && !isAuthPage(s.url) && !!s.title.trim() && !looksLikeUrl(s.title))
+  return [...store.history].filter((s) => inScope(s, botId) && isWebUrl(s.url) && !isAuthPage(s.url) && !!s.title.trim() && !looksLikeUrl(s.title))
     .sort((a, b) => (b.visits ?? 1) - (a.visits ?? 1) || b.at - a.at)
     .filter((s) => { const k = siteOf(hostOf(s.url)); return !sites.has(k) && !!sites.add(k) })
     .slice(0, limit).map((s) => ({ kind: s.kind, title: s.title, url: s.url, at: s.at, ...(s.visits ? { visits: s.visits } : {}) }))
 }
 
+/** Per-project history: with a Bot id, only the pages that Bot's tabs visited; without, everything. */
+const inScope = (s: HistoryRow, botId?: string): boolean => !botId || !!s.botIds?.includes(botId)
+
 /** The History page: newest first, each row a visited page; a query narrows by title or address (every word must appear). */
-export function historyList(store: Pick<OwnerStore, 'history'>, query: string, limit = 500): OwnerSite[] {
+export function historyList(store: Pick<OwnerStore, 'history'>, query: string, limit = 500, botId?: string): OwnerSite[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  return [...store.history].filter((s) => isWebUrl(s.url) && words.every((w) => `${s.title} ${s.url}`.toLowerCase().includes(w)))
+  return [...store.history].filter((s) => inScope(s, botId) && isWebUrl(s.url) && words.every((w) => `${s.title} ${s.url}`.toLowerCase().includes(w)))
     .sort((a, b) => b.at - a.at).slice(0, limit).map((s) => ({ kind: s.kind, title: s.title, url: s.url, at: s.at, ...(s.visits ? { visits: s.visits } : {}) }))
 }
 
