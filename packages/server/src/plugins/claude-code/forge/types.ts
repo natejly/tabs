@@ -38,6 +38,17 @@ export interface Forge {
     review?(ref: string, verdict: 'approve' | 'request_changes', cwd?: string, remote?: Remote): Promise<void>
     update?(ref: string, o: { title?: string; body?: string }, cwd?: string, remote?: Remote): Promise<void>
   }
+  /** Diff, review threads and line comments through the CLI's generic API passthrough (fixed endpoint templates only; unverified on every host but GitHub). Absent = not offered. */
+  review?: {
+    diff(ref: string, cwd?: string, remote?: Remote): Promise<string>
+    /** One block per thread: `<id> · <path>:<line> · open|resolved`, then its comments. */
+    threads(ref: string, cwd?: string, remote?: Remote): Promise<string>
+    reply(ref: string, thread: string, body: string, cwd?: string, remote?: Remote): Promise<void>
+    /** on:false reopens. */
+    resolve(ref: string, thread: string, on: boolean, cwd?: string, remote?: Remote): Promise<void>
+    /** A comment on a line of the new side of the diff; starts a new thread. */
+    lineComment(ref: string, c: { path: string; line: number; body: string }, cwd?: string, remote?: Remote): Promise<void>
+  }
   /** The last change-request URL the worker wrote is its claim, which the server then checks. */
   claim: RegExp
   /** Absent: Boathouse opens nothing here. */
