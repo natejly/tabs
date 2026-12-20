@@ -136,7 +136,7 @@ test('take_owner_tab: asks every time naming the site, refuses a bank before any
 test('take_owner_tab then give_tab: the Bot works in the same tab, and giving it back stops the driving without a card', async () => {
   const { ctx, s, calls, c } = setup([], [{ id: 'o12', title: 'Shop', url: 'https://shop.example.com/cart' }])
   const took = await browserTool.run(await prepareBrowser(c, { action: 'take_owner_tab', tabId: 'o12' }), c)
-  assert.deepEqual(calls.find(([m]) => m === 'Boathouse.takeTab'), ['Boathouse.takeTab', { ownerTab: 'o12' }])
+  assert.deepEqual(calls.find(([m]) => m === 'Boathouse.takeTab'), ['Boathouse.takeTab', { ownerTab: 'o12', site: 'shop.example.com' }])
   assert.equal(s.current, 't12')
   assert.match(took, /Took over the owner's tab t12/)
   assert.match(took, /real tab/)
