@@ -22,6 +22,8 @@ export interface Forge {
   noun: string
   /** Why a change request cannot be opened from here, or undefined when the CLI is installed and signed in for this remote. */
   problem(remote?: Remote): Promise<string | undefined>
+  /** Open change requests of the repo, newest first (the composer's `#` list). Absent = this provider's CLI has no list command. */
+  list?(cwd?: string, remote?: Remote): Promise<{ number: number; title: string }[]>
   /** Read-only lookup of a change request by URL, number or branch. A missing one is a fact; anything else is "could not be checked". */
   view(ref: string, cwd?: string, remote?: Remote): Promise<PrLookup>
   /** Watching and `code_pr`: a fuller read than `view`. Absent = this provider cannot be watched (Bitbucket has no CLI). */
