@@ -71,3 +71,11 @@ test('styles keep only known keys and component is bounded', () => {
   assert.equal(boundComponent({ name: 5 }), null)
   assert.ok(pickedText({ ...e, component: { name: 'Btn', file: '/a.tsx', line: 3 } }).includes('React component: Btn (/a.tsx:3)'))
 })
+
+test('the reader steps into open shadow roots and uses no CSP or Trusted Types sink', () => {
+  const inner = { nodeType: 1, tagName: 'BUTTON', getBoundingClientRect: () => ({ x: 1, y: 2, width: 3, height: 4 }) }
+  const host = { nodeType: 1, tagName: 'MY-CARD', shadowRoot: { elementFromPoint: () => inner }, getBoundingClientRect: () => ({ x: 0, y: 0, width: 9, height: 9 }) }
+  const run = new Function('document', `return ${pickJs(5, 5, false)}`)
+  assert.deepEqual(run({ elementFromPoint: () => host }), { tag: 'button', box: { x: 1, y: 2, w: 3, h: 4 } })
+  assert.doesNotMatch(pickJs(5, 5, true), /innerHTML|outerHTML|insertAdjacentHTML|\beval\(|new Function|createElement|\.write\(/)
+})
