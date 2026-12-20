@@ -144,7 +144,7 @@ export function mockUsageRange(ids: string[], range: UsageRange): UsageRangeResp
   for (const b of buckets) b.usd = Object.values(b.byBot).reduce((s, v) => s + v, 0)
   const total = buckets.reduce((s, b) => s + b.usd, 0)
   return {
-    range, from: buckets[0]!.key.slice(0, 10), to: buckets.at(-1)!.key.slice(0, 10), prevFrom: '', prevTo: '', total, prevTotal: total * 0.85, calls: Math.round(total * 68), prevCalls: 0, buckets,
+    range, from: buckets[0]!.key.slice(0, 10), to: buckets.at(-1)!.key.slice(0, 10), prevFrom: '', prevTo: '', total, prevTotal: total * 0.85, calls: Math.round(total * 68), prevCalls: 0, cache: { input: 0, cacheRead: 0, cacheWrite: 0, hitRate: 0, savedUsd: 0 }, buckets,
     bots: ids.slice(0, 4).map((id) => ({ id, usd: buckets.reduce((s, b) => s + (b.byBot[id] ?? 0), 0), calls: 40, topModel: 'anthropic:claude-sonnet-5-5' })),
     models: [{ model: 'anthropic:claude-sonnet-5-5', usd: total * 0.8, calls: 200, mainUsd: total * 0.7, backgroundUsd: total * 0.1, mainCalls: 150, backgroundCalls: 50 }, { model: 'openai:gpt-5-mini', usd: 0, calls: 40, mainUsd: 0, backgroundUsd: 0, mainCalls: 40, backgroundCalls: 0 }],
     features: [{ key: 'chat', usd: total * 0.5, calls: 120 }, { key: 'routines', usd: total * 0.3, calls: 60 }, { key: 'memory', usd: total * 0.2, calls: 60 }],
