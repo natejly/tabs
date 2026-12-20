@@ -143,6 +143,14 @@ test('wiring: navigation start shuts the guest and the cancelled map is pruned',
   assert.match(nc, /once\('destroyed'/); assert.match(nc, /cancelled\.set\(/)
 })
 
+test('wiring: popups.ts does not import pageDialogs (import cycle through web.ts); web.ts injects confirmFileLink', () => {
+  const src = (f: string) => readFileSync(new URL(`../main/${f}`, import.meta.url), 'utf8')
+  assert.doesNotMatch(src('popups.ts'), /from '\.\/pageDialogs'/)
+  assert.doesNotMatch(src('popups.ts'), /confirmFileLink/)
+  assert.match(src('popups.ts'), /o\.confirmLink\(/)
+  assert.match(src('web.ts'), /installPopupHandling\([^\n]*confirmLink: confirmFileLink/)
+})
+
 test('GuestNet: a prevented navigation leaves a net-on page with its network; one that never commits gets it back', () => {
   const g = new GuestNet()
   g.commit(7, true)
