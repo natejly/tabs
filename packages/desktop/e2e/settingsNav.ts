@@ -3,7 +3,7 @@ import { resolvePage, type SettingsPage } from '../src/renderer/src/lib/nav'
 
 /** Tab labels, mirroring CORE_PAGES in pages/Settings.tsx (src/test/settingsNavHelper.test.ts keeps the two equal). */
 export const PAGE_LABELS: Record<SettingsPage, string> = {
-  general: 'General', appearance: 'Appearance', chat: 'Chat', backends: 'Serving', models: 'Models', safety: 'Safety', connections: 'Connections', shortcuts: 'Keybindings', archive: 'Archive', advanced: 'Advanced', labs: 'Labs', about: 'About',
+  general: 'General', appearance: 'Appearance', chat: 'Chat', backends: 'Serving', models: 'Models', tools: 'Tools', safety: 'Safety', connections: 'Connections', shortcuts: 'Keybindings', archive: 'Archive', advanced: 'Advanced', labs: 'Labs', about: 'About',
   'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & Macs', 'advanced/server': 'Server & logs',
 }
 /** Page ids removed from lib/nav.ts ALIASES (nothing in the app sends them now); specs still say them. Ids that moved onto the Bot are in BOT_IDS. */

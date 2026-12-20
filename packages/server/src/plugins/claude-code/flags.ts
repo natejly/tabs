@@ -12,7 +12,8 @@ export function setFlag(ctx: Ctx, id: string, flag: 'pinned' | 'settled', on: bo
   if (on && flag === 'pinned' && (s.settledAt || s.archivedAt)) throw new HttpError(409, 'Bring it back from Settled before pinning')
   const key = flag === 'pinned' ? 'pinnedAt' : 'settledAt'
   if (on) s[key] = clock.now(); else delete s[key]
-  if (on && flag === 'settled') { delete s.pinnedAt; delete s.snoozedUntil; delete s.wokeAt; try { closeIdleShells(ctx, id) } catch { /* terminals are best effort */ } }
+  if ((on && flag === 'settled') || (!on && flag === 'pinned')) { delete s.pinnedAt; delete s.pinOrder }
+  if (on && flag === 'settled') { delete s.snoozedUntil; delete s.wokeAt; try { closeIdleShells(ctx, id) } catch { /* terminals are best effort */ } }
   sessions(ctx).put(s)
   return s
 }

@@ -5,6 +5,7 @@ import type { PaletteAction, PaletteEnv } from '../../lib/pluginActions'
 import { currentItem, stageGet } from '../../lib/stage'
 import { codeApi } from './api'
 import { tabApi } from './tab/api'
+import { copyPr } from './sessions/actions'
 
 const SCRATCH = 'scratch' // the server's SCRATCH_REPO
 const PR_URL = /^https?:\/\/\S+\/(pull|pulls|merge_requests|pullrequest|pull-requests)\/\d+/i
@@ -50,6 +51,9 @@ export async function paletteActions(): Promise<PaletteAction[]> {
       if (!PR_URL.test(url)) return env.toast('Copy a pull request link first')
       await tabApi.linkPr(s.id, url); env.toast('Pull request linked')
     }, 'pr github merge request attach'),
+    one('link-pr-dialog', 'Link pull request to thread', () => emit('code:link-pr', { id: s.id }), 'pr github merge request attach unlink'),
+    one('copy-pr', 'Copy pull request link', () => void copyPr(s.id, 'url'), 'copy pr url'),
+    one('copy-pr-number', 'Copy pull request number', () => void copyPr(s.id, 'number'), 'copy pr'),
     one('ports', 'Show forwarded ports', () => emit('code:details'), 'ports servers localhost listening details'),
   )
   return out

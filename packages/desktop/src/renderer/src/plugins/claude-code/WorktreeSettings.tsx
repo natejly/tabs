@@ -14,11 +14,12 @@ const MODES = [
   { value: 'folder', label: 'One folder for every repo' },
   { value: 'perRepo', label: 'A folder per repo' },
 ]
+const FETCH = [{ value: '1', label: 'Every minute' }, { value: '5', label: 'Every 5 minutes (default)' }, { value: '15', label: 'Every 15 minutes' }, { value: '30', label: 'Every 30 minutes' }, { value: '60', label: 'Every hour' }, { value: '0', label: 'Never' }]
 const STYLES = [
   { value: 'repo', label: "Follow the repository's recent commits (default)" },
   { value: 'conventional', label: 'Conventional Commits' },
 ]
-const WORKTREE_KEYS = ['branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'commitStyle', 'commitNotes'] as const
+const WORKTREE_KEYS = ['branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes'] as const
 
 /** Carry the latest worktree settings into a whole-config save made from an older draft (ReposSettings), so it cannot undo them. */
 export function keepWorktree(draft: CodeConfig, cur: CodeConfig): CodeConfig {
@@ -74,6 +75,9 @@ export function WorktreeSettings() {
       </SettingRow>
       <SettingRow setting="coding.auto-pull" label="Keep checkouts up to date" desc="Fast-forward a session's branch to origin when it is behind, but only when the checkout is clean, idle and has no commits of its own. Off by default.">
         <Switch checked={config.autoPull === true} label="Keep checkouts up to date" onChange={(v) => void save((c) => ({ ...c, autoPull: v }))} />
+      </SettingRow>
+      <SettingRow setting="coding.fetch-interval" label="Fetch from origin" desc="How often Tabs fetches each open session's branch in the background, so the Pull button and the behind count stay current. Fetching only reads; nothing in the checkout changes unless Keep checkouts up to date is on.">
+        <Select label="Fetch from origin" value={String(config.fetchMinutes ?? 5)} options={FETCH} onChange={(v) => void save((c) => ({ ...c, fetchMinutes: Number(v) as CodeConfig['fetchMinutes'] }))} />
       </SettingRow>
       <SettingRow setting="coding.commit-style" label="Commit and PR wording" desc="How the Commit dialog words the commit message and the pull request title and description it writes.">
         <div className="stack gap-2">
