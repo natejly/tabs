@@ -68,6 +68,8 @@ export const tabApi = {
   saveMemory: (id: string, path: string, text: string) => req<{ ok: true }>('PUT', `${B}/${encodeURIComponent(id)}/memory`, { path, text }),
   /** Claude Code's debug log (a session started with the debug option). */
   debugLog: (id: string) => req<{ text: string; on: boolean }>('GET', `${B}/${encodeURIComponent(id)}/debug-log`),
+  /** A workflow's script (its Workflow call's own, or the file Claude Code kept). */
+  workflowScript: (id: string, task: string) => req<{ script: string; path?: string; truncated: boolean }>('GET', `${B}/${encodeURIComponent(id)}/workflow-script?task=${encodeURIComponent(task)}`),
   /** Bash mode (`!cmd`): runs in the session's folder; the command and its output ride the next message. */
   bash: (id: string, command: string) => req<{ ok: boolean; code: number; output: string }>('POST', `${B}/${encodeURIComponent(id)}/bash`, { command }),
   /** A picture a tool returned (its tool row's thumbnail). */

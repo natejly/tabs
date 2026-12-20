@@ -66,6 +66,9 @@
 /* Drop indicator while a tab is dragged along the strip */
 .bs-tab[data-drop="before"] { box-shadow: inset 2px 0 0 var(--accent, currentColor); }
 .bs-tab[data-drop="after"] { box-shadow: inset -2px 0 0 var(--accent, currentColor); }
+/* Live displacement (stripMotion.previewShift): the neighbours slide aside, so the drop line is not drawn. */
+.bs[data-live-drag] .bs-tab { transition: transform var(--dur-snap, 160ms) var(--ease-out, ease-out); }
+.bs[data-live-drag] .bs-tab[data-drop] { box-shadow: none; }
 
 /* The Bot's own browser: a group after yours that never scrolls off. Yours compress (then scroll) first; the group only gives up a little, never below its chips' minimum. */
 .bs-bot { flex: 0 8 auto; display: flex; align-items: flex-end; min-width: 0; }
