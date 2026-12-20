@@ -367,11 +367,6 @@ if (!e2e && !app.requestSingleInstanceLock()) {
         ? holdToQuit({ label: it.label.replace(/Boathouse/g, 'Tabs'), accelerator: it.accelerator ?? 'Command+Q', role: 'quit' }, { enabled: () => state.warnBeforeQuit && !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !quitState.signal, hint: () => mainWindow?.webContents.send('desktop:quitHint'), quit: () => app.quit() })
         : menuTpl(it)
       Menu.setApplicationMenu(Menu.buildFromTemplate(moveCloseAccelerator(live.items.map(tpl) as MenuTpl[]) as MenuItemConstructorOptions[]))
-      // The two checkboxes follow the settings each time their menu opens (the owner may have changed them in Settings since the menu was built).
-      const final = Menu.getApplicationMenu()
-      const sync = (menu: Menu | null | undefined, label: string, on: () => boolean) => { const it = menu?.items.find((i) => i.label === label); menu?.on('menu-will-show', () => { if (it) it.checked = on() }) }
-      sync(final?.items.find((i) => i.role?.toLowerCase() === 'viewmenu')?.submenu, 'Always Show Full URLs', () => state.showFullUrls)
-      sync(final?.items[0]?.submenu, 'Warn Before Quitting', () => state.warnBeforeQuit)
     }
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll().catch(() => {}))
     const q = quick.start()
