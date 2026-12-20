@@ -136,6 +136,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [audible, setAudible] = useState(false)
   const [muted, setMuted] = useState(false)
   const [crashed, setCrashed] = useState(false)
+  const [capture, setCapture] = useState(false) // the page was allowed camera, microphone or screen: the chip shows a recording dot until it navigates away
   const crashes = useRef<number[]>([])
   const [failMore, setFailMore] = useState<{ code: string; host: string } | null>(null) // the Chrome-style ERR_ line under the plain reason
   const [finding, setFinding] = useState<{ q: string; at: number; n: number } | null>(null)
@@ -187,6 +188,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => { setArmed(false); if (!perm) return; const t = setTimeout(() => setArmed(true), 500); return () => clearTimeout(t) }, [perm?.reqId]) // eslint-disable-line react-hooks/exhaustive-deps -- re-arm per request only
   useEffect(() => { if (!perm) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') dismissPerm() }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k) }, [perm, dismissPerm]) // a bar, not a popover: a click into the page must not answer it
   useEffect(() => window.desktop.web?.onPermission((e) => { if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setPerm({ reqId: e.reqId, origin: e.origin, kinds: e.kinds }) }), [])
+  useEffect(() => window.desktop.web?.onCapture((e) => { if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setCapture(true) }), [])
   useEffect(() => window.desktop.web?.onPermissionEnd((e) => setPerm((p) => (p?.reqId === e.reqId ? null : p))), [])
   // Electron draws no "Press Esc to exit" for pointer lock or a page's fullscreen: show ours (lib/lockHint.ts).
   const [lh, setLh] = useReducer(lockHintStep, { fs: false, lock: false })
@@ -322,7 +324,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       ['did-stop-loading', () => { setLoading(false); sync(); afterLoad(); if (focusedRef.current && !handedRef.current && (document.activeElement === document.body || !document.activeElement)) el.focus() }],
       ['did-navigate', () => { setLh('navigate'); sync() }], ['did-navigate-in-page', sync],
       // back, forward, reload and links leave the old failure card behind otherwise; a failed load reports again through did-fail-load
-      ['did-start-navigation', (e) => { const n = e as Event & { isMainFrame: boolean; isInPlace: boolean }; if (n.isMainFrame && !n.isInPlace) { setFail(''); setFailMore(null) } }],
+      ['did-start-navigation', (e) => { const n = e as Event & { isMainFrame: boolean; isInPlace: boolean }; if (n.isMainFrame && !n.isInPlace) { setFail(''); setFailMore(null); setCapture(false) } }],
       ['render-process-gone', (e) => { setLoading(false); setFail(`The page's process ended (${(e as Event & { reason?: string }).reason ?? 'crashed'}). Try again to reload it.`); setFailMore(null) }],
       ['unresponsive', () => setFail(STUCK)], ['responsive', () => setFail((f) => (f === STUCK ? '' : f))],
       ['enter-html-full-screen', () => setLh('enter-fs')], ['leave-html-full-screen', () => setLh('leave-fs')],
@@ -539,7 +541,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, appearance, zoom: zoom?.percent ?? 100, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, appearance, zoom])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
   const toggleMute = useCallback(() => { try { const m = !wv.current!.isAudioMuted(); wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
-  useEffect(() => { setTabLive(tab.id, { loading, audible, muted, crashed, mute: toggleMute, guest: guestId }) }, [tab.id, loading, audible, muted, crashed, toggleMute])
+  const setMute = useCallback((m: boolean) => { try { wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
+  const siteHost = useMemo(() => { try { return new URL(url).hostname } catch { return '' } }, [url])
+  useEffect(() => { setTabLive(tab.id, { loading, audible, muted, crashed, capture, host: siteHost, mute: toggleMute, setMute, guest: guestId }) }, [tab.id, loading, audible, muted, crashed, capture, siteHost, toggleMute, setMute])
   useEffect(() => () => setTabLive(tab.id, null), [tab.id])
   useEffect(() => () => setWebBar(tab.id, null), [tab.id])
   const label = sharedLabel(shared, bot?.id)
