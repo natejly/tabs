@@ -15,7 +15,8 @@ import { registerIpc } from './ipc'
 import { clearBounces, dismissAll, dismissHandled, notifyCode, notifyEntry } from './notify'
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
-import { parseChatLink, parsePairLink } from './remote'
+import { parseChatLink, parseCodeLink, parsePairLink } from './remote'
+import { installOnFirstLaunch, realDeps } from './cliCommand'
 import { osHtmlFile, osLinkTarget } from './links'
 import { joinNodes } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
@@ -25,7 +26,7 @@ import { createPopOuts } from './popout'
 import { codingMainPlugin } from './codingPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { runScreenshots } from './screenshot'
-import { logsDir } from './paths'
+import { dataFile, logsDir, repoRoot } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { installWorkspace } from './workspaceMain'
 import { lifecycle, state } from './state'
@@ -224,6 +225,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     else if (p) void handlePairLink(p)
     else if (url.startsWith('boathouse://join?')) void handleJoinLink(url)
     else if (parseChatLink(url)) navigate(clickTarget({ agentId: parseChatLink(url)! }))
+    else if (parseCodeLink(url)) navigate(parseCodeLink(url)!) // `tabs .` and `tabs thread start --open`
     else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`)
     else if (inbox) navigate('chat')
     else showMain()
@@ -239,6 +241,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     installPreviewGuard(() => appOrigins(serverUrl()))
     installWebGuard(() => [serverUrl()])
     installAppKeys()
+    if (!e2e) installOnFirstLaunch(realDeps({ packaged: app.isPackaged, resources: process.resourcesPath, repoRoot: repoRoot() }), dataFile('cli-command-offered'))
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     installWorkspace(() => mainWindow) // before ensureServer: it may need to ask
@@ -282,7 +285,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const item = (label: string, click: () => void, accelerator?: string) => () => new MenuItem({ label, click, ...(accelerator ? { accelerator, registerAccelerator: false } : {}) })
     const sep = () => new MenuItem({ type: 'separator' })
     if (menu) {
-      appendToMenu(menu.items, 'fileMenu', sep, item('Open Location…', web('open-location')), item('Print…', web('print'), 'CmdOrCtrl+P'))
+      appendToMenu(menu.items, 'fileMenu', sep, item('New Window', () => navigate('browser:window'), 'CmdOrCtrl+Alt+N'), item('New Private Window', () => navigate('browser:private-window'), 'CmdOrCtrl+Alt+Shift+N'), sep, item('Open Location…', web('open-location')), item('Print…', web('print'), 'CmdOrCtrl+P'))
       appendToMenu(menu.items, 'viewMenu', sep, item('Stop', web('stop')), item('Hard Reload', web('hard-reload'), 'CmdOrCtrl+Shift+R'),
         () => new MenuItem({ label: 'Developer', submenu: [
           { label: 'View Source', accelerator: 'CmdOrCtrl+Alt+U', registerAccelerator: false, click: web('source') },
