@@ -437,6 +437,20 @@ test('query: interrupt kills the process group and ends the turn as the owner\'s
   } finally { p.end(); await q.return?.(); cleanup() }
 })
 
+test('query: a Stop that lands before the process exists ends the turn and nothing is spawned', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const { p, q } = start(ctx, recOf(ctx))
+  try {
+    p.say('HOLD')
+    await new Promise((r) => setTimeout(r, 0)) // the turn is now inside its status and help lookups
+    await q.interrupt()
+    const r = (await turn(q)).at(-1)!
+    assert.equal(r.subtype, 'error_during_execution')
+    assert.equal(r.num_turns, 0)
+    assert.equal(runs().filter((x) => x.argv.includes('HOLD')).length, 0)
+  } finally { p.end(); await q.return?.(); cleanup() }
+})
+
 test('query: closing the query kills a running process', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const { p, q } = start(ctx, recOf(ctx))

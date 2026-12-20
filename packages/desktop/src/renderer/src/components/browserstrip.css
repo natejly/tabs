@@ -104,3 +104,8 @@ html[data-input='key'] .bs-tab[data-fresh] { animation: none; }
 .bs-gcolors .bs-gsw { cursor: pointer; }
 .bs-gsw[aria-checked='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--tg); }
 .bs-menu-item .bs-gsw { width: 12px; height: 12px; }
+
+/* Pinned tab (Chrome's "Pin tab"): favicon only, 64 px, no close button. */
+.top-rail .bs-tab[data-pinned], .bs-tab[data-pinned] { flex: 0 0 64px; width: 64px; min-width: 64px; }
+.bs-tab[data-pinned] .bs-title { display: none; }
+.bs-tab[data-pinned] .bs-body { justify-content: center; padding: 0; }
