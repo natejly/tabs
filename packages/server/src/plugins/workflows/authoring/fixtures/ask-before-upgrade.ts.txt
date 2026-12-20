@@ -1,0 +1,10 @@
+export default {
+  name: 'upgrade-gate',
+  version: 1,
+  async run(w: any) {
+    await w.agent('audit', { brief: 'List the outdated packages. Change nothing.', mode: 'read_only' })
+    const answer = await w.ask('approve', { question: 'Upgrade the outdated packages?', options: ['upgrade', 'skip'] })
+    if (answer !== 'upgrade') w.stop('not approved')
+    await w.agent('upgrade', { brief: 'Upgrade the packages you listed and run the tests.' })
+  },
+}
