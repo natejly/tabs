@@ -7,7 +7,7 @@ import type { BoxRuntimeInfo } from '@boathouse/protocol'
 import type { CliResult } from './backend.js'
 import { binDirs, cliEnv, findCli, spawnCli } from './backend.js'
 import { boxContext, createImageBuilder } from './image.js'
-import { autoProvider, detect, effectiveSandbox, installPlan, LINUX_DOCKER_GROUP, LINUX_DOCKER_INSTALL, LINUX_DOCKER_START, runInstall, startRuntime, type Deps, type Exec } from './runtime.js'
+import { autoProvider, colimaMemoryGb, detect, effectiveSandbox, installPlan, LINUX_DOCKER_GROUP, LINUX_DOCKER_INSTALL, LINUX_DOCKER_START, runInstall, startRuntime, type Deps, type Exec } from './runtime.js'
 import computer from './index.js'
 
 const res = (code: number | null, combined = ''): CliResult => ({ stdout: '', stderr: '', combined, code })
@@ -41,9 +41,9 @@ test('detect: installed vs running, and the Docker flavor', async () => {
 
 test('startRuntime: the right command per runtime, then waits until it answers', async () => {
   const up = { docker: false }
-  const m = fake({ up: () => (up.docker ? ['docker'] : []), run: (c) => (c === 'colima start' ? (up.docker = true, res(0)) : undefined) })
+  const m = fake({ up: () => (up.docker ? ['docker'] : []), run: (c) => (c.startsWith('colima start') ? (up.docker = true, res(0)) : undefined) })
   assert.equal(await startRuntime({ id: 'docker', label: 'Colima', installed: true, running: false, flavor: 'colima' }, m.d), undefined)
-  assert.deepEqual(m.calls, ['colima start', 'docker info'])
+  assert.deepEqual(m.calls, [`colima start --memory ${colimaMemoryGb()}`, 'docker info'])
   const o = fake({ up: () => ['docker'] })
   await startRuntime({ id: 'docker', label: 'OrbStack', installed: true, running: false, flavor: 'orbstack' }, o.d)
   assert.equal(o.calls[0], 'open -a OrbStack')
@@ -53,9 +53,9 @@ test('startRuntime: the right command per runtime, then waits until it answers',
 })
 
 test('startRuntime: failure text, timeout kill, never-up poll gives up, unknown docker explains', async () => {
-  const f = fake({ run: (c) => (c === 'colima start' ? res(1, 'a\nlima failed') : undefined) })
+  const f = fake({ run: (c) => (c.startsWith('colima start') ? res(1, 'a\nlima failed') : undefined) })
   assert.equal(await startRuntime({ id: 'docker', label: 'Colima', installed: true, running: false, flavor: 'colima' }, f.d), 'lima failed')
-  const t = fake({ run: (c) => (c === 'colima start' ? res(null) : undefined) })
+  const t = fake({ run: (c) => (c.startsWith('colima start') ? res(null) : undefined) })
   assert.match((await startRuntime({ id: 'docker', label: 'Colima', installed: true, running: false, flavor: 'colima' }, t.d))!, /too long/)
   const n = fake({ up: () => [] })
   assert.match((await startRuntime({ id: 'docker', label: 'OrbStack', installed: true, running: false, flavor: 'orbstack' }, n.d, 10_000))!, /too long/)

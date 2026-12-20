@@ -199,7 +199,7 @@ export const computerTool: ToolDef = {
     if (!d) throw new Error('This computer has no screen.')
     const control = controlFor(ctx)
     if (control.blocksBot(id)) return held(c, action)
-    if ((await d.ensure(id)) === 'unavailable') throw new Error('This computer has no screen yet: the display image is not built. Ask the owner to run "pnpm box:build" and reset your computer in Settings.')
+    if ((await d.ensure(id)) === 'unavailable') throw new Error('This computer has no screen yet: the display image is not built. Ask the owner to build it (pnpm box:build) and press Update for your computer in Settings > Computer; Update keeps your files.')
     if (action === 'click_element' || action === 'type_element') {
       const n = optNum(i.element)
       if (n === undefined || !Number.isInteger(n)) throw new Error('"element" must be the [n] from the page map')

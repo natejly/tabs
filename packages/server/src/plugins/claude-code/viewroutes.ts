@@ -20,7 +20,7 @@ import { handTerminal, takeBackTerminal } from './termhand.js'
 import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
 import { listFiles } from './attach.js'
 import { searchContents } from './filesearch.js'
-import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
+import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, readRange, readRaw, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
 
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
 /** A script run names the script AND the body the owner confirmed: if package.json changed since, the run is refused. */
@@ -94,6 +94,20 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const s = wt(c.req.param('id'), true)
     if (onOtherComputer(ctx, s)) { try { return c.json(await remoteReadFile(ctx, s, c.req.query('path') ?? '')) } catch (e) { return refuse(() => { throw e }) } }
     return c.json(refuse(() => readFile(confine(s.cwd), c.req.query('path') ?? '')))
+  })
+  // Large text in slices (Preview.truncated files) and image/audio/video bytes. Same containment and the same phone read access as GET file; not for sessions on another computer.
+  app.get(`${base}/file/range`, async (c) => {
+    const no = ownerOrPhone(ctx, c); if (no) return no
+    const s = wt(c.req.param('id'), true)
+    if (onOtherComputer(ctx, s)) throw new HttpError(409, 'Large files open only on the computer the session runs on')
+    return c.json(refuse(() => readRange(confine(s.cwd), c.req.query('path') ?? '', Number(c.req.query('offset') ?? 0))))
+  })
+  app.get(`${base}/file/raw`, async (c) => {
+    const no = ownerOrPhone(ctx, c); if (no) return no
+    const s = wt(c.req.param('id'), true)
+    if (onOtherComputer(ctx, s)) throw new HttpError(409, 'Media opens only on the computer the session runs on')
+    const r = refuse(() => readRaw(confine(s.cwd), c.req.query('path') ?? ''))
+    return c.body(new Uint8Array(r.bytes), 200, { 'content-type': r.mime, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
   })
   app.put(`${base}/file`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
