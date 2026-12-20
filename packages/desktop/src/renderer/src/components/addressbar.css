@@ -1,6 +1,6 @@
 /* The address and search pill (AddressBar.tsx): Chrome's omnibox look, 36px, fully round, a subtle border. */
-.ab { position: relative; flex: 1; min-width: 200px; height: 36px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-4) 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: var(--surface); color: var(--text-3); box-sizing: border-box; }
-.ab:hover { background: var(--surface-hover); }
+.ab { position: relative; flex: 1; min-width: 200px; height: 34px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-4) 0 var(--s-3); border: 1px solid transparent; border-radius: var(--radius-full); background: var(--surface-hover); transition: background var(--dur-hover, 200ms); color: var(--text-3); box-sizing: border-box; }
+.ab:hover { background: var(--glass-fill-hover); }
 .ab.focus { background: var(--surface); color: var(--text); outline: 2px solid var(--info); outline-offset: -1px; }
 .ab-ico { flex: none; display: inline-flex; }
 .ab-ico.ok { color: var(--ok); }
@@ -15,17 +15,22 @@
 .ab-shown > span { flex: 0 100 auto; }
 
 /* The address drop-down (AddressSuggest.tsx): under the pill, above the page's webview (the toolbar row stacks over the stage). */
-.ab-drop { position: absolute; top: calc(100% + var(--s-1)); left: 0; right: 0; min-width: 320px; z-index: 30; max-height: min(60vh, 440px); overflow-y: auto; padding: var(--s-2); border: 1px solid var(--overlay-border); border-radius: var(--radius-lg); background: var(--overlay-bg); box-shadow: var(--overlay-shadow); color: var(--text); -webkit-app-region: no-drag; }
-.ab-row { display: flex; align-items: center; gap: var(--s-3); height: 36px; padding: 0 var(--s-3); border-radius: var(--radius-sm); font-size: 14px; cursor: pointer; }
+.ab-drop { position: absolute; top: calc(100% + var(--s-1)); left: 0; right: 0; min-width: 320px; z-index: 30; max-height: min(60vh, 440px); overflow-y: auto; padding: var(--s-2); animation: ab-fade 82ms ease-out; border: 1px solid var(--overlay-border); border-radius: var(--radius-lg); background: var(--overlay-bg); box-shadow: var(--overlay-shadow); color: var(--text); -webkit-app-region: no-drag; }
+.ab-row { display: flex; align-items: center; gap: var(--s-1); height: 40px; padding: 0 var(--s-3) 0 0; border-radius: var(--radius-sm); font-size: 14px; cursor: pointer; }
 .ab-row:hover, .ab-row.sel { background: var(--glass-fill-hover); }
-.ab-row-ico { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--text-3); }
+.ab-row.sel { box-shadow: inset 3px 0 0 var(--accent); } /* keyboard selection: Chrome's accent bar */
+.ab-row-ico { flex: none; width: 40px; height: 16px; display: grid; place-items: center; color: var(--text-3); }
 .ab-row-t { flex: 0 1 auto; min-width: 0; color: var(--text); }
 .ab-row-sub { flex: 1 1 0; min-width: 0; font-size: 13px; color: var(--text-3); }
 .ab-row-hint { flex: none; margin-left: auto; font-size: 12px; color: var(--text-3); white-space: nowrap; }
 /* The web tab's toolbar row. Buttons collapse (labels first, then the driving text) before the pill shrinks below 200px. */
-.wtb { position: relative; z-index: 20; flex: none; height: 48px; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-3); border-bottom: 1px solid var(--border); box-sizing: border-box; background: var(--bg); container-type: inline-size; }
-.wtb .ui-btn.icon { width: 32px; flex: none; }
-.wtb-back svg { transform: rotate(180deg); }
+.wtb { position: relative; z-index: 20; flex: none; height: 46px; display: flex; align-items: center; gap: 2px; padding: 0 6px; border-bottom: 1px solid var(--border); box-sizing: border-box; background: var(--bg); container-type: inline-size; }
+.wtb .ui-btn.icon { width: 34px; height: 34px; flex: none; border-radius: var(--radius-full); } /* Chrome's 34px round hover */
+.wtb .ui-btn.icon svg { width: 20px; height: 20px; }
+.wtb-reload svg { animation: ab-swap 300ms ease-out; }
+@keyframes ab-swap { from { opacity: 0; transform: rotate(-90deg) scale(.8); } }
+@keyframes ab-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .wtb-reload svg, .ab-drop { animation: none; } }
 .wtb-back:disabled, .wtb-fwd:disabled { opacity: .35; }
 .wtb .ab { margin: 0 var(--s-1); min-width: 72px; } /* the address field gives way first: in a split pane the icons and the Bot chip stay in view */
 .wtb-agent { flex: none; gap: var(--s-2); padding: 0 var(--s-2); }
@@ -41,7 +46,7 @@
 .ntp-col > .ab { margin-bottom: var(--s-4); }
 
 /* An HTML file shown as a page: a read-only chip with the file's name stands where the address is (WebToolbar `file`). */
-.wtb-file { flex: 1; min-width: 72px; height: 36px; margin: 0 var(--s-1); display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-4) 0 var(--s-2); border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: var(--surface); box-sizing: border-box; }
+.wtb-file { flex: 1; min-width: 72px; height: 34px; margin: 0 var(--s-1); display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-4) 0 var(--s-2); border-radius: var(--radius-full); background: var(--surface-hover); box-sizing: border-box; }
 .wtb-file-chip { flex: none; display: inline-flex; align-items: center; gap: var(--s-1); height: 22px; padding: 0 var(--s-2); border-radius: var(--radius-full); background: var(--surface-hover); color: var(--text-2); font-size: var(--t-13); font-weight: 600; }
 .wtb-file-name { min-width: 0; font-size: 14px; color: var(--text); }
 .wtb-source { flex: none; }
