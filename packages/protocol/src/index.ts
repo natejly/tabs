@@ -232,6 +232,10 @@ export interface Settings {
   subagentClick: 'tab' | 'main'
   /** Images are shrunk to 2000 px before they are sent; off keeps originals up to 10 MB. */
   resizeImages: boolean
+  /** Long lines in code blocks of replies wrap (a block's own Wrap button still flips it). */
+  wordWrap: boolean
+  /** The time under a reply: the system's own format, or 12 or 24 hour. */
+  timestampFormat: 'locale' | '12h' | '24h'
   /** Installed skills of the Bot show in the slash menu. */
   slashSkills: boolean
   /** Skill names hidden from the `$` and `/` menus and from the agents (Claude Code, Codex and Bots). */
@@ -572,6 +576,8 @@ export const DEFAULT_SETTINGS: Settings = {
   followUpDefault: 'steer',
   subagentClick: 'tab',
   resizeImages: true,
+  wordWrap: true,
+  timestampFormat: 'locale',
   slashSkills: true,
   disabledSkills: [],
   openAtLastMessage: false,

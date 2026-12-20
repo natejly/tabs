@@ -45,11 +45,11 @@ export type ThoughtRow = { kind: 'thought'; seq: number; text: string; agent?: s
 export type PlanStatus = 'pending' | 'unanswered' | 'proposed' | 'accepted' | 'rejected' | 'answered' | 'shown'
 export type PlanRow = { kind: 'plan'; seq: number; id: string; text: string; status: PlanStatus }
 export type Row =
-  | { kind: 'text'; seq: number; text: string }
+  | { kind: 'text'; seq: number; text: string; /** When the engine said it (the hover time under a reply). */ at?: number }
   | ToolRow
   | PlanRow
   | ThoughtRow
-  | { kind: 'owner'; seq: number; text: string; queued: boolean; /** A slash command the engine runs, not words to it. */ cmd?: boolean; /** The session ended before the server could deliver it (a `queue` event said so); the bubble offers to send it again. */ undelivered?: boolean; first?: boolean; attachments?: CodeAttachmentRef[]; /** Sent into a running turn; `cut` = the step that was running and got interrupted. */ steer?: boolean; cut?: string; /** The step it was sent during finished normally: the words were read after it, nothing was interrupted. */ after?: string; /** Still waiting for the running step to end. */ waiting?: true }
+  | { kind: 'owner'; seq: number; text: string; queued: boolean; at?: number; /** A slash command the engine runs, not words to it. */ cmd?: boolean; /** The session ended before the server could deliver it (a `queue` event said so); the bubble offers to send it again. */ undelivered?: boolean; first?: boolean; attachments?: CodeAttachmentRef[]; /** Sent into a running turn; `cut` = the step that was running and got interrupted. */ steer?: boolean; cut?: string; /** The step it was sent during finished normally: the words were read after it, nothing was interrupted. */ after?: string; /** Still waiting for the running step to end. */ waiting?: true }
   | { kind: 'typed'; seq: number; text: string }
   | { kind: 'imported'; seq: number; text: string }
   | { kind: 'bot'; seq: number; text: string; botId?: string; attachments?: CodeAttachmentRef[]; /** An outside agent's own name (it is not a Bot here). */ name?: string }
@@ -137,7 +137,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
     switch (e.kind) {
       case 'text': {
         if (e.agent || e.parent) { rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}), ...(e.model ? { model: e.model } : {}) }); break } // a subagent's words belong in its card
-        rows.push({ kind: 'text', seq: e.seq, text: e.text }) // one event is one message: gluing two replies together ran their words into each other
+        rows.push({ kind: 'text', seq: e.seq, text: e.text, at: e.at }) // one event is one message: gluing two replies together ran their words into each other
         break
       }
       case 'thinking': rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}), ...(e.model ? { model: e.model } : {}) }); break
@@ -184,7 +184,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         else if (e.from === 'owner' && m) {
           const steer = !m[1] && !e.first && busy
           const cut = steer ? [...byId.values()].findLast((r) => r.status === 'running') : undefined
-          const row: Extract<Row, { kind: 'owner' }> = { kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], ...(e.cmd ? { cmd: true } : {}), ...(e.first ? { first: true } : {}), ...(steer ? { steer: true } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) }
+          const row: Extract<Row, { kind: 'owner' }> = { kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], at: e.at, ...(e.cmd ? { cmd: true } : {}), ...(e.first ? { first: true } : {}), ...(steer ? { steer: true } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) }
           const dup = !row.queued && !e.first && held.find((h) => h.queued && h.text === row.text) // the same words, logged again when they went in: one bubble, updated in place
           if (dup) { dup.queued = false; toEnd(rows, dup); break }
           if (row.queued) held.push(row)

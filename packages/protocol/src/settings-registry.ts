@@ -94,6 +94,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('chat.follow-up', 'Follow-ups while a reply runs', 'chat', { key: 'followUpDefault', kw: ['steer', 'queue', 'enter', 'busy', 'running', 'composer'] }),
   e('chat.subagent-click', 'Opening subagents', 'chat', { key: 'subagentClick', kw: ['subagent', 'agent', 'child thread', 'tab', 'right panel', 'click', 'timeline', 'coding'] }),
   e('chat.resize-images', 'Resize images', 'chat', { key: 'resizeImages', kw: ['image', 'attachment', '2000 px', 'original', 'photo', 'composer'] }),
+  e('chat.word-wrap', 'Word wrap in code blocks', 'chat', { key: 'wordWrap', kw: ['wrap', 'long lines', 'code', 'horizontal scroll', 'reply'] }),
+  e('chat.timestamp-format', 'Time format', 'chat', { key: 'timestampFormat', kw: ['timestamp', 'clock', '12-hour', '24-hour', 'locale', 'message time'] }),
   e('chat.slash-skills', 'Skills in the slash menu', 'chat', { key: 'slashSkills', kw: ['skill', 'slash', 'command', 'composer'] }),
   e('chat.hidden-skills', 'Hidden skills', 'chat', { key: 'disabledSkills', kw: ['skill', 'hide', 'disable', 'dollar', 'picker', 'agent'] }),
   e('chat.open-last-message', 'Open chats at your last message', 'chat', { key: 'openAtLastMessage', kw: ['scroll', 'newest', 'bottom', 'open', 'thread'] }),
