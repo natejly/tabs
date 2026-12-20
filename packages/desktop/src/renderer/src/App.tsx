@@ -3,6 +3,7 @@ import { ChatStage } from './components/Stage'
 import { PinnedWorkspaces } from './components/PinnedWorkspaces'
 import { KeepAlive } from './components/KeepAlive'
 import { OpenBox } from './components/OpenBox'
+import { RecentSwitcher } from './components/RecentSwitcher'
 import { NewTabHarness } from './components/NewTabHarness'
 import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
@@ -132,6 +133,7 @@ function Shell() {
       {editor && <Suspense fallback={null}><BotEditor key={editor.agent?.id ?? 'new'} /></Suspense>}
       <Omnibox />
       <OpenBox />
+      <RecentSwitcher />
       <NewTabHarness />
       <PluginPanels slot="overlay" />
       <ShortcutHints />
