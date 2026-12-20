@@ -38,6 +38,7 @@ import type { CodeCaps, CodeControl } from '@boathouse/protocol'
 import { BOT_OPS, control, dropBypass } from './sessionctl.js'
 import { BYPASS, auditMode, bypassProblem } from './bypass.js'
 import { makePrTool } from './prtools.js'
+import { linkMachineTool } from './linkmachine.js'
 
 /** The session a follow-up means, from its words (id, title, repo, branch, engine) or, with none, the one running. Scoped to the calling Bot. Several fit -> a plain question for the owner, thrown so no approval card is raised first. */
 const which = (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown, o?: { live?: boolean }): Rec => {
@@ -567,4 +568,5 @@ export const codeTools: ToolDef[] = [
     },
   },
   makePrTool(which, opt),
+  linkMachineTool,
 ]

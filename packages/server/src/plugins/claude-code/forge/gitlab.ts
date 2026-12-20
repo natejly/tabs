@@ -1,4 +1,5 @@
 import { apiRule, cliFor, type Pat, createLine, errText, firstLine, host, isMissing, ref, REF, sub2 } from './cli.js'
+import { GITLAB_API, glabReview } from './gitlabapi.js'
 import type { Forge, PrLookup, PrView, RuleResult } from './types.js'
 
 /** The only glab invocations the server can make. `mr create` is never one of them: the worker runs that, and merge is never run from here. */
@@ -12,6 +13,7 @@ export const glab = cliFor('glab', [
   ['ci', 'get', '--branch', ref, '--output', 'json', '--with-job-details'],
   ['ci', 'trace', (a) => /^\d{1,15}$/.test(a), '--branch', ref],
   ['ci', 'retry', (a) => /^\d{1,15}$/.test(a), '--branch', ref],
+  ...GITLAB_API,
 ], { NO_PROMPT: '1', GLAB_SEND_TELEMETRY: 'false' })
 
 const PIPE_BAD = new Set(['failed', 'canceled', 'cancelled'])
@@ -41,6 +43,15 @@ const failedJobs = async (r: string, cwd?: string): Promise<GlJob[]> => {
 }
 const need = (ref0: string, remote?: { host: string }): string => glabRef(ref0, remote) ?? (() => { throw new Error('that is not a merge request link on this repo\'s host') })()
 const NOT_FOUND = /no (open )?merge requests? found|merge request[^\n]*not found|merge_requests\/\d+[^\n]*404|could not find (any )?merge request/i
+
+/** The merge request number the API paths need: a number or link gives it directly, a branch is looked up. */
+const iidOf = async (ref0: string, cwd?: string, remote?: { host: string }): Promise<string> => {
+  const r = need(ref0, remote)
+  if (/^\d{1,9}$/.test(r)) return r
+  const m = await gitlab.view(ref0, cwd, remote as never)
+  if (!m.ok) throw new Error(m.why)
+  return String(m.pr.number)
+}
 
 export const gitlab: Forge = {
   kind: 'gitlab', label: 'GitLab', cli: 'glab', noun: 'merge request',
@@ -82,6 +93,7 @@ export const gitlab: Forge = {
     if (!r) throw new Error('that is not a merge request link on this repo\'s host')
     await glab(['mr', 'note', r, '--message', body], cwd, 30_000)
   },
+  review: glabReview(glab, iidOf),
   act: {
     async merge(ref0, o, cwd, remote) { const r = need(ref0, remote); await glab(['mr', 'merge', r, '--yes', ...(o.method === 'squash' ? ['--squash'] : []), ...(o.deleteBranch ? ['--remove-source-branch'] : []), ...(o.auto ? ['--auto-merge'] : [])], cwd, 60_000) },
     async review(ref0, verdict, cwd, remote) { if (verdict !== 'approve') throw new Error('GitLab has no request-changes verdict; comment instead'); await glab(['mr', 'approve', need(ref0, remote)], cwd, 30_000) },

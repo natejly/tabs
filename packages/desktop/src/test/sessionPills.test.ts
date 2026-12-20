@@ -11,4 +11,6 @@ test('pills: plan, connecting, working, completed-unread', () => {
   assert.equal(sessionPill(done), undefined)
   assert.equal(sessionPill({ ...(done as object), unreadAt: 5 } as never)?.label, 'Completed')
   assert.equal(sessionPill({ ...(done as object), unreadAt: 5, settledAt: 6 } as never), undefined)
+  assert.equal(sessionPill({ ...(done as object), unreadAt: 5, wokeAt: 5 } as never)?.label, 'Woke') // a snooze that ended, until the owner opens it
+  assert.equal(sessionPill({ ...(done as object), wokeAt: 5 } as never), undefined) // read: no pill
 })
