@@ -2,26 +2,27 @@
 import type { Bookmark } from '@boathouse/protocol'
 import { menuTree, type MenuNode } from '../shared/bookmarks'
 import type { MenuTpl } from './menuLogic'
+import { msg } from '../shared/i18n'
 
-export const BAR_ITEM = 'Always Show Bookmarks Bar'
+export const BAR_ITEM = msg('Always Show Bookmarks Bar')
 const nodes = (list: MenuNode[], send: (act: string) => void): MenuTpl[] => list.map((n): MenuTpl => n.children
-  ? { label: n.label, submenu: n.children.length ? nodes(n.children, send) : [{ label: '(empty)', enabled: false }] }
-  : { label: n.label, click: () => send(`open:${n.url}`) })
+  ? { label: n.label, i18n: false, submenu: n.children.length ? nodes(n.children, send) : [{ label: msg('(empty)'), enabled: false }] }
+  : { label: n.label, i18n: false, click: () => send(`open:${n.url}`) })
 
 /** The whole Bookmarks submenu. `send(act)` tells the renderer ('manager', 'star-front', 'all', 'bar', 'open:<url>'); accelerators are display only (the renderer owns the keys). */
 export function bookmarksSubmenu(items: Bookmark[], bar: boolean, send: (act: string) => void): MenuTpl[] {
   const t = menuTree(items)
   const key = (accelerator: string) => ({ accelerator, registerAccelerator: false })
   return [
-    { label: 'Bookmark Manager', ...key('CmdOrCtrl+Alt+B'), click: () => send('manager') },
+    { label: msg('Bookmark Manager'), ...key('CmdOrCtrl+Alt+B'), click: () => send('manager') },
     { type: 'separator' },
-    { label: 'Bookmark This Tab', ...key('CmdOrCtrl+D'), click: () => send('star-front') },
-    { label: 'Bookmark All Tabs', ...key('CmdOrCtrl+Shift+D'), click: () => send('all') },
+    { label: msg('Bookmark This Tab'), ...key('CmdOrCtrl+D'), click: () => send('star-front') },
+    { label: msg('Bookmark All Tabs'), ...key('CmdOrCtrl+Shift+D'), click: () => send('all') },
     { label: BAR_ITEM, type: 'checkbox', checked: bar, ...key('CmdOrCtrl+Shift+B'), click: () => send('bar') },
     { type: 'separator' },
     ...nodes(t.bar, send),
     ...(t.bar.length ? [{ type: 'separator' } as MenuTpl] : []),
-    { label: 'Other Bookmarks', submenu: t.other.length ? nodes(t.other, send) : [{ label: '(empty)', enabled: false }] },
+    { label: msg('Other Bookmarks'), submenu: t.other.length ? nodes(t.other, send) : [{ label: msg('(empty)'), enabled: false }] },
   ]
 }
 
