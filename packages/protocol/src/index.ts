@@ -251,6 +251,8 @@ export interface Settings {
   pauseWhenLocked: boolean
   /** Pause background indexing while macOS Low Power Mode is on. */
   pauseWhenLowPower: boolean
+  /** Minutes between background checks of each coding engine's CLI (sign-in, version, models). The power profile scales it. */
+  providerCheckMinutes: 1 | 2 | 5 | 10 | 30
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
   /** The address of the "Custom" search engine, with `%s` for the query (http or https). Empty until set. */
@@ -265,6 +267,12 @@ export interface Settings {
   showBookmarksBar: boolean
   /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
   browserZoom: number
+  /** What a new Browser tab's device toolbar starts as: 'fill' (no toolbar) or a preset's name (shared/devices.ts in the desktop app). */
+  browserDevice: string
+  /** The colour scheme a Browser tab's pages see until the tab menu says otherwise. */
+  browserAppearance: 'system' | 'light' | 'dark'
+  /** Saved page captures (browser-artifacts) older than this many days are deleted on the next capture. */
+  browserArtifactsAfterDays: number
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   /** Tool-call rows in Bot and Crew chats. Off hides them; messages, media, errors and approvals always show. */
@@ -291,6 +299,8 @@ export interface Settings {
   responseStreaming: 'full' | 'paragraph'
   /** A paste of 32 KiB or more becomes a text-file attachment (⌘/Ctrl+Shift+V pastes it inline). */
   largePasteAttach: boolean
+  /** The composer shows Markdown live (styled, markers revealed at the caret, list and code-fence helpers); the agent still receives the exact Markdown. Off is the plain text box. */
+  richComposer: boolean
   /** An API key pasted into the composer becomes a chip to save to the vault instead of text (⌘/Ctrl+Shift+V skips the check). */
   secretPasteGuard: boolean
   /** Ctrl+Tab steps through tabs by last visit with a list that stays open while Ctrl is held (off: strip order, as Chrome does). Ctrl+Alt+Tab always does. */
@@ -644,6 +654,7 @@ export const DEFAULT_SETTINGS: Settings = {
   powerProfile: 'balanced',
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
+  providerCheckMinutes: 2,
   searchEngine: 'google',
   searchTemplate: '',
   searchSuggestions: false,
@@ -651,6 +662,9 @@ export const DEFAULT_SETTINGS: Settings = {
   autoFloatPreview: false,
   showBookmarksBar: false,
   browserZoom: 100,
+  browserDevice: 'fill',
+  browserAppearance: 'system',
+  browserArtifactsAfterDays: 30,
   messageBubbles: 'on',
   showBotToolCalls: true,
   showCodeToolCalls: true,
@@ -664,6 +678,7 @@ export const DEFAULT_SETTINGS: Settings = {
   openAtLastMessage: false,
   responseStreaming: 'full',
   largePasteAttach: true,
+  richComposer: false, // ponytail: off until QA has run the composer e2e on it; flip here
   secretPasteGuard: true,
   recentSwitcher: false,
   openLinksIn: 'tab',
@@ -2010,7 +2025,9 @@ export interface UcHelloRequest {
   /** Protocol features this daemon speaks beyond `capabilities` (e.g. `CHUNKED_TRANSFER`). Absent on an older daemon. */
   caps?: string[]
 }
-export interface UcPollRequest { ackIds: string[]; limit: number }
+/** What a computer's daemon reports about its own load with each poll (host pressure, remote-devices-23). `agents` are its running coding processes, by the pid its `started` frame gave. */
+export interface HostLoad { memFreePct: number; diskFreeGb: number; cpuLoad: number; cores: number; agents?: { pid: number; rssMb: number; cpu: number }[] }
+export interface UcPollRequest { ackIds: string[]; limit: number; load?: HostLoad }
 export interface UcPollResponse { requests: { id: string; frame: RequestFrame; enqueuedAtMs: number }[] }
 export interface UcSubmitRequest {
   frames: ResponseFrame[]
@@ -2025,6 +2042,12 @@ export type UcWatchEvent =
   | { type: 'heartbeat'; pendingCount: number; permission?: PermissionLevel | null }
   /** The level the owner chose for this computer, sent when it connects and when it changes; null = use your own setting. The daemon's own ceiling still caps it. */
   | { type: 'config'; permission: PermissionLevel | null; /** The owner's name for this computer, for the daemon's refusals. */ name?: string }
+/** A machine's trouble, as the sidebar notice and the Details row show it (GET /api/health/pressure). */
+export type PressureKind = 'memory' | 'disk' | 'cpu' | 'io'
+export interface PressureIssue { kind: PressureKind; level: 'warn' | 'critical'; label: string }
+export interface HeavyAgent { sessionId: string; title: string; pid: number; rssMb: number; cpu: number; /** Another computer's agent: it is stopped through that computer's daemon. */ machineId?: string }
+export interface MachinePressure { machineId: string; label: string; local: boolean; issues: PressureIssue[]; heaviest: HeavyAgent[]; memFreePct: number; diskFreeGb: number; cpuLoad: number; at: number }
+export interface HostPressure { machines: MachinePressure[]; /** Another computer that is online and not in trouble: where Move can send a heavy session. */ roomy: { machineId: string; label: string }[] }
 export const UC_HEARTBEAT_MS = 10_000
 export const UC_SAFETY_POLL_MS = 15_000
 export const MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -2302,7 +2325,8 @@ export interface DesktopApi {
     dev(guestId: number, k: 'console' | 'source'): Promise<void>
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
     /** Save the whole page as a PNG under browser-artifacts; its path, or null. */
-    capture(guestId: number): Promise<string | null>
+    /** Saves the page as a PNG in browser-artifacts (older ones past `keepDays` are deleted first); the file and the picture back, null when the page cannot be captured. */
+    capture(guestId: number, keepDays?: number): Promise<{ file: string; png: string } | null>
     /** Set the page's prefers-color-scheme (system clears it). */
     appearance(guestId: number, mode: 'system' | 'light' | 'dark'): Promise<boolean>
     /** Page zoom of an owner's tab: one Chrome step in or out, or back to the default. */
@@ -2458,9 +2482,11 @@ export interface DesktopApi {
     /** The Open box before typing: favorites (bookmarks) and recent pages. Both empty when nothing is imported. */
     home(): Promise<{ favorites: OwnerSite[]; recent: OwnerSite[] }>
     /** The most visited pages (one per site), for the address bar's first drop-down. */
-    top(): Promise<OwnerSite[]>
+    top(botId?: string): Promise<OwnerSite[]>
     /** The History page: every recorded or imported visit, newest first, narrowed by `q` (title or address words). */
-    history(q: string): Promise<OwnerSite[]>
+    history(q: string, botId?: string): Promise<OwnerSite[]>
+    /** The Bot whose tab set this owner page is in: its visits are filed under that Bot (per-project History and most visited). */
+    tabBot(guestId: number, botId: string): Promise<void>
     /** Shift+Delete on a suggestion: removes that page from history (bookmarks stay). True when a row went. */
     forget(url: string): Promise<boolean>
     /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture history and bookmarks, in memory). */

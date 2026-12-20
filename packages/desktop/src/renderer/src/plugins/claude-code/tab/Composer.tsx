@@ -15,6 +15,7 @@ import { Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { DictateButton, DictateStatus, useDictateInsert, useDictationOn } from '../../../components/DictateButton'
 import { dictateShortcut, getDictation } from '../../../lib/dictation'
 import { ComposerShell } from '../../../components/ComposerShell'
+import { ComposerField, type FieldHandle } from '../../../components/composer/ComposerField'
 import { usePastedSecrets } from '../../../components/usePastedSecrets'
 import { ContextDial } from './ContextDial'
 import { ModelChip } from './ModelChip'
@@ -123,7 +124,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const pasteInline = useRef(false) // ⌘/Ctrl+Shift+V pastes without the key check
   const pasted = usePastedSecrets({ enabled: useApp().settings.secretPasteGuard !== false, addToText: (t) => setText((x) => (x && !/\s$/.test(x) ? `${x} ${t}` : x + t)), onError: (m) => att.setNotice(m) })
   const reviews = useReviews(s.id) // quoted lines and comments from the diff, files and transcript
-  const area = useRef<HTMLTextAreaElement>(null)
+  const area = useRef<FieldHandle>(null)
   const dictOn = useDictationOn(), dictId = `code:${s.id}`
   useDictateInsert(dictId, area, (v, c) => { setText(v); setCaret(c); requestAnimationFrame(() => area.current?.setSelectionRange(c, c)) })
   const pickFile = useRef<HTMLInputElement>(null)
@@ -307,11 +308,11 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
         {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : compactChip && compactFirst ? 'Compact, then send' : undefined} disabled={(!text.trim() && !att.ids.length && !reviews.length) || att.busy} onClick={() => void go(false)} />}
       </>}
     >
-      <textarea
-        ref={area} data-dictate aria-label="Message to the session" rows={1} data-editing={editing !== null ? '' : undefined} value={text} maxLength={50_000}
+      <ComposerField
+        ref={area} rich={useApp().settings.richComposer === true} ariaLabel="Message to the session" editing={editing !== null} value={text} maxLength={50_000}
         placeholder={limit ? 'Queue a message for when the limit lifts' : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
-        onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
-        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+        onText={(v, c) => { setText(v); setCaret(c); setHush(false) }}
+        onCaret={setCaret}
         onPaste={(e) => { const rv = pastedReview(e); if (rv) { e.preventDefault(); addReview(s.id, rv); return } const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } else pasted.paste(e, pasteInline.current) }}
         onKeyDown={(e) => {
           const dk = dictOn ? dictateShortcut(e, mac, getDictation().target === dictId) : null
