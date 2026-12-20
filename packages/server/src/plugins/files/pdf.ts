@@ -8,6 +8,7 @@ import { diskFiles } from './disk.js'
 import { baseName, cleanRel, dirName, readFileSafe, resolveIn } from './paths.js'
 import { card, find, refOf, taint } from './tools.js'
 import { storeDelivered } from './deliver.js'
+import { hostIsLoopback } from '../../localHost.js'
 
 // A Bot-authored document is untrusted: it is rendered by a local Chromium in print mode, from a throwaway localhost server
 // (never file://, which would read host files past the approval gate), under a CSP with `sandbox` (no scripts) that allows only inline styles and data: images.
@@ -57,6 +58,7 @@ function run(bin: string, args: string[], o: { signal?: AbortSignal; ms: number;
 export async function htmlToPdf(browser: string, html: string, signal?: AbortSignal): Promise<Buffer> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-pdf-'))
   const server = http.createServer((req, res) => {
+    if (!hostIsLoopback(req.headers.host, (server.address() as { port: number } | null)?.port ?? 0)) { res.writeHead(421).end(); return } // DNS rebinding
     if (req.url !== '/doc') { res.writeHead(404).end(); return }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP, 'cache-control': 'no-store' }).end(html)
   })
