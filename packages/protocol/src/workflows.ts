@@ -70,3 +70,8 @@ export type WorkflowSignalResult = 'delivered' | 'buffered'
 export interface WorkflowStoreRow { key: string; value: unknown; at: number }
 /** A signal sent before its wait opened (P83), kept until `expiresAt`. */
 export interface WorkflowBufferedSignal { id: string; workflow: string; channel: string; value: unknown; at: number; expiresAt: number }
+
+/** One file of the workflows folder (P84 Definitions editor): what it defines, and the load error it has now. */
+export interface WorkflowFileView { file: string; size: number; at: number; defines: { name: string; version: string }[]; error?: WorkflowLoadError }
+/** The answer to checking or saving source: `ok`, or the problem by line. A save that is not ok wrote nothing. */
+export interface WorkflowFileCheck { ok: boolean; saved?: boolean; name?: string; version?: string; error?: { line?: number; message: string } }

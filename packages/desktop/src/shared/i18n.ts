@@ -8,7 +8,8 @@ export type LocaleId = Exclude<UiLanguage, 'system'>
 /** A translated message, or the plural forms of one (keyed by Intl.PluralRules category). */
 export type Entry = string | Partial<Record<Intl.LDMLPluralRule, string>>
 export type Catalog = Record<string, Entry>
-export type Vars = Record<string, string | number>
+/** An absent value (undefined, false, null) fills in as nothing, so `{ note: ok && 'text' }` never prints "false". */
+export type Vars = Record<string, string | number | undefined | false | null>
 
 /** Languages the picker offers, named in themselves. `pseudo` ones are shown only in Dev mode. */
 export const LOCALES: readonly { id: LocaleId; name: string; pseudo?: boolean }[] = [
@@ -44,7 +45,7 @@ export function pseudo(s: string): string {
   return `[${body}${'·'.repeat(Math.ceil(letters * 0.3))}]`
 }
 
-const fill = (s: string, vars?: Vars): string => vars ? s.replace(/\{([A-Za-z0-9_]+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : s
+const fill = (s: string, vars?: Vars): string => vars ? s.replace(/\{([A-Za-z0-9_]+)\}/g, (m, k: string) => (k in vars ? (vars[k] === undefined || vars[k] === false || vars[k] === null ? '' : String(vars[k])) : m)) : s
 
 const lookup = (src: string): Entry | undefined => catalogs.get(current)?.[src]
 

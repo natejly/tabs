@@ -4,6 +4,7 @@ import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
 import { nextText, routineSubtitle } from '../../../lib/routines'
 import { Button, Switch, useNow } from '../../../ui'
+import { t } from '../../../../../shared/i18n'
 
 const DEST: Record<string, string> = { new: 'new session each run', continue: 'one session', fresh: 'one session, fresh each run' }
 const dot = (r: Routine): string => (r.lastResult?.outcome === 'error' ? 'failed' : r.lastResult?.outcome === 'rejected' ? 'skipped' : r.lastRunAt ? 'ok' : 'never')
@@ -21,10 +22,10 @@ export function AutomationsSection({ sessionId }: { sessionId: string }) {
       <ul className="dp-servers">
         {mine.map((r) => (
           <li key={r.id} className="dp-row" data-status={dot(r)}>
-            <span className="grow truncate" title={`${r.name} · ${DEST[r.code!.destination]} · ${r.code!.send === 'steer' ? 'steer' : 'queue'}`}>{r.name}<span className="hint"> · {routineSubtitle({ ...r, state: 'active', needs: undefined })} · next {nextText(r, now)}</span></span>
+            <span className="grow truncate" title={`${r.name} · ${DEST[r.code!.destination]} · ${r.code!.send === 'steer' ? 'steer' : 'queue'}`}>{r.name}<span className="hint"> {t(' · {v0} · next {v1}', { v0: routineSubtitle({ ...r, state: 'active', needs: undefined }), v1: nextText(r, now) })}</span></span>
             <span className="hint">{dot(r)}</span>
             <Switch checked={r.state === 'active'} label={`${r.name} enabled`} onChange={(on) => wrap(api.setRoutinePaused(r.id, !on))} />
-            <Button size="sm" variant="ghost" aria-label={`Run ${r.name} now`} onClick={() => wrap(api.runRoutine(r.id))}>Run now</Button>
+            <Button size="sm" variant="ghost" aria-label={`Run ${r.name} now`} onClick={() => wrap(api.runRoutine(r.id))}>{t('Run now')}</Button>
           </li>
         ))}
       </ul>

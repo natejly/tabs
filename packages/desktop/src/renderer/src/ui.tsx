@@ -9,6 +9,7 @@ import { Tooltip } from './ui/Tooltip'
 import { avatarAnim, blinkTiming, prefersReducedMotion } from './lib/avatarMotion'
 import { errText } from './api'
 import { useViewActive } from './components/KeepAlive'
+import { t } from '../../shared/i18n'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -99,7 +100,7 @@ export function Banner({ kind = 'info', children, onRetry, onDismiss, retryLabel
       {(onRetry || onDismiss) && (
         <div className="banner-actions">
           {onRetry && <button className="btn sm" onClick={onRetry} disabled={busy} aria-busy={busy}>{retryLabel}</button>}
-          {onDismiss && <Tooltip label="Dismiss"><button className="btn sm ghost icon" onClick={onDismiss} aria-label="Dismiss"><Icon name="x" size={14} /></button></Tooltip>}
+          {onDismiss && <Tooltip label={t('Dismiss')}><button className="btn sm ghost icon" onClick={onDismiss} aria-label={t('Dismiss')}><Icon name="x" size={14} /></button></Tooltip>}
         </div>
       )}
     </div>
@@ -127,7 +128,7 @@ export function Skeleton({ lines = 3, height }: { lines?: number; height?: numbe
  */
 export function SkeletonList({ rows = 4 }: { rows?: number }) {
   return (
-    <div className="list" aria-busy="true" aria-label="Loading">
+    <div className="list" aria-busy="true" aria-label={t('Loading')}>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="list-item">
           <div className="skeleton" style={{ width: 32, height: 32, borderRadius: '50%' }} />
@@ -238,8 +239,8 @@ export function ConfirmHost() {
     <Dialog
       key={confirmQ.length + r.title} size="sm" title={r.title} role={r.danger ? 'alertdialog' : 'dialog'} onClose={() => resolveConfirm(false)}
       footer={<>
-        <Button variant="ghost" data-autofocus={r.danger ? true : undefined} onClick={() => resolveConfirm(false)}>Cancel</Button>
-        <Button variant={r.danger ? 'danger' : 'primary'} data-autofocus={r.danger ? undefined : true} onClick={() => resolveConfirm(true)}>{r.confirmLabel ?? 'Confirm'}</Button>
+        <Button variant="ghost" data-autofocus={r.danger ? true : undefined} onClick={() => resolveConfirm(false)}>{t('Cancel')}</Button>
+        <Button variant={r.danger ? 'danger' : 'primary'} data-autofocus={r.danger ? undefined : true} onClick={() => resolveConfirm(true)}>{r.confirmLabel ?? t('Confirm')}</Button>
       </>}
     >{r.body}</Dialog>
   )

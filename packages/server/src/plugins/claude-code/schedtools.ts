@@ -1,5 +1,5 @@
 import type { Ctx } from '../../ctx.js'
-import { MAX_ACTIVE_ROUTINES } from '../../tools/routines.js'
+import { MAX_ACTIVE_ROUTINES } from '../../util.js'
 import type { Rec } from './store.js'
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)

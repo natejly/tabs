@@ -208,6 +208,8 @@ export interface Settings {
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
   glassOpacity: number
+  /** Text and border contrast, 50-200 percent (100 = the theme as designed). Works with Liquid Glass on or off. */
+  contrast: number
   /** Panel animations: how long the sidebar and Stage take to slide in or out, 0..400 ms (200 = default). Reduced motion still wins. */
   panelAnimation: number
   /** Voice page: transcribe while recording so the text is ready sooner. */
@@ -261,10 +263,16 @@ export interface Settings {
   codeWordWrap: boolean
   /** Ask before deleting a Bot or a crew from the sidebar menu. */
   confirmDelete: boolean
+  /** Ask before a pinned Bot, site or coding session is unpinned. */
+  confirmUnpin: boolean
+  /** Ask before a coding session is settled (archived). */
+  confirmArchive: boolean
   /** Mark a development or nightly build: the window artwork, a version pill, or nothing. */
   envBadge: 'pill' | 'artwork' | 'none'
   /** One side-panel width for every Bot, instead of one per Bot. */
   sharedPanelWidth: boolean
+  /** Composer context: keep the coding composer's host, workspace and branch controls after the session has started (before its first message they always show). */
+  keepComposerContext: boolean
   /** Which side of the chat the ⌘I Stage sits on (the Bot rail stays at the window's left). */
   stageSide: 'right' | 'left'
   /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
@@ -277,6 +285,10 @@ export interface Settings {
   autoUpdateProviders: boolean
   /** Cmd+Q needs a hold or a double press (Chrome's Warn Before Quitting). */
   warnBeforeQuit: boolean
+  /** With the switch above on: `hold` = hold Cmd+Q or press it twice (today's behaviour), `double` = press it twice only. */
+  quitMode: 'hold' | 'double'
+  /** Seconds between reads of the Mac's power state (battery, Low Power Mode, screen lock) that background work follows. */
+  powerCheckSeconds: 15 | 30 | 60 | 120 | 300
   /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery; performance ignores battery. */
   powerProfile: 'balanced' | 'performance' | 'battery'
   /** Pause background indexing while the screen is locked. */
@@ -301,6 +313,9 @@ export interface Settings {
   autoFloatPreview: boolean
   /** Always show the bookmarks bar under the toolbar of Browser tabs (Chrome's Cmd+Shift+B). Off: the bar shows on the New tab page only. */
   showBookmarksBar: boolean
+  /** Chrome's Memory Saver for owner Browser tabs: a tab left alone for `memorySaverMinutes` is freed (address, title, icon and scroll kept) and reloads when opened. Never a tab that plays audio, holds unsent form input, or is shared with or handed to a Bot. On by default, as in Chrome. */
+  memorySaver: boolean
+  memorySaverMinutes: number
   /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
   browserZoom: number
   /** Browser tab screen recording (the owner's, and a Bot's recording_start): frames per second, and whether the owner's recordings draw pressed keys (never in password fields) and mouse presses. */
@@ -660,6 +675,8 @@ export const nameOr = (...names: (string | undefined | null)[]): string => names
 /** `GET /api/instance`: what this server is, so every client can name it ("Commands on sliger-ubuntu") instead of saying "this Mac". */
 export interface InstanceInfo { name: string; hostname: string; platform: Platform; /** The server's own IANA zone, which "Auto" follows. */ timezone: string; /** Where Code mode runs by default for a Bot that has not chosen: the server's sandbox on a Mac, else the Bot's computer. */ codeRunsOn: CodeRunsOn }
 
+/** Memory Saver's inactivity choices in minutes (Chrome's timer list); 120 is the default. */
+export const MEMORY_SAVER_MINUTES = [30, 60, 120, 240, 480, 720] as const
 export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
   agentBox: null,
@@ -676,6 +693,7 @@ export const DEFAULT_SETTINGS: Settings = {
   customThemes: [],
   liquidGlass: true,
   glassOpacity: 80,
+  contrast: 100,
   panelAnimation: 200,
   voiceStreaming: true,
   voiceDevice: 'auto',
@@ -706,18 +724,23 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSmoothing: true,
   codeWordWrap: false,
   confirmDelete: true,
+  confirmUnpin: false,
+  confirmArchive: false,
   envBadge: 'pill',
   sharedPanelWidth: false,
+  keepComposerContext: false,
   stageSide: 'right',
   keepAwake: true,
   updateChannel: 'stable',
   providerUpdateChecks: true,
   autoUpdateProviders: false,
   warnBeforeQuit: true,
+  quitMode: 'hold',
+  powerCheckSeconds: 60,
   powerProfile: 'balanced',
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
-  providerCheckMinutes: 2,
+  providerCheckMinutes: 5, // the default
   searchEngine: 'google',
   searchTemplate: '',
   searchSuggestions: false,
@@ -726,6 +749,8 @@ export const DEFAULT_SETTINGS: Settings = {
   homepage: '',
   autoFloatPreview: false,
   showBookmarksBar: false,
+  memorySaver: true,
+  memorySaverMinutes: 120,
   browserZoom: 100,
   browserRecordingFps: 30,
   browserRecordingOverlays: false,
@@ -1639,7 +1664,7 @@ export type EntryBody =
   /** One centered chat line for something the agent just did. Never an assistant message. */
   | { kind: 'event_line'; text: string; /** Opens Settings or the side panel. Absent when nothing is left to open. */ open?: { kind: 'routine' | 'todo' | 'memory' | 'subagent' | 'code'; id?: string }; /** Collapsed sub-items shown when the user expands via chevron. */ items?: string[] }
   /** `fresh`: Start fresh marker. The Bot's model context begins after it; the history above stays visible. */
-  | { kind: 'notice'; text: string; fresh?: true }
+  | { kind: 'notice'; text: string; /** The text as a translatable message (display.ts Msg); clients show it in their language and fall back to `text`. */ msg?: import('./display.js').Msg; fresh?: true }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
   /** `pause`: the owner asked to pause at the next step boundary ('next'), or the run is holding there ('held'). Absent: running as normal. */
   | { kind: 'plan'; todos: PlanItem[]; /** The owner pressed Stop while steps were open. */ stopped?: boolean; pause?: 'next' | 'held'; /** The owner asked the Bot to replan: `asking` while it works, `proposed` when `todos` is its proposal and `base` the plan to fall back to. */ replan?: { status: 'asking' | 'proposed'; base?: PlanItem[]; ask?: string } }
@@ -2506,7 +2531,7 @@ export interface DesktopApi {
   }
   /** Browser tabs (main/web.ts). Popups and swallowed shortcuts arrive as events; logins move main <-> server only, so no cookie value reaches the page code. */
   web?: {
-    onOpen(cb: (e: { guestId: number; url: string; /** Opened behind the current tab (⌘/Ctrl-click, middle-click, "Open link in new tab"): stay on this tab. */ background?: boolean; /** "Open link in new window": a fresh tab shown in its own window. */ window?: boolean }) => void): () => void
+    onOpen(cb: (e: { guestId: number; url: string; /** Opened behind the current tab (⌘/Ctrl-click, middle-click, "Open link in new tab"): stay on this tab. */ background?: boolean; /** "Open link in new window": a fresh tab shown in its own window. */ window?: boolean; /** "Open link in incognito window" / "Open link as <profile>": the profile that window opens in (with `window`). */ profile?: string }) => void): () => void
     onDownload(cb: (e: { name: string; ok: boolean }) => void): () => void
     /** A page tried to open a popup or window with no click behind it and was blocked (main/popups.ts). `count` 0 = clear the chip (the tab navigated or it was answered). */
     onPopupBlocked(cb: (e: { guestId: number; site: string; count: number }) => void): () => void
@@ -2726,7 +2751,7 @@ export interface DesktopApi {
   /** Diagnostics > Resource monitor: power source, Low Power Mode, idle, thermal state, CPU speed limit and Electron's own process metrics. Desktop only. */
   hostSignals(): Promise<HostSignals>
   /** Start an OS drag of a file (Finder, another app); false when it is not an existing absolute file. Desktop only. */
-  startFileDrag(file: string): Promise<boolean>
+  startFileDrag(file: string | string[]): Promise<boolean>
   /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
   /** Open a folder or file on another computer in a local editor over SSH (a deep link built in main from `host`). false = the editor has no remote link or the host is not valid. */
   openRemoteEditor(editor: string, host: string, file: string, pos?: { line: number; column?: number }): Promise<boolean>
@@ -3342,6 +3367,8 @@ export interface CodeConfig {
   workspace?: 'new' | 'current'
   /** Minutes between background fetches of each open session's folder (so "behind" stays fresh): 1, 5 (default), 15, 30, 60, or 0 for never. */
   fetchMinutes?: number
+  /** Seconds between those fetches (default 30; 0 = never). Wins over `fetchMinutes`, which an older build wrote. */
+  fetchSeconds?: number
   /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */
   commitStyle?: 'repo' | 'conventional'
   /** Extra writing instructions for those messages (max 500 characters). */
@@ -3657,7 +3684,7 @@ export interface CodeCardData {
   discarded?: boolean
   mergedLocally?: boolean
 }
-export interface CodeDiffFile { path: string; /** A multi-repository session's turn diff: the repository the file sits in. */ repo?: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; /** A turn diff: this file came in with a pull, merge or rebase, not from the turn's own edits. */ brought?: boolean; error?: string }
+export interface CodeDiffFile { path: string; /** A multi-repository session's turn diff: the repository the file sits in. */ repo?: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; /** Lines added and removed in the whole patch, set only when it was cut (the shown part under-counts). */ add?: number; del?: number; /** A turn diff: this file came in with a pull, merge or rebase, not from the turn's own edits. */ brought?: boolean; error?: string }
 /** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
 export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
 export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number }
@@ -3731,6 +3758,7 @@ export * from './settings-registry.js'
 export * from './settingsNames.js'
 export * from './botRelay.js'
 export * from './codeSession.js'
+export * from './chatgptLimit.js'
 export * from './codeClaude.js'
 export * from './codeStart.js'
 export * from './projectDefaults.js'

@@ -7,6 +7,7 @@ import { tabApi } from './api'
 import { capped, visible } from './clean'
 import type { PlanRow } from './model'
 import { PlainMarkdown } from './PlainMarkdown'
+import { t } from '../../../../../shared/i18n'
 import './plan.css'
 
 const LABEL: Record<PlanRow['status'], { text: string; tone?: 'ok' | 'bad' | 'warn' | 'info' }> = {
@@ -41,37 +42,37 @@ export function PlanCard({ s, row, text, askId, onDone }: { s: CodeSession; row?
   }
   const lab = LABEL[status]
   return (
-    <section className={`ct-plan ct-askroot ${status}`} data-testid="ct-plan" data-status={status} aria-label="Proposed plan" tabIndex={-1} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && canAnswer && mode === 'read' && !busy && !cut) { e.preventDefault(); void answer('accept') } }}>
+    <section className={`ct-plan ct-askroot ${status}`} data-testid="ct-plan" data-status={status} aria-label={t('Proposed plan')} tabIndex={-1} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && canAnswer && mode === 'read' && !busy && !cut) { e.preventDefault(); void answer('accept') } }}>
       <header className="ct-plan-head">
-        <strong className="truncate">Plan</strong>
+        <strong className="truncate">{t('Plan')}</strong>
         <Chip tone={lab.tone}>{lab.text}</Chip>
       </header>
       {mode === 'edit' ? (
-        <textarea className="ct-plan-edit" aria-label="Edit the plan" value={draft} maxLength={20_000} onChange={(e) => setDraft(e.target.value)} />
+        <textarea className="ct-plan-edit" aria-label={t('Edit the plan')} value={draft} maxLength={20_000} onChange={(e) => setDraft(e.target.value)} />
       ) : (
         <div className={`ct-plan-body ct-text${full || !long ? ' full' : ''}`}>
           <PlainMarkdown text={shown || '_The plan is empty._'} />
           {!full && long && <div className="ct-plan-fade" aria-hidden="true" />}
         </div>
       )}
-      {mode === 'read' && long && <div className="ct-plan-more"><Button size="sm" variant="ghost" aria-expanded={full} onClick={() => setFull(!full)}>{full ? 'Collapse plan' : 'Expand plan'}</Button></div>}
-      {mode === 'reject' && <input className="ct-plan-reason" aria-label="Why reject the plan (optional)" placeholder="Why? (optional)" maxLength={500} value={reason} autoFocus onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void answer('reject') } }} />}
-      {open && cut && mode === 'read' && <p className="hint">This plan is longer than the tab shows. Edit it to the part you read, then accept.</p>}
+      {mode === 'read' && long && <div className="ct-plan-more"><Button size="sm" variant="ghost" aria-expanded={full} onClick={() => setFull(!full)}>{full ? t('Collapse plan') : t('Expand plan')}</Button></div>}
+      {mode === 'reject' && <input className="ct-plan-reason" aria-label={t('Why reject the plan (optional)')} placeholder={t('Why? (optional)')} maxLength={500} value={reason} autoFocus onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void answer('reject') } }} />}
+      {open && cut && mode === 'read' && <p className="hint">{t('This plan is longer than the tab shows. Edit it to the part you read, then accept.')}</p>}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {canAnswer && (
         <div className="ct-plan-actions">
           {mode === 'read' && <>
-            <Button size="sm" variant="primary" disabled={busy || cut} onClick={() => void answer('accept')}>Accept</Button>
-            <Button size="sm" disabled={busy} onClick={() => { setDraft(shown); setMode('edit') }}>Edit</Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setMode('reject')}>Reject</Button>
+            <Button size="sm" variant="primary" disabled={busy || cut} onClick={() => void answer('accept')}>{t('Accept')}</Button>
+            <Button size="sm" disabled={busy} onClick={() => { setDraft(shown); setMode('edit') }}>{t('Edit')}</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setMode('reject')}>{t('Reject')}</Button>
           </>}
           {mode === 'edit' && <>
-            <Button size="sm" variant="primary" disabled={busy || !draft.trim()} onClick={() => void answer('accept', draft)}>Accept edited plan</Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setMode('read')}>Cancel</Button>
+            <Button size="sm" variant="primary" disabled={busy || !draft.trim()} onClick={() => void answer('accept', draft)}>{t('Accept edited plan')}</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setMode('read')}>{t('Cancel')}</Button>
           </>}
           {mode === 'reject' && <>
-            <Button size="sm" variant="danger" disabled={busy} onClick={() => void answer('reject')}>Reject plan</Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setMode('read')}>Cancel</Button>
+            <Button size="sm" variant="danger" disabled={busy} onClick={() => void answer('reject')}>{t('Reject plan')}</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setMode('read')}>{t('Cancel')}</Button>
           </>}
         </div>
       )}

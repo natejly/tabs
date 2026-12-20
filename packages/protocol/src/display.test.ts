@@ -153,3 +153,12 @@ test('scrubSecrets: real secrets are still hidden next to and inside paths', () 
   assert.equal(scrubSecrets('/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd'), '/[hidden]') // a lone slash-led token is not a path
   assert.equal(scrubSecrets('postgres://user:hunter2@db.example.com/x'), 'postgres://[hidden]@db.example.com/x')
 })
+
+test('approvalTitleMsg: fixed titles carry a template and the Bot as an argument; the English fill matches approvalTitle', async () => {
+  const { approvalTitleMsg, fillMsg, msgOf } = await import('./display.js')
+  const m = approvalTitleMsg({ title: SURFACE_TITLES.box_shell, toolName: 'box_write_file' }, 'Wren')
+  assert.deepEqual(m, { id: "Write a file on {bot}'s computer", args: { bot: 'Wren' } })
+  assert.equal(fillMsg(m), "Write a file on Wren's computer")
+  assert.deepEqual(approvalTitleMsg({ title: 'Archive 2 emails: now' }, 'Wren'), { id: 'Archive 2 emails: now' }) // a title a tool wrote is its own id
+  assert.equal(fillMsg(msgOf('{a} and {b}', { a: 1 })), '1 and {b}')
+})

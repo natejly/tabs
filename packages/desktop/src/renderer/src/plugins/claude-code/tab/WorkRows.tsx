@@ -15,6 +15,7 @@ import { buildGroups, duration, mid, toolTitle, type Approval, type Changes, typ
 import { Collapse } from '../../../components/entries/Collapse'
 import './timeline.css'
 import { clock } from '../../../lib/timeFormat'
+import { t } from '../../../../../shared/i18n'
 
 const ICON: Record<Tone, IconName> = { command: 'terminal', edit: 'edit', read: 'file', search: 'search', web: 'globe', tool: 'tool', agent: 'asterisk', thought: 'brain' }
 const MAX_STRIP = 6
@@ -29,7 +30,7 @@ function Line({ icon, failed, shimmer, label, verb, target, range, trailing, at,
       {trailing}
       {took ? <span className="tl-took tnum">{took}</span> : null}
       {at ? <span className="tl-time tnum">{time(at)}</span> : null}
-      {failed && <span className="tl-x" aria-label="failed"><Icon name="x" size={10} /></span>}
+      {failed && <span className="tl-x" aria-label={t('failed')}><Icon name="x" size={10} /></span>}
     </>
   )
 }
@@ -42,7 +43,7 @@ const kv = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v
 
 function Diff({ lines }: { lines: NonNullable<Work['diff']> }) {
   return (
-    <div className="tl-diff" role="group" aria-label="Change">
+    <div className="tl-diff" role="group" aria-label={t('Change')}>
       {lines.map((l, i) => <div key={i} className={`tl-dl ${l.kind}`}><span className="tl-dm">{l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ''}</span><span>{visible(l.text) || ' '}</span></div>)}
     </div>
   )
@@ -52,21 +53,21 @@ function Diff({ lines }: { lines: NonNullable<Work['diff']> }) {
 function Body({ w }: { w: Work }) {
   const openDiff = useContext(DiffOpen)
   const out = w.output?.trim()
-  const output = out ? <>{w.cut !== undefined && <div className="tl-cut" data-testid="tl-cut">{w.cut > 0 ? `\u2026 ${w.cut.toLocaleString('en-US')} earlier ${w.cut === 1 ? 'line' : 'lines'} hidden. ` : '\u2026 Output cut. '}Tabs keeps only the end of a command's output; the rest is not stored.</div>}<pre className="tl-out" tabIndex={0}>{visible(capped(out, 8000))}</pre></> : null
+  const output = out ? <>{w.cut !== undefined && <div className="tl-cut" data-testid="tl-cut">{t('{v0}Tabs keeps only the end of a command\'s output; the rest is not stored.', { v0: w.cut > 0 ? `\u2026 ${w.cut.toLocaleString('en-US')} earlier ${w.cut === 1 ? 'line' : 'lines'} hidden. ` : '\u2026 Output cut. ' })}</div>}<pre className="tl-out" tabIndex={0}>{visible(capped(out, 8000))}</pre></> : null
   if (w.tone === 'thought') return <div className="tl-body tl-md"><PlainMarkdown text={visible(capped(w.text ?? '', 8000))} /></div>
   if (w.tone === 'command') {
     return (
       <div className="tl-body">
         <pre className="tl-mono tl-cmd" tabIndex={0}><span className="tl-prompt">$ </span>{visible(w.command ?? '')}</pre>
         {output}
-        {w.status === 'error' && <div className="tl-exit">{w.exit !== undefined ? `Exit code ${w.exit}` : 'Failed'}</div>}
+        {w.status === 'error' && <div className="tl-exit">{w.exit !== undefined ? `Exit code ${w.exit}` : t('Failed')}</div>}
       </div>
     )
   }
   if (w.tone === 'edit') {
     return (
       <div className="tl-body">
-        <div className="tl-filehead"><span className="tl-mono tl-path">{visible(w.file ?? '')}</span>{w.add !== undefined && <span className="tl-add tnum">+{w.add}</span>}{w.del !== undefined && <span className="tl-del tnum">-{w.del}</span>}{openDiff && w.file && w.status === 'ok' && <Button variant="ghost" size="sm" icon="filediff" aria-label="Open in the Diff view" tip="Open in Diff" data-testid="tl-edit-diff" onClick={() => openDiff(w.file!, w.seq)} />}</div>
+        <div className="tl-filehead"><span className="tl-mono tl-path">{visible(w.file ?? '')}</span>{w.add !== undefined && <span className="tl-add tnum">+{w.add}</span>}{w.del !== undefined && <span className="tl-del tnum">-{w.del}</span>}{openDiff && w.file && w.status === 'ok' && <Button variant="ghost" size="sm" icon="filediff" aria-label={t('Open in the Diff view')} tip="Open in Diff" data-testid="tl-edit-diff" onClick={() => openDiff(w.file!, w.seq)} />}</div>
         {w.diff && w.status !== 'error' ? <Diff lines={w.diff} /> : null}
         {w.status === 'error' ? output : null}
       </div>
@@ -117,7 +118,7 @@ export function GroupRow({ label, works, failed, tone, add, del }: { label: stri
         <Line icon={tone === 'tool' ? 'tool' : ICON[tone]} failed={failed} label={label} trailing={<Counts add={add} del={del} />} at={works.at(-1)?.at} />
       </Button>
       {!open && <GroupThumbs works={works} />}
-      <Collapse open={open} lazy><div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div></Collapse>
+      <Collapse open={open} lazy><div className="tl-list" role="region" aria-label={t('Tool calls')}>{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div></Collapse>
     </div>
   )
 }
@@ -130,7 +131,7 @@ function GroupThumbs({ works }: { works: Work[] }) {
   if (!sid || !pics.length) return null
   const shown = all ? pics : pics.slice(0, MAX_STRIP)
   return (
-    <div className="tl-imgs compact" role="group" aria-label="Pictures the tools returned">
+    <div className="tl-imgs compact" role="group" aria-label={t('Pictures the tools returned')}>
       {shown.map(({ a, path }) => <ToolThumb key={a.id} sessionId={sid} a={a} path={path} />)}
       {pics.length > shown.length && <Button variant="ghost" size="sm" className="tl-more" onClick={() => setAll(true)}>+{pics.length - shown.length}</Button>}
     </div>
@@ -160,7 +161,7 @@ export function LiveRow({ latest, works, thought, still, paused, since }: { late
         <Line icon={ICON[latest.tone]} shimmer={shimmer} label={visible(label)} trailing={elapsed} />
         <Chev open={open} />
       </Button>}
-      {!still && <Collapse open={open} lazy><div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div></Collapse>}
+      {!still && <Collapse open={open} lazy><div className="tl-list" role="region" aria-label={t('Tool calls')}>{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div></Collapse>}
     </div>
   )
 }
@@ -249,7 +250,7 @@ export function AgentGroup({ g, children, live, engine, inherited, known, catalo
         {end !== undefined ? <span className="tl-agent-time tnum">{duration(end - g.at)}</span> : null}
         <span className={`tl-chev down${open ? ' open' : ''}`}><Icon name="chevronDown" size={14} /></span>
       </Button>
-      <Collapse open={open} lazy><div className="tl-agent-list">{(all ? g.agents : g.agents.slice(0, LIST_MAX)).map((a) => <AgentCard key={a.seq} w={a} live={live} inGroup engine={engine} inherited={inherited} known={known} catalog={catalog} onOpen={onOpen} children={children} />)}{g.agents.length > LIST_MAX && <Button variant="ghost" size="sm" className="tl-more" data-testid="tl-agents-more" onClick={() => setAll((v) => !v)}>{all ? 'Show less' : `Show ${g.agents.length - LIST_MAX} more`}</Button>}</div></Collapse>
+      <Collapse open={open} lazy><div className="tl-agent-list">{(all ? g.agents : g.agents.slice(0, LIST_MAX)).map((a) => <AgentCard key={a.seq} w={a} live={live} inGroup engine={engine} inherited={inherited} known={known} catalog={catalog} onOpen={onOpen} children={children} />)}{g.agents.length > LIST_MAX && <Button variant="ghost" size="sm" className="tl-more" data-testid="tl-agents-more" onClick={() => setAll((v) => !v)}>{all ? t('Show less') : `Show ${g.agents.length - LIST_MAX} more`}</Button>}</div></Collapse>
     </div>
   )
 }
@@ -261,7 +262,7 @@ export function ApprovalRow({ a }: { a: Approval }) {
       <span className="tl-ico warn"><Icon name={a.command ? 'terminal' : 'tool'} size={14} /></span>
       <div className="tl-approval-main">
         {a.command ? <code className="tl-approval-cmd" title={visible(a.command).slice(0, 300)}>{visible(pendingSummary(a.command))}</code> : <span className="tl-approval-title">{visible(toolTitle(a.title))}</span>}
-        <span className="tl-approval-wait">Waiting for approval</span>
+        <span className="tl-approval-wait">{t('Waiting for approval')}</span>
       </div>
     </div>
   )
@@ -300,9 +301,9 @@ export function ChangesCard({ c, root, onDiff, seq }: { seq: number; c: Changes;
           <Line icon="filediff" label={label} trailing={<Counts add={c.add} del={c.del} />} />
           <Chev open={open} />
         </Button>
-        {onDiff && <Button variant="ghost" size="sm" className="tl-changes-open" data-testid="tl-open-diff" onClick={onDiff}>Open diff</Button>}
+        {onDiff && <Button variant="ghost" size="sm" className="tl-changes-open" data-testid="tl-open-diff" onClick={onDiff}>{t('Open diff')}</Button>}
       </div>
-      <Collapse open={open} lazy><div className="tl-list tl-changes-list" role="region" aria-label="Changed files">{c.files.map((f) => <FileChangeRow key={f.file} f={f} root={root} seq={seq} />)}</div></Collapse>
+      <Collapse open={open} lazy><div className="tl-list tl-changes-list" role="region" aria-label={t('Changed files')}>{c.files.map((f) => <FileChangeRow key={f.file} f={f} root={root} seq={seq} />)}</div></Collapse>
     </div>
   )
 }

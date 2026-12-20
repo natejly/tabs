@@ -7,6 +7,7 @@ import { subscribeDrafts } from '../../../lib/composerDrafts'
 import { showToast } from '../../../lib/toast'
 import { Button } from '../../../ui'
 import { sessionDraftKey } from '../tab/draftKey'
+import { t } from '../../../../../shared/i18n'
 
 const PREFIX = sessionDraftKey('')
 
@@ -20,8 +21,8 @@ export function UnsentDrafts({ byId, onOpen }: { byId: Map<string, CodeSession>;
   const bots = listDrafts('').flatMap((d) => { const a = agents.find((x) => x.id === d.id); return a ? [{ a, text: d.text }] : [] })
   if (!rows.length && !bots.length) return null
   return (
-    <section className="pane-section ss-group" aria-label="Unsent drafts" data-testid="sessions-drafts">
-      <h3 className="ss-recent-h">Unsent drafts</h3>
+    <section className="pane-section ss-group" aria-label={t('Unsent drafts')} data-testid="sessions-drafts">
+      <h3 className="ss-recent-h">{t('Unsent drafts')}</h3>
       <ul className="list compact">
         {bots.map(({ a, text }) => (
           <li key={a.id} className="item-col pane-tile ss-tile" data-testid="bot-draft">
@@ -33,7 +34,7 @@ export function UnsentDrafts({ byId, onOpen }: { byId: Map<string, CodeSession>;
             </Button>
             <span className="ss-acts">
               <Button variant="ghost" size="sm" className="icon" icon="x" aria-label={`Discard the draft to ${a.name}`} tip="Discard draft" data-testid="draft-discard"
-                onClick={() => { setDraft(a.id, ''); showToast('Draft discarded', { ms: 6000, undo: { label: 'Undo', run: () => setDraft(a.id, text) } }) }} />
+                onClick={() => { setDraft(a.id, ''); showToast(t('Draft discarded'), { ms: 6000, undo: { label: t('Undo'), run: () => setDraft(a.id, text) } }) }} />
             </span>
           </li>
         ))}
@@ -47,7 +48,7 @@ export function UnsentDrafts({ byId, onOpen }: { byId: Map<string, CodeSession>;
             </Button>
             <span className="ss-acts">
               <Button variant="ghost" size="sm" className="icon" icon="x" aria-label={`Discard the draft in ${s.title}`} tip="Discard draft" data-testid="draft-discard"
-                onClick={() => { setDraft(sessionDraftKey(s.id), ''); showToast('Draft discarded', { ms: 6000, undo: { label: 'Undo', run: () => setDraft(sessionDraftKey(s.id), text) } }) }} />
+                onClick={() => { setDraft(sessionDraftKey(s.id), ''); showToast(t('Draft discarded'), { ms: 6000, undo: { label: t('Undo'), run: () => setDraft(sessionDraftKey(s.id), text) } }) }} />
             </span>
           </li>
         ))}

@@ -9,7 +9,8 @@ import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { askCard, askHandlers, denyTool, makeHost, onTurnDone, ownsThread, workflowTools } from './agent.js'
 import { Engine } from './engine.js'
-import { Loader } from './loader.js'
+import { Loader, MAX_SOURCE } from './loader.js'
+import { migrateAuthoringSkill } from './skill.js'
 import { rowsOf, makeStore } from './store.js'
 import { botTools, hooks } from './tools.js'
 
@@ -26,6 +27,7 @@ const addressIn = z.union([z.object({ runId: z.string().min(1), wait: z.string()
 const sendIn = z.object({ address: addressIn, value: z.unknown().optional(), ttl: z.union([z.number(), z.string()]).optional() })
 const signalAllIn = z.object({ channel: z.string().min(1).max(64), workflow: z.string().max(64).optional(), value: z.unknown().optional() })
 const storeIn = z.object({ key: z.string().min(1).max(200), value: z.unknown() })
+const sourceIn = z.object({ source: z.string().max(MAX_SOURCE) })
 const answerIn = z.object({ name: z.string().min(1).max(100), choice: z.string().max(500).nullable() })
 
 /** Full app clients only: a Bot has no route to these, so only the owner starts, answers or cancels runs. */
@@ -71,6 +73,7 @@ const plugin: PluginManifest = {
     hooks.engine = (c) => st(c).engine
     askHandlers.answer = (c, d, choice) => { st(c).engine.answer(d.runId, d.name, choice); return choice === null ? 'You withdrew the question' : `You answered: ${choice}` }
     loader.onChange = () => { void engine.tick() }
+    migrateAuthoringSkill(ctx)
     void sync(ctx)
     const off = ctx.hub.subscribe((ch) => { if (ch === 'settings') void sync(ctx) })
     const timer = setInterval(() => { if (on(ctx)) void engine.tick() }, 5000)
@@ -99,6 +102,13 @@ const plugin: PluginManifest = {
     }))
     app.post('/api/workflows/store', own(async (c) => { const b = storeIn.parse(await body(c)); makeStore(ctx).set(b.key, b.value); return { ok: true } }))
     app.delete('/api/workflows/store', own((c) => ({ deleted: makeStore(ctx).delete(c.req.query('key') ?? '') })))
+    // The Definitions editor (P84). Checking runs the file's top level, so every one of these needs the Labs flag on.
+    const files = (c: Context) => { if (!on(ctx)) throw new HttpError(409, 'Workflows are off. Turn them on in Settings > Labs.'); return { loader: st(ctx).loader, file: c.req.param('file') ?? '' } }
+    app.get('/api/workflows/files', own((c) => { files(c); return { folder: st(ctx).loader.dir, files: st(ctx).loader.list() } }))
+    app.get('/api/workflows/files/:file', own((c) => { const f = files(c); return { file: f.file, source: f.loader.read(f.file) } }))
+    app.post('/api/workflows/files/:file/check', own(async (c) => { const f = files(c); return f.loader.validate(f.file, sourceIn.parse(await body(c)).source) }))
+    app.put('/api/workflows/files/:file', own(async (c) => { const f = files(c); return f.loader.save(f.file, sourceIn.parse(await body(c)).source) }))
+    app.delete('/api/workflows/files/:file', own(async (c) => { const f = files(c); await f.loader.remove(f.file); return { ok: true } }))
     app.post('/api/workflows/runs/:id/answer', own(async (c) => { const b = answerIn.parse(await body(c)); return st(ctx).engine.answer(id(c), b.name, b.choice) }))
   },
 }

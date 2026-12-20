@@ -1,5 +1,6 @@
 import { classifyNotice, noticeKey, NEEDS_UNATTENDED_MODEL, type Entry, type NoticeEvent } from '@boathouse/protocol'
 import { errorView } from './visibility'
+import { tMsg } from './msgText'
 
 /** What a chat's passing problems and failures become on screen: a toast, never a grey transcript row.
  *  - status (a fallback model, a retry, a restart): an info toast, the same words replacing one toast.
@@ -24,7 +25,7 @@ const FRESH_MS = 30_000
 export function planEntryToast(e: Pick<Entry, 'entryId' | 'createdAt' | 'body'>, c: PlanCtx, now = Date.now()): ToastPlan | null {
   if (!c.viewed || e.createdAt < c.startedAt - 5_000 || now - e.createdAt > FRESH_MS) return null // history, a replay after reconnecting, or a chat the owner is not looking at
   const b = e.body
-  if (b.kind === 'notice') return classifyNotice(b.text) === 'status' ? { kind: 'status', id: noticeKey(b.text), text: b.text } : null
+  if (b.kind === 'notice') return classifyNotice(b.text) === 'status' ? { kind: 'status', id: noticeKey(b.text), text: b.msg ? tMsg(b.msg) : b.text } : null
   if (b.kind === 'error') {
     const v = errorView(b, c.dev)
     const action = b.code === NEEDS_UNATTENDED_MODEL ? 'settings' : v.retry && c.canRetry ? 'retry' : undefined
@@ -35,7 +36,7 @@ export function planEntryToast(e: Pick<Entry, 'entryId' | 'createdAt' | 'body'>,
 
 /** A `notice` channel frame: always status, shown only for the chat on screen. */
 export function planNoticeEvent(n: NoticeEvent, viewed: boolean): ToastPlan | null {
-  return viewed && n.text.trim() ? { kind: 'status', id: n.key, text: n.text } : null
+  return viewed && n.text.trim() ? { kind: 'status', id: n.key, text: n.msg ? tMsg(n.msg) : n.text } : null
 }
 
 /** The connection toast: one live toast while the stream is down, dismissed on resolve, and "Reconnected" once (never when it was never reported down). */

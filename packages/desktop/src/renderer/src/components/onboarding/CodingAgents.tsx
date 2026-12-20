@@ -5,7 +5,7 @@ import { profilesApi } from '../../plugins/claude-code/api'
 import { Banner, Button, Dialog } from '../../ui'
 import { ExtLink } from '../ExtLink'
 
-import { AGENTS, stepOf } from './codingAgentsLogic'
+import { AGENTS, stepOf, type Row } from './codingAgentsLogic'
 
 /** First-run setup for the coding agents (Welcome > Agents): numbered Install, Sign in and Paste the code steps per agent, and Set up all. Install shows the vendor's own command to run in a terminal (the server never runs an installer). Sign-in is the CLI's own flow (profile-login). Unverified without real accounts. */
 export function CodingAgents({ onClose }: { onClose(): void }) {

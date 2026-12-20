@@ -114,7 +114,7 @@ test('approve stores the server (token encrypted), registers mcp:<id> as an mcp 
   assert.equal(JSON.parse(body).url, f.url)
   // a second server with the same name gets a different id
   assert.equal(await add(s, f.url, 'Fake Tools', 's3cret'), 'fake-tools-2')
-  assert.equal((await s.post('/api/apps/mcp/connect', { step: 'approve', name: 'Z', url: f.url, hash: 'f'.repeat(64) })).status, 400) // not what was reviewed
+  assert.equal((await s.post('/api/apps/mcp/connect', { step: 'approve', name: 'Z', url: f.url, token: 's3cret', hash: 'f'.repeat(64) })).status, 400) // not what was reviewed (with the token: without it the server answers a sign-in step, MCP-OAUTH)
 })
 
 test('tools: namespaced and sanitised, 1024-char descriptions, never hot, raw schema, always deferred and not strict', async () => {

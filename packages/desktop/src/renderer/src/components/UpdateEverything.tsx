@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errText, req } from '../api'
 import { useApp } from '../context'
+import { t } from '../../../shared/i18n'
 import { stageText } from '../plugins/sshenv/ssh'
 import { remoteBehind, summarize, useDesktopUpdate, useProviderUpdates, useRemoteServers } from '../lib/updates'
 import { Button, Dialog } from '../ui'
@@ -65,7 +66,7 @@ export function UpdateEverything({ onClose }: { onClose: () => void }) {
       {step === 'confirm' && (
         <ul className="set-list">
           {sum.app && <li>Tabs {app?.next ?? 'update'} (restarts the app)</li>}
-          {sum.remote.map((e) => <li key={e.id}>{e.label} (remote server) runtime {e.runtimeVersion ?? ''} to {remote.state?.latest}</li>)}
+          {sum.remote.map((e) => <li key={e.id}>{t('{label} (remote server) runtime {from} to {to}', { label: e.label, from: e.runtimeVersion ?? '', to: remote.state?.latest ?? '' })}</li>)}
           {sum.updatable.map((r) => <li key={r.id}>{r.name} {r.version ?? ''} to {r.latest}</li>)}
           {sum.skipped.map((r) => <li key={r.id} className="hint">{r.name} is not managed by Tabs. Update it yourself with <code>{r.updateCommand}</code>.</li>)}
         </ul>
@@ -81,9 +82,9 @@ export function UpdateEverything({ onClose }: { onClose: () => void }) {
       {failed.length > 0 && step !== 'confirm' && (
         <p role="alert">{failed.map(([id, r]) => `${name(id)}: ${r.error}`).join('. ')}. <Button size="sm" onClick={() => void run()}>Try again</Button></p>
       )}
-      {remoteFailed.length > 0 && <p role="alert">{remoteFailed.map((e) => `${e.label}: ${e.error ?? 'the update failed'}`).join('. ')}. <Button size="sm" onClick={() => { setStep('confirm'); void remote.reload() }}>Review and try again</Button></p>}
+      {remoteFailed.length > 0 && <p role="alert">{remoteFailed.map((e) => `${e.label}: ${e.error ?? t('the update failed')}`).join('. ')}. <Button size="sm" onClick={() => { setStep('confirm'); void remote.reload() }}>{t('Review and try again')}</Button></p>}
       {step === 'restart' && <p>Tabs {app?.next} is ready. Restarting in {left} s.</p>}
-      {step === 'done' && <p>{failed.length || remoteFailed.length ? 'Finished with errors.' : 'Everything is up to date.'}</p>}
+      {step === 'done' && <p>{failed.length || remoteFailed.length ? t('Finished with errors.') : t('Everything is up to date.')}</p>}
     </Dialog>
   )
 }

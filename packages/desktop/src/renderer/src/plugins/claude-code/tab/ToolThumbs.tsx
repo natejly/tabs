@@ -1,6 +1,7 @@
 import type { CodeAttachmentRef } from '@boathouse/protocol'
 import { createContext, useEffect, useState } from 'react'
 import { tabApi } from './api'
+import { t } from '../../../../../shared/i18n'
 
 /** The session the rows belong to, for the pictures a tool returned (the transcript provides it). */
 export const RowSession = createContext<string | undefined>(undefined)
@@ -31,5 +32,5 @@ export function ToolThumb({ sessionId, a, path }: { sessionId: string; a: CodeAt
 }
 export function ToolThumbs({ sessionId, images, path }: { sessionId?: string; images?: CodeAttachmentRef[]; path?: string }) {
   if (!sessionId || !images?.length) return null
-  return <div className="tl-imgs" role="group" aria-label="Pictures the tool returned">{images.map((a) => <ToolThumb key={a.id} sessionId={sessionId} a={a} path={path} />)}</div>
+  return <div className="tl-imgs" role="group" aria-label={t('Pictures the tool returned')}>{images.map((a) => <ToolThumb key={a.id} sessionId={sessionId} a={a} path={path} />)}</div>
 }

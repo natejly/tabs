@@ -8,6 +8,7 @@ import { tabApi } from './api'
 import { capped, visible } from './clean'
 import { taskLive } from './claude'
 import type { Row } from './model'
+import { t } from '../../../../../shared/i18n'
 
 /** "Workflow started" in the transcript (WorkflowOpeningBlock): the name, the agents its script runs grouped under it, the script, and Stop entire workflow, which ends the workflow and leaves the session running. */
 export function WorkflowBlock({ row, session, sessionId }: { row: Extract<Row, { kind: 'workflow' }>; session: CodeSession; sessionId?: string }) {
@@ -26,14 +27,14 @@ export function WorkflowBlock({ row, session, sessionId }: { row: Extract<Row, {
   return (
     <section className="ct-line ct-workflow" aria-label={`Workflow started: ${title}`} data-testid="ct-workflow" data-seq={row.seq}>
       <header>
-        <Icon name="redo" size={12} /> <strong>Workflow started</strong> {visible(title)}
+        <Icon name="redo" size={12} /> <strong>{t('Workflow started')}</strong> {visible(title)}
         {task && <span className="ct-task-st"> {task.status.replace(/_/g, ' ')}</span>}
-        {agents.length > 0 && <span className="tnum"> · {agents.length} agent{agents.length === 1 ? '' : 's'}</span>}
-        {live && sessionId && <Button size="sm" variant="ghost" className="ct-task-stop" data-testid="ct-workflow-stop" disabled={busy} onClick={() => void stop()}>Stop entire workflow</Button>}
+        {agents.length > 0 && <span className="tnum"> {t(' · {length} agent{v1}', { length: agents.length, v1: agents.length === 1 ? '' : 's' })}</span>}
+        {live && sessionId && <Button size="sm" variant="ghost" className="ct-task-stop" data-testid="ct-workflow-stop" disabled={busy} onClick={() => void stop()}>{t('Stop entire workflow')}</Button>}
       </header>
       {row.description && row.description !== title && <p className="ct-line">{visible(row.description)}</p>}
-      {agents.length > 0 && <ul aria-label="Workflow agents">{agents.map((a) => <li key={a.id} data-testid="ct-workflow-agent">{visible(a.description)} <span className="ct-task-st">{a.status.replace(/_/g, ' ')}</span></li>)}</ul>}
-      {sessionId && <details onToggle={(e) => void load((e.currentTarget as HTMLDetailsElement).open)}><summary>Script</summary>{script ? <><pre className="ct-task-detail" data-testid="ct-workflow-script">{capped(script.text, 20_000)}</pre>{script.note && <p className="ct-line">{script.note}</p>}</> : <p className="ct-line">Loading…</p>}</details>}
+      {agents.length > 0 && <ul aria-label={t('Workflow agents')}>{agents.map((a) => <li key={a.id} data-testid="ct-workflow-agent">{visible(a.description)} <span className="ct-task-st">{a.status.replace(/_/g, ' ')}</span></li>)}</ul>}
+      {sessionId && <details onToggle={(e) => void load((e.currentTarget as HTMLDetailsElement).open)}><summary>{t('Script')}</summary>{script ? <><pre className="ct-task-detail" data-testid="ct-workflow-script">{capped(script.text, 20_000)}</pre>{script.note && <p className="ct-line">{script.note}</p>}</> : <p className="ct-line">{t('Loading…')}</p>}</details>}
       {err && <p className="ct-line" role="alert">{err}</p>}
     </section>
   )

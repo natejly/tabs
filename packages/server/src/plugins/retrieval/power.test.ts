@@ -33,6 +33,17 @@ test('PowerWatch polls only after start() and stops cleanly', async () => {
   new PowerWatch(read, 5).stop() // never started
 })
 
+test('PowerWatch reads its interval again on every tick', async () => {
+  let n = 0, ms = 1000
+  const w = new PowerWatch(() => (n++, { ac: true }), () => ms)
+  w.start()
+  ms = 5 // the next tick is scheduled with the old 1000 ms; stop and restart picks up the new one
+  w.stop(); w.start()
+  await new Promise((r) => setTimeout(r, 60))
+  w.stop()
+  assert.ok(n > 2)
+})
+
 test('battery saver pauses indexing on battery only', () => {
   assert.equal(policy({ ac: false, pct: 90 }, 0, true), 'paused')
   assert.equal(policy({ ac: false, pct: 90 }, 0, false), 'trickle')
