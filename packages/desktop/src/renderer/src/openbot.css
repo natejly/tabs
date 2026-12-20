@@ -12,7 +12,7 @@ body { font-size: var(--fs-3); } /* the 15px base; controls and rows set their o
 .app { position: relative; background: var(--glass-rail-bg); }
 .rail { border-right: 0; background: transparent; }
 .main {
-  margin: 0 var(--s-2) var(--s-2); border-radius: var(--radius-panel); /* the window row is above it */
+  margin: -1px var(--s-2) var(--s-2); /* the toolbar is drawn 1px up into the strip (Chrome's kTabstripToolbarOverlap; the active tab covers that pixel) */ border-radius: var(--radius-panel); /* the window row is above it */
   background: var(--bg); overflow: hidden; box-shadow: none;
 }
 html.vibrant .main { background: var(--bg); }
@@ -128,12 +128,12 @@ button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .mp-ra
 /* ---------- hidden sidebar (⌘\): the panel takes the width, the reveal button sits beside the traffic lights ---------- */
 /* The layout change is instant (the rail keeps its box but gives its width back with a negative margin); the slide and fade live in motion.css on transform/opacity only, so a collapse never reflows per frame. */
 html[data-rail-hidden] .rail { margin-right: calc(-1 * var(--rail-w)); pointer-events: none; visibility: hidden; }
-html { --traffic-inset: 14px; /* main/frame.ts TRAFFIC_INSET */ --rail-btn-x: var(--traffic-inset); --top-rail-cy: 20px; /* the window row's centre (main/frame.ts TOP_RAIL_CENTRE): lights, the sidebar toggle and the Bot pill share it */ --lead-end: calc(var(--rail-btn-x) + 28px + var(--s-3)); --rail-live-w: 76px; /* set by Sidebar.tsx */ }
+html { --traffic-inset: 20px; /* main/frame.ts TRAFFIC_INSET */ --rail-btn-x: var(--traffic-inset); --top-rail-cy: 19px; /* the window row's centre (main/frame.ts TOP_RAIL_CENTRE): lights, the sidebar toggle and the Bot pill share it */ --lead-end: calc(var(--rail-btn-x) + 28px + var(--s-3)); --rail-live-w: 76px; /* set by Sidebar.tsx */ }
 html[data-mac] { --rail-btn-x: calc(var(--traffic-inset) + 54px + var(--s-3)); } /* right of the 54px traffic-light cluster, one normal gap, on the same row */
 html[data-mac][data-fs] { --rail-btn-x: var(--traffic-inset); } /* OS full screen: no lights, the leading controls slide to the inset */
 html[data-rail-hidden] { --rail-live-w: 0px !important; }
 /* The window row: one drag strip across the top of the window (sidebar and panel below it). The lights and the toggle sit at its left, then the top rail. */
-.window-row { flex: none; position: relative; z-index: 6; height: 40px; box-sizing: border-box; padding: 0 var(--s-2) 0 calc(var(--rail-live-w) + var(--s-2)); /* the same inset as .main's margin: the Stage's tab column lines up with the Stage below it (1px off left a step at the divider) */ display: flex; -webkit-app-region: drag; }
+.window-row { flex: none; position: relative; z-index: 6; height: 41px; box-sizing: border-box; padding: 0 var(--s-2) 0 calc(var(--rail-live-w) + var(--s-2)); /* the same inset as .main's margin: the Stage's tab column lines up with the Stage below it (1px off left a step at the divider) */ display: flex; -webkit-app-region: drag; }
 #top-rail-slot { flex: 1; min-width: 0; display: flex; }
 #top-rail-slot > .top-rail { flex: 1; min-width: 0; }
 .app-body { flex: 1; min-height: 0; display: flex; }
