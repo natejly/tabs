@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { projectEngineOn, type CodeEngineId, codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeSetupView, type CodeEngineView, type CodeMode, type CodeProjectRepos, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
 import { errText } from '../api'
 import { revalidateStartCoding, startConfig, startEngines } from '../lib/startCoding'
@@ -132,11 +132,14 @@ function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, o
             {!shown.ready && <div className="ncs-setup"><Button size="sm" onClick={() => { setOpen(false); onSetup() }}>Set up in Settings</Button></div>}
             {shown.models.length > 6 && <input data-autofocus type="search" className="mp-search" placeholder="Search models" aria-label="Search models" value={q} onChange={(e) => setQ(e.target.value)} />}
             <div id={`${uid}-list`} className="mp-list" role="listbox" aria-label="Models">
-              {rows.map((m) => (
-                <div key={m.id} role="option" aria-selected={(shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id }))} className="mp-opt" tabIndex={0} title="Shift-click to also send the same prompt to this model" onClick={(e) => (e.shiftKey && shown.ready ? onExtra(shown.id, m.id) : pick(shown, m.id))} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (e.shiftKey && shown.ready) onExtra(shown.id, m.id); else pick(shown, m.id) } }}>
+              {rows.map((m, i) => (
+                <Fragment key={m.id}>
+                {m.group && m.group !== rows[i - 1]?.group && <div className="mp-group" role="presentation">{m.group}</div>}
+                <div role="option" aria-selected={(shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id }))} className="mp-opt" tabIndex={0} title="Shift-click to also send the same prompt to this model" onClick={(e) => (e.shiftKey && shown.ready ? onExtra(shown.id, m.id) : pick(shown, m.id))} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (e.shiftKey && shown.ready) onExtra(shown.id, m.id); else pick(shown, m.id) } }}>
                   <span className={`mp-radio${(shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id })) ? ' on' : ''}`} aria-hidden="true">{((shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id }))) && <Icon name="check" size={12} />}</span>
                   <span className="mp-opt-name">{m.label}</span>{m.isDefault && m.label !== 'Default' && <span className="mp-def">Default</span>}
                 </div>
+                </Fragment>
               ))}
               {!rows.length && shown.ready && <p className="mp-none">No models match.</p>}
             </div>
