@@ -150,8 +150,8 @@ export async function signalChild(pid: number, signal: 'SIGINT' | 'SIGKILL', roo
 export interface Sample { t: number; cpu: number; rssMb: number; procs: number }
 const history: Sample[] = []
 export const HISTORY_MAX = 120
-export async function sample(now = Date.now(), root = process.pid): Promise<Sample> {
-  const t = subtree(await sys.ps(), root)
+export async function sample(now = Date.now(), root = process.pid, procs?: Proc[]): Promise<Sample> {
+  const t = subtree(procs ?? (await sys.ps()), root)
   const s = { t: now, ...total(t), procs: t.length }
   history.push(s)
   while (history.length > HISTORY_MAX) history.shift()

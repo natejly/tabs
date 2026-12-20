@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { trackIo } from '../iometer.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { DISK_MIN_FREE, MB } from './limits.js'
@@ -17,6 +18,7 @@ export function putBlob(root: string, bytes: Buffer): string {
     const tmp = `${f}.${process.pid}.tmp`
     fs.writeFileSync(tmp, bytes, { mode: 0o600 })
     fs.renameSync(tmp, f)
+    trackIo('blob.write', 'write', bytes.length)
   }
   return id
 }
@@ -99,7 +101,7 @@ export async function commitBlob(root: string, s: Staged): Promise<string> {
     if (!ok) { fs.rmSync(s.path, { force: true }); throw new HttpError(500, 'The upload did not reach the disk intact. Try again.') }
   }
   if (fs.existsSync(f)) fs.rmSync(s.path, { force: true })
-  else fs.renameSync(s.path, f)
+  else { fs.renameSync(s.path, f); trackIo('blob.write', 'write', s.size) }
   return s.sha256
 }
 export const discardStaged = (s: Staged): void => fs.rmSync(s.path, { force: true })

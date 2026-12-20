@@ -187,6 +187,7 @@ const api: DesktopApi = {
   closeOfficeCopy: (id) => ipcRenderer.invoke('desktop:closeOfficeCopy', id),
   onOfficeChanged: (cb) => sub('desktop:officeChanged', (e: { id: string; size: number }) => cb(e)),
   revealPath: (file) => ipcRenderer.invoke('desktop:revealPath', file),
+  hostSignals: () => ipcRenderer.invoke('desktop:hostSignals'),
   openRemoteEditor: (editor, host, file, pos) => ipcRenderer.invoke('desktop:openRemoteEditor', editor, host, file, pos),
   installedEditors: () => ipcRenderer.invoke('desktop:installedEditors'),
   downloadFile: (file) => ipcRenderer.invoke('desktop:downloadFile', file),

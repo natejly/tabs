@@ -186,7 +186,7 @@ export function Settings() {
           {cur === 'advanced/server' && (
             <>
             {blocks}
-            <LoopLog /><HealthPage save={save} /><DiagnosticsPage />
+            <LoopLog /><HealthPage save={save} /><DiagnosticsPage save={save} />
             </>
           )}
         </div>
