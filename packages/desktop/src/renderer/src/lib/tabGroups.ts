@@ -40,6 +40,17 @@ export function placeInGroup(ids: readonly string[], g: Pick<TabGroup, 'tabs'>, 
   return last < 0 ? [...ids] : [...rest.slice(0, last + 1), tabId, ...rest.slice(last + 1)]
 }
 
+/** The strip order with `tabId` moved to sit right before the first tab of group `g` (a tab dropped on the group's chip). */
+export function placeBeforeGroup(ids: readonly string[], g: Pick<TabGroup, 'tabs'>, tabId: string): string[] {
+  const rest = ids.filter((x) => x !== tabId), at = rest.findIndex((x) => g.tabs.includes(x))
+  return at < 0 ? [...ids] : [...rest.slice(0, at), tabId, ...rest.slice(at)]
+}
+/** The group a tab dropped on `over` joins: that tab's own group, except past the group's last tab (its trailing edge), which leaves the group. */
+export function dropGroup(gs: readonly TabGroup[], ids: readonly string[], over: string, after: boolean): TabGroup | undefined {
+  const g = groupOf(gs, over)
+  return g && after && ids.filter((x) => g.tabs.includes(x)).at(-1) === over ? undefined : g
+}
+
 let seq = 0
 /** A new group holding `tabId`; its colour is the first one not yet used by this Bot's groups. Returns the id. */
 export function newGroup(botId: string, tabId: string): string {

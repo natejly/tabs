@@ -43,3 +43,51 @@ export function holdWidths(root: HTMLElement): void {
 export function releaseWidths(root: HTMLElement): void {
   for (const t of root.querySelectorAll<HTMLElement>('.bs-tab[data-held]')) { t.style.flex = ''; t.style.width = ''; delete t.dataset.held }
 }
+
+// Drag (Chrome's tab_drag_controller): a press is a drag after 10 px, the slot is re-evaluated every 16 px of horizontal travel, and the tab detaches into its own window once the pointer is more than 15 px above or below the strip.
+export const DRAG_MIN = 10, DRAG_STEP = 16, DETACH_MAGNET = 15
+export const dragStarted = (x0: number, y0: number, x: number, y: number): boolean => Math.hypot(x - x0, y - y0) >= DRAG_MIN
+export const shouldDetach = (y: number, top: number, bottom: number): boolean => y < top - DETACH_MAGNET || y > bottom + DETACH_MAGNET
+
+/** The index `from` would take in `ids` if dropped on `over` (the far half when `after`); a pinned tab stays among the pinned, an unpinned one among the rest. */
+export function dropSlot(ids: readonly string[], from: string, over: string, after: boolean, pinned: ReadonlySet<string>): number {
+  const rest = ids.filter((x) => x !== from), at = rest.indexOf(over)
+  if (at < 0) return ids.indexOf(from)
+  const n = ids.filter((x) => pinned.has(x)).length, slot = at + (after ? 1 : 0)
+  return pinned.has(from) ? Math.min(slot, n - 1) : Math.max(slot, n)
+}
+
+/** Which way each neighbour slides to open the dragged tab's new slot: -1 left, +1 right (by the dragged tab's width). */
+export function shiftSigns(ids: readonly string[], from: string, slot: number): Map<string, -1 | 1> {
+  const i = ids.indexOf(from), out = new Map<string, -1 | 1>()
+  if (i < 0 || slot === i) return out
+  if (slot > i) for (const id of ids.slice(i + 1, slot + 1)) out.set(id, -1)
+  else for (const id of ids.slice(slot, i)) out.set(id, 1)
+  return out
+}
+
+/** Live displacement while a tab is dragged along the strip. Reduced motion shows the drop line only. */
+export function previewShift(root: HTMLElement, signs: ReadonlyMap<string, -1 | 1>, w: number): void {
+  if (reduceMotion()) return
+  root.dataset.liveDrag = ''
+  for (const t of root.querySelectorAll<HTMLElement>('.bs-tab[data-tab-id]')) {
+    const s = signs.get(t.dataset.tabId!)
+    t.style.transform = s ? `translateX(${s * w}px)` : ''
+  }
+}
+
+/** End the displacement. On a drop the tabs jump (the FLIP that follows slides them from where they sat). */
+export function clearShift(root: HTMLElement): void {
+  delete root.dataset.liveDrag
+  for (const t of root.querySelectorAll<HTMLElement>('.bs-tab[data-tab-id]')) { t.style.transition = 'none'; t.style.transform = ''; void t.offsetWidth; t.style.transition = '' }
+}
+
+/** A closing tab fades and shrinks where it stood while its neighbours slide in. */
+export function collapseGhost(el: HTMLElement): void {
+  if (reduceMotion() || keyDriven() || !el.parentElement) return
+  const r = el.getBoundingClientRect(), g = el.cloneNode(true) as HTMLElement
+  g.removeAttribute('data-tab-id'); g.setAttribute('aria-hidden', 'true'); g.inert = true
+  Object.assign(g.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: '0', pointerEvents: 'none', zIndex: '5' })
+  el.parentElement.appendChild(g)
+  g.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.85)' }], { duration: motionMs('--dur-snap', 160), easing: motionToken('--ease-out', 'ease-out') }).finished.then(() => g.remove(), () => g.remove())
+}
