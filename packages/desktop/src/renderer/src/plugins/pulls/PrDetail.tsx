@@ -144,7 +144,7 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
       <div className="pr-bar">
         <Button size="sm" variant="secondary" onClick={back}>Back</Button>
         <strong>{d.title} #{d.number}</strong><Badges r={d} />
-        {open && !d.host && <Button size="sm" variant="secondary" disabled={busy} onClick={() => { void quickApprove(d, toast).then((ok) => ok && load()) }}>Approve</Button>}
+        {open && !d.host && <Button size="sm" variant="secondary" disabled={busy} onClick={() => { void quickApprove(d, toast).then((ok) => { if (ok) void load() }) }}>Approve</Button>}
         <Button size="sm" variant="secondary" onClick={() => setCheckout(true)}>Check out</Button>
         <MenuTrigger label="More actions" items={menu}>{(p) => <Button size="sm" variant="secondary" {...p}>More</Button>}</MenuTrigger>
       </div>

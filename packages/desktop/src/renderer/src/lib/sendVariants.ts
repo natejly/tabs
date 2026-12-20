@@ -1,3 +1,4 @@
+import type { CodeEngineId } from '@boathouse/protocol'
 /** Send variants: ⌘↵ / ⌘⌥↵ start in the background or send and open the next draft; shift-clicked models fan one prompt out to several sessions. */
 export interface VariantKey { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }
 export type SendVariant = 'background' | 'next'
@@ -13,7 +14,7 @@ export function sessionVariant(e: VariantKey, mac: boolean, running: boolean): S
   return e.altKey || !running ? 'next' : null
 }
 /** One model of a fan-out: the engine and model id. */
-export interface Pick { engine: string; model?: string }
+export interface Pick { engine: CodeEngineId; model?: string }
 export const samePick = (a: Pick, b: Pick): boolean => a.engine === b.engine && (a.model ?? '') === (b.model ?? '')
 /** Shift-click on a model: toggles it in the extras (the primary pick is never an extra). */
 export function toggleExtra(extras: readonly Pick[], primary: Pick, p: Pick): Pick[] {
