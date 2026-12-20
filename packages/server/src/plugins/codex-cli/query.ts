@@ -103,6 +103,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   let offered: Listed[] = [] // what `model/list` returned, for a mid-session switch
   let billing: 'subscription' | 'api_key' = 'api_key'
   let curModel = rec.model ?? 'codex'
+  let curTier = rec.fast ? 'fast' : '' // the service speed the ledger tags this thread's turns with
 
   const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: tid, ...m } as unknown as SDKMessage)
   const assistant = (block: Record<string, unknown>, parent: string | null = null): void => msg({ type: 'assistant', parent_tool_use_id: parent, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'codex', content: [block], stop_reason: null, usage: {} } })
@@ -236,12 +237,13 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   function ledger(): void {
     const spent = meter.take()
     if (!any(spent)) return
-    try { ctx.usage.record({ agentId: rec.agentId, source: 'codex', model: curModel, tokens: { ...spent, serverTools: 0 }, billing, sessionId: rec.id }) } catch { /* the ledger never fails a turn */ }
+    try { ctx.usage.record({ agentId: rec.agentId, source: 'codex', model: curModel, tokens: { ...spent, serverTools: 0 }, billing, sessionId: rec.id, tier: curTier }) } catch { /* the ledger never fails a turn */ }
   }
   /** `turn/start` with whatever model or effort switch is waiting; it stays on the thread for the turns after. */
   const turnParams = (input: unknown): Record<string, unknown> => {
     const c = turnCfg.take()
     if (c.model) curModel = c.model
+    if (c.serviceTier) curTier = c.serviceTier === 'default' ? '' : c.serviceTier // stays on the thread for the turns after, so the ledger tags them
     const ok = offered.find((m) => (m.model ?? m.id) === curModel)?.supportedReasoningEfforts?.map((e) => e.reasoningEffort) // an effort the model does not list is dropped: Codex would reject the whole turn
     if (c.effort && ok?.length && !ok.includes(c.effort)) delete c.effort
     return { threadId: tid, input, ...c }
