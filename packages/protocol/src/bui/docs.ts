@@ -51,7 +51,7 @@ export function uiComponentsDoc(): string {
 }
 
 /** Always-on prompt text for the genui plugin (hot path, keep under 650 chars). */
-export const UI_GUIDE = `Generative UI: ui_render {title, spec, data?} draws small in-chat widgets (forms, calculators, quick tables and charts) with live inputs; ui_edit for small changes. Dashboards, trackers, live views, pages, games or custom code are canvases: use canvas_create. Before your first UI in a session call tool_search for ui_components (component reference). Spec shape, one statement per line, root required, forward refs fine:
+export const UI_GUIDE = `Generative UI: ui_render {title, spec, data?} draws small in-chat widgets (forms, calculators, quick tables and charts) with live inputs; ui_edit for small changes. Dashboards, trackers, live views, pages, games or custom code are canvases: use canvas_create. First call tool_search "ui_render ui_edit ui_components" (the last is the component reference). Spec shape, one statement per line, root required, forward refs fine:
 $n = 2
 root = Stack([Heading("Title", 2), NumberInput("Qty", $n, 1, 9), Stat("Total", total, "USD")])
 total = $n * data.price

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, nativeTheme, shell, type WebContents } from 'electron'
+import { jsonForScript } from '@boathouse/protocol/scriptjson'
 import { join } from 'node:path'
 import { externalAllowed, externalAppName, promptableScheme, withExternalAllowed, type ExternalAllow } from './external'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
@@ -112,7 +113,7 @@ export function installAuthPrompt(): void {
     void sheet(wc, 230, 'Sign in',
       `<h1 id=t></h1><form id=f><label>Username<input type=text id=u autofocus autocomplete=off></label><label>Password<input id=p type=password autocomplete=off></label>
 <div class=row><button type=button id=c>Cancel</button><button type=submit>Sign in</button></div></form>`,
-      `t.textContent=${JSON.stringify(authTitle(a))};f.onsubmit=e=>{e.preventDefault();done([u.value,p.value])};c.onclick=()=>done(null)`).then((v) => {
+      `t.textContent=${jsonForScript(authTitle(a))};f.onsubmit=e=>{e.preventDefault();done([u.value,p.value])};c.onclick=()=>done(null)`).then((v) => {
       if (Array.isArray(v) && v.length === 2) cb(String(v[0]), String(v[1])); else cb()
     })
   })
@@ -153,7 +154,7 @@ export function installJsDialogs(wc: WebContents, bot: boolean): void {
       void sheet(wc, g.offer ? 270 : 240, heading,
         `<h1 id=t></h1><p id=m></p><input type=text id=v autofocus autocomplete=off>${g.offer ? `<label class=chk><input type=checkbox id=k>${label}</label>` : ''}
 <div class=row><button type=button id=c>Cancel</button><button type=button id=o>OK</button></div>`,
-        `t.textContent=${JSON.stringify(heading)};m.textContent=${JSON.stringify(text)};v.value=${JSON.stringify(String(p.defaultPrompt ?? '').slice(0, 1000))};v.select();
+        `t.textContent=${jsonForScript(heading)};m.textContent=${jsonForScript(text)};v.value=${jsonForScript(String(p.defaultPrompt ?? '').slice(0, 1000))};v.select();
 const r=ok=>done([ok,v.value,${g.offer ? 'k.checked' : 'false'}]);o.onclick=()=>r(true);c.onclick=()=>r(false);v.onkeydown=e=>{if(e.key==='Enter')r(true)}`).then((v) => {
         const [ok, val, stop] = Array.isArray(v) ? (v as [boolean, string, boolean]) : [false, '', false]
         if (stop) guard.suppress()

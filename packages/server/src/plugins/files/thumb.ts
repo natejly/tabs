@@ -7,7 +7,7 @@ import type { Hono } from 'hono'
 import type { Canvas } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { readBlob } from '../../uploads/blobs.js'
-import { kitSource, renderHtmlPng, tsxPage, withRenderCsp } from '../../uploads/sandboxRender.js'
+import { kitSource, renderHtmlPng, tsxPage } from '../../uploads/sandboxRender.js'
 import { HttpError } from '../../util.js'
 import { canvases } from '../canvas/tools.js'
 import { compiledFor } from '../canvas/compile.js'
@@ -27,10 +27,12 @@ type Render = (s: Src) => Promise<Out | undefined>
 
 const IMG: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
 const EXT: Record<string, string> = { 'image/svg+xml': 'svg', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }
-const QL = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'html', 'htm', 'mp4', 'mov', 'm4v', 'doc', 'rtf', 'odt', 'pages', 'xls', 'ods', 'numbers', 'key'])
+// No html/htm: Quick Look loads a page's remote resources, so an HTML file is drawn by the offline sandboxed renderer or not at all (renderThumb).
+const QL = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'mp4', 'mov', 'm4v', 'doc', 'rtf', 'odt', 'pages', 'xls', 'ods', 'numbers', 'key'])
 const extOf = (n: string) => path.extname(n).slice(1).toLowerCase()
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
+const MAX_HTML_THUMB = 2 * 1024 * 1024
 const TEXTY = new Set('md markdown txt csv tsv log py ts tsx js jsx mjs cjs sh bash zsh go rs java kt swift c h cpp rb php sql css yaml yml toml xml json ipynb'.split(' '))
 const QL_BIG = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'mp4', 'mov', 'm4v', 'doc', 'rtf', 'odt', 'pages', 'xls', 'ods', 'numbers', 'key']) // documents and video posters: Quick Look draws page one / a frame
 
@@ -89,11 +91,15 @@ async function withTmp<T>(s: Src, fn: (file: string, dir: string) => Promise<T>)
 /** SVG for text, `sips` for images, Quick Look for documents; undefined (404, the client shows the type icon) when none can. */
 export const renderThumb: Render = async (s) => {
   const ext = extOf(s.name)
+  if (s.page === undefined && (ext === 'html' || ext === 'htm')) { // a page from a file, an attachment or a doc: the same offline renderer a canvas gets, never Quick Look
+    const html = s.text ?? s.bytes?.toString('utf8')
+    if (html === undefined || html.length > MAX_HTML_THUMB) return undefined
+    s = { name: s.name, text: html, page: html }
+  }
   if (s.page !== undefined) {
     const png = await renderHtmlPng(s.page, { width: 480, height: 360, wait: 600 })
     if (png) return { bytes: png, type: 'image/png' }
-    if (!s.text) return undefined // tsx: no fallback
-    s = { name: s.name, text: withRenderCsp(s.text) }
+    return undefined // no renderer (or it failed): the type icon. Never Quick Look, and never the page's markup drawn as text
   }
   if (s.bytes && IMG[ext]) {
     if (process.platform === 'darwin') {
@@ -123,8 +129,11 @@ export const renderThumb: Render = async (s) => {
 }
 
 /** Disk cache keyed by id+version, at most `limit` renders at once (callers of one key share the render), oldest files evicted over `cap` bytes. */
-export function createThumbs(o: { dir: string; cap: number; render: Render; limit?: number }) {
-  const inflight = new Map<string, Promise<Out | undefined>>(), miss = new Set<string>(), waiting: (() => void)[] = []
+export const MISS_MS = 60_000
+/** A failed render is remembered for a minute (keys carry the file's version, so an edit is a new key at once; the same version is tried again after the minute: a renderer that was busy or not yet installed recovers without a restart). */
+export function createThumbs(o: { dir: string; cap: number; render: Render; limit?: number; now?: () => number }) {
+  const now = o.now ?? Date.now
+  const inflight = new Map<string, Promise<Out | undefined>>(), miss = new Map<string, number>(), waiting: (() => void)[] = []
   let active = 0
   const slot = async () => { if (active >= (o.limit ?? 2)) await new Promise<void>((r) => waiting.push(r)); active++ }
   const free = () => { active--; waiting.shift()?.() }
@@ -136,13 +145,14 @@ export function createThumbs(o: { dir: string; cap: number; render: Render; limi
   }
   async function make(key: string, src: () => Src | undefined): Promise<Out | undefined> {
     for (const [type, ext] of Object.entries(EXT)) { try { return { bytes: fs.readFileSync(file(key, ext)), type } } catch { /* not cached */ } }
-    if (miss.has(key)) return undefined
+    if ((miss.get(key) ?? 0) > now()) return undefined
+    miss.delete(key)
     const s = src()
     if (!s) return undefined
     await slot()
     let out: Out | undefined
     try { out = await o.render(s) } catch { out = undefined } finally { free() }
-    if (!out) { miss.add(key); return undefined }
+    if (!out) { miss.set(key, now() + MISS_MS); if (miss.size > 1000) miss.delete(miss.keys().next().value!); return undefined }
     fs.mkdirSync(o.dir, { recursive: true })
     fs.writeFileSync(file(key, EXT[out.type] ?? 'bin'), out.bytes)
     evict()

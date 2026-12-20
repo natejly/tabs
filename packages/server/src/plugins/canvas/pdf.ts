@@ -4,6 +4,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import type { BotFile, Canvas } from '@boathouse/protocol'
+import { jsonForScript } from '@boathouse/protocol/scriptjson'
 import type { Ctx } from '../../ctx.js'
 import { cleanName } from '../../uploads/detect.js'
 import { kitSource, RENDER_CSP } from '../../uploads/sandboxRender.js'
@@ -40,7 +41,7 @@ tr{break-inside:avoid}
 `
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c')
+const json = jsonForScript
 
 /** The page that gets printed: the compiled module, the saved state (read-only, embedded: nothing is fetched or written back), the kit in export mode, then the print stylesheet. */
 export function exportPage(o: { js: string; kit: string; state: Record<string, unknown>; title: string; paper?: 'A4' | 'Letter' }): string {

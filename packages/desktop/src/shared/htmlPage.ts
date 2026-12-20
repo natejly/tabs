@@ -36,3 +36,21 @@ export function codeContext(e: { selector: string; html: string; tag: string; na
   const one = (s: string) => s.replace(/`/g, "'").replace(/\s+/g, ' ').trim()
   return `About this element on the page ${one(file)}:\nSelector: \`${one(e.selector)}\`\nElement:\n\`\`\`html\n${e.html.replace(/```/g, "'''")}\n\`\`\`\n`
 }
+
+/**
+ * The Content-Security-Policy every served file page carries. Default (`net` false): nothing leaves the page. Fetch, XHR, sockets, images, media, fonts, frames, workers, forms and a <base> all stay on the page's own
+ * origin (`self`, which is only that file's folder or Library), `data:` and `blob:`; scripts and styles may be inline (a Bot-written page is usually one file). `net` true (the owner's "Allow internet for this page"):
+ * the network block is lifted, and main serves that page from its own origin with no sibling files (htmlPages.ts), so it has nothing to send out.
+ */
+export const pageCsp = (net: boolean): string =>
+  net
+    ? "default-src 'self' http: https: ws: wss: data: blob: 'unsafe-inline' 'unsafe-eval'; object-src 'none'; base-uri 'none'"
+    : "default-src 'none'; script-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; style-src 'self' data: 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' data: blob:; frame-src 'self' data: blob:; worker-src 'self' blob:; child-src 'self' blob:; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
+
+/** The owner's per-page "Allow internet" answers are remembered by the SHA-256 of the page's bytes, so an edited page asks again. Newest last; the list is capped. */
+export const NET_ALLOW_MAX = 500
+export const isPageHash = (h: unknown): h is string => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h)
+export const withNetAllowed = (list: string[], hash: string, on: boolean): string[] => {
+  const rest = list.filter((h) => h !== hash && isPageHash(h))
+  return (on ? [...rest, hash] : rest).slice(-NET_ALLOW_MAX)
+}
