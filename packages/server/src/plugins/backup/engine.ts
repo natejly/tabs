@@ -61,7 +61,9 @@ export async function openRepo(repo: string, o: { create: boolean; mode: Mode; k
 export function listFiles(root: string, skip: string[]): string[] {
   const out: string[] = []
   const walk = (dir: string) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    let ents: fs.Dirent[]
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }) } catch (e) { if (dir === root) throw e; return } // a folder that vanished or is unreadable mid-walk is skipped, not fatal
+    for (const e of ents) {
       const abs = path.join(dir, e.name)
       const rel = path.relative(root, abs)
       if (e.isSymbolicLink() || skip.some((s) => abs === s || abs.startsWith(s + path.sep))) continue
@@ -75,7 +77,7 @@ export function listFiles(root: string, skip: string[]): string[] {
   return out
 }
 
-export interface BackupResult { snapshot: string; files: number; newObjects: number; added: string[] }
+export interface BackupResult { snapshot: string; files: number; newObjects: number; added: string[]; /** Files left out because they vanished, could not be read or were too large. */ skipped: string[] }
 
 /**
  * One snapshot: `db` is a consistent copy of server.db (path), `files` are data-root-relative. A file whose size and mtime match the newest
@@ -85,6 +87,7 @@ export interface BackupResult { snapshot: string; files: number; newObjects: num
 export async function backup(repo: string, key: Buffer, root: string, dbCopy: string, files: string[]): Promise<BackupResult> {
   const entries: Entry[] = []
   const added: string[] = []
+  const skipped: string[] = []
   const prev = new Map<string, Entry>()
   const last = snapshots(repo)[0]
   if (last) try { for (const e of readSnapshot(repo, key, last)) prev.set(e.path, e) } catch { /* unreadable: read everything */ }
@@ -102,10 +105,16 @@ export async function backup(repo: string, key: Buffer, root: string, dbCopy: st
     entries.push({ path: p, size: buf.length, mode: st.mode & 0o777, mtime: st.mtimeMs, sha256: sum, object })
   }
   await add('server.db', dbCopy, false)
-  for (const f of files) await add(f, path.join(root, f), true)
+  for (const f of files) {
+    try { await add(f, path.join(root, f), true) } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'EACCES' || code === 'EPERM' || code === 'EISDIR' || code === 'ERR_FS_FILE_TOO_LARGE' || code === 'ERR_OUT_OF_RANGE') skipped.push(f) // one bad file never fails the whole snapshot
+      else throw e
+    }
+  }
   const snapshot = new Date().toISOString().replace(/:/g, '-')
   writeAtomic(path.join(snapDir(repo), `${snapshot}.bin`), seal(key, Buffer.from(JSON.stringify(entries))))
-  return { snapshot, files: entries.length, newObjects: added.length, added }
+  return { snapshot, files: entries.length, newObjects: added.length, added, skipped }
 }
 
 export const snapshots = (repo: string): string[] =>
@@ -131,7 +140,10 @@ export function prune(repo: string, key: Buffer, keep: number): number {
   const drop = all.slice(Math.max(1, keep))
   if (fs.existsSync(snapDir(repo))) for (const f of fs.readdirSync(snapDir(repo))) if (f.endsWith('.bad')) fs.rmSync(path.join(snapDir(repo), f), { force: true })
   for (const id of drop) fs.rmSync(path.join(snapDir(repo), `${id}.bin`), { force: true })
-  const live = new Set(all.slice(0, Math.max(1, keep)).flatMap((id) => readSnapshot(repo, key, id).map((e) => e.object)))
+  const live = new Set<string>()
+  for (const id of all.slice(0, Math.max(1, keep))) {
+    try { for (const e of readSnapshot(repo, key, id)) live.add(e.object) } catch { quarantine(repo, id, []) } // one damaged snapshot must not block collection; it stops counting and goes at the next prune
+  }
   const dir = path.join(repo, 'objects')
   if (fs.existsSync(dir)) for (const h of fs.readdirSync(dir)) for (const f of fs.readdirSync(path.join(dir, h))) if (!live.has(f.replace(/\.bin$/, ''))) fs.rmSync(path.join(dir, h, f), { force: true })
   return drop.length

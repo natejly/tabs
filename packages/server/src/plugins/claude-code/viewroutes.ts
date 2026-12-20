@@ -15,6 +15,8 @@ import { safeDir } from './routes.sessions.js'
 import { machineLabel } from './machines.js'
 import { onOtherComputer, remoteListDir, remoteReadFile } from './remotefiles.js'
 import { repoOf, sessions } from './store.js'
+import { readProjectFile } from './projectfile.js'
+import { runProjectAction } from './projectactions.js'
 import { claudeUnder } from './procs.js'
 import { handTerminal, takeBackTerminal } from './termhand.js'
 import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
@@ -71,6 +73,27 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const baseRef = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
     const diff = await changedPmFiles(confine(s.cwd), baseRef)
     return c.json({ ...found, pmPath, ...(pmError ? { pmError } : {}), baseKnown: diff.known, changed: diff.changed })
+  })
+  /** Project actions from .tabs/project.json (read from the owner's checkout): the list for the session, and a run that names the exact command the owner saw. */
+  app.get(`${base}/actions`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'))
+    const repo = repoOf(ctx, s.repoId)
+    return c.json({ actions: repo ? readProjectFile(repo.path) : [], auto: !!repo?.projectScripts })
+  })
+  app.post(`${base}/actions/:aid/run`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const p = z.object({ command: z.string().max(2000) }).safeParse(await c.req.json().catch(() => ({})))
+    if (!p.success) throw new HttpError(400, 'Bad request')
+    if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
+    const s = wt(c.req.param('id'))
+    if (s.remote) throw new HttpError(409, 'Project actions run on the server, not on another computer')
+    const repo = repoOf(ctx, s.repoId)
+    const hit = repo ? readProjectFile(repo.path).find((x) => x.id === c.req.param('aid')) : undefined
+    if (!hit) throw new HttpError(404, 'No such action in the project file')
+    if (p.data.command !== hit.command) throw new HttpError(409, 'The action changed since you looked at it. Review it again.')
+    ctx.audit.log('code_project_action', s.agentId, { session: s.id, action: hit.id, by: 'owner' })
+    return c.json(await runProjectAction(ctx, s, hit, 'manual'))
   })
   app.get(`${base}/files`, async (c) => {
     const no = ownerOrPhone(ctx, c); if (no) return no

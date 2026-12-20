@@ -56,7 +56,7 @@ export async function verifyEvent(ctx: Ctx, accountId: string, calendarId: strin
     if (want.summary !== undefined && want.summary !== e.summary) diffs.push('title')
     if (want.start && !same(want.start, e.start)) diffs.push('start')
     if (want.end && !same(want.end, e.end)) diffs.push('end')
-    if (want.location !== undefined && want.location !== e.location) diffs.push('location')
+    if (want.location !== undefined && want.location !== (e.location ?? '')) diffs.push('location')
     const have = new Set((e.attendees ?? []).map((a) => a.email.toLowerCase()))
     const missing = (want.attendees ?? []).filter((a) => !have.has(a.email.toLowerCase()))
     if (missing.length) diffs.push(`attendees (missing ${missing.map((a) => a.email).join(', ')})`)
