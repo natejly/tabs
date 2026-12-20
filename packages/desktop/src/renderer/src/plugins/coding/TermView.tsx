@@ -6,6 +6,7 @@ import { isTermReport } from './termReport'
 import { termClipboardKey, termPassesToApp, termPromptKey } from './termKeys'
 import { findLinks, type TermHit } from './termLinks'
 import { findInRows, pickMatch } from './termFind'
+import { BROWSER_OSC, browserOscUrl } from '@boathouse/protocol/browsershim'
 
 export interface TermPage { text: string; next: number; reset: boolean; source?: 'pty' | 'log' }
 
@@ -33,7 +34,7 @@ type Xterm = { select(col: number, row: number, len: number): void; clearSelecti
  * Read-only unless `onData` is given (then keystrokes go to it, or to the socket). `onResize` (when given) gets the fitted size.
  * Closing this view is the caller's job and does not stop the session.
  */
-export function TermView({ load, open, onData, onResize, surface, fontSize, screenReader, onReady, onLink, onKey, onQuote }: { load: (after: number) => Promise<TermPage>; open?: () => Promise<WebSocket>; onData?: (data: string) => void; onResize?: (cols: number, rows: number) => void; /** The coding tab's look (T3's terminal panel): the raised `--surface` for a background and an ANSI palette that reads on the theme, light or dark, following a theme switch. */ surface?: boolean; /** Pixels (T3's 8 to 20). */ fontSize?: number; /** xterm's screen-reader mode: the visible rows, line and caret are announced. */ screenReader?: boolean; /** The pane's handle once the terminal exists (null when it is gone). */ onReady?: (h: TermHandle | null) => void; /** A click on a URL or file path in the output; `system` is set with ⌘/Ctrl held. Without it nothing is linked. */ onLink?: (hit: TermHit, system: boolean) => void; /** A key of the terminal manager (new, close, split, cycle, find): true = taken, the shell never sees it. */ onKey?: (e: KeyboardEvent) => boolean; /** Selected output can be added to the message box: a small button shows beside a selection. */ onQuote?: (text: string) => void }) {
+export function TermView({ load, open, onData, onResize, surface, fontSize, screenReader, onReady, onLink, onOpenPage, onKey, onQuote }: { load: (after: number) => Promise<TermPage>; open?: () => Promise<WebSocket>; onData?: (data: string) => void; onResize?: (cols: number, rows: number) => void; /** The coding tab's look (T3's terminal panel): the raised `--surface` for a background and an ANSI palette that reads on the theme, light or dark, following a theme switch. */ surface?: boolean; /** Pixels (T3's 8 to 20). */ fontSize?: number; /** xterm's screen-reader mode: the visible rows, line and caret are announced. */ screenReader?: boolean; /** The pane's handle once the terminal exists (null when it is gone). */ onReady?: (h: TermHandle | null) => void; /** A click on a URL or file path in the output; `system` is set with ⌘/Ctrl held. Without it nothing is linked. */ onLink?: (hit: TermHit, system: boolean) => void; /** A page a command opened through the BROWSER shim (an OSC 7777 sequence, protocol/browsershim.ts): an http(s) address, never from replayed history. Without it the sequence is dropped. */ onOpenPage?: (url: string) => void; /** A key of the terminal manager (new, close, split, cycle, find): true = taken, the shell never sees it. */ onKey?: (e: KeyboardEvent) => boolean; /** Selected output can be added to the message box: a small button shows beside a selection. */ onQuote?: (text: string) => void }) {
   const [picked, setPicked] = useState('')
   const host = useRef<HTMLDivElement>(null)
   const loadRef = useRef(load)
@@ -50,6 +51,8 @@ export function TermView({ load, open, onData, onResize, surface, fontSize, scre
   readyRef.current = onReady
   const linkRef = useRef(onLink)
   linkRef.current = onLink
+  const pageRef = useRef(onOpenPage)
+  pageRef.current = onOpenPage
   const keyRef = useRef(onKey)
   keyRef.current = onKey
   const fitRef = useRef<() => void>()
@@ -203,6 +206,7 @@ export function TermView({ load, open, onData, onResize, surface, fontSize, scre
         if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'in', d }))
         else dataRef.current(d)
       })
+      t.parser.registerOscHandler(BROWSER_OSC, (d) => { const u = browserOscUrl(d); if (u && !replaying && !watching && answers) pageRef.current?.(u); return true })
       t.registerLinkProvider({ provideLinks: (y, cb) => cb(linksAt(t as unknown as Xterm, y, linkRef) as never) })
       t.open(el)
       try { // GPU renderer: the DOM one chokes on a TUI's full-screen redraws. Context loss or no WebGL falls back to DOM.
