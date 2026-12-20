@@ -161,7 +161,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/sessions', async (c) => {
     const mine = sessions(ctx).list().map((s) => pub(s, machineView(ctx)))
     // Linked servers' sessions ride along (owner only), each tagged `peer`; this server's own are untouched when none are linked or one is unreachable.
-    const theirs = (c.get('principal' as never) as { kind?: string } | undefined)?.kind === 'owner' ? await peerSessions(ctx).catch(() => []) : []
+    const theirs = !ownerOrPhone(c) ? await peerSessions(ctx).catch(() => []) : [] // the home device or a paired phone (the phone is the owner away from the Mac)
     return c.json([...mine, ...theirs].sort((a, b) => b.createdAt - a.createdAt))
   })
   app.get('/api/claude-code/sessions/:id', async (c) => {
@@ -183,7 +183,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ title: s.title } satisfies CodeRenameRes)
   })
   app.post('/api/claude-code/sessions/:id/steer', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const b = await body(c, Steer)
     get(c.req.param('id'))
     await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined, b.expectedTurnId)
@@ -199,9 +199,9 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const r = await ownerSendWith(ctx, s, b)
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })
-  // Mid-session model/effort switch (modelswitch.ts): the owner's own session, so owner only. `applied`: now (the SDK took it) or next-turn.
+  // Mid-session model/effort switch (modelswitch.ts): the owner's own session, so the home device or a paired phone. `applied`: now (the SDK took it) or next-turn.
   app.post('/api/claude-code/sessions/:id/model', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const b = await body(c, ModelBody)
     return c.json(await switchModel(ctx, get(c.req.param('id')), b))
   })
@@ -226,7 +226,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // Stop the current turn, keep the session (queued messages go out next). Unconfirmed after 10 s: the step says "Not responding" and `stop` below is the force stop.
   app.post('/api/claude-code/sessions/:id/interrupt', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const s = get(c.req.param('id'))
     if (s.live && (s.state === 'running' || s.state === 'waiting')) await interrupt(ctx, s.id)
     return c.json({ ok: true })
@@ -238,12 +238,12 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // "Send now" on the queued chip: held messages, and ones already in the CLI's queue, go in now (the step in flight is cut).
   app.post('/api/claude-code/sessions/:id/send-held', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     return c.json({ ok: true, ...(await sendHeldNow(ctx, get(c.req.param('id')).id)) })
   })
   // Edit or Remove one waiting message (named by the log position of its "(queued)" row). 409 "Already sent" when the session read it meanwhile.
   app.post('/api/claude-code/sessions/:id/queued/:seq', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const seq = Number(c.req.param('seq'))
     if (!Number.isInteger(seq) || seq < 1) throw new HttpError(400, 'Bad message position')
     return c.json({ ok: true, ...(await withdrawQueued(ctx, get(c.req.param('id')).id, seq)) })
@@ -344,7 +344,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // Live transcript: replay after `after`, then push. A `snapshot` frame means the gap is too big to replay; the client pages through GET /events.
   app.get('/api/claude-code/sessions/:id/events/stream', (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const s = get(c.req.param('id'))
     const q = Number(c.req.query('after'))
     const after = Number.isFinite(q) && q > 0 ? Math.floor(q) : 0

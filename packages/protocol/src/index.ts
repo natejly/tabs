@@ -207,6 +207,8 @@ export interface Settings {
   pauseWhenLowPower: boolean
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
+  /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
+  browserZoom: number
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   /** Tool-call rows in Bot and Crew chats. Off hides them; messages, media, errors and approvals always show. */
@@ -214,7 +216,15 @@ export interface Settings {
   /** Work rows (commands, edits, subagents) in a Claude Code / Codex coding tab. Off hides them; messages, media, errors and approvals always show. */
   showCodeToolCalls: boolean
   /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running. */
-  toolCallFilter: 'all' | 'failures'
+  toolCallFilter: 'all' | 'failures' | 'zen'
+  /** While a turn runs, Enter hands the message to it (steer) or waits for the turn's end (queue). */
+  followUpDefault: 'steer' | 'queue'
+  /** Images are shrunk to 2000 px before they are sent; off keeps originals up to 10 MB. */
+  resizeImages: boolean
+  /** Installed skills of the Bot show in the slash menu. */
+  slashSkills: boolean
+  /** Opening a chat lands on your last message instead of the newest. */
+  openAtLastMessage: boolean
   /** Composer send key: Enter; ⌘/Ctrl+Enter only once the text has a second line; or always ⌘/Ctrl+Enter. Shift+Enter is always a newline. */
   sendShortcut: 'enter' | 'modMultiline' | 'mod'
   /** Bot replies while they stream: wait for the whole reply, or show each finished paragraph or code block as it completes. */
@@ -528,11 +538,16 @@ export const DEFAULT_SETTINGS: Settings = {
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
   searchEngine: 'google',
+  browserZoom: 100,
   messageBubbles: 'on',
   showBotToolCalls: true,
   showCodeToolCalls: true,
   toolCallFilter: 'all',
   sendShortcut: 'enter',
+  followUpDefault: 'steer',
+  resizeImages: true,
+  slashSkills: true,
+  openAtLastMessage: false,
   responseStreaming: 'full',
   largePasteAttach: true,
   secretPasteGuard: true,
@@ -2081,7 +2096,7 @@ export interface DesktopApi {
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
     /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
-    onNav(cb: (dir: 'back' | 'forward' | 'stop' | 'hard-reload' | 'print' | 'open-location' | 'console' | 'source') => void): () => void
+    onNav(cb: (dir: 'back' | 'forward' | 'stop' | 'hard-reload' | 'print' | 'open-location' | 'console' | 'source' | 'zoom-in' | 'zoom-out' | 'zoom-reset') => void): () => void
     /** Developer menu: JavaScript console or view source for one owner tab (main/webMenu.ts). */
     dev(guestId: number, k: 'console' | 'source'): Promise<void>
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
@@ -2089,6 +2104,10 @@ export interface DesktopApi {
     capture(guestId: number): Promise<string | null>
     /** Set the page's prefers-color-scheme (system clears it). */
     appearance(guestId: number, mode: 'system' | 'light' | 'dark'): Promise<boolean>
+    /** Page zoom of an owner's tab: one Chrome step in or out, or back to the default. */
+    zoom(guestId: number, op: 'in' | 'out' | 'reset'): Promise<void>
+    /** The tab's zoom changed (or loaded a saved level): percent, and the default percent (no chip when equal). */
+    onZoom(cb: (e: { guestId: number; percent: number; def: number }) => void): () => void
     navList(guestId: number): Promise<{ entries: { title: string; url: string }[]; index: number }>
     /** Go to an entry of navList. */
     goToIndex(guestId: number, index: number): Promise<void>

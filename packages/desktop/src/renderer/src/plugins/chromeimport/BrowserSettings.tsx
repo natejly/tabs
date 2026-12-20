@@ -5,6 +5,7 @@ import { notifyError, useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { SettingRow } from '../../pages/settingRow'
 import { Select, Switch, type SelectOption } from '../../ui'
+import { ZOOM_PERCENTS } from '../../../../shared/webZoom'
 import { KIND_LABEL } from '../../../../shared/sitePermLabels'
 import { BotTabsOn } from '../boathouse-browser/BotTabsOn'
 import { ChromeImportSheet } from './ChromeImportSheet'
@@ -63,6 +64,13 @@ export function BrowserSettings() {
         {(id) => (
           <select id={id} value={settings.searchEngine ?? 'google'} onChange={(e) => void patchSettings({ searchEngine: e.target.value as SettingsT['searchEngine'] }).catch(notifyError)}>
             {SEARCH_ENGINES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+          </select>
+        )}
+      </SettingRow>
+      <SettingRow setting="general.browser-zoom" label="Default page zoom" desc="How large Browser tab pages open. Zooming a site with the keys or the address bar keeps that site's own level.">
+        {(id) => (
+          <select id={id} value={settings.browserZoom ?? 100} onChange={(e) => void patchSettings({ browserZoom: Number(e.target.value) }).catch(notifyError)}>
+            {ZOOM_PERCENTS.map((p) => <option key={p} value={p}>{p}%</option>)}
           </select>
         )}
       </SettingRow>
