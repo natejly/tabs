@@ -8,7 +8,7 @@ import { sanitizeGroup, type SplitGroup } from './splitGrid'
  */
 export const isPage = (i: Pick<StageItem, 'kind'>): boolean => i.kind === 'web' || i.kind === 'botweb' || i.kind === 'browser'
 /** A tab in the rail: a page, a file, a canvas or a session log, or a panel (Details, Library, Computer, Sessions, Context, Meetings). Nothing is pinned, so every panel is a closable tab; `PINNED_PANELS` is the (empty) list of panels that would get an icon slot instead. */
-export const isTab = (i: Pick<StageItem, 'kind' | 'ref'>): boolean => isPage(i) || i.kind === 'newtab' || i.kind === 'subagent' || i.kind === 'file' || i.kind === 'canvas' || i.kind === 'viewer' || i.kind === 'code' || i.kind === 'codeview' || i.kind === 'terminal' || i.kind === 'computer' || i.kind === 'preview' || i.kind === 'dlview' || i.kind === 'history' || (i.kind === 'pane' && !(PINNED_PANELS as readonly string[]).includes(i.ref))
+export const isTab = (i: Pick<StageItem, 'kind' | 'ref'>): boolean => isPage(i) || i.kind === 'newtab' || i.kind === 'subagent' || i.kind === 'file' || i.kind === 'canvas' || i.kind === 'viewer' || i.kind === 'code' || i.kind === 'codeview' || i.kind === 'terminal' || i.kind === 'computer' || i.kind === 'preview' || i.kind === 'dlview' || i.kind === 'downloads' || i.kind === 'history' || (i.kind === 'pane' && !(PINNED_PANELS as readonly string[]).includes(i.ref))
 /** What the Stage shows for the open chat: only what belongs to the Bot (a crew: its members). Your own web pages belong to the Bot they were opened in (the item's `botId`); the tab menu's Move to changes that. */
 export const visibleFor = (i: Pick<StageItem, 'kind' | 'botId'>, bots: ReadonlySet<string>): boolean => bots.has(i.botId)
 
@@ -77,6 +77,21 @@ export function tabsToClose(ids: readonly string[], id: string, which: 'others' 
   if (at < 0) return []
   return (which === 'right' ? ids.slice(at + 1) : ids.filter((x) => x !== id)).filter((x) => !pinned.has(x)) // a pinned tab survives "close others"
 }
+/** Multi-select (Chrome): shift-click selects the run from `anchor` to `to` in strip order; cmd/ctrl-click toggles one. */
+export function selectRange(ids: readonly string[], anchor: string | null, to: string): Set<string> {
+  const a = anchor ? ids.indexOf(anchor) : -1, b = ids.indexOf(to)
+  if (b < 0) return new Set()
+  return new Set(a < 0 ? [to] : ids.slice(Math.min(a, b), Math.max(a, b) + 1))
+}
+export function toggleSelect(sel: ReadonlySet<string>, id: string, anchor: string | null): Set<string> {
+  const next = new Set(sel.size || !anchor ? sel : [anchor]) // the tab in front counts as selected when the first cmd-click starts a selection
+  if (!next.delete(id)) next.add(id)
+  return next
+}
+/** What a tab menu action covers: every selected tab when `id` is one of several selected, else just `id`. In strip order. */
+export const menuTargets = (ids: readonly string[], id: string, sel: ReadonlySet<string>): string[] => (sel.size > 1 && sel.has(id) ? ids.filter((x) => sel.has(x)) : [id])
+/** The chip a new tab "to the right" of `id` goes after: the order with `fresh` inserted straight after it. */
+export const insertAfter = (ids: readonly string[], id: string, fresh: string): string[] => { const at = ids.indexOf(id); return at < 0 ? [...ids, fresh] : [...ids.slice(0, at + 1), fresh, ...ids.slice(at + 1)] }
 /** Pinned tabs (Chrome's "Pin tab"): a favicon-only chip kept first in the strip, with no close button; kept across restarts. Separate from "Pin to sidebar" (lib/pinnedSites.ts). */
 const PINNED = 'boathouse.browser.pinnedTabs'
 let pinnedTabs: Set<string> | undefined

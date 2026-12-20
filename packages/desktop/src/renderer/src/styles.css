@@ -3060,6 +3060,21 @@ img.md-zoomable { cursor: zoom-in; }
 .ct-copyprompt { display: inline-flex; align-items: center; opacity: 0; transition: opacity var(--dur-snap, 160ms) var(--ease-out, ease-out); }
 .ct-owner:hover .ct-copyprompt, .ct-owner:focus-within .ct-copyprompt { opacity: 1; }
 .ct-steer-label { color: var(--text-3); font-size: var(--fs-1); margin-right: var(--s-2); }
+/* engine account badge: initials on the account's accent colour (T3 provider instances) */
+.acct-badge { --tint: var(--text-3); display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--s-1); box-sizing: border-box; border-radius: var(--radius-full); border: 1px solid var(--tint); color: var(--tint); font: 600 10px/1 var(--mono); letter-spacing: .02em; flex: none; }
+.acct-badge.t-blue { --tint: var(--gc-blue); } .acct-badge.t-green { --tint: var(--gc-green); } .acct-badge.t-orange { --tint: var(--gc-orange); } .acct-badge.t-red { --tint: var(--gc-red); }
+.acct-badge.t-purple { --tint: var(--gc-purple); } .acct-badge.t-pink { --tint: var(--gc-pink); } .acct-badge.t-teal { --tint: var(--gc-teal); }
+
 /* Settings > Appearance: Smooth text off falls back to the system's text rendering; HTML preview width puts a Bot's embedded page wider than the chat column (cqw is the chat pane: .chat is a size container). */
 html[data-no-smoothing] body { -webkit-font-smoothing: auto; }
 html[style*="--preview-w"] .transcript-col .resizable-embed:not([style*="width"]) { width: var(--preview-w); max-width: none; position: relative; left: 50%; translate: -50% 0; }
+
+/* Draw on a picture (ImageAnnotator) */
+.img-annot-bar { display: flex; align-items: center; gap: var(--s-3); margin-bottom: var(--s-3); flex-wrap: wrap; }
+.img-annot-colors { display: flex; gap: var(--s-2); }
+.img-annot-swatch { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border-strong); padding: 0; cursor: pointer; }
+.img-annot-swatch.on { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.img-annot-stage { position: relative; display: grid; place-items: center; }
+.img-annot-canvas { max-width: 100%; max-height: 60vh; border-radius: var(--radius-md); cursor: crosshair; touch-action: none; background: var(--surface-2); }
+.img-annot-label { position: absolute; min-width: 120px; background: color-mix(in srgb, var(--surface-2) 80%, transparent); border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); font-weight: 600; padding: 0 var(--s-1); }
+.attachment .annot-open { position: static; width: auto; height: auto; border: 0; background: none; padding: 0; border-radius: var(--radius-md); cursor: pointer; }

@@ -92,7 +92,7 @@ const plugin: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
-  collections: ['claude_code_peers', 'claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside', 'claude_code_groups'],
+  collections: ['engine_launch', 'claude_code_peers', 'claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside', 'claude_code_groups'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
   context: (ctx, a, has) => { const c = has('code') ? codeContext(ctx, a.id) : undefined; return c ? `${c} ${ORCHESTRATE}` : undefined }, // the guidance rides only with a repo or a running session, so a Bot with no coding setup carries no extra line
