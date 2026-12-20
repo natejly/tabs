@@ -24,6 +24,9 @@ import { installSnapShot } from './snapShot'
 import { createQuickEntry } from './quick-entry'
 import { createPopOuts } from './popout'
 import { codingMainPlugin } from './codingPlugin'
+import { commandsMainPlugin } from './commandsPlugin'
+import { dictationMainPlugin } from './dictationPlugin'
+import { installAppleSpeech } from './appleSpeechHost'
 import { talkMainPlugin } from './talkPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { runScreenshots } from './screenshot'
@@ -35,7 +38,7 @@ import { confirmQuitRunning, holdToQuit } from './windowLifecycle'
 import { showSplashWhenSlow, showStartupFailure } from './startupWindow'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
-import { checkForUpdatesNow, startUpdater } from './updater'
+import { checkForUpdatesNow, checkFromMenu, startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 import { disableDnsPrefetch, installPreviewGuard } from './preview'
 import { appOrigins } from './previewGuard'
@@ -264,6 +267,9 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     startBotRelay({ handle: ipc.handle, getWindow: () => mainWindow, ready })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
     desktopPlugins.add(codingMainPlugin())
+    installAppleSpeech({ handle: ipc.handle })
+    desktopPlugins.add(dictationMainPlugin({ handle: ipc.handle }))
+    desktopPlugins.add(commandsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
     desktopPlugins.add(talkMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
     desktopPlugins.setEnabled('meetings', true)
     desktopPlugins.setEnabled('coding', true)
@@ -345,6 +351,8 @@ if (!e2e && !app.requestSingleInstanceLock()) {
         prefs.forEach((m, n) => app0.insert(Math.max(at2, 1) + n, m))
       }
       if (process.platform === 'darwin' && app0) { const at = app0.items.findIndex((i) => i.role === 'services'); app0.insert(Math.max(at, 1) - 0, new MenuItem({ label: 'Settings…', accelerator: 'CmdOrCtrl+,', registerAccelerator: false, click: () => navigate('settings') })) }
+      // Check for Updates… in the Mac app menu (Help has it on every platform): one native dialog per outcome (updater.ts).
+      if (process.platform === 'darwin' && app0) { const at = app0.items.findIndex((i) => i.role === 'about'); app0.insert(Math.max(at + 1, 1), new MenuItem({ label: 'Check for Updates…', click: () => void checkFromMenu(mainWindow) })) }
       Menu.setApplicationMenu(menu)
     }
     // Edit > Paste as Text (⌘⇧V): plain-text paste into the focused field (the role acts on whichever window has focus).

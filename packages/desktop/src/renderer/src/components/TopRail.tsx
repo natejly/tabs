@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom'
 import { useApp } from '../context'
 import { useBotPagesCount, pageItemId } from '../lib/pageCard'
 import { useBotWeb } from '../lib/botWeb'
-import { layoutOf, openPanel, setLayout, stageDispatch, useStage, type Layout } from '../lib/stage'
+import { layoutOf, openItem, openPanel, setLayout, stageDispatch, useStage, type Layout } from '../lib/stage'
 import { api } from '../api'
 import { emit } from '../lib/bus'
+import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { Button, ContextMenu, type MenuItem } from '../ui'
 import { useWebProfiles } from '../lib/webProfiles'
 import { BotPillMenu } from './BotPillMenu'
@@ -52,10 +53,12 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
   const hist = useStageHistory((id) => { const i = st.items.find((x) => x.id === id); return !!i && bots.has(i.botId) })
   const profiles = useWebProfiles()
   const [plus, setPlus] = useState<{ x: number; y: number } | null>(null)
+  const simOn = useDesktopPlugins().screens.some((x) => x.pluginId === 'devicepanel') // the Simulator plugin is on: the + menu opens its device tab
   const plusItems: MenuItem[] = [ // right-click the +: a tab in a chosen profile, or a window of its own
     { label: 'New tab', icon: 'plus', onSelect: () => emit('new-tab', { profile: 'default' }) },
     ...profiles.list.map((p): MenuItem => ({ label: `New tab in ${p.name}`, icon: 'plus', onSelect: () => emit('new-tab', { profile: p.id }) })),
     { label: 'New private tab', icon: 'plus', onSelect: () => emit('new-tab', { profile: 'private' }) },
+    ...(simOn ? [{ label: 'Device', icon: 'computer' as IconName, onSelect: () => openItem({ kind: 'device', ref: 'sim', title: 'Simulator' }, { beside: true }) }] : []),
     ...(window.desktop?.popOut ? ['sep' as const, { label: 'New window', icon: 'panel' as IconName, onSelect: () => emit('new-window', { private: false }) }, { label: 'New private window', icon: 'panel' as IconName, onSelect: () => emit('new-window', { private: true }) }] : []),
   ]
   const openBtn = <><Button variant="ghost" icon="plus" className="stage-open" aria-label="New tab" tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" data-testid="new-tab-btn" onClick={() => emit('new-tab')} onContextMenu={(e: React.MouseEvent) => { e.preventDefault(); setPlus({ x: e.clientX, y: e.clientY }) }} />{plus && <ContextMenu x={plus.x} y={plus.y} onClose={() => setPlus(null)} items={plusItems} />}</> // the one new-tab control: in the strip right after the last chip, or in the rail in Chat only (no strip)

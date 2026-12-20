@@ -1,4 +1,4 @@
-import type { CommandsSetting, Device, PairStartResponse, TailscaleStatus } from '@boathouse/protocol'
+import { PAIR_SCOPE_LABELS, type CommandsSetting, type Device, type PairStartResponse, type TailscaleStatus } from '@boathouse/protocol'
 import QRCode from 'qrcode'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../../api'
@@ -78,6 +78,7 @@ export function DevicesPage() {
                 {d.local && <span className="badge" title="Where you are using Tabs now">Local</span>}
                 <span className="badge">{deviceKindLabel(d.kind)}</span>
                 {grantLabel(d.grant) && <span className={`badge${d.grant === 'owner' ? ' ok' : ''}`} title={d.grant === 'owner' ? 'Acts as you: can change settings, secrets and skills' : 'Chat and reading; settings, secrets and installs stay on the home computer'}>{grantLabel(d.grant)}</span>}
+                {d.scope && <span className="badge" title="This connection reaches only this area of the server">Reaches: {PAIR_SCOPE_LABELS[d.scope]}</span>}
                 {removeMachineState(d).show && (
                   <span title={removeMachineState(d).title}>
                     <Button size="sm" disabled={removeMachineState(d).disabled} aria-label={`Remove ${d.label}`} onClick={() => void act(async () => {
