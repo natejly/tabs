@@ -57,13 +57,13 @@ export function suggestionText(p: SuggestionPayload): string {
 export async function runOAuth(d: {
   listen(): Promise<{ redirectUri: string }>
   start(redirectUri: string): Promise<{ url: string }>
-  open(url: string): Promise<{ code: string; state: string }>
-  finish(code: string, state: string): Promise<unknown>
+  open(url: string): Promise<{ code: string; state: string; iss?: string; error?: string }>
+  finish(code: string, state: string, extra: { iss?: string; error?: string }): Promise<unknown>
 }): Promise<void> {
   const { redirectUri } = await d.listen()
   const { url } = await d.start(redirectUri)
-  const { code, state } = await d.open(url)
-  await d.finish(code, state)
+  const { code, state, ...extra } = await d.open(url)
+  await d.finish(code, state, extra)
 }
 /** "Sent to Alex — Re: offsite plan": plain text, no icon (the card it replaces is gone). */
 export function sentRecord(o: Extract<EntryBody, { kind: 'outbox' }>): string {

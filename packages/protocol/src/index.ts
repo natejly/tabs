@@ -2121,7 +2121,7 @@ export interface DesktopApi {
   /** Start a one-shot loopback listener on this machine; returns the redirect URI to give the server. */
   oauthListen(): Promise<{ redirectUri: string }>
   /** Open `url` in the system browser and resolve with the callback's code and state (rejects on error or after 5 minutes). */
-  oauthResult(url: string): Promise<{ code: string; state: string }>
+  oauthResult(url: string): Promise<{ code: string; state: string; iss?: string; error?: string }>
   stopAll?(): Promise<void>
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
