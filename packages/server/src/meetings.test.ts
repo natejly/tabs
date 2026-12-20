@@ -728,7 +728,7 @@ test('ask: only the meeting with a keyword hit is in context; single-meeting ans
 
 // QF-J 03: a deleted meeting or Bot leaves no voiceprint behind, except one a surviving meeting still uses.
 const seedSpeakers = (ctx: Ctx, agentId: string) => {
-  const base = { agentId, title: 'T', state: 'ended' as const, startedAt: 0, notes: '', tracks: { me: true, them: 'device' as const } }
+  const base = { agentId, title: 'T', state: 'ended' as const, startedAt: 0, notes: '', tracks: { me: true as const, them: 'device' as const } }
   meetings(ctx).put({ id: 'ma', ...base })
   meetings(ctx).put({ id: 'mb', ...base })
   for (const id of ['s1', 's2']) speakers(ctx).put({ id, name: id, print: [1], meetings: 1, updatedAt: 0 })
