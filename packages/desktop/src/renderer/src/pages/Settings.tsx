@@ -308,8 +308,14 @@ function PowerSection({ save }: { save: Save }) {
       <SettingRow setting="general.keep-awake" label="Keep this Mac awake while work runs" desc="Stops macOS suspending Tabs while a Bot or coding session is working. A closed lid still sleeps.">
         <Switch checked={settings.keepAwake !== false} label="Keep this Mac awake while work runs" onChange={(v) => void save({ keepAwake: v })} />
       </SettingRow>
-      <SettingRow setting="general.power-profile" label="Power profile" desc="Battery saver also pauses background indexing whenever the Mac is on battery.">
-        <Segmented<string> label="Power profile" value={settings.powerProfile ?? 'balanced'} options={[{ value: 'balanced', label: 'Balanced' }, { value: 'battery', label: 'Battery saver' }]} onChange={(v) => void save({ powerProfile: v as SettingsT['powerProfile'] })} />
+      <SettingRow setting="general.power-profile" label="Power profile" desc="Battery saver pauses background indexing whenever the Mac is on battery. Performance never pauses it for battery.">
+        <Segmented<string> label="Power profile" value={settings.powerProfile ?? 'balanced'} options={[{ value: 'balanced', label: 'Balanced' }, { value: 'performance', label: 'Performance' }, { value: 'battery', label: 'Battery saver' }]} onChange={(v) => void save({ powerProfile: v as SettingsT['powerProfile'] })} />
+      </SettingRow>
+      <SettingRow setting="general.pause-locked" label="Pause background work when locked" desc="Background indexing waits while the screen is locked.">
+        <Switch checked={settings.pauseWhenLocked !== false} label="Pause background work when locked" onChange={(v) => void save({ pauseWhenLocked: v })} />
+      </SettingRow>
+      <SettingRow setting="general.pause-low-power" label="Pause background work in Low Power Mode" desc="Background indexing waits while macOS Low Power Mode is on.">
+        <Switch checked={settings.pauseWhenLowPower !== false} label="Pause background work in Low Power Mode" onChange={(v) => void save({ pauseWhenLowPower: v })} />
       </SettingRow>
     </>
   )

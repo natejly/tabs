@@ -190,8 +190,12 @@ export interface Settings {
   stageSide: 'right' | 'left'
   /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
   keepAwake: boolean
-  /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery. */
-  powerProfile: 'balanced' | 'battery'
+  /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery; performance ignores battery. */
+  powerProfile: 'balanced' | 'performance' | 'battery'
+  /** Pause background indexing while the screen is locked. */
+  pauseWhenLocked: boolean
+  /** Pause background indexing while macOS Low Power Mode is on. */
+  pauseWhenLowPower: boolean
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
   /** Chat message bubbles: auto = on unless Dev mode. */
@@ -496,6 +500,8 @@ export const DEFAULT_SETTINGS: Settings = {
   stageSide: 'right',
   keepAwake: true,
   powerProfile: 'balanced',
+  pauseWhenLocked: true,
+  pauseWhenLowPower: true,
   searchEngine: 'google',
   messageBubbles: 'on',
   showBotToolCalls: true,
