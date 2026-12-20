@@ -125,7 +125,7 @@ test('click path (Browser tab): shares through the web-share route, records a we
   const g = t.grants()
   assert.equal(g.length, 1)
   assert.equal(g[0]!.site, 'github.com'); assert.equal(g[0]!.source, 'web-tab'); assert.equal(g[0]!.status, 'active'); assert.ok(g[0]!.expiresAt! > Date.now())
-  assert.deepEqual(t.sent.map((x) => x.method), ['Boathouse.ownerLogin', 'Boathouse.shareLogin'])
+  assert.deepEqual(t.sent.map((x) => x.method).filter((m) => m !== 'Boathouse.notes'), ['Boathouse.ownerLogin', 'Boathouse.shareLogin']) // every browser action also asks what happened outside it (Boathouse.notes)
   assert.deepEqual(t.reloaded, ['https://github.com/login'], 'the Bot\'s tab loads its page again')
   const log = t.ctx.audit.list().filter((e) => e.kind === 'browser_login_offer')
   assert.deepEqual(log.map((e) => e.data), [{ agentId: t.bot.id, site: 'github.com', from: 'tab', outcome: 'shared' }])

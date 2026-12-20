@@ -380,8 +380,8 @@ test('no tool, hook or other module references the owner shell registry (any imp
   const hits: string[] = []
   const walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.name === 'node_modules') continue; if (e.isDirectory()) walk(f); else if (/\.[mc]?[jt]sx?$/.test(e.name) && !/\.test\.[jt]s$/.test(e.name) && /['"`]\.{1,2}\/(?:[\w.-]+\/)*shell(?:\.[jt]s)?['"`]/.test(fs.readFileSync(f, 'utf8'))) hits.push(path.relative(root, f)) } }
   walk(root)
-  // The only readers: the owner routes, and the hand-over a Bot reaches (termhand.ts + the two tool call sites, pids for import's listing). Each Bot access is per terminal, after the owner's click.
-  assert.deepEqual(hits.sort(), ['plugins/claude-code/import.ts', 'plugins/claude-code/termhand.ts', 'plugins/claude-code/tools.ts', 'plugins/claude-code/viewroutes.ts'])
+  // The only readers: the owner routes, lifecycle.ts (settling a session closes its idle terminals, P15), and the hand-over a Bot reaches (termhand.ts + the two tool call sites, pids for import's listing). Each Bot access is per terminal, after the owner's click.
+  assert.deepEqual(hits.sort(), ['plugins/claude-code/import.ts', 'plugins/claude-code/lifecycle.ts', 'plugins/claude-code/termhand.ts', 'plugins/claude-code/tools.ts', 'plugins/claude-code/viewroutes.ts'])
   // the matcher itself catches every import shape (the red-team probe's cases)
   const re = /['"`]\.{1,2}\/(?:[\w.-]+\/)*shell(?:\.[jt]s)?['"`]/
   for (const src of ["import { x } from './shell.js'", 'import { x } from "./shell.js"', "await import('./shell.js')", "import { x } from './shell'", "export * from '../claude-code/shell.ts'", 'import {\n  x,\n} from "./shell.js"']) assert.ok(re.test(src), src)
