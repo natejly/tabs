@@ -3,6 +3,8 @@ import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
+import { parseSecretRef } from '@boathouse/protocol'
+import { derefSecret } from '../secrets/providers.js'
 import { cleanPayload, PAYLOAD_MAX } from './triggers.js'
 
 /** P76: what an owner can set on a webhook routine beyond its secret URL. All optional; a routine with no config behaves as before. */
@@ -61,6 +63,11 @@ const coll = (ctx: Ctx) => ctx.store<Doc>('routinehooks')
 const SECRET_HEADERS = /^(authorization|cookie|x-api-key|x-hub-signature.*|x-signature.*|.*token.*)$/i
 const safeHeaders = (h: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(h).filter(([k]) => !SECRET_HEADERS.test(k)).map(([k, v]) => [k, v.slice(0, 200)]))
 
+/** The webhook's shared secret at the moment a delivery is checked: a pasted value, or a secret-provider reference read now (never stored). Undefined when none is set; a reference that cannot be read throws. */
+export async function hookSecret(ctx: Ctx, id: string): Promise<string | undefined> {
+  const sealed = coll(ctx).get(id)?.hmacSealed
+  return sealed ? derefSecret(ctx, open(ctx.cfg.dataRoot, sealed)) : undefined
+}
 export const getHookDoc = (ctx: Ctx, id: string): Doc | undefined => coll(ctx).get(id)
 /** The owner's view: no sealed secret, only whether one is set. */
 export function hookView(ctx: Ctx, id: string): HookConfig & { hmac: boolean } {
@@ -147,13 +154,15 @@ export function logDelivery(ctx: Ctx, r: { id: string; agentId: string }, req: R
 }
 
 /** Decide what one delivery does and log it. `fire` receives the event text (now, or when a coalescing window closes). */
-export function handleDelivery(ctx: Ctx, r: { id: string; agentId: string }, req: Request, fire: (text: string) => boolean, now: number): Verdict {
+export function handleDelivery(ctx: Ctx, r: { id: string; agentId: string }, req: Request, fire: (text: string) => boolean, now: number, secret?: string): Verdict {
   const doc = coll(ctx).get(r.id)
   const { raw } = req
   let signature: Delivery['signature'] = 'none'
   const done = (outcome: Outcome, o: { prompt?: string; seen?: Record<string, number> } = {}): Verdict => { logDelivery(ctx, r, req, outcome, now, { signature, ...o }); return { outcome } }
   if (doc?.hmacSealed) {
-    const ok = signatureOk(open(ctx.cfg.dataRoot, doc.hmacSealed), raw, req.headers[(doc.hmacHeader || 'x-hub-signature-256').toLowerCase()], doc.hmacEncoding, doc.hmacPrefix)
+    // `secret` is read by the caller just before (hookSecret); a stored reference that was not resolved fails closed
+    const want = secret ?? open(ctx.cfg.dataRoot, doc.hmacSealed)
+    const ok = !!want && !parseSecretRef(want) && signatureOk(want, raw, req.headers[(doc.hmacHeader || 'x-hub-signature-256').toLowerCase()], doc.hmacEncoding, doc.hmacPrefix)
     signature = ok ? 'ok' : 'bad'
     if (!ok) return done('rejected_signature')
   }
@@ -187,13 +196,17 @@ export function handleDelivery(ctx: Ctx, r: { id: string; agentId: string }, req
 
 /** A delivery a relay held while this computer was off. Skipped if the routine says it is too old. */
 export interface Held { routineId: string; receivedAt: number; headers: Record<string, string>; query?: Record<string, string>; body: string }
-export function replayHeld(ctx: Ctx, items: Held[], admit: (routineId: string, text: string) => boolean, now: number): Array<{ routineId: string; outcome: Outcome | 'unknown' }> {
-  return items.map((h) => {
+export async function replayHeld(ctx: Ctx, items: Held[], admit: (routineId: string, text: string) => boolean, now: number): Promise<Array<{ routineId: string; outcome: Outcome | 'unknown' }>> {
+  const out: Array<{ routineId: string; outcome: Outcome | 'unknown' }> = []
+  for (const h of items) out.push(await (async () => {
     const r = ctx.scheduler.get(h.routineId)
     if (!r || r.trigger.kind !== 'webhook' || r.state !== 'active') return { routineId: h.routineId, outcome: 'unknown' as const }
     const req: Request = { headers: Object.fromEntries(Object.entries(h.headers).map(([k, v]) => [k.toLowerCase(), v])), query: h.query ?? {}, raw: h.body }
     const skip = coll(ctx).get(r.id)?.skipOlderSec
     if (skip && now - h.receivedAt > skip * 1000) { logDelivery(ctx, r, req, 'expired', now); return { routineId: r.id, outcome: 'expired' as const } }
-    return { routineId: r.id, outcome: handleDelivery(ctx, r, req, (t) => admit(r.id, t), now).outcome }
-  })
+    let secret: string | undefined
+    try { secret = await hookSecret(ctx, r.id) } catch { secret = '' } // an unreadable reference rejects the delivery (an empty secret never matches)
+    return { routineId: r.id, outcome: handleDelivery(ctx, r, req, (t) => admit(r.id, t), now, secret).outcome }
+  })())
+  return out
 }
