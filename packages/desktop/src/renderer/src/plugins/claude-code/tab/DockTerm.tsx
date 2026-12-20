@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { Banner } from '../../../ui'
+import { quoteTerm } from './reviewComments'
 import { TermView } from '../../coding/TermView'
 import { clampDock, ensureShell } from './dock'
 import { viewApi } from './viewApi'
@@ -31,7 +32,7 @@ export function DockTerm({ sessionId, open, height, onHeight, onCommit }: { sess
     <div ref={box} className="ct-dock" data-testid="ct-dock" hidden={!open} style={{ height }}>
       <div className="ct-dock-grip" role="separator" aria-orientation="horizontal" aria-label="Resize the terminal" data-testid="ct-dock-grip" onPointerDown={drag} />
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {sid && <div className="tv-pane" data-testid="ct-dock-term"><TermView key={sid} load={load} open={sock} onData={noop} onResize={noop} surface /></div>}
+      {sid && <div className="tv-pane" data-testid="ct-dock-term"><TermView key={sid} load={load} open={sock} onData={noop} onResize={noop} surface onQuote={quoteTerm(sessionId)} /></div>}
     </div>
   )
 }
