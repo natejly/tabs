@@ -239,6 +239,26 @@ const api: DesktopApi = {
     },
   },
   pluginsRefresh: () => ipcRenderer.invoke('plugins:refresh'),
+  appleSpeech: {
+    available: () => ipcRenderer.invoke('appleSpeech:available'),
+    prepare: (locale) => ipcRenderer.invoke('appleSpeech:prepare', locale),
+    transcribe: (locale, pcm) => ipcRenderer.invoke('appleSpeech:transcribe', locale, pcm),
+    getSettings: () => ipcRenderer.invoke('appleSpeech:getSettings'),
+    setSettings: (patch) => ipcRenderer.invoke('appleSpeech:setSettings', patch),
+  },
+  restartAudioService: () => ipcRenderer.invoke('audio:restartService'),
+  commands: {
+    getSettings: () => ipcRenderer.invoke('commands:getSettings'),
+    setSettings: (patch) => ipcRenderer.invoke('commands:setSettings', patch),
+    status: () => ipcRenderer.invoke('commands:status'),
+    openAccessibility: () => ipcRenderer.invoke('commands:openAccessibility'),
+    callActive: (active) => ipcRenderer.invoke('commands:callActive', active),
+  },
+  dictation: {
+    getSettings: () => ipcRenderer.invoke('dictation:getSettings'),
+    setSettings: (patch) => ipcRenderer.invoke('dictation:setSettings', patch),
+    openAccessibility: () => ipcRenderer.invoke('dictation:openAccessibility'),
+  },
   snapShot: {
     getSettings: () => ipcRenderer.invoke('snapShot:getSettings'),
     setSettings: (patch) => ipcRenderer.invoke('snapShot:setSettings', patch),
