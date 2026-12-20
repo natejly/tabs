@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Button } from '../../ui'
 import { useViewActive } from '../../components/KeepAlive'
 import { TERM_PAGE, singleFlight, takeChunk } from './termbuf'
 import { isTermReport } from './termReport'
@@ -32,7 +33,8 @@ type Xterm = { select(col: number, row: number, len: number): void; clearSelecti
  * Read-only unless `onData` is given (then keystrokes go to it, or to the socket). `onResize` (when given) gets the fitted size.
  * Closing this view is the caller's job and does not stop the session.
  */
-export function TermView({ load, open, onData, onResize, surface, fontSize, screenReader, onReady, onLink, onKey }: { load: (after: number) => Promise<TermPage>; open?: () => Promise<WebSocket>; onData?: (data: string) => void; onResize?: (cols: number, rows: number) => void; /** The coding tab's look (T3's terminal panel): the raised `--surface` for a background and an ANSI palette that reads on the theme, light or dark, following a theme switch. */ surface?: boolean; /** Pixels (T3's 8 to 20). */ fontSize?: number; /** xterm's screen-reader mode: the visible rows, line and caret are announced. */ screenReader?: boolean; /** The pane's handle once the terminal exists (null when it is gone). */ onReady?: (h: TermHandle | null) => void; /** A click on a URL or file path in the output; `system` is set with ⌘/Ctrl held. Without it nothing is linked. */ onLink?: (hit: TermHit, system: boolean) => void; /** A key of the terminal manager (new, close, split, cycle, find): true = taken, the shell never sees it. */ onKey?: (e: KeyboardEvent) => boolean }) {
+export function TermView({ load, open, onData, onResize, surface, fontSize, screenReader, onReady, onLink, onKey, onQuote }: { load: (after: number) => Promise<TermPage>; open?: () => Promise<WebSocket>; onData?: (data: string) => void; onResize?: (cols: number, rows: number) => void; /** The coding tab's look (T3's terminal panel): the raised `--surface` for a background and an ANSI palette that reads on the theme, light or dark, following a theme switch. */ surface?: boolean; /** Pixels (T3's 8 to 20). */ fontSize?: number; /** xterm's screen-reader mode: the visible rows, line and caret are announced. */ screenReader?: boolean; /** The pane's handle once the terminal exists (null when it is gone). */ onReady?: (h: TermHandle | null) => void; /** A click on a URL or file path in the output; `system` is set with ⌘/Ctrl held. Without it nothing is linked. */ onLink?: (hit: TermHit, system: boolean) => void; /** A key of the terminal manager (new, close, split, cycle, find): true = taken, the shell never sees it. */ onKey?: (e: KeyboardEvent) => boolean; /** Selected output can be added to the message box: a small button shows beside a selection. */ onQuote?: (text: string) => void }) {
+  const [picked, setPicked] = useState('')
   const host = useRef<HTMLDivElement>(null)
   const loadRef = useRef(load)
   loadRef.current = load
@@ -238,7 +240,9 @@ export function TermView({ load, open, onData, onResize, surface, fontSize, scre
     })()
     return () => { dead = true; clearInterval(timer); clearTimeout(debounce); cancelAnimationFrame(raf); ro?.disconnect(); mo?.disconnect(); if (ws) { ws.onmessage = null; ws.onclose = null; ws.close() } term?.dispose(); termRef.current = undefined; fitRef.current = undefined; readyRef.current?.(null) }
   }, [])
-  return <div ref={host} className={`code-term${surface ? ' surface' : ''}`} data-testid="code-term" role="log" aria-label="Session terminal" />
+  const div = <div ref={host} className={`code-term${surface ? ' surface' : ''}`} data-testid="code-term" role="log" aria-label="Session terminal" onMouseUp={onQuote ? () => setPicked(termRef.current?.hasSelection() ? termRef.current.getSelection() : '') : undefined} onMouseDown={onQuote ? () => setPicked('') : undefined} />
+  if (!onQuote) return div
+  return <>{div}{picked.trim() && <Button size="sm" variant="secondary" className="tv-quote" icon="chat" onClick={() => { onQuote(picked); setPicked(''); termRef.current?.focus() }}>Add to chat</Button>}</>
 }
 
 /** The links on the logical line (a wrapped line is one) that cross buffer row `y` (1-based). Offsets map to rows by the terminal's width: a wide character shifts them, which only moves the underline. */
