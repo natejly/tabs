@@ -32,6 +32,9 @@ export function LabsPage() {
       <SettingRow setting="general.dev-mode" label={PLAIN.devLabel} desc={PLAIN.devHint}>
         <Switch checked={devMode} label={PLAIN.devLabel} onChange={(v) => { setErr(null); setDevMode(v).catch((e) => setErr(errText(e))) }} />
       </SettingRow>
+      <SettingRow setting="labs.workflows" label="Workflows" desc="Run TypeScript files from the workflows folder as durable runs: each step is saved, so a run picks up where it stopped after a restart. Runs pause while this is off. Files you put in that folder run on this Mac with the same reach as the app, so only add ones you wrote or read.">
+        <Switch checked={settings.workflowsEnabled === true} label="Workflows" onChange={(v) => void patchSettings({ workflowsEnabled: v }).catch(notifyError)} />
+      </SettingRow>
       <SettingRow setting="labs.mcp-gateway" label="MCP gateway (unverified)" desc="Coding sessions reach your URL servers through a loopback address on this Mac, so a server token never lands in an agent config. Needs 'Share MCP servers with coding sessions' on (Settings > Tools).">
         <Switch checked={codeMcp.gateway === true} label="MCP gateway" onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'gateway', v) as never).catch(notifyError)} />
       </SettingRow>
