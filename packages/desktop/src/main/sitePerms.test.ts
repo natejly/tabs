@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SitePermissions } from '@boathouse/protocol'
 import { wantsText } from '../shared/sitePermLabels'
-import { checkAllowed, cleanSitePerms, decide, dismissKey, forgetSite, kindsOf, MAX_DISMISSALS, permOrigin, rememberAnswer, sameOrigin, setSitePerm } from './sitePerms'
+import { checkAllowed, cleanSitePerms, decide, dismissKey, forgetSite, kindsOf, MAX_DISMISSALS, memoryPermStore, permOrigin, rememberAnswer, sameOrigin, screenShareMessage, setSitePerm } from './sitePerms'
 
 const H = 'https://meet.example'
 const ask = (who: 'owner' | 'bot', p: string, d: object = {}, stored = {}, dismissals = {}) => decide(who, p, { requestingUrl: `${H}/room`, ...d }, stored, `${H}/room`, dismissals)
@@ -165,4 +165,23 @@ test('a queued request only runs while the page is still on the origin that aske
   assert.equal(sameOrigin('https://a.example/', 'https://b.example/'), false, 'the page moved on while the request waited behind a prompt')
   assert.equal(sameOrigin('http://a.example/', 'http://a.example/'), false, 'not a secure origin: never prompted')
   assert.equal(sameOrigin(undefined, 'https://a.example/'), false)
+})
+
+// sec-1-11
+test('screen share: names the site, and only a visible secure top page gets the question', () => {
+  assert.equal(screenShareMessage('https://meet.example.com/x', undefined, 'visible'), 'https://meet.example.com wants to share your screen')
+  assert.equal(screenShareMessage('https://meet.example.com/x', 'https://meet.example.com/frame', 'visible'), 'https://meet.example.com wants to share your screen')
+  for (const vis of ['hidden', 'prerender', 'timeout', 'error', undefined, true]) assert.equal(screenShareMessage('https://meet.example.com/', undefined, vis), null, String(vis))
+  assert.equal(screenShareMessage('https://meet.example.com/', 'https://evil.example/', 'visible'), null, 'an embedded frame of another origin')
+  assert.equal(screenShareMessage('http://meet.example.com/', undefined, 'visible'), null, 'not a secure origin')
+  assert.equal(screenShareMessage(undefined, undefined, 'visible'), null)
+})
+
+// sec-2-02
+test('a Private profile keeps its answers in memory: it sees none of the saved site settings and leaves none behind', () => {
+  const a = memoryPermStore(), b = memoryPermStore()
+  assert.deepEqual(a.get(), {})
+  a.set(rememberAnswer(a.get(), 'https://meet.example.com', ['camera'], true))
+  assert.equal(a.get()['https://meet.example.com']?.camera, 'allow')
+  assert.deepEqual(b.get(), {}, 'each store is its own')
 })

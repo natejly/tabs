@@ -42,6 +42,9 @@ const allowSite = (site: string): void => { allow = withPopupAllowed(allowList()
 const blocked = new Map<number, { url: string; site: string; n: number }>()
 const tell = (tab: WebContents, n: number, site = ''): void => { const h = tab.hostWebContents; if (h && !h.isDestroyed()) h.send('web:popup-blocked', { guestId: tab.id, site, count: n }) }
 
+/** True once for a trusted click or key in the last few seconds (the gesture is spent), as a window.open needs. */
+export const takeGesture = (wc: WebContents): boolean => { const ok = gestureActive(gestures.get(wc.id), Date.now()); if (ok) gestures.delete(wc.id); return ok }
+
 let ipcOn = false
 export function installPopupIpc(): void {
   if (ipcOn) return
