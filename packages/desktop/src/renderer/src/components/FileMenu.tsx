@@ -12,7 +12,7 @@ import { Combobox, ContextMenu, Modal, Tip, type MenuItem, Button } from '../ui'
 import { displayName, markdownNotes } from '../lib/uploads'
 import { Icon } from './icons'
 import { usePopOut } from './PopOutButton'
-import { t } from '../../../shared/i18n'
+import { t, localeTag } from '../../../shared/i18n'
 
 export interface FileRef { type: 'file' | 'canvas' | 'doc'; id: string; name: string; /** Canvas only: shows Pin / Unpin. */ pinned?: boolean; version?: number; agentId?: string; ownerKind?: 'crew' | 'section'; kind?: string }
 export type FileAction = 'pin' | 'open' | 'side' | 'popout' | 'rename' | 'duplicate' | 'move' | 'download' | 'export' | 'exportPdf' | 'copy' | 'reveal' | 'history' | 'delete'
@@ -174,7 +174,7 @@ function HistoryDialog({ f, onClose, onDone }: { f: FileRef; onClose(): void; on
       {vs === null && !err ? <p className="hint">{t('Loading…')}</p> : (
         <ul className="list compact">{(vs ?? []).map((v) => (
           <li key={v.version} className="row gap">
-            <span className="tnum">v{v.version}</span><span className="hint grow">{new Date(v.createdAt).toLocaleString()}{v.author ? ` · ${v.author}` : ''}</span>
+            <span className="tnum">v{v.version}</span><span className="hint grow">{new Date(v.createdAt).toLocaleString(localeTag())}{v.author ? ` · ${v.author}` : ''}</span>
             {v.version === f.version ? <span className="badge">{t('Current')}</span> : <Button type="button" onClick={() => restore(v.version)} variant="ghost" size="sm">{t('Restore')}</Button>}
           </li>
         ))}</ul>

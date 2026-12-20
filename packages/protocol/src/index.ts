@@ -178,7 +178,7 @@ export interface ChatPrefs { model?: string; effort?: Effort }
 export interface ChatPrefsView extends ChatPrefs { botModel: string; botEffort: Effort; /** false: this chat's model is on a provider that is no longer connected (turns use the Bot's own). */ usable?: false }
 export interface KeyRule { command: string; key: string; when?: string }
 /** Interface languages: `system` follows the computer; `en-XA` is the pseudo-locale (accented, 30% longer) for spotting untranslated and clipped text. Add a real catalog id here and in desktop shared/i18n/locales.ts. */
-export const UI_LANGUAGES = ['system', 'en', 'en-XA'] as const
+export const UI_LANGUAGES = ['system', 'en', 'es', 'en-XA'] as const
 export type UiLanguage = (typeof UI_LANGUAGES)[number]
 
 export interface Settings {
@@ -2793,6 +2793,10 @@ export interface DesktopApi {
   /** Focus moved into or out of an <iframe> of this window (canvas, html preview): main then forwards the app's shortcuts a frame would swallow (main/appKeys.ts). */
   /** The effective keybindings (id -> chord): main forwards these from pages and shows them in the menu. */
   setChords?(chords: Record<string, string>): void
+  /** What the menu bar needs to know about the window (front tab, layout, sidebar...): main flips labels, checks and enabled flags (main/appMenu.ts MenuState). */
+  /** The macOS Text Replacements (System Settings > Keyboard), for the composer and opted-in prose fields. */
+  textReplacements?(): Promise<{ on?: number; replace?: string; with?: string }[]>
+  menuState?(state: Record<string, unknown>): void
   frameFocus?(inFrame: boolean): void
   /** Open a doc/canvas/file in its own window (one per item; focuses it if open). Desktop only. */
   popOut?(item: PopOutItem): Promise<void>

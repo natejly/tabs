@@ -7,6 +7,7 @@ import { dockFloat, floatTab, setFloatBox, setFloatHost, unfloat, useFloat } fro
 import { tabTitle } from '../lib/tabKinds'
 import type { StageItem } from '../lib/stage'
 import { useCloseItem } from './useCloseItem'
+import { t } from '../../../shared/i18n'
 import './floatpreview.css'
 
 const GRIPS: { at: string; edges: FEdges }[] = [
@@ -26,7 +27,7 @@ function composerReserve(area: HTMLElement): number {
 
 /** A toolbar button that floats this tab over the chat. */
 export function FloatButton({ id }: { id: string }) {
-  return <Button variant="ghost" icon="popout" className="fp-float-btn" aria-label="Float over chat" tip="Float over chat" onClick={() => floatTab(id)} />
+  return <Button variant="ghost" icon="popout" className="fp-float-btn" aria-label={t('Float over chat')} tip="Float over chat" onClick={() => floatTab(id)} />
 }
 
 /**
@@ -73,8 +74,8 @@ export function FloatingPreview({ item }: { item: StageItem }) {
     <div ref={root} className="fp bot-scope" data-testid="floating-preview" role="group" aria-label={`Floating preview: ${tabTitle(item)}`} style={{ ...botStyleOf(bot), ...(box ? { left: box.x, top: box.y, width: box.w, height: box.h } : { visibility: 'hidden' }) }}>
       <div className="fp-head" data-testid="floating-preview-drag" onPointerDown={grab(null)} onDoubleClick={() => dockFloat()}>
         <span className="fp-title truncate">{tabTitle(item)}</span>
-        <Button variant="ghost" size="sm" icon="panel" className="icon" data-testid="floating-preview-dock" aria-label="Dock back to the Stage" tip="Dock back to the Stage" onClick={() => dockFloat()} />
-        <Button variant="ghost" size="sm" icon="x" className="icon" data-testid="floating-preview-close" aria-label="Close tab" tip="Close tab" onClick={() => { unfloat(); close(item.id) }} />
+        <Button variant="ghost" size="sm" icon="panel" className="icon" data-testid="floating-preview-dock" aria-label={t('Dock back to the Stage')} tip="Dock back to the Stage" onClick={() => dockFloat()} />
+        <Button variant="ghost" size="sm" icon="x" className="icon" data-testid="floating-preview-close" aria-label={t('Close tab')} tip="Close tab" onClick={() => { unfloat(); close(item.id) }} />
       </div>
       <div ref={ref} className="fp-body" />
       {GRIPS.map((g) => <div key={g.at} className={`fp-grip fp-${g.at}`} aria-hidden="true" onPointerDown={grab(g.edges)} />)}

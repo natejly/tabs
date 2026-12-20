@@ -13,6 +13,7 @@ import { bannerText, pollUpcoming, POLL_MS } from './lib/upcoming'
 import { Banner, Button } from '../../ui'
 import { useRecorder } from './hooks'
 import { StartMeetingDialog } from './StartMeetingDialog'
+import { t, t as tl } from '../../../../shared/i18n'
 
 const dismissed = new Set<string>() // for this app session; dismissing starts nothing
 
@@ -42,7 +43,7 @@ export function MeetingHost() {
   // ponytail: fixed 300 ms wait for the page to mount; a pending-seek slot if it ever misses.
   useEffect(() => bus_on('meeting:open', (d) => {
     const { id, t } = d as { id: string; t: number }
-    openBeside({ type: 'meeting', id, title: 'Meeting' })
+    openBeside({ type: 'meeting', id, title: tl('Meeting') })
     setTimeout(() => emit('meeting:seek', { id, t }), 300)
   }), [openBeside])
 
@@ -66,7 +67,7 @@ export function MeetingHost() {
     if (!isMock()) return
     const main = agents.find((a) => a.isMain) ?? agents[0]
     ;(window as unknown as { __meetings?: unknown }).__meetings = {
-      dialog: () => recorder.openDialog({ agentId: main?.id, title: 'Weekly sync' }),
+      dialog: () => recorder.openDialog({ agentId: main?.id, title: t('Weekly sync') }),
       close: () => recorder.closeDialog(),
       recording: () => {
         recorder._dev({ phase: 'recording', meeting: { ...MOCK_MEETING, agentId: main?.id ?? '' }, localStart: MOCK_MEETING.startedAt, notes: MOCK_MEETING.notes, segments: MOCK_SEGMENTS, hasThem: true, dialog: null })
@@ -81,7 +82,7 @@ export function MeetingHost() {
       {pick && idle && !r.dialog && (
         <Banner onDismiss={() => { dismissed.add(pick.id); setPick(null) }}>
           {bannerText(pick, Date.now())}{' '}
-          <Button onClick={() => { dismissed.add(pick.id); setPick(null); recorder.openDialog({ title: pick.title, calendarEventId: pick.id, attendees: pick.attendees }) }} variant="primary" size="sm">Take notes</Button>
+          <Button onClick={() => { dismissed.add(pick.id); setPick(null); recorder.openDialog({ title: pick.title, calendarEventId: pick.id, attendees: pick.attendees }) }} variant="primary" size="sm">{t('Take notes')}</Button>
         </Banner>
       )}
       {r.dialog && <StartMeetingDialog init={r.dialog} />}

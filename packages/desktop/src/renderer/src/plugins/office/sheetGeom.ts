@@ -1,3 +1,4 @@
+import { localeTag } from '../../../../shared/i18n'
 // Pure grid maths: offsets, hit testing, keyboard jumps, selection statistics. No DOM, so it is unit tested under node.
 
 /** Prefix sums of `n` sizes: pos[i] is where item i starts, pos[n] the total. */
@@ -68,7 +69,7 @@ export function selectionStats(each: (cb: (v: number | string | boolean | null |
 /** A number as the status bar shows it: no float dust, thousands separators. */
 export function fmtStat(n: number): string {
   if (!Number.isFinite(n)) return String(n)
-  return Number(n.toPrecision(12)).toLocaleString('en-US', { maximumFractionDigits: 6 })
+  return Number(n.toPrecision(12)).toLocaleString(localeTag(), { maximumFractionDigits: 6 })
 }
 
 /** Cells as tab-separated text (rows on lines), the way Excel and Sheets paste. Cells with a tab, newline or quote are quoted. */
