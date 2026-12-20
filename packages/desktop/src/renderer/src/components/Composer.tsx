@@ -53,6 +53,7 @@ import { useGlass } from '../lib/glass'
 import { showToast } from '../lib/toast'
 import { getDraft, setDraft, subscribeDrafts } from '../lib/composerDrafts'
 import { useComposerStash } from './ComposerStash'
+import { t } from '../../../shared/i18n'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
@@ -279,8 +280,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     if (m === mode) return
     // The confirm opens from a menu row that is already gone, so its focus return lands on the page body: put focus back in the composer either way.
     const back = () => requestAnimationFrame(() => area.current?.focus())
-    if (m === 'skip' && !await askConfirm({ title: 'Skip permissions?', body: SKIP_CONFIRM_COPY, confirmLabel: 'Skip permissions', danger: true })) return back()
-    if (m !== 'skip' && needsActConfirmation(mode === 'skip' ? 'act' : chatStep(me, settings.autonomy), m) && !await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' })) return back()
+    if (m === 'skip' && !await askConfirm({ title: t('Skip permissions?'), body: SKIP_CONFIRM_COPY, confirmLabel: t('Skip permissions'), danger: true })) return back()
+    if (m !== 'skip' && needsActConfirmation(mode === 'skip' ? 'act' : chatStep(me, settings.autonomy), m) && !await askConfirm({ title: t('Act on its own?'), body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: t('Turn on') })) return back()
     await updateAgentOptimistic(me, agentId, modePatch(m), { patchAgent, update: api.updateAgent, refresh: refreshAgents })
     back()
   }
@@ -290,7 +291,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     setText('')
     try {
       await c.run(args, {
-        agentId, newChat: isCrew ? () => setToast('A crew room is one continuous chat') : onNewChat, stop: () => api.interrupt(agentId, undefined, isCrew ? undefined : sessionId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Tabs guide' }, agentId),
+        agentId, newChat: isCrew ? () => setToast('A crew room is one continuous chat') : onNewChat, stop: () => api.interrupt(agentId, undefined, isCrew ? undefined : sessionId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: t('Tabs guide') }, agentId),
         meeting: (a) => pluginsOn.includes('meetings') ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast(`Meetings is off. Turn it on in ${SETTINGS_PATHS.meetings}.`),
         aside: (t) => { if (isCrew) return setToast('/btw works in a Bot chat'); void submit({ text: `By the way: ${t}`, images: [], docs: [], mentions: [], messageId: crypto.randomUUID(), queue: false }) },
         plan: async (t) => {
@@ -496,9 +497,9 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const pickRef = useRef(pickPage)
   pickRef.current = pickPage
   const attachItems: MenuItem[] = [
-    { label: 'Attach files…', icon: 'file', onSelect: () => fileInput.current?.click() },
-    ...(window.desktop?.pickFolder ? [{ label: 'Folder…', icon: 'folder' as const, onSelect: () => { void isRemoteServer().then(async (remote) => { if (remote) return setToast('Folders can only be added when the server runs on this computer'); const p = await window.desktop.pickFolder().catch(() => null); if (p) { addToText(folderPathText([p])); area.current?.focus() } }) } }] : []),
-    { label: 'Open pages', icon: 'globe', sub: pages.map((p) => ({ label: pageLabel(p), onSelect: () => pickPage(p.tabId) })) },
+    { label: t('Attach files…'), icon: 'file', onSelect: () => fileInput.current?.click() },
+    ...(window.desktop?.pickFolder ? [{ label: t('Folder…'), icon: 'folder' as const, onSelect: () => { void isRemoteServer().then(async (remote) => { if (remote) return setToast('Folders can only be added when the server runs on this computer'); const p = await window.desktop.pickFolder().catch(() => null); if (p) { addToText(folderPathText([p])); area.current?.focus() } }) } }] : []),
+    { label: t('Open pages'), icon: 'globe', sub: pages.map((p) => ({ label: pageLabel(p), onSelect: () => pickPage(p.tabId) })) },
   ]
   const ready = docs.filter((d) => d.ref)
   const { uploading: docsUploading, failed } = chipState(docs)
@@ -587,7 +588,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
         </Banner>
       )}
       {popup && (
-        <Popover anchor={formRef} onClose={() => setClosed(true)} side="top" align="start" offset={8} role="listbox" sameWidth label={mq ? 'Mention a Bot or crew' : skillMenu ? 'Skills' : 'Commands'} id={listId} takeFocus={false} className="slash-list">
+        <Popover anchor={formRef} onClose={() => setClosed(true)} side="top" align="start" offset={8} role="listbox" sameWidth label={mq ? t('Mention a Bot or crew') : skillMenu ? t('Skills') : t('Commands')} id={listId} takeFocus={false} className="slash-list">
           <div className="slash-opts" onMouseDown={(e) => e.preventDefault() /* the text field keeps focus */}>
             {items.map((it, i) => (
               <div key={it.key} id={`slash-${i}`} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
@@ -597,12 +598,12 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
                 <span className="hint truncate">{it.right}</span>
               </div>
             ))}
-            {mq && !inCrew && <div role="presentation" className="pop-foot hint">Invites a Bot to reply here once</div>}
+            {mq && !inCrew && <div role="presentation" className="pop-foot hint">{t('Invites a Bot to reply here once')}</div>}
           </div>
         </Popover>
       )}
-      {unknown && <div className="hint slash-hint" role="status">Unknown command — press Enter again to send as a message</div>}
-      {waiting && hasContent && !popup && !unknown && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
+      {unknown && <div className="hint slash-hint" role="status">{t('Unknown command — press Enter again to send as a message')}</div>}
+      {waiting && hasContent && !popup && !unknown && <div className="hint slash-hint" role="status">{t('Replying will skip the pending card')}</div>}
       {pasted.chips}
       <ComposerShell
         as="form" barClass="composer-meta" ref={formRef as React.Ref<HTMLElement>} data-toast-clear dragging={dragging}
@@ -615,7 +616,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
         {reply && (
           <div className="reply-chip" role="status">
             <span className="reply-mini">{reply.quote}</span>
-            <button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><Icon name="x" size={10} /></button>
+            <button type="button" aria-label={t('Cancel reply')} onClick={() => setReply(null)}><Icon name="x" size={10} /></button>
           </div>
         )}
         {(images.length > 0 || docs.length > 0) && (
@@ -623,21 +624,21 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
             {docs.map((d) => (
               <span className={`attachment doc${d.error ? ' failed' : ''}`} key={d.key} title={d.error ? `${d.name}: ${d.error}` : d.name} aria-busy={!d.ref && !d.error}>
                 {d.ref
-                  ? <button type="button" className="doc-open" aria-label={`Preview ${displayName(d.name)}`} title="Preview" onClick={() => openInLibrary({ type: 'attachment', id: d.ref!.id, title: d.name, kind: d.kind }, agentId)}><Icon name={ICON[d.kind]} size={14} /></button>
+                  ? <button type="button" className="doc-open" aria-label={`Preview ${displayName(d.name)}`} title={t('Preview')} onClick={() => openInLibrary({ type: 'attachment', id: d.ref!.id, title: d.name, kind: d.kind }, agentId)}><Icon name={ICON[d.kind]} size={14} /></button>
                   : <Icon name={ICON[d.kind]} size={14} />}
                 <span className="doc-text">
                   <span className="truncate">{displayName(d.name)}</span>
                   {d.error ? <span className="error-text" role="alert">{d.error}</span> : <span className="hint tnum">{d.ref ? fmtSize(d.size) : `Uploading ${Math.round(d.progress * 100)}%`}</span>}
                   {!d.ref && !d.error && <progress className="doc-progress" max={1} value={d.progress} aria-label={`Uploading ${displayName(d.name)}`} />}
                 </span>
-                {d.error && <button type="button" className="retry" aria-label={`Retry ${displayName(d.name)}`} onClick={() => { setDocs((cur) => retrying(cur, d.key)); startUpload(d) }}>Retry</button>}
-                <Tip label="Remove" side="top"><button type="button" aria-label={`Remove ${displayName(d.name)}`} onClick={() => removeDoc(d)}><Icon name="x" size={10} /></button></Tip>
+                {d.error && <button type="button" className="retry" aria-label={`Retry ${displayName(d.name)}`} onClick={() => { setDocs((cur) => retrying(cur, d.key)); startUpload(d) }}>{t('Retry')}</button>}
+                <Tip label={t('Remove')} side="top"><button type="button" aria-label={`Remove ${displayName(d.name)}`} onClick={() => removeDoc(d)}><Icon name="x" size={10} /></button></Tip>
               </span>
             ))}
             {images.map((im, i) => (
               <span className="attachment" key={i}>
-                <button type="button" className="annot-open" aria-label={`Draw on attachment ${i + 1}`} title="Draw on picture" onClick={() => setAnnotate(i)}><img alt={`Attachment ${i + 1}`} src={`data:${im.mediaType};base64,${im.dataBase64}`} /></button>
-                <Tip label="Remove" side="top"><button type="button" aria-label={`Remove attachment ${i + 1}`} onClick={() => setImages((c) => c.filter((_, j) => j !== i))}>
+                <button type="button" className="annot-open" aria-label={`Draw on attachment ${i + 1}`} title={t('Draw on picture')} onClick={() => setAnnotate(i)}><img alt={`Attachment ${i + 1}`} src={`data:${im.mediaType};base64,${im.dataBase64}`} /></button>
+                <Tip label={t('Remove')} side="top"><button type="button" aria-label={`Remove attachment ${i + 1}`} onClick={() => setImages((c) => c.filter((_, j) => j !== i))}>
                   <Icon name="x" size={10} />
                 </button></Tip>
               </span>
@@ -649,7 +650,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
         {lengthErr && <div className="attach-error error-text" role="alert">{lengthErr}</div>}
         </>}
         left={<>
-          <Tip label={pages.length ? 'Attach' : 'Attach files'} side="top"><button type="button" className={`btn ghost icon cshell-icon${glass ? ' g-round' : ''}`} aria-label={pages.length ? 'Attach' : 'Attach files'} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
+          <Tip label={pages.length ? t('Attach') : t('Attach files')} side="top"><button type="button" className={`btn ghost icon cshell-icon${glass ? ' g-round' : ''}`} aria-label={pages.length ? t('Attach') : t('Attach files')} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
             onClick={(e) => { if (!pages.length) return fileInput.current?.click(); const r = e.currentTarget.getBoundingClientRect(); setAttachMenu({ x: r.left, y: r.top - 8 }) }}>
             <Icon name="plus" />
           </button></Tip>
@@ -669,10 +670,10 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
             <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className={`send stop cshell-send${glass ? ' g-round accent' : ''}`} aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
           ) : (
           <>
-          {busy && <Tip label={`Answer this as a separate request, alongside the running one (${mac ? '⌘⌥' : 'Ctrl+Alt+'}Enter)`} side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('parallel')}>New request</Button></Tip>}
-          {busy && devMode && <Tip label="Queue for after this turn (Alt+Enter)" side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('queue')}>Queue</Button></Tip>}
-          <Tip label={busy ? `Queues for the running turn's next step (Enter). ${mac ? '⌘' : 'Ctrl+'}Enter sends now.` : 'Send (Enter)'} side="top"><button type="submit" className={`btn primary icon send cshell-send${glass ? ' g-round accent' : ''}`} disabled={halted || uploading || failed || !hasContent || !!lengthErr} aria-busy={uploading}
-              aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
+          {busy && <Tip label={`Answer this as a separate request, alongside the running one (${mac ? '⌘⌥' : 'Ctrl+Alt+'}Enter)`} side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('parallel')}>{t('New request')}</Button></Tip>}
+          {busy && devMode && <Tip label={t('Queue for after this turn (Alt+Enter)')} side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('queue')}>{t('Queue')}</Button></Tip>}
+          <Tip label={busy ? `Queues for the running turn's next step (Enter). ${mac ? '⌘' : 'Ctrl+'}Enter sends now.` : t('Send (Enter)')} side="top"><button type="submit" className={`btn primary icon send cshell-send${glass ? ' g-round accent' : ''}`} disabled={halted || uploading || failed || !hasContent || !!lengthErr} aria-busy={uploading}
+              aria-label={failed ? t('Remove or retry the failed file') : uploading ? t('Uploading attachments') : busy ? t('Send to the running turn') : t('Send')}>
               <Icon name="send" />
             </button></Tip>
           </>
@@ -681,7 +682,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
       >
           <ComposerField
             ref={area} rich={settings.richComposer === true} ariaLabel="Message" ariaControls={popup ? listId : undefined} ariaActivedescendant={popup && items[idx] ? `slash-${idx}` : undefined} value={text} disabled={halted}
-            placeholder={halted ? 'Stopped' : `Message ${agentName.length > 36 ? agentName.slice(0, 35).trimEnd() : agentName}${busy ? `: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : ''}`}
+            placeholder={halted ? t('Stopped') : `Message ${agentName.length > 36 ? agentName.slice(0, 35).trimEnd() : agentName}${busy ? `: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : ''}`}
             onText={(v, c) => { setText(v); setCaret(c); if (v) warm() }}
             onCaret={setCaret}
             onFocus={warm}

@@ -4,6 +4,7 @@ import { terminalsApi } from '../coding/api'
 import { usePanelOpen, usePoll } from '../coding/hooks'
 import { TermView, type TermPage } from '../coding/TermView'
 import { codeApi } from './api'
+import { t } from '../../../../shared/i18n'
 
 /** The session's pty: live websocket + typing when it is an interactive terminal, else the polled read-only scrollback. */
 export function SessionTerm({ id, agentId, live, load, typing = true, surface }: { id: string; agentId: string; live: boolean; load: (after: number) => Promise<TermPage>; /** Keys reach the pty (false = a read-only view). */ typing?: boolean; surface?: boolean }) {
@@ -28,7 +29,7 @@ export function CodeLog({ id }: { id: string }) {
   usePanelOpen()
   const { data: s, err, reload } = usePoll(() => codeApi.session(id), 3000, id)
   const load = useCallback((after: number) => codeApi.term(id, after), [id])
-  if (!s) return <div className="code-page">{err ? <Banner kind="error" onRetry={() => void reload()}>{err}</Banner> : <Spinner label="Loading…" />}</div>
+  if (!s) return <div className="code-page">{err ? <Banner kind="error" onRetry={() => void reload()}>{err}</Banner> : <Spinner label={t('Loading…')} />}</div>
   return (
     <div className="code-page">
       <SessionTerm id={id} agentId={s.agentId} live={s.live} load={load} />

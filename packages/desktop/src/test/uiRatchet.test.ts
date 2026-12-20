@@ -27,7 +27,7 @@ function measure() {
     if (o) outside[f] = o
   }
   const popClasses = new Set<string>()
-  for (const f of files('.css')) for (const m of read(f).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.([a-z][a-z0-9]*(?:-[a-z0-9]+)*-(?:pop|menu))(?![\w-])/g)) popClasses.add(m[1]!)
+  for (const f of files('.css')) for (const m of read(f).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.([a-z][a-z0-9]*(?:-[a-z0-9]+)*-(?:pop|menu))(?![\w-])/g)) if (!m[1]!.startsWith('ui-')) popClasses.add(m[1]!) // `ui-pop` is the Popover primitive's own class (motion.css animates it)
   return { buttons, outside, popClasses: [...popClasses].sort() }
 }
 

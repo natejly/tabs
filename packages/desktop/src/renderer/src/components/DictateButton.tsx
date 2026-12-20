@@ -3,6 +3,7 @@ import { emit, on } from '../lib/bus'
 import { dictateLabel, insertAt, useDictation } from '../lib/dictation'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { Button, Tip } from '../ui'
+import { t } from '../../../shared/i18n'
 import './dictate.css'
 
 /** Whether the Voice plugin is on, i.e. whether message boxes offer dictation. */
@@ -24,8 +25,8 @@ export function DictateButton({ target, className = '', disabled }: { target: st
   const { recording } = useDictation(target)
   const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
   return (
-    <Tip label={recording ? 'Stop and insert the words' : `Dictate (${dictateLabel(mac)})`} side="top">
-      <Button variant="ghost" size="sm" icon="mic" className={`dictate-mic ${className}${recording ? ' on' : ''}`} aria-label={recording ? 'Stop dictation' : 'Dictate'} aria-pressed={recording} disabled={disabled} onClick={() => emit('dictate-toggle', target)} />
+    <Tip label={recording ? t('Stop and insert the words') : `Dictate (${dictateLabel(mac)})`} side="top">
+      <Button variant="ghost" size="sm" icon="mic" className={`dictate-mic ${className}${recording ? ' on' : ''}`} aria-label={recording ? t('Stop dictation') : t('Dictate')} aria-pressed={recording} disabled={disabled} onClick={() => emit('dictate-toggle', target)} />
     </Tip>
   )
 }
@@ -35,5 +36,5 @@ export function DictateStatus({ target }: { target: string }) {
   const { recording, partial } = useDictation(target)
   const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
   if (!recording) return null
-  return <div className="dictate-bar" role="status" aria-label="Recording"><span className="dictate-dot" aria-hidden="true" /><span>{`Listening · ${mac ? '⌘D' : 'Ctrl+D'} to insert · Esc to discard`}</span>{partial && <span className="dictate-partial">{partial}</span>}</div>
+  return <div className="dictate-bar" role="status" aria-label={t('Recording')}><span className="dictate-dot" aria-hidden="true" /><span>{`Listening · ${mac ? '⌘D' : 'Ctrl+D'} to insert · Esc to discard`}</span>{partial && <span className="dictate-partial">{partial}</span>}</div>
 }

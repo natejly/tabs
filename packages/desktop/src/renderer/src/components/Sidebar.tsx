@@ -27,6 +27,8 @@ import { BotCrewmate } from './crewmate/BotCrewmate'
 import { popOutApp } from '../lib/popout'
 import { askConfirm, Avatar, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { botDeleteCopy, crewDeleteCopy } from '../lib/undoDelete'
+import { uiPrefs } from '../lib/uiPrefs'
+import { t } from '../../../shared/i18n'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
@@ -51,10 +53,11 @@ import { useEnterIds } from '../lib/useEnterIds'
 import { useGlass } from '../lib/glass'
 import { mainPreview, setThreads, threadsLoaded, threadsOf, useThreadsTick } from '../lib/threads'
 import { railTime } from '../lib/railTime'
+import { t } from '../../../shared/i18n'
 
 const FOOT: { view: View; label: string; icon: 'library' | 'gear' }[] = [
-  { view: 'library', label: 'Library', icon: 'library' },
-  { view: 'settings', label: 'Settings', icon: 'gear' },
+  { view: 'library', get label() { return t('Library') }, icon: 'library' },
+  { view: 'settings', get label() { return t('Settings') }, icon: 'gear' },
 ]
 
 type TileProps = {
@@ -279,7 +282,7 @@ export function Sidebar() {
   const face = (a: Agent) => <BotCrewmate agent={a} size={glass ? 38 : RAIL_AV} mood={railMood(a, failed(a))} />
   /** Count bubble in the given color: approvals pending, else a plain dot for unread. */
   const bubble = (b: ReturnType<typeof railBubble>, hex: string, noun?: 'unread') => b && (
-    <span className={`rail-count${b === 'dot' ? ' dot' : ''}`} style={{ '--tile-bot': hex } as CSSProperties} role="img" aria-label={b === 'dot' ? 'Unread messages' : noun ? `${b.n} unread` : `${b.n} ${b.n === 1 ? 'approval' : 'approvals'} waiting`}>{b === 'dot' ? '' : b.n}</span>
+    <span className={`rail-count${b === 'dot' ? ' dot' : ''}`} style={{ '--tile-bot': hex } as CSSProperties} role="img" aria-label={b === 'dot' ? t('Unread messages') : noun ? `${b.n} unread` : `${b.n} ${b.n === 1 ? 'approval' : 'approvals'} waiting`}>{b === 'dot' ? '' : b.n}</span>
   )
   const item = (id: string, list: 'pins' | 'rail') => {
     const a = byId.get(id)
@@ -289,14 +292,14 @@ export function Sidebar() {
     const last = glass ? mainPreview(threadsOf(a.id)) : null
     const hex = MATE_COLORS[mateFor(a.id, a.avatar, a.isMain).color]
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names ? a.name : undefined} row={{ name: a.name, preview: a.status === 'idle' ? (last?.text ?? a.role ?? '') : rowWords(st, a.status) ?? agentStatusLabel(a.status), time: railTime(last?.at ?? a.lastActiveAt, now) }} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}${entering.has(a.id) ? ' enter' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)} onFiles={(fs) => dropOn(a.id, fs)}>
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names ? a.name : undefined} row={{ name: a.name, preview: a.status === 'idle' ? (last?.text ?? a.role ?? '') : rowWords(st, a.status) ?? agentStatusLabel(a.status), time: railTime(last?.at ?? a.lastActiveAt, now) }} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}${entering.has(a.id) ? ' enter' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)} onFiles={(fs) => dropFiles(a.id, fs)}>
         <PluginPanels slot="rail-avatar" agentId={a.id} fallback={face(a)} />
         {bubble(railBubble(a, pending[a.id], (unread.has(a.id) || !!a.markedUnread) && !active), hex)}
       </Tile>
     )
   }
   /** Files dropped on a Bot or crew row: open its chat and hand the files to its composer. */
-  const dropOn = (id: string, files: File[]) => { stashDrop(id, files); setView('chat'); select(id); setTimeout(() => emit('attach-files', id), 60) }
+  const dropFiles = (id: string, files: File[]) => { stashDrop(id, files); setView('chat'); select(id); setTimeout(() => emit('attach-files', id), 60) }
   const siteCtx = (p: PinnedSite) => (e: React.MouseEvent) => { e.preventDefault(); setMenu({ kind: 'site', pin: p, x: e.clientX, y: e.clientY }) }
   const siteDrag = (p: PinnedSite): TileProps['drag'] => ({
     start: () => { setTimeout(() => setPinDrag(p.id)) },
@@ -338,7 +341,7 @@ export function Sidebar() {
     const active = view === 'chat' && selectedId === c.id
     return (
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
-        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} row={{ name: c.name, preview: `${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`, time: '' }} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)} onFiles={(fs) => dropOn(c.id, fs)}>
+        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} row={{ name: c.name, preview: `${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`, time: '' }} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)} onFiles={(fs) => dropFiles(c.id, fs)}>
           <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={glass ? 38 : RAIL_FOLDER_AV} /></span>
           {bubble(unread.has(c.id) && !active ? 'dot' : null, 'var(--accent)')} {/* --sec can be near the dark rail ground; the accent reads in both themes */}
         </Tile>
@@ -374,27 +377,27 @@ export function Sidebar() {
   const agentMenu = (m: Extract<Menu, { kind: 'agent' }>): MenuItem[] => {
     const a = m.agent
     const isHome = a === home
-    const newChat: MenuItem = { label: 'Start fresh', icon: 'newchat', onSelect: () => { api.freshSession(a.id).catch(notifyError) } }
-    const edit: MenuItem = { label: 'Bot settings', icon: 'edit', onSelect: () => setEditor({ agent: a }) }
+    const newChat: MenuItem = { label: t('Start fresh'), icon: 'newchat', onSelect: () => { api.freshSession(a.id).catch(notifyError) } }
+    const edit: MenuItem = { label: t('Bot settings'), icon: 'edit', onSelect: () => setEditor({ agent: a }) }
     const unread: MenuItem = { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'bell', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(notifyError) } }
-    const copyId: MenuItem[] = devMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
-    const newWindow: MenuItem[] = window.desktop?.popOut ? [{ label: 'Open in new window', icon: 'panel', onSelect: () => { popOutApp({ type: 'chat', id: a.id, title: a.name }) } }] : []
-    const details: MenuItem = { label: 'Details', icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
+    const copyId: MenuItem[] = devMode ? [{ label: t('Copy ID'), icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
+    const newWindow: MenuItem[] = window.desktop?.popOut ? [{ label: t('Open in new window'), icon: 'panel', onSelect: () => { popOutApp({ type: 'chat', id: a.id, title: a.name }) } }] : []
+    const details: MenuItem = { label: t('Details'), icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
     if (isHome) return [details, edit, unread, newChat, ...newWindow, ...copyId]
     const pinned = layout.pins.includes(a.id)
-    const remove: MenuItem = { label: 'Delete…', icon: 'trash', danger: true, onSelect: () => { void confirmDelete(botDeleteCopy(a.name)).then((ok) => { if (ok) api.deleteAgent(a.id).then(() => { if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) }) } }
+    const remove: MenuItem = { label: t('Delete…'), icon: 'trash', danger: true, onSelect: () => { void confirmDelete(botDeleteCopy(a.name)).then((ok) => { if (ok) api.deleteAgent(a.id).then(() => { if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) }) } }
     return [
       details,
       edit,
       unread,
-      { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => apply(pinned ? unpin(layout, a.id) : pin(layout, a.id)) },
+      { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => { if (pinned && uiPrefs().confirmUnpin) void askConfirm({ title: t('Unpin {v0}?', { v0: a.name }), body: t('It leaves the pinned rows and goes back to the list.'), confirmLabel: t('Unpin') }).then((ok) => { if (ok) apply(unpin(layout, a.id)) }); else apply(pinned ? unpin(layout, a.id) : pin(layout, a.id)) } },
       {
-        label: 'Crews', icon: 'folder' as const, sub: [
+        label: t('Crews'), icon: 'folder' as const, sub: [
           ...st.crews.map((c) => {
             const on = c.memberIds.includes(a.id)
             return { label: c.name, checked: on, onSelect: () => { api.updateCrew(c.id, { memberIds: on ? c.memberIds.filter((m) => m !== a.id) : [...c.memberIds, a.id] }).then(() => api.crews().then(setCrews)).catch(notifyError) } }
           }),
-          { label: 'New crew…', onSelect: () => setNaming([a.id]) },
+          { label: t('New crew…'), onSelect: () => setNaming([a.id]) },
         ],
       },
       newChat,
@@ -402,8 +405,8 @@ export function Sidebar() {
       ...copyId,
       'sep',
       { label: a.hidden ? 'Unhide' : 'Hide from sidebar', icon: 'eyeoff', onSelect: () => { api.updateAgent(a.id, { hidden: !a.hidden }).catch(notifyError) } },
-      ...(a.archived ? [{ label: 'Bring back', icon: 'check' as const, onSelect: () => bringBack(a) }] : [{ label: 'Archive Bot…', icon: 'folder' as const, onSelect: () => setDialog({ kind: 'archive', agent: a }) }]),
-      { label: 'Merge into another Bot…', icon: 'sparkle', onSelect: () => setDialog({ kind: 'merge', agent: a }) },
+      ...(a.archived ? [{ label: t('Bring back'), icon: 'check' as const, onSelect: () => bringBack(a) }] : [{ label: t('Archive Bot…'), icon: 'folder' as const, onSelect: () => setDialog({ kind: 'archive', agent: a }) }]),
+      { label: t('Merge into another Bot…'), icon: 'sparkle', onSelect: () => setDialog({ kind: 'merge', agent: a }) },
       'sep',
       remove,
     ]
@@ -413,16 +416,16 @@ export function Sidebar() {
     const bots = allBots.filter((b) => !b.archived && !b.hidden)
     const home = lastBotId() ?? ownerId // "move back to tabs" lands in the Bot workspace last in front
     const gone = () => { removePin(p.id); unloadSite(p.id) }
-    const unpin: MenuItem = { label: 'Unpin (move back to tabs)', icon: 'pin', onSelect: () => { if (home) sendPinned(p, home, select); else gone() } }
-    const close: MenuItem = { label: 'Close', icon: 'x', danger: true, onSelect: gone }
+    const unpin: MenuItem = { label: t('Unpin (move back to tabs)'), icon: 'pin', onSelect: () => { const go = () => { if (home) sendPinned(p, home, select); else gone() }; if (uiPrefs().confirmUnpin) void askConfirm({ title: t('Unpin this site?'), body: t('It moves back to the tabs.'), confirmLabel: t('Unpin') }).then((ok) => { if (ok) go() }); else go() } }
+    const close: MenuItem = { label: t('Close'), icon: 'x', danger: true, onSelect: gone }
     return [
-      { label: 'Open', icon: 'globe', onSelect: () => openPin(p) },
-      { label: 'Reload', icon: 'routines', onSelect: () => { if (webBarOf(itemId)) webBarOf(itemId)!.act.reload(); else openPin(p) } },
-      { label: 'Copy link', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(p.url).then(() => say('Link copied')).catch(() => {}) } },
-      { label: 'Rename…', icon: 'edit', onSelect: () => setRenamingSite(p.id) },
+      { label: t('Open'), icon: 'globe', onSelect: () => openPin(p) },
+      { label: t('Reload'), icon: 'routines', onSelect: () => { if (webBarOf(itemId)) webBarOf(itemId)!.act.reload(); else openPin(p) } },
+      { label: t('Copy link'), icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(p.url).then(() => say('Link copied')).catch(() => {}) } },
+      { label: t('Rename…'), icon: 'edit', onSelect: () => setRenamingSite(p.id) },
       ...(bots.length ? [
-        { label: 'Ask a Bot about this page', icon: 'chat' as const, sub: bots.map((b) => ({ label: b.name, onSelect: () => { void askPinned(p, b.id, select, say) } })) },
-        { label: 'Send to a Bot\u2019s workspace', icon: 'bot' as const, sub: bots.map((b) => ({ label: b.name, onSelect: () => sendPinned(p, b.id, select) })) },
+        { label: t('Ask a Bot about this page'), icon: 'chat' as const, sub: bots.map((b) => ({ label: b.name, onSelect: () => { void askPinned(p, b.id, select, say) } })) },
+        { label: t('Send to a Bot’s workspace'), icon: 'bot' as const, sub: bots.map((b) => ({ label: b.name, onSelect: () => sendPinned(p, b.id, select) })) },
       ] : []),
       'sep',
       unpin,
@@ -444,12 +447,12 @@ export function Sidebar() {
           }).catch(resync) })
       },
     }
-    const remove: MenuItem = { danger: true, label: 'Delete crew…', icon: 'trash', onSelect: () => { void confirmDelete(crewDeleteCopy(c.name, n, true)).then((ok) => { if (ok) api.deleteCrew(c.id, true).then(() => { if (selectedId === c.id) navigate('chat'); resync() }).catch(resync) }) } }
+    const remove: MenuItem = { danger: true, label: t('Delete crew…'), icon: 'trash', onSelect: () => { void confirmDelete(crewDeleteCopy(c.name, n, true)).then((ok) => { if (ok) api.deleteCrew(c.id, true).then(() => { if (selectedId === c.id) navigate('chat'); resync() }).catch(resync) }) } }
     return [
-      { label: 'Details', icon: 'info', onSelect: () => { select(c.id); showDetails(c.id) } },
-      { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(c.id) },
-      { label: 'Color', icon: 'sparkle', sub: CREW_COLORS.map((col) => ({ label: COLOR_LABEL[col], checked: col === c.color, onSelect: () => { api.updateCrew(c.id, { color: col }).catch(notifyError) } })) },
-      { label: 'Crew settings…', icon: 'settings', onSelect: () => setSettingsId(c.id) },
+      { label: t('Details'), icon: 'info', onSelect: () => { select(c.id); showDetails(c.id) } },
+      { label: t('Rename'), icon: 'edit', onSelect: () => setRenaming(c.id) },
+      { label: t('Color'), icon: 'sparkle', sub: CREW_COLORS.map((col) => ({ label: COLOR_LABEL[col], checked: col === c.color, onSelect: () => { api.updateCrew(c.id, { color: col }).catch(notifyError) } })) },
+      { label: t('Crew settings…'), icon: 'settings', onSelect: () => setSettingsId(c.id) },
       'sep',
       ungroup,
       remove,
@@ -498,22 +501,22 @@ export function Sidebar() {
   const remote = useRemoteServers(settings?.plugins?.sshenv?.enabled === true)
   const upd = summarize(useDesktopUpdate(), useProviderUpdates().state, remoteBehind(remote.state))
   const footerAll: { id: FooterLinkId; label: string; icon: 'pr' | 'issue' | 'usage'; open(): void }[] = [
-    { id: 'prs', label: 'Pull requests', icon: 'pr', open: () => { const id = ownerId; if (!id) return; setView('chat'); select(id); setTimeout(() => openItem({ kind: 'pulls', ref: 'all', botId: id, title: 'Pull requests' }, { beside: true }), 60) } },
+    { id: 'prs', label: t('Pull requests'), icon: 'pr', open: () => { const id = ownerId; if (!id) return; setView('chat'); select(id); setTimeout(() => openItem({ kind: 'pulls', ref: 'all', botId: id, title: t('Pull requests') }, { beside: true }), 60) } },
     // Issues is its own package (P79): the link shows once that page registers its tab kind.
-    ...(tabKindOf('issues') ? [{ id: 'issues' as const, label: 'Issues', icon: 'issue' as const, open: () => { const id = ownerId; if (!id) return; setView('chat'); select(id); setTimeout(() => openItem({ kind: 'issues', ref: 'all', botId: id, title: 'Issues' }, { beside: true }), 60) } }] : []),
-    { id: 'usage', label: 'Usage', icon: 'usage', open: () => navigate('usage') },
+    ...(tabKindOf('issues') ? [{ id: 'issues' as const, label: t('Issues'), icon: 'issue' as const, open: () => { const id = ownerId; if (!id) return; setView('chat'); select(id); setTimeout(() => openItem({ kind: 'issues', ref: 'all', botId: id, title: t('Issues') }, { beside: true }), 60) } }] : []),
+    { id: 'usage', label: t('Usage'), icon: 'usage', open: () => navigate('usage') },
   ]
   const footer = footerAll.filter((l) => !footerHidden.includes(l.id))
   const shownPins = model.pinned.length > 0 || !!dragId
   return (
-    <nav className="rail" aria-label="Main" {...sidebarFolderDrop({ botId: selectedId ?? agents[0]?.id, open: (b) => { select(b); navigate('chat') }, say })}>
+    <nav className="rail" aria-label={t('Main')} {...sidebarFolderDrop({ botId: selectedId ?? agents[0]?.id, open: (b) => { select(b); navigate('chat') }, say })}>
       <RailResizer />
       {glass && (
         <div className="rail-glass-head">
-          <button className="g-round lg rail-new" aria-label="New Bot" title="New Bot" onClick={() => setEditor({})}><Icon name="plus" size={16} /></button>
+          <button className="g-round lg rail-new" aria-label={t('New Bot')} title={t('New Bot')} onClick={() => setEditor({})}><Icon name="plus" size={16} /></button>
           <div className="g-capsule rail-search">
             <Icon name="search" size={14} />
-            <input value={q} placeholder="Search" aria-label="Search Bots" onChange={(e) => setQ(e.target.value)}
+            <input value={q} placeholder={t('Search')} aria-label={t('Search Bots')} onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') { e.stopPropagation(); setQ(''); e.currentTarget.blur() }
                 else if (e.key === 'ArrowDown') { e.preventDefault(); document.querySelector<HTMLElement>('.rail .rail-scroll [data-nav-item]')?.focus() }
@@ -523,15 +526,15 @@ export function Sidebar() {
       )}
       <div className="rail-scroll" onKeyDown={arrows}>
         {shownPins && (
-          <div className={`rail-pins rail-group${over?.id === 'pin' ? ' over' : ''}${model.pinned.length === 0 ? ' empty' : ''}`} {...pinZone} role="group" aria-label="Pinned">
+          <div className={`rail-pins rail-group${over?.id === 'pin' ? ' over' : ''}${model.pinned.length === 0 ? ' empty' : ''}`} {...pinZone} role="group" aria-label={t('Pinned')}>
             {model.pinned.length === 0 ? <span className="rail-pin-hint"><Icon name="pin" size={14} /></span> : model.pinned.map((id) => item(id, 'pins'))}
           </div>
         )}
         {model.crews.length > 0 && (
-          <div className="rail-group" role="group" aria-label="Crews">{model.crews.map((t) => crewTile(t.crew, t.memberIds))}</div>
+          <div className="rail-group" role="group" aria-label={t('Crews')}>{model.crews.map((t) => crewTile(t.crew, t.memberIds))}</div>
         )}
         {recentIds.length > 0 && (
-          <div className="rail-group" role="group" aria-label={devMode ? 'Recent' : 'Bots'}>{recentIds.map((id) => item(id, 'rail'))}</div>
+          <div className="rail-group" role="group" aria-label={devMode ? t('Recent') : t('Bots')}>{recentIds.map((id) => item(id, 'rail'))}</div>
         )}
         {unlisted.length > 0 && (
           <Tile id="hidden" label={`Hidden, ${unlisted.length}`} tip={`Hidden · ${unlisted.length} Bots (click to ${hiddenOpen ? 'collapse' : 'expand'})`} active={hiddenOpen} row={{ name: 'Hidden', preview: `${unlisted.length} Bots`, time: '' }} className="rail-bench" onClick={() => setHiddenOpen((o) => !o)}>
@@ -547,7 +550,7 @@ export function Sidebar() {
       </div>
       <div className="rail-sites-dock" onKeyDown={arrows}>{/* a fixed section: opening a site never scrolls the Bots */}
         {(pins.length > 0 || tabDrag) && (
-          <div className={`rail-group rail-sites${pins.length === 0 ? ' empty' : ''}${pinOver?.id === 'drop' ? ' over' : ''}`} role="group" aria-label="Pinned sites"
+          <div className={`rail-group rail-sites${pins.length === 0 ? ' empty' : ''}${pinOver?.id === 'drop' ? ' over' : ''}`} role="group" aria-label={t('Pinned sites')}
             onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setPinOver({ id: 'drop', zone: 'after' }) } }}
             onDragLeave={() => setPinOver((o) => (o?.id === 'drop' ? null : o))}
             onDrop={(e) => { const id = e.dataTransfer.getData(BS_MIME); setPinOver(null); const it = stageGet().items.find((i) => i.id === id); if (!it || it.kind !== 'web' || isFileRef(it.ref) || !webUrlOf(it.ref)) return; e.preventDefault(); pinTab(it) }}>
@@ -558,25 +561,25 @@ export function Sidebar() {
       <HostPressureNotice />
       <div className="rail-nav">
         {navBtn(FOOT[0]!)}
-        {!glass && <Tile id="more" shortcut="new" label="Search" tip={`Search · ${kbd}`} onClick={() => emit('omnibox')}><DuoIcon name="search" /></Tile>}
+        {!glass && <Tile id="more" shortcut="new" label={t('Search')} tip={`Search · ${kbd}`} onClick={() => emit('omnibox')}><DuoIcon name="search" /></Tile>}
         {navBtn(FOOT[1]!)}
         {footer.map((l) => (
           <Tile key={l.id} label={l.label} active={false} row={{ name: l.label }} className="rail-nav-row" onClick={l.open} onContextMenu={(e) => { e.preventDefault(); setMenu({ kind: 'footer', id: l.id, x: e.clientX, y: e.clientY }) }}><DuoIcon name={l.icon} /></Tile>
         ))}
-        {upd.show && <Tile label="Update" tip="Update Tabs, your coding CLIs and your remote servers" active={false} row={{ name: 'Update' }} className="rail-nav-row" onClick={() => setUpdating(true)}><DuoIcon name="update" /></Tile>}
+        {upd.show && <Tile label={t('Update')} tip="Update Tabs, your coding CLIs and your remote servers" active={false} row={{ name: 'Update' }} className="rail-nav-row" onClick={() => setUpdating(true)}><DuoIcon name="update" /></Tile>}
         <PluginPanels slot="rail-nav" />
       </div>
       {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : menu.kind === 'site' ? siteMenu(menu) : menu.kind === 'footer' ? [{ label: `Hide ${FOOTER_LINKS.find((l) => l.id === menu.id)?.label ?? 'link'}`, icon: 'x', onSelect: () => setFooterHidden(menu.id, true) }] : crewMenu(menu)} />}
       {renamingCrew && (
-        <NamePop anchor={renamingCrew.id} label="Crew name" initial={renamingCrew.name} saveOnBlur onDone={() => setRenaming(null)}
+        <NamePop anchor={renamingCrew.id} label={t('Crew name')} initial={renamingCrew.name} saveOnBlur onDone={() => setRenaming(null)}
           onSubmit={(n) => { void api.updateCrew(renamingCrew.id, { name: n }).catch(notifyError) }} />
       )}
       {renamingBot && agents.some((a) => a.id === renamingBot) && (
-        <NamePop anchor={renamingBot} label="Bot name" initial={agents.find((a) => a.id === renamingBot)!.name} saveOnBlur onDone={() => setRenamingBot(null)}
+        <NamePop anchor={renamingBot} label={t('Bot name')} initial={agents.find((a) => a.id === renamingBot)!.name} saveOnBlur onDone={() => setRenamingBot(null)}
           onSubmit={(n) => { api.updateAgent(renamingBot, { name: n }).catch(notifyError) }} />
       )}
       {renamingSite && pins.some((p) => p.id === renamingSite) && (
-        <NamePop anchor={renamingSite} label="Site name" initial={pinLabel(pins.find((p) => p.id === renamingSite)!)} saveOnBlur onDone={() => setRenamingSite(null)} onSubmit={(n) => renamePin(renamingSite, n)} />
+        <NamePop anchor={renamingSite} label={t('Site name')} initial={pinLabel(pins.find((p) => p.id === renamingSite)!)} saveOnBlur onDone={() => setRenamingSite(null)} onSubmit={(n) => renamePin(renamingSite, n)} />
       )}
       {naming && <NewCrew preselect={naming} onClose={() => setNaming(null)} />}
       {updating && <UpdateEverything onClose={() => { setUpdating(false); void remote.reload() }} />}

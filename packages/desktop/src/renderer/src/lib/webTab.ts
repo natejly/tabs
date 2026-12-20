@@ -134,8 +134,9 @@ export function openFromOmnibox(botId: string, url: string, open: 'tab' | 'backg
   popOutApp({ type: 'web', id: t.ref, kind: botId, title: t.title })
 }
 
-/** New window / New private window: a blank page in a window of its own, in the default profile or Private. A private window keeps every tab opened in it private (lib/webProfiles.ts inPrivateWindow). */
-export function openBrowserWindow(botId: string, priv: boolean): boolean {
-  const t = newWebTab(botId, undefined, priv ? PRIVATE_PROFILE : undefined)
-  return popOutApp({ type: 'web', id: t.ref, kind: botId, title: priv ? 'Private window' : t.title })
+/** New window / New private window: a blank page (or `url`) in a window of its own, in the default profile or `profile` (true or Private: Private). A private window keeps every tab opened in it private (lib/webProfiles.ts inPrivateWindow). */
+export function openBrowserWindow(botId: string, profile: boolean | string, url?: string): boolean {
+  const id = profile === true ? PRIVATE_PROFILE : profile === false ? undefined : profile
+  const t = newWebTab(botId, url, id)
+  return popOutApp({ type: 'web', id: t.ref, kind: botId, title: id === PRIVATE_PROFILE ? 'Private window' : t.title })
 }

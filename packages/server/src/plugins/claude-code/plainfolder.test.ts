@@ -14,7 +14,7 @@ import { mem } from './memory.js'
 import { addRepo, redetect, resolveBotRepo, vcsOf } from './repos.js'
 import { NO_CHECKPOINTS, canCheckpoint } from './checkpoint.js'
 import { remote } from './remotespawn.js'
-import { create, measure, noticeText, stop } from './runner.js'
+import { create, measure, noticeText, settled, stop } from './runner.js'
 import { CAP, diffSnaps, parseRemote, remoteCmd, snapLocal } from './snapshot.js'
 import { config, sessions, type Rec } from './store.js'
 
@@ -149,6 +149,7 @@ test('a plain folder always starts in place, with no git call, and measures file
     assert.equal(fake.fakes[0]!.options.cwd, d)
     // the turn-start listing was taken when the turn began; edits after it show at the end-of-turn measure
     const live = sessions(ctx).get(rec.id)!
+    await settled(rec.id); await measure(ctx, live) // since P09 the end-of-turn measure can land after idle and move the baseline; take our own, then edit
     put(d, 'new.txt'); put(d, 'keep.txt', 'kkkk'); fs.rmSync(path.join(d, 'gone.txt'))
     const m = await measure(ctx, live)
     assert.deepEqual(m.result?.plain, { added: 1, changed: 1, deleted: 1 })

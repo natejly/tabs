@@ -8,6 +8,7 @@ import { grantScreen, requestTakeover } from './screen'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
 import { Checkbox } from '../../ui'
 import { useViewActive } from '../../components/KeepAlive'
+import { t } from '../../../../shared/i18n'
 
 const HANDOFF: Record<string, string> = { login: 'Sign-in', '2fa': 'Verification code', captcha: 'Captcha', payment: 'Payment', help: 'Help' }
 
@@ -17,8 +18,8 @@ function NewFiles({ data, state, act }: WidgetProps) {
   const [sel, setSel] = useState<Set<number>>(new Set())
   const names = files.slice(0, 4).map((f) => displayName(f.name, 40)).join(', ') + (files.length > 4 ? ` and ${files.length - 4} more` : '')
   return (
-    <Card label="New files">
-      <Row><Icon name="terminal" size={14} /><span className="wg-meta-line">{files.length} new file{files.length === 1 ? '' : 's'} in {String(data?.bot ?? 'the')}’s computer: {names}</span></Row>
+    <Card label={t('New files')}>
+      <Row><Icon name="terminal" size={14} /><span className="wg-meta-line">{t('{length} new file{v1} in {v2}’s computer: {names}', { length: files.length, v1: files.length === 1 ? '' : 's', v2: String(data?.bot ?? 'the'), names })}</span></Row>
       {picking && files.map((f, i) => (
         <Checkbox key={f.path} className="wg-task" checked={sel.has(i)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n })} label={<><span className="truncate grow">{displayName(f.name, 60)}</span><Meta>{fmtSize(f.size)}</Meta></>} />
       ))}
@@ -26,14 +27,14 @@ function NewFiles({ data, state, act }: WidgetProps) {
         <Actions>
           {picking ? (
             <>
-              <ActionButton primary label="Deliver selected" disabled={!sel.size} onClick={() => void act('pick', { sel: [...sel].join(',') })} />
-              <ActionButton label="Back" onClick={() => setPicking(false)} />
+              <ActionButton primary label={t('Deliver selected')} disabled={!sel.size} onClick={() => void act('pick', { sel: [...sel].join(',') })} />
+              <ActionButton label={t('Back')} onClick={() => setPicking(false)} />
             </>
           ) : (
             <>
-              <ActionButton primary label="Deliver all" onClick={() => void act('deliverAll')} />
-              <ActionButton label="Pick…" onClick={() => setPicking(true)} />
-              <ActionButton label="Dismiss" onClick={() => void act('dismiss')} />
+              <ActionButton primary label={t('Deliver all')} onClick={() => void act('deliverAll')} />
+              <ActionButton label={t('Pick…')} onClick={() => setPicking(true)} />
+              <ActionButton label={t('Dismiss')} onClick={() => void act('dismiss')} />
             </>
           )}
         </Actions>
@@ -65,7 +66,7 @@ function HandoffShot({ id, onOpen }: { id: string; onOpen: () => void }) {
     return () => { off = true; clearInterval(t); if (cur) URL.revokeObjectURL(cur) }
   }, [id, viewActive])
   if (!url) return null
-  return <button type="button" className="wg-shot" onClick={onOpen} aria-label="Take control of the screen"><img src={url} alt="The bot's screen" /></button>
+  return <button type="button" className="wg-shot" onClick={onOpen} aria-label={t('Take control of the screen')}><img src={url} alt={t('The bot\'s screen')} /></button>
 }
 
 function Handoff({ data, state, act }: WidgetProps) {
@@ -73,15 +74,15 @@ function Handoff({ data, state, act }: WidgetProps) {
   const take = () => { grantScreen(id); requestTakeover(id); requestPane('Computer'); emit('take-control', id) }
   const reason = HANDOFF[String(data?.reason ?? '')] ?? 'Help'
   return (
-    <Card label="Needs you">
+    <Card label={t('Needs you')}>
       <Row><strong className="wg-title">{reason}</strong></Row>
       <Row><span className="wg-meta-line">{String(data?.message ?? '')}</span></Row>
       {state === 'active' && id && <HandoffShot id={id} onOpen={take} />}
       {state === 'active' && (
         <Actions>
-          <ActionButton primary label="Open screen" onClick={() => { grantScreen(id); requestPane('Computer') }} />
-          <ActionButton label="Take control" onClick={take} />
-          <ActionButton label="Cancel" onClick={() => void act('cancel')} />
+          <ActionButton primary label={t('Open screen')} onClick={() => { grantScreen(id); requestPane('Computer') }} />
+          <ActionButton label={t('Take control')} onClick={take} />
+          <ActionButton label={t('Cancel')} onClick={() => void act('cancel')} />
         </Actions>
       )}
     </Card>
