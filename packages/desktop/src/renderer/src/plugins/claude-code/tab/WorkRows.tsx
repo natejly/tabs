@@ -6,6 +6,7 @@ import { ProviderLogo } from '../../../components/ProviderLogo'
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, type IconName } from '../../../components/icons'
 import { Button, useNow } from '../../../ui'
+import { useApp } from '../../../context'
 import { capped, visible } from './clean'
 import { PlainMarkdown } from './PlainMarkdown'
 import { DiffOpen } from './diffNav'
@@ -174,6 +175,7 @@ export function FoldRow({ label, calls, children }: { label: string; /** Tool ca
   )
 }
 
+const LIST_MAX = 5
 const STATUS: Record<Work['status'], string> = { running: 'Running', ok: 'Completed', error: 'Failed', stopped: 'Stopped' }
 
 /** The model a subagent runs on, as a small muted label with its maker's logo (the composer chip's idiom). A guess is marked: the Agent call's own `model` until the first message, the main session's when nothing says. */
@@ -190,7 +192,7 @@ export function SubagentModel({ w, inherited, engine, known, catalog }: { w: Wor
 }
 
 /** The subagent's avatar: its mark while it works, a green check when done, a red cross when it failed, a stop glyph when it was cut off. The check pops once, only when the finish is seen live (a settled transcript opening does not replay it). */
-function AgentAvatar({ w, engine }: { w: Work; engine?: string }) {
+export function AgentAvatar({ w, engine }: { w: Work; engine?: string }) {
   const seenRunning = useRef(w.status === 'running')
   if (w.status === 'running') seenRunning.current = true
   const pop = seenRunning.current && w.status === 'ok'
@@ -199,8 +201,11 @@ function AgentAvatar({ w, engine }: { w: Work; engine?: string }) {
 }
 
 /** A subagent as a compact card; what it did opens inline beneath it (there is no child-thread pane here). */
-export function AgentCard({ w, children, live, inGroup, engine, inherited, known, catalog }: { known?: readonly string[]; catalog?: readonly { id: string; label: string }[]; /** The main session's model: what a subagent that names none runs on. */ inherited?: string; w: Work; children?: (items: Item[]) => ReactNode; live: boolean; /** Codex's subagents wear the terminal glyph, not Claude's spark. */ engine?: string; /** A row of a subagent group: the status is spelled out on the right (nothing for a finished one). */ inGroup?: boolean }) {
+export function AgentCard({ w, children, live, inGroup, engine, inherited, known, catalog, onOpen }: { /** Opens the subagent as its own tab (the default click, or the other one: Settings > Chat > Opening subagents). */ onOpen?(w: Work): void; known?: readonly string[]; catalog?: readonly { id: string; label: string }[]; /** The main session's model: what a subagent that names none runs on. */ inherited?: string; w: Work; children?: (items: Item[]) => ReactNode; live: boolean; /** Codex's subagents wear the terminal glyph, not Claude's spark. */ engine?: string; /** A row of a subagent group: the status is spelled out on the right (nothing for a finished one). */ inGroup?: boolean }) {
   const [open, setOpen] = useState(false)
+  const { settings } = useApp()
+  const toTab = settings.subagentClick !== 'main'
+  const click = (alt: boolean) => { if (onOpen && toTab !== alt) onOpen(w); else setOpen((v) => !v) } // ⌘/Ctrl-click or middle-click: the other way
   const running = w.status === 'running' // a launched background agent runs on after the turn: timeline already marks the cut-off ones stopped
   const now = useNow(1000, running)
   const end = w.end ?? (running ? now : undefined)
@@ -211,7 +216,7 @@ export function AgentCard({ w, children, live, inGroup, engine, inherited, known
   const sub = w.status === 'running' ? (kids.findLast((k) => k.tone !== 'thought')?.label ?? 'Working') : w.status === 'error' ? `Failed${reason ? `: ${reason}` : ''}` : [w.status === 'ok' ? 'Done' : 'Stopped', steps ? `${steps} ${steps === 1 ? 'step' : 'steps'}` : '', took].filter(Boolean).join(' \u00b7 ')
   return (
     <div className="tl-agent" data-testid="tl-agent" {...(w.status === 'running' ? { 'data-agent-running': '' } : {})}>
-      <Button variant="ghost" className="tl-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)} disabled={!kids.length && !w.detail}>
+      <Button variant="ghost" className="tl-agent-head" aria-expanded={open} onClick={(e) => click(e.metaKey || e.ctrlKey)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); click(true) } }} disabled={!onOpen && !kids.length && !w.detail}>
         <AgentAvatar w={w} engine={engine} />
         <span className="tl-agent-main"><span className="tl-agent-line"><span className="tl-agent-title truncate">{visible(w.label)}</span><SubagentModel w={w} inherited={inherited} engine={engine} known={known} catalog={catalog} /></span><span className={`tl-agent-sub truncate${w.status === 'error' ? ' bad' : ''}`}>{visible(sub)}{w.status === 'running' && kids.length ? ` \u00b7 ${kids.length} ${kids.length === 1 ? 'step' : 'steps'}` : ''}</span></span>
         {w.status === 'running' && took ? <span className="tl-agent-time tnum">{took}</span> : null}
@@ -223,8 +228,9 @@ export function AgentCard({ w, children, live, inGroup, engine, inherited, known
 }
 
 /** Subagents launched side by side as one card (T3's V2SubagentGroup): stacked avatars, "N subagents", the counts, a live clock and a chevron; a row per child inside. */
-export function AgentGroup({ g, children, live, engine, inherited, known, catalog }: { inherited?: string; known?: readonly string[]; catalog?: readonly { id: string; label: string }[]; g: Extract<Item, { kind: 'agents' }>; children?: (items: Item[]) => ReactNode; live: boolean; engine?: string }) {
+export function AgentGroup({ g, children, live, engine, inherited, known, catalog, onOpen }: { onOpen?(w: Work): void; inherited?: string; known?: readonly string[]; catalog?: readonly { id: string; label: string }[]; g: Extract<Item, { kind: 'agents' }>; children?: (items: Item[]) => ReactNode; live: boolean; engine?: string }) {
   const [open, setOpen] = useState(false)
+  const [all, setAll] = useState(false) // T3's Show more / Show less on a long list of subagents
   const running = g.active
   const now = useNow(1000, running)
   const end = g.end ?? (running ? now : undefined)
@@ -241,7 +247,7 @@ export function AgentGroup({ g, children, live, engine, inherited, known, catalo
         {end !== undefined ? <span className="tl-agent-time tnum">{duration(end - g.at)}</span> : null}
         <span className={`tl-chev down${open ? ' open' : ''}`}><Icon name="chevronDown" size={14} /></span>
       </Button>
-      <Collapse open={open} lazy><div className="tl-agent-list">{g.agents.map((a) => <AgentCard key={a.seq} w={a} live={live} inGroup engine={engine} inherited={inherited} known={known} catalog={catalog} children={children} />)}</div></Collapse>
+      <Collapse open={open} lazy><div className="tl-agent-list">{(all ? g.agents : g.agents.slice(0, LIST_MAX)).map((a) => <AgentCard key={a.seq} w={a} live={live} inGroup engine={engine} inherited={inherited} known={known} catalog={catalog} onOpen={onOpen} children={children} />)}{g.agents.length > LIST_MAX && <Button variant="ghost" size="sm" className="tl-more" data-testid="tl-agents-more" onClick={() => setAll((v) => !v)}>{all ? 'Show less' : `Show ${g.agents.length - LIST_MAX} more`}</Button>}</div></Collapse>
     </div>
   )
 }

@@ -79,6 +79,7 @@ const patchSchema = z
     toolCallFilter: z.enum(['all', 'failures', 'zen']),
     sendShortcut: z.enum(['enter', 'modMultiline', 'mod']),
     followUpDefault: z.enum(['steer', 'queue']),
+    subagentClick: z.enum(['tab', 'main']),
     resizeImages: z.boolean(),
     slashSkills: z.boolean(),
     openAtLastMessage: z.boolean(),
