@@ -1123,6 +1123,7 @@
  "Decisions": "Decisiones",
  "Decline": "Rechazar",
  "Default": "Predeterminada",
+ "Default (Inter)": "Predeterminada (Inter)",
  "Default Bot for meeting notes": "Bot predeterminado para las notas de reuniones",
  "Default Bot for sessions started here": "Bot predeterminado para las sesiones iniciadas aquí",
  "Default account": "Cuenta predeterminada",
@@ -1467,7 +1468,7 @@
  "Folder path": "Ruta de la carpeta",
  "Folder to show": "Carpeta que mostrar",
  "Folders": "Carpetas",
- "Folders you used with Claude Code or Codex. Active in the last 30 days with three or more conversations are ticked.": "Carpetas que usaste con Claude Code o Codex. Se marcan las activas en los últimos 30 días con tres o más conversaciones.",
+ "Folders you used with Claude Code or Codex. Active in the last 30 days with three or more conversations are ticked. Only the folders are added.": "Carpetas que usaste con Claude Code o Codex. Se marcan las activas en los últimos 30 días con tres o más conversaciones. Solo se añaden las carpetas.",
  "Folder…": "Carpeta…",
  "Follow": "Seguir",
  "Follow Language": "Seguir el idioma",
@@ -5030,11 +5031,5 @@
  "− is the Bot's version (v{version}), + is yours. Keep mine saves yours on top of it.": "− es la versión del Bot (v{version}), + es la tuya. Conservar lo mío guarda la tuya encima.",
  "⋯ {n} unchanged line{v1}": "⋯ {n} línea{v1} sin cambios",
  "⋯ {skip} unchanged line{v1}": "⋯ {skip} línea{v1} sin cambios",
- "⌘/Ctrl+Enter for multi-line": "⌘/Ctrl+Intro para varias líneas",
- "Also import their 10 most recent conversations (kept as stopped, owner-only threads; nothing runs)": "Importar también sus 10 conversaciones más recientes (se guardan como hilos detenidos, solo del propietario; no se ejecuta nada)",
- "Ink": "Tinta",
- "Issued by": "Emitido por",
- "SHA-256 fingerprint": "Huella SHA-256",
- "Valid from": "Válido desde",
- "Valid until": "Válido hasta"
+ "⌘/Ctrl+Enter for multi-line": "⌘/Ctrl+Intro para varias líneas"
 }
