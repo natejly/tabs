@@ -1,0 +1,75 @@
+import type { AppRow, MissionView } from '@boathouse/protocol'
+import { useCallback, useEffect, useState } from 'react'
+import { api } from '../../api'
+import { useEvents } from '../../useEvents'
+import { ErrorBanner, Sec } from '../../pages/common'
+import { Button } from '../../ui'
+import { ActionButton, Chip, Meta, Row } from '../../widgets/kit'
+import { controls, NEED_ACTIONS, progress, sortMissions, STATUS, STEP, usd } from './lib'
+
+function Mission({ m, run }: { m: MissionView; run: (p: Promise<unknown>) => void }) {
+  const [open, setOpen] = useState(m.status === 'needs_you' || m.status === 'review_plan')
+  const [asking, setAsking] = useState(false)
+  const [note, setNote] = useState('')
+  const c = controls(m), s = STATUS[m.status]
+  const answer = (action: string, body?: Record<string, unknown>) => run(api.missionAnswer(m.id, action, body))
+  return (
+    <li className="wg-card">
+      <Row>
+        <Button type="button" variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</Button>
+        <strong className="wg-title truncate">{m.title}</strong><Chip tone={s.tone}>{s.label}</Chip>
+      </Row>
+      <Meta>{progress(m)} · {usd(m.spentUsd)} of {usd(m.budget.totalUsd)} (today {usd(m.spentTodayUsd)} of {usd(m.budget.dailyUsd)})</Meta>
+      {m.need && (
+        <>
+          <Meta>{m.need.text}</Meta>
+          {asking && <textarea className="input" rows={2} maxLength={1000} aria-label="What should change" value={note} onChange={(e) => setNote(e.target.value)} />}
+          <div className="wg-actions">
+            {NEED_ACTIONS[m.need.kind].map((a, i) => a.note
+              ? <Button key={a.id} type="button" size="sm" disabled={asking && !note.trim()} onClick={() => { if (!asking) return setAsking(true); answer(a.id, { note: note.trim() }); setAsking(false); setNote('') }}>{asking ? 'Send' : a.label}</Button>
+              : <ActionButton key={a.id} label={a.label} confirm={a.confirm} primary={i === 0} onClick={() => answer(a.id)} />)}
+          </div>
+        </>
+      )}
+      <div className="wg-actions">
+        {c.pause && <Button type="button" size="sm" onClick={() => run(api.missionAct(m.id, 'pause'))}>Pause</Button>}
+        {c.resume && !m.need && <Button type="button" size="sm" variant="primary" onClick={() => run(api.missionAct(m.id, 'resume'))}>Resume</Button>}
+        {c.stop && !m.need && <ActionButton label="Stop" confirm onClick={() => run(api.missionAct(m.id, 'stop', { confirm: true }))} />}
+      </div>
+      {open && (
+        <>
+          <Meta>{m.goal}</Meta>
+          <ol className="list">
+            {m.plan.map((st) => (
+              <li key={st.id}>
+                <Row><span className="grow truncate">{st.title}</span><Chip tone={STEP[st.status].tone}>{STEP[st.status].label}</Chip></Row>
+                {st.question && !st.question.ended && <Meta>Asking you: {st.question.text} (answer it in the crew chat)</Meta>}
+                {st.error && <Meta>{st.error}</Meta>}
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </li>
+  )
+}
+
+/** The Mission view: every mission with its steps and status, and the owner's pause, resume, stop and answer controls. */
+export function MissionsView({ plugin }: { plugin: AppRow }) {
+  const [rows, setRows] = useState<MissionView[] | null>(null)
+  const [err, setErr] = useState<unknown>(null)
+  const load = useCallback(() => { api.missions().then((r) => { setRows(r); setErr(null) }).catch(setErr) }, [])
+  useEffect(load, [load])
+  useEvents({ onOpen: load, onMessage: (e) => { if (e.channel === 'missions') setRows((p) => p && (p.some((x) => x.id === e.data.id) ? p.map((x) => (x.id === e.data.id ? e.data : x)) : [e.data, ...p])) } }, [])
+  const run = (p: Promise<unknown>) => { p.then(() => setErr(null)).catch(setErr).finally(load) }
+  if (!plugin.enabledGlobally) return null
+  return (
+    <Sec title="Missions">
+      <ErrorBanner error={err} onRetry={load} />
+      {rows && rows.length === 0 && <p className="hint">No missions yet. A crew's lead starts one from the crew chat.</p>}
+      {rows && <ul className="list">{sortMissions(rows).map((m) => <Mission key={m.id} m={m} run={run} />)}</ul>}
+    </Sec>
+  )
+}
+MissionsView.showWhenNotReady = true
+export const appView = MissionsView

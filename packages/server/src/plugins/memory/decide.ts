@@ -100,6 +100,8 @@ export async function decideMemory(ctx: Ctx, o: { agent: Agent; text: string; sc
     if (!id) return add(text)
     // A note from untrusted content may sit beside a clean line, never replace or rewrite it.
     if (op !== 'NOOP' && !clean(o.source) && clean(near.find((n) => n.id === id)?.source)) return add(text)
+    // The reverse too: a merge into a labelled line would store its text with no label.
+    if (op === 'UPDATE' && !clean(near.find((n) => n.id === id)?.source)) return add(text)
     if (op === 'NOOP') return { op, id, text }
     const merged = typeof r.text === 'string' ? r.text.trim() : ''
     return { op, id, text: op === 'UPDATE' && merged ? merged : text }

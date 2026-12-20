@@ -1,10 +1,10 @@
 import { MISSION_LIMITS, MISSION_RETURN_TYPES, MISSION_STEP_EFFECTS, MISSION_STEP_MODES } from '@boathouse/protocol'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { denyNonOwner } from '../../auth.js'
+import { denyNonApp } from '../../auth.js'
 import type { PluginManifest } from '../types.js'
 import { askCard, askHandlers, handlers, needCard } from './card.js'
-import { act, answerAsk, createMission, doneDecision, forkMission, haltMissions, onTurnDone, patchMission, pauseMission, paused, recoverMissions, replanDecision, resumeMission, reviewStep, schedule, startMission, stopMission, stopTicks, tick, tuning, turnNote } from './runner.js'
+import { act, answerAsk, answerNeed, createMission, doneDecision, forkMission, haltMissions, onTurnDone, patchMission, pauseMission, pauseOnStop, paused, recoverMissions, replanDecision, resumeMission, reviewStep, schedule, startMission, stopMission, stopTicks, tick, tuning, turnNote } from './runner.js'
 import { getMission, missionOfSession, missions, viewOf } from './store.js'
 import { missionTools } from './tools.js'
 
@@ -21,10 +21,11 @@ const patch = z.object({
   title: z.string().trim().min(1).max(MISSION_LIMITS.title), goal: z.string().trim().min(1).max(MISSION_LIMITS.goal), doneWhen: z.string().trim().min(1).max(MISSION_LIMITS.doneWhen), budget,
   steps: z.array(stepIn).max(MISSION_LIMITS.steps * 2), autoResume: z.boolean(),
 }).partial()
+const answer = z.object({ action: z.enum(['start', 'discard', 'approve', 'changes', 'replan_approve', 'replan_reject', 'raise', 'resume', 'stop', 'done', 'not_yet']), note: z.string().max(1000).optional() })
 const review = z.object({ stepId: z.string().min(1).max(40), decision: z.enum(['approve', 'changes']), note: z.string().max(1000).optional() })
 
-/** Owner-only: a paired device (or any non-owner token) gets 403. Bots have no way to call these. */
-const own = (fn: (c: Context) => unknown) => async (c: Context) => denyNonOwner(c) ?? c.json((await fn(c)) as object)
+/** Full app clients only (the Mac, iOS): the web side panel and bridge tokens get 403, and Bots have no way to call these. */
+const own = (fn: (c: Context) => unknown) => async (c: Context) => denyNonApp(c) ?? c.json((await fn(c)) as object)
 const id = (c: Context): string => c.req.param('id') ?? ''
 const body = async (c: Context): Promise<unknown> => c.req.json().catch(() => ({}))
 
@@ -56,6 +57,7 @@ const plugin: PluginManifest = {
     const text = m.t ? turnNote(ctx, m.t.mSessionId) : undefined
     return text ? { text } : undefined
   },
+  onInterrupt: (ctx, t) => pauseOnStop(ctx, t.sessionId),
   turnDone: onTurnDone,
   halt: (ctx) => haltMissions(ctx),
   start(ctx) {
@@ -75,7 +77,7 @@ const plugin: PluginManifest = {
       const crewId = c.req.query('crewId')
       return missions(ctx).list().filter((m) => !crewId || m.crewId === crewId).reverse().map((m) => viewOf(ctx, m))
     }))
-    app.post('/api/missions', async (c) => denyNonOwner(c) ?? c.json(await createMission(ctx, create.parse(await body(c))), 201))
+    app.post('/api/missions', async (c) => denyNonApp(c) ?? c.json(await createMission(ctx, create.parse(await body(c))), 201))
     app.patch('/api/missions/:id', own(async (c) => patchMission(ctx, id(c), patch.parse(await body(c)) as Parameters<typeof patchMission>[2])))
     app.post('/api/missions/:id/start', own((c) => startMission(ctx, id(c))))
     app.post('/api/missions/:id/review', own(async (c) => reviewStep(ctx, id(c), review.parse(await body(c)))))
@@ -85,6 +87,7 @@ const plugin: PluginManifest = {
     app.post('/api/missions/:id/stop', own(async (c) => stopMission(ctx, id(c), ((await body(c)) as { confirm?: unknown }).confirm)))
     app.post('/api/missions/:id/fork', own((c) => forkMission(ctx, id(c))))
     app.post('/api/missions/:id/done', own(async (c) => doneDecision(ctx, id(c), z.object({ decision: z.enum(['done', 'not_yet']) }).parse(await body(c)).decision)))
+    app.post('/api/missions/:id/answer', own(async (c) => answerNeed(ctx, id(c), answer.parse(await body(c)))))
     app.get('/api/missions/:id', own((c) => viewOf(ctx, getMission(ctx, id(c)))))
   },
 }
