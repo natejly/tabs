@@ -318,7 +318,7 @@ t('rule 5: Stop all, a block in Apps, a plugin refusal, the session cap and low 
 
 t('rule 5: list_engines names the ready engines, their models and the limits', async (x) => {
   const r = await x.call('list_engines')
-  assert.match(r.text, /claude-code · Claude Code · ready · models: default, opus, sonnet, haiku/)
+  assert.match(r.text, /claude-code · Claude Code · ready · models: default, opus, fable, sonnet, haiku/)
   assert.match(r.text, /Limits: at most 4 live helpers/)
 })
 

@@ -1,5 +1,6 @@
 import { codeBotsOf, engineLabel, type CodeNoteAsk } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { ownerStop } from './ownerstop.js'
 import { isMachineOfflineText } from '../../bridge.js'
 import { wakeFailed } from '../../errors.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -78,5 +79,3 @@ export function stoppedByOwner(ctx: Ctx, id: string): void {
   if (s) wakeBots(ctx, s, 'stopped')
   void ownerStop.helpers?.(ctx, id).catch(() => {})
 }
-/** delegate.ts registers here (it imports the runner, which imports this file): the helpers of a session the owner stopped stop with it. */
-export const ownerStop: { helpers?: (ctx: Ctx, id: string) => Promise<void> } = {}
