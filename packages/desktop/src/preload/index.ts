@@ -25,6 +25,7 @@ const api: DesktopApi = {
   onA11y: (cb) => sub('desktop:a11y', cb),
   onGlassAccent: (cb) => sub('desktop:glassAccent', cb),
   getDevMode: () => ipcRenderer.invoke('desktop:getDevMode'),
+  appVersion: () => ipcRenderer.invoke('desktop:appVersion'),
   setDevMode: (v) => ipcRenderer.invoke('desktop:setDevMode', v),
   setVisibleChat: (id) => ipcRenderer.invoke('desktop:setVisibleChat', id),
   setViewingCode: (ids) => ipcRenderer.invoke('desktop:setViewingCode', ids),
