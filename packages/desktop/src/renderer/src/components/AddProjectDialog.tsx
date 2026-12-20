@@ -21,7 +21,9 @@ export function AddProjectDialog({ mode, repoId, onDone, onClose }: { mode: AddP
   const [job, setJob] = useState<CloneSnapshot | null>(null)
   const [busy, setBusy] = useState(false)
   const alive = useRef(true)
+  const [gh, setGh] = useState<{ name: string; description: string; private: boolean }[]>([])
   useEffect(() => () => { alive.current = false }, [])
+  useEffect(() => { if (mode === 'clone') void codeApi.githubRepos().then((r) => { if (alive.current) setGh(r) }).catch(() => {}) }, [mode])
   // A clone runs on the server; poll it until it ends, then hand the refreshed config back.
   const watch = async (first: CloneSnapshot) => {
     let j = first; setJob(j)
@@ -45,6 +47,7 @@ export function AddProjectDialog({ mode, repoId, onDone, onClose }: { mode: AddP
       {mode === 'publish'
         ? <Select label="Visibility" value={vis} options={[{ value: 'private', label: 'Private' }, { value: 'public', label: 'Public' }]} onChange={(v) => setVis(v as 'private' | 'public')} />
         : <Field label={c.label}>{(id) => <input id={id} autoFocus value={text} maxLength={500} disabled={busy} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && text.trim() && !busy) void go() }} />}</Field>}
+      {mode === 'clone' && gh.length > 0 && !job && <Select label="From GitHub" value="" options={[{ value: '', label: 'Pick one of your repositories' }, ...gh.map((r) => ({ value: r.name, label: `${r.name}${r.private ? ' (private)' : ''}` }))]} onChange={(v) => setText(v)} />}
       {mode === 'create' && <Select label="GitHub repository" value={remote} options={[{ value: '', label: 'None, local only' }, { value: 'private', label: 'Create private repository' }, { value: 'public', label: 'Create public repository' }]} onChange={(v) => setRemote(v as typeof remote)} />}
       {job?.phase === 'running' && <div role="status"><progress max={100} value={job.percent ?? undefined} style={{ width: '100%' }} /><p className="ncs-note">{job.stalled ? 'Waiting for git. ' : ''}{job.detail?.startsWith('Retrying') ? job.detail : STAGE[job.stage]}{job.percent != null ? ` ${job.percent}%` : ''}. You can close this: Cancel stops the clone.</p></div>}
       {job?.phase === 'cancelled' && <p className="ncs-note" role="status">Clone cancelled.</p>}
