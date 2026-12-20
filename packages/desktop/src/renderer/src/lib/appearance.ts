@@ -53,8 +53,8 @@ export function appearanceVars(s: Partial<Look>, def: ThemeDef): Record<string, 
 }
 
 /** What <html> gets for a theme setting: data-theme is the light/dark base (so every dark rule covers Midnight), id (data-theme-id) the exact theme. */
-export function themeAttrs(theme: Settings['theme']): { theme: 'dark' | 'light'; id: string } {
-  const def = themeById(theme)
+export function themeAttrs(theme: Settings['theme'], osDark: boolean = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches): { theme: 'dark' | 'light'; id: string } {
+  const def = themeById(theme === 'system' ? (osDark ? 'dark' : 'light') : theme) // System follows the OS (main points prefers-color-scheme at nativeTheme)
   return { theme: def.base, id: def.id }
 }
 
