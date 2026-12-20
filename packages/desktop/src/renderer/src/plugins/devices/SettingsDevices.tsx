@@ -7,6 +7,7 @@ import { commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pai
 import { formatRelative } from '../../lib/format'
 import { askConfirm, Banner, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
+import { JoinWithLink } from './JoinNodes'
 import { useViewActive } from '../../components/KeepAlive'
 
 export function DevicesPage() {
@@ -201,6 +202,7 @@ export function PairWithHome() {
         <Button disabled={busy || !url.trim() || code.length !== 6 && code.length !== 8} loading={busy} onClick={go}>Pair</Button>
       </div>
       {msg && (msg.kind === 'ok' ? <span className="hint" role="status">{msg.text}</span> : <div className="error-text" role="alert">{msg.text}</div>)}
+      {window.desktop.joinNodes && <JoinWithLink onDone={() => {}} />}
     </Sec>
   )
 }

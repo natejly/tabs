@@ -30,16 +30,23 @@ function pathCandidates(v: string): string[] {
   const whole = /^(\/|~|\$HOME)/.test(v) && !/[\r\n`$]/.test(v) && v.length <= 1000
   return [...(whole ? [v] : []), ...pathTokens(v)]
 }
-/** Path-like strings in a tool input, one level into plain objects and arrays. */
-function pathStrings(input: Record<string, unknown>): string[] {
+/** An argument name that holds a path (path, filePath, target_file, targetDirectories, workingDirectory, cwd): the end of the name says so. fileText, prompt, description and query do not end like that. */
+const PATH_ARG = /(path|paths|file|files|dir|dirs|directory|directories|folder|folders|cwd|uri|uris)$/i
+/**
+ * The paths a CLI's own tool call (Cursor's task, semSearch, readLints, ...) names, for the Read check: only arguments whose name says path, one level of nesting down, each judged whole.
+ * The rest is prose written for the model (a subagent's prompt, a query, a plan). A path or a $VAR mentioned in it is not a file access, and judging it killed a 17 minute Cursor turn whose subagent
+ * prompt only quoted "$THESIS/main.tex". What the subagent itself reads or writes is not in this call.
+ */
+export function ownToolPaths(input: Record<string, unknown>): string[] {
   const out: string[] = []
-  const add = (v: unknown) => { if (typeof v === 'string') out.push(...pathCandidates(v)) }
-  const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-  for (const v of Object.values(input)) {
-    if (Array.isArray(v)) v.forEach(add)
-    else if (plain(v)) Object.values(v).forEach(add)
-    else add(v)
+  const add = (v: unknown): void => { if (typeof v === 'string' && v) out.push(...(/\s/.test(v) ? pathCandidates(v) : [v])) } // a named path is judged whole, whatever it looks like
+  const walk = (o: Record<string, unknown>, depth: number): void => {
+    for (const [k, v] of Object.entries(o)) {
+      if (PATH_ARG.test(k)) { if (Array.isArray(v)) v.forEach(add); else add(v) }
+      else if (depth < 1 && v && typeof v === 'object' && !Array.isArray(v)) walk(v as Record<string, unknown>, depth + 1)
+    }
   }
+  walk(input, 0)
   return out
 }
 
@@ -54,8 +61,8 @@ export function needsHuman(ctx: Ctx, rec: Rec, toolName: string, input: Record<s
   try {
     if (toolName.startsWith('mcp__')) {
       if (!OWN_TOOLS[rec.engine ?? ''] || !toolName.startsWith(OWN_TOOLS[rec.engine ?? '']!)) return 'it is a tool Tabs does not know'
-      // The CLI's own tools (the parsers name unmapped kinds mcp__cursor__* and mcp__grok__*): judge any path in the input as a Read, then fall through
-      for (const p of pathStrings(input)) {
+      // The CLI's own tools (the parsers name unmapped kinds mcp__cursor__* and mcp__grok__*): judge the paths the call names as a Read, then fall through
+      for (const p of ownToolPaths(input)) {
         const r = classify(policyInput(ctx, rec, 'Read', { file_path: p }))
         if (r.r === 'deny') return `a rule blocks it (${r.why})`
         if (r.r === 'ask') return `a rule asks for it (${r.why})`

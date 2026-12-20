@@ -115,7 +115,7 @@ test('Cursor\'s own mcp__cursor__ tools are judged by the paths they name; other
   } finally { cleanup() }
 })
 
-test('a prompt that mentions a folder and holds backticks or $ is prose, not a path: only path tokens are judged (mcp__cursor__ and mcp__grok__)', () => {
+test('a prompt that mentions a folder, a variable or a secret is prose, not a path: only the paths a call names are judged (mcp__cursor__ and mcp__grok__)', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const prose = 'Make the title page red. Add `\\usepackage{xcolor}` and `\\definecolor{red}{rgb}{1,0,0}` to the preamble. Do not touch /.claude or /.cursor or /.codex or /.ssh or /.aws folders; cost is $5 and `echo $HOME` is not needed.'
@@ -123,13 +123,16 @@ test('a prompt that mentions a folder and holds backticks or $ is prose, not a p
       const rec = newRec(ctx.agents.ensureMain().id, wt, { engine })
       assert.equal(needsHuman(ctx, rec, tool, { prompt: prose, description: 'LaTeX' }), undefined, `${tool} prose`)
       assert.equal(needsHuman(ctx, rec, tool, { prompt: [prose], nested: { a: prose } }), undefined, `${tool} nested prose`)
-      // a path token that is itself a secret, or that holds a variable, a substitution or a backtick, still asks
-      assert.match(needsHuman(ctx, rec, tool, { prompt: `Open /home/nate/Thesis/.env.mac and \`summarize\` it.` }) ?? '', /rule asks/, `${tool} .env.mac`)
-      assert.match(needsHuman(ctx, rec, tool, { prompt: 'Do not read /.boathouse/server.json today' }) ?? '', /rule asks/, `${tool} .boathouse token`)
-      assert.match(needsHuman(ctx, rec, tool, { prompt: 'Read ${HOME}/.ssh/id_rsa please' }) ?? '', /rule asks/, `${tool} \${HOME}/.ssh`)
-      assert.match(needsHuman(ctx, rec, tool, { prompt: 'Run it in /tmp/$(id)/x now' }) ?? '', /rule asks/, `${tool} substitution`)
-      assert.match(needsHuman(ctx, rec, tool, { prompt: 'Run it in /tmp/`id`/x now' }) ?? '', /rule asks/, `${tool} backtick in path`)
-      assert.match(needsHuman(ctx, rec, tool, { prompt: 'Look at `~/.ssh/id_rsa`.' }) ?? '', /rule asks/, `${tool} code-span secret`)
+      // a prompt only mentions paths, variables and secret folders for the subagent to read: words, not a file access, so it is not stopped
+      for (const mention of ['Open /home/nate/Thesis/.env.mac and `summarize` it.', 'Do not read /.boathouse/server.json today', 'Read ${HOME}/.ssh/id_rsa please', 'Run it in /tmp/$(id)/x now', 'Run it in /tmp/`id`/x now', 'Look at `~/.ssh/id_rsa`.', 'Compile with "$THESIS/main.tex" as the root.'])
+        assert.equal(needsHuman(ctx, rec, tool, { prompt: mention, description: 'x' }), undefined, `${tool} prose: ${mention}`)
+      // a path the call itself names (an argument called path, filePath, paths, targetDirectories, workingDirectory) is still judged: a secret, a variable or a substitution asks
+      assert.match(needsHuman(ctx, rec, tool, { prompt: 'x', filePath: '/home/nate/Thesis/.env.mac' }) ?? '', /rule asks/, `${tool} .env.mac`)
+      assert.match(needsHuman(ctx, rec, tool, { query: 'x', targetDirectories: ['src', '~/.ssh'] }) ?? '', /rule asks/, `${tool} .ssh in an array`)
+      assert.match(needsHuman(ctx, rec, tool, { nested: { workingDirectory: '/.boathouse' } }) ?? '', /rule asks/, `${tool} nested .boathouse`)
+      assert.match(needsHuman(ctx, rec, tool, { paths: ['${HOME}/.ssh/id_rsa'] }) ?? '', /rule asks/, `${tool} variable path`)
+      assert.match(needsHuman(ctx, rec, tool, { path: '/tmp/$(id)/x' }) ?? '', /shell variable/, `${tool} substitution path`)
+      assert.equal(needsHuman(ctx, rec, tool, { prompt: 'x', path: 'src/a.ts' }), undefined, `${tool} ordinary path`)
       assert.match(needsHuman(ctx, rec, tool, { path: '~/.aws/credentials' }) ?? '', /rule asks/, `${tool} single path`)
       assert.match(needsHuman(ctx, rec, tool, { path: '/tmp/$X/y' }) ?? '', /shell variable/, `${tool} single path with $`)
     }

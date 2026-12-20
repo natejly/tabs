@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import type { Backend } from '@boathouse/protocol'
 import { claimDaemonState, exitReason, readDaemonState, standaloneOwner as daemonSideOwner } from '../../../daemon/src/state.js'
 import { loadServers, saveServer } from '../../../daemon/src/servers.js'
-import { desktopEntries, standaloneOwner, writeHandoff } from './handoff'
+import { desktopEntries, reusablePairing, standaloneOwner, writeHandoff } from './handoff'
 
 const B = (id: string, kind: 'local' | 'remote', url: string, token = ''): Backend => ({ id, name: id, url, token, kind, pairedAt: 0, lastUsedAt: 0 })
 const backends = [B('local', 'local', 'http://localhost:4000'), B('mac', 'remote', 'http://100.1.1.1:4000/', 'tok-mac')]
@@ -80,7 +80,7 @@ test('an old daemon file without the flag is never treated as a standalone owner
 
 test('removing a backend prunes its entry; hand-joined entries and their tokens are untouched', () => {
   const r = root()
-  saveServer(r, { url: 'http://127.0.0.1:4100', deviceToken: 'mine' }) // pnpm daemon-join
+  saveServer(r, { url: 'http://127.0.0.1:4100', deviceToken: 'mine' }) // boathouse-daemon join
   writeHandoff(r, desktopEntries(backends))
   assert.deepEqual(loadServers(r).map((e) => e.url), ['http://127.0.0.1:4100', 'http://100.1.1.1:4000'])
   assert.equal(writeHandoff(r, desktopEntries(backends)), false, 'unchanged list: no write (the daemon polls the file)')
@@ -89,4 +89,26 @@ test('removing a backend prunes its entry; hand-joined entries and their tokens 
   // an entry the owner joined by hand for the same address wins over the app's
   writeHandoff(r, [{ url: 'http://127.0.0.1:4100/', deviceToken: 'desk', source: 'desktop' }])
   assert.deepEqual(loadServers(r).map((e) => [e.url, e.deviceToken]), [['http://127.0.0.1:4100', 'mine']])
+})
+
+test('reusablePairing: a hand-joined token the server still accepts for this machine is reused; anything else is not', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'bh-reuse-'))
+  writeFileSync(join(root, 'daemon-servers.json'), JSON.stringify([
+    { url: 'http://100.99.2.50:4000', deviceToken: 'tok-cli' },
+    { url: 'http://100.99.2.51:4000', deviceToken: 'tok-app', source: 'desktop' },
+  ]))
+  const seen: string[] = []
+  const f = (async (url: string, init?: RequestInit) => {
+    seen.push(`${url} ${(init?.headers as Record<string, string>).authorization}`)
+    if (url.startsWith('http://100.99.2.50:4000')) return new Response(JSON.stringify({ deviceId: 'mac-1', grant: 'owner' }))
+    return new Response('{}', { status: 401 })
+  }) as typeof fetch
+  assert.deepEqual(await reusablePairing(root, 'http://100.99.2.50:4000/', 'mac-1', f), { token: 'tok-cli', grant: 'owner' })
+  assert.deepEqual(seen, ['http://100.99.2.50:4000/api/devices/me Bearer tok-cli'])
+  assert.equal(await reusablePairing(root, 'http://100.99.2.50:4000', 'another-machine', f), undefined) // the token names some other computer
+  assert.equal(await reusablePairing(root, 'http://100.99.2.51:4000', 'mac-1', f), undefined) // the app's own entries are not "joined by hand"
+  assert.equal(await reusablePairing(root, 'http://100.99.2.52:4000', 'mac-1', f), undefined)
+  const refused = (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch
+  assert.equal(await reusablePairing(root, 'http://100.99.2.50:4000', 'mac-1', refused), undefined)
+  assert.equal(await reusablePairing(mkdtempSync(join(tmpdir(), 'bh-reuse-')), 'http://100.99.2.50:4000', 'mac-1', f), undefined) // no file
 })

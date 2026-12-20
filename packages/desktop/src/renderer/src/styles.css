@@ -1408,6 +1408,10 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .settings { --fs-0: var(--t-11); --fs-00: var(--t-11); --fs-1: var(--t-13); --fs-2: var(--t-13); --fs-3: var(--t-15); --fs-4: var(--t-17); --fs-5: var(--t-22); } /* whole-px type for everything inside Settings, so shared classes (.btn, .hint, .badge) drop their fractional steps here only */
 .settings .mono { font-size: var(--t-12); }
 .settings-page .hint { font-size: var(--t-12); line-height: var(--lh-0); }
+/* Add a computer: the command to paste on the other machine, and the live join status under it. */
+.cmd-box { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.cmd-box > code.cmd-text { flex: 1; min-width: 0; background: none; border: 0; padding: 0; border-radius: 0; font-family: var(--mono); font-size: var(--t-13); line-height: var(--lh-2); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.pair-status { display: flex; align-items: center; gap: var(--s-2); min-height: var(--s-6); font-size: var(--t-13); color: var(--text-2); }
 .set-nav-wrap { position: relative; flex: none; display: flex; min-width: 232px; max-width: 232px; } /* min/max beat the inline width the splitter wrote */
 .set-nav-wrap > .splitter { display: none; }
 .set-nav { width: 100%; flex: none; padding: var(--s-8) 0 var(--s-6); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }

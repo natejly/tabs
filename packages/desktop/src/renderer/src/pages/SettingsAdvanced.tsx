@@ -14,7 +14,7 @@ import { Banner, Dialog, Field, Segmented, Skeleton, Switch, Button } from '../u
 import type { BackendView } from '@boathouse/protocol'
 import { removeConfirmed, statusLabel, statusOf, switchTo, useBackends } from '../lib/backends'
 import { PairWithHome } from '../plugins/devices/SettingsDevices'
-import { AddPhoneDialog, JoinWithLink } from '../plugins/devices/JoinNodes'
+import { AddPhoneDialog } from '../plugins/devices/JoinNodes'
 import { ServeComputers } from '../plugins/devices/ServeComputers'
 import { SettingRow, rowShown } from './settingRow'
 import { billingShown, chatgptState, keyState, KEY_LINKS } from '../lib/providerStates'
@@ -266,7 +266,7 @@ export function BackendsSection({ setting }: { setting?: string }) {
         )
       })}
       {msg && <div className="error-text" role="alert">{msg}</div>}
-      {pairing && <Dialog title="Pair a new server" size="md" onClose={() => { setPairing(false); reload(); refresh() }}><PairWithHome />{window.desktop.joinNodes && <JoinWithLink onDone={reload} />}</Dialog>}
+      {pairing && <Dialog title="Pair a new server" size="md" onClose={() => { setPairing(false); reload(); refresh() }}><PairWithHome /></Dialog>}
       {addPhone && <AddPhoneDialog onClose={() => setAddPhone(false)} />}
       {renaming && (
         <Dialog title="Rename server" size="sm" onClose={() => setRenaming(null)} footer={<><Button variant="ghost" onClick={() => setRenaming(null)}>Cancel</Button><Button variant="primary" disabled={!name.trim()} onClick={() => void saveName()}>Save</Button></>}>
