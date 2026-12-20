@@ -229,3 +229,11 @@
 /* Jump to latest fades in rather than popping (its centring uses `translate`, so opacity only). */
 .ct-scroll-wrap > .jump-latest { animation: fade var(--dur-snap, 160ms) var(--ease-out, ease-out); }
 .ct-todos-list .ct-task-sub { padding-left: var(--s-3); }
+
+/* Review selection: a Quote / Comment pair over selected lines, and the chips it leaves above the composer. */
+.rc-bar { display: flex; background: var(--surface); border: 1px solid var(--border); gap: var(--s-1); padding: var(--s-1); border-radius: var(--radius-md); }
+.rc-edit { display: flex; flex-direction: column; gap: var(--s-2); width: 280px; }
+.rc-note { resize: none; font: inherit; }
+.rc-row { display: flex; justify-content: flex-end; gap: var(--s-2); }
+.rc-chip { max-width: 320px; }
+.rc-ref { font-family: var(--mono, ui-monospace, monospace); }
