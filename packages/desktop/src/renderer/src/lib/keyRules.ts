@@ -47,6 +47,12 @@ function sendNext(mac: boolean) {
   setTimeout(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', altKey: true, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true })), 0)
 }
 /** Quote the selection of a reply into the session's message box (the transcript's selection bar listens); false when nothing is selected, so the key reaches the page. */
+/** The open coding transcript steps to the previous or next owner message (T3's thread.previousTurn / nextTurn); a key nobody answered passes through. */
+function stepTurns(dir: -1 | 1): boolean {
+  const d = { dir, done: false }
+  emit('code:step-turn', d)
+  return d.done
+}
 function citeSelection(): boolean {
   const d = { done: false }
   emit('cite-selection', d)
@@ -58,7 +64,7 @@ function turn(dir: 'ArrowUp' | 'ArrowDown') {
   ;(ev as unknown as Record<string, unknown>)[SYNTH] = true // keyRules ignores it: no loop
   ;(document.activeElement ?? document.body).dispatchEvent(ev)
 }
-const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac), citeselection: citeSelection, undo: () => undoLast(), recentnext: () => emit('recent-switch', 1), recentprev: () => emit('recent-switch', -1), turnprev: () => turn('ArrowUp'), turnnext: () => turn('ArrowDown') })
+const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac), citeselection: citeSelection, previousturn: () => stepTurns(-1), nextturn: () => stepTurns(1), undo: () => undoLast(), recentnext: () => emit('recent-switch', 1), recentprev: () => emit('recent-switch', -1), turnprev: () => turn('ArrowUp'), turnnext: () => turn('ArrowDown') })
 
 /** Capture-phase listener for the owner's keybinding rules (Settings > Keybindings): a rebound key replays as the command's default chord, the default of a rebound or unbound command goes quiet, and the extra keys (F6, Shift+F10) run here. Returns the remover. */
 export function installKeyRules(rules: () => readonly KeyRule[], mac: boolean): () => void {

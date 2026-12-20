@@ -33,6 +33,8 @@ const SHAPES: Pat[][] = [
   ['for-each-ref', '--format=%(refname:short)', 'refs/heads/'], ['switch', branchArg], ['switch', '-c', branchArg], ['switch', '-c', branchArg, ref], ['for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin/'], ['merge', '--ff-only', ref], // the details panel's branch picker (never --force or --discard-changes: git refuses a switch that would lose work)
   ['worktree', 'remove', pathArg], ['branch', '-d', branchArg], // no --force / -D: only clean, merged leftovers go
   ['worktree', 'add', '-b', branchArg, pathArg, ref],
+  // fast checkout (fastcheckout.ts): an empty worktree the cache's copied files are then adopted into, and the full checkout it falls back to; both only inside the folder just made
+  ['worktree', 'add', '--no-checkout', '-b', branchArg, pathArg, ref], ['reset', '-q'], ['reset', '-q', '--hard'],
   // worktree setup (wtsetup.ts): submodules (opt out per repo), and whether the folder is tracked at all (a project nested in an uncommitted parent repo is refused)
   ['submodule', 'update', '--init', '--recursive'], ['submodule', 'update', '--init'], ['ls-files', '--', '.'], ['ls-files', '--others', '--exclude-standard', '--', '.'],
   // Session worktrees are locked so a plain `git worktree remove` or prune from outside the app cannot take them. Only the app's own cleanup unlocks (removeWorktree), and resume recreates a missing folder from its branch (wtsafe.ts). No --force anywhere.
@@ -123,7 +125,7 @@ export async function worktrees(repoPath: string): Promise<{ path: string; branc
   return out
 }
 
-export interface WorktreeWhere { /** Abort the checkout (a cancelled setup). */ signal?: AbortSignal; root?: string; /** Absolute folder that holds the worktree directly (overrides root). */ dir?: string }
+export interface WorktreeWhere { /** Labs fast checkout: this repo's cache folder (fastcheckout.ts). */ fast?: string; /** Abort the checkout (a cancelled setup). */ signal?: AbortSignal; root?: string; /** Absolute folder that holds the worktree directly (overrides root). */ dir?: string }
 /** Where a repo's task worktrees go. Folder modes without a usable folder fall back to the repo default. */
 export function worktreeParent(repo: { path: string; id: string; label: string; worktreeDir?: string }, c: { worktreeLocation?: string; worktreeFolder?: string }): string {
   const abs = (p?: string) => (p && path.isAbsolute(p) && !p.includes('\0') ? p : undefined)
@@ -148,7 +150,11 @@ export async function addWorktree(repoPath: string, name: string, base: string, 
   const remote = base.includes('/') ? base.split('/')[0]! : undefined
   if (fetchFirst && remote && (await git(repoPath, ['branch', '--list', '-r', `${remote}/*`])).trim()) await git(repoPath, ['fetch', remote]).catch(() => {})
   const dir = path.join(w.dir ?? path.join(repoPath, w.root ?? '.claude', 'worktrees'), leaf)
-  await git(repoPath, ['worktree', 'add', '-b', name, dir, base], { timeout: 600_000, ...(w.signal ? { signal: w.signal } : {}) })
+  const fast = w.fast ? await import('./fastcheckout.js') : undefined // late: only the Labs switch loads it
+  if (!(fast && (await fast.fastAdd(repoPath, name, dir, base, w.fast!, w.signal)))) {
+    await git(repoPath, ['worktree', 'add', '-b', name, dir, base], { timeout: 600_000, ...(w.signal ? { signal: w.signal } : {}) })
+    if (fast) await fast.seedCache(repoPath, dir, w.fast!)
+  }
   if (lockFor) await lockWorktree(repoPath, dir, lockFor)
   await excludeToolState(repoPath)
   return { path: dir, branch: name }
@@ -160,9 +166,13 @@ export async function lockWorktree(repoPath: string, dir: string, sessionId: str
 }
 /** The app's own removal of a worktree: unlock, then a plain remove (never --force). When git refuses (dirty, ...), it is locked again and the error rethrown, so a kept folder stays protected. */
 export async function removeWorktree(repoPath: string, dir: string, sessionId: string): Promise<void> {
+  const layout = await layoutHooks.before?.(repoPath, dir) // a worktree layout's own `remove` command runs first; a failure keeps the folder
   await git(repoPath, ['worktree', 'unlock', dir]).catch(() => {}) // not locked is fine
-  try { await git(repoPath, ['worktree', 'remove', dir]) } catch (e) { await lockWorktree(repoPath, dir, sessionId); throw e }
+  try { await git(repoPath, [...(layout && !fs.existsSync(dir) ? ['worktree', 'prune'] : ['worktree', 'remove', dir])]) } catch (e) { await lockWorktree(repoPath, dir, sessionId); throw e }
+  if (layout) layoutHooks.after?.(dir)
 }
+/** Set once by the plugin (wtlayout.ts needs the owner's approvals): `before` returns true for a worktree a layout command made. */
+export const layoutHooks: { before?(repoPath: string, dir: string): Promise<boolean>; after?(dir: string): void } = {}
 
 /** Per-tool state folders that are never project files (the owner's MCP servers drop them into every worktree): kept out of `git status` and so out of /commit. */
 export const TOOL_STATE_EXCLUDES = ['.serena/']
