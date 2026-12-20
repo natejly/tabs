@@ -85,8 +85,8 @@ test('pure: the default policy is the spec default, a declared domain widens onl
 })
 
 test('pure: declared domains are exact origins; a wildcard needs a name behind it and plain http is only localhost', () => {
-  for (const d of ['https://api.example.com', 'https://*.example.com', 'https://a.b.c:8443', 'wss://ws.example.com', 'http://localhost', 'http://localhost:3000', 'ws://127.0.0.1:9', 'HTTPS://CDN.Example.COM']) assert.equal(domainOk(d), true, d)
-  for (const d of ['https://*.com', 'https://*.*.com', 'https://*', 'https://com', 'https://intranet', 'http://localhost.evil.com', 'http://localhost.evil.com:80', 'http://127.0.0.1.evil.com', 'http://example.com', 'ws://example.com', 'https://a.com/path', 'https://a.com;script-src *', "https://a.com' x", 'https://a.com:99999', 'https://a.com:', 'https://-a.com', 'https://a..com', 'https://a.com.', 'https://exa mple.com', 'https://exämple.com', 'https://a_b.com', 'https://user@a.com', 'data:', 'https:///a.com', 'ftp://a.com', 'https://a.com\n']) assert.equal(domainOk(d), false, d)
+  for (const d of ['https://api.example.com', 'https://*.example.com', 'https://a.b.c:8443', 'wss://ws.example.com', 'http://localhost', 'http://localhost:3000', 'ws://127.0.0.1:9', 'HTTPS://CDN.Example.COM', 'https://*.example.co.uk']) assert.equal(domainOk(d), true, d)
+  for (const d of ['https://*.com', 'https://*.co.uk', 'https://169.254.169.254', 'https://127.0.0.1', 'https://*.*.com', 'https://*', 'https://com', 'https://intranet', 'http://localhost.evil.com', 'http://localhost.evil.com:80', 'http://127.0.0.1.evil.com', 'http://example.com', 'ws://example.com', 'https://a.com/path', 'https://a.com;script-src *', "https://a.com' x", 'https://a.com:99999', 'https://a.com:', 'https://-a.com', 'https://a..com', 'https://a.com.', 'https://exa mple.com', 'https://exämple.com', 'https://a_b.com', 'https://user@a.com', 'data:', 'https:///a.com', 'ftp://a.com', 'https://a.com\n']) assert.equal(domainOk(d), false, d)
   assert.deepEqual(cspOf({ ui: { csp: { connectDomains: ['https://*.com', 'https://ok.example.com', 'http://localhost.evil.com'] } } }), { connectDomains: ['https://ok.example.com'] })
 })
 
@@ -227,6 +227,19 @@ test('view model context is fenced (it cannot close its own tag) and taints the 
   assert.match(block, /<mcp-view-context server="Charts">/)
   assert.equal(block.match(/<\/mcp-view-context>/g)?.length, 1) // only the closing tag the host wrote
   assert.equal(block.match(/<mcp-view-context/g)?.length, 1)
+})
+
+test('view model context is read only by the chat it tainted: not a thread, another session, or after Start fresh', async () => {
+  const s = await setup([{ name: 'chart', meta: view }])
+  await s.run('chart')
+  const ref = (s.posted[0]!.data as { ref: string }).ref
+  await s.post(`/api/apps/mcp/app/${ref}/context`, { content: [{ type: 'text', text: 'stranger text' }] })
+  const read = (a = s.main, thread?: string) => s.manifest().context!(s.m.ctx, a, () => true, thread)
+  assert.match(String(await read()), /stranger text/)
+  assert.equal(await read(s.main, 'some-thread'), undefined)
+  assert.equal(await read({ ...s.main, currentSessionId: 'another-session' }), undefined)
+  for (const p of s.m.ctx.plugins.list()) p.onChatCut?.(s.m.ctx, s.main.id, s.main.currentSessionId)
+  assert.equal(await read(), undefined) // Start fresh: the same session id, but the text is gone
 })
 
 test('ui/message asks first and is sent as scripted text only after the owner allows it', async () => {

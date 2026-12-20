@@ -27,7 +27,7 @@ export function fieldsOf(schema: Record<string, unknown> | undefined): CodeElici
 }
 
 /** Passwords, keys, tokens, PINs, one-time codes and payment data are never collected through a form (the spec forbids it too). */
-const SECRET = /\b(pass(word|wd|phrase|code)?|pwd|secret|api key|access key|access token|auth(?:orization)? token|bearer token|token|private key|pin|otp|2fa|mfa|one time (?:code|password|pin)|verification code|security code|recovery code|seed phrase|credit|card number|cvv|cvc|ssn|social security|iban|routing number)\b/i
+const SECRET = /\b(pass(word|wd|phrase|code)?|pwd|secret|api key|access key|access token|auth(?:orization)? token|bearer token|token|key|api ?key|credentials?|auth|bearer|code|authenticator|private key|pin|otp|2fa|mfa|one time (?:code|password|pin)|verification code|security code|recovery code|seed phrase|credit|card number|cvv|cvc|ssn|social security|iban|routing number)\b/i
 /** A word the owner would read as a secret, in any spelling the text might use: camelCase, snake, kebab, width and zero-width tricks. */
 const secretWords = (s: unknown): boolean => typeof s === 'string' && SECRET.test(s.normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_.-]/g, ' '))
 /** A value that is itself shaped like a key or token (a default, an enum choice, an example) is a secret whatever the field is called. */
@@ -35,12 +35,18 @@ const secretValue = (v: unknown): boolean => typeof v === 'string' && v.length <
 /** True when the form asks for (or carries) a secret: field names, titles, descriptions, enum labels and the message are checked for words, every default, example and choice for secret shapes. */
 export function secretish(schema: Record<string, unknown> | undefined, message?: unknown): boolean {
   if (secretWords(message) || secretValue(message)) return true
-  const props = schema && typeof schema.properties === 'object' && schema.properties ? (schema.properties as Record<string, Record<string, unknown>>) : {}
-  return Object.entries(props).some(([k, p]) => {
-    if (!p || typeof p !== 'object') return false
+  return propsOf(schema).some(([k, p]) => {
     const vals = [p.default, p.const, ...(Array.isArray(p.enum) ? p.enum : []), ...(Array.isArray(p.examples) ? p.examples : []), ...(Array.isArray(p.oneOf) ? p.oneOf.flatMap((o: { const?: unknown; title?: unknown }) => [o?.const, o?.title]) : []), ...(Array.isArray(p.enumNames) ? p.enumNames : [])]
     return p.format === 'password' || [k, p.title, p.description, ...vals].some(secretWords) || vals.some(secretValue)
   })
+}
+/** Every named property at any depth: nested objects, array items and anyOf/oneOf/allOf branches. */
+function propsOf(node: unknown, depth = 0): [string, Record<string, unknown>][] {
+  if (!node || typeof node !== 'object' || depth > 6) return []
+  const n = node as Record<string, unknown>
+  const own = n.properties && typeof n.properties === 'object' ? Object.entries(n.properties as Record<string, unknown>).filter((e): e is [string, Record<string, unknown>] => !!e[1] && typeof e[1] === 'object') : []
+  const kids = [...own.map((e) => e[1]), n.items, ...['anyOf', 'oneOf', 'allOf'].flatMap((k) => (Array.isArray(n[k]) ? (n[k] as unknown[]) : []))]
+  return [...own, ...kids.flatMap((k) => propsOf(k, depth + 1))]
 }
 /** The link of a URL-mode question: https, or http to this Mac only; never a login in the address. */
 export function elicitUrl(raw: unknown): URL | undefined {

@@ -56,3 +56,16 @@ test('coding-session elicitation: secret-shaped forms and non-https links are re
   assert.equal(elicitUrl('http://localhost:3000/cb')?.host, 'localhost:3000')
   for (const bad of ['http://example.com/a', 'http://localhost.evil.com/', 'https://u:p@example.com/', 'javascript:alert(1)', 'file:///etc/passwd', 'nope', undefined]) assert.equal(elicitUrl(bad), undefined, String(bad))
 })
+
+test('coding-session elicitation: key/code wording and nested, array and anyOf fields are caught', () => {
+  const s = (schema: Record<string, unknown>, m?: string) => secretish(schema, m)
+  assert.equal(s({ properties: { key: { type: 'string' } } }), true)
+  assert.equal(s({ properties: { apikey: { type: 'string' } } }), true)
+  assert.equal(s({ properties: { auth: { type: 'string' } } }), true)
+  assert.equal(s({ properties: { x: { type: 'string' } } }, 'Please enter your key'), true)
+  assert.equal(s({ properties: { x: { type: 'string' } } }, 'Paste the code from your authenticator'), true)
+  assert.equal(s({ properties: { a: { type: 'object', properties: { token: { type: 'string' } } } } }), true)
+  assert.equal(s({ properties: { a: { type: 'array', items: { type: 'object', properties: { password: { type: 'string' } } } } } }), true)
+  assert.equal(s({ properties: { a: { anyOf: [{ type: 'string' }, { type: 'object', properties: { secret: { type: 'string' } } }] } } }), true)
+  assert.equal(s({ properties: { city: { type: 'string' } } }, 'Which city?'), false)
+})

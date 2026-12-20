@@ -9,7 +9,7 @@ import { makeHost, MAX_HEIGHT, MIN_HEIGHT, styleVariables, type Host, type HostC
 import { t } from '../../../../shared/i18n'
 import './mcpapp.css'
 
-interface AppDoc { title: string; server: string; html: string; csp: string; allow: string; permissions: unknown; toolInput: Record<string, unknown>; toolResult: unknown; tool: { name: string } }
+interface AppDoc { agentId?: string; title: string; server: string; html: string; csp: string; allow: string; permissions: unknown; toolInput: Record<string, unknown>; toolResult: unknown; tool: { name: string } }
 
 const theme = (): 'light' | 'dark' => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
 const context = (frame: HTMLElement | null, tool: string): HostContext => {
@@ -57,8 +57,9 @@ export function McpAppCard({ data }: WidgetProps) {
       context: () => context(frame.current, doc.tool.name),
       callTool: (p) => post('call', p), readResource: (p) => post('read', p),
       openLink: (url) => new Promise<void>((ok, no) => { // one question at a time; the owner's click on the card opens it, in the app's own browser
-        if (pendingLink.current || !selectedId) return no(new Error('The link cannot be opened now.'))
-        const done = (open: boolean) => { pendingLink.current = null; setLink(null); if (open) { openWebTab(selectedId, url); ok() } else no(new Error('The owner did not open the link.')) }
+        const owner = doc.agentId ?? selectedId // the Bot that owns the card, not the one on screen
+        if (pendingLink.current || !owner) return no(new Error('The link cannot be opened now.'))
+        const done = (open: boolean) => { pendingLink.current = null; setLink(null); if (open) { openWebTab(owner, url); ok() } else no(new Error('The owner did not open the link.')) }
         pendingLink.current = done
         setLink(url)
       }),
