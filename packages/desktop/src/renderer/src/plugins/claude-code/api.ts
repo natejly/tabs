@@ -156,6 +156,8 @@ export const codeApi = {
   /** Full-text search over Boathouse sessions (owner only). */
   search: (q: string) => req<CodeSearchHit[]>('GET', `${B}/search?q=${encodeURIComponent(q)}`),
   unread: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/unread`, { on }),
+  /** Owner only: free-text tags (the Tags dialog). */
+  tags: (id: string, tags: string[]) => req<CodeSession>('POST', `${B}/sessions/${id}/tags`, { tags }),
   pin: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/pin`, { on }),
   /** Owner only: rename (one line, 1 to 200 characters). */
   rename: (id: string, title: string) => req<CodeRenameRes>('PATCH', `${B}/sessions/${encodeURIComponent(id)}`, { title }),
