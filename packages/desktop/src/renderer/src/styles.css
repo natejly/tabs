@@ -3011,3 +3011,13 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 /* Find in thread: ::highlight paints over the matched text without touching the rendered markdown. */
 ::highlight(thread-find) { background: color-mix(in srgb, var(--info) 28%, transparent); }
 ::highlight(thread-find-current) { background: color-mix(in srgb, var(--info) 60%, transparent); }
+
+/* P113: archive / SQLite / EPUB / font viewers */
+.inspect { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.inspect-bar { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.inspect-table { width: 100%; border-collapse: collapse; font: 12px/1.5 var(--mono); }
+.inspect-table th, .inspect-table td { text-align: left; padding: 2px var(--s-3); border-bottom: 1px solid var(--border); max-width: 28em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inspect-table th { position: sticky; top: 0; background: var(--surface-2); }
+.inspect-frame { flex: 1; min-height: 0; border: 0; background: #fff; }
+.font-specimen { padding: var(--s-4); gap: var(--s-2); }
+.font-specimen p { margin: 0; }
