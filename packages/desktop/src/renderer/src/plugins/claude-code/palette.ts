@@ -5,6 +5,7 @@ import type { PaletteAction, PaletteEnv } from '../../lib/pluginActions'
 import { currentItem, stageGet } from '../../lib/stage'
 import { codeApi } from './api'
 import { tabApi } from './tab/api'
+import { startHere } from './tab/SideChat'
 import { copyPr } from './sessions/actions'
 
 const SCRATCH = 'scratch' // the server's SCRATCH_REPO
@@ -25,6 +26,7 @@ const startIn = (repoId: string) => (env: PaletteEnv) => {
  * and, when a coding session is the open tab, its menu: copy ID / path / branch / chat link, restart the agent, pin, settle, link a pull request from the clipboard, ports.
  */
 export async function paletteActions(): Promise<PaletteAction[]> {
+  const picked = window.getSelection()?.toString().trim().slice(0, 4000) ?? '' // read now: opening the palette moves the selection into its box
   const cfg = await codeApi.config().catch(() => null)
   if (!cfg) return [] // no coding here (not the owner, or the plugin is off)
   const out: PaletteAction[] = []
@@ -51,6 +53,8 @@ export async function paletteActions(): Promise<PaletteAction[]> {
       if (!PR_URL.test(url)) return env.toast('Copy a pull request link first')
       await tabApi.linkPr(s.id, url); env.toast('Pull request linked')
     }, 'pr github merge request attach'),
+    ...(s.sideOf ? [] : [one('side', 'Ask in side chat…', () => emit('code:side', { text: picked ? `About this part of the session:\n\n"${picked}"\n\n` : '' }), 'side chat btw question ask selection')]),
+    ...(s.scratch || s.peer ? [] : [one('new-here', `New session on ${s.branch ?? 'this worktree'}`, async (env) => { await startHere(s); env.toast('Started a session in this worktree') }, 'new thread worktree branch reuse existing')]),
     one('link-pr-dialog', 'Link pull request to thread', () => emit('code:link-pr', { id: s.id }), 'pr github merge request attach unlink'),
     one('copy-pr', 'Copy pull request link', () => void copyPr(s.id, 'url'), 'copy pr url'),
     one('copy-pr-number', 'Copy pull request number', () => void copyPr(s.id, 'number'), 'copy pr'),

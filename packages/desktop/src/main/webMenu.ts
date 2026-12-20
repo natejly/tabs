@@ -2,14 +2,18 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BrowserWindow, clipboard, dialog, Menu, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
-import { searchUrl } from '../shared/webUrl'
+import { searchUrl, setSearchTemplate } from '../shared/webUrl'
 import { serverToken, serverUrl } from './server'
 import { devKeyAction, isPrintKey, webMenuItems, type MenuItem } from './webMenuLogic'
 import { hostOf, tabOf } from './popups'
 
 /** The engine the Open box uses (Settings, Browser); Google when the server cannot be asked. */
 const engine = async (): Promise<string | undefined> => {
-  try { return ((await (await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${serverToken()}` }, signal: AbortSignal.timeout(3000) })).json()) as { searchEngine?: string }).searchEngine } catch { return undefined }
+  try {
+    const s = (await (await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${serverToken()}` }, signal: AbortSignal.timeout(3000) })).json()) as { searchEngine?: string; searchTemplate?: string }
+    setSearchTemplate(s.searchTemplate)
+    return s.searchEngine
+  } catch { return undefined }
 }
 /** Detached DevTools. On a Bot tab (the relay's debugger attached) the first openDevTools() call leaves them half-open (no window, isDevToolsOpened() false); asking again opens them, and asking an open one is a no-op, so one retry. */
 const showDevTools = (wc: WebContents): void => {

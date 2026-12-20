@@ -1,4 +1,4 @@
-import { DEFAULT_QUICK_SHORTCUT, PERMISSION_ORDER, type Backend, type PairGrant, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type SitePermissions } from '@boathouse/protocol'
+import { DEFAULT_QUICK_SHORTCUT, PERMISSION_ORDER, type Backend, type PairGrant, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type SnapShotSettings, type SitePermissions } from '@boathouse/protocol'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { hostname } from 'node:os'
@@ -6,6 +6,7 @@ import { LOCAL_URL, type RemoteServer } from './remote'
 import { activeRemote, LOCAL_ID, readBackends, removeBackend as dropBackend, renameBackend as nameBackend, upsertRemote } from './backends'
 import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateAccelerator } from './shortcuts'
+import { snapShotWithDefaults, validateSnapShotPatch } from './snapShotLogic'
 import { cleanSitePerms } from './sitePerms'
 
 export const isPermission = (p: unknown): p is PermissionLevel => typeof p === 'string' && p in PERMISSION_ORDER
@@ -127,6 +128,19 @@ export function setOverlay(patch: unknown, apply: (key: OverlayShortcutKey, acce
   }
   const settings = { ...cur, ...v.patch }
   write({ ...read(), overlay: settings })
+  return { ok: true, settings }
+}
+
+export const getSnapShot = (): SnapShotSettings => snapShotWithDefaults(read().snapShot)
+
+/** Validates, lets `apply` (re)bind the shortcut, and persists only when that worked. */
+export function setSnapShot(patch: unknown, apply: (next: SnapShotSettings) => { ok: boolean; error?: string }): { ok: true; settings: SnapShotSettings } | { ok: false; error: string } {
+  const v = validateSnapShotPatch(patch)
+  if ('error' in v) return { ok: false, error: v.error }
+  const settings = { ...getSnapShot(), ...v.patch }
+  const r = apply(settings)
+  if (!r.ok) return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
+  write({ ...read(), snapShot: settings })
   return { ok: true, settings }
 }
 
