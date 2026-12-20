@@ -245,8 +245,6 @@ const CLASS: Record<string, Class> = {
   'POST /api/transcription/local/install': 'owner',
   'PUT /api/transcription/local/model': 'owner',
   // device
-  'POST /api/voice/speak': 'device', // the phone's Talk call reads replies through the Mac's voice (iOS Voice.swift); rate limited and audited
-  'POST /api/voice/transcribe': 'device', // dictation from the phone's composer (iOS Voice.swift); size and rate limited
   'DELETE /api/agents/:id': 'device',
   'POST /api/agents/:id/archive': 'device',
   'DELETE /api/agents/:id/chat-rules/:ruleId': 'device',
