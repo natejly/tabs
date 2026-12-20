@@ -33,6 +33,7 @@ import { ownerOrPhone as ownerOrPhoneFor, ownerOrReviewPhone } from './ownerphon
 import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, withdrawQueued } from './runner.js'
 import { save } from './save.js'
 import { endSession } from './endsession.js'
+import { folderProblem } from './sidechat.js'
 import { PEER_PREFIX, peerSessions } from './peers.js'
 import { ProjectDefaultsSchema } from './projectdefaults.js'
 import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
@@ -70,7 +71,7 @@ const Config = z.object({
   branchPrefix: z.string().max(40).optional().superRefine(async (p, x) => { const m = await checkPrefix(p ?? ''); if (m) x.addIssue({ code: 'custom', message: m }) }),
   worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(), autoPull: z.boolean().optional(), workspace: z.enum(['new', 'current']).optional(), fetchMinutes: z.union([z.literal(0), z.literal(1), z.literal(5), z.literal(15), z.literal(30), z.literal(60)]).optional(),
   commitStyle: z.enum(['repo', 'conventional']).optional(), commitNotes: z.string().max(500).optional(),
-  followPrTemplate: z.boolean().optional(), writerModel: z.string().trim().max(200).optional(), removeAgentCredits: z.boolean().optional(), worktreeSubmodules: z.enum(['recursive', 'top', 'skip']).optional(), branchNaming: z.enum(['prefix', 'semantic', 'custom']).optional(), branchNamingNotes: z.string().max(500).optional(),
+  writerModel: z.string().max(100).regex(/^[\w-]+:\S+$/).optional(), branchNaming: z.enum(['static', 'semantic', 'custom']).optional(), branchNotes: z.string().max(500).optional(), followPrTemplate: z.boolean().optional(), removeAgentCredits: z.boolean().optional(), worktreeSubmodules: z.enum(['recursive', 'top', 'skip']).optional(),
   permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean(), /* E16: accepted for old clients, ignored */ agentDecides: z.boolean().optional() }).optional(),
 })
 
@@ -163,7 +164,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   }
   // `?all=1` is accepted for the panel; there is no per-Bot filter to lift, so the list is always everything.
   app.get('/api/claude-code/sessions', async (c) => {
-    const mine = sessions(ctx).list().map((s) => pub(s, machineView(ctx)))
+    const mine = sessions(ctx).list().filter((s) => !s.sideOf || c.req.query('side') === '1').map((s) => pub(s, machineView(ctx)))
     // Linked servers' sessions ride along (owner only), each tagged `peer`; this server's own are untouched when none are linked or one is unreachable.
     const theirs = !ownerOrPhone(c) ? await peerSessions(ctx).catch(() => []) : [] // the home device or a paired phone (the phone is the owner away from the Mac)
     return c.json([...mine, ...theirs].sort((a, b) => b.createdAt - a.createdAt))
@@ -200,6 +201,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const b = await body(c, Send)
     if (b.sessions?.length) { const owner = denyNonOwner(c); if (owner) return owner } // another session's record is the owner's to attach, not a paired phone's
     const s = get(c.req.param('id'))
+    const gone = folderProblem(ctx, s); if (gone) throw new HttpError(409, gone) // sending pauses until the owner picks a folder
     const r = await ownerSendWith(ctx, s, b)
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })

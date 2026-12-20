@@ -3,10 +3,8 @@ import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { schemaPatch } from '../SchemaSettings'
 import { SettingRow } from '../../pages/settingRow'
-import { Banner, Button, Select, Switch, type SelectOption } from '../../ui'
-import { Combobox } from '../../ui/index'
-import { tabApi } from './tab/api'
-import { modelChoices } from './tab/claude'
+import { Banner, Button, Select, Switch } from '../../ui'
+import { ModelField } from '../../components/ModelSelect'
 import { useCodeConfig } from '../coding/hooks'
 import { codeApi } from './api'
 import { useFolderPicker } from './FolderBrowser'
@@ -22,9 +20,13 @@ const STYLES = [
   { value: 'repo', label: "Follow the repository's recent commits (default)" },
   { value: 'conventional', label: 'Conventional Commits' },
 ]
-const NAMING = [{ value: 'prefix', label: 'Fixed prefix (default)' }, { value: 'semantic', label: 'Semantic (feat/, fix/, ...)' }, { value: 'custom', label: 'Custom instructions' }]
+const NAMING = [
+  { value: 'static', label: 'Prefix and the task title (default)' },
+  { value: 'semantic', label: 'Add feat/, fix/ ... chosen by the background model' },
+  { value: 'custom', label: 'Named by the model from my instructions' },
+]
+const WORKTREE_KEYS = ['writerModel', 'branchNaming', 'branchNotes', 'branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes', 'followPrTemplate', 'removeAgentCredits', 'worktreeSubmodules'] as const
 const SUBMODULES = [{ value: 'recursive', label: 'Initialise recursively (default)' }, { value: 'top', label: 'Top level only' }, { value: 'skip', label: 'Skip' }]
-const WORKTREE_KEYS = ['branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes', 'workspace', 'followPrTemplate', 'writerModel', 'removeAgentCredits', 'worktreeSubmodules', 'branchNaming', 'branchNamingNotes'] as const
 
 /** Carry the latest worktree settings into a whole-config save made from an older draft (ReposSettings), so it cannot undo them. */
 export function keepWorktree(draft: CodeConfig, cur: CodeConfig): CodeConfig {
@@ -40,12 +42,10 @@ export function WorktreeSettings() {
   const { machines } = useCodeMachines()
   const folder = useFolderPicker(machines.find((m) => m.server)) // worktrees are made by the server, on its own computer
   const [prefix, setPrefix] = useState('')
+  const [bnotes, setBnotes] = useState('')
   const [notes, setNotes] = useState('')
-  const [naming, setNaming] = useState('')
-  const [models, setModels] = useState<SelectOption[]>([])
-  useEffect(() => { void tabApi.engines().then((r) => setModels(r.engines.filter((e) => e.id === 'claude-code').flatMap((e) => modelChoices(e.id, null, e.models).filter((m) => m.id !== 'default').map((m): SelectOption => ({ value: m.id, label: m.label }))))).catch(() => {}) }, [])
-  useEffect(() => { if (config) setNaming(config.branchNamingNotes ?? '') }, [config?.branchNamingNotes]) // eslint-disable-line react-hooks/exhaustive-deps
   const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { if (config) setBnotes(config.branchNotes ?? '') }, [config?.branchNotes]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (config) setNotes(config.commitNotes ?? '') }, [config?.commitNotes]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (config) setPrefix(config.branchPrefix ?? '') }, [config?.branchPrefix]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!config) return null
@@ -59,7 +59,6 @@ export function WorktreeSettings() {
     if (p) await save((c) => apply(c, p))
   }
   const mode = config.worktreeLocation ?? 'repo'
-  const writerOpts: SelectOption[] = [{ value: '', label: 'Background model (default)' }, ...[...new Set([...models.map((m) => m.value), ...(config.writerModel ? [config.writerModel] : [])])].map((v): SelectOption => ({ value: v, label: models.find((m) => m.value === v)?.label ?? v }))]
   const commit = () => { const v = prefix.trim(); if (v !== (config.branchPrefix ?? '')) void save((c) => { const { branchPrefix: _b, ...rest } = c; return v ? { ...rest, branchPrefix: v } : rest }) }
   return (
     <section className="stack gap-3" aria-label="Worktrees">
@@ -95,10 +94,13 @@ export function WorktreeSettings() {
           <textarea className="textarea" rows={2} maxLength={500} aria-label="Extra writing instructions" placeholder="Extra instructions (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => { const v = notes.trim(); if (v !== (config.commitNotes ?? '')) void save((c) => { const { commitNotes: _n, ...rest } = c; return v ? { ...rest, commitNotes: v } : rest }) }} />
         </div>
       </SettingRow>
-      <SettingRow setting="coding.branch-naming" label="Branch naming" desc="Fixed uses the prefix above. Semantic lets the background model pick feat/, fix/, docs/ and so on from the task. Custom follows your instructions. If the model fails, the fixed prefix is used.">
+      <SettingRow setting="coding.writer-model" label="Commit and PR writer model" desc="The model that writes commit messages, pull request text and branch names. The background model when unset.">
+        <ModelField label="Commit and PR writer model" value={config.writerModel ?? ''} none="Background model (default)" onChange={(v) => void save((c) => { const { writerModel: _w, ...rest } = c; return v ? { ...rest, writerModel: v } : rest })} />
+      </SettingRow>
+      <SettingRow setting="coding.branch-naming" label="Branch naming" desc="How a new session branch is named. A model-written name needs the background model and falls back to the prefix and title.">
         <div className="stack gap-2">
-          <Select label="Branch naming" value={config.branchNaming ?? 'prefix'} options={NAMING} onChange={(v) => void save((c) => ({ ...c, branchNaming: v as CodeConfig['branchNaming'] }))} />
-          {config.branchNaming === 'custom' && <textarea className="textarea" rows={2} maxLength={500} aria-label="Branch naming instructions" placeholder="For example: ticket-123/ for work on a ticket, else team/" value={naming} onChange={(e) => setNaming(e.target.value)} onBlur={() => { const v = naming.trim(); if (v !== (config.branchNamingNotes ?? '')) void save((c) => { const { branchNamingNotes: _n, ...rest } = c; return v ? { ...rest, branchNamingNotes: v } : rest }) }} />}
+          <Select label="Branch naming" value={config.branchNaming ?? 'static'} options={NAMING} onChange={(v) => void save((c) => ({ ...c, branchNaming: v as CodeConfig['branchNaming'] }))} />
+          {config.branchNaming === 'custom' && <textarea className="textarea" rows={2} maxLength={500} aria-label="Branch naming instructions" placeholder="Naming instructions, for example: include the ticket number" value={bnotes} onChange={(e) => setBnotes(e.target.value)} onBlur={() => { const v = bnotes.trim(); if (v !== (config.branchNotes ?? '')) void save((c) => { const { branchNotes: _n, ...rest } = c; return v ? { ...rest, branchNotes: v } : rest }) }} />}
         </div>
       </SettingRow>
       <SettingRow setting="coding.submodules" label="Submodules in new worktrees" desc="What happens to a repository's submodules when a session gets its own worktree. Skip it for repositories with heavy nested submodules.">
@@ -106,9 +108,6 @@ export function WorktreeSettings() {
       </SettingRow>
       <SettingRow setting="coding.pr-templates" label="Follow pull request templates" desc="When the repository has a pull request template, the written description fills in its sections.">
         <Switch checked={config.followPrTemplate !== false} label="Follow pull request templates" onChange={(v) => void save((c) => ({ ...c, followPrTemplate: v }))} />
-      </SettingRow>
-      <SettingRow setting="coding.writer-model" label="Model that writes commits and PRs" desc="Which model words commit messages and pull request text. Default is the background model.">
-        <Combobox label="Writer model" value={config.writerModel ?? ''} options={writerOpts} onChange={(v) => void save((c) => { const { writerModel: _w, ...rest } = c; return v ? { ...rest, writerModel: v } : rest })} />
       </SettingRow>
       <SettingRow setting="coding.agent-credits" label="Remove agent credits when merging" desc="On the Pull requests page, a squash merge drops recognised agent co-author and generated-by lines from its message. Human co-authors stay.">
         <Switch checked={config.removeAgentCredits === true} label="Remove agent credits when merging" onChange={(v) => void save((c) => ({ ...c, removeAgentCredits: v }))} />
