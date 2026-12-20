@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { app, dialog, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, nativeImage, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
 import { openInEditor } from './openInEditor'
@@ -52,7 +52,7 @@ const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme
 const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
 
 /** A pop-out window shows one doc/canvas/file: it may read its server connection, theme, tsx canvas shell, open links, and dock. */
-export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'desktop:canvasPage', 'desktop:openExternal', 'desktop:dock', 'desktop:exportDoc', 'desktop:saveDelivered', 'desktop:revealDelivered', 'desktop:revealPath', 'desktop:openInEditor'])
+export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'desktop:canvasPage', 'desktop:openExternal', 'desktop:dock', 'desktop:exportDoc', 'desktop:saveDelivered', 'desktop:revealDelivered', 'desktop:revealPath', 'desktop:startFileDrag', 'desktop:openInEditor'])
 
 /** Prints a standalone html page to PDF in a hidden, sandboxed, script-less-for-the-app window (embedded canvases still run in their own sandboxed frames). */
 async function htmlToPdf(html: string): Promise<Buffer> {
@@ -245,6 +245,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:revealPath', (file) => {
     if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
     shell.showItemInFolder(file)
+    return true
+  })
+  // A drag of a tree row out to Finder or another app (webContents.startDrag); the row sets the path, which must be an existing absolute file.
+  handle('desktop:startFileDrag', async (file) => {
+    if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file) || statSync(file).isDirectory()) return false
+    const icon = await app.getFileIcon(file, { size: 'small' }).catch(() => nativeImage.createEmpty())
+    getWindow()?.webContents.startDrag({ file, icon: icon.isEmpty() ? nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==') : icon })
     return true
   })
   const office = officeExternal({
