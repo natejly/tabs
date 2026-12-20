@@ -14,6 +14,7 @@ import { setModelsHost } from './components/ModelSelect'
 import { emit, noteSelected, on } from './lib/bus'
 import { installKeyRules } from './lib/keyRules'
 import { chordsForMain } from '../../shared/keybindings'
+import { setSearchTemplate } from '../../shared/webUrl'
 import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
@@ -40,6 +41,7 @@ import { failedAfter, type FailedChat } from './lib/failedChats'
 import { prefetchStartCoding, revalidateStartCoding } from './lib/startCoding'
 import { hereMachineId } from './plugins/claude-code/FolderBrowser'
 import { showError, showToast, ToastLayer } from './lib/toast'
+import { ingestSnapShot } from './lib/snapShot'
 import { applyLive, chatKey } from './lib/chatCache'
 import { replacePreviews, setPreview } from './lib/previews'
 import { planEntryToast, planNoticeEvent, type ToastPlan } from './lib/chatToasts'
@@ -235,6 +237,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const moments = useRef(createMoments(startedAt.current))
   const settingsRef = useRef(settings)
   settingsRef.current = settings
+  setSearchTemplate(settings.searchTemplate) // the Custom search engine's address (shared/webUrl)
   const missed = useRef(false) // an event/refetch was skipped while patching; resync once the patches settle
   const patching = useRef(0) // in-flight patchSettings calls; a `settings` event or refetch landing meanwhile would clobber the optimistic state
   const agentsRef = useRef(agents)
@@ -395,6 +398,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
+  // SnapShots: the shortcut captured another app's window. It goes into the open chat's draft (else the main Bot's), and Tabs comes to the front.
+  useEffect(() => window.desktop.snapShot?.onCapture((c) => {
+    const id = selectedIdRef.current ?? (agentsRef.current.find((a) => a.isMain) ?? agentsRef.current[0])?.id
+    if (!id) return
+    if (viewRef.current.view !== 'chat' || viewRef.current.selectedId !== id) navRef.current(`chat:${id}`)
+    setTimeout(() => { const note = ingestSnapShot(id, c); if (note) showToast(note) }, 120) // the draft's composer must be mounted
+  }), [])
+  useEffect(() => window.desktop.snapShot?.onError((m) => showToast(m, { id: 'snapshot-error' })), [])
   useEffect(() => window.desktop.onQuitHint?.(() => showToast('Hold ⌘Q to quit', { id: 'quit-hint', ms: 1500 })), [])
   useEffect(() => window.desktop.onCodeToast?.((t) => showToast(t.text, { id: `code:${t.target}`, action: { label: 'Open', run: () => navRef.current(t.target) } })), [])
   useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on); if (!on) restoreAfterFullScreen() }), []) // the Bot pill sits by the traffic lights, which native full screen removes
