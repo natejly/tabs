@@ -5,12 +5,12 @@ import { test } from 'node:test'
 const src = readFileSync(new URL('../renderer/src/components/Composer.tsx', import.meta.url), 'utf8')
 const editor = readFileSync(new URL('../renderer/src/components/BotEditor.tsx', import.meta.url), 'utf8')
 
-test('composer: "+" Attach files button, no mic, no voice, no read-aloud control, no attach caps', () => {
+test('composer: "+" Attach files button, no mic button, no talk mode, no read-aloud control, no attach caps', () => {
   // With no open Browser tab the "+" is the plain file picker; with one it becomes the Attach menu (Attach files, Open pages).
   assert.match(src, /aria-label=\{pages\.length \? 'Attach' : 'Attach files'\}[\s\S]*?if \(!pages\.length\) return fileInput\.current\?\.click\(\)[\s\S]*?<Icon name="plus" \/>/)
   assert.match(src, /<Tip label=\{pages\.length \? 'Attach' : 'Attach files'\}/)
   assert.doesNotMatch(src, /MicButton|SpeakerToggle|Read replies aloud|insertDictation|stopSpeaking/)
-  assert.doesNotMatch(src, /Hands-free voice|voice-mic|talk\.hold|talk:toggle|dictate|usePttRecording|useTalk|boat-live|name="mic"|name="wave"/i)
+  assert.doesNotMatch(src, /Hands-free voice|voice-mic|talk\.hold|talk:toggle|usePttRecording|useTalk|boat-live|name="mic"|name="wave"/i)
   assert.doesNotMatch(src, /mic-hint|prominent/)
   assert.doesNotMatch(src, /MAX_ATTACHMENTS|too large|up to \d+/)
   assert.match(src, /onPaste=/) // paste attach stays

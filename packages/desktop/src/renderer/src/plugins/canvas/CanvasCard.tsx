@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { backgroundClick } from '../../lib/openClick'
 import { canvasUrl } from '../../lib/canvasUrl'
 import { ZOOM_FIT, zoomIn, zoomOut, zoomPct, zoomStyle } from '../../lib/canvasZoom'
-import { useApp } from '../../context'
+import { useAppOptional } from '../../context'
 import { parseCanvasMsg, useCanvasHost } from '../../lib/canvasState'
 import { AUTO_MIN_H, autoCanvasHeight } from '../../lib/embedSize'
 import { Icon } from '../../components/icons'
@@ -32,10 +32,10 @@ function CanvasBody({ id, title, version, zoom }: { id: string; title: string; v
 
 /** Chat card for a canvas artifact: the canvas inline (sandboxed, lazy-loaded, resizable) under a slim header whose button opens it in a new tab. */
 export function CanvasCard({ id, title, version, onOpen, history }: { id: string; title: string; version?: number; onOpen(background?: boolean): void; history?: ReactNode }) {
-  const { settings } = useApp()
+  const settings = useAppOptional()?.settings // none outside the provider (the tests, a bare card)
   const root = useRef<HTMLDivElement>(null)
   const [zoom, setZoom] = useState(ZOOM_FIT)
-  const width = settings.plugins?.canvas?.htmlWidth
+  const width = settings?.plugins?.canvas?.htmlWidth
   return (
     <div className={`canvas-card${width === 'chat' || width === 'wide' ? ` canvas-card-${width}` : ''}`} ref={root}>
       <div className="canvas-card-head">
