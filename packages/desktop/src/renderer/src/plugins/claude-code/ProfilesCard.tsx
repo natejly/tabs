@@ -41,7 +41,7 @@ function SignIn({ engine, p, onDone }: { engine: ProfileEngine; p: EngineProfile
       {!waiting && <div className="row gap"><Button size="sm" onClick={() => void start()}>{t('Sign in')}</Button></div>}
       {waiting && (
         <div className="stack gap-2" role="group" aria-label={`Sign in ${p.name}`}>
-          {login.url ? <span>{rich('Open <a>{host}</a> and sign in.', { a: (c) => <ExtLink href={login.url}>{c}</ExtLink> }, { host: new URL(login.url).host })}{login.code ? <> {rich('Enter the code <c>{code}</c>.', { c: (x) => <strong className="mono">{x}</strong> }, { code: login.code })}</> : null}</span> : <Skeleton lines={1} />}
+          {login.url ? <span>{rich('Open <a>{host}</a> and sign in.', { a: (c) => <ExtLink href={login.url ?? ''}>{c}</ExtLink> }, { host: new URL(login.url).host })}{login.code ? <> {rich('Enter the code <c>{code}</c>.', { c: (x) => <strong className="mono">{x}</strong> }, { code: login.code })}</> : null}</span> : <Skeleton lines={1} />}
           {login.needsCode && (
             <form className="row gap" onSubmit={(e) => { e.preventDefault(); void send() }}>
               <input type="text" autoComplete="off" aria-label={t('Sign-in code')} placeholder={t('Paste the code if the page shows one')} value={code} onChange={(e) => setCode(e.target.value)} />

@@ -37,6 +37,7 @@ import { groupPage } from '../lib/plugins'
 import type { BotTab } from '../lib/nav'
 import type { AppRow } from '@boathouse/protocol'
 import { t } from '../../../shared/i18n'
+import { t as tr } from '../../../shared/i18n'
 
 const TAB_LABEL: Record<BotTab, string> = { general: 'General', proactivity: 'Proactivity', memory: 'Memory', routines: 'Routines', spending: 'Spending', computer: 'Computer', context: 'Context' }
 const MOOD_LABEL: Record<Mood, string> = { idle: 'Idle', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Waiting', surprised: 'Surprised', sad: 'Sad', error: 'Error', sleepy: 'Sleepy', done: 'Done', love: 'Love', watching: 'Watching' }
@@ -123,7 +124,7 @@ function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allo
         {tools.map((t) => (
           <div key={t} className="row gap">
             <span className="grow">{devMode ? <code>{t}</code> : <>{toolAction(t) ?? toolLabel(t, {})}</>}</span>
-            <Button type="button" aria-label={`Remove ${t}`} onClick={() => void run({ allowTools: tools.filter((x) => x !== t) })} variant="ghost" size="sm">{t('Remove')}</Button>
+            <Button type="button" aria-label={`Remove ${t}`} onClick={() => void run({ allowTools: tools.filter((x) => x !== t) })} variant="ghost" size="sm">{tr('Remove')}</Button>
           </div>
         ))}
       </fieldset>

@@ -112,8 +112,8 @@ test('write_document will not overwrite an upload or a section file by documentI
   try {
     const a = ctx.agents.ensureMain().id
     diskFiles(ctx).put({ id: 'pdf', agentId: a, name: 'x.pdf', kind: 'pdf', version: 1, text: 'extracted', blobId: 'b', createdAt: 1, updatedAt: 1 } as BotFile)
-    const r = await write(ctx, a, { title: 'Mine', format: 'markdown', content: 'new', documentId: 'pdf' })
-    assert.notEqual(/document (\S+) /.exec(r)![1], 'pdf')
+    // A29: a documentId that cannot be replaced is refused, not silently written elsewhere
+    await assert.rejects(write(ctx, a, { title: 'Mine', format: 'markdown', content: 'new', documentId: 'pdf' }), /no markdown document pdf you can replace/)
     assert.equal(diskFiles(ctx).get('pdf')!.text, 'extracted')
   } finally { cleanup() }
 })

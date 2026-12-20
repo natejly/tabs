@@ -1,11 +1,11 @@
 import type { Ctx } from '../../ctx.js'
+import { saveWith } from './savehooks.js'
 import { noteChange } from './codenotify.js'
 import { syncInbox } from './codeinbox.js'
 import { phaseOf } from './phase.js'
 import { env as clock, sessions, syncCard, type Rec } from './store.js'
 
-/** The runner registers its live-record lookup here: this module stays free of the runner's import closure (codex-cli saves too, and must not reach the gate). */
-export const saveWith: { liveRec?: (ctx: Ctx, id: string) => Rec | undefined; /** Every save of a session, after its phase is set and before it is stored (delegate.ts: a delegated child's end wakes its parent). */ onSave?: (ctx: Ctx, s: Rec) => void } = {}
+export { saveWith } from './savehooks.js'
 const lastSync = new Map<string, number>()
 const syncTimers = new Map<string, NodeJS.Timeout>()
 const SYNC_MS = 500

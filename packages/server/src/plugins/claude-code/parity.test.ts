@@ -238,13 +238,14 @@ p('A09', 'POST /sessions/:id/fork starts a new session in its own worktree, link
   assert.ok(x.notes(id).some((t) => t.startsWith(`Forked into session ${r.sessionId}`)))
 })
 
-p('A10', 'rewind: the route refuses a session with no worktree of its own and says why; a stored rewind point becomes resumeSessionAt on the next start', HOLD, async (x) => {
+p('A10', 'rewind: the route refuses a running session and says why; a stored rewind point becomes resumeSessionAt on the next start', HOLD, async (x) => {
   const id = await x.start()
   await x.ready(id)
-  assert.match((await x.json(`/sessions/${id}/rewind-points`)).none, /.+/)
+  const rp = await x.json(`/sessions/${id}/rewind-points`)
   const r = await x.http(`/sessions/${id}/rewind`, { method: 'POST', body: { turn: 1 } })
+  assert.deepEqual(rp.points, []) // a checkout is checkpointed now (P09), but no turn has ended yet
   assert.equal(r.status, 409)
-  assert.match(((await r.json()) as { error: string }).error, /no worktree of its own/)
+  assert.match(((await r.json()) as { error: string }).error, /Stop the session first/)
   await x.json(`/sessions/${id}/stop`, 'POST')
   const s = sessions(x.ctx).get(id)!
   sessions(x.ctx).put({ ...s, resumeAt: '7f3c2a10-0000-4000-8000-000000000001' }) // what POST /rewind stores for a session it can cut
@@ -505,7 +506,7 @@ p('A37', 'GET /mentions answers the @ list: the session folder\'s files', HOLD, 
   fs.writeFileSync(path.join(x.repo, 'notes.md'), 'n\n')
   const id = await x.start()
   const r = await x.json(`/sessions/${id}/mentions?q=notes`)
-  assert.deepEqual(r, { files: ['notes.md'], sessions: [] })
+  assert.deepEqual(r, { files: ['notes.md'], machines: [], models: [], projects: [], sessions: [] }) // P36/P59 added @machine and @project lists
 })
 
 p('A38', 'bash mode: POST /bash records the command and its output, and the next owner message carries <bash-input>', () => [[init(), done(), hold()]], async (x) => {
