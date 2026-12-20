@@ -1,5 +1,6 @@
 import { rankSkills, SETTINGS_PATHS, skillAt, skillExpandAt, skillTokens, type EngineCommand } from '@boathouse/protocol'
 import { SkillChips } from './SkillChips'
+import { ComposerField, type FieldHandle } from './composer/ComposerField'
 import { enterSends, folderPathText, pasteBecomesFile, promptLengthError, recallStep, redirectsToComposer } from '../lib/composerPrefs'
 import { isRemoteServer } from '../plugins/claude-code/FolderBrowser'
 import type { AttachmentRef, Entry, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
@@ -50,7 +51,7 @@ import { dictateShortcut, getDictation } from '../lib/dictation'
 import { useViewActive } from './KeepAlive'
 import { useGlass } from '../lib/glass'
 import { showToast } from '../lib/toast'
-import { getDraft, setDraft } from '../lib/composerDrafts'
+import { getDraft, setDraft, subscribeDrafts } from '../lib/composerDrafts'
 import { useComposerStash } from './ComposerStash'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -109,7 +110,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const inflight = useRef(0) // sends in flight; a steered send waits on the server's triage, and Enter must not be swallowed meanwhile
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
-  const area = useRef<HTMLTextAreaElement>(null)
+  const area = useRef<FieldHandle>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const wrap = useRef<HTMLDivElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
@@ -165,6 +166,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const [reply, setReply] = useState<{ entryId: string; quote: string } | null>(null)
   useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); if (active.current) area.current?.focus() } }), [agentId])
   useEffect(() => on('composer-add-image', (d) => { const r = d as { agentId: string; image: ImageInput }; if (r.agentId === agentId) setImages((cur) => [...cur, r.image]) }), [agentId])
+  useEffect(() => on('composer-append', (d) => { const r = d as { agentId: string; text: string }; if (r.agentId !== agentId) return; const t = (area.current?.value ?? '').replace(/\s+$/, ''); const next = t ? `${t}\n\n${r.text}` : r.text; pendingCaret.current = next.length; setText(next); area.current?.focus() }), [agentId])
   useEffect(() => on('composer-add-files', (d) => { const r = d as { agentId: string; files: File[] }; if (r.agentId === agentId) void add.current(r.files) }), [agentId])
   useEffect(() => on('focus-composer', () => { if (active.current) area.current?.focus() }), [])
   // Edit a waiting message: the server has withdrawn it, its words come back here; saving sends it again (at the end of what is waiting); Esc sends the original back unchanged.
@@ -192,6 +194,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     if (draftOwner.current !== agentId) { draftOwner.current = agentId; setText(getDraft(agentId)); return }
     setDraft(agentId, text)
   }, [agentId, text])
+  // The same chat in another window (a pop-out) changed the draft: show it, unless this window is the one being typed in.
+  useEffect(() => subscribeDrafts(() => { const d = getDraft(agentId); if (!document.hasFocus()) setText((t) => (t === d ? t : d)) }), [agentId])
 
   const active = useRef(true)
   const viewActive = useViewActive()
@@ -307,7 +311,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   }, [text])
   useLayoutEffect(() => {
     const el = area.current
-    if (!el || NATIVE_AUTOSIZE) return
+    if (!el || NATIVE_AUTOSIZE || !(el instanceof HTMLTextAreaElement)) return
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`
   }, [text])
@@ -538,6 +542,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   }
   // ⌘⇧Enter (keybinding rules): send what is in the visible box; lib/keyRules.ts then moves to the next Bot.
   const sendRef = useRef(send); sendRef.current = send
+  useEffect(() => on('composer-send', (d) => { if ((d as { agentId: string }).agentId === agentId) sendRef.current('steer') }), [agentId])
   useEffect(() => on('send-next', () => { if (area.current && area.current.offsetParent !== null && area.current.value.trim()) sendRef.current('steer') }), [])
   const pickCommand = (c: (typeof COMMANDS)[number], run: boolean) => {
     if (c.args || !run) { setText(`/${c.name} `); area.current?.focus() } else void runCommand(c, '')
@@ -672,11 +677,11 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
           )}
         </>}
       >
-          <textarea
-            ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
+          <ComposerField
+            ref={area} rich={settings.richComposer === true} ariaLabel="Message" ariaControls={popup ? listId : undefined} ariaActivedescendant={popup && items[idx] ? `slash-${idx}` : undefined} value={text} disabled={halted}
             placeholder={halted ? 'Stopped' : `Message ${agentName.length > 36 ? agentName.slice(0, 35).trimEnd() : agentName}${busy ? `: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : ''}`}
-            onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); if (e.target.value) warm() }}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onText={(v, c) => { setText(v); setCaret(c); if (v) warm() }}
+            onCaret={setCaret}
             onFocus={warm}
             onPaste={(e) => {
               const files = [...e.clipboardData.files]
@@ -687,7 +692,6 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
               if (files.length) { e.preventDefault(); void addFiles(files); return }
               pasted.paste(e, inline)
             }}
-            data-dictate
             onKeyDown={(e) => {
               const dk = dictOn ? dictateShortcut(e, mac, getDictation().target === agentId) : null
               if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', agentId); return }

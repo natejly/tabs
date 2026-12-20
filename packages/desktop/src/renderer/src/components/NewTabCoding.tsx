@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { projectEngineOn, type CodeEngineId, codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeSetupView, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
+import { projectEngineOn, type CodeEngineId, codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeSetupView, type CodeEngineView, type CodeMode, type CodeProjectRepos, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
 import { errText } from '../api'
 import { revalidateStartCoding, startConfig, startEngines } from '../lib/startCoding'
 import { useCell } from '../lib/swrCell'
@@ -92,7 +92,7 @@ function PlusMenu({ items }: { items: MenuEntry[] }) {
 }
 
 /** Engine rail + model list in the chat composer's picker card (modelpicker.css); Claude Code adds a thinking-effort row. The trigger reads `<model> <effort> ⌄`. */
-function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, onEffort, onSetup, extras, onExtra }: { extras: readonly Pick[]; onExtra(engine: CodeEngineId, model: string): void; engines: CodeEngineView[]; engine: CodeEngineView; model: string | undefined; effort: StartEffort | undefined; open: boolean; setOpen(v: boolean): void; onPick(engine: string, model: string): void; onEffort(e: StartEffort | undefined): void; onSetup(): void }) {
+function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, onEffort, onSetup, extras, onExtra }: { extras: readonly Pick[]; onExtra(engine: string, model: string): void; engines: CodeEngineView[]; engine: CodeEngineView; model: string | undefined; effort: StartEffort | undefined; open: boolean; setOpen(v: boolean): void; onPick(engine: string, model: string): void; onEffort(e: StartEffort | undefined): void; onSetup(): void }) {
   const [rail, setRail] = useState(engine.id)
   const [q, setQ] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
@@ -258,9 +258,24 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const ccErrs = useMemo(() => (ccOn ? checkCc(cc) : {}), [ccOn, cc])
   const ccBad = Object.keys(ccErrs).length > 0
   const continuing = ccOn && cc.continueLatest && !scratch // the latest conversation lives in the checkout itself (the server refuses a new worktree)
-  const workspace = away ? 'current' : effectiveWorkspace(repo, continuing ? 'current' : pickedWs ?? repo?.defaults?.workspace ?? engine?.defaultWorkspace ?? 'current')
+  // A project that covers several repositories (Settings > Projects > Repositories) can hold a worktree task even when its folder is not a repository itself.
+  const [multi, setMulti] = useState<CodeProjectRepos | null>(null)
+  const [pickedRepos, setPickedRepos] = useState<string[] | undefined>(undefined) // undefined = the project's default selection
+  useEffect(() => {
+    setMulti(null); setPickedRepos(undefined)
+    if (!repoIdNow || away) return
+    let live = true
+    void codeApi.repositories(repoIdNow).then((v) => { if (live) setMulti(v) }).catch(() => undefined)
+    return () => { live = false }
+  }, [repoIdNow, away])
+  const covered = multi?.repos.filter((x) => !x.primary && !x.ignored) ?? []
+  const isMulti = covered.length > 0
+  const chosenRepos = pickedRepos ?? covered.filter((x) => x.selected).map((x) => x.path)
+  const plainOnly = plain && !isMulti
+  const wantWs = continuing ? 'current' : pickedWs ?? repo?.defaults?.workspace ?? engine?.defaultWorkspace ?? 'current'
+  const workspace = away ? 'current' : isMulti ? wantWs : effectiveWorkspace(repo, wantWs)
   const existingWt = away || continuing ? undefined : wts.find((w) => w.path === pickedWt)
-  const canSwitch = !scratch && !plain && !away && !continuing
+  const canSwitch = !scratch && !plainOnly && !away && !continuing
   useEffect(() => { // Mod+Shift+X (T3 mod+shift+x): flip New worktree / Current checkout, leaving an existing-worktree pick for the chip
     const rules = settings.keybindings ?? []
     const onKey = (e: KeyboardEvent): void => {
@@ -358,11 +373,11 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     const sid = crypto.randomUUID()
     setSetupId(sid)
     try {
-      const once = (eng: CodeEngineId, mdl: string | undefined, decides: boolean | undefined, stg: string | undefined) => codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: eng, ...(mdl ? { model: mdl } : {}), ...(effort && eng === engine.id ? { effort } : {}), ...(ccOpts && eng === engine.id ? { cc: ccOpts } : {}), ...(!decides ? { mode } : {}), ...(scratch ? {} : existingWt ? { workspace: 'current' as const, worktreePath: existingWt.path } : { workspace }), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(stg && att.ids.length ? { stage: stg, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
+      const once = (eng: CodeEngineId, mdl: string | undefined, decides: boolean | undefined, stg: string | undefined) => codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: eng, ...(mdl ? { model: mdl } : {}), ...(effort && eng === engine.id ? { effort } : {}), ...(ccOpts && eng === engine.id ? { cc: ccOpts } : {}), ...(!decides ? { mode } : {}), ...(scratch ? {} : existingWt ? { workspace: 'current' as const, worktreePath: existingWt.path } : { workspace }), ...(!scratch && !existingWt && workspace === 'new' && isMulti ? { repos: chosenRepos } : {}), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(stg && att.ids.length ? { stage: stg, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
       const r = await once(engine.id, model, engine.decides, stage.current)
       const others = extras.filter((x) => !samePick(x, { engine: engine.id, model }))
       if (others.length) { // the same prompt to each picked model, each its own session (and worktree); the lot shown as one group in the sidebar. Files ride with the first session only.
-        const rest = await Promise.allSettled(others.map((x) => { const e = (engines ?? []).find((y) => y.id === x.engine); return once(x.engine, x.model, e?.decides, undefined) }))
+        const rest = await Promise.allSettled(others.map((x) => { const e = engines.find((y) => y.id === x.engine); return once(x.engine, x.model, e?.decides, undefined) }))
         const ids = [r.id, ...rest.flatMap((x) => (x.status === 'fulfilled' ? [x.value.id] : []))]
         try { const g = await codeApi.createGroup(groupName(body), 'blue'); await Promise.all(ids.map((id) => codeApi.setGroup(id, g.id))) } catch { /* the sessions run; only the grouping is missing */ }
         const failed = rest.length + 1 - ids.length
@@ -444,7 +459,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const whereItems: MenuEntry[] = scratch
     ? [{ label: 'Scratch folder', desc: 'A fresh folder of its own, no worktree', checked: true, onSelect: () => undefined }]
     : away ? [{ label: 'Current folder', desc: `Runs in the folder itself on ${machine.label}: a worktree is made on the server only`, checked: true, onSelect: () => undefined }]
-    : plain ? [{ label: 'Current folder', desc: PLAIN_NOTE, checked: true, onSelect: () => undefined }] // a plain folder has no worktree option
+    : plainOnly ? [{ label: 'Current folder', desc: PLAIN_NOTE, checked: true, onSelect: () => undefined }] // a plain folder has no worktree option
     : continuing ? [{ label: 'Current checkout', desc: 'Continuing the most recent conversation runs where it was', checked: true, onSelect: () => undefined }]
     : [...WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Start in the repo folder; Claude Code makes its own worktree to edit', checked: !existingWt && w.value === workspace, onSelect: () => { setPickedWt(undefined); setWorkspace(w.value as 'new' | 'current') } })),
       ...(wts.length ? ['sep' as const, ...wts.map((w): MenuEntry => ({ label: w.branch ? `On ${w.branch}` : `In ${w.path.split('/').pop()}`, desc: `The existing worktree ${w.path}`, checked: existingWt?.path === w.path, onSelect: () => setPickedWt(w.path) }))] : [])]
@@ -461,9 +476,12 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     <div className="ncs" data-testid="ncs" onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey) e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); (e.target as HTMLElement).blur() } }}>
       <div className="ncs-context">
         <CtxChip name={`Project: ${scratch ? 'No Repo' : repo?.label ?? 'No Repo'}`} text={scratch || !repo ? 'No Repo' : repo.label} items={repoItems} />
-        <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : plain ? 'Current folder' : existingWt ? (existingWt.branch ? `On ${existingWt.branch}` : 'Existing worktree') : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
+        <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : plainOnly ? 'Current folder' : existingWt ? (existingWt.branch ? `On ${existingWt.branch}` : 'Existing worktree') : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
         {!scratch && !plain && !away && !existingWt && !continuing && workspace === 'new' && refs.length > 0 && (
           <CtxChip name={`Base branch: ${pickedBase ?? repo?.base ?? 'project default'}`} text={pickedBase ?? repo?.base ?? 'default'} items={[{ label: `Project default${repo?.base ? ` (${repo.base})` : ''}`, desc: 'The base set for this project', checked: !pickedBase, onSelect: () => setBase(undefined) }, 'sep' as const, ...refs.slice(0, 40).map((r): MenuEntry => ({ label: r, checked: pickedBase === r, onSelect: () => setBase(r) }))]} />
+        )}
+        {!scratch && !away && !existingWt && !continuing && workspace === 'new' && isMulti && (
+          <CtxChip icon="folder" name={`Repositories: ${chosenRepos.length} of ${covered.length}`} text={`${chosenRepos.length} of ${covered.length} repositories`} items={covered.map((x): MenuEntry => ({ label: x.name, desc: x.empty ? 'No commits yet: cannot get a worktree' : x.inside ? 'Inside the project' : x.path, checked: chosenRepos.includes(x.path), disabled: !!x.empty, keepOpen: true, onSelect: () => setPickedRepos(chosenRepos.includes(x.path) ? chosenRepos.filter((p) => p !== x.path) : [...chosenRepos, x.path]) }))} />
         )}
         {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label="Plan first is on. Turn off" tip="Plan first, then wait for your approval. Click to turn off" onClick={() => setPlan(false)}>Plan first<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">With {bots.find((a) => a.id === withBot)?.name ?? 'a Bot'}</span>}
@@ -503,7 +521,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         <div className="ncs-bar">
           <PlusMenu items={plusItems} />
           <span className="grow" />
-          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => { setModelTouched(true); set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } }) }} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} extras={extras} onExtra={(e, m) => setExtras((x) => toggleExtra(x, { engine: engine.id, model }, { engine: e, model: m }))} />}
+          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => { setModelTouched(true); set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } }) }} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} />}
           {engine?.decides
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label="Agent decides what to ask"><Icon name="lock" size={14} /><span className="mode-text">Agent decides</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}

@@ -1,6 +1,7 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 import type { BadgeId, BladePattern } from './botid.js'
 import type { AccentId, ThemeSetting } from './themes.js'
+import type { CustomTheme } from './customThemes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 import type { MissionView } from './missions.js'
@@ -187,6 +188,11 @@ export interface Settings {
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: ThemeSetting
+  /** The themes System mode uses: the light one while the OS is light, the dark one while it is dark (a theme with that base). */
+  themeLight: string
+  themeDark: string
+  /** Themes the owner made or imported (Settings > Appearance > Create theme). Their ids (`custom-...`) are valid theme, themeLight and themeDark values. */
+  customThemes: CustomTheme[]
   /** Liquid Glass: frosted, reflective chrome (html.glass). Off keeps the classic look untouched. */
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
@@ -248,6 +254,8 @@ export interface Settings {
   pauseWhenLocked: boolean
   /** Pause background indexing while macOS Low Power Mode is on. */
   pauseWhenLowPower: boolean
+  /** Minutes between background checks of each coding engine's CLI (sign-in, version, models). The power profile scales it. */
+  providerCheckMinutes: 1 | 2 | 5 | 10 | 30
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
   /** The address of the "Custom" search engine, with `%s` for the query (http or https). Empty until set. */
@@ -256,10 +264,21 @@ export interface Settings {
   searchSuggestions: boolean
   /** Always show full URLs: the address bar keeps the scheme, host and path when idle (Chrome's option of that name). */
   showFullUrls: boolean
+  /** Floating preview (T3's Auto-show floating preview): a page a Bot opens floats over the chat as a mini player, and hiding the Stage floats its front browser tab. Off by default. */
+  autoFloatPreview: boolean
   /** Always show the bookmarks bar under the toolbar of Browser tabs (Chrome's Cmd+Shift+B). Off: the bar shows on the New tab page only. */
   showBookmarksBar: boolean
   /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
   browserZoom: number
+  /** Browser tab screen recording (the owner's, and a Bot's recording_start): frames per second, and whether the owner's recordings draw pressed keys (never in password fields) and mouse presses. */
+  browserRecordingFps: 30 | 60
+  browserRecordingOverlays: boolean
+  /** What a new Browser tab's device toolbar starts as: 'fill' (no toolbar) or a preset's name (shared/devices.ts in the desktop app). */
+  browserDevice: string
+  /** The colour scheme a Browser tab's pages see until the tab menu says otherwise. */
+  browserAppearance: 'system' | 'light' | 'dark'
+  /** Saved page captures (browser-artifacts) older than this many days are deleted on the next capture. */
+  browserArtifactsAfterDays: number
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   /** Tool-call rows in Bot and Crew chats. Off hides them; messages, media, errors and approvals always show. */
@@ -286,6 +305,8 @@ export interface Settings {
   responseStreaming: 'full' | 'paragraph'
   /** A paste of 32 KiB or more becomes a text-file attachment (⌘/Ctrl+Shift+V pastes it inline). */
   largePasteAttach: boolean
+  /** The composer shows Markdown live (styled, markers revealed at the caret, list and code-fence helpers); the agent still receives the exact Markdown. Off is the plain text box. */
+  richComposer: boolean
   /** An API key pasted into the composer becomes a chip to save to the vault instead of text (⌘/Ctrl+Shift+V skips the check). */
   secretPasteGuard: boolean
   /** Ctrl+Tab steps through tabs by last visit with a list that stays open while Ctrl is held (off: strip order, as Chrome does). Ctrl+Alt+Tab always does. */
@@ -603,6 +624,9 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: 'medium',
   timezone: '',
   theme: 'dark',
+  themeLight: 'light',
+  themeDark: 'dark',
+  customThemes: [],
   liquidGlass: true,
   glassOpacity: 80,
   panelAnimation: 200,
@@ -637,12 +661,19 @@ export const DEFAULT_SETTINGS: Settings = {
   powerProfile: 'balanced',
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
+  providerCheckMinutes: 2,
   searchEngine: 'google',
   searchTemplate: '',
   searchSuggestions: false,
   showFullUrls: false,
+  autoFloatPreview: false,
   showBookmarksBar: false,
   browserZoom: 100,
+  browserRecordingFps: 30,
+  browserRecordingOverlays: false,
+  browserDevice: 'fill',
+  browserAppearance: 'system',
+  browserArtifactsAfterDays: 30,
   messageBubbles: 'on',
   showBotToolCalls: true,
   showCodeToolCalls: true,
@@ -656,6 +687,7 @@ export const DEFAULT_SETTINGS: Settings = {
   openAtLastMessage: false,
   responseStreaming: 'full',
   largePasteAttach: true,
+  richComposer: false, // ponytail: off until QA has run the composer e2e on it; flip here
   secretPasteGuard: true,
   recentSwitcher: false,
   openLinksIn: 'tab',
@@ -1239,7 +1271,9 @@ export interface LocalComputer { id: string; label: string; online: boolean }
 export interface JoinResult { name: string; url: string; ok: boolean; error?: string }
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
 /** What a paired device's token may reach: `code` = coding sessions, their approvals and folder pickers only (plugins declare the paths). */
-export type PairScope = 'code' | 'mesh'
+export type PairScope = 'code' | 'mesh' | 'chat' | 'files' | 'settings'
+/** What each pairing scope reaches, as Settings > Devices words it. */
+export const PAIR_SCOPE_LABELS: Record<PairScope, string> = { code: 'Coding sessions', mesh: 'Server link', chat: 'Bot chats', files: 'Files and library', settings: 'Settings' }
 export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Limits the redeemed token to one area of the server. Absent = everything its grant allows. */ scope?: PairScope; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string }
 export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean }
 /** No grant field: what a code grants is decided at minting, never by the redeemer. */
@@ -2002,7 +2036,9 @@ export interface UcHelloRequest {
   /** Protocol features this daemon speaks beyond `capabilities` (e.g. `CHUNKED_TRANSFER`). Absent on an older daemon. */
   caps?: string[]
 }
-export interface UcPollRequest { ackIds: string[]; limit: number }
+/** What a computer's daemon reports about its own load with each poll (host pressure, remote-devices-23). `agents` are its running coding processes, by the pid its `started` frame gave. */
+export interface HostLoad { memFreePct: number; diskFreeGb: number; cpuLoad: number; cores: number; agents?: { pid: number; rssMb: number; cpu: number }[] }
+export interface UcPollRequest { ackIds: string[]; limit: number; load?: HostLoad }
 export interface UcPollResponse { requests: { id: string; frame: RequestFrame; enqueuedAtMs: number }[] }
 export interface UcSubmitRequest {
   frames: ResponseFrame[]
@@ -2017,6 +2053,12 @@ export type UcWatchEvent =
   | { type: 'heartbeat'; pendingCount: number; permission?: PermissionLevel | null }
   /** The level the owner chose for this computer, sent when it connects and when it changes; null = use your own setting. The daemon's own ceiling still caps it. */
   | { type: 'config'; permission: PermissionLevel | null; /** The owner's name for this computer, for the daemon's refusals. */ name?: string }
+/** A machine's trouble, as the sidebar notice and the Details row show it (GET /api/health/pressure). */
+export type PressureKind = 'memory' | 'disk' | 'cpu' | 'io'
+export interface PressureIssue { kind: PressureKind; level: 'warn' | 'critical'; label: string }
+export interface HeavyAgent { sessionId: string; title: string; pid: number; rssMb: number; cpu: number; /** Another computer's agent: it is stopped through that computer's daemon. */ machineId?: string }
+export interface MachinePressure { machineId: string; label: string; local: boolean; issues: PressureIssue[]; heaviest: HeavyAgent[]; memFreePct: number; diskFreeGb: number; cpuLoad: number; at: number }
+export interface HostPressure { machines: MachinePressure[]; /** Another computer that is online and not in trouble: where Move can send a heavy session. */ roomy: { machineId: string; label: string }[] }
 export const UC_HEARTBEAT_MS = 10_000
 export const UC_SAFETY_POLL_MS = 15_000
 export const MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -2189,7 +2231,7 @@ export interface DownloadPrefs {
 export type ProbeReason = 'refused' | 'timeout' | 'dns' | 'tls' | 'unauthorized' | 'other'
 
 export interface DesktopApi {
-  environment: { platform: string; isDesktop: true; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean }
+  environment: { platform: string; isDesktop: true; /** Right-click menus may be shown as real OS menus (never in e2e runs, where a native menu cannot be driven). */ nativeMenus?: boolean; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean }
   getServerConnection(): Promise<ServerConnection & { workspace: WorkspaceInfo }>
   /** Relaunch into the home workspace if home answers now; otherwise stay and say so. */
   tryHome?(): Promise<{ ok: boolean; error?: string }>
@@ -2289,12 +2331,23 @@ export interface DesktopApi {
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
     /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
-    onNav(cb: (dir: 'back' | 'forward' | 'stop' | 'hard-reload' | 'print' | 'open-location' | 'console' | 'source' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'find' | 'find-next' | 'find-prev' | 'find-sel' | 'home') => void): () => void
+    onNav(cb: (dir: string) => void): () => void
     /** Developer menu: JavaScript console or view source for one owner tab (main/webMenu.ts). */
-    dev(guestId: number, k: 'console' | 'source'): Promise<void>
+    dev(guestId: number, k: 'console' | 'source' | 'inspect' | 'save-page' | 'save-pdf'): Promise<void>
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
     /** Save the whole page as a PNG under browser-artifacts; its path, or null. */
-    capture(guestId: number): Promise<string | null>
+    /** Saves the page as a PNG in browser-artifacts (older ones past `keepDays` are deleted first); the file and the picture back, null when the page cannot be captured. */
+    capture(guestId: number, keepDays?: number): Promise<{ file: string; png: string } | null>
+    /** Screen recording (main/webRecording.ts). `recBegin` starts watching input on a tab and gives its page size in CSS pixels (null: not a recordable tab); `recFrame` is one JPEG of the page; `recSave` writes the finished file under browser-artifacts (null: refused, over 50 MiB or not mp4/webm); `recEnd` stops watching. */
+    recBegin(guestId: number, input: boolean): Promise<{ w: number; h: number } | null>
+    recFrame(guestId: number, maxW: number): Promise<Uint8Array | null>
+    recSave(bytes: Uint8Array, ext: 'mp4' | 'webm', keepDays?: number): Promise<string | null>
+    recEnd(guestId: number): Promise<void>
+    /** Input on a tab being recorded (owner presses and keys, a Bot's cursor target), in the page's CSS pixels. */
+    onRecInput(cb: (e: { guestId: number; k: 'mouse' | 'glide'; x: number; y: number } | { guestId: number; k: 'key'; label: string }) => void): () => void
+    /** A Bot asked to start or stop recording one of its tabs: answer with recReply. */
+    onRecCmd(cb: (e: { id: string; op: 'start' | 'stop'; guestId: number }) => void): () => void
+    recReply(id: string, result: { ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean } | { ok: false; error: string }): Promise<void>
     /** Set the page's prefers-color-scheme (system clears it). */
     appearance(guestId: number, mode: 'system' | 'light' | 'dark'): Promise<boolean>
     /** Page zoom of an owner's tab: one Chrome step in or out, or back to the default. */
@@ -2344,6 +2397,8 @@ export interface DesktopApi {
     clearSiteData(origin: string, profile?: string): Promise<void>
     /** Empties a profile's HTTP cache (all sites: Chromium keeps one cache per profile). */
     clearCache(profile?: string): Promise<void>
+    /** Asks an open Browser tab whether Chromium offers a passkey platform authenticator (Touch ID needs a signed build). 'no-tab' when no https tab is open to ask. */
+    passkeyStatus(): Promise<'available' | 'unavailable' | 'unsupported' | 'no-tab'>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
   }
   /** Browser profiles (main/webProfiles.ts): the named ones and which one new tabs open in. Default and Private are built in and not in `list`. */
@@ -2448,9 +2503,11 @@ export interface DesktopApi {
     /** The Open box before typing: favorites (bookmarks) and recent pages. Both empty when nothing is imported. */
     home(): Promise<{ favorites: OwnerSite[]; recent: OwnerSite[] }>
     /** The most visited pages (one per site), for the address bar's first drop-down. */
-    top(): Promise<OwnerSite[]>
+    top(botId?: string): Promise<OwnerSite[]>
     /** The History page: every recorded or imported visit, newest first, narrowed by `q` (title or address words). */
-    history(q: string): Promise<OwnerSite[]>
+    history(q: string, botId?: string): Promise<OwnerSite[]>
+    /** The Bot whose tab set this owner page is in: its visits are filed under that Bot (per-project History and most visited). */
+    tabBot(guestId: number, botId: string): Promise<void>
     /** Shift+Delete on a suggestion: removes that page from history (bookmarks stay). True when a row went. */
     forget(url: string): Promise<boolean>
     /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture history and bookmarks, in memory). */
@@ -2532,6 +2589,12 @@ export interface DesktopApi {
   onWindowHidden?(cb: () => void): () => void
   /** macOS native full screen entered or left (the window's traffic lights go away). Fires once on load if already full screen. Returns an unsubscribe. */
   onFullScreen?(cb: (on: boolean) => void): () => void
+  /** Shows a menu as a real OS menu; resolves the index path of the chosen item, or null when it was dismissed. */
+  showMenu?(items: unknown[], pos?: { x: number; y: number }): Promise<number[] | null>
+  /** File > Open File…: pick an HTML file from disk and open it as a page tab. */
+  openFile?(): Promise<void>
+  /** Window > Task Manager: the processes behind the app (pages by tab title), and ending a page's process. */
+  taskManager?: { list(): Promise<{ pid: number; name: string; kind: 'page' | 'app' | 'process'; memoryMB: number; cpu: number; canEnd: boolean }[]>; end(pid: number): Promise<boolean> }
   /** Cmd+Q was pressed once: show the 'Hold ⌘Q to quit' hint. */
   onQuitHint?(cb: () => void): () => void
   /** A coding note delivered as an in-app toast (Settings > Coding): the target to open and the words. */
@@ -2842,6 +2905,7 @@ export function isWidgetUrl(raw: unknown): raw is string {
 export * from './botid.js'
 export * from './shortcuts.js'
 export * from './themes.js'
+export * from './customThemes.js'
 export * from './avatar.js'
 export * from './archetypes.js'
 export * from './noreply/noReply.js'
@@ -2943,6 +3007,8 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   projectScripts?: boolean
   /** SHA-256 of the exact `worktreeLayout.create` / `remove` command strings of .tabs/project.json the owner approved on this computer (wtlayout.ts). A changed string no longer matches, so it asks again. */
   layoutApproved?: { create?: string; remove?: string }
+  /** Multi-repository projects (multirepo.ts): extra folders the owner tracks for this project on this computer (up to CODE_TRACKED_FOLDERS_MAX). Each is a repository or a folder of them; removing one never deletes files. */
+  folders?: string[]
   /** Project settings (Settings > Projects): how the project looks in lists and pickers. Colour is one of PROJECT_COLORS; icon is an emoji or a name from PROJECT_ICONS; iconImage is a path inside the folder. Absent = a monogram, or the folder's own favicon. */
   color?: string; icon?: string; iconImage?: string
   /** Pinned projects sort first in pickers; archived ones leave the pickers (their sessions stay). */
@@ -2953,6 +3019,17 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   ghUser?: string
   /** Per-project overrides of the all-projects settings (projectDefaults.ts). */
   defaults?: import('./projectDefaults.js').CodeProjectDefaults }
+/** One repository a project covers: found inside the project folder, or reached through a tracked folder. `name` is unique within the project and is the folder it gets in a task folder. */
+export interface CodeProjectRepo { name: string; path: string; /** Found inside the project folder (else it came from a tracked folder). */ inside: boolean; /** The project folder's own repository. */ primary?: true; /** No commit yet: cannot get a worktree. */ empty?: true; /** Named in `ignoreRepositories` of the project file. */ ignored?: true; /** Selected for a new worktree thread unless the owner changes it. */ selected: boolean }
+export interface CodeProjectRepos { repos: CodeProjectRepo[]; folders: string[]; /** A project with this many repositories or fewer selects them all by default. */ max: number }
+/** One repository of a task folder: the source checkout and the worktree of it on the session's branch. */
+export interface CodeTaskRepo { name: string; path: string; cwd: string; branch: string; base?: string; /** Only for the project's own repository when it is a git folder. */ primary?: true; ship?: CodeShip; result?: CodeResult }
+export const CODE_TRACKED_FOLDERS_MAX = 128
+/** One repository of a session as its Git view lists it; `git` is the route that commits, pushes and opens its pull request. */
+export interface CodeSessionRepo { name: string; cwd: string; branch?: string; primary?: true; submodule?: true; git: string }
+export interface CodeSessionRepos { repos: CodeSessionRepo[]; available: CodeProjectRepo[]; taskFolder: string | null }
+export interface CodeScanCandidate { name: string; path: string; source: 'code-workspace' | 'child' | 'folder' }
+export const CODE_TASK_REPOS_DEFAULT_MAX = 8
 /** What a project file's `worktreeLayout` asks and whether the owner approved those exact strings (Settings > Projects). */
 export interface CodeLayoutView { create?: { command: string; approved: boolean }; remove?: { command: string; approved: boolean } }
 /** The 18 project colours (a name each, so the Settings page uses a select) and the icons a project may use besides an emoji. */
@@ -3119,6 +3196,10 @@ export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; 
 /** The provider list for Settings plus the GitHub owners of the owner's repos (for the per-owner account choice). */
 export interface CodeForgesInfo { forges: CodeForgeStatus[]; owners: string[] }
 export interface CodeSession {
+  /** Multi-repository worktree session (taskfolder.ts): one worktree per chosen repository, all on the session branch. The project's own git repository, when it is one, is the session's cwd and not listed here. */
+  taskRepos?: CodeTaskRepo[]
+  /** The task folder (the parent of every repository worktree) of a multi-repository session. */
+  taskFolder?: string
   /** Suspended for being stale (idle past the owner's limit): its process exited cleanly, the record and transcript stay, and the next message resumes it. */
   sleepingAt?: number
   id: string

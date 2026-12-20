@@ -34,7 +34,7 @@ export interface SettingsEntry {
 type Opt = { g?: string; kw?: string[]; was?: string[]; scope?: SettingsScope; key?: string; tier?: SettingsTier; ios?: true; cond?: true }
 
 /** Pages that only exist in Dev mode: every row on them is dev tier unless it says otherwise. */
-const DEV_PAGES = new Set(['computer', 'context', 'limits', 'loop', 'rawhealth'])
+const DEV_PAGES = new Set(['computer', 'context', 'limits', 'loop', 'rawhealth', 'diagnostics'])
 
 const e = (id: string, label: string, target: SettingsTarget, o: Opt = {}): SettingsEntry => {
   const prefix = id.slice(0, id.indexOf('.'))
@@ -68,6 +68,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.power-profile', 'Power profile', 'general', { scope: 'mac', key: 'powerProfile', kw: ['battery saver', 'balanced', 'performance', 'indexing', 'battery', 'background'] }),
   e('general.pause-locked', 'Pause background work when locked', 'general', { scope: 'mac', key: 'pauseWhenLocked', kw: ['lock screen', 'indexing', 'background', 'power'] }),
   e('general.pause-low-power', 'Pause background work in Low Power Mode', 'general', { scope: 'mac', key: 'pauseWhenLowPower', kw: ['low power', 'indexing', 'background', 'power', 'battery'] }),
+  e('general.provider-check', 'Check coding engines every', 'general', { scope: 'mac', key: 'providerCheckMinutes', kw: ['provider health', 'claude', 'codex', 'cli', 'sign in', 'interval', 'background', 'power profile'] }),
   e('general.timezone', 'Timezone', 'general', { key: 'timezone', kw: ['time zone', 'clock'] }),
   e('general.browser', 'Browser', 'general', { scope: 'mac', kw: ['boathouse browser', 'window', 'take over', 'idle', 'import from chrome', 'cookies', 'logins', 'bookmarks', 'favorites', 'history', 'remove imported', 'import again', 'address bar'], was: ['Tabs browser'] }),
   e('general.browser-profiles', 'Profiles', 'general', { scope: 'mac', kw: ['private', 'incognito', 'cookies', 'sessions', 'accounts', 'work', 'personal', 'default profile', 'clear cookies', 'new window'] }),
@@ -82,6 +83,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Appearance
   e('appearance.theme', 'Theme', 'appearance', { key: 'theme', kw: ['dark', 'light', 'colors'] }),
+  e('appearance.theme-light', 'Light theme', 'appearance', { key: 'themeLight', kw: ['light', 'system', 'pair', 'mode', 'colors'] }),
+  e('appearance.custom-themes', 'Custom themes', 'appearance', { key: 'customThemes', kw: ['create theme', 'import', 'vscode', 'vs code', 'css', 'editor', 'export', 'colors'] }),
+  e('appearance.theme-dark', 'Dark theme', 'appearance', { key: 'themeDark', kw: ['dark', 'system', 'pair', 'mode', 'colors'] }),
   e('appearance.liquid-glass', 'Liquid Glass', 'appearance', { key: 'liquidGlass', kw: ['glass', 'frosted', 'transparent', 'blur', 'vibrancy', 'translucent', 'messages'] }),
   e('appearance.glass-opacity', 'Glass opacity', 'appearance', { key: 'glassOpacity', cond: true, kw: ['transparency', 'opacity', 'frosted', 'glass'] }),
   e('appearance.panel-animation', 'Panel animations', 'appearance', { key: 'panelAnimation', kw: ['animation', 'motion', 'speed', 'duration', 'sidebar', 'slide', 'reduce motion'] }),
@@ -90,10 +94,17 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.search-template', 'Custom search address', 'general', { key: 'searchTemplate', cond: true, kw: ['search engine', 'template', 'custom', '%s', 'address bar', 'browser'] }),
   e('general.search-suggestions', 'Search suggestions', 'general', { key: 'searchSuggestions', kw: ['autocomplete', 'address bar', 'omnibox', 'suggest', 'privacy', 'browser'] }),
   e('general.show-full-urls', 'Always show full URLs', 'general', { key: 'showFullUrls', kw: ['address bar', 'omnibox', 'url', 'path', 'https', 'browser'] }),
+  e('general.auto-float-preview', 'Auto-show floating preview', 'general', { key: 'autoFloatPreview', kw: ['mini player', 'picture in picture', 'float', 'preview', 'browser', 'bot tab', 'over chat'] }),
   e('general.show-bookmarks-bar', 'Always show bookmarks bar', 'general', { key: 'showBookmarksBar', kw: ['bookmarks', 'favorites', 'toolbar', 'bar', 'browser', 'chrome'] }),
   e('general.open-links-in', 'Open links in', 'general', { key: 'openLinksIn', kw: ['chat links', 'terminal links', 'system browser', 'in-app tab', 'default browser', 'link target'] }),
   e('general.default-browser', 'Default web browser', 'general', { scope: 'mac', kw: ['make default', 'http', 'https', 'links from other apps', 'html files'] }),
+  e('general.passkeys', 'Passkeys', 'general', { scope: 'mac', kw: ['webauthn', 'touch id', 'security key', 'sign in', 'fido', 'browser'] }),
   e('general.browser-zoom', 'Default page zoom', 'general', { key: 'browserZoom', kw: ['zoom', 'magnify', 'page size', 'text size', 'percent', 'browser', '125%', '150%'] }),
+  e('general.browser-recording-fps', 'Screen recording frame rate', 'general', { key: 'browserRecordingFps', kw: ['record', 'recording', 'video', 'mp4', 'webm', 'fps', 'screen', 'browser'] }),
+  e('general.browser-recording-overlays', 'Show keys and clicks in recordings', 'general', { key: 'browserRecordingOverlays', kw: ['record', 'recording', 'video', 'overlay', 'keys', 'mouse', 'clicks', 'password', 'browser'] }),
+  e('general.browser-device', 'Default device size', 'general', { key: 'browserDevice', kw: ['device toolbar', 'viewport', 'responsive', 'phone', 'tablet', 'iphone', 'ipad', 'size', 'browser'] }),
+  e('general.browser-appearance', 'Default page appearance', 'general', { key: 'browserAppearance', kw: ['dark', 'light', 'prefers-color-scheme', 'color scheme', 'page theme', 'browser'] }),
+  e('general.browser-artifacts-days', 'Keep page captures for', 'general', { key: 'browserArtifactsAfterDays', kw: ['screenshot', 'capture', 'retention', 'days', 'browser-artifacts', 'storage', 'cleanup', 'browser'] }),
   // Voice
   e('voice.transcribe-with', 'Transcribe with', 'voice', { scope: 'mac', kw: ['dictation', 'speech', 'whisper', 'openai', 'engine', 'local', 'microphone', 'mic'] }),
   e('voice.language', 'Language', 'voice', { key: 'voiceLanguage', kw: ['dictation', 'speech', 'auto', 'detect', 'english', 'multilingual', 'translate'] }),
@@ -112,6 +123,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('chat.hidden-skills', 'Hidden skills', 'chat', { key: 'disabledSkills', kw: ['skill', 'hide', 'disable', 'dollar', 'picker', 'agent'] }),
   e('chat.open-last-message', 'Open chats at your last message', 'chat', { key: 'openAtLastMessage', kw: ['scroll', 'newest', 'bottom', 'open', 'thread'] }),
   e('chat.response-streaming', 'Response streaming', 'chat', { key: 'responseStreaming', kw: ['stream', 'paragraph', 'wait for full', 'reply', 'typing'] }),
+  e('chat.rich-composer', 'Rich text composer', 'chat', { key: 'richComposer', kw: ['markdown', 'composer', 'live', 'formatting', 'list', 'code block', 'tiptap', 'wysiwyg'] }),
   e('chat.large-paste', 'Attach large pastes', 'chat', { key: 'largePasteAttach', kw: ['paste', 'attachment', 'long text', 'composer', '32 KiB'] }),
   e('chat.secret-paste', 'Protect pasted API keys', 'chat', { key: 'secretPasteGuard', kw: ['paste', 'api key', 'secret', 'vault', 'token', 'composer', 'chip'] }),
   e('appearance.code-tool-calls', 'Show tool calls in coding sessions', 'chat', { key: 'showCodeToolCalls', kw: ['tools', 'hide', 'coding', 'claude code', 'codex', 'commands', 'work rows', 'transcript', 'compact'] }),
@@ -306,6 +318,10 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('rawhealth.summary', 'Raw health', 'advanced/server', { kw: ['crashes', 'failed wakes', 'stuck jobs'] }),
   e('rawhealth.errors', 'Errors by surface', 'advanced/server'),
   e('rawhealth.digest', 'Tell me when things keep failing', 'advanced/server', { key: 'healthDigest.enabled', kw: ['daily digest'] }),
+  e('diagnostics.processes', 'Child processes', 'advanced/server', { kw: ['stop', 'sigint', 'sigkill', 'pid', 'cpu', 'memory', 'tree', 'kill'] }),
+  e('diagnostics.history', 'Process history', 'advanced/server', { kw: ['cpu', 'memory', 'window', 'chart'] }),
+  e('diagnostics.failures', 'Failure summary', 'advanced/server', { kw: ['trace', 'latest', 'most common', 'errors', 'copy'] }),
+  e('diagnostics.logs', 'Open logs folder', 'advanced/server', { kw: ['server.log', 'finder', 'reveal'] }),
   e('rawhealth.digest-threshold', 'Failures needed', 'advanced/server', { key: 'healthDigest.threshold' }),
 
   // Coding: worktrees (the Claude Code app page; stored in the plugin's config, not a server settings key)

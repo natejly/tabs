@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { newestAsk, suffixOf } from '../lib/addrSuggest'
 import { panelItemOf } from '../lib/library'
-import { groupJump, modeOf, slashMatch, pagesOf, tabModel, type BoxAct, type BoxComputer, type BoxStars, type LocalServer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
+import { groupJump, modeOf, slashMatch, pagesOf, tabModel, type BoxAct, type BoxComputer, type BoxStars, type LocalServer, type RemoteServer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
 import { boxExists } from '../lib/stagePanes'
 import { useCommands } from '../lib/useCommands'
 import { useBookmarks } from '../lib/bookmarks'
@@ -52,11 +52,13 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const [comp, setComp] = useState('')
   const [idx, setIdx] = useState(0)
   const [home, setHome] = useState<{ bookmarks: OwnerSite[]; recent: OwnerSite[] }>({ bookmarks: [], recent: [] })
+  const [top, setTop] = useState<OwnerSite[]>([])
   const [sites, setSites] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
   const [files, setFiles] = useState<LibFile[]>([])
   const [pinnedSessions, setPinnedSessions] = useState<(BoxSession & { pinnedAt: number })[]>([])
   const [boxState, setBoxState] = useState<string>('')
   const [servers, setServers] = useState<LocalServer[]>([])
+  const [remote, setRemote] = useState<RemoteServer[]>([])
   const [terms, setTerms] = useState<{ id: string; title: string; live: boolean; startedAt: number }[]>([])
   const input = useRef<HTMLInputElement>(null)
   const ask = useRef(newestAsk()).current
@@ -68,14 +70,21 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     let dead = false
     const o = window.desktop.chromeOwner
     void Promise.all([o?.favorites?.().catch(() => []) ?? [], o?.home?.().catch(() => null) ?? null]).then(([favs, h]) => { if (!dead) setHome({ bookmarks: favs.length ? favs : (h?.favorites ?? []), recent: h?.recent ?? [] }) })
+    void o?.top?.(botId).then((r) => { if (!dead) setTop(r) }).catch(() => {})
     api.library({ limit: 200, agentId: botId }).then((p) => {
       if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId, updatedAt: i.updatedAt ?? 0, pinned: i.pinned }] : [] }))
     }).catch(() => {})
     if (owner && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(botId).then((b) => { if (!dead) setBoxState(b.state) }).catch(() => {})
     codeApi.sessions().then((l) => { if (!dead) setPinnedSessions(l.filter((x) => x.pinnedAt && !x.settledAt).map((x) => ({ id: x.id, botId, title: x.title, status: x.live ? 'running' : x.error ? 'failed' : 'done', startedAt: x.startedAt ?? x.createdAt, pinnedAt: x.pinnedAt! }))) }).catch(() => {})
-    api.localServers().then((r) => { if (!dead) setServers(r.servers) }).catch(() => {})
+    // The scan runs while the page is open (T3 polls every 3 s): lsof is cheap and the route answers [] when discovery is off.
+    const scan = () => {
+      api.localServers().then((r) => { if (!dead) setServers((l) => (JSON.stringify(l) === JSON.stringify(r.servers) ? l : r.servers)) }).catch(() => {})
+      api.remotePorts().then((r) => { if (!dead) setRemote(r.peers.flatMap((p) => p.ports.map((x): RemoteServer => { const f = r.forwards.find((y) => y.peer === p.id && y.remotePort === x.port); return { peer: p.id, peerName: p.name, ...x, ...(f ? { localPort: f.localPort, forwardId: f.id } : {}) } }))) }).catch(() => {})
+    }
+    scan()
+    const poll = setInterval(scan, 3000)
     terminalsApi.list(botId).then((l) => { if (!dead) setTerms(l) }).catch(() => {})
-    return () => { dead = true }
+    return () => { dead = true; clearInterval(poll) }
   }, [botId]) // eslint-disable-line react-hooks/exhaustive-deps
   const suggestFor = (v: string, deleting: boolean) => {
     const o = window.desktop.chromeOwner
@@ -117,7 +126,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     const seen = new Set(own.map((o) => sameKey(o.url)))
     return { ...home, bookmarks: [...own, ...home.bookmarks.filter((h) => !seen.has(sameKey(h.url)))] }
   }, [mine, home])
-  const model = useMemo(() => tabModel(text, { stars, servers, commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home: homeAll, pages, files, computer, botId, coding, terminal: terminalOn, engine: settings.searchEngine }), [text, sites, homeAll, pages, files, servers, computer, botId, coding, terminalOn, settings.searchEngine, cmds.commands, stars])
+  const model = useMemo(() => tabModel(text, { stars, servers, remote, top, commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home: homeAll, pages, files, computer, botId, coding, terminal: terminalOn, engine: settings.searchEngine }), [text, sites, homeAll, top, pages, files, servers, remote, computer, botId, coding, terminalOn, settings.searchEngine, cmds.commands, stars])
   const { sections, all } = model
   const groups = useMemo(() => sections.flatMap((s) => s.rows.map(() => ({ group: s.id }))), [sections])
   useEffect(() => setIdx(0), [text])
@@ -127,6 +136,11 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const pick = (r: BoxRow | undefined, mode: BoxMode) => {
     if (!r) return
     if (r.act.do === 'cmd') { cmds.run(r.act.c); setText(''); setComp(''); return }
+    if (r.id.startsWith('remote-') && !r.url) { // not forwarded yet: open the tunnel first, then the page
+      const v = remote.find((x) => r.id === `remote-${x.peer}-${x.port}`)
+      if (v) api.forwardPort(v.peer, v.port).then(({ forward: f }) => { setRemote((l) => l.map((x) => (x === v ? { ...x, localPort: f.localPort, forwardId: f.id } : x))); onPick({ do: 'web', url: `http://localhost:${f.localPort}` }, mode) }).catch(() => {})
+      return
+    }
     if (r.id === 'go' && comp) { const t = webTarget(text + comp, settings.searchEngine); if (t) return onPick({ do: 'web', url: t.url }, mode) }
     onPick(r.act, mode)
   }
@@ -168,6 +182,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
                   {at(r) === idx && r.id === 'newcode' && <span className="ntp-sub ntp-sel-hint">{r.sub}</span>}
                   {r.live ? <span className="ntp-age live"><i className="ntp-live" aria-hidden="true" />Live</span> : r.age ? <span className="ntp-age">{r.age}</span> : null}
                   {r.group === 'Servers' && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); const v = servers.find((x) => r.id === `server-${x.pid}-${x.port}`); if (v) api.stopLocalServer(v.pid, v.port).then(() => setServers((l) => l.filter((x) => x !== v))).catch(() => {}) }}>Stop</Button>}
+                  {r.id.startsWith('remote-') && r.url && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); const v = remote.find((x) => r.id === `remote-${x.peer}-${x.port}`); if (v?.forwardId) api.unforwardPort(v.forwardId).then(() => setRemote((l) => l.map((x) => (x === v ? { ...x, localPort: undefined, forwardId: undefined } : x)))).catch(() => {}) }}>Unforward</Button>}
                   {at(r) === idx && <kbd className="ntp-ent" aria-hidden="true">↵</kbd>}
                 </div>
               ))}</div>}

@@ -12,11 +12,14 @@ import { getSites, hostAllowed, siteOf } from './policy.js'
 import { claimedTabs, handBack, handoffPending, heldTabs, holds, take } from './control.js'
 import { checkUrl } from './net.js'
 import { backendOf } from './prefs.js'
+import { mayDrive, watchPrincipal } from './phonegate.js'
+import { StreamExtras } from './stream.js'
+import { join } from 'node:path'
 import * as B from './session.js'
 import { stepsFor } from './steps.js'
 
 const WS_PATH = /^\/api\/boathouse-browser\/([A-Za-z0-9_-]{1,64})\/ws$/
-const MAX_VIEWERS = 2
+const MAX_VIEWERS = 3 // two desktop tabs and a phone
 const TICK_MS = 500
 const BACKLOG = 2_000_000
 
@@ -43,12 +46,14 @@ class Feed {
   private last?: BrowserServerMsg
   private inflight?: Promise<void>
   private lastFrameAt = 0
+  private extras?: StreamExtras
   constructor(private ctx: Ctx, private id: string) {}
 
   add(ws: WebSocket): void {
     this.viewers.add(ws)
     if (this.lastState) ws.send(this.lastState)
     if (this.last) ws.send(JSON.stringify(this.last))
+    for (const m of this.extras?.current() ?? []) ws.send(JSON.stringify(m))
     if (this.viewers.size === 1) { this.timer = setInterval(() => void this.tick(), TICK_MS); this.timer.unref(); stepsFor(this.ctx).onChange = () => pokeAll(this.ctx) }
     void this.tick()
   }
@@ -81,6 +86,7 @@ class Feed {
   private stopCast(): void {
     const s = B.browsersOf(this.ctx).sessions.get(this.id), t = this.target
     this.off?.(); this.off = undefined; this.offFor = undefined; this.target = undefined
+    void this.extras?.stop(); this.extras = undefined
     if (s && t) void s.cdp.send('Page.stopScreencast', {}, t.sid).catch(() => undefined)
   }
   private async cast(s: B.Session, targetId: string): Promise<void> {
@@ -90,10 +96,13 @@ class Feed {
     this.lastFrameAt = 0
     if (this.offFor !== s) { this.off?.(); this.offFor = s; this.off = s.l.onEvent?.((e) => this.frame(s, e)) }
     await s.cdp.send('Page.enable', {}, sid).catch(() => undefined)
+    this.extras = new StreamExtras(s, sid, (m) => this.send(m), join(this.ctx.cfg.dataRoot, 'boathouse-browser', 'uploads', this.id))
+    await this.extras.start()
     await s.cdp.send('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 1600, maxHeight: 1200, everyNthFrame: 1 }, sid)
   }
   private frame(s: B.Session, e: { method: string; params?: Record<string, unknown>; sessionId?: string }): void {
-    if (e.method !== 'Page.screencastFrame' || !this.target || e.sessionId !== this.target.sid) return
+    if (e.method !== 'Page.screencastFrame') return void this.extras?.event(e)
+    if (!this.target || e.sessionId !== this.target.sid) return
     const p = e.params as { data?: string; sessionId?: number; metadata?: { deviceWidth?: number; deviceHeight?: number } } | undefined
     if (!p?.data) return
     this.lastFrameAt = Date.now()
@@ -147,6 +156,7 @@ class Feed {
     const s = B.browsersOf(this.ctx).sessions.get(this.id)
     if (!s || !this.target || s.l.desktop) return // a desktop tab takes the owner's own keys and clicks
     const sid = this.target.sid
+    if (m.t === 'dialog' || m.t === 'pick' || m.t === 'chooser-cancel') return this.extras?.answer(m)
     if (m.t === 'nav') {
       if (m.op === 'go') {
         const u = await checkUrl(String(m.url ?? '')).catch(() => undefined)
@@ -161,6 +171,12 @@ class Feed {
       return
     }
     for (const c of inputToCdp(m) ?? []) await s.cdp.send(c.method, c.params, sid).catch(() => undefined)
+    if (m.t === 'mouse' && m.type === 'up' && m.button !== 'right') await this.extras?.clicked(m.x, m.y) // a click on a native select: send its options (headless draws no popup)
+  }
+  /** One file for the open file chooser (HTTP, not the socket: files are big). Only while the owner holds the browser. */
+  async stage(name: string, bytes: Buffer, last: boolean): Promise<number> {
+    if (!holds(this.ctx, this.id, this.target?.targetId) || !this.extras) throw new Error('Take control of the browser first')
+    return this.extras.stage(name, bytes, last)
   }
 }
 
@@ -189,7 +205,8 @@ export function viewUpgrades(ctx: Ctx) {
       if ((req.url ?? '').includes('?')) return refuse(400, 'Bad Request')
       const given = String(req.headers['sec-websocket-protocol'] ?? '').split(',').map((x) => x.trim()).find((x) => x.startsWith('bearer.'))?.slice(7)
       const principal = makeAuthenticate(ctx, ensureToken(ctx.cfg.dataRoot))(given)
-      if (!principal || principal.kind !== 'owner') { ctx.audit.log('auth_failure', undefined, { scope: 'owner', path: 'boathouse-browser/ws' }); return refuse(401, 'Unauthorized') }
+      const who = watchPrincipal(ctx, principal)
+      if (!principal || !who) { ctx.audit.log('auth_failure', undefined, { scope: 'owner', path: 'boathouse-browser/ws' }); return refuse(401, 'Unauthorized') }
       const origin = req.headers.origin
       if (origin && !ALLOWED_ORIGINS.has(origin)) return refuse(403, 'Forbidden')
       const id = m[1]!
@@ -205,9 +222,10 @@ export function viewUpgrades(ctx: Ctx) {
         ws.on('message', bindActor((raw) => {
           let msg: BrowserClientMsg
           try { msg = JSON.parse(String(raw)) } catch { return }
+          if (!mayDrive(ctx, who)) return // a watching phone sees the page; control and input need the owner's second switch
           if (msg?.t === 'control') {
             const tab = typeof msg.tab === 'string' ? msg.tab.slice(0, 64) : undefined
-            void control(ctx, id, msg.on, msg.note, tab).then((held) => { const k = tab ?? B.browsersOf(ctx).sessions.get(id)?.current ?? true; if (held) took.add(k); else took.delete(k); pokeAll(ctx) }).catch(() => {})
+            void control(ctx, id, msg.on, msg.note, tab, who === 'phone' ? 'phone' : 'tab').then((held) => { const k = tab ?? B.browsersOf(ctx).sessions.get(id)?.current ?? true; if (held) took.add(k); else took.delete(k); pokeAll(ctx) }).catch(() => {})
             return
           }
           void feed.input(msg).catch(() => {})
@@ -223,11 +241,11 @@ export function viewUpgrades(ctx: Ctx) {
 }
 
 /** Take over / hand back, same effect and audit as `POST /:id/control`. Returns whether the owner now holds the browser. */
-export async function control(ctx: Ctx, id: string, on: boolean, note?: string, tab?: string): Promise<boolean> {
+export async function control(ctx: Ctx, id: string, on: boolean, note?: string, tab?: string, via: 'tab' | 'phone' = 'tab'): Promise<boolean> {
   const s = B.browsersOf(ctx).sessions.get(id)
   const at = tab ?? s?.current // the tab the owner means; none known is a Bot-wide hold
   if (on) { take(ctx, id, at); if (s) s.snap = undefined }
   else handBack(ctx, id, note, at)
-  ctx.audit.log('browser_control', id, { agentId: id, on, via: 'tab' })
+  ctx.audit.log('browser_control', id, { agentId: id, on, via })
   return holds(ctx, id, at)
 }
