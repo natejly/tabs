@@ -16,12 +16,14 @@ import { useFilesHere } from '../useCodeMachines'
 import { on } from '../../../lib/bus'
 import { takeOpenFile } from './openFile'
 import { openFileTab } from './fileTab'
+import { rememberScroll, scrollOf } from './fileScroll'
 import { ReviewSelection } from './ReviewSelection'
 import { useReviews } from './reviewComments'
 import { OpenInEditor } from '../../../components/OpenInEditor'
 import { viewApi, type FileEntry, type Listing, type Preview } from './viewApi'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
 import './view.css'
+import { codeWrapDefault } from '../../../lib/codeWrap'
 
 /** A viewer preference kept across files and restarts. */
 const usePref = (key: string, init: boolean): [boolean, (v: boolean) => void] => {
@@ -92,7 +94,7 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   useEffect(() => { onDirty(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps -- onDirty is the shell's stable setter
   useEffect(() => () => onDirty(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [autosave, setAutosave] = usePref('fv.autosave', true)
-  const [wrap, setWrap] = usePref('fv.wrap', false)
+  const [wrap, setWrap] = usePref('fv.wrap', codeWrapDefault())
   const [rendered, setRendered] = usePref('fv.rendered', false) // Markdown / Mermaid: source or rendered
   const [copied, setCopied] = useState(false)
   const inflight = useRef(false)
@@ -134,9 +136,16 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   const mdFile = isMarkdownName(name), mmdFile = isMermaidName(name), nbFile = isNotebookName(name)
   const toggleBox = (next: string) => { if (!p?.version) return; setSaveErr(null); void viewApi.saveFile(session.id, path, next, p.version).then((r) => setP((x) => (x ? { ...x, text: next, size: r.size, version: r.version } : x)), (e) => setSaveErr({ text: errText(e), stale: (e as { status?: number }).status === 409 })) }
   const ta = useRef<HTMLTextAreaElement>(null)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { // back on a file: the scroll position it had (the first scrolling child, once its text is in)
+    const top = scrollOf(session.id, path)
+    if (!p || !top) return
+    const f = requestAnimationFrame(() => { const el = Array.from(box.current?.querySelectorAll<HTMLElement>('*') ?? []).find((x) => x.scrollHeight > x.clientHeight && /auto|scroll/.test(getComputedStyle(x).overflowY)); if (el) el.scrollTop = top })
+    return () => cancelAnimationFrame(f)
+  }, [p === null, session.id, path]) // eslint-disable-line react-hooks/exhaustive-deps -- once per file load
   useEffect(() => { if (draft !== null && p && draft === p.text) ta.current?.focus() }, [draft === null]) // eslint-disable-line react-hooks/exhaustive-deps -- focus once when editing starts
   return (
-    <div className="fv-preview" data-testid="files-preview">
+    <div className="fv-preview" data-testid="files-preview" ref={box} onScrollCapture={(e) => { if (e.target instanceof HTMLElement && e.target.scrollHeight > e.target.clientHeight) rememberScroll(session.id, path, e.target.scrollTop) }}>
       <div className="fv-head">
         {onBack && <Button size="sm" variant="ghost" className="fv-back" onClick={onBack}>Files</Button>}
         <span className="fv-path truncate" title={path} aria-label="Path">{path.split('/').map((seg, i, a) => { const parent = a.slice(0, i).join('/'); return (
@@ -299,7 +308,7 @@ export default function FilesView({ session, setDirty }: TabCtx) {
           <Button size="sm" variant="ghost" className="fv-row" data-kind={e.kind} data-ignored={e.ignored || undefined} data-selected={sel === e.path || undefined} disabled={e.blocked}
             draggable={e.kind !== 'dir' && !e.blocked} onDragStart={(ev) => dragRow(ev, e.path)}
             onContextMenu={(ev) => { ev.preventDefault(); setMenu({ x: ev.clientX, y: ev.clientY, e }) }}
-            aria-expanded={e.kind === 'dir' ? open.has(e.path) : undefined} aria-current={sel === e.path ? 'true' : undefined} onClick={() => void toggle(e)} onDoubleClick={e.kind === 'dir' ? undefined : () => openFileTab(session, e.path, true)} style={{ paddingLeft: 8 + depth * 14 }}>
+            aria-expanded={e.kind === 'dir' ? open.has(e.path) : undefined} aria-current={sel === e.path ? 'true' : undefined} onClick={() => { void toggle(e); if (e.kind !== 'dir' && !e.blocked) openFileTab(session, e.path, true) }} onDoubleClick={e.kind === 'dir' ? undefined : () => openFileTab(session, e.path, false)} style={{ paddingLeft: 8 + depth * 14 }}>
             <span className="fv-chev" aria-hidden="true">{e.kind === 'dir' && <Icon name="chevron" size={12} />}</span>
             <Icon name={fileIcon(e)} size={14} />
             <span className="truncate">{label}</span>

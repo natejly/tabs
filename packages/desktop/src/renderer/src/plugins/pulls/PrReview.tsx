@@ -9,6 +9,7 @@ import { pullsApi, type Detail, type Draft, type Review, type Thread, type Verdi
 import { ignoreWhitespace } from './diffws'
 import { HandoffMenu } from './PrCheckout'
 import type { PrRef } from './handoff'
+import { codeWrapDefault } from '../../lib/codeWrap'
 
 const draftKey = (url: string): string => `tabs.pulls.drafts:${url}`
 /** Pending line comments live on this device until the review is submitted. */
@@ -85,7 +86,7 @@ export function PrFiles({ d, toast, onSubmitted }: { d: Detail; toast(m: string)
   const [drafts, setDrafts] = useState<Draft[]>(() => loadDrafts(url))
   const [composing, setComposing] = useState<{ path: string; line: number; side: 'LEFT' | 'RIGHT' } | null>(null)
   const [editing, setEditing] = useState('')
-  const [wrap, setWrap] = useState(false)
+  const [wrap, setWrap] = useState(codeWrapDefault)
   const [ws, setWs] = useState(false)
   const [hideTests, setHideTests] = useState(false)
   const [busy, setBusy] = useState(false)

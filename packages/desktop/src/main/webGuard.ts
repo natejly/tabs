@@ -2,6 +2,7 @@
 import { botOfPartition, hostMatches, type ChromeCookie } from '@boathouse/protocol'
 import { isAppChord, type KeyInput } from '../shared/appChords'
 import { isWebNav, isWebUrl, WEB_PARTITION } from '../shared/webUrl'
+import { isOwnerPartition } from '../shared/webProfiles'
 
 /** User-origin CSS inserted into every web page (owner and Bot tabs) on dom-ready: scrolling still works, only the bars go. */
 export const NO_SCROLLBAR_CSS = 'html::-webkit-scrollbar, *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important } html { scrollbar-width: none !important }'
@@ -16,11 +17,11 @@ export function guardWebAttach(prefs: Record<string, unknown>, params: { src?: s
   delete prefs['preloadURL']
   Object.assign(prefs, { javascript: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, enableRemoteModule: false })
   params.allowpopups = 'true' // the guest asks main (main/popups.ts), which gates every window.open: a user gesture, the right session, a Bot's page only ever opens Bot-session popups
-  if (!botOfPartition(params.partition)) params.partition = WEB_PARTITION // a Bot's tab keeps its own `persist:bot-<id>` session (validated shape); anything else is the owner's tab session
+  if (!botOfPartition(params.partition) && !isOwnerPartition(params.partition)) params.partition = WEB_PARTITION // a Bot's tab keeps its own `persist:bot-<id>` session and an owner's tab its profile's (both validated shapes); anything else is the Default session
   return true
 }
-/** The owner's tab session or a Bot's own (`persist:bot-<id>`). Never any other partition (the Preview guard owns those). */
-export const isWebPartition = (p?: string): boolean => p === WEB_PARTITION || botOfPartition(p) !== null
+/** An owner's tab session (Default, Private or a named profile) or a Bot's own (`persist:bot-<id>`). Never any other partition (the Preview guard owns those). */
+export const isWebPartition = (p?: string): boolean => isOwnerPartition(p) || botOfPartition(p) !== null
 
 /** window.open / target=_blank: a web address becomes a new Browser tab (the renderer opens it); anything else is dropped. Never an Electron popup. */
 export const webPopup = (url: string): { open: true; url: string } | { open: false } => (isWebUrl(url) ? { open: true, url } : { open: false })
@@ -31,8 +32,8 @@ export const webPopup = (url: string): { open: true; url: string } | { open: fal
  */
 export type PopupDecision = { kind: 'popup'; width: number; height: number } | { kind: 'tab'; url: string; background: boolean } | { kind: 'deny' }
 export function popupDecision(url: string, disposition: string, features: string): PopupDecision {
-  // Shift-click (a window with no features): the app has no second browser window, so it is a foreground tab. Same address checks as every tab.
-  if (disposition === 'new-window' && features.trim() === '' && isWebUrl(url)) return { kind: 'tab', url, background: false }
+  // Shift-click (a window with no features): Chrome opens a new window, so it is a popup window at a normal size. Same address checks as every tab.
+  if (disposition === 'new-window' && features.trim() === '' && isWebUrl(url)) return { kind: 'popup', width: 1000, height: 700 }
   if (disposition === 'new-window') {
     if (url !== '' && !isWebNav(url)) return { kind: 'deny' }
     const num = (k: string, d: number) => { const m = new RegExp(`(?:^|[,\\s])${k}\\s*=\\s*(\\d+)`, 'i').exec(features); return m ? Math.min(1600, Math.max(200, +m[1])) : d }
