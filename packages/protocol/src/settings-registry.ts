@@ -9,7 +9,7 @@ export type SettingsScope = 'account' | 'bot' | 'mac' | 'device'
 export type SettingsTier = 'everyday' | 'more' | 'dev'
 export type SettingsPlatform = 'mac' | 'ios'
 /** The five everyday pages, the Advanced page, three Dev pages, and the Bot editor (`bot/<tab>`): a row that moved onto a Bot points there. */
-export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'tools' | 'labs' | 'about' | `advanced/${string}` | `bot/${string}`
+export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'tools' | 'labs' | 'about' | 'voice' | `advanced/${string}` | `bot/${string}`
 
 export interface SettingsEntry {
   id: string
@@ -90,6 +90,13 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.open-links-in', 'Open links in', 'general', { key: 'openLinksIn', kw: ['chat links', 'terminal links', 'system browser', 'in-app tab', 'default browser', 'link target'] }),
   e('general.default-browser', 'Default web browser', 'general', { scope: 'mac', kw: ['make default', 'http', 'https', 'links from other apps', 'html files'] }),
   e('general.browser-zoom', 'Default page zoom', 'general', { key: 'browserZoom', kw: ['zoom', 'magnify', 'page size', 'text size', 'percent', 'browser', '125%', '150%'] }),
+  // Voice
+  e('voice.transcribe-with', 'Transcribe with', 'voice', { scope: 'mac', kw: ['dictation', 'speech', 'whisper', 'openai', 'engine', 'local', 'microphone', 'mic'] }),
+  e('voice.language', 'Language', 'voice', { key: 'voiceLanguage', kw: ['dictation', 'speech', 'auto', 'detect', 'english', 'multilingual', 'translate'] }),
+  e('voice.models', 'Speech models', 'voice', { scope: 'mac', kw: ['whisper', 'download', 'use existing', 'handy', 'hugging face', 'local model', 'language', 'filter', 'link', 'file'] }),
+  e('voice.device', 'Run speech recognition on', 'voice', { key: 'voiceDevice', kw: ['gpu', 'cpu', 'auto', 'metal', 'hardware', 'recognition', 'whisper'] }),
+  e('voice.idle-unload', 'Unload the speech model when idle', 'voice', { key: 'voiceIdleUnload', kw: ['memory', 'ram', 'idle', 'timeout', 'never', 'immediately', 'unload now', 'free'] }),
+  e('voice.streaming', 'Streaming transcription', 'voice', { key: 'voiceStreaming', kw: ['live', 'partial', 'while recording', 'dictation', 'interim', 'recognition'] }),
   e('appearance.panel-side', 'Panel side', 'appearance', { key: 'stageSide', kw: ['left', 'right', 'stage', 'tabs', 'panel', 'side'] }),
   e('appearance.bot-tool-calls', 'Show tool calls in Bot chats', 'chat', { key: 'showBotToolCalls', kw: ['tools', 'hide', 'chat', 'commands', 'activity', 'transcript', 'compact', 'crew'], was: ['Show tool calls'] }),
   e('chat.tool-call-filter', 'Tool calls to keep', 'chat', { key: 'toolCallFilter', kw: ['tools', 'hide successful', 'failures', 'errors only', 'transcript', 'compact'] }),
@@ -349,7 +356,7 @@ export const REMOVED_SETTINGS: readonly RemovedSetting[] = [
   { label: 'Show what the Bot is doing', was: ['activity line', 'status line', 'live activity'], where: 'Removed: the status line is always on' },
   { label: 'Backup model', was: ['fallback model', 'failover', 'outage'], where: 'Removed: chosen from the models you have connected' },
   { label: 'Save long replies as files', was: ['autosave', 'long replies'], where: 'Removed: always on, delete files in the Library' },
-  { label: 'Dictation, voice, wake word, push-to-talk and instant commands', was: ['dictation', 'dictate anywhere', 'hey tabby', 'wake word', 'push-to-talk', 'instant commands', 'spoken replies', 'reply voice', 'speaking speed'], where: 'Removed: voice was archived (git tag archive/voice-2026-11-26)' },
+  { label: 'Dictate anywhere, wake word, push-to-talk and instant commands', was: ['dictate anywhere', 'hey tabby', 'wake word', 'push-to-talk', 'instant commands', 'spoken replies', 'reply voice', 'speaking speed'], where: 'Removed: these voice features are still archived (git tag archive/voice-2026-11-26). Dictation in the message box is back, in Settings > Voice' },
   { label: 'Spoken replies model', was: ['voice model', 'spoken replies'], where: 'Removed: Automatic is always right' },
   { label: 'New tab and close tab shortcuts', was: ['new tab', 'close tab', 'command t', 'command w', 'thread shortcut'], where: 'Removed: there are no tabs' },
   { label: 'Instant commands list, where speech goes', was: ['commands list', 'where speech goes'], where: 'Now the help line under Instant commands' },
