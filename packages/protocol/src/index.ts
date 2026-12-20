@@ -2640,6 +2640,10 @@ export interface CodeConfig {
   autoCleanup?: boolean
   /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
   autoPull?: boolean
+  /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */
+  commitStyle?: 'repo' | 'conventional'
+  /** Extra writing instructions for those messages (max 500 characters). */
+  commitNotes?: string
   /** More Claude Code deny rules (rule syntax, e.g. `Bash(rm -rf *)`), added to Tabs's fixed list on every session. */
   denyRules?: string[]
 }
