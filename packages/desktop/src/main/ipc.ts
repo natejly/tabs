@@ -296,11 +296,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     shell.showItemInFolder(file)
     return true
   })
-  // A drag of a tree row out to Finder or another app (webContents.startDrag); the row sets the path, which must be an existing absolute file.
+  // A drag of one or several tree rows, or a chat file chip or link, out to Finder or another app (webContents.startDrag); each must be an existing absolute file.
   handle('desktop:startFileDrag', async (file) => {
-    if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file) || statSync(file).isDirectory()) return false
-    const icon = await app.getFileIcon(file, { size: 'small' }).catch(() => nativeImage.createEmpty())
-    getWindow()?.webContents.startDrag({ file, icon: icon.isEmpty() ? nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==') : icon })
+    const files = [...new Set((Array.isArray(file) ? file : [file]).slice(0, 50))]
+    if (!files.length || !files.every((f) => typeof f === 'string' && path.isAbsolute(f) && existsSync(f) && !statSync(f).isDirectory())) return false
+    const icon = await app.getFileIcon(files[0], { size: 'small' }).catch(() => nativeImage.createEmpty())
+    getWindow()?.webContents.startDrag({ file: files[0], ...(files.length > 1 ? { files } : {}), icon: icon.isEmpty() ? nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==') : icon })
     return true
   })
   const office = officeExternal({

@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -21,20 +21,20 @@ test('plan lives in the dock only; expanding it keeps the last line and the stat
   const box = page.getByRole('textbox', { name: 'Message' })
   for (let i = 0; i < 4; i++) {
     await box.fill('plan cleanup'); await box.press('Enter')
-    if (await page.locator('.bubble.user', { hasText: 'plan cleanup' }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
+    if (await page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: 'plan cleanup' }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
   }
   await expect(dock(page)).toBeVisible({ timeout: 20_000 })
-  const status = page.locator('.typing-row .activity-line').last()
+  const status = page.locator(`${SHOWN_CHAT} .typing-row .activity-line`).last()
   await expect(status).toBeVisible({ timeout: 20_000 })
 
   await test.step('no plan card or "Added n tasks" line in the transcript while the dock shows the plan', async () => {
     await expect(page.locator('.sp-record, .plan-card')).toHaveCount(0)
-    await expect(page.locator('.transcript').getByText(/Added \d+ tasks|New task/)).toHaveCount(0)
+    await expect(page.locator(`${SHOWN_CHAT} .transcript`).getByText(/Added \d+ tasks|New task/)).toHaveCount(0)
   })
 
   await test.step('collapsed: roomier bar, clear gaps, status line at message size', async () => {
     const fs = await status.evaluate((el) => getComputedStyle(el).fontSize)
-    const msg = await page.locator('.bubble.user').last().evaluate((el) => getComputedStyle(el).fontSize)
+    const msg = await page.locator(`${SHOWN_CHAT} .bubble.user`).last().evaluate((el) => getComputedStyle(el).fontSize)
     expect(parseFloat(fs)).toBeGreaterThanOrEqual(parseFloat(msg) - 1)
     expect(parseFloat(fs)).toBeGreaterThan(13)
     const d = await rect(page, '.sp-dock'), c = await rect(page, 'form.composer'), s = await rect(page, '.typing-row')

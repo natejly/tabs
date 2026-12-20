@@ -1,4 +1,4 @@
-export type DriverId = 'claude' | 'codex' | 'cursor' | 'grok'
+export type DriverId = 'claude' | 'codex' | 'cursor' | 'grok' | 'antigravity'
 export type Level = 'ok' | 'limited' | 'unsupported' | 'incompatible'
 export interface DriverRule { name: string; min: string; testedThrough: string; broken: { from: string; to: string; note?: string }[] }
 export interface ModelRule { driver: DriverId; match: string; minCli: string }

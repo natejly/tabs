@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { gotoUrl, showChat, setLayout } from '../stage'
 
 // "Point at": the owner picks an element on a Browser tab and it rides on the page chip. The pick is caught by an overlay in the app window (the page never sees the click),
@@ -206,8 +206,8 @@ test('pick a button: outline, chip line, the click never reaches the page, the B
   expect((await pageState(env, g)).url, 'the picking click did not follow the link').toContain('/pick')
   await page.getByRole('button', { name: 'Remove element' }).click()
   await expect(page.locator('.page-chip-el')).toHaveCount(0)
-  await expect(page.locator('.composer .page-chip')).toHaveCount(1) // the sent bubble keeps its own chip
-  await page.locator('.composer').getByRole('button', { name: 'Remove page context' }).click()
+  await expect(page.locator(`${SHOWN_CHAT} .composer .page-chip`)).toHaveCount(1) // the sent bubble keeps its own chip
+  await page.locator(`${SHOWN_CHAT} .composer`).getByRole('button', { name: 'Remove page context' }).click()
   await stageBack(page)
 
   // switching tab and closing the tab leave nothing
@@ -270,7 +270,7 @@ test('hostile page: payload is bounded, secrets and handlers are absent, page sc
   await sleep(500)
   await expect(layer(page)).toHaveCount(0)
   await expect(page.locator('.page-chip-el')).toHaveCount(0)
-  await expect(page.locator('.composer .page-chip')).toHaveCount(0)
+  await expect(page.locator(`${SHOWN_CHAT} .composer .page-chip`)).toHaveCount(0)
 })
 
 test('a Bot driving the tab cannot complete a pick: its click goes to the page, pick mode stays on and no element is attached', async ({ page, env }) => {

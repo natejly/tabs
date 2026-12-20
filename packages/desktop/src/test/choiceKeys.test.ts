@@ -39,3 +39,12 @@ test('enterSend: only the platform\'s own modifier sends now; the other one is a
   assert.equal(enterSend(e({ altKey: true }), true, true), 'queue')
   assert.equal(enterSend(e({ altKey: true }), true, false), 'steer')
 })
+
+test('lastShown skips elements inside a hidden (kept-alive or parked) view', async () => {
+  const { lastShown } = await import('../renderer/src/lib/choiceKeys')
+  const el = (hidden: boolean) => ({ closest: (s: string) => (s === '[hidden]' && hidden ? {} : null) })
+  const [a, b, c] = [el(false), el(false), el(true)]
+  assert.equal(lastShown([a, b, c]), b) // the newest card is in a hidden chat: the newest shown one answers
+  assert.equal(lastShown([c]), undefined)
+  assert.equal(lastShown([]), undefined)
+})

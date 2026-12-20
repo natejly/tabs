@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
 // Real server and routes, fake engine (BOATHOUSE_FAKE_PROVIDER): uploads, the caps, the @file list, /goal and the engine's own `active_goal` report are the production paths.
@@ -35,10 +35,10 @@ test('coding tab: attach by picking, pasting and dropping, thumbnails in the tra
   writeFileSync(env.fakeScript, JSON.stringify({ go: { match: 'zz-att', tool: 'code', input: { action: 'start', repo: 'att-repo', prompt: 'Look at the files', title: 'Attach test', worktree: 'none' } } }))
   await openBotChat(page, 'Throwaway')
   await showChat(page)
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill('zz-att'); await box.press('Enter')
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
-  const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
+  const approveChat = async () => { const b = page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
   await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Attach test') }, { timeout: 30_000 }).toBe(true)
   await openSessionTab(page, (await sessions()).find((x) => x.title === 'Attach test').id)
   const tab = page.getByTestId('code-session')

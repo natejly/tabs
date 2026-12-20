@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat } from '../fixtures'
 import { mkdirSync } from 'node:fs'
 import { dismissAddress } from '../stage'
 
@@ -58,7 +58,7 @@ test('New tab: one per scope from ⌘T, Open and +; a pick replaces it in place;
   await page.locator('.stage-item[data-kind="pane"]:not(.kept)').click({ position: { x: 60, y: 120 } })
   await page.keyboard.press(`${MOD}+l`)
   await expect(tabs).toHaveCount(0)
-  await expect(page.locator('.composer textarea').first()).toBeFocused()
+  await expect(shownChat(page).box.first()).toBeFocused()
   await page.keyboard.press(`${MOD}+t`)
   await expect(tabs).toHaveCount(1)
   await expect(field).toBeFocused() // ⌘L goes to the composer everywhere now; the New tab's own field takes focus when it opens
