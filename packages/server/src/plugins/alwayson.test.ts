@@ -19,6 +19,8 @@ test('a stale disabledPlugins entry for an always-on plugin shows on in the Apps
     for (const id of always) {
       const r = stale.find((x) => x.id === id)
       if (r) assert.equal(r.enabledGlobally, true, `${id}: on, not "off for the whole app"`)
+      assert.equal(ctx.plugins.isOff(id), false, `${id}: isOff`)
+      assert.equal(ctx.plugins.offTest()(id), false, `${id}: offTest`)
     }
     assert.equal(stale.filter((r) => r.enabledGlobally).length, clean.filter((r) => r.enabledGlobally).length)
     assert.equal(stale.filter((r) => r.state === 'ready').length, clean.filter((r) => r.state === 'ready').length)
