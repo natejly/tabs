@@ -113,7 +113,8 @@ test('bounds file keeps at most 50 items', () => {
 
 test('main process: same sandbox as the main window, no parent, no mic, bounds persisted atomically', () => {
   const p = src('main/popout.ts')
-  assert.match(p, /webPreferences: webPreferences\(\)/)
+  assert.match(p, /baseWindowOptions\(\) : viewerWindowOptions\(\)/) // both carry webPreferences() (main/window.ts): same sandbox
+  assert.match(src('main/window.ts'), /webPreferences: \{ \.\.\.webPreferences\(\)[^}]*\}|webPreferences: webPreferences\(\)/)
   assert.match(p, /secureWindow\(w, popHash\(item\), app\)/)
   assert.doesNotMatch(p, /\bparent:|modal:|partition|session\./)
   assert.match(p, /readJsonObject/); assert.match(p, /writeFileAtomic/); assert.match(p, /clampBounds\(/)
@@ -163,4 +164,17 @@ test('chat, session and tab windows: the Bot rides in `kind`, a session or tab w
   assert.equal(parsePopItem({ type: 'web', id: 'r1', title: 'x' }), null)
   assert.equal(parsePopItem({ type: 'meeting', id: 'm', kind: 'b' }), null)
   assert.equal(isAppPop({ type: 'doc' }), false)
+})
+
+test('pop-out windows share the main window chrome and colours (NM-021)', () => {
+  const pop = src('main/popout.ts'), win = src('main/window.ts')
+  assert.match(pop, /isAppPop\(item\)/)
+  assert.match(pop, /\.\.\.\(app \? baseWindowOptions\(\) : viewerWindowOptions\(\)\)/, 'a chat, session or tab window wears the main chrome; a viewer the system title bar')
+  assert.match(pop, /followLook\(w, app\)/)
+  assert.match(win, /export const viewerWindowOptions = .*titleBarStyle: 'default'.*backgroundColor: windowBg\(\)|backgroundColor: windowBg\(\), show: false, titleBarStyle: 'default'/)
+  assert.match(win, /\.\.\.darwinFrame\(process\.platform, release\(\)\)/, 'the frame is in the shared options')
+  for (const f of ['main/popups.ts', 'main/snapShot.ts', 'main/pageDialogs.ts', 'main/permHelper.ts']) assert.match(src(f), /windowBg\(\)/, f)
+  assert.match(src('main/startupWindow.ts'), /vibrancy: 'hud', visualEffectState: 'active', roundedCorners: true, hasShadow: true/)
+  for (const f of ['main/popups.ts', 'main/snapShot.ts', 'main/popout.ts', 'main/window.ts', 'main/startupWindow.ts', 'main/permHelper.ts', 'main/pageDialogs.ts']) assert.doesNotMatch(src(f), /backgroundColor:\s*'#fff/i, `${f}: no hard-coded white window`)
+  assert.doesNotMatch(src('main/popups.ts') + src('main/permHelper.ts') + src('main/pageDialogs.ts'), /Segoe UI|-apple-system/, 'helper pages use system-ui')
 })

@@ -1,9 +1,11 @@
-import { app, BrowserWindow, ipcMain, nativeTheme, screen, View, WebContentsView, webContents, type WebContents } from 'electron'
+import { app, BrowserWindow, ipcMain, screen, View, WebContentsView, webContents, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { popupDecision, popupTitle } from './webGuard'
 import { isWebUrl, siteOfUrl } from '../shared/webUrl'
 import { isPromptableExternally } from './external'
+import { windowBg } from './window'
+import { cssColorToHex } from './windowLifecycleLogic'
 import { POPUP_BAR_H, gestureActive, originStrip, popupAllowed, popupBounds, withPopupAllowed } from '../shared/popupPolicy'
 
 /**
@@ -66,11 +68,11 @@ export function installPopupIpc(): void {
 }
 
 // ---- the origin strip above a popup's page ----
-const stripHtml = (dark: boolean): string => `<!doctype html><meta charset="utf-8"><style>
-html,body{margin:0;height:100%;overflow:hidden;user-select:none;cursor:default;font:12.5px system-ui,-apple-system,Segoe UI,sans-serif;background:${dark ? '#202124' : '#f1f3f4'};color:${dark ? '#e8eaed' : '#202124'}}
-body{display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid ${dark ? '#3c4043' : '#dadce0'};box-sizing:border-box}
+const stripHtml = (): string => `<!doctype html><meta charset="utf-8"><style>
+:root{color-scheme:light dark}html,body{margin:0;height:100%;overflow:hidden;user-select:none;cursor:default;font:12px system-ui;background:Canvas;color:CanvasText}
+body{display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid color-mix(in srgb,CanvasText 14%,transparent);box-sizing:border-box}
 svg{flex:none;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-#t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.warn{color:${dark ? '#f28b82' : '#c5221f'}}.ok{color:${dark ? '#81c995' : '#188038'}}
+#t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.warn{color:light-dark(#d70015,#ff453a)}.ok{color:light-dark(#248a3d,#32d74b)}
 </style><svg id="i" viewBox="0 0 16 16"></svg><span id="t"></span><script>
 const LOCK='<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/>', WARN='<path d="M8 2l6.5 11.5h-13z"/><path d="M8 6.5v3.2M8 11.6v.1"/>'
 function set(s){const i=document.getElementById('i');i.innerHTML=s.secure?LOCK:WARN;i.setAttribute('class',s.secure?'ok':'warn');document.getElementById('t').textContent=s.text;document.body.title=s.text}
@@ -88,7 +90,7 @@ export const isPopupBuild = (): boolean => building
  * Built here (Electron's `createWindow`) because a window's own page cannot be moved under a strip; the returned WebContents is the opener's window.open result, so opener, postMessage and window.close() work.
  */
 function openPopup(opener: WebContents, o: { owner: boolean; width: number; height: number; x?: number; y?: number; parent: BrowserWindow | null; adopt: WebContents | undefined }): WebContents {
-  const win = new BrowserWindow({ ...(o.x !== undefined && o.y !== undefined ? { x: o.x, y: o.y } : {}), width: o.width, height: o.height, useContentSize: true, ...(o.parent ? { parent: o.parent } : {}), autoHideMenuBar: true, minimizable: false, fullscreenable: false, title: 'Popup', backgroundColor: '#ffffff' })
+  const win = new BrowserWindow({ ...(o.x !== undefined && o.y !== undefined ? { x: o.x, y: o.y } : {}), width: o.width, height: o.height, useContentSize: true, ...(o.parent ? { parent: o.parent } : {}), autoHideMenuBar: true, minimizable: false, fullscreenable: false, title: 'Popup', backgroundColor: windowBg() })
   building = true
   let page: WebContentsView
   try { page = new WebContentsView({ webContents: o.adopt }) } finally { building = false } // the WebContents Electron made for this window.open: it is what links the opener
@@ -111,7 +113,10 @@ function openPopup(opener: WebContents, o: { owner: boolean; width: number; heig
   let loaded = false
   const show = () => { if (loaded && !bar.webContents.isDestroyed() && !wc.isDestroyed()) void bar.webContents.executeJavaScript(`set(${JSON.stringify(originStrip(wc.getURL()))})`).catch(() => {}) }
   bar.webContents.once('did-finish-load', () => { loaded = true; show() })
-  void bar.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(stripHtml(nativeTheme.shouldUseDarkColors))}`)
+  void bar.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(stripHtml())}`)
+  // The window's own colour starts as the theme's and follows the page once it has one: no white edge round a dark page when the popup is resized.
+  const adoptBg = () => { void wc.mainFrame.executeJavaScript("(() => { const t = (c) => !c || c === 'transparent' || /, 0\\)$/.test(c); const b = getComputedStyle(document.body).backgroundColor, h = getComputedStyle(document.documentElement).backgroundColor; return t(b) ? h : b })()").then((c: unknown) => { const hex = cssColorToHex(c); if (hex && !win.isDestroyed()) win.setBackgroundColor(hex) }, () => undefined) }
+  wc.on('did-finish-load', adoptBg)
   const retitle = () => { if (!win.isDestroyed() && !wc.isDestroyed()) win.setTitle(popupTitle(wc.getURL(), wc.getTitle())) }
   wc.on('page-title-updated', (e) => { e.preventDefault(); retitle() }) // the page cannot set a title that hides where it is
   for (const ev of ['did-navigate', 'did-navigate-in-page', 'did-start-navigation', 'did-finish-load'] as const) wc.on(ev as 'did-navigate', () => { show(); retitle() })
