@@ -36,6 +36,7 @@ import { titleWithStatus, useThreadStatus } from './lib/screenReader'
 import { EnvBadge } from './components/EnvBadge'
 import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, Button } from './ui'
 import { t } from '../../shared/i18n'
+import { inactiveLook } from './lib/windowState'
 
 function HelpNote() {
   const text = useHelpLine()
@@ -92,12 +93,20 @@ function Shell() {
   const srStatus = live && (selectedCrew ?? selected) && live.agentId === (selectedCrew ?? selected)!.id ? live.status : undefined
   useEffect(() => { document.title = unreadTitle(titleWithStatus(chatName ? `${chatName} - Tabs` : 'Tabs', chatName, srStatus, settings.screenReaderWindowTitle === true), codeUnread) }, [chatName, codeUnread, srStatus, settings.screenReaderWindowTitle]) // the title carries the unread coding sessions, and (Settings > Chat > Screen reader) the open chat's status
   // An unfocused window pauses every CSS animation (html.blurred in styles.css): idle avatars otherwise burn CPU and GPU in the background.
+  // html.inactive (NM-005) is the look of a window that is not key: grey selection, grey accent controls, no focus ring, no blur. The capture tool's html[data-force-key] pins it either way without taking focus.
   useEffect(() => {
     const el = document.documentElement
-    const set = () => el.classList.toggle('blurred', document.hidden || !document.hasFocus()) // hidden: minimized or covered, which can still hold focus
+    let key: boolean | undefined
+    const set = () => {
+      const away = document.hidden || !document.hasFocus() // hidden: minimized or covered, which can still hold focus
+      el.classList.toggle('blurred', away)
+      el.classList.toggle('inactive', inactiveLook(document.hidden || (key === undefined && away), el.dataset.forceKey, key))
+    }
+    const off = window.desktop?.onWindowKey?.((k) => { key = k; set() })
     set()
+    const mo = new MutationObserver(set); mo.observe(el, { attributes: true, attributeFilter: ['data-force-key'] })
     window.addEventListener('blur', set); window.addEventListener('focus', set); document.addEventListener('visibilitychange', set)
-    return () => { window.removeEventListener('blur', set); window.removeEventListener('focus', set); document.removeEventListener('visibilitychange', set); el.classList.remove('blurred') }
+    return () => { off?.(); mo.disconnect(); window.removeEventListener('blur', set); window.removeEventListener('focus', set); document.removeEventListener('visibilitychange', set); el.classList.remove('blurred', 'inactive') }
   }, [])
   // The dropped connection is one live toast, not a banner: it stays while the stream is down, goes when it is back, and "Reconnected" shows once.
   const wasDown = useRef(false)
