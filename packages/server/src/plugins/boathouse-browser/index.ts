@@ -14,6 +14,7 @@ import { disposeView, pokeAll, viewUpgrades } from './view.js'
 import { disposePeek, peekUpgrades } from './peek.js'
 import { relayOf, relayUpgrades } from './relay.js'
 import { askPermission, PermissionBody } from './permission.js'
+import { askDownload, DownloadBody } from './download.js'
 import { tabContext } from './tabcontext.js'
 import { useLogin, OFFER_ACTION } from './loginoffer.js'
 import { answer, ASK_PREFIX, shareable, shareSite } from './loginask.js'
@@ -119,6 +120,8 @@ const boathouseBrowser: PluginManifest = {
       agentId: s.agentId, name: ctx.agents.get(s.agentId)?.name ?? '', held: controlFor(ctx).active(s.agentId) || heldTabs(ctx, s.agentId).length > 0, url: (await B.pages(s).catch(() => []))[0]?.url ?? '', startedAt: s.startedAt }))) }))
     // A Bot's tab asked for the camera, microphone or location (desktop main holds the request): an approval card in that Bot's chat, allow-once or deny. Anything else is a deny.
     app.post('/api/boathouse-browser/permission', async (c) => c.json({ allow: await askPermission(ctx, bot, PermissionBody.parse(await c.req.json().catch(() => ({}))), c.req.raw.signal) }))
+    // A Bot's page offered a file (desktop main holds the download): an approval card in that Bot's chat, save or deny. Anything else is a deny.
+    app.post('/api/boathouse-browser/download', async (c) => c.json({ allow: await askDownload(ctx, bot, DownloadBody.parse(await c.req.json().catch(() => ({}))), c.req.raw.signal) }))
     app.post('/api/boathouse-browser/:id/control', async (c) => {
       const id = bot(c.req.param('id')).id
       const { on, note, tab } = z.object({ on: z.boolean(), note: z.string().max(500).optional(), tab: z.string().max(64).optional() }).parse(await c.req.json())
