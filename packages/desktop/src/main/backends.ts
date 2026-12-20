@@ -50,9 +50,9 @@ export function readBackends(raw: Raw, l: LocalInfo, now = Date.now(), newId: ()
 }
 
 /** Pairing adds a backend; the same URL updates its token (and grant) instead of duplicating. */
-export function upsertRemote(list: readonly Backend[], p: { url: string; token: string; name: string; grant?: PairGrant; secrets?: boolean }, now = Date.now(), newId: () => string = () => randomUUID().slice(0, 8)): { backends: Backend[]; id: string } {
+export function upsertRemote(list: readonly Backend[], p: { url: string; token: string; name: string; grant?: PairGrant; secrets?: boolean; noServe?: boolean }, now = Date.now(), newId: () => string = () => randomUUID().slice(0, 8)): { backends: Backend[]; id: string } {
   const hit = list.find((b) => b.kind === 'remote' && keyOf(b.url) === keyOf(p.url))
-  const entry = (id: string, prev?: Backend): Backend => ({ id, name: prev?.name ?? p.name, url: p.url, token: p.token, kind: 'remote', pairedAt: now, lastUsedAt: prev?.lastUsedAt ?? now, ...(p.grant && { grant: p.grant }), ...(p.secrets && { secrets: true }) })
+  const entry = (id: string, prev?: Backend): Backend => ({ id, name: prev?.name ?? p.name, url: p.url, token: p.token, kind: 'remote', pairedAt: now, lastUsedAt: prev?.lastUsedAt ?? now, ...(p.grant && { grant: p.grant }), ...(p.secrets && { secrets: true }), ...((p.noServe ?? prev?.noServe) && { noServe: true }) })
   if (hit) return { backends: list.map((b) => (b === hit ? entry(hit.id, hit) : b)), id: hit.id }
   const id = newId()
   return { backends: [...list, entry(id)], id }
