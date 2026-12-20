@@ -50,6 +50,8 @@ export interface BoxSession { id: string; botId: string; title: string; status: 
 /** The selected Bot's computer: its screen (when it has a box), and its sessions. */
 /** A listening local server: its port, process name and folder. `ours` is a terminal or agent of this app. */
 export interface LocalServer { port: number; pid: number; name: string; cwd?: string; ours: boolean }
+/** A dev server on a linked server (tunnel.ts); `localPort` once it is forwarded to this computer's localhost. */
+export interface RemoteServer { peer: string; peerName: string; port: number; name: string; folder?: string; localPort?: number; forwardId?: string }
 export interface BoxComputer { screens: { botId: string; name: string; state: string }[]; sessions: BoxSession[] }
 export interface LibFile { item: PanelItem; botId: string; updatedAt: number; /** Pinned canvas: a favorite. */ pinned?: boolean }
 /** What the owner starred inside Tabs: pinned Bots (rail order), pinned Library canvases and pinned coding sessions. Not browser bookmarks. */
@@ -67,6 +69,8 @@ export interface BoxSource {
   computer?: BoxComputer
   /** Dev servers listening on this computer (server route /api/boathouse-browser/servers). */
   servers?: LocalServer[]
+  /** Dev servers on linked servers whose Port forwarding setting is on. */
+  remote?: RemoteServer[]
   /** False when coding is off or the open chat is not a Bot: no Sessions panel, so no "Start a coding task…" row. */
   coding?: boolean
   /** The claude-code plugin is on: the New tab offers "New terminal". */
@@ -93,6 +97,7 @@ export const sessionItem = (s: Pick<BoxSession, 'id' | 'botId' | 'title' | 'term
 const STATUS_WORD: Record<SessionStatus, string> = { running: 'running', done: 'done', failed: 'failed', stopped: 'stopped' }
 const codeRow = (): BoxRow => ({ id: 'startcode', group: 'Computer', kind: 'code', hint: 'Coding', label: 'Start coding session', act: { do: 'compose' } })
 const serverRow = (v: LocalServer): BoxRow => ({ id: `server-${v.pid}-${v.port}`, group: 'Servers', kind: 'page', hint: 'Server', label: `localhost:${v.port}`, sub: [v.name, v.cwd?.split('/').pop()].filter(Boolean).join(' · '), url: `http://localhost:${v.port}`, act: { do: 'web', url: `http://localhost:${v.port}` } })
+const remoteRow = (v: RemoteServer): BoxRow => ({ id: `remote-${v.peer}-${v.port}`, group: 'Servers', kind: 'page', hint: 'Server', label: v.localPort ? `localhost:${v.localPort}` : `${v.peerName}:${v.port}`, sub: [v.localPort ? `${v.peerName}:${v.port}` : 'Forward to localhost', v.name, v.folder].filter(Boolean).join(' · '), ...(v.localPort ? { url: `http://localhost:${v.localPort}`, act: { do: 'web' as const, url: `http://localhost:${v.localPort}` } } : { act: { do: 'web' as const } }) })
 const termRow = (): BoxRow => ({ id: 'newterm', group: 'Computer', kind: 'terminal', hint: 'Terminal', label: 'New terminal', sub: 'A shell in your home folder', act: { do: 'terminal' } })
 const screenRow = (c: BoxComputer['screens'][number]): BoxRow => ({ id: `screen-${c.botId}`, group: 'Computer', kind: 'computer', hint: 'Computer', label: `${c.name}'s computer`, sub: c.state === 'running' ? 'Live' : 'Stopped', live: c.state === 'running', age: c.state === 'running' ? 'Live' : 'Stopped', act: { do: 'screen', botId: c.botId } })
 const sessionRow = (s: BoxSession): BoxRow => ({ id: `session-${s.id}`, group: 'Computer', kind: s.terminal ? 'terminal' : 'code', hint: s.terminal ? 'Terminal' : 'Coding', ico: s.terminal ? undefined : s.status === 'running' ? 'spinner' : s.status === 'done' ? 'check' : s.status === 'failed' ? 'x' : undefined, label: s.title, sub: [STATUS_WORD[s.status], s.repo].filter(Boolean).join(' · '), age: s.status === 'running' ? 'Running' : `${STATUS_WORD[s.status][0]!.toUpperCase()}${STATUS_WORD[s.status].slice(1)} ${ago(s.startedAt, Date.now())}`, status: s.status, act: { do: 'item', item: sessionItem(s) } })
@@ -232,7 +237,7 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
       { id: 'favorites-rows', title: 'Favorites', layout: 'list', rows: fav.rows, noHead: fav.docs.length > 0 },
       { id: 'library', title: 'Library', layout: 'previews', rows: libRows, empty: 'No files yet', more: { label: 'Show library', act: { do: 'library' } } },
       { id: 'computer', title: 'Computer', layout: 'list', rows: computer },
-      { id: 'servers', title: 'Local servers', layout: 'list', rows: (src.servers ?? []).map(serverRow) },
+      { id: 'servers', title: 'Local servers', layout: 'list', rows: [...(src.servers ?? []).map(serverRow), ...(src.remote ?? []).map(remoteRow)] },
     ]
   } else if (slashShortcuts(q, src).length) {
     const rows = slashShortcuts(q, src)

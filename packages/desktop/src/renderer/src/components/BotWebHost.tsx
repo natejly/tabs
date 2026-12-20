@@ -19,6 +19,7 @@ import { presentTense } from '../lib/browserTabs'
 import { itemId, openItem, stageDispatch, useStage } from '../lib/stage'
 import { noteOwnerInput, useOwnerDriving } from '../lib/ownerDriving'
 import { openWebTab } from '../lib/webTab'
+import { listenRecording } from '../lib/tabRecorder'
 import { floatOnly } from '../lib/floatPreview'
 import './botweb.css'
 
@@ -184,8 +185,11 @@ export function LayerPortal({ anchor, align = 'right', children }: { anchor: HTM
  */
 export function BotWebHost() {
   const { entries } = useBotWeb()
-  const wb = useStage()
   const { settings } = useApp()
+  const recPrefs = useRef<{ fps: 30 | 60; overlays: boolean; keepDays?: number }>({ fps: 30, overlays: false })
+  recPrefs.current = { fps: settings.browserRecordingFps === 60 ? 60 : 30, overlays: settings.browserRecordingOverlays === true, keepDays: settings.browserArtifactsAfterDays }
+  useEffect(() => listenRecording(() => recPrefs.current), []) // a Bot's recording_start / recording_stop, and the input of any tab being recorded
+  const wb = useStage()
   const autoFloat = useRef(false); autoFloat.current = settings.autoFloatPreview === true
   const layer = useRef<HTMLDivElement>(null)
   const [el, setEl] = useState<HTMLDivElement | null>(null)

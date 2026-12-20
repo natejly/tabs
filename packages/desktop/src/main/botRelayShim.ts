@@ -81,6 +81,8 @@ export interface ShimHost {
   notesOf?(agentId: string): string[]
   /** Real owner input in a tab this Bot works in, at most once per OWNER_REPORT_MS per tab. */
   ownerInput?(agentId: string, wc: BotWc): void
+  /** Start or stop recording this Bot tab to a file (main/webRecording.ts; the renderer encodes). */
+  recording?(agentId: string, wc: BotWc, op: 'start' | 'stop'): Promise<{ ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean } | { ok: false; error: string }>
   /** A grant ended on its own (not by the Bot's own give): tell the server. */
   revoked?(agentId: string, targetId: string, reason: string): void
 }
@@ -431,6 +433,14 @@ export class BotShim {
       case 'Boathouse.downloads': {
         if (typeof p?.cancel === 'string') return { cancelled: this.host.cancelDownload?.(agentId, p.cancel) ?? false }
         return { items: this.host.downloadsOf?.(agentId) ?? [], active: this.host.activeDownloads?.(agentId) ?? [] }
+      }
+      case 'Boathouse.recStart': case 'Boathouse.recStop': {
+        const t = this.own(agentId, p.targetId)
+        if (t.owner) throw new Error('recording is not available on your tab')
+        if (!this.host.recording) throw new Error('Recording is not available here')
+        const r = await this.host.recording(agentId, t.wc, method === 'Boathouse.recStart' ? 'start' : 'stop')
+        if (!r.ok) throw new Error(r.error)
+        return r
       }
       case 'Boathouse.notes': { const popups = (this.popups.get(agentId) ?? []).filter((id) => this.visible(agentId, id)); this.popups.delete(agentId); return { notes: this.host.notesOf?.(agentId) ?? [], popups } }
       case 'Boathouse.console': {

@@ -14,6 +14,8 @@ import { BOT_TEMPLATES } from './templates'
 import { openAppNext } from './tour'
 import { shortcutLabel } from './shortcuts'
 import { useWebProfiles } from './webProfiles'
+import { popOutFront } from './popFront'
+import { closeItem } from './closeItem'
 import { openItem, setLayout, stageGet, toggleStage, type Layout } from './stage'
 import type { OCommand } from './omnibox'
 
@@ -49,6 +51,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     add('new-bot', 'New bot', 'new-bot', { create: true, keywords: 'create bot agent' })
     add('new-crew', 'New crew', 'new-crew', { create: true, keywords: 'create team' })
     add('new-routine', 'New routine', 'new-routine', { create: true, keywords: 'create schedule job' })
+    if (window.desktop.openFile) add('open-file', 'Open file…', 'open-file', { keywords: 'html page disk' })
     add('new-note', 'New note', 'new-note', { create: true, shortcut: keys('newnote'), keywords: 'create file' })
     add('start-task', 'Start a task', 'start-task', { always: true })
     if (selected) add('edit', `Edit ${selected.name}`, 'edit')
@@ -63,6 +66,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     add('new-private-tab', 'New private tab', 'new-tab:private', { keywords: 'incognito profile browse' })
     for (const p of webProfiles.list) add(`new-tab-${p.id}`, `New tab in ${p.name}`, `new-tab:${p.id}`, { keywords: 'profile browse' })
     if (window.desktop.popOut) {
+      add('pop-out', 'Open in its own window', 'pop-out', { shortcut: keys('popout'), keywords: 'pop out detach separate window tab chat session' })
       add('new-window', 'New window', 'new-window', { shortcut: keys('newwindow'), keywords: 'browser' })
       add('new-private-window', 'New private window', 'new-window:private', { shortcut: keys('privatewindow'), keywords: 'incognito browser' })
     }
@@ -95,6 +99,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     const anyBot = selected ?? agents.find((a) => !a.archived)
     if (cmd === 'new-bot') setEditor({})
     else if (cmd === 'new-crew') emit('new-crew')
+    else if (cmd === 'open-file') void window.desktop.openFile?.()
     else if (cmd === 'new-routine' || cmd === 'more:routines') navigate('settings:bots')
     else if (cmd === 'new-note') {
       if (anyBot) api.saveToLibrary({ agentId: anyBot.id, text: '# Untitled note\n\n', format: 'md', name: 'Untitled note' }).then((f) => openInLibrary({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind }, anyBot.id)).catch(notifyError)
@@ -112,6 +117,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     }
     else if (cmd.startsWith('new-tab:')) setTimeout(() => emit('new-tab', { profile: cmd.slice(8) }), 0) // after the palette has closed
     else if (cmd === 'new-window' || cmd === 'new-window:private') setTimeout(() => emit('new-window', { private: cmd.endsWith(':private') }), 0)
+    else if (cmd === 'pop-out') { const st = stageGet(); setTimeout(() => popOutFront(st.items.find((i) => i.id === st.current), selected, (id) => void closeItem(id, { agents, toast }).catch(notifyError)), 0) } // after the palette has closed
     else if (cmd === 'resume-setup') emit('resume-setup')
     else if (cmd === 'stop-all') void stopAll().catch(notifyError)
     else if (cmd === 'resume-all') void resume().catch(notifyError)
