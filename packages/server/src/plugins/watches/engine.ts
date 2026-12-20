@@ -183,7 +183,10 @@ Finish by calling computer_note with what changed, what you did, and what needs 
 /** The one internal routine per Bot that watch events wake. It runs as an isolated, tainted routine turn: its budget, rate and halt rules are the routines' own. */
 export function ensureWakeRoutine(ctx: Ctx, agentId: string): string {
   const hit = ctx.scheduler.list(agentId).find((r) => r.internal && r.trigger.kind === 'plugin' && r.trigger.pluginId === 'watches')
-  if (hit) return hit.id
+  if (hit) {
+    if (hit.state === 'paused' && !ctx.settings.get().halted) ctx.scheduler.update(hit.id, { paused: false }) // Stop all or five failed wakes paused this hidden routine and no control resumes it
+    return hit.id
+  }
   const r = ctx.scheduler.create(agentId, { name: 'Watch event', prompt: WAKE_PROMPT, trigger: { kind: 'plugin', pluginId: 'watches', event: 'changed', key: agentId }, internal: true, silent: true }, { actor: 'owner' } as never)
   return r.id
 }
@@ -240,7 +243,7 @@ export async function checkWatch(ctx: Ctx, w0: Watch, o: TickOpts = {}): Promise
     return { ...advance(), paused: 'rate' }
   }
   const ok = (o.wakeFn ?? wake)(ctx, w, e)
-  if (!ok) return advance()
+  if (!ok) return { ...w, nextAt: now + Math.max(w.everyMs, 10 * MINUTE) } // not woken: keep the baseline so the change is delivered later
   const out = advance()
   logActivity(ctx, w.agentId, 'watch', `Watch "${w.name}": ${e.headline}${e.text ? ` (${sanitize(e.text.split('\n')[0], 120)})` : ''}`, true)
   return { ...out, seen: [...out.seen, key].slice(-LIMITS.seenKeep), wakes: [...w.wakes, now], cooldownUntil: now + Math.min(HOUR, MINUTE * 2 ** w.wakes.length), lastChangeAt: now, lastEvent: sanitize(e.headline, 160) }

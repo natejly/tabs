@@ -1,3 +1,4 @@
+import { OpenInEditor } from './OpenInEditor'
 import { engineLabel } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../api'
@@ -49,7 +50,7 @@ export function CodeTab({ tab }: TabViewProps) {
           ? <Button size="sm" onClick={() => setTaken(false)}>Done</Button>
           : <Button size="sm" variant="primary" onClick={() => setTaken(true)}>Take over</Button>)}
         {!bare && live && <Button size="sm" onClick={stop}>Stop</Button>}
-        {cwd && typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(cwd).catch(() => {})}>Open in editor</Button>}
+        {cwd && typeof window.desktop?.openInEditor === 'function' && <OpenInEditor file={cwd} />}
       </div>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="code-tab-term">

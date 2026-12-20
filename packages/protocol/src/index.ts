@@ -1967,6 +1967,12 @@ export interface DesktopApi {
     onPopupBlocked(cb: (e: { guestId: number; site: string; count: number }) => void): () => void
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
+    /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
+    onNav(cb: (dir: 'back' | 'forward') => void): () => void
+    /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
+    navList(guestId: number): Promise<{ entries: { title: string; url: string }[]; index: number }>
+    /** Go to an entry of navList. */
+    goToIndex(guestId: number, index: number): Promise<void>
     /** A page's icon as a data: URL (fetched in main through the tab's session; the app's CSP blocks remote images). */
     onFavicon(cb: (e: { origin: string; dataUrl: string }) => void): () => void
     /** The cached icon for a page's site, else null. `probe` also tries the site's /favicon.ico (a Bot's browser page). */
@@ -2073,6 +2079,8 @@ export interface DesktopApi {
     home(): Promise<{ favorites: OwnerSite[]; recent: OwnerSite[] }>
     /** The most visited pages (one per site), for the address bar's first drop-down. */
     top(): Promise<OwnerSite[]>
+    /** The History page: every recorded or imported visit, newest first, narrowed by `q` (title or address words). */
+    history(q: string): Promise<OwnerSite[]>
     /** Shift+Delete on a suggestion: removes that page from history (bookmarks stay). True when a row went. */
     forget(url: string): Promise<boolean>
     /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture history and bookmarks, in memory). */
@@ -2103,7 +2111,7 @@ export interface DesktopApi {
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
   revealPath(file: string): Promise<boolean>
   /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
-  openInEditor(file: string, editor?: 'cursor' | 'vscode' | 'zed' | 'xcode' | 'finder' | 'terminal'): Promise<'vscode' | 'default' | false>
+  openInEditor(file: string, editor?: 'cursor' | 'vscode' | 'vscode-insiders' | 'vscodium' | 'trae' | 'windsurf' | 'zed' | 'xcode' | 'finder' | 'terminal', pos?: { line: number; column?: number }): Promise<'vscode' | 'cursor' | 'default' | false>
   /** Open a file with the operating system's default app. Desktop only. */
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane): Promise<void>
@@ -2559,6 +2567,8 @@ export interface CodeConfig {
   worktreeFolder?: string
   /** Remove a finished or merged task's worktree when nothing can be lost. Default true. */
   autoCleanup?: boolean
+  /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
+  autoPull?: boolean
   /** More Claude Code deny rules (rule syntax, e.g. `Bash(rm -rf *)`), added to Tabs's fixed list on every session. */
   denyRules?: string[]
 }

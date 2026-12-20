@@ -65,7 +65,7 @@ const Config = z.object({
   allowBypass: z.boolean().optional(), // owner-only with the rest of this route (bypass.ts): never mirrored to settings.plugins, so no other path sets it
   codexGlobalSetup: z.boolean().optional(), // owner-only with the rest of this route: loads the owner's own Codex plugins, apps and MCP servers into Codex sessions
   branchPrefix: z.string().max(40).optional().superRefine(async (p, x) => { const m = await checkPrefix(p ?? ''); if (m) x.addIssue({ code: 'custom', message: m }) }),
-  worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(),
+  worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(), autoPull: z.boolean().optional(),
   permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean(), /* E16: accepted for old clients, ignored */ agentDecides: z.boolean().optional() }).optional(),
 })
 
@@ -273,7 +273,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // The task's changes against the base it started from, per file with a capped patch (the card's Diff). Read-only.
   app.get('/api/claude-code/sessions/:id/diff', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const s = get(c.req.param('id'))
     const other = onOtherComputer(ctx, s) // the folder is on a paired computer: read it there, never on this disk
     if (!other && !fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone, so there is no diff to show.')
