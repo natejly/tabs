@@ -3,7 +3,7 @@ import {
   autonomyOfStep, autonomyPatch, stepOfAutonomy, type DangerId, type Mode, type PermissionLevel, type PermissionStep, type Surface,
 } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
-import { errText } from '../api'
+import { errText, req } from '../api'
 import { useApp } from '../context'
 import { validateNewRule } from '../lib/rules'
 import { askConfirm, Banner, Segmented, Switch, Button, Checkbox } from '../ui'
@@ -297,6 +297,29 @@ export function ResumeSetting() {
             <option value="ask">Ask me</option>
             <option value="auto">Automatically</option>
           </select>
+          {err && <span className="error-text"> {err}</span>}
+        </>
+      )}
+    </SettingRow>
+  )
+}
+
+type ServiceState = { supported: boolean; why?: string; installed: boolean; running: boolean }
+
+/** P28: the server as a login-start background service, so quitting the app keeps runs going. Off by default; needs a node-run server (macOS). */
+export function ServiceSetting() {
+  const [st, setSt] = useState<ServiceState | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { req<ServiceState>('GET', '/api/recovery/service').then(setSt).catch(() => setSt(null)) }, [])
+  if (!st) return null
+  const run = (p: Promise<ServiceState>) => { setBusy(true); setErr(null); p.then(setSt).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
+  return (
+    <SettingRow setting="autonomy.service" label="Keep running after quit" desc={st.supported ? 'Runs the Tabs server as a background service that starts at login, so quitting the app does not stop work.' : st.why}>
+      {() => (
+        <>
+          <Switch label="Keep running after quit" checked={st.installed} disabled={!st.supported || busy} onChange={(on) => run(req<ServiceState>('PUT', '/api/recovery/service', { installed: on }))} />
+          {st.installed && <Button size="sm" disabled={busy} onClick={() => run(req<ServiceState>('POST', '/api/recovery/service/restart', {}))}>Restart service</Button>}
           {err && <span className="error-text"> {err}</span>}
         </>
       )}

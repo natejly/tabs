@@ -18,7 +18,7 @@ export function ContextDial({ context }: { context: CodeSession['context'] }) {
       onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
       {(open || hover) && (
-        <div className="ctx-pop" role="dialog" aria-label="Context breakdown">
+        <div className="ctx-pop g-surface" role="dialog" aria-label="Context breakdown">
           <div className="ctx-head"><strong>Context {dial.pct}% full</strong><span>{`${context.tokens.toLocaleString()} / ${context.max.toLocaleString()} tokens`}</span></div>
           {parts.length > 0 && <ContextBreakdown breakdown={parts} total={total} />}
           {context.cachedPct !== undefined && <div className="ctx-cached">Cached: {context.cachedPct}%</div>}
