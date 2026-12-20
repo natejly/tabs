@@ -95,6 +95,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.search-engine', 'Search engine', 'general', { key: 'searchEngine', kw: ['instant commands', 'search destination', 'google', 'duckduckgo', 'bing', 'brave', 'browser', 'address bar', 'web'], was: ['Search destination'] }),
   e('general.search-template', 'Custom search address', 'general', { key: 'searchTemplate', cond: true, kw: ['search engine', 'template', 'custom', '%s', 'address bar', 'browser'] }),
   e('general.search-suggestions', 'Search suggestions', 'general', { key: 'searchSuggestions', kw: ['autocomplete', 'address bar', 'omnibox', 'suggest', 'privacy', 'browser'] }),
+  e('general.show-home-button', 'Show home button', 'general', { key: 'showHomeButton', kw: ['home', 'toolbar', 'browser', 'chrome', 'address bar'] }),
+  e('general.homepage', 'Home page', 'general', { key: 'homepage', cond: true, kw: ['home', 'start page', 'new tab', 'browser', 'chrome'] }),
   e('general.show-full-urls', 'Always show full URLs', 'general', { key: 'showFullUrls', kw: ['address bar', 'omnibox', 'url', 'path', 'https', 'browser'] }),
   e('general.auto-float-preview', 'Auto-show floating preview', 'general', { key: 'autoFloatPreview', kw: ['mini player', 'picture in picture', 'float', 'preview', 'browser', 'bot tab', 'over chat'] }),
   e('general.show-bookmarks-bar', 'Always show bookmarks bar', 'general', { key: 'showBookmarksBar', kw: ['bookmarks', 'favorites', 'toolbar', 'bar', 'browser', 'chrome'] }),
@@ -216,6 +218,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Devices
   e('devices.paired', 'Paired devices', 'connections', { kw: ['pair a phone', 'tailscale', 'qr', 'code', 'phone', 'revoke'], was: ['Pair a phone'] }),
+  e('devices.ssh', 'SSH environments', 'connections', { scope: 'mac', kw: ['ssh', 'remote', 'host', 'tunnel', 'known_hosts', 'ssh config', 'wsl', 'update server', 'forward port', 'password'] }),
   e('devices.pair-home', 'Connect to another Tabs', 'advanced', { scope: 'mac', kw: ['remote server', 'home'], was: ['Pair this computer with a home device'] }),
   e('devices.phone-access', 'Phone access', 'advanced/server', { scope: 'mac', tier: 'dev', cond: true, kw: ['tailscale', 'bind'] }),
   e('devices.capture', 'Browser & Mac capture', 'advanced/server', { tier: 'dev', kw: ['token', 'extension'] }),
@@ -299,6 +302,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('health.local-exec', 'Commands on this Mac', 'safety', { scope: 'mac', kw: ['commands', 'run on this mac'], was: ['Local execution'] }),
   e('health.gate-scripts', 'Gate scripts on routines', 'advanced', { key: 'routineGateScripts', kw: ['gate', 'precheck', 'shell', 'scheduled task'] }),
   e('health.agent-schedules', 'Let coding agents schedule tasks', 'advanced', { key: 'agentSchedules', kw: ['schedule_task', 'scheduled task', 'agent'] }),
+  e('health.hold-webhooks', 'Replay held webhooks', 'advanced', { key: 'holdWebhooks', kw: ['webhook', 'relay', 'offline', 'hold'] }),
   e('health.webhooks', 'Let other apps start routines', 'advanced', { key: 'allowWebhooks', kw: ['webhook', 'web link'], was: ['Incoming webhooks'] }),
 
   // Memory
@@ -374,6 +378,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.branch-naming', 'Branch naming', 'connections', { g: 'detail', cond: true, kw: ['branch', 'semantic', 'feat', 'fix', 'prefix', 'instructions', 'worktree', 'git', 'coding'] }),
   e('pulls.merge-method', 'Pull request merge method', 'connections', { g: 'detail', cond: true, kw: ['merge', 'squash', 'rebase', 'pull request', 'default', 'per repository', 'github'] }),
   e('pulls.routing', 'Read pull requests on another computer', 'connections', { g: 'detail', cond: true, kw: ['pull request', 'gh', 'paired computer', 'route', 'read and act', 'github', 'machine'] }),
+  e('issues.accounts', 'Linear and Jira accounts', 'connections', { g: 'detail', cond: true, kw: ['issues', 'linear', 'jira', 'api key', 'token', 'atlassian', 'site', 'account', 'tracker', 'unverified'] }),
+  e('issues.places', 'Where issues are read from', 'connections', { g: 'detail', cond: true, kw: ['issues', 'repository', 'team', 'project', 'github', 'gitlab', 'forgejo', 'azure devops', 'linear team', 'jira project', 'bind', 'tracker'] }),
   e('coding.submodules', 'Submodules in new worktrees', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'submodule', 'recursive', 'skip', 'git', 'coding'] }),
   e('coding.fast-worktree', 'Fast worktree checkout (Labs)', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'checkout', 'apfs', 'copy-on-write', 'clone', 'cache', 'speed', 'labs', 'macos', 'coding'] }),
   e('coding.pr-templates', 'Follow pull request templates', 'connections', { g: 'detail', cond: true, kw: ['pull request', 'template', 'description', 'writer', 'git', 'coding'] }),

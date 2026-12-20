@@ -12,7 +12,7 @@ import { repoOf } from '../claude-code/store.js'
 import { actOn, liveItems } from './failures.js'
 import { outcomeContext, outcomeTools } from './outcomes.js'
 import { runWatches, watchRoutes } from './watch.js'
-import { hookConfigSchema, hookView, listDeliveries, putHookConfig } from './hookrules.js'
+import { hookConfigSchema, hookView, listDeliveries, putHookConfig, replayHeld } from './hookrules.js'
 import { closeStaleRuns, listRuns } from './runs.js'
 import { migrateRoutines, newSecret, pub, triggerSchema, webhookPath, type Stored } from './triggers.js'
 
@@ -134,6 +134,13 @@ const routines: PluginManifest = {
       return c.json(hookView(ctx, r.id))
     })
     app.get('/api/routines/:id/webhook/deliveries', (c) => denyNonOwner(c) ?? c.json(listDeliveries(ctx, hook(c.req.param('id')).id)))
+    // Held webhooks (off by default): a relay that buffered deliveries while this computer was off hands them over here, with the owner's token. Old ones are skipped per routine.
+    app.post('/api/routines/webhook/replay', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      if (!ctx.settings.get().holdWebhooks) throw new HttpError(403, 'Replaying held webhooks is off')
+      const { items } = z.object({ items: z.array(z.object({ routineId: z.string(), receivedAt: z.number(), headers: z.record(z.string(), z.string()), query: z.record(z.string(), z.string()).optional(), body: z.string().max(64 * 1024) })).max(200) }).parse(await c.req.json())
+      return c.json(replayHeld(ctx, items, (id, text) => !!ctx.triggers.admit(id, { label: 'webhook', text }), Date.now()))
+    })
     app.post('/api/routines/:id/webhook/regenerate', (c) => {
       const no = denyNonOwner(c); if (no) return no
       const r = hook(c.req.param('id'))

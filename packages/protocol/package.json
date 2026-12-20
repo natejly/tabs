@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./dataroot": "./src/dataroot.ts",
     "./clishim": "./src/clishim.ts",
+    "./browsershim": "./src/browsershim.ts",
     "./joinlink": "./src/joinlink.ts",
     "./loginpath": "./src/loginpath.ts",
     "./redact": "./src/redact.ts",
