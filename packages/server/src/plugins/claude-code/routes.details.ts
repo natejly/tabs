@@ -12,9 +12,11 @@ import { machineLabel, remoteExec, shq } from './machines.js'
 import { gitOf, onOtherComputer } from './remotefiles.js'
 import { liveRec } from './runner.js'
 import { save } from './save.js'
+import { pullFf } from './pull.js'
+import { sharedWorktree } from './finish.js'
 import { repoOf, sessions, type Rec } from './store.js'
 
-const Switch = z.object({ name: z.string().min(1).max(120).regex(BRANCH_NAME) })
+const Switch = z.object({ name: z.string().min(1).max(120).regex(BRANCH_NAME), create: z.boolean().optional() })
 
 /**
  * The session tab's Details panel (thread details): machine and editors, branch and "Changes vs base", the session's listening ports and its lineage. EVERY route is owner-only.
@@ -52,8 +54,12 @@ export function detailsRoutes(app: Hono, ctx: Ctx): void {
     const other = onOtherComputer(ctx, s)
     if (!other && !fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone.')
     const g = other ? gitOf(ctx, s) : (a: string[]) => git(s.cwd, a)
-    const [cur, all] = await Promise.all([g(['rev-parse', '--abbrev-ref', 'HEAD']), g(['for-each-ref', '--format=%(refname:short)', 'refs/heads/'])]).catch((e) => { throw new HttpError(409, `Branches could not be read: ${errMsg(e).slice(0, 200)}`) })
-    return c.json({ current: cur.trim(), branches: all.split('\n').map((x) => x.trim()).filter((x) => BRANCH_NAME.test(x)).slice(0, 200) })
+    const [cur, all, rem] = await Promise.all([g(['rev-parse', '--abbrev-ref', 'HEAD']), g(['for-each-ref', '--format=%(refname:short)', 'refs/heads/']), g(['for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin/'])]).catch((e) => { throw new HttpError(409, `Branches could not be read: ${errMsg(e).slice(0, 200)}`) })
+    const names = (t: string) => t.split('\n').map((x) => x.trim()).filter((x) => BRANCH_NAME.test(x))
+    const local = names(all).slice(0, 200)
+    // Remote-only branches (`origin/x` -> `x`): switching to one makes a local branch that tracks it.
+    const remote = names(rem).map((x) => x.replace(/^origin\//, '')).filter((x) => x !== 'HEAD' && x !== 'origin' && !local.includes(x)).slice(0, 200)
+    return c.json({ current: cur.trim(), branches: local, remote })
   })
 
   // Switching only while the session is idle: the worker's files must not move under it. Git itself refuses a switch that would overwrite local changes.
@@ -64,12 +70,18 @@ export function detailsRoutes(app: Hono, ctx: Ctx): void {
     const s = rec(c.req.param('id'))
     if (s.live && s.state !== 'idle') throw new HttpError(409, 'The session is working. Switch branches when it finishes.')
     if (!fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone.')
+    if (sharedWorktree(ctx, s)) throw new HttpError(409, 'Another session uses this folder: switching here would move its files too.')
     if (!(await gitHasAttrSource())) throw new HttpError(409, 'Switching branches needs git 2.40 or newer: an older git would run the repo\'s own checkout filters.') // GIT_ATTR_SOURCE (git.ts) is what keeps a filter in .git/config from running
-    try { await git(s.cwd, ['switch', p.data.name]) } catch (e) { throw new HttpError(409, `The switch did not go through: ${String((e as { stderr?: unknown }).stderr || errMsg(e)).split('\n').filter(Boolean).slice(0, 2).join(' ').slice(0, 300)}`) }
+    try { await git(s.cwd, p.data.create ? ['switch', '-c', p.data.name] : ['switch', p.data.name]) } catch (e) { throw new HttpError(409, `The switch did not go through: ${String((e as { stderr?: unknown }).stderr || errMsg(e)).split('\n').filter(Boolean).slice(0, 2).join(' ').slice(0, 300)}`) }
     const now = rec(s.id)
     now.branch = p.data.name
     save(ctx, now)
     return c.json({ branch: p.data.name })
+  })
+
+  app.post(`${B}/pull`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    return c.json({ line: await pullFf(ctx, rec(c.req.param('id'))) })
   })
 
   app.get(`${B}/ports`, async (c) => {

@@ -8,6 +8,8 @@ interface GitView {
   changed: { path: string; secret: boolean }[]
   pr?: CodeResult['pr']
   can: { commit?: string; push?: string; pr?: string }
+  ahead?: number
+  behind?: number
 }
 const B = (id: string) => `/api/claude-code/sessions/${encodeURIComponent(id)}/git`
 const api = {

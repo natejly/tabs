@@ -3,6 +3,7 @@ import { HttpError } from '../../util.js'
 import { dropAll } from './attach.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
 import { discard, pollPrs, refresh, sharedWorktree } from './finish.js'
+import { syncRemotes } from './pull.js'
 import { ownWorktree } from './ship.js'
 import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
@@ -127,6 +128,7 @@ const plugin: PluginManifest = {
     const t = setInterval(() => {
       tick(ctx)
       if (!recovering) void pollPrs(ctx).catch(() => {}) // about every 2 min per session, never overlapping; not while boot facts are being written to the same records
+      if (!recovering) void syncRemotes(ctx).catch(() => {}) // fresh ahead/behind, and the optional fast-forward
       if (sweeping) return
       sweeping = true
       void watch(ctx).catch(() => {}).finally(() => { sweeping = false })
