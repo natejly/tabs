@@ -212,6 +212,7 @@ const api: DesktopApi = {
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
   },
+  onCodeToast: (cb) => sub('desktop:codeToast', (raw: unknown) => { const t = raw as { target?: unknown; text?: unknown }; if (typeof t?.target === 'string' && typeof t.text === 'string') cb({ target: t.target, text: t.text }) }),
   onFullScreen: (cb) => sub('desktop:fullscreen', (on: unknown) => cb(on === true)),
   onWindowHidden: (cb) => {
     const h = () => cb()

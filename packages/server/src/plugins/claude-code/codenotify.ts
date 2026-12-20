@@ -1,4 +1,4 @@
-import { CODE_NOTE_TITLE_MAX, codeNoteAllowed, codeNotifyMode, codeNoteText, type CodeNote, type CodeNoteAsk, type CodeNoteKind } from '@boathouse/protocol'
+import { CODE_NOTE_TITLE_MAX, codeNoteAllowed, codeNotifyHow, codeNotifyMode, codeNoteText, type CodeNote, type CodeNoteAsk, type CodeNoteKind } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { clean } from '../../inbox.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -94,7 +94,7 @@ const PHONE: Record<CodeNoteKind, string> = { needs: 'A coding session needs you
 
 function announce(ctx: Ctx, s: Rec, want: State): void {
   if (!codeNoteAllowed(notifyMode(ctx), want.kind)) return
-  const note = noteFor(s, want)
+  const note = { ...noteFor(s, want), how: codeNotifyHow(ctx.settings.pluginSetting('claude-code', 'notifyHow')), ...(ctx.settings.pluginSetting('claude-code', 'notifyToast') === true ? { toast: true } : {}) }
   ctx.hub.publish('codenote', note) // the desktop shows the banner; a viewer of that very tab hears nothing (decided there, where focus is known)
   // Phone: an approval or plan already has its own push, so does a question (prompts.ts), a Bot-started session's failure (runner pushEnded), and a finished turn is never pushed (the owner is usually at the Mac driving it). The rest would reach nobody.
   // ntfy topics are public: no title and no session name, only the state.

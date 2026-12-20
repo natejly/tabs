@@ -1,5 +1,7 @@
 import type { CodeSession } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
+import { emit } from '../../../lib/bus'
+import { useApp } from '../../../context'
 import { listDrafts, setDraft } from '../../../lib/composerDrafts'
 import { subscribeDrafts } from '../../../lib/composerDrafts'
 import { showToast } from '../../../lib/toast'
@@ -10,14 +12,31 @@ const PREFIX = sessionDraftKey('')
 
 /** Coding sessions with text typed and not sent: jump to the tab, or discard the text (undoable from the toast). Newest first. */
 export function UnsentDrafts({ byId, onOpen }: { byId: Map<string, CodeSession>; onOpen: (s: CodeSession) => void }) {
+  const { agents } = useApp()
   const [, bump] = useState(0)
   useEffect(() => subscribeDrafts(() => bump((n) => n + 1)), [])
   const rows = listDrafts(PREFIX).flatMap((d) => { const s = byId.get(d.id); return s ? [{ s, text: d.text }] : [] })
-  if (!rows.length) return null
+  // A Bot's chat draft is stored under the Bot's own id: it lists beside the coding ones and opens that chat.
+  const bots = listDrafts('').flatMap((d) => { const a = agents.find((x) => x.id === d.id); return a ? [{ a, text: d.text }] : [] })
+  if (!rows.length && !bots.length) return null
   return (
     <section className="pane-section ss-group" aria-label="Unsent drafts" data-testid="sessions-drafts">
       <h3 className="ss-recent-h">Unsent drafts</h3>
       <ul className="list compact">
+        {bots.map(({ a, text }) => (
+          <li key={a.id} className="item-col pane-tile ss-tile" data-testid="bot-draft">
+            <Button variant="ghost" className="pane-row ss-row" data-testid="draft-open" onClick={() => emit('navigate', `chat:${a.id}`)}>
+              <span className="ss-main">
+                <span className="truncate item-title" title={a.name}>{a.name}</span>
+                <span className="hint ss-draft-text">{text.replace(/\s+/g, ' ')}</span>
+              </span>
+            </Button>
+            <span className="ss-acts">
+              <Button variant="ghost" size="sm" className="icon" icon="x" aria-label={`Discard the draft to ${a.name}`} tip="Discard draft" data-testid="draft-discard"
+                onClick={() => { setDraft(a.id, ''); showToast('Draft discarded', { ms: 6000, undo: { label: 'Undo', run: () => setDraft(a.id, text) } }) }} />
+            </span>
+          </li>
+        ))}
         {rows.map(({ s, text }) => (
           <li key={s.id} className="item-col pane-tile ss-tile">
             <Button variant="ghost" className="pane-row ss-row" data-testid="draft-open" onClick={() => onOpen(s)}>
