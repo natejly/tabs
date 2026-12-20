@@ -1457,6 +1457,8 @@ export class Loop {
       if (seen.end) this.ctx.trace.event({ type: 'turn_end', reason: seen.end.reason, rounds: seen.end.rounds, toolCalls: seen.end.guard.toolCalls, nudges: seen.end.guard.nudges, turnId: seen.end.guard.turnId, agentId: o.t.agent.id, child: !!o.child, ...(oc?.outcome ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) })
       if (seen.end) this.runEvent(o, o.child ? 'SubagentStop' : o.signal.aborted ? 'Interrupt' : 'Stop', seen.end.guard.turnId)
       if (oc?.outcome) this.outcomes.set(o.t.mSessionId, { outcome: oc.outcome, reasons: oc.reasons, tools: seen.end!.guard.calls.filter((c) => c.status === 'done').map((c) => c.name) }); else this.outcomes.delete(o.t.mSessionId)
+      // One place for the chat latch: whatever a tainted turn read (declared sources, worker awaits, documents, past chats) taints the chat, not just the statically untrusted tools.
+      if (seen.turn?.tainted && seen.turn.chat) for (const s of seen.turn.sources.size ? seen.turn.sources : ['outside']) seen.turn.chat.add(s)
       if (seen.turn?.chat?.size) kvSet(this.ctx.db, `chattaint:${o.t.mSessionId}`, JSON.stringify([...seen.turn.chat]))
       if (seen.turn?.tainted) this.turnSources.set(o.t.mSessionId, [...seen.turn.sources])
       else this.turnSources.delete(o.t.mSessionId)
