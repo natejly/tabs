@@ -262,7 +262,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       else if (d === 'zoom-in' || d === 'zoom-out' || d === 'zoom-reset') { const g = el?.getWebContentsId(); if (g !== undefined) void window.desktop.web?.zoom(g, d === 'zoom-in' ? 'in' : d === 'zoom-out' ? 'out' : 'reset') }
       else if (d === 'find') openFind()
       else if (d === 'find-next' || d === 'find-prev' || d === 'find-sel') findAct.current(d === 'find-next' ? 'next' : d === 'find-prev' ? 'prev' : 'sel')
-      else if ((d === 'console' || d === 'source') && el) void window.desktop.web?.dev(el.getWebContentsId(), d)
+      else if (d === 'inspect-pick' && el) void window.desktop.web?.dev(el.getWebContentsId(), 'inspect')
+      else if ((d === 'console' || d === 'source' || d === 'save-page' || d === 'save-pdf') && el) void window.desktop.web?.dev(el.getWebContentsId(), d)
     } catch { /* not ready */ }
   }), []) // eslint-disable-line react-hooks/exhaustive-deps
   const sync = useCallback(() => {
@@ -537,6 +538,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     clearCookies: () => { let o = ''; try { o = new URL(url).origin } catch { /* no address */ } if (o) void window.desktop.web?.clearSiteData(o, profileOfTab(tab.ref)).then(() => toast('Cleared cookies and site data for this site')).catch(() => toast('Could not clear the site data')) },
     clearCache: () => void window.desktop.web?.clearCache(profileOfTab(tab.ref)).then(() => toast('Cleared the cache')).catch(() => toast('Could not clear the cache')),
     viewSource: () => { try { const el = wv.current as unknown as { getWebContentsId(): number } | null; if (el) void window.desktop.web?.dev(el.getWebContentsId(), 'source') } catch { /* not ready */ } },
+    savePage: () => { try { const el = wv.current as unknown as { getWebContentsId(): number } | null; if (el) void window.desktop.web?.dev(el.getWebContentsId(), 'save-page') } catch { /* not ready */ } },
+    savePdf: () => { try { const el = wv.current as unknown as { getWebContentsId(): number } | null; if (el) void window.desktop.web?.dev(el.getWebContentsId(), 'save-pdf') } catch { /* not ready */ } },
     fill: (id) => { const l = saved.find((x) => x.id === id); if (l) void fillLogin(l) },
     stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
     ask: () => void askBot(), hand: openHand,
@@ -557,7 +560,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }
   const proxy = useMemo<WebBar['act']>(() => ({
     back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
-    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), clearCookies: () => act.current!.clearCookies(), clearCache: () => act.current!.clearCache(), viewSource: () => act.current!.viewSource(), importLogins: () => act.current!.importLogins(),
+    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), clearCookies: () => act.current!.clearCookies(), clearCache: () => act.current!.clearCache(), viewSource: () => act.current!.viewSource(), savePage: () => act.current!.savePage(), savePdf: () => act.current!.savePdf(), settings: () => navigate('settings:browser'), importLogins: () => act.current!.importLogins(),
     fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), zoom: (op) => act.current!.zoom(op), capture: () => act.current!.capture(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
   }), [])
   const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, appearance, zoom: zoom?.percent ?? 100, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, appearance, zoom])
@@ -597,6 +600,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   return (
     <div className="wb-item web">
       {hintOn(lh) && <div className="web-esc-hint" role="status">Press Esc to exit</div>}
+      <div className="web-fs-hot" aria-hidden="true" />
       <WebToolbar title={title} slim={!!pin} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), hardReload: () => act.current!.hardReload(), clearCache: () => act.current!.clearCache(), home: () => emit('new-tab'), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}

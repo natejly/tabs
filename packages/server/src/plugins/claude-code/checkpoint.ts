@@ -152,13 +152,27 @@ const take = async (cwd: string, sid: string, leaf: string) => {
 }
 const dropRefs = async (cwd: string, sid: string, leaves: string[]) => { for (const l of leaves) await G(cwd, ['update-ref', '-d', `${PREFIX(sid)}${l}`]).catch(() => {}) }
 
+/** Multi-repository sessions (taskfolder.ts registers this): the other repositories of the session's task folder. Their turns carry the same numbers as the primary's, so a rewind to turn n finds it in each; one added later has no ref for the earlier turns. */
+export const extraDirs: { of?: (sid: string) => { name: string; cwd: string }[] } = {}
+const extrasOf = (sid: string): { name: string; cwd: string }[] => extraDirs.of?.(sid) ?? []
+/** Take `<n>-pre` or `<n>-end` in every other repository, once; a failing repository never fails the turn. */
+async function mirror(sid: string, n: number, kind: 'pre' | 'end'): Promise<void> {
+  for (const d of extrasOf(sid)) {
+    try {
+      const t = turnsOf(await refs(d.cwd, sid)).find((x) => x.turn === n)
+      if (kind === 'pre' ? t : !t?.pre || t.end) continue
+      await take(d.cwd, sid, `${n}-${kind}`)
+    } catch { /* that repository keeps no snapshot for this turn; rewind reports it */ }
+  }
+}
 /** A turn begins: take its `<n>-pre`. A turn still open (its end never came) is closed first. A failed snapshot leaves no ref, so numbering never shifts. */
 export function beginTurn(cwd: string, sid: string): Promise<void> {
   if (!SID.test(sid)) return Promise.reject(new Error('bad session id'))
   return serial(sid, async () => {
     const rs = await refs(cwd, sid), ts = turnsOf(rs), last = ts[ts.length - 1]
-    if (last?.pre && !last.end) await take(cwd, sid, `${last.turn}-end`)
+    if (last?.pre && !last.end) { await take(cwd, sid, `${last.turn}-end`); await mirror(sid, last.turn, 'end') }
     await take(cwd, sid, `${(last?.turn ?? 0) + 1}-pre`)
+    await mirror(sid, (last?.turn ?? 0) + 1, 'pre')
   })
 }
 /** A session that started in the checkout and has just entered its own worktree (EnterWorktree) is mid-turn with no `<n>-pre`: take it now, so the work from here on is recorded. Nothing happens when a turn is already open.
@@ -169,6 +183,7 @@ export function openTurn(cwd: string, sid: string): Promise<void> {
     const ts = turnsOf(await refs(cwd, sid)), last = ts[ts.length - 1]
     if (last?.pre && !last.end) return
     await take(cwd, sid, `${(last?.turn ?? 0) + 1}-pre`)
+    await mirror(sid, (last?.turn ?? 0) + 1, 'pre')
   })
 }
 /** A turn ended (idle, stopped or failed): take the open turn's `<n>-end`. */
@@ -176,7 +191,7 @@ export function endTurn(cwd: string, sid: string): Promise<void> {
   if (!SID.test(sid)) return Promise.reject(new Error('bad session id'))
   return serial(sid, async () => {
     const ts = turnsOf(await refs(cwd, sid)), last = ts[ts.length - 1]
-    if (last?.pre && !last.end) await take(cwd, sid, `${last.turn}-end`)
+    if (last?.pre && !last.end) { await take(cwd, sid, `${last.turn}-end`); await mirror(sid, last.turn, 'end') }
   })
 }
 
@@ -389,7 +404,17 @@ async function move(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rewind', 
 
 /** The dry run behind the confirm dialog: exactly which files would be restored, removed, left alone, or block the undo. Writes nothing. */
 export function previewMove(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rewind', n: number | undefined, o: Opts): Promise<Plan> {
-  return serial(sid, async () => pub(await move(cwd, sid, kind, n, o, true)))
+  return serial(sid, async () => { const p = pub(await move(cwd, sid, kind, n, o, true)); await mergeExtras(p, sid, kind, n, o, true); return p })
+}
+/** The same move in each other repository of a multi-repository session, folded into `into` with paths named `<repository>/<path>`. A repository with nothing recorded for that turn is reported as skipped and keeps its files. Returns the real moves still to make. */
+async function mergeExtras(into: Plan, sid: string, kind: 'undo' | 'redo' | 'rewind', n: number | undefined, o: Opts, dry: boolean): Promise<void> {
+  for (const d of extrasOf(sid)) {
+    try {
+      const r = pub(await move(d.cwd, sid, kind, n, { ...o, isShared: () => false }, dry))
+      into.restore.push(...r.restore.map((f) => `${d.name}/${f}`)); into.remove.push(...r.remove.map((f) => `${d.name}/${f}`))
+      into.skipped.push(...r.skipped.map((x) => ({ ...x, path: `${d.name}/${x.path}` }))); into.conflicts.push(...r.conflicts.map((x) => ({ ...x, path: `${d.name}/${x.path}` }))); into.notes.push(...r.notes)
+    } catch (e) { into.skipped.push({ path: d.name, reason: `no earlier snapshot of this repository, so it keeps its files (${errMsg(e).slice(0, 80)})` }) }
+  }
 }
 /** Put the files back to how they were before turn `n` (only its own changes, only where the file still equals the end of the turn), or redo that undo. Refuses as a whole on any conflict.
  *  HEAD, branches and the stash are untouched; the index changes only for paths the turn staged. */
@@ -398,9 +423,16 @@ export function applyMove(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rew
   return serial(sid, async () => {
     try {
       if (o.isLive()) throw new Error('Stop the session first; its worker is still writing files.')
+      if (extrasOf(sid).length) { // every repository is checked before any is written, so a conflict in one changes none
+        const dry = pub(await move(cwd, sid, kind, n, o, true))
+        await mergeExtras(dry, sid, kind, n, o, true)
+        if (dry.conflicts.length) throw new Error(`Nothing was changed. ${dry.conflicts.slice(0, 8).map((c) => `${c.path} (${c.reason})`).join(', ')}${dry.conflicts.length > 8 ? ', and more' : ''}.`)
+      }
       const r = await move(cwd, sid, kind, n, o, false)
       if (r.conflicts.length) throw new Error(`Nothing was changed. ${r.conflicts.slice(0, 8).map((c) => `${c.path} (${c.reason})`).join(', ')}${r.conflicts.length > 8 ? ', and more' : ''}.`)
-      return pub(r)
+      const out = pub(r)
+      await mergeExtras(out, sid, kind, n, o, false)
+      return out
     } finally { undoing.delete(sid) }
   })
 }

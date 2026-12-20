@@ -2224,7 +2224,7 @@ export interface DownloadPrefs {
 export type ProbeReason = 'refused' | 'timeout' | 'dns' | 'tls' | 'unauthorized' | 'other'
 
 export interface DesktopApi {
-  environment: { platform: string; isDesktop: true; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean }
+  environment: { platform: string; isDesktop: true; /** Right-click menus may be shown as real OS menus (never in e2e runs, where a native menu cannot be driven). */ nativeMenus?: boolean; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean }
   getServerConnection(): Promise<ServerConnection & { workspace: WorkspaceInfo }>
   /** Relaunch into the home workspace if home answers now; otherwise stay and say so. */
   tryHome?(): Promise<{ ok: boolean; error?: string }>
@@ -2324,9 +2324,9 @@ export interface DesktopApi {
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
     /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
-    onNav(cb: (dir: 'back' | 'forward' | 'stop' | 'hard-reload' | 'print' | 'open-location' | 'console' | 'source' | 'zoom-in' | 'zoom-out' | 'zoom-reset') => void): () => void
+    onNav(cb: (dir: string) => void): () => void
     /** Developer menu: JavaScript console or view source for one owner tab (main/webMenu.ts). */
-    dev(guestId: number, k: 'console' | 'source'): Promise<void>
+    dev(guestId: number, k: 'console' | 'source' | 'inspect' | 'save-page' | 'save-pdf'): Promise<void>
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
     /** Save the whole page as a PNG under browser-artifacts; its path, or null. */
     /** Saves the page as a PNG in browser-artifacts (older ones past `keepDays` are deleted first); the file and the picture back, null when the page cannot be captured. */
@@ -2572,6 +2572,12 @@ export interface DesktopApi {
   onWindowHidden?(cb: () => void): () => void
   /** macOS native full screen entered or left (the window's traffic lights go away). Fires once on load if already full screen. Returns an unsubscribe. */
   onFullScreen?(cb: (on: boolean) => void): () => void
+  /** Shows a menu as a real OS menu; resolves the index path of the chosen item, or null when it was dismissed. */
+  showMenu?(items: unknown[], pos?: { x: number; y: number }): Promise<number[] | null>
+  /** File > Open File…: pick an HTML file from disk and open it as a page tab. */
+  openFile?(): Promise<void>
+  /** Window > Task Manager: the processes behind the app (pages by tab title), and ending a page's process. */
+  taskManager?: { list(): Promise<{ pid: number; name: string; kind: 'page' | 'app' | 'process'; memoryMB: number; cpu: number; canEnd: boolean }[]>; end(pid: number): Promise<boolean> }
   /** Cmd+Q was pressed once: show the 'Hold ⌘Q to quit' hint. */
   onQuitHint?(cb: () => void): () => void
   /** A coding note delivered as an in-app toast (Settings > Coding): the target to open and the words. */
@@ -2984,6 +2990,8 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   projectScripts?: boolean
   /** SHA-256 of the exact `worktreeLayout.create` / `remove` command strings of .tabs/project.json the owner approved on this computer (wtlayout.ts). A changed string no longer matches, so it asks again. */
   layoutApproved?: { create?: string; remove?: string }
+  /** Multi-repository projects (multirepo.ts): extra folders the owner tracks for this project on this computer (up to CODE_TRACKED_FOLDERS_MAX). Each is a repository or a folder of them; removing one never deletes files. */
+  folders?: string[]
   /** Project settings (Settings > Projects): how the project looks in lists and pickers. Colour is one of PROJECT_COLORS; icon is an emoji or a name from PROJECT_ICONS; iconImage is a path inside the folder. Absent = a monogram, or the folder's own favicon. */
   color?: string; icon?: string; iconImage?: string
   /** Pinned projects sort first in pickers; archived ones leave the pickers (their sessions stay). */
@@ -2994,6 +3002,17 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   ghUser?: string
   /** Per-project overrides of the all-projects settings (projectDefaults.ts). */
   defaults?: import('./projectDefaults.js').CodeProjectDefaults }
+/** One repository a project covers: found inside the project folder, or reached through a tracked folder. `name` is unique within the project and is the folder it gets in a task folder. */
+export interface CodeProjectRepo { name: string; path: string; /** Found inside the project folder (else it came from a tracked folder). */ inside: boolean; /** The project folder's own repository. */ primary?: true; /** No commit yet: cannot get a worktree. */ empty?: true; /** Named in `ignoreRepositories` of the project file. */ ignored?: true; /** Selected for a new worktree thread unless the owner changes it. */ selected: boolean }
+export interface CodeProjectRepos { repos: CodeProjectRepo[]; folders: string[]; /** A project with this many repositories or fewer selects them all by default. */ max: number }
+/** One repository of a task folder: the source checkout and the worktree of it on the session's branch. */
+export interface CodeTaskRepo { name: string; path: string; cwd: string; branch: string; base?: string; /** Only for the project's own repository when it is a git folder. */ primary?: true; ship?: CodeShip; result?: CodeResult }
+export const CODE_TRACKED_FOLDERS_MAX = 128
+/** One repository of a session as its Git view lists it; `git` is the route that commits, pushes and opens its pull request. */
+export interface CodeSessionRepo { name: string; cwd: string; branch?: string; primary?: true; submodule?: true; git: string }
+export interface CodeSessionRepos { repos: CodeSessionRepo[]; available: CodeProjectRepo[]; taskFolder: string | null }
+export interface CodeScanCandidate { name: string; path: string; source: 'code-workspace' | 'child' | 'folder' }
+export const CODE_TASK_REPOS_DEFAULT_MAX = 8
 /** What a project file's `worktreeLayout` asks and whether the owner approved those exact strings (Settings > Projects). */
 export interface CodeLayoutView { create?: { command: string; approved: boolean }; remove?: { command: string; approved: boolean } }
 /** The 18 project colours (a name each, so the Settings page uses a select) and the icons a project may use besides an emoji. */
@@ -3160,6 +3179,10 @@ export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; 
 /** The provider list for Settings plus the GitHub owners of the owner's repos (for the per-owner account choice). */
 export interface CodeForgesInfo { forges: CodeForgeStatus[]; owners: string[] }
 export interface CodeSession {
+  /** Multi-repository worktree session (taskfolder.ts): one worktree per chosen repository, all on the session branch. The project's own git repository, when it is one, is the session's cwd and not listed here. */
+  taskRepos?: CodeTaskRepo[]
+  /** The task folder (the parent of every repository worktree) of a multi-repository session. */
+  taskFolder?: string
   /** Suspended for being stale (idle past the owner's limit): its process exited cleanly, the record and transcript stay, and the next message resumes it. */
   sleepingAt?: number
   id: string
