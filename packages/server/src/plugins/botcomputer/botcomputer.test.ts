@@ -370,6 +370,29 @@ test('policy: a redirect target is a path in every spelling', () => {
   } finally { s.cleanup() }
 })
 
+test('policy round 4: bare redirects, find -exec, watch strings and stdin shells', () => {
+  const s = setup()
+  try {
+    // a redirect with no program, in every operator spelling, is a path write
+    for (const c of ['>/etc/x', '> /etc/x', '2>/etc/x', '&>/etc/x', '>>/etc/x', '>|/etc/x', '>&/etc/x', '2>&/etc/x', '<>/etc/x', '>../x', '> ../x', 'exec >/etc/x', 'exec 3>/etc/x', 'exec 3> /etc/x', 'exec &>/etc/x', 'echo hi >&/etc/passwd', 'echo hi >|/etc/passwd', 'timeout >/etc/x 5 ls', 'nohup >/etc/x'])
+      assert.equal(v(s, c, 'full').v, 'deny', c)
+    for (const c of ['>out.txt', 'exec 3>out.txt', '2>&1', '>&2', 'echo hi >&2']) assert.notEqual(v(s, c, 'full').v, 'deny', c)
+    // find/fd -exec judge the command they run
+    for (const c of ['find . -exec sudo ls {} \\;', 'find . -execdir launchctl list \\;', 'find . -exec docker ps \\;', 'find . -ok sudo ls {} \\;', 'find . -okdir pkill x \\;', 'fd -x sudo ls', 'fd --exec docker ps', 'nice find . -exec sudo ls {} \\;', 'find . -exec nice sudo ls {} +'])
+      assert.equal(v(s, c, 'full').v, 'deny', c)
+    assert.equal(v(s, 'find . -exec ls {}', 'full').v, 'queue', 'no terminator: fail closed')
+    assert.equal(v(s, 'find . -exec ls {} \\;', 'full').v, 'run')
+    // watch with a quoted command
+    for (const c of ['watch "sudo ls"', 'watch "nice sudo ls"', 'watch "env sudo ls"', 'watch -n 1 "timeout 5 sudo ls"']) assert.equal(v(s, c, 'full').v, 'deny', c)
+    // a shell reading a here-string or stdin
+    for (const c of ['sh <<< "sudo ls"', 'bash <<<"sudo ls"', 'sh <<< "docker ps"', 'zsh <<< "env sudo ls"', 'sh -s <<< "sudo ls"', 'sh <<< "echo hi; sudo ls"']) assert.equal(v(s, c, 'full').v, 'deny', c)
+    for (const c of ['sh <<< "$X"', 'bash <<< "ls $HOME"', 'echo ls | /bin/sh', 'cat f | env bash', 'bash']) assert.equal(v(s, c, 'full').v, 'queue', c)
+    assert.equal(v(s, 'sh <<< "ls"', 'full').v, 'run')
+    assert.equal(v(s, 'sh <<< "rm x"', 'report').v, 'deny', 'report: judged on the text it holds')
+    assert.equal(v(s, 'bash <<< "$X"', 'report').v, 'deny')
+  } finally { s.cleanup() }
+})
+
 test('noSandbox: only the exact clone argv runs outside the sandbox, with no shell', async () => {
   const url = 'https://github.com/a/b.git'
   assert.equal(isCloneArgv(cloneArgv(url, 'b'), false), true)

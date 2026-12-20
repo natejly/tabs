@@ -12,7 +12,8 @@ Redirect words (`2>&1`, `>&2`, `&>f`, `>f`) in front of a command are dropped be
 
 ## Not covered by the shell checks
 
-- A command piped into a shell (`echo x | sh`) is outside the floors; the Bot policy queues it, the others do not see it.
+- A shell fed its program is judged on that text when it is literal: `sh <<< "..."`, `echo "..." | sh` and `printf` read as the command they hold (peeled through wrappers); text with `$` or backticks, or any other pipe into a bare shell (`curl x | sh`), is not readable, so the destructive and file-clobber floors ask and the Bot policy queues (denies in report mode). A script file (`sh script.sh`, `sh < script.sh`) and the force-push heading for unreadable text are out of reach.
+- `find -exec/-execdir/-ok/-okdir` (ended by `;` or `{} +`; no terminator fails closed) and `fd -x/-X/--exec` run a command that every floor and the Bot policy judge as one more command (`execRuns` in destructive.ts). `watch "cmd"` strings are peeled again until nothing is left to peel (12 levels, then fail closed).
 
 - Shell variable expansion (`${VAR}` as an argument), aliases, functions, here-doc bodies that a shell runs, process substitution.
 - Interpreters run with inline code or a script file (`python -c`, `node -e`, `perl`, `osascript`): the check sees the interpreter, not what it does.

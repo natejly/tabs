@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
-import { dropKeywords, peel, SHELL_NAMES, shellScript, WRAPPERS } from '../../destructive.js'
+import { dropKeywords, execRuns, peel, SHELL_NAMES, shellScript, WRAPPERS } from '../../destructive.js'
 import { real } from '../claude-code/realpath.js'
 import { under } from '../claude-code/secretpaths.js'
 import { botRoot, homeOf, ownerSecret } from './home.js'
@@ -44,6 +44,7 @@ export function segments(cmd: string): string[][] {
     if (c === '"' || c === "'") { q = c; has = true; continue }
     if (c === '\\' && i + 1 < cmd.length) { tok += cmd[++i]; has = true; continue }
     if (c === '&' && ((has && /[<>]$/.test(tok)) || cmd[i + 1] === '>') && cmd[i + 1] !== '&') { tok += c; has = true; continue } // `2>&1`, `>&2`, `&>f` are redirect words, not a background `&`
+    if (c === '|' && has && /[<>]$/.test(tok)) { tok += c; continue } // `>|f` is a redirect word (clobber), not a pipe
     if (c === ';' || c === '|' || c === '&' || c === '\n' || c === '(' || c === ')') { end(); continue }
     if (/\s/.test(c)) { push(); continue }
     tok += c; has = true
@@ -54,7 +55,9 @@ export function segments(cmd: string): string[][] {
 
 /** A redirect word (`>f`, `2>&1`, `&>f`, `</dev/null`) or a bare operator (`>`, `2>>`) whose target is the next word. */
 const REDIR = /^(?:\d*|&)[<>]/
-const REDIR_OP = /^(?:\d*|&)[<>]+&?$/
+const REDIR_OP = /^(?:\d*|&)[<>]+[&|]?$/
+/** The files a redirect names in a segment, in every spelling (`>f`, `> f`, `2>f`, `&>f`, `>>f`, `>|f`, `>&f`, `n>&f`, `<>f`, `a>f`): the word after the operator, with a leading `&` or `|` dropped. */
+const redirTargets = (ts: string[]): string[] => ts.flatMap((t, k) => [...t.split(/[<>]+[&|]?/).slice(1), ...(REDIR_OP.test(t) && k + 1 < ts.length ? [ts[k + 1]!] : [])]).filter(Boolean)
 const word = (t: string): string => path.basename(t.replace(/^[A-Za-z_]\w*=.*/, ''))
 const PATHISH = /^(~|\/|\.\.?\/|\.\.$)/
 
@@ -72,6 +75,22 @@ export function classify(i: PolicyInput): Verdict {
   const rank = (v: Verdict) => (v.v === 'deny' ? 2 : v.v === 'queue' ? 1 : 0)
   const set = (v: Verdict) => { if (rank(v) > rank(worst)) worst = v }
   if (i.autonomy === 'report' && />/.test(command.replace(/2>&1|>\s*\/dev\/null/g, ''))) set({ v: 'deny', why: 'Writing files is not allowed while you only report.' })
+  // A path word outside home: `head` decides between asking (a destructive program) and denying
+  const checkPaths = (items: string[], head: string): void => {
+    for (const a of items) {
+      const m = /^(?:--?[\w-]+=)?(.+)$/.exec(a)
+      const p = m?.[1] ?? a
+      if (!PATHISH.test(p) || /^[a-z]+:\/\//i.test(p)) continue
+      if (/(^|\/)\.\.(\/|$)/.test(p)) { set({ v: 'deny', why: 'Paths with ".." are not allowed; stay inside your home folder.' }); continue }
+      const abs = p.startsWith('~') ? (p === '~' || p.startsWith('~/') ? path.join(home, p.slice(1)) : p) : path.resolve(i.cwd, p)
+      if (under(abs, home)) continue
+      if (under(abs, botsDir) || ownerSecret(ctx, abs)) { set({ v: 'deny', why: `${abs} belongs to the owner or to another Bot. Your computer is ${home}.` }); continue }
+      if (SYSTEM_READ.some((s) => under(abs, s))) { if (DESTRUCTIVE.test(head)) set({ v: 'queue', kind: 'delete_outside', why: `"${head}" on ${abs}, outside your computer` }); continue }
+      if (DESTRUCTIVE.test(head)) set({ v: 'queue', kind: 'delete_outside', why: `"${head}" on ${abs}, outside your computer` })
+      else set({ v: 'deny', why: `${abs} is outside your computer (${home}).` })
+    }
+  }
+  const unreadable = (what: string): Verdict => i.autonomy === 'report' ? { v: 'deny', why: `${what}; not allowed while you only report.` } : { v: 'queue', kind: 'untrusted_code', why: `${what}, which cannot be checked first` }
   for (const seg of segments(command)) {
     const toks = [...seg], lead: string[] = [] // lead: redirect words dropped from the front, still checked as paths below
     for (let n = -1; n !== toks.length;) { // leading redirects (`2>&1 sudo ls`, `>f sudo ls`, `> f sudo ls`) are not the program
@@ -79,6 +98,7 @@ export function classify(i: PolicyInput): Verdict {
       while (toks.length && (/^[A-Za-z_]\w*=/.test(toks[0]!) || REDIR.test(toks[0]!))) { const r = REDIR.test(toks[0]!) && REDIR_OP.test(toks[0]!); lead.push(toks.shift()!); if (r && toks.length) lead.push(toks.shift()!) }
     } // `then sudo ls`, `! sudo ls`, `{ sudo ls`: the command after the keyword is what runs
     const head = toks[0] ? word(toks[0]).toLowerCase() : ''
+    checkPaths(redirTargets(seg), head) // a redirect target is a path whatever program, or none (`>/etc/x`, `exec 3>/etc/x`), it belongs to
     if (!head) continue
     const args = toks.slice(1)
     if (/[$*?[{]/.test(toks[0]!) && !/^\[\[?$/.test(toks[0]!)) { // `sudo${IFS}ls`, `$0 ls`, `/usr/bin/s?do ls`: the program that runs is not the word written
@@ -92,21 +112,25 @@ export function classify(i: PolicyInput): Verdict {
       if (p.rest.length && !p.noExec) set(classify({ ...i, command: p.rest.map(shq).join(' ') }))
       continue
     }
-    if (SHELL_NAMES.includes(head) && shellScript(args) !== undefined) { set({ v: 'queue', kind: 'untrusted_code', why: 'Runs a nested shell command' }); continue }
-    // Paths: the Bot's own folder is home; anything else is the owner's or another Bot's.
-    // a redirect target in any spelling (`>/abs`, `2>~/x`, `&>>/abs`, `a>/abs`, `</abs`) is a path too: every piece after a `<` or `>` is checked, and so is the program word itself
-    for (const a of [...lead, toks[0]!, ...args].flatMap((t) => (/[<>]/.test(t) ? [t, ...t.split(/[<>]+/).slice(1)] : [t]))) {
-      const m = /^(?:--?[\w-]+=)?(.+)$/.exec(a)
-      const p = m?.[1] ?? a
-      if (!PATHISH.test(p) || /^[a-z]+:\/\//i.test(p)) continue
-      if (/(^|\/)\.\.(\/|$)/.test(p)) { set({ v: 'deny', why: 'Paths with ".." are not allowed; stay inside your home folder.' }); continue }
-      const abs = p.startsWith('~') ? (p === '~' || p.startsWith('~/') ? path.join(home, p.slice(1)) : p) : path.resolve(i.cwd, p)
-      if (under(abs, home)) continue
-      if (under(abs, botsDir) || ownerSecret(ctx, abs)) { set({ v: 'deny', why: `${abs} belongs to the owner or to another Bot. Your computer is ${home}.` }); continue }
-      if (SYSTEM_READ.some((s) => under(abs, s))) { if (DESTRUCTIVE.test(head)) set({ v: 'queue', kind: 'delete_outside', why: `"${head}" on ${abs}, outside your computer` }); continue }
-      if (DESTRUCTIVE.test(head)) set({ v: 'queue', kind: 'delete_outside', why: `"${head}" on ${abs}, outside your computer` })
-      else set({ v: 'deny', why: `${abs} is outside your computer (${home}).` })
+    const ex = execRuns(head, args) // find -exec / fd -x run a command of their own: judged as one more command
+    if (ex) {
+      if (ex.open) set(unreadable('find -exec without its terminator'))
+      for (const c of ex.cmds) set(classify({ ...i, command: c.map(shq).join(' ') }))
     }
+    if (SHELL_NAMES.includes(head)) {
+      if (shellScript(args) !== undefined) { set({ v: 'queue', kind: 'untrusted_code', why: 'Runs a nested shell command' }); continue }
+      const operand = (x: string, k: number) => !x.startsWith('-') && !REDIR.test(x) && !/^[-+][oO]$/.test(args[k - 1] ?? '') && !REDIR_OP.test(args[k - 1] ?? '') // a script file; not a flag, a redirect or their values
+      const stdin = args.some((x) => /^-[a-zA-Z]*s[a-zA-Z]*$/.test(x)) || !args.some(operand)
+      if (stdin) { // a shell with no script reads its program from stdin: a here-string is judged as the command it holds, a pipe or heredoc asks
+        const k = args.findIndex((x) => /^\d*<<<./s.test(x) || /^\d*<<<$/.test(x))
+        const text = k < 0 ? undefined : /^\d*<<<$/.test(args[k]!) ? args[k + 1] ?? '' : args[k]!.replace(/^\d*<<</, '')
+        if (text !== undefined && !/[$`]/.test(text)) set(classify({ ...i, command: text }))
+        else set(unreadable('A shell reading its commands from input'))
+        continue
+      }
+    }
+    // the program word, its arguments and the leading redirect words: the Bot's own folder is home, anything else is the owner's or another Bot's
+    checkPaths([...lead, toks[0]!, ...args].flatMap((t) => (/[<>]/.test(t) ? [t, ...redirTargets([t])] : [t])), head)
     if (MAIL.test(head)) { set({ v: 'queue', kind: 'send_message', why: `"${head}" sends a message` }); continue }
     if (MONEY.test(head)) { set({ v: 'queue', kind: 'spend', why: `"${head}" can spend money or change cloud resources` }); continue }
     if (NETWORK.test(head)) {
