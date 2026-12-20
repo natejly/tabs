@@ -118,7 +118,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     }
     wc.on('before-input-event', (e, input) => {
       if (!forwardsKey(input, process.platform === 'darwin', !isBotSession(wc.session))) return
-      if (editing.has(wc.id) && !input.shift && !input.alt && /^[iuk]$/i.test(input.key)) return // ⌘I/U/K are italic, underline and link in a rich-text field: the page keeps them while a field has focus
+      if (editing.has(wc.id) && !input.shift && !input.alt && /^([iuk]|Arrow(Left|Right))$/i.test(input.key)) return // ⌘I/U/K are italic, underline and link in a rich-text field, ⌘←/→ move the caret: the page keeps them while a field has focus
       const host: WebContents | null = wc.hostWebContents
       if (!host || host.isDestroyed()) return
       e.preventDefault()
