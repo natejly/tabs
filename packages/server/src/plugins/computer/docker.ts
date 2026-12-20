@@ -163,6 +163,9 @@ export const BOX_IDLE_MS = 30 * 60_000
 const SCREEN_DAEMON = /^((\S*\/)?(Xvfb|openbox|tint2|x11vnc|chromium|chrome_crashpad_handler)|node \S*box-cdp-broker)(\s|$)/
 
 export const DEFAULT_BOX_IMAGE = 'node:20-bookworm'
+/** The plain node image has no `box-provision`, so the Bot runs as its own `node` user (uid 1000), never as root. */
+const NODE_USER = '1000:1000'
+const NODE_PREP = String.raw`chown node:node /home/box; find /home/box -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h node:node {} +`
 /** Built locally by `pnpm box:build`; never pulled. */
 export const DISPLAY_BOX_IMAGE = 'boathouse-box-display:2'
 const LEGACY_DISPLAY_BOX_IMAGE = 'grokbot-box-display:2'
@@ -411,7 +414,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, ...(img !== DEFAULT_BOX_IMAGE ? ['-v', `${chromeVol}:/home/chrome`] : []), ...mounts.flatMap((x) => bindMount(x.host, x.dest)), '-w', '/home/box', '--memory', `${memGb(agentId)}g`, '--cpus', '2', '--shm-size', '512m', '--init', ...HARDENING_FLAGS, img!, 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, ...(img !== DEFAULT_BOX_IMAGE ? ['-v', `${chromeVol}:/home/chrome`] : []), ...mounts.flatMap((x) => bindMount(x.host, x.dest)), '-w', '/home/box', '--memory', `${memGb(agentId)}g`, '--cpus', '2', '--shm-size', '512m', '--init', ...(img === DEFAULT_BOX_IMAGE ? ['--user', NODE_USER] : []), ...HARDENING_FLAGS, img!, 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
     if (img === DEFAULT_BOX_IMAGE) onNode.add(agentId)
   }
@@ -439,6 +442,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     const r = await execRun(agentId, ['exec', '-u', 'root', boxName(agentId), 'sh', '-c', PROVISION], { killAfterMs: START_MS })
     // Exit 3: the image has no `box-provision`, so there is no `box` user and no isolation. Only the plain node image (the owner is told, and it has no browser volume) may run that way; any other image is refused, never run as root.
     if (r.code === 3 && !onNode.has(agentId)) throw new Error('This computer\'s image has no isolation step (box-provision), so it was not started. Update the Bot computer image in Settings and start it again.')
+    if (r.code === 3) await execRun(agentId, ['exec', '-u', 'root', boxName(agentId), 'sh', '-c', NODE_PREP], { killAfterMs: START_MS }) // the home volume was made by root: hand it to the user the fallback runs as
     if (r.code !== 0 && r.code !== 3) throw new Error(`Could not prepare the computer: ${(r.stderr || r.stdout).trim().slice(-300)}`)
     iso.set(agentId, r.code === 0 && r.stdout.trim() === 'isolated')
   }

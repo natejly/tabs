@@ -113,6 +113,20 @@ export const WRAPPERS: Record<string, { val?: RegExp; pos?: number; plain: boole
   doas: { val: /^-[uC]$/, plain: false }, exec: { val: /^-a$/, plain: false }, busybox: { plain: false }, xcrun: { val: /^(-?-sdk|-?-toolchain|--log)$/, plain: false },
   xargs: { val: /^(-[nIPLdsEa]|--(max-args|replace|max-procs|max-lines|delimiter|max-chars|eof|arg-file))$/, plain: false },
 }
+for (const k of ['timeout', 'nice', 'env', 'stdbuf', 'nohup']) WRAPPERS[`g${k}`] = WRAPPERS[k]! // Homebrew coreutils spell these with a g
+/** Programs that run a command line whose grammar peel does not read (su -c, chroot dir cmd, parallel :::...): the inner command is never known, so they are opaque and peel reports them unsure. */
+export const OPAQUE_RUNNERS = ['su', 'pkexec', 'runuser', 'script', 'strace', 'parallel', 'unshare', 'nsenter', 'chroot', 'systemd-run', 'sandbox-exec']
+for (const k of OPAQUE_RUNNERS) WRAPPERS[k] = { plain: false }
+/** Shell keywords that can stand in front of a command (`then rm -rf ~`, `! rm x`, `do ...`, `{ ...`): the command after them is what runs. `time` is a wrapper, not listed. */
+const SHELL_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', 'coproc', '{', '}'])
+export const dropKeywords = (a: string[]): void => { while (a.length && SHELL_KEYWORDS.has(a[0]!)) a.shift() }
+/** The script word of a shell `-c` (flags like `-lc`, then an optional `--`); undefined when there is none. */
+export const shellScript = (args: string[]): string | undefined => {
+  const i = args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
+  if (i < 0) return undefined
+  const j = args[i + 1] === '--' ? i + 2 : i + 1
+  return j < args.length ? args[j] : undefined
+}
 export const PLAIN_WRAPPERS: ReadonlySet<string> = new Set(Object.keys(WRAPPERS).filter((k) => WRAPPERS[k].plain))
 export const SHELL_NAMES = ['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh', 'tcsh']
 /** Long wrapper flags that take no value; any other long flag without `=` might, so it is unreadable. */
@@ -129,11 +143,13 @@ export function peel(argv: string[], names?: ReadonlySet<string>): Peeled {
   let envUnsafe = false
   const out = (extra: Partial<Peeled> = {}): Peeled => ({ rest: a, wraps, envs, ...(envUnsafe ? { envUnsafe: true as const } : {}), ...extra })
   for (;;) {
-    while (a.length && ASSIGN.test(a[0])) envs.push(a.shift()!)
-    const w = a.length ? base(a[0]).toLowerCase() : ''
-    const spec = Object.hasOwn(WRAPPERS, w) && (!names || names.has(w)) ? WRAPPERS[w] : undefined
+    while (a.length && (ASSIGN.test(a[0]) || SHELL_KEYWORDS.has(a[0]))) { if (SHELL_KEYWORDS.has(a[0])) a.shift(); else envs.push(a.shift()!) }
+    const w0 = a.length ? base(a[0]).toLowerCase() : ''
+    const w = /^g(?:timeout|nice|env|stdbuf|nohup)$/.test(w0) ? w0.slice(1) : w0 // gtimeout is timeout
+    const spec = Object.hasOwn(WRAPPERS, w0) && (!names || names.has(w0)) ? WRAPPERS[w0] : undefined
     if (!spec) break
     wraps.push(a.shift()!)
+    if (OPAQUE_RUNNERS.includes(w)) return out({ unsure: w })
     let pos = spec.pos ?? 0
     const eat = (): void => { while (pos > 0 && a.length && !isFlag(a[0])) { pos--; a.shift() } }
     while (a.length) {
@@ -191,7 +207,7 @@ export const unwrap = (argv: string[]): { name: string; args: string[]; unsure?:
   if (p.unsure) return { name: '', args: [], unsure: p.unsure }
   if (p.noExec || !p.rest.length) return undefined
   const name = base(p.rest[0]).toLowerCase()
-  if (!name || /[$*?]/.test(name)) return { name: '', args: [], unsure: 'program word' } // `$X -rf ~`, `$(echo rm) x`, `/bin/r?`: what runs is not known
+  if (!name || /[$*?\s;&|<>()`]/.test(p.rest[0])) return { name: '', args: [], unsure: 'program word' } // `$X -rf ~`, `$(echo rm) x`, `/bin/r?`: what runs is not known
   const args = p.rest.slice(1)
   if (p.wraps.some((x) => base(x).toLowerCase() === 'xargs')) args.push('*') // appended paths are unknown and many: treated as a glob
   return { name, args }
@@ -281,8 +297,8 @@ const check = (argv: string[]): boolean => {
   if (u.unsure) return true // fails closed: a floor hit
   const { name, args } = u
   if (SHELL_NAMES.includes(name)) {
-    const i = args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
-    return i >= 0 && i + 1 < args.length && parse(args[i + 1]).some(check)
+    const sc = shellScript(args)
+    return sc !== undefined && parse(sc).some(check)
   }
   if (name === 'eval') return parse(args.join(' ')).some(check)
   if (NAMES.has(name) || name.startsWith('mkfs')) return true
@@ -344,8 +360,8 @@ const clobber = (argv: string[]): boolean => {
   if (u.unsure) return true // fails closed: a floor hit
   const { name, args } = u
   if (SHELL_NAMES.includes(name)) {
-    const i = args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
-    return i >= 0 && i + 1 < args.length && clobbersFiles(args[i + 1])
+    const sc = shellScript(args)
+    return sc !== undefined && clobbersFiles(sc)
   }
   if (name === 'eval') return clobbersFiles(args.join(' '))
   if (name === 'rm' || name === 'unlink' || name === 'truncate') return true

@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
-import { peel, WRAPPERS } from '../../destructive.js'
+import { dropKeywords, peel, WRAPPERS } from '../../destructive.js'
 import { real } from '../claude-code/realpath.js'
 import { under } from '../claude-code/secretpaths.js'
 import { botRoot, homeOf, ownerSecret } from './home.js'
@@ -70,7 +70,7 @@ export function classify(i: PolicyInput): Verdict {
   if (i.autonomy === 'report' && />/.test(command.replace(/2>&1|>\s*\/dev\/null/g, ''))) set({ v: 'deny', why: 'Writing files is not allowed while you only report.' })
   for (const seg of segments(command)) {
     const toks = [...seg]
-    while (toks.length && /^[A-Za-z_]\w*=/.test(toks[0]!)) toks.shift()
+    for (let n = -1; n !== toks.length;) { n = toks.length; dropKeywords(toks); while (toks.length && /^[A-Za-z_]\w*=/.test(toks[0]!)) toks.shift() } // `then sudo ls`, `! sudo ls`, `{ sudo ls`: the command after the keyword is what runs
     const head = toks[0] ? word(toks[0]).toLowerCase() : ''
     if (!head) continue
     const args = toks.slice(1)

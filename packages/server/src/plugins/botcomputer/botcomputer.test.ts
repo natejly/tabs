@@ -77,6 +77,16 @@ test('policy: risky classes queue, secrets and other Bots deny, ordinary work ru
   } finally { s.cleanup() }
 })
 
+test('policy: shell keywords and g-prefixed wrappers do not hide a NEVER or opaque command', () => {
+  const s = setup()
+  try {
+    for (const c of ['if true; then sudo ls; fi', '! sudo ls', '{ sudo ls; }', 'while true; do sudo ls; done', 'gtimeout 5 sudo ls', 'gnice sudo ls', 'genv sudo ls', 'then sudo ls']) assert.equal(v(s, c, 'full').v, 'deny', c)
+    for (const c of ['su -c ls', 'chroot /x ls', 'strace ls', 'parallel ls ::: a']) assert.notEqual(v(s, c, 'full').v, 'run', c)
+    assert.equal(v(s, 'gtimeout 5 ls', 'full').v, 'run')
+    assert.equal(v(s, 'if true; then ls; fi', 'full').v, 'run')
+  } finally { s.cleanup() }
+})
+
 test('env is scrubbed: no tokens, HOME on the Bot folder', async () => {
   process.env.GH_TOKEN = 'ghp_secrettokenvalue1234567890abcdefghij'
   process.env.ANTHROPIC_API_KEY = 'sk-ant-secret'
@@ -142,6 +152,7 @@ test('push to main is queued, not done (fixture remote)', async () => {
     await assert.rejects(() => s.call('ws_pr_open', { repo: 'repos/r', title: 't', body: 'b' }), /protected/)
     await git('switch', 'bot/fix')
     assert.match(await s.call('ws_pr_open', { repo: 'repos/r', title: 'Fix it', body: 'b' }), /Queued/)
+    assert.match(await s.call('ws_pr_open', { repo: 'repos/r', title: 'Long', body: "it's ".repeat(1200) }), /Queued/, 'a long description is cut to fit the card, not refused') // the quotes swell it past the card size
     fs.rmSync(remote, { recursive: true, force: true })
   } finally { s.cleanup() }
 })
