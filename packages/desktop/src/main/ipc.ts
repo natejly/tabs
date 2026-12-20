@@ -40,7 +40,7 @@ import { openExternalSafe } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
 import { webZoom } from './webZoom'
 import { omniboxClipboardText, omniboxSuggest } from './omnibox'
-import { ownerGoogleSignedIn, webFavicon, webPageIcon, webAppearance, webCapture, webHoverInfo, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShot, webShare, webTake } from './web'
+import { ownerGoogleSignedIn, webFavicon, webPageIcon, webAppearance, webCapture, webHoverInfo, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShot, webStyle, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
 import { registerWebProfiles } from './webProfiles'
 import { registerBotLoginCopy } from './botLoginCopy'
@@ -352,10 +352,11 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webPageText', (guestId) => webPageText(Number(guestId)))
   handle('desktop:webPick', (guestId, x, y, commit) => webPick(Number(guestId), Number(x), Number(y), commit === true))
   handle('desktop:webShot', (guestId, x, y, w, h) => webShot(Number(guestId), Number(x), Number(y), Number(w), Number(h)))
+  handle('desktop:webStyle', (guestId, mode, selector, property, value) => webStyle(Number(guestId), mode === 'set' ? 'set' : mode === 'revert' ? 'revert' : 'read', selector, property, value))
   handle('desktop:webPickWheel', (guestId, x, y, dx, dy) => webPickWheel(Number(guestId), Number(x), Number(y), Number(dx), Number(dy)))
   handle('desktop:webPageIcon', (guestId) => webPageIcon(Number(guestId)))
   handle('desktop:webDev', (guestId, k) => webDev(Number(guestId), k === 'console' ? 'console' : 'source'))
-  handle('desktop:webCapture', (guestId) => webCapture(Number(guestId)))
+  handle('desktop:webCapture', (guestId, keepDays) => webCapture(Number(guestId), Number(keepDays)))
   handle('desktop:webHoverInfo', (guestId) => webHoverInfo(Number(guestId)))
   handle('desktop:webAppearance', (guestId, mode) => webAppearance(Number(guestId), String(mode)))
   handle('omnibox:suggest', (engine, q) => omniboxSuggest(engine, q))

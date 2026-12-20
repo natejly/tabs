@@ -1,4 +1,5 @@
 import { canMergeBack, codeBotsOf, engineLabel, type CodeSession } from '@boathouse/protocol'
+import { MachineLoad } from '../../../components/HostPressure'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
@@ -182,6 +183,7 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
               {filesHere && typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label="Show the folder in Finder" title={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></Button>}
             </div>
             <SessionRepos s={s} />
+            <MachineLoad sessionId={id} machineId={s.machineId} />
             {s.vcs !== 'none' && <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} title="A new worktree from where this session is now. This one keeps running." onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">Fork session</span></Button>}
             {forkErr && <p className="dp-note bad" role="status" data-testid="dp-fork-err">{forkErr}</p>}
             <SideRows s={s} idle={!s.live && s.state !== 'running' && s.state !== 'waiting' && s.state !== 'queued'} onNote={(text) => setNote(text ? { ok: false, text } : null)} />

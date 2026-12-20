@@ -66,6 +66,7 @@ export function trackSub(rec: object, parentToolUseId: string | null | undefined
 export function subOf(rec: object, toolUseId: string | undefined, agentId?: string): { name?: string } | undefined {
   const r = subs.get(rec)
   if (toolUseId && r?.calls.has(toolUseId)) { const name = r.calls.get(toolUseId); return name ? { name } : {} }
+  if (agentId && r?.tasks.has(agentId)) { const name = r.tasks.get(agentId); return name ? { name } : {} } // Codex passes the spawn call that made the sub-agent
   return agentId ? {} : undefined
 }
 /** "subagent "reviewer"" / "a subagent", for headings and notes. */

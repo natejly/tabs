@@ -14,6 +14,7 @@ import { addrParts, allowChip, typedUrl } from '../../lib/browserTab'
 import { foldSteps, isHeldTab, wantsFromStep } from '../../lib/browserTabs'
 import { useBrowserFeed } from '../../lib/browserFeed'
 import { useOwnerDriving } from '../../lib/ownerDriving'
+import { FloatButton } from '../../components/FloatingPreview'
 import { botWebCtl, claimBotWebSlot, setBotWebHeld, setBotWebPicking, useBotWeb } from '../../lib/botWeb'
 import { LayerPortal } from '../../components/BotWebHost'
 import { AddressBar } from '../../components/AddressBar'
@@ -237,6 +238,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
         {onTakeBack && <Tip label="Open this page in your own browser again, with your logins"><button type="button" className="bt-btn quiet" onClick={() => onTakeBack(url)}>Back to my browser</button></Tip>}
         {/* One prompt per waiting page: while the draft bar (Edit / Send) is showing it is the prompt, and Take over and Stop move into the ⓘ popover. */}
         {state?.desktop && pageKey && <Button variant={picking[pageKey] ? 'secondary' : 'ghost'} icon="pick" aria-label="Point at an element" aria-pressed={!!picking[pageKey]} tip={picking[pageKey] ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || entry?.wc === undefined} onClick={() => setBotWebPicking(pageKey, !picking[pageKey])} />}
+        {state?.desktop && tabId && <FloatButton id={tabId} />}
         {!drafting && <div className={`bt-ctl${held ? ' you' : needs ? ' needs' : isDone ? ' done' : ''}`} role="group" aria-label="Control">
           {held ? <>
             <span className="bt-ctl-t">You have control</span>

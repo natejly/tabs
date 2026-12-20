@@ -5,17 +5,19 @@ final class ThemeSyncTests: XCTestCase {
     func testServerAndPhoneKeysMap() {
         XCTAssertEqual(ThemeSync.local(theme: "light"), "light")
         XCTAssertEqual(ThemeSync.local(theme: "dark"), "dark")
-        XCTAssertEqual(ThemeSync.local(theme: "nord"), "dark")
+        XCTAssertEqual(ThemeSync.local(theme: "nord"), "nord") // the trimmed set is restored (P127)
+        XCTAssertEqual(ThemeSync.local(theme: "neon"), "dark")
         XCTAssertEqual(ThemeSync.local(theme: "system"), "dark")
         XCTAssertEqual(ThemeSync.local(theme: nil), "dark")
         XCTAssertEqual(ThemeSync.server(theme: "light"), "light")
-        XCTAssertEqual(ThemeSync.server(theme: "rose-pine"), "dark")
+        XCTAssertEqual(ThemeSync.server(theme: "rose-pine"), "rose-pine")
         XCTAssertEqual(ThemeSync.local(accent: "pink"), "pink")
         XCTAssertEqual(ThemeSync.local(accent: "default"), "default")
         XCTAssertEqual(ThemeSync.local(accent: nil), "default")
     }
     func testCatalogMatchesDesktopThemes() {
-        XCTAssertEqual(ThemeCatalog.themes.map(\.id), ["dark", "light", "midnight"]) // midnight added in #1234
+        XCTAssertEqual(Array(ThemeCatalog.themes.map(\.id).prefix(3)), ["dark", "light", "midnight"])
+        XCTAssertNotNil(ThemeCatalog.theme("t3-chat-dark"))
         XCTAssertEqual(ThemeCatalog.theme("midnight")?.dark, true)
         XCTAssertEqual(ThemeSync.local(theme: "midnight"), "midnight")
         XCTAssertEqual(ThemeCatalog.theme("dark")?.bg, 0x171717)

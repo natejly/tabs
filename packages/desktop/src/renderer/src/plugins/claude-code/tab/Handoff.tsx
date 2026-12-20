@@ -1,4 +1,5 @@
-import { CODE_ENGINE_LABELS, engineLabel, isProfileEngine, type CodeEngineOption, type CodeSession, type ProfilesRes } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, engineLabel, isProfileEngine, profileInitials, type CodeEngineOption, type CodeSession, type ProfilesRes } from '@boathouse/protocol'
+import { AccountBadge } from '../AccountBadge'
 import { useEffect, useState } from 'react'
 import { errText } from '../../../api'
 import { openItem } from '../../../lib/stage'
@@ -45,7 +46,7 @@ export function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose
           <>
             <label className="ct-ho-row"><span>Engine</span><Select label="Engine" value={engine} options={engines.map((e) => ({ value: e.id, label: e.label }))} onChange={setEngine} /></label>
             {!!cur?.models.length && <label className="ct-ho-row"><span>Model</span><Select label="Model" value={model} options={[{ value: '', label: 'Engine default' }, ...cur.models.map((m) => ({ value: m.id, label: m.label }))]} onChange={setModel} /></label>}
-            {accts.length > 1 && <label className="ct-ho-row"><span>Account</span><Select label="Account" value={profile} options={accts.map((a) => ({ value: a.id, label: a.name }))} onChange={setProfile} /></label>}
+            {accts.length > 1 && <label className="ct-ho-row"><span>Account</span><Select label="Account" value={profile} options={accts.map((a) => ({ value: a.id, label: a.default ? a.name : `${a.badge || profileInitials(a.name)} · ${a.name}` }))} onChange={setProfile} /><AccountBadge p={accts.find((a) => a.id === profile) ?? { name: '', default: true }} /></label>}
             {cur && !cur.enforcesAsk && <p className="hint" data-testid="ct-ho-decides">{cur.label} decides what it asks before running commands or editing; Tabs cannot make it ask first.</p>}
             <label className="ct-ho-row col"><span>First message (optional)</span><textarea aria-label="First message" rows={3} value={prompt} maxLength={8000} placeholder="Carry on from where it stopped" onChange={(e) => setPrompt(e.target.value)} /></label>
           </>
