@@ -1,0 +1,177 @@
+// tabs serve | up | status | pair | app: run a server without the desktop app, make it reachable, and open folders in the running app.
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs'
+import { hostname } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { dataRootId, resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { encodeJoin } from '@boathouse/protocol/joinlink'
+import { isTailnetIpv4, type BindStatus, type CodeStartRes, type PairStartResponse } from '@boathouse/protocol'
+import { runningDaemon } from '../control.js'
+import { serviceInstalled, serviceSpec } from '../service.js'
+import { api, CliError, connect, defaultUrl, flags, ms, out, printJson, sleep, type Conn, type Global } from './client.js'
+
+export const SERVE_USAGE = `tabs serve [--port <n>] [--data-root <dir>] [--tailscale] [--pair]
+  Runs the Tabs server here, in this terminal, without the desktop app. Stop it with Ctrl-C.
+  --tailscale  also listen on this computer's Tailscale address, so your other computers and phone can connect
+  --pair       print a one-time code to pair another computer
+tabs up [--no-tailscale] [--no-pair]    start a background server if none runs, open it to your tailnet, print a pairing code
+tabs status                             is the server up, who can reach it, what it is doing
+tabs pair [--owner] [--label <name>]    a one-time code for another computer (it must be on your tailnet)
+tabs app [dir]                          open a folder in the Tabs app (the same as \`tabs .\`)`
+
+/** How to start the server from here: the packaged bundle next to this one, else the checkout's source. */
+export function serverLaunch(here: string): { cmd: string; args: string[]; cwd?: string; env: Record<string, string> } | undefined {
+  const dir = dirname(here)
+  const bundle = resolve(dir, '..', 'server', 'server.mjs')
+  if (existsSync(bundle)) return { cmd: process.execPath, args: [bundle], env: { BOATHOUSE_RESOURCES: resolve(dir, '..') } }
+  for (const up of ['../../../server', '../../server']) { // packages/daemon/src/tabs -> packages/server (source), or a bundle in packages/daemon/dist
+    const pkg = resolve(dir, up)
+    if (existsSync(join(pkg, 'src', 'main.ts'))) return { cmd: process.execPath, args: ['--import', 'tsx', 'src/main.ts'], cwd: pkg, env: {} }
+  }
+  return undefined
+}
+
+async function healthy(url: string, fetcher: typeof fetch = fetch): Promise<{ dataRootId?: string } | null> {
+  try { const r = await fetcher(`${url}/health`, { signal: AbortSignal.timeout(2500) }); return r.ok ? ((await r.json()) as { dataRootId?: string }) : null } catch { return null }
+}
+async function waitUp(url: string, s: number, child?: ChildProcess): Promise<boolean> {
+  for (const end = Date.now() + s * 1000; Date.now() < end; await sleep(400)) { if (child && child.exitCode !== null) return false; if (await healthy(url)) return true }
+  return false
+}
+
+export function tailscaleIp(exec: (c: string, a: string[]) => string = (c, a) => execFileSync(c, a, { encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'pipe'] })): string {
+  let o: string
+  try { o = exec('tailscale', ['ip', '-4']) } catch (e) {
+    throw new CliError((e as NodeJS.ErrnoException).code === 'ENOENT' ? 'Tailscale is not installed here. Install it from https://tailscale.com/download and sign in, then run this again.' : 'Tailscale is installed but not connected. Run `tailscale up`, then try again.')
+  }
+  const ip = o.split('\n').map((l) => l.trim()).find(Boolean)
+  if (!ip || !isTailnetIpv4(ip)) throw new CliError('Tailscale gave no 100.x address. Check `tailscale ip -4`.')
+  return ip
+}
+
+/** The server listens on this computer's tailnet address too (saved server-side; survives restarts). */
+export async function openToTailnet(c: Conn, ip = tailscaleIp()): Promise<BindStatus> {
+  const b = await api<BindStatus>(c, 'GET', '/api/bind')
+  if (b.tailnetIp === ip && !b.restartRequired) return b
+  return api<BindStatus>(c, 'PUT', '/api/bind', { host: ip })
+}
+
+export async function mintCode(c: Conn, o: { owner?: boolean; label?: string } = {}): Promise<{ address: string; code: string; minutes: number; link: string; grant: string }> {
+  const bind = await api<BindStatus>(c, 'GET', '/api/bind')
+  if (!bind.tailnetIp) throw new CliError('This server listens only on this computer. Run `tabs up` (or `tabs serve --tailscale`) first, so the other computer has an address to reach.')
+  if (bind.restartRequired) throw new CliError(`The tailnet address ${bind.tailnetIp} is saved but the server is not listening on it yet. Restart the server, then try again.`)
+  const port = new URL(c.url).port || '80'
+  const address = `http://${bind.tailnetIp}${port === '80' ? '' : `:${port}`}`
+  const r = await api<PairStartResponse>(c, 'POST', '/api/devices/pair/start', { url: address, grant: o.owner ? 'owner' : 'device', secrets: false, ...(o.label ? { label: o.label } : {}) })
+  return { address, code: r.code, minutes: Math.max(1, Math.round((r.expiresAt - Date.now()) / 60_000)), link: encodeJoin([{ name: hostname(), url: address, code: r.code }]), grant: r.grant }
+}
+const printCode = (p: Awaited<ReturnType<typeof mintCode>>): void => {
+  out(`\n  Address:  ${p.address}\n  Code:     ${p.code}   (works once, expires in ${p.minutes} minutes${p.grant === 'owner' ? '; full control' : ''})\n\nOn the other computer: open ${p.link}\n  or, in a terminal there: boathouse-daemon join ${p.address} ${p.code}`)
+}
+
+export async function serve(argv: readonly string[], g: Global, here: string): Promise<number> {
+  const f = flags(argv, { options: { port: { type: 'string' }, tailscale: { type: 'boolean' }, pair: { type: 'boolean' } } })
+  const port = Number(f.values.port ?? new URL(g.url ?? defaultUrl()).port ?? 4000) || 4000
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new CliError('--port is 1 to 65535.')
+  const dataRoot = g.dataRoot ?? resolveDataRoot()
+  const url = `http://127.0.0.1:${port}`
+  const there = await healthy(url)
+  if (there) throw new CliError(there.dataRootId === dataRootId(dataRoot) ? `Tabs is already running here (${url}). Use \`tabs pair\` to connect another computer, or --data-root and --port for a second server.` : `Something else already answers on ${url}. Pick another --port.`)
+  const launch = serverLaunch(here)
+  if (!launch) throw new CliError('This copy of the `tabs` command has no server next to it. Run it from a Tabs install or a checkout (pnpm install).')
+  mkdirSync(dataRoot, { recursive: true, mode: 0o700 })
+  const child = spawn(launch.cmd, launch.args, { cwd: launch.cwd, stdio: 'inherit', env: { ...process.env, ...launch.env, PORT: String(port), BOATHOUSE_DATA_ROOT: dataRoot } })
+  const stop = (sig: NodeJS.Signals) => () => child.kill(sig)
+  process.on('SIGINT', stop('SIGINT')); process.on('SIGTERM', stop('SIGTERM'))
+  const exited = new Promise<number>((r) => child.on('exit', (code) => r(code ?? 0)))
+  if (await waitUp(url, 90, child)) {
+    out(`\nTabs server running at ${url}\nData: ${dataRoot}`)
+    if (f.values.tailscale || f.values.pair) {
+      try {
+        const c = await connect({ url, dataRoot })
+        if (f.values.tailscale) { const b = await openToTailnet(c); out(`Also listening on ${b.tailnetIp}${b.restartRequired ? ' after a restart' : ''}.`) }
+        if (f.values.pair) printCode(await mintCode(c))
+      } catch (e) { out(`\n${(e as Error).message}`) }
+    }
+  }
+  return exited
+}
+
+export async function up(argv: readonly string[], g: Global, here: string): Promise<number> {
+  const f = flags(argv, { options: { 'no-tailscale': { type: 'boolean' }, 'no-pair': { type: 'boolean' } } })
+  const dataRoot = g.dataRoot ?? resolveDataRoot()
+  const url = (g.url ?? defaultUrl()).replace(/\/+$/, '')
+  if (!(await healthy(url))) {
+    const launch = serverLaunch(here)
+    if (!launch) throw new CliError('No server is running and this copy has none to start. Open the Tabs app, or install it first.')
+    const port = new URL(url).port || '4000'
+    mkdirSync(join(dataRoot, 'logs'), { recursive: true, mode: 0o700 })
+    const log = openSync(join(dataRoot, 'logs', 'tabs-serve.log'), 'a', 0o600)
+    const child = spawn(launch.cmd, launch.args, { cwd: launch.cwd, detached: true, stdio: ['ignore', log, log], env: { ...process.env, ...launch.env, PORT: port, BOATHOUSE_DATA_ROOT: dataRoot } })
+    child.unref(); closeSync(log)
+    if (!(await waitUp(url, 90, child))) throw new CliError(`The server did not come up. Look at ${join(dataRoot, 'logs', 'tabs-serve.log')}`)
+    out(`Started a background server (pid ${child.pid}). It stops when you log out or reboot; the Tabs app keeps its own running.`)
+  } else out(`A server is already running at ${url}.`)
+  const c = await connect({ ...g, url })
+  if (!f.values['no-tailscale']) {
+    try { const b = await openToTailnet(c); out(`Listening on your tailnet at ${b.tailnetIp}.`) } catch (e) { out(`Not opened to your tailnet: ${(e as Error).message}`) }
+  }
+  if (!f.values['no-pair']) { try { printCode(await mintCode(c)) } catch (e) { out(`\nNo pairing code: ${(e as Error).message}`) } }
+  return 0
+}
+
+export async function status(g: Global): Promise<number> {
+  const dataRoot = g.dataRoot ?? resolveDataRoot()
+  const url = (g.url ?? defaultUrl()).replace(/\/+$/, '')
+  const d = runningDaemon(dataRoot)
+  const service = ((): boolean => { try { return serviceInstalled(serviceSpec(dataRoot)) } catch { return false } })() // the spec resolves tsx, which a bundled copy does not carry
+  const info: Record<string, unknown> = { url, dataRoot, server: 'not running', daemon: d ? { pid: d.pid, standalone: d.standalone } : null, daemonService: service }
+  let ok = false
+  if (await healthy(url)) {
+    try {
+      const c = await connect({ ...g, url })
+      const [i, b, s] = await Promise.all([api<{ pid: number; uptimeMs: number; node: string }>(c, 'GET', '/api/tabscli/info').catch(() => null), api<BindStatus>(c, 'GET', '/api/bind').catch(() => null), api<{ active: number; waiting: number; queued: number }>(c, 'GET', '/api/claude-code/summary').catch(() => null)])
+      Object.assign(info, { server: 'running', ...(i ? { pid: i.pid, uptimeMs: i.uptimeMs } : {}), ...(b ? { reach: { local: url, tailnet: b.tailnetIp ? `http://${b.tailnetIp}:${new URL(url).port || 80}` : null, restartRequired: !!b.restartRequired } } : {}), ...(s ? { sessions: s } : {}) })
+      ok = true
+    } catch (e) { info.server = (e as Error).message }
+  }
+  if (g.json) { printJson(info); return ok ? 0 : 1 }
+  out(`Server:  ${info.server === 'running' ? `running at ${url}${info.pid ? `, pid ${info.pid}, up ${ms(info.uptimeMs as number)}` : ''}` : String(info.server)}`)
+  out(`Data:    ${dataRoot}`)
+  const reach = info.reach as { tailnet: string | null } | undefined
+  if (reach) out(`Reach:   this computer${reach.tailnet ? `, and your tailnet at ${reach.tailnet}` : ' only (run `tabs up` to open it to your tailnet)'}`)
+  const s = info.sessions as { active: number; waiting: number; queued: number } | undefined
+  if (s) out(`Work:    ${s.active} running, ${s.waiting} waiting for you, ${s.queued} queued`)
+  out(`Daemon:  ${d ? `running, pid ${d.pid}` : 'not running'}${info.daemonService ? '; login service installed' : ''}`)
+  if (!ok) out('\nOpen the Tabs app, or run `tabs serve`.')
+  return ok ? 0 : 1
+}
+
+export async function pair(argv: readonly string[], g: Global, c: () => Promise<Conn>): Promise<number> {
+  const f = flags(argv, { options: { owner: { type: 'boolean' }, label: { type: 'string' } } })
+  const p = await mintCode(await c(), { owner: f.values.owner, label: f.values.label })
+  if (g.json) printJson(p); else printCode(p)
+  return 0
+}
+
+/** boathouse://code/<bot>/<session>: the app opens that coding session. */
+export const sessionLink = (r: Pick<CodeStartRes, 'agentId' | 'id'>): string => `boathouse://code/${encodeURIComponent(r.agentId)}/${encodeURIComponent(r.id)}`
+
+/** `tabs .`: approve the folder, start an idle session in it and bring the app to it. Starts the app first when it is not running (macOS). */
+export async function openFolder(dir: string, g: Global): Promise<number> {
+  let path: string
+  try { path = realpathSync(resolve(dir)) } catch { throw new CliError(`${dir} is not a folder.`) }
+  const url = (g.url ?? defaultUrl()).replace(/\/+$/, '')
+  if (!(await healthy(url))) {
+    if (process.platform !== 'darwin') throw new CliError('Tabs is not running. Open it, or run `tabs serve`.')
+    spawn('open', ['-a', process.env.TABS_APP || 'Tabs'], { stdio: 'ignore' }).unref()
+    out('Opening Tabs…')
+    if (!(await waitUp(url, 60))) throw new CliError('Tabs did not start in time. Open it by hand and run this again.', 3)
+  }
+  const c = await connect({ ...g, url })
+  const { engine } = await api<{ engine: string }>(c, 'GET', '/api/claude-code/default-engine')
+  const r = await api<CodeStartRes>(c, 'POST', '/api/claude-code/sessions', { path, engine, prompt: '' }, { ms: 120_000 })
+  if (process.platform === 'darwin') spawn('open', [sessionLink(r)], { stdio: 'ignore' }).unref()
+  out(`${r.title || path}  (${r.id})${process.platform === 'darwin' ? '' : '\nOpen Tabs to see it.'}`)
+  return 0
+}

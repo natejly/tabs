@@ -15,7 +15,8 @@ import { registerIpc } from './ipc'
 import { clearBounces, dismissAll, dismissHandled, notifyCode, notifyEntry } from './notify'
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
-import { parseChatLink, parsePairLink } from './remote'
+import { parseChatLink, parseCodeLink, parsePairLink } from './remote'
+import { installOnFirstLaunch, realDeps } from './cliCommand'
 import { joinNodes } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
 import { installSnapShot } from './snapShot'
@@ -24,7 +25,7 @@ import { createPopOuts } from './popout'
 import { codingMainPlugin } from './codingPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { runScreenshots } from './screenshot'
-import { logsDir } from './paths'
+import { dataFile, logsDir, repoRoot } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { installWorkspace } from './workspaceMain'
 import { lifecycle, state } from './state'
@@ -221,6 +222,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (p) void handlePairLink(p)
     else if (url.startsWith('boathouse://join?')) void handleJoinLink(url)
     else if (parseChatLink(url)) navigate(clickTarget({ agentId: parseChatLink(url)! }))
+    else if (parseCodeLink(url)) navigate(parseCodeLink(url)!) // `tabs .` and `tabs thread start --open`
     else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`)
     else if (inbox) navigate('chat')
     else showMain()
@@ -234,6 +236,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     installPreviewGuard(() => appOrigins(serverUrl()))
     installWebGuard(() => [serverUrl()])
     installAppKeys()
+    if (!e2e) installOnFirstLaunch(realDeps({ packaged: app.isPackaged, resources: process.resourcesPath, repoRoot: repoRoot() }), dataFile('cli-command-offered'))
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     installWorkspace(() => mainWindow) // before ensureServer: it may need to ask
