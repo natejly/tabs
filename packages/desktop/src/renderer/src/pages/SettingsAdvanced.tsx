@@ -226,6 +226,18 @@ export function LimitsPage({ save }: { save: Save }) {
   )
 }
 
+/** Thin client: with a paired server active, this Mac never starts or falls back to its own server. Applies at the next launch. */
+function RemoteOnlyRow() {
+  const [on, setOn] = useState<boolean | null>(null)
+  useEffect(() => { void window.desktop.getRemoteOnly?.().then(setOn).catch(() => setOn(false)) }, [])
+  if (on === null) return null
+  return (
+    <SettingRow setting="health.remote-only" label="Use only the paired server" desc="Never start or fall back to this Mac's own server. If the paired server is down, Tabs keeps retrying. Applies the next time Tabs starts.">
+      {() => <Switch label="Use only the paired server" checked={on} onChange={(v) => { setOn(v); void window.desktop.setRemoteOnly!(v) }} />}
+    </SettingRow>
+  )
+}
+
 /** Serving: every server this computer is paired to. Switching relaunches onto the chosen one; tokens stay in main and never reach this page. */
 export function BackendsSection({ setting }: { setting?: string }) {
   const { list, status, refresh, reload } = useBackends()
@@ -250,6 +262,7 @@ export function BackendsSection({ setting }: { setting?: string }) {
         <Button onClick={() => setPairing(true)} icon="plus">Pair a new server</Button>
         <Button onClick={refresh} variant="ghost">Re-check</Button>
       </div>
+      {window.desktop.setRemoteOnly && list.some((b) => b.kind === 'remote' && b.active) && <RemoteOnlyRow />}
       {window.desktop.localServing && <ServeComputers />}
       {w?.fallback && <Banner kind="warn">Working in the local workspace because your home server did not answer. Nothing here is saved to it.</Banner>}
       {list.map((b) => {
