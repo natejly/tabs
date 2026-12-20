@@ -124,16 +124,16 @@ test('buildArgs: model and resume go through; force only when asked; trust and w
   assert.ok(!buildArgs({ prompt: 'p', cwd: '/w', help }).includes('--force'))
   assert.ok(buildArgs({ prompt: 'p', cwd: '/w', help, access: 'force' }).includes('--force'))
   const old = parseHelp('  --yolo  Alias for --force-ish\n  --model')
-  assert.deepEqual(old, { trust: false, workspace: false, force: false, yolo: true, mode: false }) // "--force" only appears in the alias's description
+  assert.deepEqual(old, { trust: false, workspace: false, force: false, yolo: true, mode: false, approveMcps: false }) // "--force" only appears in the alias's description
 })
 
 test('parseHelp: only a flag listed as an option counts', () => {
-  assert.deepEqual(parseHelp('Options:\n  --yolo  Alias for the other one\n  --model <m>'), { trust: false, workspace: false, force: false, yolo: true, mode: false })
-  assert.deepEqual(parseHelp('  -f, --force  Force allow\n  --mode <mode>  plan | ask\n  -p, --print'), { trust: false, workspace: false, force: true, yolo: false, mode: true })
+  assert.deepEqual(parseHelp('Options:\n  --yolo  Alias for the other one\n  --model <m>'), { trust: false, workspace: false, force: false, yolo: true, mode: false, approveMcps: false })
+  assert.deepEqual(parseHelp('  -f, --force  Force allow\n  --mode <mode>  plan | ask\n  -p, --print'), { trust: false, workspace: false, force: true, yolo: false, mode: true, approveMcps: false })
 })
 
 test('buildArgs: with an old help force becomes --yolo, and with neither it is dropped; unknown help passes the documented flags', () => {
-  const yolo = { trust: false, workspace: false, force: false, yolo: true, mode: false }
+  const yolo = { trust: false, workspace: false, force: false, yolo: true, mode: false, approveMcps: false }
   assert.ok(buildArgs({ prompt: 'p', cwd: '/w', help: yolo, access: 'force' }).includes('--yolo'))
   assert.ok(!buildArgs({ prompt: 'p', cwd: '/w', help: { ...yolo, yolo: false }, access: 'force' }).some((a) => /force|yolo/.test(a)))
   const unknown = buildArgs({ prompt: 'p', cwd: '/w', access: 'force' })
@@ -201,7 +201,7 @@ test('engine words: cursor, cursor cli and cursor-agent pick cursor-cli; the old
   assert.equal(switchPhrase('continue this on cursor')?.engine, 'cursor')
   assert.ok(CODE_ENGINES.includes('cursor-cli' as CodeEngineId) && CODE_ENGINE_LABELS['cursor-cli'] === 'Cursor')
   assert.equal(knownEngine('cursor-cli'), 'cursor-cli')
-  assert.equal(knownEngine('cursor'), undefined)
+  assert.equal(knownEngine('cursor'), 'cursor') // the Cursor SDK engine (P101) is its own engine next to cursor-cli
   assert.equal(knownEngine('cursor-engine'), undefined)
   assert.equal(engineShipsItself('cursor-cli'), false)
 })
