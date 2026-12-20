@@ -121,7 +121,7 @@ export interface AcpAgentInput { id?: string; preset?: string; name?: string; co
 /** What Settings > Connections > Codex shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */
 export interface CodexStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** How Codex is signed in. A ChatGPT sign-in only runs attended chats. */ auth?: 'chatgpt' | 'apiKey'; plan?: string; /** The ChatGPT plan's rate-limit windows (5-hour, weekly), when signed in with ChatGPT and Codex reported them. */ windows?: PlanWindow[]; enabled: boolean; /** The models Codex offers (empty until it is installed). Ids are Codex's own, e.g. `gpt-5.1-codex`. */ models: { id: string; label: string; isDefault?: boolean }[] }
 /** What Settings shows about the Cursor CLI (`cursor-agent`). `ready` = installed and signed in with the owner's own Cursor login. */
-export interface CursorStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** The signed-in account's email, when `cursor-agent status` shows one. */ account?: string; enabled: boolean; /** The models the CLI lists (`auto` when it lists none). */ models: { id: string; label: string; isDefault?: boolean }[] }
+export interface CursorStatus { /** Quota windows parsed from the CLI's status text; unverified against the real CLI. */ windows?: PlanWindow[]; state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** The signed-in account's email, when `cursor-agent status` shows one. */ account?: string; enabled: boolean; /** The models the CLI lists (`auto` when it lists none). */ models: { id: string; label: string; isDefault?: boolean }[] }
 /** What Settings shows about the Grok CLI (`grok`). The same shape as the Cursor one: `ready` = installed and signed in with the owner's own login. */
 export type GrokStatus = CursorStatus
 /** In-app Codex sign-in (device code): the owner opens `url`, enters `code`, and Codex stores its own login. Boathouse never sees the token. */
@@ -326,6 +326,8 @@ export interface Settings {
   rerank: boolean
   /** Dev mode › Health: one inbox item a day when failures in the last 24 h reach `threshold`. Off by default. */
   healthDigest: HealthDigestSettings
+  /** Usage page: price overrides, model aliases, model filter, history retention. */
+  usageConfig: UsageConfig
   /** Owner-defined OpenAI-compatible providers. Written only by the owner (providers routes); keys live sealed, never here. */
   customProviders: CustomProvider[]
   /** Per-model corrections (context window, vision, reasoning, prices). Dev mode › Models › Model details. */
@@ -337,6 +339,17 @@ export interface Settings {
 }
 export interface HealthDigestSettings { enabled: boolean; threshold: number }
 export const DEFAULT_HEALTH_DIGEST: HealthDigestSettings = { enabled: false, threshold: 5 }
+/** Usage page settings: price overrides (USD per 1M tokens), alias model ids merged into another model's totals, a model include/exclude filter, and how long the per-call ledger is kept. */
+export interface UsagePriceOverride { in: number; out: number; cacheRead?: number; cacheWrite?: number }
+export interface UsageConfig {
+  priceOverrides: Record<string, UsagePriceOverride>
+  aliases: Record<string, string>
+  filter: { mode: 'off' | 'include' | 'exclude'; models: string[] }
+  /** Days of per-call history kept; 0 = forever. */
+  retentionDays: number
+}
+export const DEFAULT_USAGE_CONFIG: UsageConfig = { priceOverrides: {}, aliases: {}, filter: { mode: 'off', models: [] }, retentionDays: 90 }
+export const USAGE_RETENTION_OPTIONS = [30, 60, 90, 180, 365, 0] as const
 /** Actions that still need the owner, even when the Bot decides other approvals. Editable in Dev mode. */
 export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system', 'permanent-delete', 'account-security'] as const
 export type DangerId = (typeof DANGER_IDS)[number]
@@ -622,6 +635,7 @@ export const DEFAULT_SETTINGS: Settings = {
   planOnly: false,
   rerank: false,
   healthDigest: DEFAULT_HEALTH_DIGEST,
+  usageConfig: DEFAULT_USAGE_CONFIG,
   customProviders: [],
   modelOverrides: {},
   fallbackModel: '',
@@ -1619,14 +1633,16 @@ export interface UsageResponse {
   budget: Settings['budget']
 }
 /** Usage page periods: today (hourly bars), the last 7 or 30 days, or this month so far. */
-export const USAGE_RANGES = ['today', '7d', '30d', 'month'] as const
+export const USAGE_RANGES = ['today', '7d', '30d', 'month', '90d'] as const
 export type UsageRange = (typeof USAGE_RANGES)[number]
 /** What a call was for, in the owner's words (server/src/plugins/usage/range.ts maps raw ledger `source` values to these). */
 export const USAGE_FEATURES = ['chat', 'voice', 'routines', 'workers', 'code', 'memory', 'titles', 'checks', 'other'] as const
 export type UsageFeature = (typeof USAGE_FEATURES)[number]
-export interface UsageRangeBucket { key: string; usd: number; /** Spend per Bot id ('' = no Bot). */ byBot: Record<string, number> }
+export interface UsageRangeBucket { key: string; usd: number; /** Spend per Bot id ('' = no Bot). */ byBot: Record<string, number>; /** Processed tokens (input + output + cache) in the bucket, and per Bot id. */ tokens: number; tokensByBot: Record<string, number> }
 export interface UsageRangeResponse {
   range: UsageRange
+  /** 'hour' buckets are `YYYY-MM-DDTHH`, 'day' buckets `YYYY-MM-DD`. Today is always hourly; a longer range is hourly only when asked (up to 30 days). */
+  granularity: 'hour' | 'day'
   /** Local days (YYYY-MM-DD) of this period and of the one before it, inclusive. */
   from: string; to: string; prevFrom: string; prevTo: string
   total: number; prevTotal: number; calls: number; prevCalls: number
@@ -1641,7 +1657,14 @@ export interface UsageRangeResponse {
   unpriced: boolean
   /** Prompt-cache split: hitRate = cacheRead / (input + cacheRead); savedUsd = what the cache reads would have cost at the full input price, minus what they did (priced, non-plan calls only). */
   cache: { input: number; cacheRead: number; cacheWrite: number; hitRate: number; savedUsd: number }
+  /** Priced spend split by what it paid for (input, output, cache reads, cache writes), from tokens x the model's price. */
+  costByType: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  /** Spend, calls and tokens by service speed: 'standard' or the tier name ('fast'). */
+  speed: { key: string; usd: number; calls: number; tokens: number }[]
 }
+/** One subscription window pooled in Limits. `percent` is used 0-100; `resetsAt` is epoch ms. */
+export interface UsageLimitAccount { provider: 'claude' | 'codex' | 'cursor' | 'grok'; account?: string; plan?: string; windows: PlanWindow[]; checkedAt: number; /** True when the numbers come from parsing a CLI's text output that has not been checked against the real CLI. */ unverified?: boolean }
+export interface UsageLimitsResponse { accounts: UsageLimitAccount[] }
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
 export interface CredentialRequest { machineId: string; label: string }
 export interface CredentialResponse { credential: string }
