@@ -75,6 +75,7 @@ const patchSchema = z
     sendShortcut: z.enum(['enter', 'modMultiline', 'mod']),
     responseStreaming: z.enum(['full', 'paragraph']),
     largePasteAttach: z.boolean(),
+    secretPasteGuard: z.boolean(),
     showBotNames: z.boolean(),
     docDiffs: z.boolean(),
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
