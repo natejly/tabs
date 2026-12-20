@@ -19,7 +19,7 @@ export function ShortcutsPage() {
     if (!r.ok) setErr(errText(r.error ?? 'Could not save'))
   }
   return (
-    <Sec title="Shortcuts">
+    <Sec title="Keybindings">
       <SettingRow setting="shortcuts.quick" label="Quick entry shortcut" desc="Opens a small box from any app to message a Bot.">
         {(id) => quick !== null && <ShortcutField id={id} ariaLabel="Quick entry shortcut" value={quick} defaultValue={DEFAULT_QUICK_SHORTCUT} onChange={(s) => void save(s)} />}
       </SettingRow>
