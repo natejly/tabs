@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 const TSX = `import { Section, Checkbox, Table } from 'boathouse/canvas'\nexport default function Canvas() {\n  return (<Section id="s1" title="Offsite tasks"><Checkbox id="c1" label="Book coach" /><Table columns={['Venue', 'Capacity']} rows={[['Lakehouse', 40]]} /></Section>)\n}\n`
 
@@ -12,7 +12,7 @@ test('point popover keeps a margin inside the pane; version history stays inside
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
   const box = page.locator('.composer textarea[placeholder^="Message Bot 02"]') // a Main chat (#828) is open already: wait for this Bot's own composer
   await box.fill('make the canvas tools page'); await box.press('Enter')
-  const card = page.locator('.transcript .canvas-card:has(iframe)').first()
+  const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   await card.getByRole('button', { name: 'Open in new tab' }).click()
   const pane = page.locator('[aria-label="Bot 02 canvas"]') // the viewer is a workbench tab pane now (the Bot panel hosts no viewers)

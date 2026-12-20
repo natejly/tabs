@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, setMainSize } from './fixtures'
+import { expect, setMainSize, SHOWN_CHAT } from './fixtures'
 
 type Env = { url: string; token: string; fakeScript: string; app: any }
 export const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown): Promise<any> => {
@@ -18,7 +18,7 @@ export async function longChat(page: Page, env: Env, name = 'Fix Bot', turns = 4
   await page.locator('.rail').getByRole('button', { name, exact: true }).click()
   for (let i = 0; i < turns; i++) {
     await call(env, 'POST', '/api/sendPrompt', { agentId: bot.id, text: i % 2 ? 'cf short' : 'cf long', messageId: crypto.randomUUID() })
-    await expect(page.locator('.chat .assistant').nth(i)).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .assistant`).nth(i)).toBeVisible({ timeout: 30_000 })
   }
   return bot.id
 }

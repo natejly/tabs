@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { clientKey } from './auth.js'
 import type { Ctx } from './ctx.js'
-import { handleDelivery, logDelivery } from './plugins/routines/hookrules.js'
+import { handleDelivery, hookSecret, logDelivery } from './plugins/routines/hookrules.js'
 import { sha256 } from './plugins/routines/triggers.js'
 
 /** The one deliberate hole in owner auth: `POST /hooks/:id?k=<secret>`. Off unless the owner allows incoming webhooks. */
@@ -84,7 +84,9 @@ export function hookRoutes(app: Hono, ctx: Ctx): void {
     if (body === null) return no('too_large', 413, 'payload too large')
     if (r.state !== 'active') { logDelivery(ctx, r, { headers, query, raw: body }, 'disabled', now); return no('not_found', 404, 'not found') }
     ctx.audit.log('webhook_fired', r.agentId, { routineId: r.id, bytes: Buffer.byteLength(body) })
-    const v = handleDelivery(ctx, r, { headers, query, raw: body }, (text) => !!ctx.triggers.admit(r.id, { label: 'webhook', text }), now)
+    let secret: string | undefined
+    try { secret = await hookSecret(ctx, r.id) } catch { secret = '' } // an unreadable reference rejects the delivery (an empty secret never matches)
+    const v = handleDelivery(ctx, r, { headers, query, raw: body }, (text) => !!ctx.triggers.admit(r.id, { label: 'webhook', text }), now, secret)
     if (v.outcome === 'rejected_signature') return no('bad_signature', 401, 'bad signature')
     if (v.outcome === 'dispatch_failed') return no('dropped', ctx.settings.get().halted ? 503 : 429, 'routine not accepting events right now', 60)
     return c.json(v.outcome === 'accepted' ? { ok: true } : { ok: true, skipped: v.outcome }, 202)

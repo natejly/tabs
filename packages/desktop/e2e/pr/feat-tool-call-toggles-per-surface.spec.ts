@@ -1,4 +1,4 @@
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -49,7 +49,7 @@ test('Bot chat: tool rows hide and return live, text and approval stay, the work
     await expect(page.getByText('Hide tools quick finished.')).toBeVisible({ timeout: 30_000 })
     await expect(tools.first()).toBeVisible()
     await say('hidetools approve')
-    await expect(page.locator('.approval.pending')).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toBeVisible({ timeout: 30_000 })
     expect(await tools.count()).toBeGreaterThanOrEqual(2)
   })
 
@@ -59,10 +59,10 @@ test('Bot chat: tool rows hide and return live, text and approval stay, the work
     await expect(tools).toHaveCount(0)
     await expect(page.getByText('Hide tools quick finished.')).toBeVisible()
     await expect(page.getByText('hidetools quick')).toBeVisible() // the owner's own message
-    await expect(page.locator('.approval.pending')).toBeVisible()
-    await expect(page.locator('.approval.pending').getByRole('button', { name: /^Approve/ })).toBeEnabled()
-    await page.locator('.approval.pending').getByRole('button', { name: /^Not now/ }).click()
-    await expect(page.locator('.approval.pending')).toHaveCount(0)
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toBeVisible()
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Approve/ })).toBeEnabled()
+    await page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Not now/ }).click()
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toHaveCount(0)
   })
 
   await test.step('off, a turn running tools: the working sign shows, no tool row appears, the reply lands', async () => {

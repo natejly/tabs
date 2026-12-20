@@ -9,10 +9,11 @@ import { Icon } from '../../../components/icons'
 import { loadHighlight } from '../../../components/Markdown'
 import { langOf } from '../../../lib/fileReview'
 import { normalizeLf, restoreEndings, shebangLang } from '../../../lib/fileText'
-import { askConfirm, Banner, Button, Checkbox, EmptyState, Skeleton, Tip, type MenuEntry } from '../../../ui'
+import { askConfirm, Banner, Button, Checkbox, EmptyState, MenuTrigger, Skeleton, Tip, type MenuEntry } from '../../../ui'
 import { ContextMenu } from '../../../ui/Menu' // the new menu: MenuEntry rows (ui.tsx's is the legacy MenuItem one)
 import { emit } from '../../../lib/bus'
-import { clampTreeW, fileIcon, flattenChain } from './filesTree'
+import { clampTreeW, dragSet, fileIcon, flattenChain, mentionText, selectRow, stepRow } from './filesTree'
+import { isRemoteServer } from '../FolderBrowser'
 import type { TabCtx } from './index'
 import { useFilesHere } from '../useCodeMachines'
 import { on } from '../../../lib/bus'
@@ -22,7 +23,7 @@ import { rememberScroll, scrollOf } from './fileScroll'
 import { ReviewSelection } from './ReviewSelection'
 import { useReviews } from './reviewComments'
 import { OpenInEditor } from '../../../components/OpenInEditor'
-import { viewApi, type FileEntry, type Listing, type Preview } from './viewApi'
+import { HOST, hostApi, viewApi, type FileEntry, type HostFolder, type Listing, type Preview } from './viewApi'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
 import './view.css'
 import { codeWrapDefault } from '../../../lib/codeWrap'
@@ -185,7 +186,7 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   const filesHere = useFilesHere(session.machineId)
   const editor = filesHere && typeof window.desktop?.openInEditor === 'function'
   const { select } = useApp()
-  const asPage = filesHere && isHtmlFileName(name) && typeof window.desktop?.htmlPage?.open === 'function' // an HTML file of a session on this computer opens as a web page; a pick on it goes to this session
+  const asPage = filesHere && !session.id.startsWith(HOST) && isHtmlFileName(name) && typeof window.desktop?.htmlPage?.open === 'function' // an HTML file of a session on this computer opens as a web page; a pick on it goes to this session
   const working = session.live && session.state === 'running'
   const [svgSrc, setSvgSrc] = useState(false) // an SVG shows as an image; this shows and edits its source
   const media = svgSrc ? null : mediaKind(name)
@@ -242,7 +243,7 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
             : nbFile ? <NotebookPreview text={p.text} />
             : rendered && mdFile ? <MarkdownPreview text={p.text} onToggle={p.version ? toggleBox : undefined} sessionId={session.id} path={path} />
             : rendered && mmdFile ? <MermaidFile text={p.text} source={<Code name={name} text={p.text} />} />
-            : <Code name={name} text={p.text} line={line} wrap={wrap} review={{ sid: session.id, path }} />}
+            : <Code name={name} text={p.text} line={line} wrap={wrap} review={session.id.startsWith(HOST) ? undefined : { sid: session.id, path }} />}
         </>}
     </div>
   )
@@ -255,8 +256,9 @@ const readW = (): number => { try { return clampTreeW(Number(localStorage.getIte
 const EXPAND_CAP = 150 // Expand all reads at most this many folders; ignored ones are skipped
 
 /** Files view of the coding tab: the session worktree as a tree (folders load as they open; the open ones are remembered per worktree; single-folder runs show as one row) with a file preview the owner can edit and save back. `.git` is never listed and ignored files are hidden until asked. */
-export default function FilesView({ session, setDirty }: TabCtx) {
+function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left side (the folder switcher); absent: the word Files. */ head?: ReactNode }) {
   const id = session.id
+  const host = id.startsWith(HOST) // a host folder outside the workspace: read only, no search, no chat mentions
   const cwd = session.cwd.replace(/\/$/, '')
   const filesHere = useFilesHere(session.machineId)
   const dirty = useRef(false)
@@ -274,6 +276,9 @@ export default function FilesView({ session, setDirty }: TabCtx) {
   const [busy, setBusy] = useState(false)
   const [hidden, setHidden] = usePref('fv.tree-hidden', false) // the tree column can be hidden to give the file the whole panel
   const search = useRef<HTMLInputElement>(null)
+  const treeEl = useRef<HTMLDivElement>(null)
+  const [multi, setMulti] = useState<ReadonlySet<string>>(new Set()) // rows picked with Shift or Cmd click, or Shift+arrows
+  const anchor = useRef<string | null>(null)
   const [, setRendered] = usePref('fv.rendered', false)
   const [pv, setPv] = useState(0) // remounts the open file so it re-reads the Markdown preview choice
   const load = useCallback(async (dir: string, openIt = false) => {
@@ -286,7 +291,7 @@ export default function FilesView({ session, setDirty }: TabCtx) {
     } catch (e) { setNodes((n) => ({ ...n, [dir]: { err: errText(e) } })) }
   }, [id, ignored])
   const reloadAll = useCallback(() => { setNodes({}); void load(''); for (const d of open) void load(d) }, [load, open])
-  useEffect(() => { setNodes({}); setSel(null); setOpen(new Set(readOpen(cwd))); setQ('') }, [id]) // eslint-disable-line react-hooks/exhaustive-deps -- cwd follows id
+  useEffect(() => { setNodes({}); setSel(null); setMulti(new Set()); setOpen(new Set(readOpen(cwd))); setQ('') }, [id]) // eslint-disable-line react-hooks/exhaustive-deps -- cwd follows id
   useEffect(() => { reloadAll() }, [id, ignored]) // eslint-disable-line react-hooks/exhaustive-deps -- a new session or the toggle re-reads what is open
   useEffect(() => { try { localStorage.setItem(OPEN_KEY(cwd), JSON.stringify([...open].slice(0, 500))) } catch { /* no storage: expansion is not remembered */ } }, [open, cwd])
   useEffect(() => { // the tree's search: the server's path search, up to 200 matches
@@ -332,10 +337,29 @@ export default function FilesView({ session, setDirty }: TabCtx) {
   }
   const nudge = (d: number) => { const n = clampTreeW(w + d); setW(n); try { localStorage.setItem(W_KEY, String(n)) } catch { /* not remembered */ } }
   const abs = (p: string) => `${cwd}/${p}`
-  /** A drag of a row: onto the composer it inserts `@path`; with Option held (desktop, files on this computer) it is an OS drag out to Finder or another app. */
+  const entryOf = (p: string): FileEntry | undefined => { for (const n of Object.values(nodes)) if (typeof n === 'object' && 'entries' in n) { const e = n.entries.find((x) => x.path === p); if (e) return e } return undefined }
+  const isFile = (p: string) => { const e = entryOf(p); return !e || (e.kind !== 'dir' && !e.blocked) } // a search hit is a file the tree has not loaded
+  const visible = (): string[] => [...(treeEl.current?.querySelectorAll<HTMLElement>('.fv-row[data-path]') ?? [])].map((b) => b.dataset.path!)
+  /** A drag of a row (the whole selection when the row is part of one): onto the composer it inserts `@path` for each; with Option held (desktop, files on this computer) it is an OS drag out to Finder or another app. */
   const dragRow = (ev: React.DragEvent, path: string) => {
-    if (ev.altKey && filesHere && typeof window.desktop?.startFileDrag === 'function') { ev.preventDefault(); void window.desktop.startFileDrag(abs(path)).catch(() => {}); return }
-    ev.dataTransfer.setData('application/x-tabs-file', path); ev.dataTransfer.setData('text/plain', `@${path}`); ev.dataTransfer.effectAllowed = 'copy'
+    const paths = dragSet(multi, path, isFile)
+    if (!paths.length) { ev.preventDefault(); return }
+    if (ev.altKey && filesHere && typeof window.desktop?.startFileDrag === 'function') { ev.preventDefault(); void window.desktop.startFileDrag(paths.length === 1 ? abs(paths[0]!) : paths.map(abs)).catch(() => {}); return }
+    if (host) { ev.dataTransfer.setData('text/plain', paths.map(abs).join('\n')); ev.dataTransfer.effectAllowed = 'copy'; return } // outside the session: no @mention, just the paths
+    ev.dataTransfer.setData('application/x-tabs-file', paths[0]!); ev.dataTransfer.setData('application/x-tabs-files', JSON.stringify(paths)); ev.dataTransfer.setData('text/plain', mentionText(paths)); ev.dataTransfer.effectAllowed = 'copy'
+  }
+  const pickRows = (to: string, mod: { shift: boolean; toggle: boolean }) => { const r = selectRow(visible(), multi, anchor.current, to, mod); anchor.current = r.anchor; setMulti(r.sel) }
+  const onTreeKey = (ev: React.KeyboardEvent) => {
+    const cur = (document.activeElement as HTMLElement | null)?.dataset?.path ?? null
+    if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'a' && !(ev.target instanceof HTMLInputElement)) { ev.preventDefault(); const all = visible(); anchor.current = all[0] ?? null; setMulti(new Set(all)); return }
+    if (ev.key === 'Escape' && multi.size) { ev.stopPropagation(); setMulti(new Set()); return }
+    if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && cur) {
+      const next = stepRow(visible(), cur, ev.key === 'ArrowDown' ? 1 : -1)
+      if (!next) return
+      ev.preventDefault()
+      treeEl.current?.querySelector<HTMLElement>(`.fv-row[data-path="${CSS.escape(next)}"]`)?.focus()
+      if (ev.shiftKey) { if (anchor.current === null) anchor.current = cur; const r = selectRow(visible(), multi, anchor.current, next, { shift: true, toggle: false }); setMulti(r.sel) } else if (multi.size) setMulti(new Set())
+    }
   }
   const download = (e: FileEntry) => void viewApi.download(id, e.path).then((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = e.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) }).catch((x) => void askConfirm({ title: t('Could not download'), body: errText(x), confirmLabel: t('OK') }))
   const here = filesHere && typeof window.desktop?.openInEditor === 'function'
@@ -343,17 +367,16 @@ export default function FilesView({ session, setDirty }: TabCtx) {
   const goTo = (e: FileEntry) => { if (e.kind !== 'dir') return void pick(e.path); setHidden(false); setSel(null); setOpen((o) => new Set(o).add(e.path)); if (!nodes[e.path]) void load(e.path) }
   const copy = (t: string) => void navigator.clipboard?.writeText(t).catch(() => {})
   const menuItems = (e: FileEntry): MenuEntry[] => [
-    ...(e.kind === 'dir' ? [] : [{ label: t('Open'), icon: 'file' as const, onSelect: () => void pick(e.path) }, { label: t('Open in new tab'), icon: 'file' as const, onSelect: () => openFileTab(session, e.path, false) }]),
+    ...(e.kind === 'dir' ? [] : [{ label: t('Open'), icon: 'file' as const, onSelect: () => void pick(e.path) }, ...(host ? [] : [{ label: t('Open in new tab'), icon: 'file' as const, onSelect: () => openFileTab(session, e.path, false) }])]),
     ...(e.kind !== 'dir' && isMarkdownName(e.name) ? [{ label: t('Open preview'), icon: 'eye' as const, onSelect: () => { setRendered(true); setPv((n) => n + 1); void pick(e.path) } }] : []),
-    { label: t('Add to chat'), icon: 'chat', onSelect: () => emit('code-insert', { sessionId: id, text: `@${e.path}` }) },
-    'sep',
+    ...(host ? [] : [{ label: multi.size > 1 && multi.has(e.path) ? t('Add {n} to chat', { n: multi.size }) : t('Add to chat'), icon: 'chat' as const, onSelect: () => emit('code-insert', { sessionId: id, text: multi.size > 1 && multi.has(e.path) ? mentionText([...multi].filter(isFile)) : `@${e.path}` }) }, 'sep' as const]),
     { label: t('Copy path'), icon: 'copy', onSelect: () => copy(e.path) },
-    { label: t('Copy mention'), icon: 'copy', onSelect: () => copy(`@${e.path}`) },
+    ...(host ? [] : [{ label: t('Copy mention'), icon: 'copy' as const, onSelect: () => copy(`@${e.path}`) }]),
     { label: t('Copy absolute path'), icon: 'copy', onSelect: () => copy(abs(e.path)) },
     ...(filesHere && typeof window.desktop?.revealPath === 'function' ? [{ label: t('Reveal in Finder'), icon: 'folder' as const, onSelect: () => void window.desktop.revealPath(abs(e.path)).catch(() => {}) }] : []),
     ...(here && e.kind !== 'dir' ? [{ label: t('Open in editor'), icon: 'code' as const, onSelect: () => void window.desktop.openInEditor(abs(e.path)).catch(() => {}) }, { label: t('Open (default app)'), icon: 'file' as const, onSelect: () => void window.desktop.openInEditor(abs(e.path), 'default').catch(() => {}) }] : []),
     ...(here ? [{ label: t('Open with'), icon: 'code' as const, sub: EDITORS.map((x) => ({ label: x.label, onSelect: () => void window.desktop.openInEditor(abs(e.path), x.id).catch(() => {}) })) }] : []),
-    ...(e.kind !== 'dir' ? ['sep' as const, { label: t('Download'), icon: 'arrowIn' as const, onSelect: () => download(e) }] : []),
+    ...(e.kind !== 'dir' && !host ? ['sep' as const, { label: t('Download'), icon: 'arrowIn' as const, onSelect: () => download(e) }] : []),
   ]
   const rows = (dir: string, depth: number): ReactNode => {
     const n = nodes[dir]
@@ -365,10 +388,10 @@ export default function FilesView({ session, setDirty }: TabCtx) {
         const { tail, label } = e.kind === 'dir' ? flattenChain(e, nodes, open) : { tail: e.path, label: e.name }
         return (
         <li key={e.path}>
-          <Button size="sm" variant="ghost" className="fv-row" data-kind={e.kind} data-ignored={e.ignored || undefined} data-selected={sel === e.path || undefined} disabled={e.blocked}
+          <Button size="sm" variant="ghost" className="fv-row" data-path={e.path} data-kind={e.kind} data-ignored={e.ignored || undefined} data-selected={sel === e.path || undefined} data-multi={multi.has(e.path) || undefined} aria-selected={multi.size ? multi.has(e.path) : undefined} disabled={e.blocked}
             draggable={e.kind !== 'dir' && !e.blocked} onDragStart={(ev) => dragRow(ev, e.path)}
             onContextMenu={(ev) => { ev.preventDefault(); setMenu({ x: ev.clientX, y: ev.clientY, e }) }}
-            aria-expanded={e.kind === 'dir' ? open.has(e.path) : undefined} aria-current={sel === e.path ? 'true' : undefined} onClick={() => { void toggle(e); if (e.kind !== 'dir' && !e.blocked) openFileTab(session, e.path, true) }} onDoubleClick={e.kind === 'dir' ? undefined : () => openFileTab(session, e.path, false)} style={{ paddingLeft: 8 + depth * 14 }}>
+            aria-expanded={e.kind === 'dir' ? open.has(e.path) : undefined} aria-current={sel === e.path ? 'true' : undefined} onClick={(ev) => { if (ev.shiftKey || ev.metaKey || ev.ctrlKey) { ev.preventDefault(); pickRows(e.path, { shift: ev.shiftKey, toggle: ev.metaKey || ev.ctrlKey }); return } if (multi.size) setMulti(new Set()); anchor.current = e.path; void toggle(e); if (!host && e.kind !== 'dir' && !e.blocked) openFileTab(session, e.path, true) }} onDoubleClick={e.kind === 'dir' || host ? undefined : () => openFileTab(session, e.path, false)} style={{ paddingLeft: 8 + depth * 14 }}>
             <span className="fv-chev" aria-hidden="true">{e.kind === 'dir' && <Icon name="chevron" size={12} />}</span>
             <Icon name={fileIcon(e)} size={14} />
             <span className="truncate">{label}</span>
@@ -384,9 +407,9 @@ export default function FilesView({ session, setDirty }: TabCtx) {
   return (
     <div className="fv" data-testid="code-files" data-open={sel ? 'file' : 'tree'} data-tree={hidden ? 'hidden' : undefined}
       onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && !(e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); setHidden(false); setTimeout(() => { search.current?.focus(); search.current?.select() }, 0) } }}>
-      <div className="fv-tree" style={{ ['--fv-w' as string]: `${w}px` }}>
+      <div className="fv-tree" ref={treeEl} style={{ ['--fv-w' as string]: `${w}px` }} onKeyDown={onTreeKey}>
         <div className="fv-bar">
-          <strong className="truncate">{t('Files')}</strong>
+          {head ?? <strong className="truncate">{t('Files')}</strong>}
           <span className="grow" />
           <Checkbox checked={ignored} onChange={setIgnored} label={t('Show ignored')} />
           <Tip label={t('Expand all folders (up to 150)')}><Button size="sm" variant="ghost" icon="expand" aria-label={t('Expand all')} disabled={busy} onClick={() => void expandAll()} /></Tip>
@@ -394,11 +417,11 @@ export default function FilesView({ session, setDirty }: TabCtx) {
           <Tip label={t('Hide the file tree')}><Button size="sm" variant="ghost" icon="panel" aria-label={t('Hide file tree')} onClick={() => setHidden(true)} /></Tip>
           <Tip label={t('Read the folder again')}><Button size="sm" variant="ghost" icon="redo" aria-label={t('Refresh files')} onClick={reloadAll} /></Tip>
         </div>
-        <div className="fv-search"><input ref={search} className="ui-field ui-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search files')} aria-label={t('Search files')} spellCheck={false} onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') } }} /></div>
+        {!host && <div className="fv-search"><input ref={search} className="ui-field ui-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search files')} aria-label={t('Search files')} spellCheck={false} onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') } }} /></div>}
         {hits ? (
           <ul className="fv-list fv-root" aria-label={t('Matching files')}>
             {hits.length === 0 ? <li className="fv-sub hint">{t('No files match.')}</li> : hits.slice(0, 200).map((f) => (
-              <li key={f}><Button size="sm" variant="ghost" className="fv-row" data-kind="file" data-selected={sel === f || undefined} draggable onDragStart={(ev) => dragRow(ev, f)} onClick={() => void pick(f)}><Icon name={fileIcon({ name: f, kind: 'file' })} size={14} /><span className="truncate" title={f}>{f}</span></Button></li>
+              <li key={f}><Button size="sm" variant="ghost" className="fv-row" data-path={f} data-kind="file" data-selected={sel === f || undefined} data-multi={multi.has(f) || undefined} draggable onDragStart={(ev) => dragRow(ev, f)} onClick={(ev) => { if (ev.shiftKey || ev.metaKey || ev.ctrlKey) { ev.preventDefault(); pickRows(f, { shift: ev.shiftKey, toggle: ev.metaKey || ev.ctrlKey }); return } if (multi.size) setMulti(new Set()); anchor.current = f; void pick(f) }}><Icon name={fileIcon({ name: f, kind: 'file' })} size={14} /><span className="truncate" title={f}>{f}</span></Button></li>
             ))}
             {hits.length > 200 && <li className="fv-sub hint">{t('More matches available. Refine your search.')}</li>}
           </ul>
@@ -407,8 +430,47 @@ export default function FilesView({ session, setDirty }: TabCtx) {
           onKeyDown={(e) => { if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(-16) } else if (e.key === 'ArrowRight') { e.preventDefault(); nudge(16) } }} />
       </div>
       {hidden && <Tip label={t('Show the file tree (Cmd+F searches it)')}><Button size="sm" variant="ghost" icon="panel" className="fv-show" aria-label={t('Show file tree')} onClick={() => setHidden(false)} /></Tip>}
-      {sel ? <PreviewPane key={`${sel}:${pv}`} session={session} onList={listDir} onGo={goTo} path={sel} line={line} onDirty={onDirty} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} onCrumb={(dir) => void leave().then((ok) => { if (ok) { setSel(null); setOpen((o) => new Set(o).add(dir)); if (!nodes[dir]) void load(dir) } })} /> : <div className="fv-preview fv-empty"><EmptyState title={t('Pick a file')} desc={t('Open a file, then Edit to change it. Saved into the session\'s folder.')} /></div>}
+      {sel ? <PreviewPane key={`${sel}:${pv}`} session={session} onList={listDir} onGo={goTo} path={sel} line={line} onDirty={onDirty} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} onCrumb={(dir) => void leave().then((ok) => { if (ok) { setSel(null); setOpen((o) => new Set(o).add(dir)); if (!nodes[dir]) void load(dir) } })} /> : <div className="fv-preview fv-empty"><EmptyState title={t('Pick a file')} desc={host ? t('Files in this folder open read only.') : t('Open a file, then Edit to change it. Saved into the session\'s folder.')} /></div>}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.e)} onClose={() => setMenu(null)} label={menu.e.name} />}
     </div>
   )
+}
+
+/** The Files view: the session's worktree, or (desktop, server on this computer) a folder outside it that the owner approved, read only. The switcher in the header lists the approved folders and adds one with the native folder dialog. */
+export default function FilesView(props: TabCtx) {
+  const { session } = props
+  const [folders, setFolders] = useState<HostFolder[]>([])
+  const [at, setAt] = useState<string | null>(null) // the host folder shown; null = the worktree
+  const [err, setErr] = useState<string | null>(null)
+  const [canAdd, setCanAdd] = useState(false)
+  const reload = useCallback(() => hostApi.list().then(setFolders, () => setFolders([])), [])
+  useEffect(() => { void reload() }, [reload])
+  useEffect(() => { void isRemoteServer().then((r) => setCanAdd(!r && typeof window.desktop?.pickFolder === 'function')) }, [])
+  const cur = at ? folders.find((f) => f.id === at) : undefined
+  useEffect(() => { if (at && folders.length && !cur) setAt(null) }, [at, cur, folders.length]) // a folder removed elsewhere: back to the worktree
+  const add = async () => {
+    setErr(null)
+    const p = await window.desktop.pickFolder().catch(() => null)
+    if (!p) return
+    try { const f = await hostApi.add(p); await reload(); setAt(f.id) } catch (e) { setErr(errText(e)) }
+  }
+  const remove = async (f: HostFolder) => {
+    if (!(await askConfirm({ title: t('Stop showing {name}?', { name: f.label }), body: t('{path} is no longer readable from Tabs. Nothing on disk changes.', { path: f.path }), confirmLabel: t('Remove') }))) return
+    await hostApi.remove(f.id).catch((e) => setErr(errText(e)))
+    setAt(null); void reload()
+  }
+  const items: MenuEntry[] = [
+    { label: t('Worktree'), icon: 'branch', onSelect: () => setAt(null) },
+    ...folders.map((f) => ({ label: f.label, icon: 'folder' as const, onSelect: () => setAt(f.id) })),
+    ...(canAdd ? ['sep' as const, { label: t('Add a folder…'), icon: 'plus' as const, onSelect: () => void add() }] : []),
+    ...(cur ? [{ label: t('Remove {name}', { name: cur.label }), icon: 'x' as const, onSelect: () => void remove(cur) }] : []),
+  ]
+  const head = folders.length || canAdd
+    ? <MenuTrigger label={t('Folder to show')} items={items}>{(p) => <Button {...p} size="sm" variant="ghost" icon="folder" className="fv-scope" title={cur?.path} data-testid="files-scope">{cur ? cur.label : t('Files')}</Button>}</MenuTrigger>
+    : undefined
+  const shown: TabCtx['session'] = cur ? { ...session, id: `${HOST}${cur.id}`, cwd: cur.path, machineId: undefined, live: false } : session
+  return <>
+    {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+    <FilesTree key={shown.id} {...props} session={shown} head={head} />
+  </>
 }

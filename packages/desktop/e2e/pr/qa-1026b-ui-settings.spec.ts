@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { openSettingsPage, openUsage, PAGE_LABELS } from '../settingsNav'
 const S = '/Users/natejly/.claude/jobs/76d3286d/tmp/shots'
 const composer = (page: import('@playwright/test').Page) => page.getByRole('textbox', { name: 'Message' })
@@ -12,7 +12,7 @@ test('chat reply then Usage Details shows payer labels; Models and Usage reachab
   await page.locator('.rail-bot, .rail-row[data-id]').first().click()
   await composer(page).fill('hello qa usage')
   await composer(page).press('Enter')
-  await expect(page.locator('.transcript')).toContainText('hello qa usage')
+  await expect(page.locator(`${SHOWN_CHAT} .transcript`)).toContainText('hello qa usage')
   await page.waitForTimeout(2500)
   await settings(page)
   await expect(page.getByLabel('Settings page', { exact: true }).locator('option', { hasText: /^Models$/ })).toHaveCount(1)

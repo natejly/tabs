@@ -74,7 +74,7 @@ import { clearLimited, markLimited, refusedDelay, startModel } from './limitpoli
 import { capsFromInit, discoverLive, mergeCaps } from './caps.js'
 import { cachedPct, ctxOf, partsOf, usageTokens, windowFor } from './ctxcalc.js'
 import { applyProjectMcp, effective, engineProblem, skillDenyRules } from './projectdefaults.js'
-import { agentOff, forSession } from '../code-mcp/model.js'
+import { agentOff, codeMcpRefsCold, forSession, warmCodeMcpRefs } from '../code-mcp/model.js'
 import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOptions, settingsGrantBypass } from './ccopts.js'
 import { routeSlash, knownCommands } from './slashroute.js'
 import { cancelElicits, elicitFor } from './elicit.js'
@@ -1302,6 +1302,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   }
   // A worker never holds a GitHub token: its Bash can print it, and the model's history would keep it. The repo's chosen gh login (ghacct.ts) acts only inside the server's own gated calls (code_pr, the Pulls page).
   for (const k of Object.keys(sdkEnv)) if (/^(GH|GITHUB)_(ENTERPRISE_)?TOKEN$/i.test(k)) delete sdkEnv[k]
+  if (!remote && !(eng && s.engine !== 'codex') && codeMcpRefsCold(ctx)) { void warmCodeMcpRefs(ctx).then(() => spawn(ctx, s, first, addDirs, by, extra, carried, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a shared MCP server's secret-provider reference: read it, then start again
   let cli: string | undefined
   if (!eng && !remote) try { cli = launch.bin ?? env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const goal = extra?.goal && !goalDelivered(s, extra.goal.id) ? extra.goal : undefined // a goal change that woke a closed session: the engine's own command as the first message, claimed once the process answers (init)

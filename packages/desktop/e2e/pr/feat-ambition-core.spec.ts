@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 const DATA = { altitude: 'Crash-free app', depth: 'Read the crash logs first', range: 'SRE postmortems', verify: 'Run the tests', verdict: 'unverified', judge: 'owner', evidence: 'looks right' }
@@ -38,5 +38,5 @@ test('ambition.plan card is hidden in normal mode', async ({ page, env }) => {
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await expect(page.locator('.wg-card[aria-label="Plan"]')).toHaveCount(0) // Dev mode only
+  await expect(page.locator(`${SHOWN_CHAT} .wg-card[aria-label="Plan"]`)).toHaveCount(0) // Dev mode only
 })

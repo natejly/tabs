@@ -139,7 +139,7 @@ const routines: PluginManifest = {
       const no = denyNonOwner(c); if (no) return no
       if (!ctx.settings.get().holdWebhooks) throw new HttpError(403, 'Replaying held webhooks is off')
       const { items } = z.object({ items: z.array(z.object({ routineId: z.string(), receivedAt: z.number(), headers: z.record(z.string(), z.string()), query: z.record(z.string(), z.string()).optional(), body: z.string().max(64 * 1024) })).max(200) }).parse(await c.req.json())
-      return c.json(replayHeld(ctx, items, (id, text) => !!ctx.triggers.admit(id, { label: 'webhook', text }), Date.now()))
+      return c.json(await replayHeld(ctx, items, (id, text) => !!ctx.triggers.admit(id, { label: 'webhook', text }), Date.now()))
     })
     app.post('/api/routines/:id/webhook/regenerate', (c) => {
       const no = denyNonOwner(c); if (no) return no

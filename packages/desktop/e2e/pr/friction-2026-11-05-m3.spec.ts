@@ -1,7 +1,7 @@
 import { toggleFull } from '../stage'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openLibraryFile } from '../library'
 
 type Env = { url: string; token: string; app: ElectronApplication; fakeScript: string }
@@ -26,15 +26,15 @@ async function openBot(page: Page, name: string) {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(shownChat(page).box).toBeVisible()
 }
 
 async function ask(page: Page, key: string, marker: string): Promise<Locator> {
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(`m3-${key}`)
   // Enter right after the previous turn can be swallowed while the composer is busy: retry until the draft is taken
   for (let i = 0; i < 20; i++) { await box.press('Enter'); await page.waitForTimeout(400); if ((await box.inputValue()) === '') break }
-  const a = page.locator('.assistant').filter({ hasText: marker }).last()
+  const a = page.locator(`${SHOWN_CHAT} .assistant`).filter({ hasText: marker }).last()
   await expect(a).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.md.streaming')).toHaveCount(0, { timeout: 15_000 })
   return a

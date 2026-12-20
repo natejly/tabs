@@ -22,6 +22,7 @@ import { BotCrewmate } from './crewmate/BotCrewmate'
 import { Favicon } from './Favicon'
 import { Icon } from './icons'
 import { Dialog } from '../ui'
+import { t } from '../../../shared/i18n'
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 type Mode = 'open' | 'split' | 'background'
@@ -199,17 +200,17 @@ export function Omnibox() {
   const rowBot = (r: Row): string | undefined => (r.k === 'bot' ? r.bot.id : r.k === 'thread' ? r.t.botId : r.k === 'session' ? r.s.botId : r.k === 'item' ? r.i.botId : r.k === 'ask' ? r.botId : undefined)
 
   return (
-    <Dialog bare label="Open anything" className="palette omni g-surface xl" scrimClassName="palette-backdrop" onClose={close} onKeyDown={onKey}>
+    <Dialog bare label={t('Open anything')} className="palette omni g-surface xl" scrimClassName="palette-backdrop" onClose={close} onKeyDown={onKey}>
       <>
         <div className="palette-input">
           <Icon name="search" />
-          <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Open, create or search · > for commands" role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={rows.length ? `${listId}-${idx}` : undefined} aria-autocomplete="list" autoComplete="off" spellCheck={false} />
+          <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Open, create or search · > for commands')} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={rows.length ? `${listId}-${idx}` : undefined} aria-autocomplete="list" autoComplete="off" spellCheck={false} />
           <kbd className="kbd">esc</kbd>
         </div>
-        <div className="omni-filters" role="group" aria-label="Open as">
+        <div className="omni-filters" role="group" aria-label={t('Open as')}>
           {FILTERS.map((f) => <button key={f.id} type="button" tabIndex={-1} className={`omni-chip${f.id === eff ? ' on' : ''}`} aria-pressed={f.id === eff} onMouseDown={(e) => e.preventDefault()} onClick={() => { setFilter(f.id); input.current?.focus() }}>{f.label}</button>)}
         </div>
-        <ul id={listId} className="palette-list" role="listbox" aria-label="Results">
+        <ul id={listId} className="palette-list" role="listbox" aria-label={t('Results')}>
           {rows.map((r, i) => {
             const bid = rowBot(r), bot = bid ? botOf(bid) : undefined
             return (
@@ -223,12 +224,12 @@ export function Omnibox() {
               </li>
             )
           })}
-          {!rows.length && <li className="palette-none" role="presentation">Nothing matches.</li>}
+          {!rows.length && <li className="palette-none" role="presentation">{t('Nothing matches.')}</li>}
         </ul>
         <div className="omni-foot">
-          <span><kbd className="kbd">↵</kbd> open</span><span><kbd className="kbd">⇧↵</kbd> beside</span><span><kbd className="kbd">⌥↵</kbd> background</span><span><kbd className="kbd">⇥</kbd> change target</span><span>{MOD}1-9 pick</span>
+          <span><kbd className="kbd">↵</kbd> {t('open')}</span><span><kbd className="kbd">⇧↵</kbd> {t('beside')}</span><span><kbd className="kbd">⌥↵</kbd> {t('background')}</span><span><kbd className="kbd">⇥</kbd> {t('change target')}</span><span>{t('{MOD}1-9 pick', { MOD })}</span>
           <span className="spacer" />
-          <span className="hint"><kbd className="kbd">&gt;</kbd> for commands</span>
+          <span className="hint"><kbd className="kbd">&gt;</kbd> {t('for commands')}</span>
         </div>
       </>
     </Dialog>

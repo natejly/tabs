@@ -10,6 +10,8 @@ import { spawnServer } from './serverProc'
 import { writeFakeScript } from '../../../scripts/genui-bench/golden'
 import { OPEN_LOG } from './openInChromeStub'
 import { showChat } from './stage'
+import { shownChat, SHOWN_CHAT } from './shownChat'
+
 
 /** Codex is always the scripted fake (server/src/plugins/codex-cli/fakecodex.mjs) in an isolated HOME and CODEX_HOME: never the owner's `codex`, config or sign-in. Set here for the same reason as OpenCode above. */
 export const CODEX_BIN = join(dirname(fileURLToPath(import.meta.url)), '../../server/src/plugins/codex-cli/fakecodex.mjs')
@@ -355,6 +357,8 @@ export const setMainSize = async (app: ElectronApplication, page: Page, w: numbe
   const win = await app.browserWindow(page)
   await win.evaluate((b, [cw, ch]) => b.setContentSize(cw!, ch!), [w, h])
 }
+
+export { SHOWN_CHAT, shownChat } from './shownChat'
 
 /** Open a Bot's chat from the ⌘N box and wait for that Bot's own composer. A Main chat is already open after boot (#828), so "a composer is visible" proves nothing: text typed before the swap lands in the old chat. */
 export async function openBotChat(page: Page, name: string): Promise<void> {
