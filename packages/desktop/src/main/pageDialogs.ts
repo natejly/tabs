@@ -1,9 +1,11 @@
-import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, nativeTheme, shell, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { externalAllowed, externalAppName, promptableScheme, withExternalAllowed, type ExternalAllow } from './external'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { siteOfUrl } from '../shared/webUrl'
-import { authTitle } from '../shared/pageDialogs'
+import { authTitle, dialogHeading, makeDialogGuard } from '../shared/pageDialogs'
+import { botAuth } from './botAuth'
+import { wantVibrancy } from './window'
 import { isBotSession, isWebSession } from './web'
 import { activeDownloads } from './downloads'
 
@@ -19,6 +21,7 @@ const winOf = (wc: WebContents): BrowserWindow | null => { const h = wc.hostWebC
 export function installLeavePrompt(wc: WebContents, bot: boolean): void {
   wc.on('will-prevent-unload', (e) => {
     if (bot || quitState.quitting) return e.preventDefault()
+    if (wc.debugger.isAttached()) return // the Page domain answers it (installJsDialogs): one prompt, not two
     const o = { type: 'question' as const, buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1, title: 'Leave site?', message: 'Leave site?', detail: 'Changes you made may not be saved.' }
     const w = winOf(wc)
     if ((w ? dialog.showMessageBoxSync(w, o) : dialog.showMessageBoxSync(o)) === 0) e.preventDefault()
@@ -60,14 +63,36 @@ export function confirmQuit(): boolean {
   return (w ? dialog.showMessageBoxSync(w, o) : dialog.showMessageBoxSync(o)) === 0
 }
 
-const SHEET = (title: string): string => `<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<style>body{font:13px -apple-system,system-ui,sans-serif;margin:16px;color:CanvasText;background:Canvas;color-scheme:light dark}h1{font-size:13px;font-weight:600;margin:0 0 12px}
-label{display:block;margin:8px 0 2px}input{width:100%;box-sizing:border-box;padding:5px 7px;font:inherit}.row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}button{font:inherit;padding:4px 14px}</style>
-<h1 id=t></h1><form id=f><label>Username<input id=u autofocus autocomplete=off></label><label>Password<input id=p type=password autocomplete=off></label>
-<div class=row><button type=button id=c>Cancel</button><button type=submit id=s>Sign in</button></div></form>
-<script>t.textContent=${JSON.stringify(title)};f.onsubmit=e=>{e.preventDefault();document.title='SUBMIT'};c.onclick=()=>{document.title='CANCEL'}</script>`
+/**
+ * A small modal sheet over the app window for the two dialogs that need typing (HTTP sign-in, prompt()). Liquid Glass look: native vibrancy behind a transparent page where the main window has it.
+ * The page calls done(value); the answer comes back through the title, never through a navigation or an IPC channel a page could reach. Closing or Esc answers null.
+ */
+function sheet(wc: WebContents, height: number, title: string, body: string, script: string): Promise<unknown> {
+  return new Promise((resolve) => {
+    const parent = winOf(wc), vibrant = wantVibrancy()
+    const win = new BrowserWindow({ width: 380, height, resizable: false, minimizable: false, maximizable: false, modal: !!parent, ...(parent ? { parent } : {}), title, show: false,
+      backgroundColor: vibrant ? '#00000000' : nativeTheme.shouldUseDarkColors ? '#2b2b2b' : '#f2f2f2', ...(vibrant && { vibrancy: 'popover' as const, visualEffectState: 'active' as const }),
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, javascript: true } })
+    let done = false
+    const finish = (v: unknown): void => { if (done) return; done = true; resolve(v); if (!win.isDestroyed()) win.destroy() }
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    win.webContents.on('will-navigate', (ev) => ev.preventDefault())
+    win.once('ready-to-show', () => win.show())
+    win.on('closed', () => finish(null))
+    win.webContents.on('page-title-updated', (_ev, t) => {
+      if (t !== 'DONE') return
+      void win.webContents.executeJavaScript('window.__r').then((v: unknown) => finish(v ?? null), () => finish(null))
+    })
+    const html = `<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>:root{color-scheme:light dark}body{font:13px -apple-system,system-ui,sans-serif;margin:16px;color:CanvasText;background:${vibrant ? 'transparent' : 'Canvas'}}h1{font-size:13px;font-weight:600;margin:0 0 4px}p{margin:0 0 10px;opacity:.75;word-break:break-word;white-space:pre-wrap;max-height:90px;overflow:auto}
+label{display:block;margin:8px 0 2px}input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:5px 7px;font:inherit;border-radius:6px;border:1px solid color-mix(in srgb,CanvasText 25%,transparent);background:color-mix(in srgb,Canvas 70%,transparent);color:inherit}
+.chk{display:flex;gap:6px;align-items:center;margin-top:10px}.row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}button{font:inherit;padding:4px 14px;border-radius:6px}button[type=submit]{background:AccentColor;color:AccentColorText;border:0}</style>
+${body}<script>window.__r=null;const done=v=>{window.__r=v;document.title='DONE'};addEventListener('keydown',e=>{if(e.key==='Escape')done(null)});${script}</script>`
+    void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+  })
+}
 
-/** HTTP Basic/Digest and proxy sign-in on the owner's Browser tabs: a small modal sheet, nothing typed goes anywhere but the callback. Anything else keeps Electron's default (cancel). */
+/** HTTP Basic/Digest and proxy sign-in on the owner's Browser tabs: a small modal sheet, nothing typed goes anywhere but the callback. A Bot's tab keeps Electron's default (cancel) and the ask is recorded for its status (botAuth). */
 export function installAuthPrompt(): void {
   // Client-certificate pages: a Bot's session never presents one; the owner picks (or cancels) from the list.
   app.on('select-client-certificate', (e, wc, _url, list, cb) => {
@@ -79,23 +104,67 @@ export function installAuthPrompt(): void {
     const w = winOf(wc)
     void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).then((r) => { const c = shown[r.response]; if (c) cb(c); else cb() }, () => cb())
   })
-  app.on('login', (e, wc, details, info, cb) => {
-    if (!wc || !isWebSession(wc.session) || isBotSession(wc.session)) return
+  app.on('login', (e, wc, _details, info, cb) => {
+    if (!wc || !isWebSession(wc.session)) return
+    const a = { host: info.host + (info.port ? `:${info.port}` : ''), isProxy: info.isProxy, ...(info.realm ? { realm: info.realm } : {}) }
+    if (isBotSession(wc.session)) { botAuth.set(wc.id, a); return }
     e.preventDefault()
-    const parent = winOf(wc)
-    const win = new BrowserWindow({ width: 380, height: 230, resizable: false, minimizable: false, maximizable: false, modal: !!parent, ...(parent ? { parent } : {}), title: 'Sign in', show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, javascript: true } })
-    let done = false
-    const finish = (u?: string, p?: string): void => { if (done) return; done = true; if (u === undefined) cb(); else cb(u, p ?? ''); if (!win.isDestroyed()) win.destroy() }
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    win.webContents.on('will-navigate', (ev) => ev.preventDefault())
-    win.once('ready-to-show', () => win.show())
-    win.on('closed', () => finish())
-    win.webContents.on('page-title-updated', (_ev, title) => {
-      if (title === 'CANCEL') return finish()
-      if (title !== 'SUBMIT') return
-      void win.webContents.executeJavaScript('[u.value,p.value]').then((v: unknown) => { const [u, p] = v as [string, string]; finish(String(u), String(p)) }, () => finish())
+    void sheet(wc, 230, 'Sign in',
+      `<h1 id=t></h1><form id=f><label>Username<input type=text id=u autofocus autocomplete=off></label><label>Password<input id=p type=password autocomplete=off></label>
+<div class=row><button type=button id=c>Cancel</button><button type=submit>Sign in</button></div></form>`,
+      `t.textContent=${JSON.stringify(authTitle(a))};f.onsubmit=e=>{e.preventDefault();done([u.value,p.value])};c.onclick=()=>done(null)`).then((v) => {
+      if (Array.isArray(v) && v.length === 2) cb(String(v[0]), String(v[1])); else cb()
     })
-    void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(SHEET(authTitle({ host: info.host + (info.port ? `:${info.port}` : ''), isProxy: info.isProxy, realm: info.realm }))))
-    void details
+  })
+}
+
+/**
+ * The page's own alert(), confirm(), prompt() and leave-page prompt on an owner's tab, answered here through the Page domain so they read "<origin> says" and offer
+ * "Prevent this page from creating additional dialogs" on repeats. If the debugger cannot attach (DevTools holds it), Electron's own dialogs run as before.
+ * A Bot's tab is answered through its relay (botRelayShim.ts); here it only forgets a stale sign-in ask on navigation.
+ */
+export function installJsDialogs(wc: WebContents, bot: boolean): void {
+  if (bot) {
+    wc.on('did-start-navigation', (_e, _u, _inPlace, isMain) => { if (isMain) botAuth.delete(wc.id) })
+    wc.once('destroyed', () => botAuth.delete(wc.id))
+    return
+  }
+  const guard = makeDialogGuard()
+  const attach = (): void => {
+    try { if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); void wc.debugger.sendCommand('Page.enable').catch(() => {}) } catch { /* DevTools or a relay holds it: the native dialogs stay */ }
+  }
+  const answer = (accept: boolean, promptText?: string): void => { if (!wc.isDestroyed() && wc.debugger.isAttached()) void wc.debugger.sendCommand('Page.handleJavaScriptDialog', { accept, ...(promptText !== undefined ? { promptText } : {}) }).catch(() => {}) }
+  wc.on('did-start-navigation', (_e, _u, _inPlace, isMain) => { if (isMain) guard.reset() })
+  wc.on('dom-ready', attach)
+  wc.debugger.on('message', (_e, method, p: { type?: string; message?: string; url?: string; defaultPrompt?: string }) => {
+    if (method !== 'Page.javascriptDialogOpening') return
+    const type = p.type ?? 'alert', text = String(p.message ?? '').slice(0, 1000), heading = dialogHeading(p.url ?? wc.getURL())
+    const w = winOf(wc)
+    const box = (o: Electron.MessageBoxOptions) => (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o))
+    if (type === 'beforeunload') {
+      if (quitState.quitting) return answer(true)
+      void box({ type: 'question', buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1, title: 'Leave site?', message: 'Leave site?', detail: 'Changes you made may not be saved.' }).then((r) => answer(r.response === 0), () => answer(false))
+      return
+    }
+    const g = guard.open()
+    if (g.hide) return answer(false)
+    const label = 'Prevent this page from creating additional dialogs'
+    if (type === 'prompt') {
+      void sheet(wc, g.offer ? 270 : 240, heading,
+        `<h1 id=t></h1><p id=m></p><input type=text id=v autofocus autocomplete=off>${g.offer ? `<label class=chk><input type=checkbox id=k>${label}</label>` : ''}
+<div class=row><button type=button id=c>Cancel</button><button type=button id=o>OK</button></div>`,
+        `t.textContent=${JSON.stringify(heading)};m.textContent=${JSON.stringify(text)};v.value=${JSON.stringify(String(p.defaultPrompt ?? '').slice(0, 1000))};v.select();
+const r=ok=>done([ok,v.value,${g.offer ? 'k.checked' : 'false'}]);o.onclick=()=>r(true);c.onclick=()=>r(false);v.onkeydown=e=>{if(e.key==='Enter')r(true)}`).then((v) => {
+        const [ok, val, stop] = Array.isArray(v) ? (v as [boolean, string, boolean]) : [false, '', false]
+        if (stop) guard.suppress()
+        answer(ok === true, ok === true ? String(val) : undefined)
+      })
+      return
+    }
+    const buttons = type === 'confirm' ? ['OK', 'Cancel'] : ['OK']
+    void box({ type: 'none', buttons, defaultId: 0, cancelId: buttons.length - 1, title: heading, message: heading, detail: text, ...(g.offer ? { checkboxLabel: label } : {}) }).then((r) => {
+      if (r.checkboxChecked) guard.suppress()
+      answer(r.response === 0)
+    }, () => answer(false))
   })
 }

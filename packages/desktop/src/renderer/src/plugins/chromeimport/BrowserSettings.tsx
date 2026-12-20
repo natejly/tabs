@@ -1,4 +1,4 @@
-import { isSensitiveSite, SEARCH_ENGINES, type ChromeLogin, type CopiedLogin, type Settings as SettingsT, type SitePermissions, type SitePermKind } from '@boathouse/protocol'
+import { isSensitiveSite, SEARCH_ENGINES, type ChromeLogin, type DownloadPrefs, type CopiedLogin, type Settings as SettingsT, type SitePermissions, type SitePermKind } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { notifyError, useApp } from '../../context'
@@ -56,6 +56,9 @@ export function BrowserSettings() {
   const [autofill, setAutofill] = useState(true)
   useEffect(() => { void window.desktop?.chromeOwner?.autofill.enabled().then(setAutofill).catch(() => {}) }, [])
   const changeAutofill = (on: boolean) => { setAutofill(on); void window.desktop?.chromeOwner?.autofill.setEnabled(on).catch((e) => { setAutofill(!on); notifyError(e) }) }
+  const [dl, setDl] = useState<DownloadPrefs>({ ask: false, alwaysOpen: [] })
+  useEffect(() => { void window.desktop?.downloads?.prefs().then(setDl).catch(() => {}) }, [])
+  const dlAct = (f: Promise<DownloadPrefs> | undefined) => void f?.then(setDl).catch(notifyError)
   const siteRows = Object.entries(sites)
   const s = d.status
   const rows = d.logins.slice(0, MORE)
@@ -80,6 +83,9 @@ export function BrowserSettings() {
       <SettingRow setting="general.show-full-urls" label="Always show full URLs" desc="Keep the whole address, with https:// and the path, in the address bar. Off shows the site name only until you click it.">
         {(id) => <Switch id={id} checked={settings.showFullUrls === true} onChange={(on) => void patchSettings({ showFullUrls: on }).catch(notifyError)} label="Always show full URLs" />}
       </SettingRow>
+      <SettingRow setting="general.show-bookmarks-bar" label="Always show bookmarks bar" desc="Keep your bookmarks bar under the address bar of every Browser tab. Off shows it on the New tab page only. Cmd+Shift+B toggles it from a Browser tab.">
+        {(id) => <Switch id={id} checked={settings.showBookmarksBar === true} onChange={(on) => void patchSettings({ showBookmarksBar: on }).catch(notifyError)} label="Always show bookmarks bar" />}
+      </SettingRow>
       <SettingRow setting="general.browser-zoom" label="Default page zoom" desc="How large Browser tab pages open. Zooming a site with the keys or the address bar keeps that site's own level.">
         {(id) => (
           <select id={id} value={settings.browserZoom ?? 100} onChange={(e) => void patchSettings({ browserZoom: Number(e.target.value) }).catch(notifyError)}>
@@ -96,6 +102,7 @@ export function BrowserSettings() {
         )}
       </SettingRow>
       <DefaultBrowserRow />
+      <PasskeysRow />
       <BotTabsOn />
       <ProfilesBlock />
       <div className="bset-block">
@@ -134,6 +141,18 @@ export function BrowserSettings() {
         <p className="hint">{s && s.history > 0 ? `${fmt(s.history)} pages kept on this Mac, used for address suggestions.` : '0 pages. Pages you visit here are kept on this Mac for address suggestions.'}</p>
         <div className="bset-act"><Button type="button" disabled={!s || s.history === 0} onClick={() => void d.clearHistory()} size="sm">Clear browsing history</Button></div>
       </div>
+      {window.desktop?.downloads && (
+        <div className="bset-block" data-setting="general.browser-downloads">
+          <h3>Downloads</h3>
+          <Switch checked={dl.ask} onChange={(on) => dlAct(window.desktop.downloads?.setAsk(on))} label="Ask where to save each file" showLabel />
+          <p className="hint">{dl.ask ? 'A Save panel opens for every download.' : 'Files go to your Downloads folder, with (1), (2) added to a name already taken.'} Press &#8984;&#8679;J for the full list.</p>
+          {dl.alwaysOpen.length === 0
+            ? <p className="hint">No file type opens by itself. Use a download&rsquo;s menu, &ldquo;Always open files of this type&rdquo;, to add one.</p>
+            : dl.alwaysOpen.map((x) => (
+              <div key={x} className="bset-row"><div><strong>.{x}</strong><span className="hint">Opens when the download finishes</span></div><Button type="button" aria-label={`Stop opening .${x} files by themselves`} onClick={() => dlAct(window.desktop.downloads?.forgetType(x))} size="sm">Remove</Button></div>
+            ))}
+        </div>
+      )}
       <div className="bset-block" data-setting="general.browser-sites">
         <h3>Site permissions</h3>
         {siteRows.length === 0
@@ -186,6 +205,19 @@ function DefaultBrowserRow() {
   return (
     <SettingRow setting="general.default-browser" label="Default web browser" desc={on ? 'Tabs is your default browser. Links from other apps open as a Browser tab on your open chat.' : 'Make Tabs the browser that opens links from other apps and local HTML files. macOS asks you to confirm. Pick another browser in System Settings to undo.'}>
       {() => on ? <span className="hint">On</span> : <Button type="button" size="sm" onClick={() => void api.setDefault().then(() => api.isDefault()).then((v) => { setOn(v); if (!v) toast('Choose Tabs in the macOS prompt, or in System Settings > Desktop & Dock') }).catch(() => toast('Could not ask macOS'))}>Make default</Button>}
+    </SettingRow>
+  )
+}
+
+const PASSKEY_WORDS = { available: 'Available: this Mac can use Touch ID for passkeys.', unavailable: 'Not available. Passkeys with Touch ID need a signed build of Tabs; a security key may still work.', unsupported: 'This page cannot use passkeys.', 'no-tab': 'Open a Browser tab on an https site, then check.' } as const
+/** Whether pages in Browser tabs can sign in with a passkey. Unverified on a signed build: the answer is the page's own (WebAuthn availability), nothing is created. */
+function PasskeysRow() {
+  const web = window.desktop?.web
+  const [res, setRes] = useState<keyof typeof PASSKEY_WORDS | null>(null)
+  if (!web?.passkeyStatus) return null
+  return (
+    <SettingRow setting="general.passkeys" label="Passkeys" desc={res ? PASSKEY_WORDS[res] : 'Check whether sites in Browser tabs can sign in with a passkey (Touch ID). Unverified until a signed build.'}>
+      {() => <Button type="button" size="sm" onClick={() => void web.passkeyStatus().then(setRes).catch(() => setRes('unavailable'))}>Check</Button>}
     </SettingRow>
   )
 }
