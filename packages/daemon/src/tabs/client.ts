@@ -43,7 +43,7 @@ export async function connect(g: Global, env: NodeJS.ProcessEnv = process.env, f
   const nonce = randomBytes(16).toString('hex')
   let theirs: { dataRootId?: unknown; proof?: unknown }
   try { theirs = (await (await fetcher(`${url}/health?proof=${nonce}`, { signal: AbortSignal.timeout(5000) })).json()) as typeof theirs } catch { throw new CliError(`Tabs is not running at ${url}. Open the app, or run \`tabs serve\`.`, 3) }
-  const want = createHmac('sha256', token).update(`tabs-health:${nonce}`).digest()
+  const want = createHmac('sha256', token).update(`tabs-health:${new URL(url).port || '80'}:${nonce}`).digest()
   const got = typeof theirs?.proof === 'string' && /^[0-9a-f]{64}$/.test(theirs.proof) ? Buffer.from(theirs.proof, 'hex') : undefined
   if (!got || !timingSafeEqual(got, want) || theirs.dataRootId !== dataRootId(dataRoot)) throw new CliError(`The server at ${url} did not prove it is the one that uses ${dataRoot}. Nothing was sent. Pass --data-root or --url for the one you mean, and restart Tabs if it was updated just now.`, 3)
   return { url, token, dataRoot }

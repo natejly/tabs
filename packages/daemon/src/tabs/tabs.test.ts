@@ -9,7 +9,7 @@ import { CliError, connect, sinceOf } from './client.js'
 import { install, uninstall } from './install.js'
 import { localChecks } from './misc.js'
 import { pick } from './project.js'
-import { serverLaunch, tailscaleIp } from './serve.js'
+import { pair, serverLaunch, tailscaleIp } from './serve.js'
 import { splitGlobal } from './main.js'
 import { answerJson } from './thread.js'
 
@@ -50,16 +50,20 @@ test('the command token goes only to a server that proves it holds that token, a
   writeFileSync(join(root, 'server.json'), JSON.stringify({ token: 'o'.repeat(40) }))
   const asks: string[] = []
   // A real server answers the challenge with HMAC(token, nonce); a squatter on the port can only echo the public data-root id.
-  const server = (id: unknown, key: string | null): typeof fetch => (async (u: unknown, init?: { headers?: Record<string, string> }) => {
+  const server = (id: unknown, key: string | null, port = '4000'): typeof fetch => (async (u: unknown, init?: { headers?: Record<string, string> }) => {
     const nonce = new URL(String(u)).searchParams.get('proof') ?? ''
     asks.push(JSON.stringify(init?.headers ?? {}))
-    return new Response(JSON.stringify({ ok: true, dataRootId: id, ...(key ? { proof: createHmac('sha256', key).update(`tabs-health:${nonce}`).digest('hex') } : {}) }))
+    return new Response(JSON.stringify({ ok: true, dataRootId: id, ...(key ? { proof: createHmac('sha256', key).update(`tabs-health:${port}:${nonce}`).digest('hex') } : {}) }))
   }) as typeof fetch
   const c = await connect({ url: 'http://127.0.0.1:4000', dataRoot: root }, {}, server(dataRootId(root), tok))
   assert.equal(c.token, tok)
   await assert.rejects(connect({ url: 'http://127.0.0.1:4000', dataRoot: root }, {}, server(dataRootId(root), null)), /did not prove/) // echoes the public id only
   await assert.rejects(connect({ url: 'http://127.0.0.1:4000', dataRoot: root }, {}, server(dataRootId(root), 'x'.repeat(40))), /did not prove/) // wrong key
   await assert.rejects(connect({ url: 'http://127.0.0.1:4000', dataRoot: root }, {}, server('other', tok)), /did not prove/) // right key, wrong root
+  // A relay: a squatter on port 5000 forwards the challenge to the real server (port 4000), which answers with its own port bound in. The client dialed 5000, so the relayed proof fails.
+  const relay = server(dataRootId(root), tok, '4000')
+  await assert.rejects(connect({ url: 'http://127.0.0.1:5000', dataRoot: root }, {}, relay), /did not prove/)
+  assert.equal((await connect({ url: 'http://127.0.0.1:5000', dataRoot: root }, {}, server(dataRootId(root), tok, '5000'))).token, tok) // the real server on 5000 is fine
   assert.ok(asks.every((h) => !/authorization/i.test(h)), 'the challenge carries no token')
   await assert.rejects(connect({ url: 'http://example.com', dataRoot: root }, {}), (e: Error) => e instanceof CliError && /TABS_TOKEN/.test(e.message))
   assert.equal((await connect({ url: 'http://example.com', dataRoot: root }, { TABS_TOKEN: 'abc' })).token, 'abc')
@@ -91,4 +95,11 @@ test('tailscale ip: a missing binary and a non-tailnet answer give instructions'
   assert.throws(() => tailscaleIp(() => { throw Object.assign(new Error('x'), { code: 'ENOENT' }) }), /not installed/)
   assert.throws(() => tailscaleIp(() => '192.168.1.5\n'), /no 100/)
   assert.equal(tailscaleIp(() => '100.99.2.50\n'), '100.99.2.50')
+})
+
+test('tabs pair approve and deny need the owner token; the command token is not enough', async () => {
+  const saved = process.env.TABS_TOKEN
+  delete process.env.TABS_TOKEN
+  try { await assert.rejects(pair(['approve', '123'], {} as never, async () => { throw new Error('no connection should be made') }), (e: Error) => e instanceof CliError && /owner token/.test(e.message)) }
+  finally { if (saved !== undefined) process.env.TABS_TOKEN = saved }
 })

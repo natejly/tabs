@@ -66,6 +66,9 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
         state.busyTasks.clear()
         for (const t of (await (await fetch(`${serverUrl()}/api/tasks`, { headers: hdr(), signal: AbortSignal.timeout(5000) })).json()) as Task[]) trackBusyTask(state.busyTasks, t)
       } catch { /* the live stream fills it in */ }
+      try { // a code asked for while the stream was down: the event is one-shot, so read what is waiting
+        for (const w of (await (await fetch(`${serverUrl()}/api/devices/pair/requests`, { headers: hdr(), signal: AbortSignal.timeout(5000) })).json()) as unknown[]) each(taps.pairrequest, w)
+      } catch { /* the live event covers new ones */ }
       state.live = true
       emitState()
       const dec = new TextDecoder()
