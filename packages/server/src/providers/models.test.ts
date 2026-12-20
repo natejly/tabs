@@ -9,7 +9,7 @@ test('prices: anthropic unchanged, openai known, unknown is $0 and unpriced', ()
   assert.equal(estimateUsd('anthropic:claude-sonnet-5-5', t), estimateUsd('claude-sonnet-5-5', t))
   assert.equal(estimateUsd('openai:gpt-5', t), 1.25 + 10 + 0.125 + 1.25 * 1.25)
   assert.equal(estimateUsd('openai:some-new-model', t), 0)
-  assert.equal(estimateUsd('fireworks:accounts/fireworks/models/llama', { ...t, serverTools: 5 }), 0)
+  assert.equal(estimateUsd('claude-cli:claude-unlisted', { ...t, serverTools: 5 }), 0)
   assert.equal(priceOf('openai:some-new-model'), undefined)
 })
 
@@ -70,4 +70,9 @@ test('splitModel keeps cursor: and grok: (an unknown prefix means the Claude pla
   assert.equal(providerOf('Cursor:x'), 'claude-cli', 'the prefix is exact')
   assert.equal(providerOf('openai:gpt-5'), 'openai')
   assert.equal(tierModel('cursor', 'low', 'cursor:auto'), 'cursor:auto', 'no cheaper sibling to guess')
+})
+
+test('Claude plan ids are priced (the table was unreachable behind a provider name splitModel never returns)', () => {
+  assert.ok(priceOf('claude-cli:claude-sonnet-5-5')!.in > 0)
+  assert.ok(estimateUsd('claude-cli:claude-opus-5-5', t) > 0)
 })

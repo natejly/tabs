@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import type { Context, Hono } from 'hono'
+import { clientKey } from './auth.js'
 import type { Ctx } from './ctx.js'
 import { handleDelivery } from './plugins/routines/hookrules.js'
 import { sha256 } from './plugins/routines/triggers.js'
@@ -48,13 +49,16 @@ async function readCapped(req: Request, max: number): Promise<string | null> {
 const DUMMY = crypto.randomBytes(32)
 
 export function hookRoutes(app: Hono, ctx: Ctx): void {
-  const global = new Window(), perIp = new Window(), perMin = new Window(), perHour = new Window()
-  const peer = (c: Context): string => (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? 'local'
+  const global = new Window(), perIp = new Window(), perMin = new Window(), perHour = new Window(), logged = new Window()
+  // Last hop, or the forwarded client when the peer is the local proxy (auth.ts).
+  const peer = (c: Context): string => clientKey(c)
 
   app.post('/hooks/:id', async (c) => {
     const ip = ipPrefix(peer(c))
     const no = (reason: string, status: 401 | 404 | 413 | 429 | 503, error: string, retry?: number) => {
-      ctx.audit.log('webhook_rejected', undefined, { reason, ip })
+      // 'disabled' is never logged and 'rate_limited' once a minute per client: the limiter must not bound the audit table by request count.
+      if (reason !== 'disabled' && (reason !== 'rate_limited' || !logged.hit(`${ip}`, 1, 60_000, hookClock.now())))
+        ctx.audit.log('webhook_rejected', undefined, { reason, ip })
       return c.json({ error }, status, retry ? { 'Retry-After': String(retry) } : undefined)
     }
     if (!ctx.settings.get().allowWebhooks) return no('disabled', 503, 'disabled')

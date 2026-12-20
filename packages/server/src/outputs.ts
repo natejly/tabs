@@ -4,7 +4,7 @@ import { uid } from './util.js'
 
 export const OUTPUT_TTL_MS = 7 * 86_400_000
 const ID = /^[0-9a-f-]{36}$/
-const STORE_MAX = 5_000_000 // chars kept per spilled output
+export const STORE_MAX = 5_000_000 // chars kept per spilled output
 
 /** `taint`: the turn that stored this had read untrusted content (these sources); reading it back taints the reader. Absent on outputs stored before this existed (7-day TTL): read as clean. */
 interface Meta { agentId: string; source?: string; taint?: string[]; chars: number; createdAt: number }
@@ -92,5 +92,7 @@ export class Outputs {
 export function spillView(text: string, id: string, spillChars: number): string {
   const head = Math.min(4000, Math.floor(spillChars / 2))
   const tail = Math.min(2000, Math.floor(spillChars / 4))
-  return `${text.slice(0, head)}\n...\n${text.slice(-tail)}\n[full output: ${text.length} chars, id ${id}; read more with output_read {id, offset} or {id, query}]`
+  const cut = text.length > STORE_MAX // put() stores only STORE_MAX chars
+  const len = Math.min(text.length, STORE_MAX)
+  return `${text.slice(0, head)}\n...\n${text.slice(-tail)}\n[full output: ${len} chars${cut ? ` (cut at ${STORE_MAX})` : ''}, id ${id}; read more with output_read {id, offset} or {id, query}]`
 }
