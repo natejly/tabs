@@ -25,7 +25,7 @@ import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { devKey, installWebMenu } from './webMenu'
 import { type WebDev } from './webMenuLogic'
 import { isReserved, trackDownload } from './downloads'
-import { confirmExternal, installJsDialogs, installLeavePrompt } from './pageDialogs'
+import { confirmExternal, confirmFileLink, installJsDialogs, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
 import { installCertIpc, installCertProceed } from './certProceed'
 import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild, takeGesture } from './popups'
@@ -104,7 +104,7 @@ export function installWebGuard(appUrls: () => string[]): void {
       if (here && to === here) return // another page of the same file folder
       e.preventDefault() // never to another file page or to a data folder; a web address the person clicked opens as a Browser tab
       const host = wc.hostWebContents
-      if (isWebUrl(url) && host && !host.isDestroyed() && takeGesture(wc)) host.send('web:open', { guestId: wc.id, url }) // a click or key, never a script alone: a script could otherwise put the page's data in a URL
+      if (isWebUrl(url) && host && !host.isDestroyed() && takeGesture(wc)) confirmFileLink(wc, url, () => { if (!host.isDestroyed()) host.send('web:open', { guestId: wc.id, url }) }) // a click or key, then the owner sees the whole address and says yes: a script could otherwise put the page's data in a URL
     }
     wc.on('dom-ready', () => { void wc.insertCSS(NO_SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {}) }) // no visible scrollbars; wheel, trackpad and keys still scroll
     wc.on('will-navigate', nav)

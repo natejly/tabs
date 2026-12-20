@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { libraryPath, resolveInRoot, scopeOf } from './htmlScope'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { serverToken, serverUrl } from './server'
-import { HTML_PARTITION, HTML_SCHEME, isDropPageName, isHtmlFileName, isPageHash, pageCsp, parsePageUrl, typeOf, withNetAllowed, type HtmlSource } from '../shared/htmlPage'
+import { HTML_PARTITION, HTML_SCHEME, isDropPageName, isHtmlFileName, isPageHash, pageCsp, mayServe, pageRequestVerdict, parsePageUrl, stillNet, typeOf, withNetAllowed, type HtmlSource } from '../shared/htmlPage'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 
@@ -95,13 +95,13 @@ function headers(name: string, net: boolean, extra?: Record<string, string>): He
 }
 /** The page itself. A page the owner allowed the internet for loses it the moment its bytes differ from what was allowed (an edit by a Bot, say): served with the block, and the registration drops back. */
 function body(reg: Reg, name: string, bytes: Buffer): Response {
-  if (reg.net && isHtmlFileName(name) && !netAllowed(bytes)) reg.net = false
+  reg.net = stillNet(reg.net, isHtmlFileName(name), netAllowed(bytes))
   return new Response(new Uint8Array(bytes), { headers: headers(name, reg.net) })
 }
 
 async function serveDir(reg: Extract<Reg, { kind: 'dir' }>, urlPath: string, range: string | null): Promise<Response> {
   const real = resolveInRoot(reg.root, urlPath === '/' ? reg.entry.slice(reg.root.length) : urlPath)
-  if (!real || (reg.net && real !== reg.entry)) return text(404, 'Not found') // an internet page is its own file and nothing beside it
+  if (!real || !mayServe(reg.net, real === reg.entry)) return text(404, 'Not found') // an internet page is its own file and nothing beside it
   const st = await stat(real).catch(() => null)
   if (!st || st.size > MAX) return text(404, 'Not found')
   reg.served.set(real, st.mtimeMs)
@@ -165,12 +165,9 @@ function lock(ses: Session, appUrls: () => string[]): void {
   ses.setPermissionCheckHandler(() => false)
   ses.on('will-download', (e) => e.preventDefault())
   ses.webRequest.onBeforeRequest((d, cb) => {
-    let u: URL
-    try { u = new URL(d.url) } catch { return cb({ cancel: true }) }
-    if (u.protocol === `${HTML_SCHEME}:`) return cb({ cancel: !parsePageUrl(d.url) || !regs.has(parsePageUrl(d.url)!.token) })
-    if (u.protocol === 'data:' || u.protocol === 'blob:') return cb({ cancel: false })
-    if (!allowsNet(d.webContentsId)) return cb({ cancel: true }) // a page the owner did not give the internet (or a request from no known page): nothing leaves
-    if (!/^(https?|wss?):$/.test(u.protocol) || isAppRequest(d.url, appUrls()) || isAppLoopbackPort(d.url, appUrls())) return cb({ cancel: true }) // file:, ftp:, the app's own server
+    const v = pageRequestVerdict(d.url, allowsNet(d.webContentsId), (t) => regs.has(t)) // a page the owner did not give the internet (or a request from no known page): nothing leaves
+    if (v !== 'check') return cb({ cancel: v === 'cancel' })
+    if (isAppRequest(d.url, appUrls()) || isAppLoopbackPort(d.url, appUrls())) return cb({ cancel: true }) // the app's own server
     void botRequestBlocked(d.url.replace(/^ws/, 'http'), lookupAll).then((cancel) => cb({ cancel }), () => cb({ cancel: true })) // the internet, but never a private, loopback or metadata address
   })
   ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/popupGesture.cjs') }) // trusted clicks and keys only (reports to main, exposes nothing): a link out of the page needs one (web.ts, popups.ts)
@@ -200,7 +197,10 @@ export function installHtmlPages(o: { handle: (channel: string, fn: (...args: an
   app.on('web-contents-created', (_e, wc) => {
     if (wc.getType() === 'webview' && isHtmlSession(wc.session)) {
       wc.on('did-navigate', (_ev, url) => { const t = parsePageUrl(url)?.token; if (t && regs.has(t)) { const s = users.get(t) ?? new Set<number>(); s.add(wc.id); users.set(t, s) } })
-      wc.once('destroyed', () => { for (const [t, s] of users) { s.delete(wc.id); if (!s.size) { users.delete(t); const r = regs.get(t); if (r) { regs.delete(t); if (byKey.get(r.key) === t) byKey.delete(r.key) } } } })
+      wc.once('destroyed', () => {
+        for (const [t, s] of users) { s.delete(wc.id); if (!s.size) { users.delete(t); const r = regs.get(t); if (r) { regs.delete(t); if (byKey.get(r.key) === t) byKey.delete(r.key) } } }
+      if (!users.size) void htmlSession().clearStorageData().catch(() => {}) // pages the owner gave the internet share this session: what one set (cookies, storage) is gone before another opens
+      })
     }
     wc.on('will-attach-webview', (e, prefs, params) => {
       if (params.partition !== HTML_PARTITION) return

@@ -54,3 +54,23 @@ export const withNetAllowed = (list: string[], hash: string, on: boolean): strin
   const rest = list.filter((h) => h !== hash && isPageHash(h))
   return (on ? [...rest, hash] : rest).slice(-NET_ALLOW_MAX)
 }
+
+// ---- the decisions main/htmlPages.ts makes, kept pure so a test can pin them (a page with a sibling's bytes must have nowhere to send them) ----
+/** What the session filter does with one request from a file page: `allow`, `cancel`, or `check` (the owner allowed the internet: still never the app, loopback or a LAN address, which main looks up). A page not allowed the internet (or from no known page) gets only tabspage:, data: and blob:. */
+export function pageRequestVerdict(url: string, netAllowed: boolean, known: (token: string) => boolean): 'allow' | 'cancel' | 'check' {
+  let u: URL
+  try { u = new URL(url) } catch { return 'cancel' }
+  if (u.protocol === `${HTML_SCHEME}:`) { const p = parsePageUrl(url); return p && known(p.token) ? 'allow' : 'cancel' }
+  if (u.protocol === 'data:' || u.protocol === 'blob:') return 'allow'
+  if (!netAllowed) return 'cancel'
+  return /^(https?|wss?):$/.test(u.protocol) ? 'check' : 'cancel'
+}
+/** A page the owner gave the internet is served as its entry file only, never a sibling. */
+export const mayServe = (netPage: boolean, isEntry: boolean): boolean => !netPage || isEntry
+/** The internet stays on only while the served page's bytes are the ones the owner allowed (a non-page file never changes it). */
+export const stillNet = (netPage: boolean, isPage: boolean, hashAllowed: boolean): boolean => netPage && !(isPage && !hashAllowed)
+
+/** The confirm shown before a file page opens a link in a Browser tab: the full address, so data a script put in it is plain to read. A very long one is refused (nothing readable could be confirmed). */
+export const FILE_LINK_MAX = 2000
+export const fileLinkPrompt = (url: string): { message: string; detail: string } | null =>
+  url.length > FILE_LINK_MAX ? null : { message: 'This page wants to open a link in a Browser tab', detail: url }

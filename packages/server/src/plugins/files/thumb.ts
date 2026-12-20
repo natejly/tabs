@@ -170,13 +170,16 @@ export function createThumbs(o: { dir: string; cap: number; render: Render; limi
 const cache = new CtxWeakMap<ReturnType<typeof createThumbs>>()
 export const thumbs = (ctx: Ctx) => { let t = cache.get(ctx); if (!t) cache.set(ctx, t = createThumbs({ dir: path.join(ctx.cfg.dataRoot, 'thumbs'), cap: 200 * 1024 * 1024, render: renderThumb })); return t }
 
+/** The cache key of a file's thumbnail. HTML files have their own prefix: PNGs Quick Look drew for them before it was taken off that path are never served. */
+export const fileThumbKey = (f: { id: string; name: string; version: number; blobId?: string }): string => `${/\.html?$/i.test(f.name) ? 'file4' : 'file3'}-${f.id}-${f.version}-${f.blobId?.slice(0, 8) ?? ''}`
+
 type Item = { key: string; src: () => Src | undefined }
 /** The thing to render for a file, canvas or doc id; undefined when it is gone or cannot be drawn. */
 export function thumbItem(ctx: Ctx, type: string, id: string): Item | undefined {
   if (type === 'file') {
     const f = files(ctx).get(id)
     if (!f) return
-    return { key: `file3-${f.id}-${f.version}-${f.blobId?.slice(0, 8) ?? ''}`, src: () => { const b = f.blobId ? readBlob(ctx.cfg.dataRoot, f.blobId) : undefined; return f.blobId && !b ? undefined : { name: f.name, ...(b ? { bytes: b } : { text: f.text }) } } }
+    return { key: fileThumbKey(f), src: () => { const b = f.blobId ? readBlob(ctx.cfg.dataRoot, f.blobId) : undefined; return f.blobId && !b ? undefined : { name: f.name, ...(b ? { bytes: b } : { text: f.text }) } } }
   }
   if (type === 'attachment') {
     const a = attachments(ctx).get(id)

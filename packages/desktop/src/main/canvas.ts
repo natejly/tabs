@@ -39,13 +39,16 @@ const SNIPPET_RE = /^canvas:\/\/s\/([a-f0-9]{32})\/1$/
 export const parseSnippetUrl = (url: string): string | null => SNIPPET_RE.exec(url)?.[1] ?? null
 export const MAX_SNIPPET = 2_000_000
 const MAX_SNIPPETS = 100
+export const MAX_SNIPPET_TOTAL = 20_000_000 // all kept previews together (the newest stay): 100 x 2 MB must not sit in main
 const snippets = new Map<string, string>()
 /** Keeps a preview's html (newest 100) and returns its address, or null when it is not text or is over 2 MB. The address is the hash of the html, so the same block keeps one address and its frame does not reload. */
 export function registerSnippet(html: unknown): string | null {
   if (typeof html !== 'string' || html.length > MAX_SNIPPET) return null
   const id = createHash('sha256').update(html).digest('hex').slice(0, 32)
   snippets.delete(id); snippets.set(id, html)
-  if (snippets.size > MAX_SNIPPETS) snippets.delete(snippets.keys().next().value!)
+  let total = 0
+  for (const h of snippets.values()) total += h.length
+  while (snippets.size > 1 && (snippets.size > MAX_SNIPPETS || total > MAX_SNIPPET_TOTAL)) { const k = snippets.keys().next().value!; total -= snippets.get(k)!.length; snippets.delete(k) }
   return `canvas://s/${id}/1`
 }
 export const snippetHtml = (id: string): string | undefined => snippets.get(id)

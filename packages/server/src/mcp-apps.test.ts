@@ -6,7 +6,7 @@ import { McpServer as SdkServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
 import { createApp } from './http.js'
-import { apps, buildCsp, cspOf, UI_MIME, uiOf, viewOf, withCsp } from './plugins/mcp/app.js'
+import { apps, buildCsp, checkViewSize, cspOf, UI_MIME, uiOf, viewOf, withCsp } from './plugins/mcp/app.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import type { ToolCtx } from './tools/types.js'
 
@@ -222,4 +222,10 @@ test('ui/message asks first and is sent as scripted text only after the owner al
   assert.equal(sent.length, 1)
   assert.equal(sent[0]!.scripted, true)
   assert.match(String(sent[0]!.text), /please book it/)
+})
+
+test('a view stored before the cap was lowered is refused when opened (413), one at the cap is fine', () => {
+  const big = 2 * 1024 * 1024
+  assert.doesNotThrow(() => checkViewSize('x'.repeat(big)))
+  assert.throws(() => checkViewSize('x'.repeat(big + 1)), (e: { status?: number }) => e.status === 413)
 })
