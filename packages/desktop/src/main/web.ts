@@ -1,4 +1,4 @@
-import { app, BrowserWindow, session, webContents, type Session, type WebContents } from 'electron'
+import { app, BrowserWindow, ipcMain, session, webContents, type Session, type WebContents } from 'electron'
 import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dataFile } from './paths'
 import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
@@ -6,7 +6,7 @@ import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { join } from 'node:path'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails, zoomedLevel } from './webGuard'
-import { permissionCheck, permissionRequest } from './sitePermsMain'
+import { displayMediaRequest, permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { parsePageUrl } from '../shared/htmlPage'
 import { isHtmlSession } from './htmlPages'
@@ -20,7 +20,7 @@ import { botOfPartition, registrableDomain, type ChromeCookie } from '@boathouse
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { devKey, installWebMenu } from './webMenu'
 import { isReserved, trackDownload } from './downloads'
-import { installLeavePrompt } from './pageDialogs'
+import { confirmExternal, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
 import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
@@ -39,8 +39,11 @@ export const isBotSession = (s: Session): boolean => botSessions.has(s)
 export const agentPreviewSessions = new WeakSet<Session>()
 export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s)
 
+/** Guests whose focus is in a text field (preload/popupGesture.ts reports it): ⌘I/U/K stay with the page there. */
+const editing = new Set<number>()
 export function installWebGuard(appUrls: () => string[]): void {
   installPopupIpc()
+  ipcMain.on('web:editing', (e, on: unknown) => { if (on === true) editing.add(e.sender.id); else editing.delete(e.sender.id) })
   const locked = new WeakSet<Session>() // each session (the owner's, and one per Bot) is configured once
   const lock = (ses: Session, bot: boolean, botId?: string | null) => {
     if (locked.has(ses)) return
@@ -51,6 +54,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/googleSignin.cjs'), matches: ['https://accounts.google.com/*'] }) // Google sign-in only (the script re-checks the host): Electron's empty window.chrome is what it rejects
     ses.setPermissionRequestHandler(permissionRequest(bot)) // per-site policy: main/sitePerms.ts
     ses.setPermissionCheckHandler(permissionCheck(bot))
+    ses.setDisplayMediaRequestHandler(displayMediaRequest(bot)) // screen sharing: the owner picks a screen, a Bot's page gets nothing
     // A Bot's session also gets the server's SSRF guard on every request (redirects, subresources, other frames): a Bot tab can never reach a private or metadata address.
     ses.webRequest.onBeforeRequest((d, cb) => {
       if (isAppRequest(d.url, appUrls()) || isAppLoopbackPort(d.url, appUrls())) return cb({ cancel: true }) // any loopback spelling of the server's port too
@@ -79,9 +83,9 @@ export function installWebGuard(appUrls: () => string[]): void {
     const popup = (wc.getType() === 'window' || isPopupBuild()) && isWebSession(wc.session) // an OAuth-style popup is guarded like the tab that opened it (in its session: the owner's, or a Bot's)
     if (!guest && !popup) return
     wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
-    installPopupHandling(wc, { bot: isBotSession(wc.session), file }) // window.open, target=_blank and popups: main/popups.ts
+    installPopupHandling(wc, { bot: isBotSession(wc.session), file, external: (u) => confirmExternal(wc, u) }) // window.open, target=_blank and popups: main/popups.ts
     const nav = (e: { preventDefault(): void }, url: string) => {
-      if (!file) { if (!isWebNav(url)) e.preventDefault(); return }
+      if (!file) { if (!isWebNav(url)) { e.preventDefault(); if (/^(mailto|tel):/i.test(url) && !isBotSession(wc.session)) confirmExternal(wc, url) } return }
       const here = parsePageUrl(wc.getURL())?.token, to = parsePageUrl(url)?.token
       if (here && to === here) return // another page of the same file folder
       e.preventDefault() // never to another file page or to a data folder; a web address opens as a Browser tab
@@ -102,6 +106,11 @@ export function installWebGuard(appUrls: () => string[]): void {
     // frees Chromium's SSLErrorHandler before Electron's app-level emit reads its URL (use-after-free, electron/electron#55799, open in 45.6.0)
     installLeavePrompt(wc, isBotSession(wc.session))
     installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
+    wc.on('before-input-event', (e, input) => { // ⌘= ⌘+ ⌘- ⌘0 zoom the page, not the app (a popup too)
+      if (input.type !== 'keyDown' || !(process.platform === 'darwin' ? input.meta : input.control) || input.alt) return
+      const z = zoomedLevel(input.key, wc.getZoomLevel())
+      if (z !== null) { e.preventDefault(); wc.setZoomLevel(z) }
+    })
     if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
     if (!isBotSession(wc.session) && !file) { // a file page and a Bot's visits and favicons never feed the owner's autocomplete
@@ -111,11 +120,8 @@ export function installWebGuard(appUrls: () => string[]): void {
       wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
     }
     wc.on('before-input-event', (e, input) => {
-      if (input.type === 'keyDown' && (process.platform === 'darwin' ? input.meta : input.control) && !input.alt) {
-        const z = zoomedLevel(input.key, wc.getZoomLevel()) // ⌘= ⌘+ ⌘- ⌘0 zoom the page, not the app
-        if (z !== null) { e.preventDefault(); wc.setZoomLevel(z); return }
-      }
       if (!forwardsKey(input, process.platform === 'darwin', !isBotSession(wc.session))) return
+      if (editing.has(wc.id) && !input.shift && !input.alt && /^[iuk]$/i.test(input.key)) return // ⌘I/U/K are italic, underline and link in a rich-text field: the page keeps them while a field has focus
       const host: WebContents | null = wc.hostWebContents
       if (!host || host.isDestroyed()) return
       e.preventDefault()

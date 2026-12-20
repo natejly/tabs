@@ -11,3 +11,9 @@ const note = (e: Event) => {
   ipcRenderer.send('web:gesture')
 }
 for (const t of ['pointerdown', 'mousedown', 'mouseup', 'pointerup', 'click', 'keydown', 'touchstart', 'touchend']) addEventListener(t, note, true)
+
+// Whether a text field has focus, so main leaves ⌘I/U/K (italic, underline, link) to the page while one does.
+const field = () => { const a = document.activeElement as HTMLElement | null; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) }
+let was = false
+const report = () => setTimeout(() => { const now = field(); if (now !== was) { was = now; ipcRenderer.send('web:editing', now) } }, 0)
+addEventListener('focusin', report, true); addEventListener('focusout', report, true)
