@@ -8,6 +8,7 @@ import { emit } from '../lib/bus'
 import { themeAttrs } from '../lib/appearance'
 import { openThemeEditor, useThemeEditor } from '../lib/themeEditor'
 import { CustomThemeList, ThemeEditor, ThemeImportDialog } from '../components/ThemeEditor'
+import { CommunityThemes, EnvironmentThemes } from '../components/ThemeSources'
 import { Banner, Combobox, Dialog, Segmented, Select, Switch, Button, Tip, askConfirm } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { ADVANCED_PAGES, SETTINGS_GROUPS, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
@@ -229,6 +230,12 @@ function Appearance({ save }: { save: Save }) {
       })}
       <SettingRow setting="appearance.custom-themes" label="Custom themes" desc="Make your own, or add a VS Code theme file. ⌘⌥⇧T opens the editor." block>
         <CustomThemeList themes={settings.customThemes ?? []} onChange={(next, pick) => { void saveThemes(next, pick) }} onImport={() => setImporting(true)} />
+      </SettingRow>
+      <SettingRow setting="appearance.community-themes" label="Community themes" desc="Search VS Code theme extensions on Open VSX and install them. One extension can bring several variants." block>
+        <CommunityThemes themes={themes} onChange={(next) => { void saveThemes(next) }} />
+      </SettingRow>
+      <SettingRow setting="appearance.environment-themes" label="Themes on this computer" desc="Themes published from this computer's themes folder with the tabs theme command, or by a Bot you approved. Use switches to one; Follow keeps it updated; Duplicate makes your own copy." block>
+        <EnvironmentThemes themes={themes} />
       </SettingRow>
       <SettingRow setting="appearance.liquid-glass" label="Liquid Glass" desc="Frosted, reflective surfaces like Messages on macOS 27.">
         <Switch checked={settings.liquidGlass !== false} label="Liquid Glass" onChange={(v) => void save({ liquidGlass: v })} />
