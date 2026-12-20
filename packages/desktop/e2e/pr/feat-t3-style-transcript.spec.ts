@@ -108,7 +108,7 @@ test('settled turn: folded behind Worked for, then group, subagent card, thought
   await expect(card).toContainText('Review the greeting change')
   await expect(card).toContainText('3 steps')
   await expect(card.locator('.tl-agent-body')).toHaveCount(0)
-  await card.locator('.tl-agent-head').click()
+  await card.locator('.tl-agent-head').click({ modifiers: ['ControlOrMeta'] })
   await expect(card.locator('.tl-agent-body')).toContainText('Read 1 file and searched code 1 time')
   await shot(page, 'settled-expanded', info)
 })
