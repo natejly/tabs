@@ -4,7 +4,11 @@ import { useDesktopPlugins } from '../../lib/useDesktopPlugins'
 import { ReposSettings } from './ReposSettings'
 import { useCode } from '../coding/hooks'
 import { NotifySettings } from './NotifySettings'
+import { RowLayoutSettings } from './RowLayoutSettings'
+import { ThreadsSettings } from './ThreadsSettings'
+import { SessionListSettings } from './SessionListSettings'
 import { WorktreeSettings } from './WorktreeSettings'
+import { PullsSettings } from '../pulls/PullsSettings'
 import { OutsideAgents } from './OutsideAgents'
 import { ClaudeSetupCard } from './ClaudeSetupCard'
 
@@ -30,7 +34,11 @@ export function CodeAppPage({ devMode, summary }: { devMode: boolean; summary: C
         <span className="grow">{codeAppStatus(devMode, summary)}</span>
       </section>
       <NotifySettings />
+      <RowLayoutSettings />
+      <ThreadsSettings />
+      <SessionListSettings />
       <WorktreeSettings />
+      <PullsSettings />
       <OutsideAgents />
       <ReposSettings />
       <ClaudeSetupCard />

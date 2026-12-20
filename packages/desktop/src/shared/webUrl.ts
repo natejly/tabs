@@ -1,9 +1,31 @@
-import { registrableDomain, SEARCH_ENGINES, type SearchEngineId } from '@boathouse/protocol'
+import { registrableDomain, SEARCH_ENGINES, validSearchTemplate, type SearchEngineId } from '@boathouse/protocol'
 // The Browser tab's address rules, shared by main (the guard) and the renderer (address bar, ⌘T). Electron-free: tests load it directly.
 /** One session for every Browser tab: logins stick, and it is not the Preview partition (in-memory per Bot) nor the Bot's own browser profile. */
 export const WEB_PARTITION = 'persist:boathouse-web'
-/** The search URL for `query` on `engine` (Google when unknown). */
-export const searchUrl = (query: string, engine?: SearchEngineId): string => ((SEARCH_ENGINES.find((e) => e.id === engine) ?? SEARCH_ENGINES[1]).url) + encodeURIComponent(query)
+/**
+ * The owner's "Custom" search address (Settings > searchTemplate). The renderer and main set it when settings load; kept here so every searchUrl caller sees it
+ * without threading a second argument through them. ponytail: module state, one owner per process.
+ */
+let customTemplate = ''
+export const setSearchTemplate = (t: string | undefined): void => { customTemplate = t && validSearchTemplate(t) ? t : '' }
+/** The search URL for `query` on `engine` (Google when unknown; Google too for Custom with no valid address yet). */
+export function searchUrl(query: string, engine?: SearchEngineId): string {
+  const q = encodeURIComponent(query)
+  if (engine === 'custom' && customTemplate) return customTemplate.replace('%s', q)
+  const e = SEARCH_ENGINES.find((x) => x.id === engine && x.url) ?? SEARCH_ENGINES[1]
+  return e.url + q
+}
+
+/** Chrome's engine keywords: type one then Space or Tab and the field searches that site (a chip reads "Search <label>"). */
+export const SEARCH_KEYWORDS: readonly { keyword: string; label: string; url: string }[] = [
+  ...SEARCH_ENGINES.filter((e) => e.url).map((e) => ({ keyword: e.host.replace(/^www\./, ''), label: e.label, url: e.url })),
+  { keyword: 'wikipedia.org', label: 'Wikipedia', url: 'https://en.wikipedia.org/w/index.php?search=' },
+  { keyword: 'youtube.com', label: 'YouTube', url: 'https://www.youtube.com/results?search_query=' },
+  { keyword: 'amazon.com', label: 'Amazon', url: 'https://www.amazon.com/s?k=' },
+  { keyword: 'github.com', label: 'GitHub', url: 'https://github.com/search?q=' },
+]
+/** The keyword site `text` names (exactly, any case), if any. */
+export const keywordOf = (text: string): { keyword: string; label: string; url: string } | undefined => SEARCH_KEYWORDS.find((k) => k.keyword === text.trim().toLowerCase())
 
 /** http(s), no credentials in the address. Everything else (file:, chrome:, devtools:, javascript:, data:, blob:, an app protocol) is refused. */
 export function isWebUrl(raw: string): boolean {
@@ -16,7 +38,7 @@ export function isWebUrl(raw: string): boolean {
 export const isWebNav = (raw: string): boolean => raw === 'about:blank' || isWebUrl(raw)
 
 const HOSTLIKE = /^(localhost|(\d{1,3}\.){3}\d{1,3}|\[::1\]|([a-z0-9-]+\.)+[a-z]{2,})(:\d{1,5})?([/?#]\S*)?$/i
-const LOCAL = /^(localhost|(\d{1,3}\.){3}\d{1,3}|\[::1\])(:|\/|\?|#|$)/i
+const LOCAL = /^(([a-z0-9-]+\.)*localhost|(\d{1,3}\.){3}\d{1,3}|\[::1\])(:|\/|\?|#|$)/i // *.localhost is loopback too
 /**
  * What the address bar means by `input`: a web address (bare hosts get https, local ones http) or else a search. Text that names a refused
  * scheme (javascript:, file:, data:...) is searched for, never loaded. Empty text is null.
@@ -24,6 +46,7 @@ const LOCAL = /^(localhost|(\d{1,3}\.){3}\d{1,3}|\[::1\])(:|\/|\?|#|$)/i
 export function webTarget(input: string, engine?: SearchEngineId): { url: string; search: boolean } | null {
   const t = input.trim()
   if (!t) return null
+  if (t.startsWith('?')) { const q = t.slice(1).trim(); return q ? { url: searchUrl(q, engine), search: true } : null } // a leading ? forces a search, as in Chrome
   if (t === 'about:blank') return { url: t, search: false } // a blank page, as in Chrome
   const search = { url: searchUrl(t, engine), search: true }
   if (/\s/.test(t)) return search

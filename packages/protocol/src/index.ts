@@ -4,6 +4,7 @@ import type { AccentId, ThemeSetting } from './themes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 import type { MissionView } from './missions.js'
+import type { BrowserSource, BrowserSourceId } from './browsersources.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
 export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer' | 'browser'
@@ -98,17 +99,25 @@ export interface ClaudePlanSignin { phase: 'idle' | 'waiting' | 'done' | 'failed
 export interface PlanWindow { kind: string; label?: string; percent?: number; resetsAt?: number }
 export interface ClaudePlanWindow { kind: string; status: string; percent?: number; resetsAt?: number; label?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean; /** Every window the plan reports (the CLI's usage answer), else the last rate_limit_event per window. */ windows?: ClaudePlanWindow[] }
-/** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli and Cursor (the `cursor-agent` CLI) is plugins/cursor-cli and Grok (the `grok` CLI, engine id `grok`) is plugins/grok-cli. Records from the removed OpenCode, SDK-based Cursor (`cursor`) and ACP engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
-export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok'] as const
+/** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli and Cursor (the `cursor-agent` CLI) is plugins/cursor-cli and Grok (the `grok` CLI, engine id `grok`) is plugins/grok-cli. Any other ACP agent is the `acp` engine (plugins/acp-engine, off until the owner turns it on). Records from the removed OpenCode and SDK-based Cursor (`cursor`) engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
+export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok', 'acp'] as const
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
 /** Git hosts a coding session can open a pull/merge request on, each through its own official CLI (plugins/claude-code/forge). */
 export type CodeForge = 'github' | 'gitlab' | 'bitbucket' | 'azure' | 'forgejo'
 export const CODE_FORGE_LABELS: Record<CodeForge, string> = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket', azure: 'Azure DevOps', forgejo: 'Forgejo / Gitea' }
-export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'cursor-cli': 'Cursor', grok: 'Grok' }
+export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'cursor-cli': 'Cursor', grok: 'Grok', acp: 'Other agent' }
 /** What a session's engine is called in copy; a record from before engines has none, and a removed engine (opencode, cursor, acp) shows its raw id. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code'] ?? String(s.engine)
 /** The stored engine as a current one: a removed engine's id reads as unset (Claude Code's built-in path). */
 export const knownEngine = (e: unknown): CodeEngineId | undefined => ((CODE_ENGINES as readonly unknown[]).includes(e) ? (e as CodeEngineId) : undefined)
+/** One configured "Other agent" as the Settings card sees it. `command` is display text (a preset's template or the custom line). */
+export interface AcpAgentView { id: string; preset?: string; name: string; /** The owner's own display name; `name` is what to show (this, else the preset's label or the command). */ displayName?: string; enabled: boolean; command: string; installed: boolean; path?: string }
+export interface AcpAgentsRes { agents: AcpAgentView[]; presets: { id: string; label: string; command: string }[] }
+/** One validated ACP Registry entry for "Browse agents". `install` is the command the owner runs in Terminal; Boathouse never runs it. */
+export interface AcpRegistryEntry { id: string; name: string; description: string; version: string; command: string; args: string[]; install: string; installed: boolean }
+export interface AcpRegistryRes { entries: AcpRegistryEntry[]; /** Set when entries were left out on purpose (agents Tabs connects natively). */ note?: string }
+/** PUT /api/acp/agents: the whole list. A preset entry carries no command; a custom one carries a local command line. */
+export interface AcpAgentInput { id?: string; preset?: string; name?: string; command?: string; enabled: boolean }
 /** What Settings > Connections > Codex shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */
 export interface CodexStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** How Codex is signed in. A ChatGPT sign-in only runs attended chats. */ auth?: 'chatgpt' | 'apiKey'; plan?: string; /** The ChatGPT plan's rate-limit windows (5-hour, weekly), when signed in with ChatGPT and Codex reported them. */ windows?: PlanWindow[]; enabled: boolean; /** The models Codex offers (empty until it is installed). Ids are Codex's own, e.g. `gpt-5.1-codex`. */ models: { id: string; label: string; isDefault?: boolean }[] }
 /** What Settings shows about the Cursor CLI (`cursor-agent`). `ready` = installed and signed in with the owner's own Cursor login. */
@@ -163,6 +172,7 @@ export type Effort = 'low' | 'medium' | 'high'
 export interface ChatPrefs { model?: string; effort?: Effort }
 /** GET/PUT /api/agents/:id/chatprefs: this chat's picks plus what each one falls back to. */
 export interface ChatPrefsView extends ChatPrefs { botModel: string; botEffort: Effort; /** false: this chat's model is on a provider that is no longer connected (turns use the Bot's own). */ usable?: false }
+export interface KeyRule { command: string; key: string; when?: string }
 export interface Settings {
   model: string
   /** Machine id of the default agent box (where host tools run); null = the home computer. */
@@ -190,6 +200,8 @@ export interface Settings {
   stageSide: 'right' | 'left'
   /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
   keepAwake: boolean
+  /** Cmd+Q needs a hold or a double press (Chrome's Warn Before Quitting). */
+  warnBeforeQuit: boolean
   /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery; performance ignores battery. */
   powerProfile: 'balanced' | 'performance' | 'battery'
   /** Pause background indexing while the screen is locked. */
@@ -198,6 +210,14 @@ export interface Settings {
   pauseWhenLowPower: boolean
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
+  /** The address of the "Custom" search engine, with `%s` for the query (http or https). Empty until set. */
+  searchTemplate: string
+  /** The address bar asks the search engine for suggestions as you type (sends the typed text to that engine). */
+  searchSuggestions: boolean
+  /** Always show full URLs: the address bar keeps the scheme, host and path when idle (Chrome's option of that name). */
+  showFullUrls: boolean
+  /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
+  browserZoom: number
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   /** Tool-call rows in Bot and Crew chats. Off hides them; messages, media, errors and approvals always show. */
@@ -205,7 +225,19 @@ export interface Settings {
   /** Work rows (commands, edits, subagents) in a Claude Code / Codex coding tab. Off hides them; messages, media, errors and approvals always show. */
   showCodeToolCalls: boolean
   /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running. */
-  toolCallFilter: 'all' | 'failures'
+  toolCallFilter: 'all' | 'failures' | 'zen'
+  /** While a turn runs, Enter hands the message to it (steer) or waits for the turn's end (queue). */
+  followUpDefault: 'steer' | 'queue'
+  /** Clicking a subagent in a coding transcript opens its timeline as a tab beside the session (`tab`) or expands it in place (`main`); ⌘/Ctrl-click or middle-click does the other. */
+  subagentClick: 'tab' | 'main'
+  /** Images are shrunk to 2000 px before they are sent; off keeps originals up to 10 MB. */
+  resizeImages: boolean
+  /** Installed skills of the Bot show in the slash menu. */
+  slashSkills: boolean
+  /** Skill names hidden from the `$` and `/` menus and from the agents (Claude Code, Codex and Bots). */
+  disabledSkills: string[]
+  /** Opening a chat lands on your last message instead of the newest. */
+  openAtLastMessage: boolean
   /** Composer send key: Enter; ⌘/Ctrl+Enter only once the text has a second line; or always ⌘/Ctrl+Enter. Shift+Enter is always a newline. */
   sendShortcut: 'enter' | 'modMultiline' | 'mod'
   /** Bot replies while they stream: wait for the whole reply, or show each finished paragraph or code block as it completes. */
@@ -214,6 +246,8 @@ export interface Settings {
   largePasteAttach: boolean
   /** An API key pasted into the composer becomes a chip to save to the vault instead of text (⌘/Ctrl+Shift+V skips the check). */
   secretPasteGuard: boolean
+  /** Ctrl+Tab steps through tabs by last visit with a list that stays open while Ctrl is held (off: strip order, as Chrome does). Ctrl+Alt+Tab always does. */
+  recentSwitcher: boolean
   /** Pre-split name of the two above (one switch for both surfaces); read as their fallback only. */
   showToolCalls?: boolean
   /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
@@ -225,6 +259,26 @@ export interface Settings {
   dashboardStylePrompt: string
   /** Sites web_fetch, web_search and Chrome skip approval on, even after untrusted content was read. `github.com` covers every subdomain. */
   trustedDomains: string[]
+  /** Coding model picker: model ids shown first (favorites), left out of the menu (hidden), and extra ids typed in (custom). */
+  codeModelFavorites: string[]
+  codeModelHidden: string[]
+  codeCustomModels: string[]
+  /** What a coding session does at a usage limit that names a reset time: 'resume' sends it on at that time, 'snooze' holds it until the owner resumes, 'off' ends the turn with the error. */
+  codeLimitRecovery: 'resume' | 'snooze' | 'off'
+  /** Model id a new coding session starts on while its engine's plan is out of usage; empty = none. */
+  codeFallbackModel: string
+  /** Claude Code auto-compact threshold in tokens; 0 leaves it to Claude Code. */
+  codeAutoCompact: number
+  /** Compacting a long (over 200k tokens) idle session: 'on-return' when the owner next writes, 'before-expiry' just before the prompt cache lapses, 'never'. */
+  codeIdleCompaction: 'never' | 'on-return' | 'before-expiry'
+  /** How the coding model chip shows the effort: its name or level bars. */
+  codeEffortDisplay: 'label' | 'bars'
+  /** Terminal text size in pixels, 8 to 20. */
+  terminalFontSize: number
+  /** Ask before closing a terminal that may still be running something. */
+  terminalConfirmClose: boolean
+  /** Screen-reader mode of the terminal: xterm announces the visible rows, the current line and the caret. */
+  terminalScreenReader: boolean
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
   /** One-knob preset for approvalModes + assistant.decide. PUTting a different level applies it (see `autonomyPatch`); the same level is a no-op. */
@@ -243,6 +297,8 @@ export interface Settings {
   pluginCatalog: string
   /** Install plugins that Boathouse did not sign. Off by default; a bad signature is refused either way. */
   allowUnsignedPlugins: boolean
+  /** Keybinding file: owner rules over the default chords (desktop/src/shared/keybindings.ts). One rule per command, last wins; a command written "-id" unbinds it. `when` is a context like "!typing && !terminal". */
+  keybindings: KeyRule[]
   /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
   allowWebhooks: boolean
   /** Let a routine carry a gate script (a shell command that decides whether a timed run happens). Off by default. */
@@ -499,23 +555,46 @@ export const DEFAULT_SETTINGS: Settings = {
   chatWidth: 'default',
   stageSide: 'right',
   keepAwake: true,
+  warnBeforeQuit: true,
   powerProfile: 'balanced',
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
   searchEngine: 'google',
+  searchTemplate: '',
+  searchSuggestions: false,
+  showFullUrls: false,
+  browserZoom: 100,
   messageBubbles: 'on',
   showBotToolCalls: true,
   showCodeToolCalls: true,
   toolCallFilter: 'all',
   sendShortcut: 'enter',
+  followUpDefault: 'steer',
+  subagentClick: 'tab',
+  resizeImages: true,
+  slashSkills: true,
+  disabledSkills: [],
+  openAtLastMessage: false,
   responseStreaming: 'full',
   largePasteAttach: true,
   secretPasteGuard: true,
+  recentSwitcher: false,
   showBotNames: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
   dashboardStylePrompt: '',
   trustedDomains: [],
+  codeModelFavorites: [],
+  codeModelHidden: [],
+  codeCustomModels: [],
+  codeLimitRecovery: 'resume',
+  codeFallbackModel: '',
+  codeAutoCompact: 0,
+  codeIdleCompaction: 'never',
+  codeEffortDisplay: 'label',
+  terminalFontSize: 12,
+  terminalConfirmClose: true,
+  terminalScreenReader: false,
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   autonomy: 'high',
@@ -527,6 +606,7 @@ export const DEFAULT_SETTINGS: Settings = {
   disabledPlugins: [],
   pluginCatalog: '',
   allowUnsignedPlugins: false,
+  keybindings: [],
   allowWebhooks: true,
   routineGateScripts: false,
   agentSchedules: false,
@@ -807,6 +887,8 @@ export interface RoutineCode {
   sessionId?: string
   /** 'queue' (default) waits for the session's current turn; 'steer' goes into a running turn. */
   send: 'queue' | 'steer'
+  /** `new` only: a run that changed nothing and answered NO_REPLY discards its own session, so quiet runs leave no thread behind. Default off. */
+  settle?: boolean
 }
 export interface Routine {
   id: string
@@ -1660,11 +1742,13 @@ export interface SseChannelMap {
   settings: Settings
   /** A coding session reached a state worth a notification (codeNote.ts): one per change, gated by Settings → Coding. */
   codenote: CodeNote
+  /** A coding session's branch state changed (commits ahead/behind origin, changed files): the Details panel re-reads git. Transient. */
+  codegit: { sessionId: string; branch: string; ahead: number; behind: number; dirty: number }
   /** Transient (never stored): a passing status line (noticeClass.ts) the desktop shows as a toast instead of a chat row. */
   notice: NoticeEvent
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'notice']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'codegit', 'notice']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -1707,8 +1791,8 @@ export type RequestFrame =
    * (coding sessions are then owned by the server on the computer they run on). `authorizedBy` must be 'approval': the owner's click on the asking server.
    */
   | { type: 'link_offer'; requestId: string; authorizedBy: AuthorizedBy }
-  | { type: 'chrome_origins'; requestId: string; profile?: string; authorizedBy: AuthorizedBy }
-  | { type: 'chrome_cookies'; requestId: string; profile?: string; origins: string[]; authorizedBy: AuthorizedBy }
+  | { type: 'chrome_origins'; requestId: string; profile?: string; /** Another Chromium browser (default chrome). */ browser?: string; authorizedBy: AuthorizedBy }
+  | { type: 'chrome_cookies'; requestId: string; profile?: string; browser?: string; origins: string[]; authorizedBy: AuthorizedBy }
   /** Start a long-lived process on the daemon's computer (a coding session's `claude`). stdout/stderr stream back as `client` frames; `control` `started` carries the pid, `exit` ends it. `command` is absolute, or a bare name the daemon looks up (`lookup`: login-shell PATH, ~/.local/bin, Homebrew). The env is the caller's whole child env (the daemon adds nothing but PATH if it is missing). Gated like `exec` (run-command). Flow control: the daemon pauses the child's output once `SPAWN_WINDOW` bytes are unacknowledged (`spawn_ctl` `ack`). */
   | { type: 'spawn'; requestId: string; command: string; args: string[]; cwd: string; env?: Record<string, string>; lookup?: boolean; pty?: { cols: number; rows: number }; authorizedBy: AuthorizedBy; /** The server can re-attach to this process after it restarts: stdout chunks carry `off`, and the daemon keeps them until the server `commit`s them. */ replay?: true }
   /** Act on a running `spawn` (its requestId is `spawnId`). Needs no new permission: the spawn was already allowed. `stdin`: `data` is utf8 text; the daemon answers with a `control` `drain` when it is written. */
@@ -1775,6 +1859,8 @@ export interface CopyLoginsResult { ok: boolean; error?: string; copied: { agent
 export interface CopiedLogin { agentId: string; agentName: string; site: string; copiedAt: number; expiresAt?: number; expired: boolean; cookies: number; passwords: number; status: ChromeGrant['status'] }
 /** The owner's own Chrome import into the Browser tab (desktop main only; no Bot, server or model involved). Passwords never appear in any of these types. */
 export interface OwnerProfile { dir: string; name: string; email?: string }
+/** A browser the owner can import from; only cookies come from the Firefox and Safari engines. */
+export interface OwnerSource { id: BrowserSourceId; name: string; engine: BrowserSource['engine'] }
 export interface OwnerLoginInfo { id: string; site: string; host: string; username: string }
 export interface OwnerSite { kind: 'bookmark' | 'visited'; title: string; url: string; /** ms since epoch; 0 = unknown */ at: number; /** Visit count (history rows). */ visits?: number; /** A bookmark Chrome shows on its bookmarks bar (a direct child of the bar, not of a folder): the Open box's favorites. */ bar?: boolean }
 /** What the address bar gets for typed text: at most a few rows, and the completed text for inline completion (absent = nothing to complete). */
@@ -1863,6 +1949,8 @@ export interface LocalSettings {
   voice?: { shortcut?: string }
   /** Desktop only: meeting overlay shortcuts (absent = defaults). */
   overlay?: OverlaySettings
+  /** Desktop only: SnapShots (absent = defaults, off). */
+  snapShot?: SnapShotSettings
   /** Desktop only: what the owner allowed or blocked for a site in the Browser tab (settings.json). Absent key = ask. */
   sitePermissions?: SitePermissions
 }
@@ -1894,6 +1982,12 @@ export interface TranscriptionInfo {
 }
 export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
 /** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
+/** SnapShots: a global shortcut captures the frontmost window of another app into the active draft. Off until the owner turns it on. */
+export interface SnapShotSettings { enabled: boolean; shortcut: string; /** Also attach the window's accessibility text (needs Accessibility). */ includeText: boolean; sound: 'off' | 'pop' | 'shutter'; flash: boolean; animation: boolean }
+export const DEFAULT_SNAPSHOT_SETTINGS: SnapShotSettings = { enabled: false, shortcut: 'CommandOrControl+Alt+Shift+S', includeText: false, sound: 'pop', flash: true, animation: true }
+/** What main sends the app window after a capture. */
+export interface SnapShotCapture { image: ImageInput; appName: string; windowTitle: string; /** App icon as a data URL, when known. */ appIcon?: string; /** Accessibility text, when asked for and available. */ text?: string; /** Why text is missing when it was asked for. */ textNote?: string; animation: boolean }
+export type SnapShotResult = { ok: true } | { ok: false; error: string }
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
 export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
@@ -1902,8 +1996,14 @@ export const SEARCH_ENGINES = [
   { id: 'google', label: 'Google', host: 'www.google.com', url: 'https://www.google.com/search?q=' },
   { id: 'bing', label: 'Bing', host: 'www.bing.com', url: 'https://www.bing.com/search?q=' },
   { id: 'brave', label: 'Brave Search', host: 'search.brave.com', url: 'https://search.brave.com/search?q=' },
+  { id: 'kagi', label: 'Kagi', host: 'kagi.com', url: 'https://kagi.com/search?q=' },
+  { id: 'ecosia', label: 'Ecosia', host: 'www.ecosia.org', url: 'https://www.ecosia.org/search?q=' },
+  /** The owner's own address (Settings > searchTemplate): `%s` stands for the encoded query. `url` is empty; webUrl.searchUrl reads the template. */
+  { id: 'custom', label: 'Custom', host: '', url: '' },
 ] as const
 export type SearchEngineId = (typeof SEARCH_ENGINES)[number]['id']
+/** A custom search address: http(s), a host, and `%s` where the query goes. */
+export const validSearchTemplate = (t: string): boolean => { try { const u = new URL(t.replace('%s', 'x')); return /^https?:$/.test(u.protocol) && !!u.hostname && t.includes('%s') } catch { return false } }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message' | 'read-desktop' | 'act-desktop'
 /** `standalone`: a headless daemon (no desktop app supervising it) that reads daemon-servers.json. The desktop never runs a second daemon beside a live one. */
@@ -2023,6 +2123,8 @@ export interface DesktopApi {
   setVisibleChat?(agentId: string | null): Promise<void>
   /** The coding sessions whose tab is on screen right now (ids), so a note about one the owner is looking at stays quiet. */
   setViewingCode?(sessionIds: string[]): Promise<void>
+  /** How many coding sessions are unread: the dock badge (when no approval is pending) and the window title mirror it. */
+  setCodeUnread?(count: number): Promise<void>
   /** The remote server the next launch uses (url only, never its token); null when the local one is active. */
   getRemoteServer(): Promise<{ url: string } | null>
   openExternal(url: string): Promise<void>
@@ -2045,7 +2147,7 @@ export interface DesktopApi {
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
     /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
-    onNav(cb: (dir: 'back' | 'forward' | 'stop' | 'hard-reload' | 'print' | 'open-location' | 'console' | 'source' | 'find' | 'find-next' | 'find-prev' | 'find-sel') => void): () => void
+    onNav(cb: (dir: 'back' | 'forward' | 'stop' | 'hard-reload' | 'print' | 'open-location' | 'console' | 'source' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'find' | 'find-next' | 'find-prev' | 'find-sel') => void): () => void
     /** Developer menu: JavaScript console or view source for one owner tab (main/webMenu.ts). */
     dev(guestId: number, k: 'console' | 'source'): Promise<void>
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
@@ -2053,6 +2155,10 @@ export interface DesktopApi {
     capture(guestId: number): Promise<string | null>
     /** Set the page's prefers-color-scheme (system clears it). */
     appearance(guestId: number, mode: 'system' | 'light' | 'dark'): Promise<boolean>
+    /** Page zoom of an owner's tab: one Chrome step in or out, or back to the default. */
+    zoom(guestId: number, op: 'in' | 'out' | 'reset'): Promise<void>
+    /** The tab's zoom changed (or loaded a saved level): percent, and the default percent (no chip when equal). */
+    onZoom(cb: (e: { guestId: number; percent: number; def: number }) => void): () => void
     navList(guestId: number): Promise<{ entries: { title: string; url: string }[]; index: number }>
     /** Go to an entry of navList. */
     goToIndex(guestId: number, index: number): Promise<void>
@@ -2135,10 +2241,17 @@ export interface DesktopApi {
     candidates(): Promise<LoginCandidate[]>
     copy(req: CopyLoginsRequest): Promise<CopyLoginsResult>
   }
+  /** The address bar's helpers (main/omnibox.ts): suggestions from the search engine's own endpoint (only asked when Settings > Search suggestions is on) and the clipboard text for Paste and go. */
+  omnibox?: {
+    suggest(engine: SearchEngineId, query: string): Promise<string[]>
+    clipboardText(): Promise<string>
+  }
   /** The owner's own Chrome import for the Browser tab (main/chromeOwner.ts). Saved passwords stay in main: the lists below carry site and username only. */
   chromeOwner?: {
-    profiles(): Promise<OwnerProfile[]>
-    run(profile: string, want: OwnerWant): Promise<{ ok: true; counts: OwnerCounts; skipped: number } | { ok: false; error: string }>
+    /** Browsers found on this Mac that can be imported from. */
+    sources(): Promise<OwnerSource[]>
+    profiles(source?: BrowserSourceId): Promise<OwnerProfile[]>
+    run(profile: string, want: OwnerWant, source?: BrowserSourceId): Promise<{ ok: true; counts: OwnerCounts; skipped: number } | { ok: false; error: string }>
     onProgress(cb: (step: keyof OwnerWant) => void): () => void
     status(): Promise<OwnerCounts & { importedAt: number }>
     removeAll(): Promise<void>
@@ -2158,7 +2271,7 @@ export interface DesktopApi {
     /** Does the page in this Browser tab show a sign-in form (true or false; main looks, the page's text never leaves it). */
     loginForm(guestId: number): Promise<boolean>
     /** Brings only this page's site (its cookies and saved logins) from a Chrome profile. Owner gesture; main reads the page's address itself. */
-    runSite(guestId: number, profile: string): Promise<{ ok: true; cookies: number; passwords: number } | { ok: false; error: string }>
+    runSite(guestId: number, profile: string, source?: BrowserSourceId): Promise<{ ok: true; cookies: number; passwords: number } | { ok: false; error: string }>
     sites(query: string): Promise<OwnerSite[]>
     /** The bookmarks-bar items only, in Chrome's order (the Open box's favorites). Empty until a Bookmarks import that carries the bar flag. */
     favorites(): Promise<OwnerSite[]>
@@ -2201,7 +2314,7 @@ export interface DesktopApi {
   openInEditor(file: string, editor?: 'cursor' | 'vscode' | 'vscode-insiders' | 'vscodium' | 'trae' | 'windsurf' | 'zed' | 'xcode' | 'finder' | 'terminal', pos?: { line: number; column?: number }): Promise<'vscode' | 'cursor' | 'default' | false>
   /** Open a file with the operating system's default app. Desktop only. */
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
-  openPrivacyPane(pane: ImsgPane): Promise<void>
+  openPrivacyPane(pane: ImsgPane | 'screen' | 'accessibility'): Promise<void>
   /** First-run permissions: mic, notifications and Full Disk Access ('granted' off macOS). */
   perms?: {
     status(): Promise<PermsStatus>
@@ -2221,6 +2334,8 @@ export interface DesktopApi {
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
   /** Focus moved into or out of an <iframe> of this window (canvas, html preview): main then forwards the app's shortcuts a frame would swallow (main/appKeys.ts). */
+  /** The effective keybindings (id -> chord): main forwards these from pages and shows them in the menu. */
+  setChords?(chords: Record<string, string>): void
   frameFocus?(inFrame: boolean): void
   /** Open a doc/canvas/file in its own window (one per item; focuses it if open). Desktop only. */
   popOut?(item: PopOutItem): Promise<void>
@@ -2232,6 +2347,10 @@ export interface DesktopApi {
   onWindowHidden?(cb: () => void): () => void
   /** macOS native full screen entered or left (the window's traffic lights go away). Fires once on load if already full screen. Returns an unsubscribe. */
   onFullScreen?(cb: (on: boolean) => void): () => void
+  /** Cmd+Q was pressed once: show the 'Hold ⌘Q to quit' hint. */
+  onQuitHint?(cb: () => void): () => void
+  /** A coding note delivered as an in-app toast (Settings > Coding): the target to open and the words. */
+  onCodeToast?(cb: (t: { target: string; text: string }) => void): () => void
   /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */
   touchid?: {
     available(): Promise<boolean>
@@ -2245,6 +2364,18 @@ export interface DesktopApi {
   meetings?: MeetingsDesktopApi
   /** Ask the main process to re-read which plugins are enabled. */
   pluginsRefresh?(): Promise<void>
+  /** SnapShots: capture another app's frontmost window into the active draft. Desktop only. */
+  snapShot?: {
+    getSettings(): Promise<SnapShotSettings>
+    setSettings(patch: Partial<SnapShotSettings>): Promise<{ ok: true; settings: SnapShotSettings } | { ok: false; error: string; settings: SnapShotSettings }>
+    /** Capture now, as the shortcut does. */
+    capture(): Promise<SnapShotResult>
+    /** Which grants are held (macOS; true elsewhere). */
+    permissions(): Promise<{ screen: boolean; accessibility: boolean }>
+    onCapture(cb: (c: SnapShotCapture) => void): () => void
+    /** A shortcut press that could not capture (permission, no window). */
+    onError(cb: (message: string) => void): () => void
+  }
   /** Global shortcuts: the quick-entry window and its shortcut. */
   shortcuts: {
     getQuick(): Promise<string>
@@ -2620,7 +2751,22 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   /** The owner trusts this project: a session they start in it defaults to Act on its own (sending as you, payments and saved secrets still ask). Default off. */
   trusted?: boolean
   /** Run the project file's (.tabs/project.json) setup and settle actions by themselves for sessions the owner starts. Default off: the file is repo content. */
-  projectScripts?: boolean }
+  projectScripts?: boolean
+  /** Project settings (Settings > Projects): how the project looks in lists and pickers. Colour is one of PROJECT_COLORS; icon is an emoji or a name from PROJECT_ICONS; iconImage is a path inside the folder. Absent = a monogram, or the folder's own favicon. */
+  color?: string; icon?: string; iconImage?: string
+  /** Pinned projects sort first in pickers; archived ones leave the pickers (their sessions stay). */
+  pinned?: boolean; archived?: boolean
+  /** Overrides Settings > Group checkouts for this project (SIDEBAR_GROUPINGS). */
+  grouping?: 'repository' | 'path' | 'separate'
+  /** GitHub: the gh login this repo's pull request work and its sessions' `gh` act as. The token is read from gh at each use and never stored. Absent = the owner-wide login for the repo's owner, else the active one. */
+  ghUser?: string }
+/** The 18 project colours (a name each, so the Settings page uses a select) and the icons a project may use besides an emoji. */
+export const PROJECT_COLORS = ['red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose', 'slate'] as const
+export const PROJECT_ICONS = ['folder', 'code', 'globe', 'cube', 'branch', 'bell', 'check', 'pin'] as const
+/** A named, coloured group of coding sessions: across projects and computers. */
+export interface CodeGroup { id: string; name: string; color: string; createdAt: number; pinnedAt?: number }
+/** How the Sessions list groups project folders: checkouts of one repository as one project, by folder path, or never merged. */
+export const SIDEBAR_GROUPINGS = ['repository', 'path', 'separate'] as const
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2634,6 +2780,10 @@ export interface CodePermissions {
 export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'auto', allowedTools: [], skipPermissions: false, agentDecides: true }
 export interface CodeConfig {
   repos: CodeRepo[]
+  /** GitHub: which gh login acts for a repository owner (lower-case owner -> login). A repo's own `ghUser` wins. */
+  ghOwners?: Record<string, string>
+  /** Source-control providers switched off ("offer when adding or publishing"). */
+  forgesOff?: CodeForge[]
   /** Where scratch sessions get their folders (absolute; never inside the data root or a secret folder). Default ~/boathouse-scratch. */
   scratchRoot?: string
   /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
@@ -2658,10 +2808,18 @@ export interface CodeConfig {
   autoCleanup?: boolean
   /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
   autoPull?: boolean
+  /** Minutes between background fetches of each open session's folder (so "behind" stays fresh): 1, 5 (default), 15, 30, 60, or 0 for never. */
+  fetchMinutes?: number
   /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */
   commitStyle?: 'repo' | 'conventional'
   /** Extra writing instructions for those messages (max 500 characters). */
   commitNotes?: string
+  /** The model that writes commit messages and PR text, `<provider>:<id>`. Default: the background model. */
+  writerModel?: string
+  /** How a new task branch is named: 'static' (default) prefix + title, 'semantic' the background model adds feat/ or fix/, 'custom' it names the branch by `branchNotes`. */
+  branchNaming?: 'static' | 'semantic' | 'custom'
+  /** Naming instructions for 'custom' (max 500 characters). */
+  branchNotes?: string
   /** More Claude Code deny rules (rule syntax, e.g. `Bash(rm -rf *)`), added to Tabs's fixed list on every session. */
   denyRules?: string[]
 }
@@ -2721,9 +2879,11 @@ export interface CodePage { id: string; kind: 'web' | 'preview'; title: string; 
 export const CODE_NOTICE_KINDS = ['offline', 'restarting', 'crashed', 'failed', 'info'] as const
 export interface CodeNotice { kind: (typeof CODE_NOTICE_KINDS)[number]; /** Plain words, already cleaned of secrets. */ text: string; /** The computer it is about (its label). */ machine?: string; at: number }
 /** A pull request linked to a coding session by hand (the one Tabs opened rides `result.pr`). `watch`: poll it and wake the session's Bots on a failed check, a new comment or review, or a conflict (Settings-free, off until switched on). */
-export interface CodeLinkedPr { url: string; watch?: boolean }
+export interface CodeLinkedPr { url: string; watch?: boolean; /** Last read of the change request (set when linked and by the watch): shown in the header, the Details panel and the session list. */ number?: number; state?: 'open' | 'merged' | 'closed'; checks?: 'pending' | 'passed' | 'failed' | 'none' | 'unknown'; title?: string }
 /** One source-control provider for Settings: its CLI and whether it can open and read change requests from here. `problem` absent = ready. */
-export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub only so far). */ watch: boolean }
+export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub, GitLab, Azure DevOps and Forgejo; Bitbucket has no CLI). */ watch: boolean; /** CI logs and re-run through the Bot's code_pr tool (GitHub and GitLab). */ ci: boolean; /** Off = this provider is not offered when a PR is opened or a repo's host is picked. Default on. */ offer: boolean; /** GitHub only: the signed-in gh logins, to choose one per repository owner. */ accounts?: string[] }
+/** The provider list for Settings plus the GitHub owners of the owner's repos (for the per-owner account choice). */
+export interface CodeForgesInfo { forges: CodeForgeStatus[]; owners: string[] }
 export interface CodeSession {
   /** Suspended for being stale (idle past the owner's limit): its process exited cleanly, the record and transcript stay, and the next message resumes it. */
   sleepingAt?: number
@@ -2742,11 +2902,19 @@ export interface CodeSession {
   branch?: string
   /** Pull requests linked by hand, with their watch switch. */
   linkedPrs?: CodeLinkedPr[]
+  /** The PR Tabs opened or found for the session, dismissed from its list by the owner (the url). */
+  dismissedPrs?: string[]
   title: string
   prompt: string
   model?: string
   /** The thinking effort set for it (Claude Code and Codex), once one was picked or asked for in words. */
   effort?: string
+  /** Fast mode (Claude Code) or the fast service tier (Codex). */
+  fast?: boolean
+  /** Claude Code: every owner message goes out with "Ultrathink:" in front. */
+  ultrathink?: boolean
+  /** It started on the fallback model because `from`'s plan was out of usage until `until`. */
+  usingFallback?: { from: string; until?: number }
   source: Initiator
   /** Who opened it. 'agent' for tools, pick-repo, and routines. 'user' only when the owner attached or opened it. Old records omit it and read as 'agent'. It does not lock input. */
   origin?: 'user' | 'agent'
@@ -2805,11 +2973,29 @@ export interface CodeSession {
   queued?: number
   /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */
   forkedFrom?: CodeLink & { turn?: number }
+  /** A side chat (sidechat.ts): the session it was asked from. It shares that session's folder, starts from its record, is hidden from the sessions list and is listed in the parent's Lineage. */
+  sideOf?: CodeLink
+  /** When this fork or side chat's reply was last merged back into the session it came from. */
+  mergedBackAt?: number
   /** A scratch session (codeScratch.ts): `cwd` is a fresh git-init'd folder with no remote and no project; `repoId` is SCRATCH_REPO. Gone once turned into a project. */
   scratch?: true
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
   pinnedAt?: number
+  /** Where a pinned session sits among the pinned ones (0 first), set by dragging; absent = newest pin first. */
+  pinOrder?: number
+  /** The thread group it belongs to (CodeGroup.id). */
+  groupId?: string
   settledAt?: number
+  /** Hidden from the lists until then (SNOOZE_FOREVER: until woken by hand). It keeps working; it wakes early when it asks for the owner, fails or gets a message. */
+  snoozedUntil?: number
+  /** Set when a snooze ended: the row shows a Woke pill until the owner opens it. */
+  wokeAt?: number
+  /** Out of the lists and search; refuses new messages (from anyone) until unarchived. */
+  archivedAt?: number
+  /** 'never': automatic settling skips this session. */
+  autoSettle?: 'never'
+  /** Unread: set when a turn finishes, fails or asks for the owner (or by Mark as unread); cleared when the owner opens the session or marks it read. Kept on the server so every device agrees. */
+  unreadAt?: number
   /** The browser pages this live session has open. Only the session route's owner answer carries it; never the list, never a paired device. */
   pages?: CodePage[]
   /** What Claude Code reported it offers (models, commands, agents, MCP servers, tools): codeClaude.ts. */
@@ -2915,7 +3101,7 @@ export interface CodeCardData {
   discarded?: boolean
   mergedLocally?: boolean
 }
-export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; error?: string }
+export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; /** A turn diff: this file came in with a pull, merge or rebase, not from the turn's own edits. */ brought?: boolean; error?: string }
 /** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
 export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
 export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number }
@@ -2995,6 +3181,8 @@ export * from './codeMode.js'
 export * from './codeCommands.js'
 export * from './codeScratch.js'
 export * from './codeNote.js'
+export * from './codeRowLayout.js'
+export * from './codeSnooze.js'
 export * from './noticeClass.js'
 export * from './engineProfiles.js'
 
@@ -3026,3 +3214,4 @@ export interface CodeBrowseRes { path: string; parent?: string; home: string; di
 /** A Tabs server on another computer this server is linked to (`GET /api/claude-code/peers`). It owns the sessions started there; this server lists, starts, steers and stops them through it. Never carries the token. */
 export interface CodePeer { id: string; name: string; url: string; online: boolean; pairedAt: number; lastOkAt?: number; error?: string; /** The computer that server runs on. */ machineId?: string; machineLabel?: string; sessions?: number }
 export * from './sseDelta.js'
+export * from './browsersources.js'

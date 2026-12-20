@@ -152,6 +152,29 @@ function checkRedirect(uri: unknown): string {
   return u.toString()
 }
 
+/**
+ * Client ID Metadata Documents (draft-ietf-oauth-client-id-metadata-document-00, the MCP authorization spec's second registration choice): the client_id IS an https URL the
+ * authorization server fetches. The URL needs a path and no fragment, credentials, query or dot segments. Empty means off; anything else that is not valid is refused
+ * (the owner set it on purpose, so a typo is told, not skipped). UNVERIFIED: Tabs has no public host yet, so no real server has fetched a document from it.
+ */
+export function cimdClientId(raw: unknown): string | undefined {
+  const t = typeof raw === 'string' ? raw.trim() : ''
+  if (!t) return undefined
+  let u: URL
+  try { u = new URL(t) } catch { throw new Error('The client metadata URL is not a valid URL') }
+  if (t.length > 2048 || u.protocol !== 'https:' || u.username || u.password || u.hash || u.search || /[#?]/.test(t) || u.pathname === '/' || /\/\.\.?(\/|$)/.test(t) || /%2e|%2f|%5c/i.test(t)) throw new Error('The client metadata URL must be an https URL with a path, and no query, fragment, login or . and .. segments')
+  return u.href
+}
+
+/** The JSON the metadata URL must serve (Content-Type application/json, no login). Loopback redirects without a port: RFC 8252 lets the server accept any port, as Tabs listens on a random one. */
+export function cimdDocument(clientId: string): Record<string, unknown> {
+  return {
+    client_id: clientId, client_name: 'Tabs', application_type: 'native',
+    redirect_uris: ['http://127.0.0.1/callback', 'http://[::1]/callback'],
+    grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none',
+  }
+}
+
 export interface StartOpts { serverUrl: string; redirectUri: unknown; clientId?: string; clientSecret?: string; scope?: string; rec?: McpServer }
 
 /** Discovery, registration (pre-registered client, else dynamic registration as a native app), PKCE and `resource`. Returns the page the owner's browser opens. */
@@ -162,9 +185,11 @@ export async function startSignIn(ctx: Ctx, o: StartOpts): Promise<string> {
   const d = await discover(o.serverUrl, hint ?? {})
   const scope = o.scope ?? d.scope
   let client: OAuthClientInformationMixed
+  const cimd = cimdClientId(ctx.settings.pluginSetting('mcp', 'clientMetadataUrl')) // owner-only setting, empty by default
+  // order: a client id the owner typed, then the metadata document (only when the server says it fetches them), then dynamic registration
   if (o.clientId) client = { client_id: o.clientId, ...(o.clientSecret ? { client_secret: o.clientSecret } : {}) }
+  else if (cimd && (d.meta as { client_id_metadata_document_supported?: unknown }).client_id_metadata_document_supported === true) client = { client_id: cimd }
   else if (d.meta.registration_endpoint) {
-    // ponytail: Client ID Metadata Documents come when the owner publishes a client-metadata URL; until then dynamic registration
     client = await registerClient(d.asUrl, {
       metadata: d.meta, scope, fetchFn: guardedFetch(localHostsFor(o.serverUrl)),
       clientMetadata: { client_name: 'Tabs', redirect_uris: [redirectUri], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', application_type: 'native' } as never,
@@ -194,7 +219,7 @@ export async function finishSignIn(ctx: Ctx, cb: Callback): Promise<{ ticket?: s
   rememberSecret(t.access_token)
   if (t.refresh_token) rememberSecret(t.refresh_token)
   const secret: Secret = { asUrl: p.d.asUrl, client: p.client, tokens: { access: t.access_token, refresh: t.refresh_token, exp: Date.now() + (t.expires_in ?? 3600) * 1000 } }
-  const prev = p.rec ? (ctx.store<McpServer>('mcp_servers').get(p.rec)?.oauth) : undefined
+  const prev = p.rec ? recs(ctx, p.rec).get(p.rec)?.oauth : undefined
   const granted = t.scope ?? p.scope
   const oauth: McpOAuth = { issuer: p.d.meta.issuer, resource: p.d.resource, ...(granted ? { scope: granted } : {}), ...(p.stepUp ? { stepUps: (prev?.stepUps ?? 0) + 1 } : {}), signedInAt: Date.now(), sealed: seal(ctx.cfg.dataRoot, JSON.stringify(secret)) }
   return { serverUrl: p.serverUrl, oauth, secret, rec: p.rec }
@@ -219,15 +244,17 @@ export function parked(ctx: Ctx, ticket: unknown, serverUrl: string, take = fals
 // ---- using and refreshing tokens ----
 const secretOf = (ctx: Ctx, o: McpOAuth): Secret => JSON.parse(open(ctx.cfg.dataRoot, o.sealed)) as Secret
 const flights = new CtxWeakMap<Map<string, Promise<string>>>()
-const recs = (ctx: Ctx) => ctx.store<McpServer>('mcp_servers')
+/** Sign-in records live in `mcp_servers`; a coding-session server (plugins/code-mcp, ids `cm-…`) keeps its own in `code_mcp_servers`. Both carry id, name, url and oauth. */
+export const CODE_MCP_PREFIX = 'cm-'
+const recs = (ctx: Ctx, id = '') => ctx.store<McpServer>(id.startsWith(CODE_MCP_PREFIX) ? 'code_mcp_servers' : 'mcp_servers')
 function mark(ctx: Ctx, id: string, patch: Partial<McpOAuth>): void {
-  const cur = recs(ctx).get(id)
-  if (cur?.oauth) recs(ctx).put({ ...cur, oauth: { ...cur.oauth, ...patch } })
+  const cur = recs(ctx, id).get(id)
+  if (cur?.oauth) recs(ctx, id).put({ ...cur, oauth: { ...cur.oauth, ...patch } })
 }
 
 /** The access token for a server, refreshed when it is about to expire. One refresh at a time per server (the refresh token rotates); the new pair replaces the old in one write. */
 export function bearer(ctx: Ctx, id: string, force = false): Promise<string> {
-  const rec = recs(ctx).get(id)
+  const rec = recs(ctx, id).get(id)
   if (!rec?.oauth) return Promise.reject(new Error('This server has no sign-in'))
   if (rec.oauth.needs === 'signin') return Promise.reject(new Error(`${rec.name} needs you to sign in again`))
   const s = secretOf(ctx, rec.oauth)
@@ -243,6 +270,15 @@ export function bearer(ctx: Ctx, id: string, force = false): Promise<string> {
   return p
 }
 
+/** The stored access token when it is good for `lead` more ms; no refresh, no await (a session start is synchronous). */
+export function liveToken(ctx: Ctx, id: string, lead = 60_000): string | undefined {
+  const rec = recs(ctx, id).get(id)
+  const t = rec?.oauth && !rec.oauth.needs ? secretOf(ctx, rec.oauth).tokens : undefined
+  if (!t || t.exp - lead <= Date.now()) return undefined
+  rememberSecret(t.access)
+  return t.access
+}
+
 async function refresh(ctx: Ctx, id: string, rec: McpServer, s: Secret): Promise<string> {
   const o = rec.oauth!
   if (!s.tokens?.refresh) { mark(ctx, id, { needs: 'signin' }); throw new Error(`${rec.name} needs you to sign in again`) }
@@ -254,8 +290,8 @@ async function refresh(ctx: Ctx, id: string, rec: McpServer, s: Secret): Promise
     rememberSecret(t.access_token)
     if (t.refresh_token) rememberSecret(t.refresh_token)
     const next: Secret = { ...s, tokens: { access: t.access_token, refresh: t.refresh_token ?? s.tokens.refresh, exp: Date.now() + (t.expires_in ?? 3600) * 1000 } } // a rotated refresh token replaces the old one
-    const cur = recs(ctx).get(id)
-    if (cur?.oauth) recs(ctx).put({ ...cur, oauth: { ...cur.oauth, sealed: seal(ctx.cfg.dataRoot, JSON.stringify(next)) } })
+    const cur = recs(ctx, id).get(id)
+    if (cur?.oauth) recs(ctx, id).put({ ...cur, oauth: { ...cur.oauth, sealed: seal(ctx.cfg.dataRoot, JSON.stringify(next)) } })
     return t.access_token
   } catch (e) {
     // a refused or rotated-away refresh token cannot work again; a network error can
@@ -279,7 +315,7 @@ export function authFetch(ctx: Ctx, id: string): FetchLike {
     if (res.status === 401) { void res.body?.cancel(); res = await send(true) }
     if (res.status === 403) {
       const w = extractWWWAuthenticateParams(res)
-      const o = recs(ctx).get(id)?.oauth
+      const o = recs(ctx, id).get(id)?.oauth
       if (w.error === 'insufficient_scope' && o) mark(ctx, id, { needs: 'scope', want: union(o.want ?? o.scope, w.scope) })
     }
     return res
@@ -300,7 +336,7 @@ export async function signOut(ctx: Ctx, rec: McpServer): Promise<void> {
   if (!rec.oauth) return
   const s = secretOf(ctx, rec.oauth)
   await revoke(s, rec)
-  recs(ctx).put({ ...rec, oauth: { ...rec.oauth, needs: 'signin', sealed: seal(ctx.cfg.dataRoot, JSON.stringify({ ...s, tokens: undefined })) } })
+  recs(ctx, rec.id).put({ ...rec, oauth: { ...rec.oauth, needs: 'signin', sealed: seal(ctx.cfg.dataRoot, JSON.stringify({ ...s, tokens: undefined })) } })
 }
 
 /** RFC 7009 at the issuer's revocation endpoint, refresh token first. Never throws: removal must not hang on a dead server. */

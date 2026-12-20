@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { codeCommands, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
+import { codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
 import { errText } from '../api'
 import { revalidateStartCoding, startConfig, startEngines } from '../lib/startCoding'
 import { useCell } from '../lib/swrCell'
@@ -10,7 +10,7 @@ import { codeApi } from '../plugins/claude-code/api'
 import { EnvPicker } from '../plugins/claude-code/EnvPicker'
 import { hereMachineId, useFolderPicker } from '../plugins/claude-code/FolderBrowser'
 import { useCodeMachines } from '../plugins/claude-code/useCodeMachines'
-import { chooseMachine, reposOn } from '../lib/codeMachines'
+import { chooseMachine, forPicker, reposOn } from '../lib/codeMachines'
 import { tabApi } from '../plugins/claude-code/tab/api'
 import { AttachStrip, mentionAt, Picker, useAttach, type AttachIo, type Row } from '../plugins/claude-code/tab/ComposerExtras'
 import { startEngineId } from '../lib/startEngine'
@@ -23,6 +23,8 @@ import { Icon, type IconName } from './icons'
 import { AddProjectDialog, type AddProjectMode } from './AddProjectDialog'
 import { CcOptionsToggle, CcStartOptions, checkCc, EMPTY_CC, toCcOptions, useCcCaps, type CcForm } from './CcStartOptions'
 import { scoped } from '../lib/workspace'
+import { groupName, samePick, startVariant, toggleExtra, type Pick } from '../lib/sendVariants'
+import { showToast } from '../lib/toast'
 import type { OpenItem } from '../lib/stage'
 import '../plugins/claude-code/tab/tab.css'
 import './modelpicker.css'
@@ -44,6 +46,9 @@ export function primeStartBox(o: { repoId: string; engine: string; botId?: strin
   const p = load()
   keep({ ...p, repoId: o.repoId, engine: o.engine, engineBot: o.botId, ...(o.mode ? { mode: o.mode } : {}), models: { ...p.models, ...(o.model ? { [o.engine]: o.model } : {}) } })
 }
+/** ⌘K > "New session in <project>": the start box opens on that project (or the scratch folder, `scratch`). */
+export const pickStartRepo = (repoId: string): void => keep({ ...load(), repoId })
+const DRAFT_KEY = 'boathouse.start-draft'
 const WORKSPACES = [{ value: 'current', label: 'Current checkout' }, { value: 'new', label: 'New worktree' }]
 /** A fresh id the start page's files are staged under (the server's STAGE pattern). */
 const newStage = (): string => `st-${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')}`
@@ -79,7 +84,7 @@ function PlusMenu({ items }: { items: MenuEntry[] }) {
 }
 
 /** Engine rail + model list in the chat composer's picker card (modelpicker.css); Claude Code adds a thinking-effort row. The trigger reads `<model> <effort> ⌄`. */
-function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, onEffort, onSetup }: { engines: CodeEngineView[]; engine: CodeEngineView; model: string | undefined; effort: StartEffort | undefined; open: boolean; setOpen(v: boolean): void; onPick(engine: string, model: string): void; onEffort(e: StartEffort | undefined): void; onSetup(): void }) {
+function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, onEffort, onSetup, extras, onExtra }: { extras: readonly Pick[]; onExtra(engine: string, model: string): void; engines: CodeEngineView[]; engine: CodeEngineView; model: string | undefined; effort: StartEffort | undefined; open: boolean; setOpen(v: boolean): void; onPick(engine: string, model: string): void; onEffort(e: StartEffort | undefined): void; onSetup(): void }) {
   const [rail, setRail] = useState(engine.id)
   const [q, setQ] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
@@ -91,13 +96,14 @@ function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, o
   const toggle = () => { setRail(engine.id); setQ(''); setOpen(!open) }
   const pick = (e: CodeEngineView, id: string) => { onPick(e.id, id); setOpen(false) }
   const name = cur && cur.label !== 'Default' ? cur.label : engine.label // "Default" alone says nothing: the engine's name does
-  const label = `${engine.label}${engine.preview ? ' (Preview)' : ''} · ${cur?.label ?? 'Default'}${effort ? ` · ${cap(effort)}` : ''}`
+  const label = `${engine.label}${engine.preview ? ' (Preview)' : ''} · ${cur?.label ?? 'Default'}${effort ? ` · ${cap(effort)}` : ''}${extras.length ? ` and ${extras.length} more` : ''}`
   return (
     <span className="mp">
       <Tip label={label} side="top">
         <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger composer-chip ncs-engine${open ? ' on' : ''}`} aria-label={`Engine and model: ${label}`} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <span className="mp-name truncate">{name}</span>
           {effort && <span className="ncs-effort-v">{cap(effort)}</span>}
+          {!!extras.length && <span className="ncs-effort-v" data-testid="ncs-extras">+{extras.length}</span>}
           <Icon name="chevron" size={11} />
         </Button>
       </Tip>
@@ -119,8 +125,8 @@ function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, o
             {shown.models.length > 6 && <input data-autofocus type="search" className="mp-search" placeholder="Search models" aria-label="Search models" value={q} onChange={(e) => setQ(e.target.value)} />}
             <div id={`${uid}-list`} className="mp-list" role="listbox" aria-label="Models">
               {rows.map((m) => (
-                <div key={m.id} role="option" aria-selected={shown.id === engine.id && m.id === model} className="mp-opt" tabIndex={0} onClick={() => pick(shown, m.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(shown, m.id) } }}>
-                  <span className={`mp-radio${shown.id === engine.id && m.id === model ? ' on' : ''}`} aria-hidden="true">{shown.id === engine.id && m.id === model && <Icon name="check" size={12} />}</span>
+                <div key={m.id} role="option" aria-selected={(shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id }))} className="mp-opt" tabIndex={0} title="Shift-click to also send the same prompt to this model" onClick={(e) => (e.shiftKey && shown.ready ? onExtra(shown.id, m.id) : pick(shown, m.id))} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (e.shiftKey && shown.ready) onExtra(shown.id, m.id); else pick(shown, m.id) } }}>
+                  <span className={`mp-radio${(shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id })) ? ' on' : ''}`} aria-hidden="true">{((shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id }))) && <Icon name="check" size={12} />}</span>
                   <span className="mp-opt-name">{m.label}</span>{m.isDefault && m.label !== 'Default' && <span className="mp-def">Default</span>}
                 </div>
               ))}
@@ -177,9 +183,11 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const [pickedWt, setPickedWt] = useState<string | undefined>(undefined) // an existing worktree's path: start there instead of making one
   const [wts, setWts] = useState<{ path: string; branch?: string }[]>([])
   const [withBot, setWithBot] = useState('none') // "With: <Bot>": nobody unless the owner picks one; not remembered
-  const [text, setText] = useState('')
+  const [text, setText] = useState(() => { try { return localStorage.getItem(scoped(DRAFT_KEY)) ?? '' } catch { return '' } }) // a draft survives switching away; a start clears it
+  useEffect(() => { try { if (text) localStorage.setItem(scoped(DRAFT_KEY), text.slice(0, 20_000)); else localStorage.removeItem(scoped(DRAFT_KEY)) } catch { /* private window: no draft kept */ } }, [text])
   const [caret, setCaret] = useState(0)
   const [plan, setPlan] = useState(false)
+  const [extras, setExtras] = useState<Pick[]>([]) // shift-clicked models: the same prompt goes to each, in its own session
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [pick, setPick] = useState(0)
@@ -213,7 +221,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     return () => { dead = true }
   }, [awayId, remoteTick])
   const engines = useMemo(() => (awayId ? (theirs?.id === awayId ? theirs.list : (serverEngines ?? []).filter((e) => e.id === 'claude-code')) : serverEngines), [awayId, theirs, serverEngines]) // until it answers (or when it cannot): Claude Code, which runs there as is
-  const repos = cfg ? (machineId ? reposOn(cfg.repos, machineId, env.machines) : cfg.repos) : null
+  const repos = cfg ? forPicker(machineId ? reposOn(cfg.repos, machineId, env.machines) : cfg.repos) : null
   const folder = useFolderPicker(machine)
   useEffect(() => { void revalidateStartCoding() }, [])
   const loadErr = (!cfgC.value && cfgC.error) || (!engC.value && engC.error) || null
@@ -287,10 +295,12 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   }
 
   // "/" commands and skills, "@" files and projects (the session box's own Picker)
-  const found = useEngineCommands(repo?.id, engine?.id === 'claude-code')
+  const found = useEngineCommands(repo?.id, engine?.id)
   const all = useMemo(() => codeCommands(engine?.id, 'start', found), [engine?.id, found])
   const at = hush ? undefined : mentionAt(text, caret)
-  const sq = hush || at ? undefined : slashQuery(text)
+  const dollar = hush || at ? undefined : skillAt(text, caret) // the skill picker
+  const dollarHits = dollar ? rankSkills(found, dollar.query, settings.disabledSkills ?? []) : []
+  const sq = hush || at || dollar ? undefined : slashQuery(text)
   const cmds = sq !== undefined ? filterCommands(all, sq) : []
   useEffect(() => {
     if (!at || !repo) { setFiles(null); return }
@@ -303,21 +313,32 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     const q = at.query.toLowerCase()
     return [...(repos ?? []).filter((r) => r.label.toLowerCase().includes(q) && r.id !== repo?.id).slice(0, 5).map((r): Mention => ({ kind: 'repo', id: r.id, label: r.label })), ...(files ?? []).map((f): Mention => ({ kind: 'file', path: f }))]
   }, [at, repos, files, repo?.id])
-  const rows: Row[] = at ? mentions.map((m) => (m.kind === 'repo' ? { key: `repo:${m.id}`, label: `@${m.label}`, desc: 'Switch project' } : { key: m.path, label: m.path })) : cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc }))
-  const pickerOpen = !!(at ? mentions.length || files : cmds.length)
+  const rows: Row[] = dollar ? dollarHits.map((c) => ({ key: `skill:${c.name}`, label: `$${c.name}`, desc: c.desc })) : at ? mentions.map((m) => (m.kind === 'repo' ? { key: `repo:${m.id}`, label: `@${m.label}`, desc: 'Switch project' } : { key: m.path, label: m.path })) : cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc }))
+  const pickerOpen = !!(dollar ? dollarHits.length : at ? mentions.length || files : cmds.length)
   useEffect(() => { setPick(0); setHush(false) }, [text])
 
   const can = (!!text.trim() || !att.ids.length) && (!!repo || scratch) && !!engine && !busy && !att.busy // an empty box opens the folder idle; files need words to ride
-  const go = async (override?: string, confirm = false) => {
-    const body = (override ?? text).trim()
+  const go = async (override?: string, confirm = false, background = false) => {
+    const body = skillForEngine((override ?? text).trim(), engine?.id, found.filter((f) => f.source === 'skill').map((f) => f.name))
     if ((!body && att.ids.length) || (!repo && !scratch) || !engine || busy || att.busy) return
     if (ccOn && ccBad) { setCcOpen(true); setErr(CC_FIX); return }
     const ccOpts = ccOn ? toCcOptions(cc) : undefined
     setBusy(true); setErr(null)
     try {
-      const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(ccOpts ? { cc: ccOpts } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : existingWt ? { workspace: 'current' as const, worktreePath: existingWt.path } : { workspace }), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(att.ids.length ? { stage: stage.current, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
+      const once = (eng: string, mdl: string | undefined, decides: boolean | undefined, stg: string | undefined) => codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: eng, ...(mdl ? { model: mdl } : {}), ...(effort && eng === engine.id ? { effort } : {}), ...(ccOpts && eng === engine.id ? { cc: ccOpts } : {}), ...(!decides ? { mode } : {}), ...(scratch ? {} : existingWt ? { workspace: 'current' as const, worktreePath: existingWt.path } : { workspace }), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(stg && att.ids.length ? { stage: stg, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
+      const r = await once(engine.id, model, engine.decides, stage.current)
+      const others = extras.filter((x) => !samePick(x, { engine: engine.id, model }))
+      if (others.length) { // the same prompt to each picked model, each its own session (and worktree); the lot shown as one group in the sidebar. Files ride with the first session only.
+        const rest = await Promise.allSettled(others.map((x) => { const e = engines.find((y) => y.id === x.engine); return once(x.engine, x.model, e?.decides, undefined) }))
+        const ids = [r.id, ...rest.flatMap((x) => (x.status === 'fulfilled' ? [x.value.id] : []))]
+        try { const g = await codeApi.createGroup(groupName(body), 'blue'); await Promise.all(ids.map((id) => codeApi.setGroup(id, g.id))) } catch { /* the sessions run; only the grouping is missing */ }
+        const failed = rest.length + 1 - ids.length
+        if (failed) showToast(`${failed} of ${rest.length + 1} models did not start`)
+        setExtras([])
+      }
       set({ repoId: repo?.id ?? SCRATCH, engine: engine.id, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
-      onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
+      if (background) showToast(`Started ${r.title ?? 'a session'} in the background`, { action: { label: 'Open', run: () => onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title }) } }) // the box stays, ready for the next prompt
+      else onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
       setText(''); setPlan(false); setBusy(false); att.clear(); att.setNotice(null); stage.current = newStage() // the files went with the session
       setCc(EMPTY_CC); setCcOpen(false) // like Plan first, the options were for that start
     } catch (e) { setErr(errText(e)); setBusy(false); void revalidateStartCoding(true); setRemoteTick((t) => t + 1) } // a refused start (an engine that is no longer ready) also means the list shown was old: refresh it now
@@ -330,8 +351,17 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     else if (c.action === 'review') await go(reviewPrompt(arg))
     else if (c.action === 'help') { setText('/'); setCaret(1); focusBox() } // the menu is the list: every command with its line
     else if (c.action === 'send') await go(typed)
+    else if (c.action === 'skill') { setText(`$${c.name} `); setCaret(c.name.length + 2); focusBox() }
   }
   const choose = (i: number) => {
+    if (dollar) {
+      const k = dollarHits[i]
+      if (!k) return
+      const word = `$${k.name}`, c = dollar.start + word.length + 1
+      setText(`${text.slice(0, dollar.start)}${word} ${text.slice(caret)}`)
+      requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(c, c); setCaret(c) })
+      return
+    }
     if (at) {
       const m = mentions[i]
       if (!m) return
@@ -345,9 +375,9 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     if (!c.arg) { setText(''); void run(c, '', `/${c.name}`); return }
     setText(`/${c.name} `); setCaret(c.name.length + 2); requestAnimationFrame(() => box.current?.focus())
   }
-  const submit = () => {
+  const submit = (background = false) => {
     const cmd = resolveCommand(text, all)
-    if (cmd) void run(cmd.cmd, cmd.arg, text.trim()); else void go()
+    if (cmd) void run(cmd.cmd, cmd.arg, text.trim()); else void go(undefined, false, background)
   }
   const insertAt = (ch: '@' | '/') => {
     const el = box.current
@@ -407,7 +437,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
       <div className="ncs-card" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const files = !machine || machine.server ? dropFolders(e) : Array.from(e.dataTransfer.files); if (files.length) take(files) }}>
         {folder.dialog}
         {dlg && <AddProjectDialog mode={dlg} repoId={repo?.id} onClose={() => setDlg(null)} onDone={(out) => { setDlg(null); if (out) { setCfg(out); set({ repoId: out.repoId }) } setErr(null) }} />}
-        {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and projects' : 'Commands'} testid={at ? 'ncs-files' : 'ncs-slash'} />}
+        {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={dollar ? 'Skills' : at ? 'Files and projects' : 'Commands'} testid={at ? 'ncs-files' : 'ncs-slash'} />}
         <textarea ref={box} aria-label="Coding request" rows={2} value={text} maxLength={50_000} placeholder="Plan, Build, / for skills, @ for context" disabled={busy}
           onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart) }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
@@ -418,7 +448,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
               if ((e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) || e.key === 'Tab') { e.preventDefault(); choose(pick); return }
             }
             if (pickerOpen && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setHush(true); return }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (hasContent) submit() } // Enter on an empty box does nothing; the button opens the folder idle
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (hasContent) submit(!!startVariant(e, /Mac|iPhone|iPad/.test(navigator.platform))) } // Enter on an empty box does nothing; the button opens the folder idle
           }} />
         <AttachStrip items={att.items} onRemove={att.remove} />
         {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
@@ -428,11 +458,11 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         <div className="ncs-bar">
           <PlusMenu items={plusItems} />
           <span className="grow" />
-          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } })} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} />}
+          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } })} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} extras={extras} onExtra={(e, m) => setExtras((x) => toggleExtra(x, { engine: engine.id, model }, { engine: e, model: m }))} />}
           {engine?.decides
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label="Agent decides what to ask"><Icon name="lock" size={14} /><span className="mode-text">Agent decides</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
-          <Button variant="primary" icon="send" className="ncs-send" aria-label="Start coding session" tip={hasContent ? 'Start (Enter)' : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
+          <Button variant="primary" icon="send" className="ncs-send" aria-label="Start coding session" tip={hasContent ? 'Start (Enter). ⌘Enter starts in the background' : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
         </div>
       </div>
       {ccOn && <CcOptionsToggle open={ccOpen} onToggle={() => setCcOpen((o) => !o)} form={cc} errors={ccErrs} controls={ccId} />}

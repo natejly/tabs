@@ -20,6 +20,7 @@ import { modeLevel, ownerWords, skipOn } from './startmode.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { ownWorktree, shipAllowed } from './ship.js'
 import { wholeCommandShown } from '@boathouse/protocol'
+import { answerFileIds, answerFileTail } from './answerfiles.js'
 import { briefOf, config, repoOf, sessions, type Rec } from './store.js'
 
 /** One verdict for the SDK's `canUseTool` and the TUI's PermissionRequest hook. */
@@ -45,7 +46,7 @@ const OPAQUE = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'sudo', 'doas', 'env
  * never remembered (empty list). Upgrade to destructive.parse argv matching if the ceiling bites.
  */
 export function allowKeys(toolName: string, input: Record<string, unknown>): string[] {
-  if (toolName === 'ExitPlanMode' || toolName === 'AskUserQuestion') return []
+  if (toolName === 'ExitPlanMode' || toolName === 'AskUserQuestion' || toolName.startsWith('mcp__acp__')) return [] // an ACP agent names its own tools: its label is not a thing to trust for the rest of the session
   if (toolName !== 'Bash') return [toolName]
   const cmd = typeof input.command === 'string' ? input.command : ''
   if (!cmd.trim() || /\$\(|`|>|<\(|(^|[^&])&([^&]|$)/.test(cmd)) return []
@@ -350,11 +351,13 @@ export const questionsWidget: WidgetType = {
   },
   actions: {
     answer: {
-      input: { answers: { type: 'string', max: 4000 } },
+      input: { answers: { type: 'string', max: 12_000 } },
       async run(ctx, w, input) {
         const d = w.body.data as QData
         const rows = collectAnswers(d, input)
-        const text = rows.map((a) => [...a.labels, ...(a.other ? [a.other] : [])].join(', '))
+        const files = answerFileIds(input.answers) // files the owner attached to an answer ride in its words
+        const plain = rows.map((a) => [...a.labels, ...(a.other ? [a.other] : [])].join(', '))
+        const text = rows.map((a, i) => plain[i] + (files[a.q.id] ? answerFileTail(ctx, d.sessionId, files[a.q.id]!) : ''))
         const f = waiters.get(w.entryId)
         if (f) f({ answers: text })
         else {
@@ -376,7 +379,7 @@ export const questionsWidget: WidgetType = {
             await relay(ctx, rec, w.entryId, d.resume.toolName, ok ? 'allow' : 'deny', ok ? `The owner approved "${d.resume.title}" while Tabs was restarting. Run it now and continue where you stopped.` : `The owner denied "${d.resume.title}". Continue without it, or ask again if it still matters.`)
           } else await relay(ctx, rec, w.entryId, 'AskUserQuestion', 'allow', `The owner answered your questions while Tabs was restarting:\n${rows.map((a, i) => `${a.q.question}: ${text[i]}`).join('\n')}\nContinue with these answers.`)
         }
-        return { state: 'done', note: [...new Set(text)].join(' / ').replace(/\s+/g, ' ').slice(0, 200) }
+        return { state: 'done', note: [...new Set(plain)].join(' / ').replace(/\s+/g, ' ').slice(0, 200) }
       },
     },
     dismiss: {

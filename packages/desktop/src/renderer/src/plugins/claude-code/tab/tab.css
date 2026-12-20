@@ -14,6 +14,8 @@
 .ct-model:hover:not(:disabled), .ct-model[aria-expanded='true'] { background: var(--surface-hover); }
 .ct-model:disabled { cursor: default; color: var(--text-3); }
 .ct-model:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+.ct-pr { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; }
+.ct-pr a { color: inherit; text-decoration: none; }
 .ct-actions { display: flex; align-items: center; gap: var(--s-1); margin-left: auto; flex: none; flex-wrap: nowrap; justify-content: flex-end; }
 .ct-actions > .btn, .ct-actions > .ui-btn { flex: none; }
 
@@ -237,3 +239,28 @@
 .rc-row { display: flex; justify-content: flex-end; gap: var(--s-2); }
 .rc-chip { max-width: 320px; }
 .rc-ref { font-family: var(--mono, ui-monospace, monospace); }
+.ct-sha { appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+.ct-sha:focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 2px; }
+.ct-picker { width: 340px; display: flex; flex-direction: column; gap: var(--s-2); }
+.ct-picker-q { width: 100%; height: 32px; padding: 0 var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--t-13); }
+.ct-picker-list { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; }
+.ct-picker-row[data-active] { background: var(--ui-hv); }
+.ct-picker-row .ct-picker-acts { display: none; gap: 2px; }
+.ct-picker-row:hover .ct-picker-acts, .ct-picker-row[data-active] .ct-picker-acts, .ct-picker-row:focus-within .ct-picker-acts { display: inline-flex; }
+.ct-picker-id, .ct-picker-now { color: var(--text-3); font-size: var(--t-12); }
+.ct-picker-none { padding: var(--s-2); color: var(--text-3); font-size: var(--t-13); }
+.ct-fallback { font-size: var(--t-12); color: var(--text-3); margin-left: var(--s-2); }
+.ct-fallback-use { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.skill-body { white-space: pre-wrap; max-height: 60vh; overflow: auto; margin: 0; }
+.rc-open { min-width: 0; text-align: left; }
+.rc-inline { width: 100%; min-height: 0; }
+.rc-chip { position: relative; }
+.rc-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rc-flash { animation: rc-flash 1.4s var(--ease-out, ease-out); }
+@keyframes rc-flash { from { background: var(--accent-soft, var(--surface-hover)); } to { background: transparent; } }
+/* "Reply to this response": shows under a reply on hover or focus. */
+.ct-text { position: relative; }
+.rc-reply { position: absolute; right: 0; bottom: 0; opacity: 0; transition: opacity var(--dur-snap, 160ms) var(--ease-out, ease-out); }
+.ct-text:hover .rc-reply, .ct-text:focus-within .rc-reply { opacity: 1; }
+/* A comment waiting for its send: a bar in the gutter beside the line. */
+.cd-line.rc-mark .cd-no, .cd-cell.rc-mark .cd-no { box-shadow: inset 3px 0 0 var(--accent); }

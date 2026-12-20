@@ -1,4 +1,4 @@
-import type { CodeLinkedPr, CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes, CodePrsRes } from '@boathouse/protocol'
+import type { CodeLinkedPr, CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes, CodePrsRes, CodeMergeBackRes, CodeProjectMoveReq, CodeSession } from '@boathouse/protocol'
 import { rawFetch, rawOk, req } from '../../../api'
 import { LONG_TIMEOUT_MS } from '../../../lib/net'
 
@@ -22,6 +22,14 @@ export const tabApi = {
   continueOn: (id: string, engine: CodeEngineId, model?: string, prompt?: string, profile?: string) => req<CodeHandoffRes>('POST', `${B}/${encodeURIComponent(id)}/continue`, { engine, ...(model ? { model } : {}), ...(profile && profile !== 'default' ? { profile } : {}), ...(prompt ? { prompt } : {}) }),
   /** A new worktree from the session's HEAD, or from the end of checkpoint `turn`. The original keeps running. */
   fork: (id: string, turn?: number) => req<CodeHandoffRes>('POST', `${B}/${encodeURIComponent(id)}/fork`, turn ? { turn } : {}),
+  /** A side chat of this session (owner only): a new session in the same folder that starts from its record; hidden from the list. */
+  side: (id: string, prompt: string) => req<CodeHandoffRes>('POST', `${B}/${encodeURIComponent(id)}/side`, { prompt }),
+  /** The fork's or side chat's last reply goes into the session it came from. */
+  mergeBack: (id: string) => req<CodeMergeBackRes>('POST', `${B}/${encodeURIComponent(id)}/merge-back`, {}),
+  /** An idle session continues in another project's folder, or in a scratch folder (`scratch`). */
+  moveProject: (id: string, to: CodeProjectMoveReq) => req<{ session: CodeSession }>('POST', `${B}/${encodeURIComponent(id)}/project`, to),
+  /** Is the folder still there? (Check again.) */
+  folder: (id: string) => req<{ gone: boolean; cwd: string }>('GET', `${B}/${encodeURIComponent(id)}/folder`),
   addBot: (id: string, botId: string) => req<CodeBotsRes>('POST', `${B}/${encodeURIComponent(id)}/bots`, { botId }),
   removeBot: (id: string, botId: string) => req<CodeBotsRes>('DELETE', `${B}/${encodeURIComponent(id)}/bots/${encodeURIComponent(botId)}`),
   /** Owner-only answers. A Claude plan settles the waiting ask; any other plan sends a message to the session. */
@@ -29,7 +37,7 @@ export const tabApi = {
   question: (id: string) => req<CodeQuestionCard | null>('GET', `${B}/${encodeURIComponent(id)}/question`),
   answerQuestion: (id: string, b: CodeQuestionAnswerReq) => req<{ ok: true }>('POST', `${B}/${encodeURIComponent(id)}/question`, b),
   /** Owner only: switch the session's model and/or effort. `now` = the engine took it at once, `next-turn` = from the next turn. A 409 says the engine cannot. */
-  setModel: (id: string, b: { model?: string; effort?: string }) => req<{ applied: 'now' | 'next-turn'; model?: string; effort?: string }>('POST', `${B}/${encodeURIComponent(id)}/model`, b),
+  setModel: (id: string, b: { model?: string; effort?: string; fast?: boolean; ultrathink?: boolean }) => req<{ applied: 'now' | 'next-turn'; model?: string; effort?: string; fast?: boolean; ultrathink?: boolean }>('POST', `${B}/${encodeURIComponent(id)}/model`, b),
   /** Owner only: change the mode an owner-started session runs at (its `startMode`). */
   setMode: (id: string, mode: CodeMode) => req<{ startMode: CodeMode }>('PATCH', `${B}/${encodeURIComponent(id)}/mode`, { mode }),
   send: (id: string, text: string, steer: boolean, extras?: CodeSendExtras) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { text, ...(steer ? { steer } : {}), ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}), ...(extras?.files?.length ? { files: extras.files } : {}), ...(extras?.sessions?.length ? { sessions: extras.sessions } : {}), ...(extras?.models?.length ? { models: extras.models } : {}), ...(extras?.prs?.length ? { prs: extras.prs } : {}) }),

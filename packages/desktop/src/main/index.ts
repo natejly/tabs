@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol, shell, type MenuItemConstructorOptions } from 'electron'
 import { appendToMenu, moveCloseAccelerator, type MenuTpl } from './menuLogic'
+import { menuTpl } from './menuTpl'
 import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell, withRtcStub } from './canvas'
 import { stopAll } from './control'
 import { installCrashReporting } from './crashes'
@@ -17,6 +18,7 @@ import type { Overlay } from './overlay'
 import { parseChatLink, parsePairLink } from './remote'
 import { joinNodes } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
+import { installSnapShot } from './snapShot'
 import { createQuickEntry } from './quick-entry'
 import { createPopOuts } from './popout'
 import { codingMainPlugin } from './codingPlugin'
@@ -26,7 +28,8 @@ import { logsDir } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { installWorkspace } from './workspaceMain'
 import { lifecycle, state } from './state'
-import { confirmQuitRunning } from './windowLifecycle'
+import { confirmQuitRunning, holdToQuit } from './windowLifecycle'
+import { showSplashWhenSlow, showStartupFailure } from './startupWindow'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
 import { startUpdater } from './updater'
@@ -79,6 +82,7 @@ app.on('browser-window-created', () => setTimeout(() => applyActivationPolicy(ap
 
 let mainWindow: BrowserWindow | null = null
 const quick = createQuickEntry()
+let snapShot: ReturnType<typeof installSnapShot> | null = null
 const popouts = createPopOuts({ onDock: (item) => dock(item) })
 const meetingsSlot: { overlay: Overlay | null; onClose: () => Promise<boolean> } = { overlay: null, onClose: async () => false }
 
@@ -234,8 +238,10 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     installWorkspace(() => mainWindow) // before ensureServer: it may need to ask
     const ready = ensureServer()
-    ready.catch((e) => console.error('[desktop] server:', e))
+    ready.catch((e) => { console.error('[desktop] server:', e); if (!e2e && !lifecycle.isQuitting) void showStartupFailure(e) })
+    if (!e2e) showSplashWhenSlow(ready)
     const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
+    snapShot = installSnapShot({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain() })
     installDownloads({ handle: ipc.handle, getWindow: () => mainWindow })
     installHtmlPages({ handle: ipc.handle, getWindow: () => mainWindow, appUrls: () => appOrigins(serverUrl()) }) // HTML files as web pages (htmlPages.ts)
     startBotRelay({ handle: ipc.handle, getWindow: () => mainWindow, ready })
@@ -276,6 +282,10 @@ if (!e2e && !app.requestSingleInstanceLock()) {
           { label: 'View Source', accelerator: 'CmdOrCtrl+Alt+U', registerAccelerator: false, click: web('source') },
           { label: 'JavaScript Console', accelerator: 'CmdOrCtrl+Alt+J', registerAccelerator: false, click: web('console') },
         ] }))
+      // Zoom is the page's, as Chrome's: Electron's own zoom roles resize the app, so they go and these step the front Browser tab (Chrome's list, per site). The accelerators work from anywhere in the window; with a page focused its own key handler runs first.
+      const viewItems = menu.items.find((i) => i.role?.toLowerCase() === 'viewmenu')?.submenu?.items ?? []
+      for (const i of viewItems) if (/^(zoomin|zoomout|resetzoom)$/i.test(i.role ?? '')) { i.visible = false; i.enabled = false }
+      appendToMenu(menu.items, 'viewMenu', sep, () => new MenuItem({ label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: web('zoom-reset') }), () => new MenuItem({ label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: web('zoom-in') }), () => new MenuItem({ label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: web('zoom-out') }))
       appendToMenu(menu.items, 'help', item('Report an Issue…', () => void shell.openExternal('https://github.com/natejly/tabs/issues/new')))
       const app0 = menu.items[0]?.submenu
       if (process.platform === 'darwin' && app0) { const at = app0.items.findIndex((i) => i.role === 'services'); app0.insert(Math.max(at, 1) - 0, new MenuItem({ label: 'Settings…', accelerator: 'CmdOrCtrl+,', registerAccelerator: false, click: () => navigate('settings') })) }
@@ -299,12 +309,16 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     // Cmd+W belongs to the renderer (it closes the open chat thread, never the window): Close Window moves to Cmd+Shift+W. Rebuilt from the live menu so the Dev mode and Reveal logs items above survive.
     const live = Menu.getApplicationMenu()
     if (live) {
-      const tpl = (it: MenuItem): MenuItemConstructorOptions => ({ role: it.role as MenuItemConstructorOptions['role'], type: it.type, label: it.label.replace(/Boathouse/g, 'Tabs'), accelerator: it.accelerator ?? undefined, registerAccelerator: it.registerAccelerator, enabled: it.enabled, visible: it.visible, checked: it.checked, click: it.role ? undefined : (it.click as MenuItemConstructorOptions["click"]), submenu: it.submenu ? it.submenu.items.map(tpl) : undefined })
+      const tpl = (it: MenuItem): MenuItemConstructorOptions => it.role === 'quit' && process.platform === 'darwin'
+        ? holdToQuit({ label: it.label.replace(/Boathouse/g, 'Tabs'), accelerator: it.accelerator ?? 'Command+Q', role: 'quit' }, { enabled: () => state.warnBeforeQuit && !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !quitState.signal, hint: () => mainWindow?.webContents.send('desktop:quitHint'), quit: () => app.quit() })
+        : menuTpl(it)
       Menu.setApplicationMenu(Menu.buildFromTemplate(moveCloseAccelerator(live.items.map(tpl) as MenuTpl[]) as MenuItemConstructorOptions[]))
     }
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll().catch(() => {}))
     const q = quick.start()
     if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
+    const sn = snapShot?.start()
+    if (sn && !sn.ok) console.error('[desktop] SnapShots shortcut:', sn.error)
     const shots = process.env.BOATHOUSE_SCREENSHOT
     // Screenshot runs must not supersede the owner's running daemon.
     if (!shots && !(process.env.BOATHOUSE_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
@@ -351,6 +365,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     clearTimeout(quitTimer)
     desktopPlugins.release()
     quick.release()
+    snapShot?.release()
     globalShortcut.unregisterAll()
     stopHeartbeat()
     stopDaemon()
