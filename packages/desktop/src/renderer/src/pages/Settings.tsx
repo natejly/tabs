@@ -138,7 +138,7 @@ export function Settings() {
                 <Button icon="plus" onClick={() => setEditor({})}>New Bot</Button>
               </SettingRow>
             </Sec>
-            <Sec title="Time and work"><TimezoneSection save={save} /><ResumeSetting /></Sec>
+            <Sec title="Time and work"><TimezoneSection save={save} /><PowerSection save={save} /><ResumeSetting /></Sec>
             </>
           )}
           {cur === 'appearance' && <Appearance save={save} />}
@@ -281,6 +281,20 @@ function PhoneAlertsSwitch({ save }: { save: Save }) {
 const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
 const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', LOCAL_ZONE])].sort()
 
+
+function PowerSection({ save }: { save: Save }) {
+  const { settings } = useApp()
+  return (
+    <>
+      <SettingRow setting="general.keep-awake" label="Keep this Mac awake while work runs" desc="Stops macOS suspending Tabs while a Bot or coding session is working. A closed lid still sleeps.">
+        <Switch checked={settings.keepAwake !== false} label="Keep this Mac awake while work runs" onChange={(v) => void save({ keepAwake: v })} />
+      </SettingRow>
+      <SettingRow setting="general.power-profile" label="Power profile" desc="Battery saver also pauses background indexing whenever the Mac is on battery.">
+        <Segmented<string> label="Power profile" value={settings.powerProfile ?? 'balanced'} options={[{ value: 'balanced', label: 'Balanced' }, { value: 'battery', label: 'Battery saver' }]} onChange={(v) => void save({ powerProfile: v as SettingsT['powerProfile'] })} />
+      </SettingRow>
+    </>
+  )
+}
 
 function TimezoneSection({ save }: { save: Save }) {
   const { settings, instance } = useApp()
