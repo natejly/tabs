@@ -3032,6 +3032,11 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .font-specimen { padding: var(--s-4); gap: var(--s-2); }
 .font-specimen p { margin: 0; }
 
+/* engine account badge: initials on the account's accent colour */
+.acct-badge { --tint: var(--text-3); display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--s-1); box-sizing: border-box; border-radius: var(--radius-full); border: 1px solid var(--tint); color: var(--tint); font: 600 10px/1 var(--mono); letter-spacing: .02em; flex: none; }
+.acct-badge.t-blue { --tint: var(--gc-blue); } .acct-badge.t-green { --tint: var(--gc-green); } .acct-badge.t-orange { --tint: var(--gc-orange); } .acct-badge.t-red { --tint: var(--gc-red); }
+.acct-badge.t-purple { --tint: var(--gc-purple); } .acct-badge.t-pink { --tint: var(--gc-pink); } .acct-badge.t-teal { --tint: var(--gc-teal); }
+
 /* Settings > Appearance: Smooth text off falls back to the system's text rendering; HTML preview width puts a Bot's embedded page wider than the chat column (cqw is the chat pane: .chat is a size container). */
 html[data-no-smoothing] body { -webkit-font-smoothing: auto; }
 html[style*="--preview-w"] .transcript-col .resizable-embed:not([style*="width"]) { width: var(--preview-w); max-width: none; position: relative; left: 50%; translate: -50% 0; }
