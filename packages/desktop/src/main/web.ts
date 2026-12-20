@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { join } from 'node:path'
-import { isAppRequest } from './previewGuard'
+import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails, zoomedLevel } from './webGuard'
 import { permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
@@ -17,7 +17,7 @@ import { remoteServer, serverToken, serverUrl } from './server'
 import { shareRefusal } from './remote'
 import { botOfPartition, registrableDomain, type ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
-import { installWebMenu } from './webMenu'
+import { devKey, installWebMenu } from './webMenu'
 import { isReserved, trackDownload } from './downloads'
 import { installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
@@ -52,7 +52,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     ses.setPermissionCheckHandler(permissionCheck(bot))
     // A Bot's session also gets the server's SSRF guard on every request (redirects, subresources, other frames): a Bot tab can never reach a private or metadata address.
     ses.webRequest.onBeforeRequest((d, cb) => {
-      if (isAppRequest(d.url, appUrls())) return cb({ cancel: true })
+      if (isAppRequest(d.url, appUrls()) || isAppLoopbackPort(d.url, appUrls())) return cb({ cancel: true }) // any loopback spelling of the server's port too
       if (!bot) return cb({ cancel: false })
       void botRequestBlocked(d.url, lookupAll).then((cancel) => cb({ cancel }), () => cb({ cancel: true }))
     })
@@ -310,4 +310,10 @@ export async function webPageIcon(guestId: number): Promise<string | null> {
     }
   } catch { /* the page went away */ }
   return null
+}
+
+/** Developer > View Source / JavaScript Console from the app menu, for one owner tab. */
+export function webDev(guestId: number, k: 'console' | 'source'): void {
+  const wc = ownerGuest(guestId)
+  if (wc) devKey(wc, k)
 }
