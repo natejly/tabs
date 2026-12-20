@@ -37,7 +37,7 @@ function textWidth(text: string, font: string): number {
 
 const EDGE_CSS: Record<Edge['style'], string> = { thin: '1px solid', hair: '1px dotted', medium: '2px solid', thick: '3px solid', dashed: '1px dashed', dotted: '1px dotted', double: '3px double' }
 const edgeCss = (e: Edge | undefined) => (e ? `${EDGE_CSS[e.style]} ${e.color}` : undefined)
-const FALLBACK = 'Calibri, Carlito, "Segoe UI", "Helvetica Neue", Arial, sans-serif'
+const FALLBACK = 'Calibri, Carlito, "Helvetica Neue", Arial, sans-serif'
 const family = (name: string | undefined) => (name ? `"${name.replace(/"/g, '')}", ${FALLBACK}` : FALLBACK)
 
 interface Pt { r: number; c: number }

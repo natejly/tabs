@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { contrast } from './botid.js'
-import { ACCENTS, BAD_FG, THEMES, controlBorder, migrateTheme, modePatch, nextMode, pickThemePatch, resolveTheme, THEME_FAMILIES, themeMode, THEME_IDS, THEME_TOKENS, themeById } from './themes.js'
+import { ACCENTS, BAD_FG, FRAME, THEMES, controlBorder, migrateTheme, modePatch, nextMode, pickThemePatch, resolveTheme, THEME_FAMILIES, themeMode, THEME_IDS, THEME_TOKENS, themeById } from './themes.js'
 
 const HEX = /^#[0-9a-f]{6}$/i
 const atLeast = (what: string, a: string, b: string, min: number): void => assert.ok(contrast(a, b) >= min, `${what}: ${a} on ${b} = ${contrast(a, b).toFixed(2)} < ${min}`)
@@ -79,10 +79,19 @@ test('every preset is coherent: layered surfaces, quiet-but-visible borders, dis
   }
 })
 
-test('the default presets: Codex-style neutral graphite dark, warm light', () => {
+test('the default presets are the macOS look: neutral greys, windowBackground #1e1e1e and #ffffff (NM-003)', () => {
   const d = themeById('dark').t, l = themeById('light').t
-  assert.deepEqual([d.bg, d.surface, d.border, d.text, d.text3], ['#171717', '#1e1e1e', '#2a2a2a', '#ececec', '#a8a8a8'])
-  assert.deepEqual([l.bg, l.surface, l.border, l.text, l.text3], ['#ffffff', '#f0eee9', '#e4e2dc', '#1a1a22', '#5c5c6e'])
+  assert.deepEqual([d.bg, d.surface, d.border, d.text, d.text3], ['#1e1e1e', '#262626', '#353535', '#ececec', '#acacac'])
+  assert.deepEqual([l.bg, l.surface, l.border, l.text, l.text3], ['#ffffff', '#f5f5f5', '#e0e0e0', '#262626', '#606060'])
+})
+
+test('Dark and Light neutrals have a channel spread of at most 2: no beige, no blue tint (NM-003)', () => {
+  const spread = (h: string): number => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); return Math.max(...c) - Math.min(...c) }
+  for (const id of ['dark', 'light']) {
+    const t = themeById(id).t
+    for (const k of ['bg', 'surface', 'surface2', 'surfaceHover', 'border', 'borderStrong', 'text', 'text2', 'text3', 'accent', 'accentHover', 'codeBg', 'synComment'] as const) assert.ok(spread(t[k]) <= 2, `${id}.${k} ${t[k]}`)
+  }
+  assert.ok(spread(FRAME.light!) <= 2 && spread(FRAME.dark!) <= 2)
 })
 
 test('migrateTheme: a known id stays, system -> the OS, unknown -> dark', () => {

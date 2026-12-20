@@ -29,7 +29,7 @@ function draw(code: string, host?: Element | null): Promise<Drawn> {
     const c = (v: string) => css.getPropertyValue(v).trim()
     // An <img> can't see CSS variables, so the theme's concrete colors go in.
     mermaid.initialize({
-      startOnLoad: false, securityLevel: 'strict', theme: 'base', flowchart: { htmlLabels: false }, fontFamily: 'sans-serif',
+      startOnLoad: false, securityLevel: 'strict', theme: 'base', flowchart: { htmlLabels: false }, fontFamily: c('--font') || 'system-ui',
       themeVariables: {
         background: c('--bg'), primaryColor: c('--surface-2'), primaryTextColor: c('--text'), primaryBorderColor: c('--border-strong'),
         lineColor: c('--text-2'), secondaryColor: c('--surface'), tertiaryColor: c('--surface'), textColor: c('--text'), mainBkg: c('--surface-2'),

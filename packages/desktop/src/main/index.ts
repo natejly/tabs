@@ -38,6 +38,7 @@ import { confirmQuitRunning, holdToQuit } from './windowLifecycle'
 import { showSplashWhenSlow, showStartupFailure } from './startupWindow'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
+import { installSystemLook } from './systemPrefs'
 import { checkForUpdatesNow, checkFromMenu, startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 import { disableDnsPrefetch, installPreviewGuard } from './preview'
@@ -254,6 +255,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     installPreviewGuard(() => appOrigins(serverUrl()))
     installWebGuard(() => [serverUrl()])
     installAppKeys()
+    installSystemLook() // NM-003/NM-004: system colours and accent to every window
     if (!e2e) installOnFirstLaunch(realDeps({ packaged: app.isPackaged, resources: process.resourcesPath, repoRoot: repoRoot() }), dataFile('cli-command-offered'))
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
