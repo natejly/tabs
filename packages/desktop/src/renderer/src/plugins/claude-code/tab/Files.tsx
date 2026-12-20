@@ -71,6 +71,12 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb }: {
   const load = useCallback(() => { setP(null); setErr(null); setDraft(null); setSaveErr(null); let live = true; viewApi.file(session.id, path).then((x) => live && setP(x), (e) => live && setErr(errText(e))); return () => { live = false } }, [session.id, path])
   useEffect(() => load(), [load])
   const dirty = draft !== null && p !== null && draft !== p.text
+  useEffect(() => { // an edit not saved yet must not vanish on reload or quit without a warning
+    if (!dirty) return
+    const g = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', g)
+    return () => window.removeEventListener('beforeunload', g)
+  }, [dirty])
   useEffect(() => { onDirty(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps -- onDirty is the shell's stable setter
   useEffect(() => () => onDirty(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [autosave, setAutosave] = usePref('fv.autosave', true)
