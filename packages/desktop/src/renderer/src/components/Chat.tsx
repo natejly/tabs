@@ -26,7 +26,8 @@ import { setChatInfo } from '../lib/chatInfo'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, ChatIdentity, EmptyState, SkeletonList, Tip, Button } from '../ui'
 import { Composer } from './Composer'
-import { useViewActive } from './KeepAlive'
+import { useStreamActive, useViewActive } from './KeepAlive'
+import { lastEditable } from '../lib/queuedEdit'
 import { ThreadFind } from './ThreadFind'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
@@ -81,7 +82,9 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const cached = useRef(getChat(chatKey(agentId, sessionId))).current
   const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
   const glass = useGlass()
+  const streamOk = useStreamActive() && !readOnly // a read-only old thread needs no stream, and a pane without a slot would take one of the browser's 6 connections
   const [stored, setEntries] = useState<Entry[]>(cached?.entries ?? [])
+  const [storedKey, setStoredKey] = useState(() => chatKey(agentId, sessionId)) // which chat `stored` belongs to: a thread switch must not write the old rows under the new key
   const [loaded, setLoaded] = useState(!!cached)
   // The owner's sends show the moment they are made (lib/pendingSends): merged in until the server's copy, same id, replaces them.
   const pendingSends = usePendingSends()
@@ -118,16 +121,16 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     setError(null)
     shown.current = new Set([sessionId])
     const c = force ? undefined : getChat(chatKey(agentId, sessionId))
-    setEntries(c?.entries ?? [])
-    if (c) { setHasMore(c.hasMore); setLoaded(true) }
+    if (!force) { setEntries(c?.entries ?? []); setStoredKey(chatKey(agentId, sessionId)); setHasMore(c?.hasMore ?? false); setLoaded(!!c) } // a forced reload keeps what is shown and merges the fetch into it
+    const base = force ? entriesRef.current : c?.entries
     api.transcript(agentId, undefined, FETCH, sessionId)
       .then((r) => {
         if (cancelled) return
-        const { gap } = dropGap(c?.entries, [], r.entries, FETCH)
+        const { gap } = dropGap(base, [], r.entries, FETCH)
         if (gap) { const from = r.entries[0]!.seq; setEntries((cur) => cur.filter((e) => e.seq >= from)) } // stale cache, hole before the page: start over from the page
         add(r.entries) // merges into the cached/live entries by id and updatedSeq, never replaces them
-        const older = !gap && !!c?.entries[0] && !!r.entries[0] && c.entries[0].seq < r.entries[0].seq // cache already reaches further back
-        setHasMore(older ? c!.hasMore : r.entries.length >= FETCH)
+        const older = !gap && !!base?.[0] && !!r.entries[0] && base[0].seq < r.entries[0].seq // what is held already reaches further back
+        if (!(older && !c)) setHasMore(older ? c!.hasMore : r.entries.length >= FETCH) // forced reload that holds older rows keeps hasMore
         setLoadGen((n) => n + 1)
         setLoaded(true)
         fetched.current = true
@@ -141,7 +144,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const viewedAt = useRef(Date.now()) // when this agent/session came into view: a reply made before it is history, not an arrival
   useEffect(() => { fetched.current = false; viewedAt.current = Date.now() }, [agentId, sessionId])
   // Keep the cache current (cheap Map write; storage is debounced inside).
-  useEffect(() => { if (loaded && stored.length) putChat(chatKey(agentId, sessionId), { entries: stored, hasMore, hasPrev: false }, fetched.current) }, [loaded, stored, hasMore, agentId, sessionId])
+  useEffect(() => { if (loaded && stored.length && storedKey === chatKey(agentId, sessionId)) putChat(storedKey, { entries: stored, hasMore, hasPrev: false }, fetched.current) }, [loaded, stored, storedKey, hasMore, agentId, sessionId])
   useEffect(() => { if (!crew) api.prewarm(agentId) }, [agentId, crew])
   // The global stream writes every Bot's entries into the cache while this chat is hidden: pin it while shown, and on show take what arrived (no round trip), then the stream's `since` replay catches up behind it.
   useEffect(() => (vis ? pinChat(chatKey(agentId, sessionId)) : undefined), [vis, agentId, sessionId])
@@ -157,7 +160,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   // Wait for the transcript so `since` starts from what we already have.
   useEvents(
     {
-      enabled: vis,
+      enabled: streamOk,
       agentId,
       getSince: () => maxUpdatedSeq(entriesRef.current),
       onResync: () => load(true),
@@ -515,7 +518,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
         </div>
       )}
       {!readOnly && (
-        <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
+        <Composer queuedTail={lastEditable(entries)} agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
           above={<>{agent && !crew && <PluginPanels slot="chat-dock" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} />}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
           onNewChat={startFresh}
           onPane={(tab) => openPanel(agentId, tab)} />
