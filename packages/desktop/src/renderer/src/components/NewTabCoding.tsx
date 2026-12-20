@@ -487,7 +487,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         {!scratch && !away && !existingWt && !continuing && workspace === 'new' && isMulti && (
           <CtxChip icon="folder" name={`Repositories: ${chosenRepos.length} of ${covered.length}`} text={`${chosenRepos.length} of ${covered.length} repositories`} items={covered.map((x): MenuEntry => ({ label: x.name, desc: x.empty ? 'No commits yet: cannot get a worktree' : x.inside ? 'Inside the project' : x.path, checked: chosenRepos.includes(x.path), disabled: !!x.empty, keepOpen: true, onSelect: () => setPickedRepos(chosenRepos.includes(x.path) ? chosenRepos.filter((p) => p !== x.path) : [...chosenRepos, x.path]) }))} />
         )}
-        {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label={t('Plan first is on. Turn off')} tip="Plan first, then wait for your approval. Click to turn off" onClick={() => setPlan(false)}>Plan first<Icon name="x" size={11} /></Button>}
+        {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label={t('Plan first is on. Turn off')} tip={t('Plan first, then wait for your approval. Click to turn off')} onClick={() => setPlan(false)}>{t('Plan first')}<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">{t('With {v0}', { v0: bots.find((a) => a.id === withBot)?.name ?? 'a Bot' })}</span>}
         <span className="grow" />
         <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { setPickedMachine(id); void codeApi.setMachine(id).catch(() => undefined) }} />
@@ -515,7 +515,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
         <input ref={pickFile} type="file" multiple hidden data-testid="ncs-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
         {plain && !scratch && <p className="ncs-note" role="status" data-testid="ncs-plain">{PLAIN_NOTE}</p>}
-        {engine?.decides && workspace === 'current' && !scratch && <p className="ncs-warn" role="status" data-testid="ncs-warn"><Icon name="warn" size={14} />{decidesSentence(engine.label)} This runs in your current checkout.</p>}
+        {engine?.decides && workspace === 'current' && !scratch && <p className="ncs-warn" role="status" data-testid="ncs-warn"><Icon name="warn" size={14} />{decidesSentence(engine.label)} {t('This runs in your current checkout.')}</p>}
         {busy && setup && !setup.finished && (
           <div className="ncs-setup row gap" role="status" data-testid="ncs-setup">
             <span className="grow"><b>{setup.stages.find((x) => x.state === 'running')?.label ?? t('Preparing')}</b> <span className="hint mono">{setup.tail ?? ''}</span> {setup.percent}%</span>

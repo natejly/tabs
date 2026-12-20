@@ -1,4 +1,5 @@
 import { CODE_ENGINE_LABELS, LAUNCH_ENGINES, PROFILE_BADGE_MAX, PROFILE_COLORS, PROFILE_ENGINES, PROFILE_NAME_MAX, isProfileEngine, profileInitials, type EngineProfile, type ProfileEngine, type ProfileLogin, type ProfilesRes, type ProfileStatus } from '@boathouse/protocol'
+import { rich } from '../../lib/i18nRich'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, errText } from '../../api'
 import { useApp } from '../../context'
@@ -40,7 +41,7 @@ function SignIn({ engine, p, onDone }: { engine: ProfileEngine; p: EngineProfile
       {!waiting && <div className="row gap"><Button size="sm" onClick={() => void start()}>{t('Sign in')}</Button></div>}
       {waiting && (
         <div className="stack gap-2" role="group" aria-label={`Sign in ${p.name}`}>
-          {login.url ? <span>Open <ExtLink href={login.url}>{new URL(login.url).host}</ExtLink> and sign in.{login.code ? <> Enter the code <strong className="mono">{login.code}</strong>.</> : null}</span> : <Skeleton lines={1} />}
+          {login.url ? <span>{rich('Open <a>{host}</a> and sign in.', { a: (c) => <ExtLink href={login.url}>{c}</ExtLink> }, { host: new URL(login.url).host })}{login.code ? <> {rich('Enter the code <c>{code}</c>.', { c: (x) => <strong className="mono">{x}</strong> }, { code: login.code })}</> : null}</span> : <Skeleton lines={1} />}
           {login.needsCode && (
             <form className="row gap" onSubmit={(e) => { e.preventDefault(); void send() }}>
               <input type="text" autoComplete="off" aria-label={t('Sign-in code')} placeholder={t('Paste the code if the page shows one')} value={code} onChange={(e) => setCode(e.target.value)} />

@@ -40,7 +40,7 @@ const makeMenu = (m: MachinePressure, hide: (m: MachinePressure, how: HideFor) =
 function Roomy({ rooms, refresh }: { rooms: { machineId: string; label: string }[]; refresh: () => void }) {
   if (!rooms.length) return null
   return (
-    <p className="hp-room">Room on {rooms.slice(0, 2).map((r, i) => (
+    <p className="hp-room">{t('Room on')} {rooms.slice(0, 2).map((r, i) => (
       <span key={r.machineId}>{i ? ', ' : ''}<Button size="sm" variant="ghost" onClick={() => void codeApi.setMachine(r.machineId).then(refresh).catch(notifyError)}>{t('start new sessions on {label}', { label: r.label })}</Button></span>
     ))}</p>
   )

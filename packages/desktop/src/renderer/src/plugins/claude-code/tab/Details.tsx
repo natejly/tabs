@@ -231,7 +231,7 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
             </div>
             {ch && (
               <Button variant="ghost" className="dp-row" data-testid="dp-changes" onClick={() => onView('diff')}>
-                <Icon name="filediff" /><span className="dp-label truncate">Changes <span className="dp-base">{ch.base ? `vs ${ch.base}` : t('Uncommitted')}</span></span>
+                <Icon name="filediff" /><span className="dp-label truncate">{t('Changes')} <span className="dp-base">{ch.base ? t('vs {base}', { base: ch.base }) : t('Uncommitted')}</span></span>
                 <span className="dp-totals"><span className={`dp-add${ch.add ? '' : ' zero'}`}>+{ch.add}</span><span className={`dp-del${ch.del ? '' : ' zero'}`}>−{ch.del}</span></span>
               </Button>
             )}

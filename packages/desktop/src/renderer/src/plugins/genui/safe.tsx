@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { rich } from '../../lib/i18nRich'
 import { api } from '../../api'
 import type { CP } from './GenUi'
 import { genuiLink } from '@boathouse/protocol'
@@ -30,7 +31,7 @@ export function useOpen(ctx: CP['ctx']): { ask(url: unknown): boolean; confirm: 
   }
   const confirm = pending && (
     <span className="gu-confirm" role="group" aria-label={t('Confirm link')}>
-      <span>Open <strong>{pending.host}</strong>?</span>
+      <span>{rich('Open <b>{host}</b>?', { b: (c) => <strong>{c}</strong> }, { host: pending.host })}</span>
       <Button type="button" autoFocus onClick={() => { openSafe(pending.href); setPending(null) }} variant="primary" size="sm">{t('Open')}</Button>
       <Button type="button" onClick={() => setPending(null)} variant="ghost" size="sm">{t('Cancel')}</Button>
     </span>

@@ -1,4 +1,6 @@
 import { PreviewCard } from '../PreviewCard'
+import { tMsg } from '../../lib/msgText'
+import { rich } from '../../lib/i18nRich'
 import { ProviderLogo } from '../ProviderLogo'
 import { NEEDS_UNATTENDED_MODEL, type Entry, type ManifestItem, type PayReason, type TurnStats } from '@boathouse/protocol'
 import { BackgroundModelFix } from '../BackgroundModelFix'
@@ -74,7 +76,7 @@ function SubagentResult({ title, result }: { title: string; result: string }) {
   const lines = result.split('\n'), long = lines.length > LONG
   return (
     <div className="subagent-result">
-      <div className="subagent-head">Helper finished · <strong>{title}</strong></div>
+      <div className="subagent-head">{rich('Helper finished · <b>{title}</b>', { b: (c) => <strong>{c}</strong> }, { title })}</div>
       <Markdown text={long && !open ? lines.slice(0, LONG).join('\n') + '\n\n…' : result} />
       {long && <Button type="button" onClick={() => setOpen((v) => !v)} variant="ghost" size="sm">{open ? t('Show less') : t('Show more')}</Button>}
     </div>
@@ -197,7 +199,7 @@ function IncomingBubble({ b }: { b: Extract<Entry['body'], { kind: 'user_message
           <Icon name="arrowIn" size={12} />
           <Avatar agent={sender ?? { id: b.from.agentId, name: b.from.name }} size="sm" />
           <span className="badge" data-testid="sender-label">{t('Agent')}</span>
-          <span>from{' '}
+          <span>{t('from')}{' '}
             {sender ? <button type="button" className="link-btn" onClick={() => select(sender.id)}>{b.from.name}</button> : <strong>{b.from.name}</strong>}
           </span>
           {b.from.hop > 1 && <span className="badge">{t('hop {hop}', { hop: b.from.hop })}</span>}
@@ -217,7 +219,7 @@ function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }
   const list = (items ?? []).filter((i) => i.plugin === 'retrieval' && !seen.has(i.id + i.label) && !!seen.add(i.id + i.label))
   if (!list.length) return null
   return (
-    <div className="sources hint">Sources:{' '}
+    <div className="sources hint">{t('Sources:')}{' '}
       {list.map((i, n) => {
         const t = targetOf(i)
         return t?.t === 'beside'
@@ -430,7 +432,7 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
     case 'document':
       return (
         <div className="quiet-card">
-          <span className="quiet-label"><Icon name="file" size={13} /> Document</span>
+          <span className="quiet-label"><Icon name="file" size={13} /> {t('Document')}</span>
           <strong className="truncate">{b.title}</strong>
           <span className="spacer" />
           <Button onClick={() => openInLibrary({ type: 'doc', id: b.documentId, title: b.title }, entry.agentId)} variant="ghost" size="sm">{t('Open')}</Button>
@@ -456,7 +458,7 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
       if (isFinishedLine(b.text)) return null
       const nb = noticeBlock(b.text)
       if (nb) return <details className="notice-block quiet-more"><summary title={t('Full report')}>{nb.head}</summary><div className="notice-body"><Markdown text={nb.body} /></div></details> /* one folded line: the result card above already says the same facts */
-      return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${clock(entry.createdAt)}` : sessionNoticeTitle(b.text) !== null ? `Started coding session ${sessionNoticeTitle(b.text)}` : b.text}</span></div>
+      return <div className="notice"><span>{b.text === 'New conversation' ? `${t("New conversation")} · ${clock(entry.createdAt)}` : sessionNoticeTitle(b.text) !== null ? t('Started coding session {title}', { title: sessionNoticeTitle(b.text) ?? '' }) : b.msg ? tMsg(b.msg) : b.text}</span></div>
     }
     case 'error': {
       const v = errorView(b, devMode)

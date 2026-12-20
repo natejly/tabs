@@ -155,8 +155,8 @@ function MoveDialog({ f, onClose, onDone }: { f: FileRef; onClose(): void; onDon
   const go = () => dest && void api.transferFile(f.id, dest.id, dest.crew ? 'crew' : undefined, folder === 'Top level' ? '' : folder).then(onDone).catch((e) => setErr(errText(e)))
   return (
     <Modal size="sm" title={`Move ${displayName(f.name)} to…`} onClose={onClose} footer={<><Button type="button" onClick={onClose}>{t('Cancel')}</Button><Button type="button" disabled={!dest} onClick={go} variant="primary">{t('Move')}</Button></>}>
-      <label className="stack gap">Bot or crew<Combobox id="mv-who" label={t('Bot or crew')} value={who} options={owners.map((o) => o.label)} onChange={setWho} /></label>
-      <label className="stack gap">Folder<Combobox id="mv-folder" label={t('Folder')} value={folder} options={['Top level', ...folders]} onChange={setFolder} /></label>
+      <label className="stack gap">{t('Bot or crew')}<Combobox id="mv-who" label={t('Bot or crew')} value={who} options={owners.map((o) => o.label)} onChange={setWho} /></label>
+      <label className="stack gap">{t('Folder')}<Combobox id="mv-folder" label={t('Folder')} value={folder} options={['Top level', ...folders]} onChange={setFolder} /></label>
       {err && <div className="error-text" role="alert">{err}</div>}
     </Modal>
   )

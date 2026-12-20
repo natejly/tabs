@@ -27,7 +27,7 @@ export function WorkspaceBanner() {
   }
   return (
     <Banner kind="warn" className="workspace-banner" retryLabel={`Try ${name} again`} busy={busy} onRetry={() => void tryHome()}>
-      <>Using local. {name} is unreachable.{note && <span className="hint"> {note}</span>}</>
+      <>{t('Using local. {name} is unreachable.', { name })}{note && <span className="hint"> {note}</span>}</>
     </Banner>
   )
 }
@@ -51,7 +51,7 @@ export function ReconnectBanner() {
   return (
     <Banner kind="warn" className="workspace-banner" retryLabel="Retry now" onRetry={() => void window.desktop.retryHomeNow?.()}>
       <>
-        {o.reason === 'unauthorized' ? <span data-testid="outage-reason">{t('Sign-in expired, pair again. {name} no longer accepts this computer.', { name: o.name })}</span> : <>Can't reach {o.name}. <span data-testid="outage-reason">{outageDetail(o.reason)}.</span> {secs > 0 ? `Retrying in ${secs}s` : 'Retrying now'}</>}
+        {o.reason === 'unauthorized' ? <span data-testid="outage-reason">{t('Sign-in expired, pair again. {name} no longer accepts this computer.', { name: o.name })}</span> : <>{t("Can't reach {name}.", { name: o.name })} <span data-testid="outage-reason">{outageDetail(o.reason)}.</span> {secs > 0 ? t('Retrying in {secs}s', { secs }) : t('Retrying now')}</>}
         <span className="banner-extra">
           {' '}<button className="btn sm" onClick={() => void window.desktop.workLocally?.()}>{t('Use local')}</button>
           {(o.reason === 'unauthorized' || o.reason === 'dns' || o.reason === 'tls') && <>{' '}<button className="btn sm" onClick={() => navigate('settings:backends')}>{o.reason === 'unauthorized' ? t('Pair again…') : t('Server settings…')}</button></>}

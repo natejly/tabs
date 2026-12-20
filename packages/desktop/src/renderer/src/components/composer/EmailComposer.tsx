@@ -131,7 +131,7 @@ function Inner({ initial, quoted, attachments, primary, autosave, onDiscard, onC
         <button type="button" className="cmp-summary" aria-expanded="false" onClick={() => setCollapsed(false)}>
           <span className="cmp-label">{t('To')}</span>
           <span className="truncate">{s.to.join(', ') || t('No recipients')}</span>
-          <span className="cmp-sep" aria-hidden="true">&middot;</span>
+          <span className="cmp-sep" aria-hidden="true">·</span>
           <span className="truncate cmp-sum-subject">{s.subject || t('(no subject)')}</span>
           <span className="cmp-sum-edit">{t('Edit')}</span>
         </button>
