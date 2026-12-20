@@ -129,7 +129,7 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
               <details>
                 <summary>{t('OAuth client ID (only if the server asks for one)')}</summary>
                 <Field label={t('Client ID')}>{(id) => <input id={id} className="input mono" value={clientId} onChange={(e) => setClientId(e.target.value)} />}</Field>
-                <Field label={t('Client secret (optional)')}>{(id) => <input id={id} className="input mono" type="password" autoComplete="off" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} />}</Field>
+                <Field label={t('Client secret (optional)')}>{(id) => <SecretSourceInput id={id} label={t('Client secret')} value={clientSecret} onChange={setClientSecret} input={(p) => <input id={id} className="input mono" type="password" autoComplete="off" value={p.value} onChange={(e) => p.onChange(e.target.value)} />} />}</Field>
               </details>
               {cimd && (
                 <details>
@@ -152,7 +152,7 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
             {env.map((e, i) => (
               <div key={i} className="row gap">
                 <input className="input mono" aria-label={t('Variable name')} placeholder={t('NAME')} value={e.name} disabled={locked} onChange={(ev) => setEnv(env.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)))} />
-                <input className="input mono" type="password" autoComplete="off" aria-label={t('Variable value')} placeholder={t('value')} value={e.value} disabled={locked} onChange={(ev) => setEnv(env.map((x, j) => (j === i ? { ...x, value: ev.target.value } : x)))} />
+                <SecretSourceInput label={t('Variable value')} value={e.value} disabled={locked} onChange={(v) => setEnv(env.map((x, j) => (j === i ? { ...x, value: v } : x)))} input={(p) => <input className="input mono" type="password" autoComplete="off" aria-label={t('Variable value')} placeholder={t('value')} value={p.value} disabled={locked} onChange={(ev) => p.onChange(ev.target.value)} />} />
                 {!locked && <Button type="button" aria-label={t('Remove variable')} onClick={() => setEnv(env.filter((_, j) => j !== i))} size="sm">{t('Remove')}</Button>}
               </div>
             ))}
