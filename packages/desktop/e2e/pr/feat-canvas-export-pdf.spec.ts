@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 const PROMPT = 'make the pdf export canvas'
 const TITLE = 'PDF Export Canvas'
@@ -44,7 +44,7 @@ test('canvas: Export as PDF saves a PDF with the collapsed section, math and cha
   await expect(box).toBeVisible()
   await box.fill(PROMPT)
   await box.press('Enter')
-  const card = page.locator('.transcript .canvas-card:has(iframe)').first()
+  const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   const frame = page.frameLocator('.transcript .canvas-card iframe')
   await expect(frame.getByText('Reviewed by finance')).toBeVisible({ timeout: 15_000 })

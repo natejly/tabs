@@ -28,6 +28,7 @@ import { isReserved, trackDownload } from './downloads'
 import { confirmExternal, confirmFileLink, installJsDialogs, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
 import { installCertIpc, installCertProceed } from './certProceed'
+import { installCertInfoIpc } from './certInfo'
 import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild, takeGesture } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
 import { isPromptableExternally } from './external'
@@ -54,6 +55,7 @@ const editing = new Set<number>()
 export function installWebGuard(appUrls: () => string[]): void {
   installPopupIpc()
   installCertIpc()
+  installCertInfoIpc()
   ipcMain.on('web:editing', (e, on: unknown) => { if (on === true) editing.add(e.sender.id); else editing.delete(e.sender.id) })
   const locked = new WeakSet<Session>() // each session (the owner's, and one per Bot) is configured once
   const lock = (ses: Session, bot: boolean, botId?: string | null, profile = false) => {

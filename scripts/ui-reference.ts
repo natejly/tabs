@@ -153,6 +153,11 @@ ${table(/^--(radius|r-)/)}
 
 Target use: 8 controls (\`--radius-sm\`), 12 cards (\`--radius-md\`), 16 panels, modals, menus, popovers, bubbles, composer (\`--radius-lg\`), full only for chips, toggles, avatars and status dots. Inner radius = outer radius minus the inset; insets are 4, 8 or 12.
 
+### Control sizes (HIG 5.2)
+${table(/^--(ctl-|field-h|search-h|row-h|hairline)/)}
+
+Sizes come from these tokens (mini 16, small 20, medium 24, large 28, extra large 36). Dense chrome uses small; the browser toolbar keeps Chrome's 32. The \`size\` prop on the controls follows in NM-029 to NM-033.
+
 ### Spacing
 ${table(/^--s-\d/)}
 
@@ -183,12 +188,13 @@ ${offRadius.join(', ') || 'none'}. These exist for legacy surfaces; do not reach
 
 const rules = `## Rules
 
-- Controls (buttons, inputs, selects, segmented) use radius 8. No pill buttons or pill inputs. (Liquid Glass on: capsules and round buttons are full radius, from \`--gr-*\`.)
-- Cards 12. Panels, panes, dialogs, menus, popovers, bubbles and the composer 16. Full radius only for chips, toggles, avatars, status dots.
-- Focus is a 2px solid outline with a 2px offset (-1px on inputs), keyboard focus only. No \`box-shadow\` rings, no Bot-colour glow, no \`outline: none\` without a \`:focus-visible\` replacement.
-- No gradients, glows or glass highlights on controls inside the panel while Liquid Glass is off. With it on, the glass primitives (\`.g-*\`, \`R/ui/glass.css\`) are the only place a rim, sheen or backdrop blur may be declared. Cards and panels are flat with a 1px border; one shadow on menus and dialogs.
-- Menus and popovers: radius 16, padding 8, items radius 8 and 32px tall, full-bleed separators, one shadow. Use \`ContextMenu\`. (Liquid Glass on: menus 14, items 8, dialogs and palette 20.)
-- Dialogs: radius 16, padding 24, widths 400, 520 or 720, 32px buttons with radius 8, destructive action is a filled red button. Use \`Modal\` or \`askConfirm\`.
+- Native Mac look (NM-A1, REFERENCE-HIG): the font is the system font (\`--font\` is \`system-ui\`, mono is Menlo), surfaces are neutral, text uses the alpha label colours (\`--label\` to \`--label-4\`), controls and links use the macOS accent. No bundled fonts, no beige, no blue-tinted greys.
+- Controls (buttons, inputs, selects, segmented) are 24 pt tall (\`--ctl-h-medium\`; 20 small in dense chrome, 16 mini) with radius 6 (\`--r-control\`); large (28) and extra large (36) controls are capsules. (Liquid Glass on: capsules and round buttons are full radius, from \`--gr-*\`.)
+- Cards 10 (\`--r-card\`). Dialogs, menus, popovers, bubbles and the composer 16. The main panel is concentric with the 21 pt window corner (\`--radius-panel\` is \`--window-r\` minus the 8 px inset). Full radius only for chips, toggles, avatars, status dots.
+- Focus is one global ring in \`styles.css\`: a 3px outline in \`--focus-ring-color\` (the accent at 50 percent), offset 0 (-3px on rows), for keyboard focus on buttons and rows and any focus on text fields; hidden when the window is inactive. No \`box-shadow\` rings, no Bot-colour glow, no \`--info\` ring, no \`outline: none\` without a \`:focus-visible\` replacement.
+- No gradients, glows or glass highlights on controls inside the panel while Liquid Glass is off. With it on, the glass primitives (\`.g-*\`, \`R/ui/glass.css\`) are the only place a rim, sheen or backdrop blur may be declared. Cards and panels are flat with a hairline border; shadows only on floating surfaces (menus, popovers, dialogs, toasts, floating bars) and buttons darken on press, never move.
+- Menus and popovers: radius 16, padding 8, items radius 8 and 24px tall (the HIG menu row), full-bleed separators, one shadow. Use \`ContextMenu\`. (Liquid Glass on: menus 14, items 8, dialogs and palette 20.)
+- Dialogs: radius 16, padding 24, widths 400, 520 or 720, 24px buttons with radius 6, destructive action is a filled red button. Use \`Modal\` or \`askConfirm\`.
 - Labels and buttons are sentence case. No uppercase tracked eyebrows, no negative letter-spacing on small text.
 - Font weight 600 only on titles. Body and controls are 400 or 500. Never 700 or above in UI text.
 - Spacing and sizes come from the tokens above. No fractional pixel font sizes, no hex literals outside token definitions.

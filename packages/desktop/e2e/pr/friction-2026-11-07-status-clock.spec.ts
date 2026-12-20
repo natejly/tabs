@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { spawnServer } from '../serverProc'
@@ -25,11 +25,11 @@ test.afterEach(async ({ page, env }) => {
 
 async function ask(page: Page, text: string, name: string) {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')
 }
-const line = (page: Page) => page.locator('.typing-row .activity-line')
+const line = (page: Page) => page.locator(`${SHOWN_CHAT} .typing-row .activity-line`)
 const skew = (page: Page, ms: number) => page.evaluate((n) => { const w = window as any; w.__realNow ??= Date.now; const o = w.__realNow; Date.now = () => o() + n }, ms)
 /** WCAG contrast of an element's text against the first opaque background above it; `opacity` of the element (a disabled button) is blended in. */
 const contrast = (loc: ReturnType<Page['locator']>) => loc.evaluate((el) => {
@@ -44,7 +44,7 @@ const contrast = (loc: ReturnType<Page['locator']>) => loc.evaluate((el) => {
   const [a, b] = [lum(mix), lum(bg)].sort((x, y) => y - x)
   return Math.round(((a! + 0.05) / (b! + 0.05)) * 100) / 100
 })
-const shot = async (page: Page, name: string, theme: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.locator('.typing-row').screenshot({ path: `${SHOTS}/${name}-${theme}-row.png` }); await page.screenshot({ path: `${SHOTS}/${name}-${theme}-window.png` }) } }
+const shot = async (page: Page, name: string, theme: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.locator(`${SHOWN_CHAT} .typing-row`).screenshot({ path: `${SHOTS}/${name}-${theme}-row.png` }); await page.screenshot({ path: `${SHOTS}/${name}-${theme}-window.png` }) } }
 
 test('status line: phrase clears after the tool, elapsed time after 10 s, "No update" after 60 s, calm for screen readers', async ({ page, theme }) => {
   await ask(page, 'status clock long', 'Bot 07')
@@ -53,7 +53,7 @@ test('status line: phrase clears after the tool, elapsed time after 10 s, "No up
   await test.step('item 4: the finished tool no longer names itself; the line falls back to Thinking', async () => {
     await expect(line(page)).toHaveText('Thinking', { timeout: 20_000 })
   })
-  const wrap = page.locator('.typing-row [role="status"]')
+  const wrap = page.locator(`${SHOWN_CHAT} .typing-row [role="status"]`)
   await test.step('no clock in the first 10 s', async () => {
     await expect(line(page)).toHaveText('Thinking')
     await expect(wrap).toHaveCount(1)
@@ -86,7 +86,7 @@ test('reduced motion: the clock is plain muted text, nothing animates', async ({
   await expect.poll(() => line(page).innerText(), { timeout: 20_000 }).toMatch(/Reading your calendar|Thinking/)
   await skew(page, 30_000)
   await expect(line(page)).toHaveText(/Thinking · \d+s$/, { timeout: 20_000 })
-  const running = await page.locator('.typing-row').evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').map((a) => (a as CSSAnimation).animationName))
+  const running = await page.locator(`${SHOWN_CHAT} .typing-row`).evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').map((a) => (a as CSSAnimation).animationName))
   expect(running).toEqual([])
 })
 
@@ -106,16 +106,16 @@ test('item 3: server down says "Waiting for connection" and Stop does not preten
   page.removeAllListeners('console') // connection-refused console errors are expected
   await ask(page, 'status clock long', 'Bot 10')
   await expect.poll(() => line(page).innerText(), { timeout: 20_000 }).toMatch(/Reading your calendar|Thinking/)
-  const stopBtn = page.locator('.typing-row .row-stop')
+  const stopBtn = page.locator(`${SHOWN_CHAT} .typing-row .row-stop`)
   await expect(stopBtn).toBeEnabled()
   const port = new URL(env.url).port
   const pids = execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN']).toString().trim().split('\n')
   for (const p of pids) process.kill(Number(p))
   await expect(line(page)).toHaveText('Waiting for connection', { timeout: 15_000 })
-  await expect(page.locator('.typing-row [role="status"]')).toHaveAttribute('aria-label', /Waiting for connection$/)
+  await expect(page.locator(`${SHOWN_CHAT} .typing-row [role="status"]`)).toHaveAttribute('aria-label', /Waiting for connection$/)
   await expect(stopBtn).toBeDisabled()
   await expect(stopBtn).toHaveAttribute('title', /connection/)
-  expect(await page.locator('.typing-row').innerText()).not.toContain('Thinking')
+  expect(await page.locator(`${SHOWN_CHAT} .typing-row`).innerText()).not.toContain('Thinking')
   await expect(line(page)).not.toHaveClass(/shimmer/) // nothing is happening, so nothing sweeps
   const ratios = { offlineText: await contrast(line(page)), disabledStop: await contrast(stopBtn) }
   console.log(`CONTRAST ${theme} ${JSON.stringify(ratios)}`)
@@ -125,5 +125,5 @@ test('item 3: server down says "Waiting for connection" and Stop does not preten
   child.unref()
   process.on('exit', () => { try { process.kill(-child.pid!) } catch { /* gone */ } }) // later specs in this worker keep using the new server
   await expect(page.locator('.app[data-offline]')).toHaveCount(0, { timeout: 40_000 })
-  await expect(page.locator('.typing-row').getByText('Waiting for connection')).toHaveCount(0)
+  await expect(page.locator(`${SHOWN_CHAT} .typing-row`).getByText('Waiting for connection')).toHaveCount(0)
 })

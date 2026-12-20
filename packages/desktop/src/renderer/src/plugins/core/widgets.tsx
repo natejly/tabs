@@ -7,7 +7,8 @@ import { emit } from '../../lib/bus'
 import { useAppOptional } from '../../context'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
 import { Button, Checkbox, Kbd } from '../../ui'
-import { choiceIndex, isTyping } from '../../lib/choiceKeys'
+import { choiceIndex, isTyping, lastShown } from '../../lib/choiceKeys'
+import { useViewActive } from '../../components/KeepAlive'
 import { t } from '../../../../shared/i18n'
 
 const Head = ({ d: raw }: { d?: { title?: string; body?: string } | null }) => {
@@ -34,19 +35,19 @@ const Choice: FC<WidgetProps> = ({ data, state, act }) => {
   const sendMulti = () => { if (picked.length || other.trim()) void act('answer', { options: picked.join('\n'), ...(other.trim() ? { other: other.trim() } : {}) }) }
   const root = useRef<HTMLDivElement>(null)
   const numbered = !multi && options.length > 1 && options.length <= 9
+  const viewActive = useViewActive() // a hidden (kept-alive) chat's card takes no digits
   // 1-9 answer the newest open choice card at once; a field with focus keeps its digits.
   useEffect(() => {
-    if (state !== 'active' || !numbered) return
+    if (state !== 'active' || !numbered || !viewActive) return
     const onKey = (e: KeyboardEvent) => {
-      const all = document.querySelectorAll('.wg-choice[data-active]')
-      if (all[all.length - 1] !== root.current) return
+      if (lastShown(document.querySelectorAll('.wg-choice[data-active]')) !== root.current) return
       const i = choiceIndex(e, options.length, isTyping(document.activeElement))
       if (i === null) return
       e.preventDefault(); void act('answer', { option: options[i]!.id })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [state, numbered, options, act])
+  }, [state, numbered, options, act, viewActive])
   return (
     <div ref={root} className="wg-choice" {...(state === 'active' ? { 'data-active': '' } : {})}>
     <Card>

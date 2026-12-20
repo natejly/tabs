@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -17,8 +17,8 @@ const call = async (env: Env, method: string, path: string, body?: unknown) => {
 }
 const say = async (page: Page, text: string) => {
   await page.getByText('You were just created').first().waitFor({ timeout: 4000 }).catch(() => {}) // a new Bot starts its setup run; a message typed during it is lost
-  await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
-  const box = page.locator('.composer textarea'); await box.fill(text); await box.press('Enter') }
+  await expect(page.locator(`${SHOWN_CHAT} .composer`).getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
+  const box = shownChat(page).box; await box.fill(text); await box.press('Enter') }
 const approveIfAsked = async (page: Page) => {
   const ok = page.getByRole('button', { name: /^Approve/ }).first()
   if (await ok.waitFor({ timeout: 3000 }).then(() => true, () => false)) await ok.click()
@@ -35,8 +35,8 @@ test('doc card: one-line header, excerpt preview for .ts and .md', async ({ page
   }, null, 2))
   await boot()
   await page.locator(`.rail-bot[data-id="${bot.id}"]`).click()
-  const cards = page.locator('.transcript .doc-card')
-  const hints = page.locator('.transcript .doc-card .hint')
+  const cards = page.locator(`${SHOWN_CHAT} .transcript .doc-card`)
+  const hints = page.locator(`${SHOWN_CHAT} .transcript .doc-card .hint`)
   const steps: [string, number, string][] = [['dc make ts', 1, 'v1'], ['dc make md', 2, 'v1'], ['dc edit ts', 2, 'v2'], ['dc edit md', 2, 'v2']]
   for (const [p, count, v] of steps) {
     await say(page, p); await approveIfAsked(page)
@@ -44,7 +44,7 @@ test('doc card: one-line header, excerpt preview for .ts and .md', async ({ page
     await expect(hints.filter({ hasText: v }).last()).toBeAttached({ timeout: 30_000 })
   }
   for (const [name, text] of [['card.ts', 'answer'], ['card.md', 'Card plan']] as const) {
-    const card = page.locator('.transcript .doc-card:not(.gone)', { hasText: name }).last()
+    const card = page.locator(`${SHOWN_CHAT} .transcript .doc-card:not(.gone)`, { hasText: name }).last()
     await card.scrollIntoViewIfNeeded()
     await card.hover()
     const bar = card.locator('.doc-card-actions')

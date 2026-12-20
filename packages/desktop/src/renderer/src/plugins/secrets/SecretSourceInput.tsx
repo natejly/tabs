@@ -1,7 +1,8 @@
 import { OP_REF, parseSecretRef, secretRefText, type SecretProviderView } from '@boathouse/protocol'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../api'
-import { Button, Select } from '../../ui'
+import { askConfirm, Button, Select } from '../../ui'
+import { looksPastedKey } from '../../lib/secretPaste'
 import { t } from '../../../../shared/i18n'
 
 /** Providers, read once and shared by every picker on the page. Kept until `reloadProviders` (the Secrets section calls it after a change). */
@@ -39,6 +40,11 @@ export function SecretSourceInput({ id, label, value, onChange, input, placehold
   const [msg, setMsg] = useState('')
   useEffect(() => { const p = parseSecretRef(value); if (p) { setSrc(p.provider); setRef(p.ref) } }, [value])
   if (!providers.length && !parsed) return <>{input({ value, onChange })}</>
+  // A pasted value shaped like a key is confirmed first; the owner can store it as a reference instead (the reference is read when used, the key never lands here).
+  const typed = (v: string) => {
+    if (!looksPastedKey(value, v)) return onChange(v)
+    void askConfirm({ title: t('That looks like an API key'), body: t('Store it as a reference in {p} instead? The key then stays in your password manager and is read only when used.', { p: providers[0]!.name }), confirmLabel: t('Use a reference') }).then((ref) => { if (ref) pick(providers[0]!.name); else onChange(v) })
+  }
   const pick = (v: string) => { setSrc(v); setMsg(''); onChange(v === LITERAL ? '' : OP_REF.test(ref) ? secretRefText(v, ref) : '') }
   const edit = (r: string) => { setRef(r); setMsg(''); onChange(OP_REF.test(r) ? secretRefText(src, r) : '') }
   const check = async () => { setMsg('Checking…'); try { const r = await api.secretCheck({ provider: src, ref }); setMsg(r.ok ? `Resolves (${r.length} character${r.length === 1 ? '' : 's'}). Not stored.` : r.error ?? 'Could not read it.') } catch (e) { setMsg(e instanceof Error ? e.message : 'Could not check') } }
@@ -49,7 +55,7 @@ export function SecretSourceInput({ id, label, value, onChange, input, placehold
       <div className="row gap">
         <Select label={`Source of ${label}`} value={src} options={options} disabled={disabled} onChange={pick} />
         {src === LITERAL
-          ? input({ value, onChange })
+          ? input({ value, onChange: typed })
           : <input id={id} className="mono grow" type="text" autoComplete="off" spellCheck={false} aria-label={`Reference for ${label}`} placeholder={placeholder ?? 'op://vault/item/field'} disabled={disabled} value={ref} onChange={(e) => edit(e.target.value)} />}
         {src !== LITERAL && <Button type="button" size="sm" disabled={disabled || !OP_REF.test(ref)} onClick={() => void check()}>{t('Check')}</Button>}
       </div>

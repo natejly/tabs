@@ -9,6 +9,8 @@ import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { redact, rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
+import { parseSecretRef } from '@boathouse/protocol'
+import { derefSecret } from '../secrets/providers.js'
 import { errMsg, HttpError, tailOf } from '../../util.js'
 import { installPrefixes, sandboxArgv, sandboxAvailable, SANDBOX_EXEC, type Grant } from './sandbox.js'
 
@@ -200,8 +202,12 @@ class ProcTransport implements Transport {
 
   get pid(): number | undefined { return this.proc?.pid }
 
-  start(): Promise<void> {
-    const { ctx, id, p } = this
+  async start(): Promise<void> {
+    const { ctx, id } = this
+    // a variable whose value is a secret-provider reference is read now, only into this process's environment (never stored)
+    const env = { ...this.p.env }
+    for (const [k, v] of Object.entries(env)) if (parseSecretRef(v)) { env[k] = await derefSecret(ctx, v); rememberSecret(env[k]!) }
+    const p = { ...this.p, env }
     const sp = this.hooks ? sup(ctx, id) : undefined
     return new Promise((resolve, reject) => {
       const proc = (this.proc = spawn(p.file, p.argv, { cwd: p.cwd, env: p.env, detached: true, stdio: ['pipe', 'pipe', 'pipe'], shell: false }))

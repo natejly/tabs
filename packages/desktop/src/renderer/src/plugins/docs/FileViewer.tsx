@@ -16,6 +16,7 @@ import { TextPreview } from './TextPreview'
 import { Unlock } from './Unlock'
 import { docDir } from '../../lib/embeds'
 import { isOfficeKind, OfficeView } from '../office/OfficeView'
+import { t } from '../../../../shared/i18n'
 
 const PdfView = lazy(() => import('./PdfView'))
 const SheetView = lazy(() => import('./SheetView'))
@@ -93,7 +94,7 @@ export default function FileViewer({ item, ...host }: ViewerProps) {
   const owner = f && !isAtt && f.author !== 'owner' ? f.agentId : undefined
   // Attachments are not Bot files: they get Download and Add to Files; files get the shared file actions (including Download).
   const menuItems: MenuItem[] = isAtt && f ? [
-    { label: 'Download', icon: 'arrowIn', onSelect: () => void download() },
+    { label: t('Download'), icon: 'arrowIn', onSelect: () => void download() },
     { label: saved ? 'Added to Files' : 'Add to Files', icon: 'plus', onSelect: () => { if (!saved) void save() } },
   ] : []
   const restore = () => { if (f?.agentId) void api.restoreTrash(f.agentId, item.id, f.ownerKind === 'crew' ? 'crew' : undefined).then(() => load()).catch((e) => setErr(errText(e))) }
@@ -113,7 +114,7 @@ export default function FileViewer({ item, ...host }: ViewerProps) {
     : view === 'image' ? <ImageView load={loadBlob} mediaType={f.mediaType ?? 'image/png'} name={displayName(f.name)} />
     : f.kind === 'other' && f.blob && inspectKind(f.name) ? <InspectView kind={inspectKind(f.name)!} base={f.base} name={displayName(f.name)} load={loadBlob} />
     : f.kind === 'other' && !isAtt && LEGACY.test(f.name) ? <LegacyQuick id={item.id} name={displayName(f.name)} />
-    : f.kind === 'other' ? <p className="hint pad">No preview for this kind of file. Use Download to save it.</p>
+    : f.kind === 'other' ? <p className="hint pad">{t('No preview for this kind of file. Use Download to save it.')}</p>
     : <TextPreview name={f.name} text={full ?? f.text} markdown={f.kind === 'md' || (f.kind === 'text' && /\.md$/i.test(f.name))} onLoadAll={f.blob && (f.kind === 'text' || f.kind === 'md') ? async () => { setFull(new TextDecoder().decode(await api.bytes(f.blob!))) } : undefined} embeds={f.agentId && !isAtt ? { agentId: f.agentId, ownerKind: f.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(f) } : undefined} />
 
   return (

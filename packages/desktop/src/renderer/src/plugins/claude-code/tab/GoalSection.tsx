@@ -1,11 +1,11 @@
 import type { CodeGoal } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../../ui'
-import { t } from '../../../../../shared/i18n'
+import { t, localeTag } from '../../../../../shared/i18n'
 
 const ago = (t: number): string => {
   const m = Math.max(0, Math.round((Date.now() - t) / 60_000))
-  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString()
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(localeTag())
 }
 const who = (g: CodeGoal): string => (g.by === 'agent' ? 'the agent' : g.by === 'phone' ? 'you, from your phone' : g.by === 'owner' ? 'you' : '')
 
