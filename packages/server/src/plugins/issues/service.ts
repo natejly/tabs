@@ -3,7 +3,9 @@ import crypto from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { rememberSecret } from '../../redact.js'
+import { parseSecretRef } from '@boathouse/protocol'
 import { open, seal } from '../../secrets.js'
+import { derefSecret } from '../secrets/providers.js'
 import { HttpError } from '../../util.js'
 import { config as codeConfig } from '../claude-code/store.js'
 import { detectForge, parseRemote, remoteOf } from '../claude-code/forge/index.js'
@@ -12,11 +14,12 @@ import { forgejo } from './forgejo.js'
 import { github, REPO } from './github.js'
 import { gitlab } from './gitlab.js'
 import { jiraTracker, SITE } from './jira.js'
+import { gitcafeIssues, tanstackIssues } from './token.js'
 import { linear, linearUrl } from './linear.js'
 import { DEFAULT_CONFIG, IssueError, TRACKERS, type Account, type Conn, type IssueDetail, type IssueRef, type IssueSummary, type IssuesConfig, type ListQuery, type NewIssue, type Options, type Patch, type Scope, type Tracker, type TrackerKind } from './types.js'
 
 /** The drivers. Tests swap one for a fake. */
-export const impl: Record<TrackerKind, Tracker> = { github, gitlab, forgejo, azure, linear, jira: jiraTracker }
+export const impl: Record<TrackerKind, Tracker> = { github, gitlab, forgejo, azure, linear, jira: jiraTracker, gitcafe: gitcafeIssues, tanstack: tanstackIssues }
 const KEY = 'issues.config'
 const MAX_ACCOUNTS = 10, MAX_SCOPES = 50
 
@@ -26,10 +29,29 @@ export function getConfig(ctx: Ctx): IssuesConfig {
 const setConfig = (ctx: Ctx, c: IssuesConfig): void => kvSet(ctx.db, KEY, JSON.stringify(c))
 /** What the desktop may see: never the sealed token. */
 export const publicConfig = (ctx: Ctx): { accounts: Omit<Account, 'secret'>[]; scopes: Scope[] } => { const c = getConfig(ctx); return { accounts: c.accounts.map(({ secret: _s, ...a }) => a), scopes: c.scopes } }
-const tokenOf = (ctx: Ctx, a: Account): string => { const t = open(ctx.cfg.dataRoot, a.secret); rememberSecret(t); return t }
+/** The text a token field held: a token, or a secret reference (`{{secret:<provider>:op://...}}`, read from 1Password when used, never stored). */
+const textOf = (ctx: Ctx, a: Account): string => open(ctx.cfg.dataRoot, a.secret)
+/** References read by `warm` just before an operation (the drivers' connections are built synchronously). */
+const refValues = new Map<string, { at: number; v: string }>()
+export async function warm(ctx: Ctx): Promise<void> {
+  for (const a of getConfig(ctx).accounts) {
+    const t = textOf(ctx, a)
+    if (!parseSecretRef(t)) continue
+    const hit = refValues.get(a.id)
+    if (hit && Date.now() - hit.at < 60_000) continue
+    try { const v = await derefSecret(ctx, t); rememberSecret(v); refValues.set(a.id, { at: Date.now(), v }) } catch (e) { refValues.delete(a.id); throw new IssueError(`${a.label}: ${e instanceof Error ? e.message : 'could not read the reference'}`, 401) }
+  }
+}
+const tokenOf = (ctx: Ctx, a: Account): string => {
+  const t = textOf(ctx, a)
+  if (!parseSecretRef(t)) { rememberSecret(t); return t }
+  const v = refValues.get(a.id)?.v
+  if (!v) throw new IssueError(`${a.label}: the 1Password reference was not read`, 401)
+  return v
+}
 
 const SCOPE_OK: Record<TrackerKind, RegExp> = {
-  github: REPO, forgejo: REPO, gitlab: /^[\w.-]+(\/[\w.-]+){1,8}$/, azure: /^[\w.-]{1,60}\/[\w][\w .-]{0,63}$/, linear: /^[A-Za-z0-9]{1,10}$/, jira: /^[A-Z][A-Z0-9_]{1,19}$/,
+  github: REPO, forgejo: REPO, gitlab: /^[\w.-]+(\/[\w.-]+){1,8}$/, azure: /^[\w.-]{1,60}\/[\w][\w .-]{0,63}$/, linear: /^[A-Za-z0-9]{1,10}$/, gitcafe: REPO, tanstack: REPO, jira: /^[A-Z][A-Z0-9_]{1,19}$/,
 }
 const HOST_OK = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/i
 
@@ -39,8 +61,10 @@ export async function addAccount(ctx: Ctx, i: { kind: 'linear' | 'jira'; label: 
   if (i.kind === 'jira' && (!i.site || !SITE.test(i.site) || !i.email)) throw new HttpError(400, 'Jira needs the site (yourteam.atlassian.net) and the account email')
   const a: Account = { id: `${i.kind}-${crypto.randomBytes(4).toString('hex')}`, kind: i.kind, label: i.label.trim().slice(0, 60) || (i.kind === 'jira' ? i.site! : 'Linear'), ...(i.kind === 'jira' ? { site: i.site!.toLowerCase(), email: i.email! } : {}), secret: seal(ctx.cfg.dataRoot, i.token) }
   rememberSecret(i.token)
-  // Checked before it is kept: a wrong key is told now, not on the first list.
-  try { await impl[i.kind].viewer!({ scope: { id: 'check', tracker: i.kind, scope: '' }, account: a, token: i.token }) } catch (e) { throw new HttpError(e instanceof IssueError && e.status === 401 ? 401 : 400, e instanceof Error ? e.message : 'Could not sign in') }
+  // Checked before it is kept: a wrong key is told now, not on the first list. A secret reference is read once for the check.
+  let real = i.token
+  if (parseSecretRef(i.token)) { try { real = await derefSecret(ctx, i.token); rememberSecret(real) } catch (e) { throw new HttpError(400, e instanceof Error ? e.message : 'Could not read the reference') } }
+  try { await impl[i.kind].viewer!({ scope: { id: 'check', tracker: i.kind, scope: '' }, account: a, token: real }) } catch (e) { throw new HttpError(e instanceof IssueError && e.status === 401 ? 401 : 400, e instanceof Error ? e.message : 'Could not sign in') }
   setConfig(ctx, { ...c, accounts: [...c.accounts, a] })
   const { secret: _s, ...pub } = a
   return pub
@@ -78,6 +102,8 @@ export async function detectedScopes(ctx: Ctx): Promise<Scope[]> {
     if (kind === 'github') tracker = 'github'
     else if (kind === 'gitlab') tracker = 'gitlab'
     else if (kind === 'forgejo') tracker = 'forgejo'
+    else if (kind === 'gitcafe') tracker = 'gitcafe'
+    else if (kind === 'tanstack') { tracker = 'tanstack'; scope = scope.replace(/^@/, '') }
     else if (kind === 'azure') { const m = /^(?:v3\/)?([\w.-]+)\/([^/]+)\/_git\//.exec(p); if (!m) continue; tracker = 'azure'; scope = `${m[1]}/${decodeURIComponent(m[2]!)}` } else continue
     if (!SCOPE_OK[tracker].test(scope)) continue
     const host = at.host === 'github.com' || at.host === 'gitlab.com' || at.host === 'dev.azure.com' ? undefined : at.host
@@ -116,6 +142,7 @@ export function connFor(ctx: Ctx, ref: IssueRef): Conn {
 export interface Entry extends IssueSummary { scopeTitle: string }
 export interface ListIn extends ListQuery { tracker?: TrackerKind; scope?: string }
 export async function list(ctx: Ctx, q: ListIn): Promise<{ entries: Entry[]; errors: { scope: string; tracker: TrackerKind; error: string }[] }> {
+  await warm(ctx).catch(() => {}) // a reference that cannot be read fails its own account's rows, not the page
   const scopes = (await allScopes(ctx)).filter((s) => (!q.tracker || s.tracker === q.tracker) && (!q.scope || s.scope === q.scope))
   const entries: Entry[] = [], errors: { scope: string; tracker: TrackerKind; error: string }[] = []
   const want = q.q?.trim().toLowerCase()
@@ -136,32 +163,36 @@ export async function list(ctx: Ctx, q: ListIn): Promise<{ entries: Entry[]; err
   entries.sort((a, b) => b[by].localeCompare(a[by]))
   return { entries: entries.slice(0, 300), errors }
 }
-export const detail = (ctx: Ctx, ref: IssueRef): Promise<IssueDetail> => impl[ref.tracker].detail(connFor(ctx, ref), ref.key)
+export const detail = async (ctx: Ctx, ref: IssueRef): Promise<IssueDetail> => { await warm(ctx); return impl[ref.tracker].detail(connFor(ctx, ref), ref.key) }
 const writeOk = (t: Tracker, what: 'edit' | 'comment' | 'create'): void => { if (!t.caps[what]) throw new HttpError(400, `${what} is not available on this tracker`) }
 export async function update(ctx: Ctx, ref: IssueRef, p: Patch): Promise<IssueDetail> {
+  await warm(ctx)
   const t = impl[ref.tracker], c = connFor(ctx, ref)
   writeOk(t, 'edit')
   await t.update(c, ref.key, p)
   return t.detail(c, ref.key)
 }
 export async function comment(ctx: Ctx, ref: IssueRef, body: string, audience?: 'internal' | 'public'): Promise<IssueDetail> {
+  await warm(ctx)
   const t = impl[ref.tracker], c = connFor(ctx, ref)
   writeOk(t, 'comment')
   await t.comment(c, ref.key, body, audience)
   return t.detail(c, ref.key)
 }
 export async function react(ctx: Ctx, ref: IssueRef, commentId: string | undefined, content: string, on: boolean): Promise<IssueDetail> {
+  await warm(ctx)
   const t = impl[ref.tracker], c = connFor(ctx, ref)
   if (!t.react) throw new HttpError(400, 'This tracker has no reactions')
   await t.react(c, ref.key, commentId, content, on)
   return t.detail(c, ref.key)
 }
 export async function create(ctx: Ctx, tracker: TrackerKind, scope: string, accountId: string | undefined, n: NewIssue): Promise<IssueSummary> {
+  await warm(ctx)
   const t = impl[tracker]
   writeOk(t, 'create')
   return t.create(connFor(ctx, { tracker, scope, ...(accountId ? { accountId } : {}), key: '' }), n)
 }
-export const options = (ctx: Ctx, ref: Omit<IssueRef, 'key'>): Promise<Options> => impl[ref.tracker].options(connFor(ctx, { ...ref, key: '' }))
+export const options = async (ctx: Ctx, ref: Omit<IssueRef, 'key'>): Promise<Options> => { await warm(ctx); return impl[ref.tracker].options(connFor(ctx, { ...ref, key: '' })) }
 
 /** An issue address pasted anywhere -> the ref it names, or undefined. */
 export function refOfUrl(url: string): IssueRef | undefined {
@@ -175,6 +206,8 @@ export function refOfUrl(url: string): IssueRef | undefined {
   if (SITE.test(host) && (m = /^\/browse\/([A-Z][A-Z0-9_]+)-(\d+)$/.exec(p))) return { tracker: 'jira', host, scope: m[1]!, key: `${m[1]}-${m[2]}` }
   if (host === 'dev.azure.com' && (m = /^\/([\w.-]+)\/([^/]+)\/_workitems\/edit\/(\d+)$/.exec(p))) return { tracker: 'azure', host, scope: `${m[1]}/${decodeURIComponent(m[2]!)}`, key: m[3]! }
   if ((m = /^\/((?:[\w.-]+\/)+[\w.-]+)\/-\/issues\/(\d+)$/.exec(p)) && detectForge(parseRemote(`https://${host}/x`)) === 'gitlab') return { tracker: 'gitlab', host, scope: m[1]!, key: m[2]! }
+  if (host === 'source.tanstack.com' && (m = /^\/@?([\w.-]+\/[\w.-]+)\/issues\/(\d+)$/.exec(p))) return { tracker: 'tanstack', host, scope: m[1]!, key: m[2]! }
+  if ((host === 'git.cafe' || host === 'staging.git.cafe') && (m = /^\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)$/.exec(p))) return { tracker: 'gitcafe', host, scope: m[1]!, key: m[2]! }
   if ((m = /^\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)$/.exec(p))) { const k = detectForge({ host, path: '' }); return { tracker: k === 'forgejo' ? 'forgejo' : 'github', host, scope: m[1]!, key: m[2]! } }
 }
 export const isTracker = (v: unknown): v is TrackerKind => TRACKERS.includes(v as TrackerKind)

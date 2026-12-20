@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { createServer, type Server } from 'node:http'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
@@ -62,9 +62,9 @@ test('a sideways swipe over a code block does not un-follow the chat', async ({ 
     await page.locator('.rail .rail-bot').first().click()
     const box = page.getByRole('textbox', { name: 'Message' }).first()
     await box.fill(`ps code please\n${long}`); await box.press('Enter')
-    const block = page.locator('.transcript pre').last()
+    const block = page.locator(`${SHOWN_CHAT} .transcript pre`).last()
     await expect(block).toBeVisible({ timeout: 30_000 })
-    const tr = page.locator('.transcript')
+    const tr = page.locator(`${SHOWN_CHAT} .transcript`)
     await expect.poll(() => tr.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight)).toBeLessThan(4)
     const b = (await block.boundingBox())!
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)

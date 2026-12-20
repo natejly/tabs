@@ -16,6 +16,7 @@ import { addSheet, buildXlsx, deleteCols, deleteRows, deleteSheet, insertCols, i
 import { bigSource, cfEnv, smallSource, type SheetSource } from './sheetSource'
 import type { Edge, Look } from './sheetStyles'
 import type { OfficeProps } from './types'
+import { t, tn, localeTag } from '../../../../shared/i18n'
 
 const FIT_MAX_ROWS = 20_000, FIT_MAX_CELLS = 3000 // row auto-fit measures at most this many wrapped cells, and not at all on taller sheets
 const HEAD_H = 24, ROW_H = 20, COL_W = 64, MIN_ROWS = 50, MIN_COLS = 26
@@ -37,7 +38,7 @@ function textWidth(text: string, font: string): number {
 
 const EDGE_CSS: Record<Edge['style'], string> = { thin: '1px solid', hair: '1px dotted', medium: '2px solid', thick: '3px solid', dashed: '1px dashed', dotted: '1px dotted', double: '3px double' }
 const edgeCss = (e: Edge | undefined) => (e ? `${EDGE_CSS[e.style]} ${e.color}` : undefined)
-const FALLBACK = 'Calibri, Carlito, "Segoe UI", "Helvetica Neue", Arial, sans-serif'
+const FALLBACK = 'Calibri, Carlito, "Helvetica Neue", Arial, sans-serif'
 const family = (name: string | undefined) => (name ? `"${name.replace(/"/g, '')}", ${FALLBACK}` : FALLBACK)
 
 interface Pt { r: number; c: number }
@@ -178,7 +179,7 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
   const touch = useCallback(() => {
     setTick((n) => n + 1)
     if (!model) return
-    session.markDirty(() => buildXlsx(model, () => askConfirm({ title: 'Save by rewriting the workbook?', body: `This edit can't be patched into the original file. ${REWRITE_NOTE}`, confirmLabel: 'Rewrite and save' })))
+    session.markDirty(() => buildXlsx(model, () => askConfirm({ title: t('Save by rewriting the workbook?'), body: `This edit can't be patched into the original file. ${REWRITE_NOTE}`, confirmLabel: t('Rewrite and save') })))
   }, [model, session])
 
   // ---- printed view ----
@@ -232,7 +233,7 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
 
   const needRewriteOk = async (): Promise<boolean> => {
     if (!model || model.structural || noted.current) return true
-    const ok = await askConfirm({ title: 'Rewrite the workbook on save?', body: REWRITE_NOTE, confirmLabel: 'Continue' })
+    const ok = await askConfirm({ title: t('Rewrite the workbook on save?'), body: REWRITE_NOTE, confirmLabel: t('Continue') })
     if (ok) noted.current = true
     return ok
   }
@@ -245,7 +246,7 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
   const doDeleteSheet = async (n: string) => {
     if (!model || model.sheets.filter((s) => !s.hidden).length < 2) return
     if (!(await needRewriteOk())) return
-    if (!(await askConfirm({ title: `Delete sheet "${n}"?`, body: 'Formulas that pointed at it will show #REF!. Every save is a version, so History can bring it back.', confirmLabel: 'Delete sheet', danger: true }))) return
+    if (!(await askConfirm({ title: `Delete sheet "${n}"?`, body: 'Formulas that pointed at it will show #REF!. Every save is a version, so History can bring it back.', confirmLabel: t('Delete sheet'), danger: true }))) return
     deleteSheet(model, n)
     if (active === n) setActive(model.sheets.find((s) => !s.hidden)?.name ?? '')
     touch()
@@ -406,11 +407,11 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
   if (!model || !ws || !sm || !src || !eng) {
     return (
       <div className="xl-view xl-loading" data-office="xlsx" data-state="loading" aria-busy="true">
-        <OfficeToolbar label="Sheet tools" />
-        <div className="xl-bar" aria-hidden="true"><span className="xl-addr tnum" /><span className="xl-fx">fx</span><span className="xl-fxin" /></div>
+        <OfficeToolbar label={t('Sheet tools')} />
+        <div className="xl-bar" aria-hidden="true"><span className="xl-addr tnum" /><span className="xl-fx">{t('fx')}</span><span className="xl-fxin" /></div>
         <div className="xl-skel"><Skeleton lines={6} /></div>
         <div className="xl-tabs" aria-hidden="true" />
-        <div className="xl-foot hint" aria-hidden="true">&nbsp;</div>
+        <div className="xl-foot hint" aria-hidden="true">{'\u00a0'}</div>
       </div>
     )
   }
@@ -467,7 +468,7 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
     const stale = model.stale.has(key(active, a))
     return (
       <div key={a} role="gridcell" aria-selected={sel.r === r && sel.c === c} data-a={a} className={`xl-cell${spanned ? ' xl-merged' : ''}${type === 'e' ? ' err' : ''}${stale ? ' stale' : ''}`} style={st}
-        title={stale ? 'Value will update when opened in Excel' : cell?.f ? `=${cell.f}` : undefined}>
+        title={stale ? t('Value will update when opened in Excel') : cell?.f ? `=${cell.f}` : undefined}>
         {cf?.bar && <span className="xl-databar" aria-hidden="true" style={{ width: `calc(${(cf.bar.pct * 100).toFixed(1)}% - 4px)`, background: `linear-gradient(90deg, ${cf.bar.color}, color-mix(in srgb, ${cf.bar.color} 35%, #fff))` }} />}
         {wrap ? <span className="xl-wrap" style={{ WebkitLineClamp: linesThatFit(h, px) }}>{text}</span> : text}
       </div>
@@ -520,8 +521,8 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
     setSel(k === 'row' ? { r: i, c: 0 } : { r: 0, c: i })
     if (!canEdit) return
     const items: MenuItem[] = k === 'row'
-      ? [{ label: 'Insert row above', onSelect: () => doInsertRow(i) }, { label: 'Insert row below', onSelect: () => doInsertRow(i + 1) }, 'sep', { label: 'Delete row', danger: true, onSelect: () => doDeleteRow(i) }]
-      : [{ label: 'Insert column left', onSelect: () => doInsertCol(i) }, { label: 'Insert column right', onSelect: () => doInsertCol(i + 1) }, 'sep', { label: 'Delete column', danger: true, onSelect: () => doDeleteCol(i) }]
+      ? [{ label: t('Insert row above'), onSelect: () => doInsertRow(i) }, { label: t('Insert row below'), onSelect: () => doInsertRow(i + 1) }, 'sep', { label: t('Delete row'), danger: true, onSelect: () => doDeleteRow(i) }]
+      : [{ label: t('Insert column left'), onSelect: () => doInsertCol(i) }, { label: t('Insert column right'), onSelect: () => doInsertCol(i + 1) }, 'sep', { label: t('Delete column'), danger: true, onSelect: () => doDeleteCol(i) }]
     setMenu({ x: e.clientX, y: e.clientY, items })
   }
   const onContextMenu = (e: RMouseEvent) => {
@@ -555,7 +556,7 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
   const visibleSheets = model.sheets.filter((s) => !s.hidden)
   const sheetIdx = visibleSheets.findIndex((s) => s.name === active)
   const draw = sm.drawings && (sm.drawings.charts || sm.drawings.images) ? sm.drawings : null
-  const drawText = draw ? [draw.charts ? `${draw.charts} chart${draw.charts === 1 ? '' : 's'}` : '', draw.images ? `${draw.images} image${draw.images === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ') : ''
+  const drawText = draw ? [draw.charts ? tn(draw.charts, '{n} chart', '{n} charts') : '', draw.images ? tn(draw.images, '{n} image', '{n} images') : ''].filter(Boolean).join(t(' and ')) : ''
   const printed = mode === 'printed' && exact === 'ready'
   const bigLoading = !!sm.big && !sm.big.done
 
@@ -571,55 +572,55 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
   }
 
   const left = <>
-    {exact === 'ready' && <SegmentedControl label="View" value={mode} options={[{ value: 'grid', label: 'Grid' }, { value: 'printed', label: 'As printed', tip: 'View as printed: the page layout, with charts and images' }]} onChange={setMode} />}
-    {printed && sp.status === 'loading' && <span className="hint office-rendering" role="status"><Spinner label="Rendering printed pages" /> Rendering printed pages…</span>}
-    {printed && sp.status === 'failed' && <span className="hint" role="status">Printed view unavailable</span>}
-    {printed && session.dirty && <span className="hint" role="status">Showing the saved file</span>}
+    {exact === 'ready' && <SegmentedControl label={t('View')} value={mode} options={[{ value: 'grid', label: t('Grid') }, { value: 'printed', label: t('As printed'), tip: 'View as printed: the page layout, with charts and images' }]} onChange={setMode} />}
+    {printed && sp.status === 'loading' && <span className="hint office-rendering" role="status"><Spinner label={t('Rendering printed pages')} /> {t('Rendering printed pages…')}</span>}
+    {printed && sp.status === 'failed' && <span className="hint" role="status">{t('Printed view unavailable')}</span>}
+    {printed && session.dirty && <span className="hint" role="status">{t('Showing the saved file')}</span>}
     {!printed && canEdit && (
       <span className="xl-tools">
-        <Button size="sm" variant="ghost" onClick={() => doInsertRow(sel.r)}>+ Row</Button>
-        <Button size="sm" variant="ghost" onClick={() => doDeleteRow(sel.r)}>− Row</Button>
-        <Button size="sm" variant="ghost" onClick={() => doInsertCol(sel.c)}>+ Column</Button>
-        <Button size="sm" variant="ghost" onClick={() => doDeleteCol(sel.c)}>− Column</Button>
+        <Button size="sm" variant="ghost" onClick={() => doInsertRow(sel.r)}>{t('+ Row')}</Button>
+        <Button size="sm" variant="ghost" onClick={() => doDeleteRow(sel.r)}>{t('− Row')}</Button>
+        <Button size="sm" variant="ghost" onClick={() => doInsertCol(sel.c)}>{t('+ Column')}</Button>
+        <Button size="sm" variant="ghost" onClick={() => doDeleteCol(sel.c)}>{t('− Column')}</Button>
       </span>
     )}
   </>
   const goPage = (n: number) => printedBox.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: 'start' })
   const indicator = printed
     ? (sp.doc && <>
-        <Button type="button" variant="ghost" size="sm" className="icon" aria-label="Previous page" tip="Previous page" disabled={page <= 1} onClick={() => goPage(page - 1)}><Icon name="chevronUp" size={14} /></Button>
-        <span className="hint tnum" role="status" aria-live="polite" aria-label={`Page ${page} of ${sp.doc.numPages}`}>Page {page} of {sp.doc.numPages}</span>
-        <Button type="button" variant="ghost" size="sm" className="icon" aria-label="Next page" tip="Next page" disabled={page >= sp.doc.numPages} onClick={() => goPage(page + 1)}><Icon name="chevron" size={14} /></Button>
+        <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Previous page')} tip="Previous page" disabled={page <= 1} onClick={() => goPage(page - 1)}><Icon name="chevronUp" size={14} /></Button>
+        <span className="hint tnum" role="status" aria-live="polite" aria-label={`Page ${page} of ${sp.doc.numPages}`}>{t('Page {page} of {numPages}', { page, numPages: sp.doc.numPages })}</span>
+        <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Next page')} tip="Next page" disabled={page >= sp.doc.numPages} onClick={() => goPage(page + 1)}><Icon name="chevron" size={14} /></Button>
       </>)
     : visibleSheets.length > 1 && <>
-        <Button type="button" variant="ghost" size="sm" className="icon" aria-label="Previous sheet" tip="Previous sheet (Ctrl+PageUp)" disabled={sheetIdx <= 0} onClick={() => sheetStep(-1)}><Icon name="chevronUp" size={14} /></Button>
-        <span className="hint tnum" role="status" aria-live="polite" aria-label={`Sheet ${sheetIdx + 1} of ${visibleSheets.length}`}>Sheet {sheetIdx + 1} / {visibleSheets.length}</span>
-        <Button type="button" variant="ghost" size="sm" className="icon" aria-label="Next sheet" tip="Next sheet (Ctrl+PageDown)" disabled={sheetIdx >= visibleSheets.length - 1} onClick={() => sheetStep(1)}><Icon name="chevron" size={14} /></Button>
+        <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Previous sheet')} tip="Previous sheet (Ctrl+PageUp)" disabled={sheetIdx <= 0} onClick={() => sheetStep(-1)}><Icon name="chevronUp" size={14} /></Button>
+        <span className="hint tnum" role="status" aria-live="polite" aria-label={`Sheet ${sheetIdx + 1} of ${visibleSheets.length}`}>{t('Sheet {v0} / {length}', { v0: sheetIdx + 1, length: visibleSheets.length })}</span>
+        <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Next sheet')} tip="Next sheet (Ctrl+PageDown)" disabled={sheetIdx >= visibleSheets.length - 1} onClick={() => sheetStep(1)}><Icon name="chevron" size={14} /></Button>
       </>
 
   return (
     <div className="xl-view" data-office="xlsx" data-view={printed ? 'printed' : 'grid'} data-state={bigLoading ? 'streaming' : 'ok'} data-zoom={zoom} data-open-ms={openMs} onKeyDown={onRootKey}>
-      <OfficeToolbar label="Sheet tools" left={left} indicator={indicator}
+      <OfficeToolbar label={t('Sheet tools')} left={left} indicator={indicator}
         zoom={printed ? { value: printZoom, onChange: setPrintZoom, min: 0.5, max: 2, step: 0.1 } : { value: zoom, onChange: setZoom, min: 0.5, max: 2, step: 0.1 }} />
       {draw && !printed && exact === 'ready' && (
-        <div className="sheet-banner hint office-hint" role="note"><span className="grow">This sheet has {drawText}, which the grid can't draw.{' '}
-          <Button type="button" size="sm" variant="ghost" onClick={() => setMode('printed')}>View as printed</Button> to see {draw.charts + draw.images === 1 ? 'it' : 'them'}.</span></div>
+        <div className="sheet-banner hint office-hint" role="note"><span className="grow">{t("This sheet has {what}, which the grid can't draw.", { what: drawText })}{' '}
+          <Button type="button" size="sm" variant="ghost" onClick={() => setMode('printed')}>{t('View as printed')}</Button> {draw.charts + draw.images === 1 ? t('to see it.') : t('to see them.')}</span></div>
       )}
       {draw && !printed && exact === 'none' && <LibreOfficeHint text="Install LibreOffice to view charts and images" pkg="libreoffice-calc" />}
       {!printed && (
-        <div className="xl-bar" role="toolbar" aria-label="Formula bar">
+        <div className="xl-bar" role="toolbar" aria-label={t('Formula bar')}>
           {nameText === null
-            ? <input className="xl-addr tnum" aria-label="Name box" value={refText} spellCheck={false} onFocus={(e) => { setNameText(refText); e.currentTarget.select() }} onChange={() => {}} />
-            : <input className="xl-addr tnum" aria-label="Name box" value={nameText} autoFocus spellCheck={false} onChange={(e) => setNameText(e.target.value)}
+            ? <input className="xl-addr tnum" aria-label={t('Name box')} value={refText} spellCheck={false} onFocus={(e) => { setNameText(refText); e.currentTarget.select() }} onChange={() => {}} />
+            : <input className="xl-addr tnum" aria-label={t('Name box')} value={nameText} autoFocus spellCheck={false} onChange={(e) => setNameText(e.target.value)}
                 onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') gotoName(nameText); else if (e.key === 'Escape') { setNameText(null); frame.current?.focus() } }} onBlur={() => setNameText(null)} />}
-          <span className="xl-fx" aria-hidden="true">fx</span>
-          <input className="xl-fxin" aria-label="Formula bar" value={barText} readOnly={!canEdit} spellCheck={false}
-            placeholder={canEdit ? '' : 'View only'}
+          <span className="xl-fx" aria-hidden="true">{t('fx')}</span>
+          <input className="xl-fxin" aria-label={t('Formula bar')} value={barText} readOnly={!canEdit} spellCheck={false}
+            placeholder={canEdit ? '' : t('View only')}
             onFocus={() => { if (canEdit && !editing) startEdit(raw(sel.r, sel.c), 'bar') }}
             onChange={(e) => setEditing((p) => (p ? { ...p, text: e.target.value } : { r: sel.r, c: sel.c, text: e.target.value, where: 'bar' }))}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit('down') } else if (e.key === 'Escape') { e.preventDefault(); setEditing(null); frame.current?.focus() } }}
             onBlur={() => { if (editing?.where === 'bar') commit() }} />
-          {cur?.f && model.stale.has(key(active, addr(sel.r, sel.c))) && <span className="hint xl-stale">value pending</span>}
+          {cur?.f && model.stale.has(key(active, addr(sel.r, sel.c))) && <span className="hint xl-stale">{t('value pending')}</span>}
         </div>
       )}
       <div ref={box} className="xl-scroll" hidden={printed} onScroll={(e) => { const t = e.currentTarget; cancelAnimationFrame(raf.current); raf.current = requestAnimationFrame(() => { savedScroll.current = { x: t.scrollLeft, y: t.scrollTop }; setScroll({ x: t.scrollLeft, y: t.scrollTop }) }) }}>
@@ -646,28 +647,28 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
       </div>
       {printed && (sp.doc && sp.aspect
         ? <SheetPrinted doc={sp.doc} aspect={sp.aspect} zoom={printZoom} onPage={setPage} boxRef={printedBox} />
-        : <div className="xl-printed xl-printed-wait">{sp.status === 'failed' ? <span className="hint">LibreOffice couldn't render this workbook. Switch back to Grid.</span> : <Skeleton lines={6} />}</div>)}
-      <div className="xl-tabs" role="tablist" aria-label="Sheets">
+        : <div className="xl-printed xl-printed-wait">{sp.status === 'failed' ? <span className="hint">{t('LibreOffice couldn\'t render this workbook. Switch back to Grid.')}</span> : <Skeleton lines={6} />}</div>)}
+      <div className="xl-tabs" role="tablist" aria-label={t('Sheets')}>
         {visibleSheets.map((s) => renaming?.from === s.name
-          ? <span key={s.name} className="xl-tab-edit"><input autoFocus value={renaming.text} aria-label="Sheet name" aria-invalid={!!renaming.err} title={renaming.err} onChange={(e) => setRenaming({ ...renaming, text: e.target.value, err: undefined })}
+          ? <span key={s.name} className="xl-tab-edit"><input autoFocus value={renaming.text} aria-label={t('Sheet name')} aria-invalid={!!renaming.err} title={renaming.err} onChange={(e) => setRenaming({ ...renaming, text: e.target.value, err: undefined })}
               onKeyDown={(e) => { if (e.key === 'Enter') void finishRename(); else if (e.key === 'Escape') setRenaming(null) }} onBlur={() => void finishRename()} />{renaming.err && <span className="error-text">{renaming.err}</span>}</span>
           : <button key={s.name} type="button" role="tab" aria-selected={s.name === active} className={`xl-tab${s.name === active ? ' on' : ''}`} data-tab-color={s.tab} style={s.tab ? ({ '--tabc': s.tab } as CSSProperties) : undefined} onClick={() => setActive(s.name)}
               onDoubleClick={() => { if (canEdit) setRenaming({ from: s.name, text: s.name }) }}
-              onContextMenu={(e) => { e.preventDefault(); if (!canEdit) return; setActive(s.name); setMenu({ x: e.clientX, y: e.clientY, items: [{ label: 'Rename sheet', onSelect: () => setRenaming({ from: s.name, text: s.name }) }, { label: 'Delete sheet', danger: true, onSelect: () => void doDeleteSheet(s.name) }] }) }}>{s.name}</button>)}
-        {canEdit && <Button size="sm" variant="ghost" aria-label="Add sheet" onClick={doAddSheet}>+</Button>}
+              onContextMenu={(e) => { e.preventDefault(); if (!canEdit) return; setActive(s.name); setMenu({ x: e.clientX, y: e.clientY, items: [{ label: t('Rename sheet'), onSelect: () => setRenaming({ from: s.name, text: s.name }) }, { label: t('Delete sheet'), danger: true, onSelect: () => void doDeleteSheet(s.name) }] }) }}>{s.name}</button>)}
+        {canEdit && <Button size="sm" variant="ghost" aria-label={t('Add sheet')} onClick={doAddSheet}>+</Button>}
       </div>
       <div className="xl-foot hint" role="note">
         <span className="xl-note">
-          <span className="tnum">{dims.rows.toLocaleString()} rows × {dims.cols.toLocaleString()} columns</span>
-          {bigLoading && <span className="tnum"> · reading rows… {sm.big!.rowsRead.toLocaleString()}</span>}
+          <span className="tnum">{t('{v0} rows × {v1} columns', { v0: dims.rows.toLocaleString(localeTag()), v1: dims.cols.toLocaleString(localeTag()) })}</span>
+          {bigLoading && <span className="tnum"> {t(' · reading rows… {v0}', { v0: sm.big!.rowsRead.toLocaleString(localeTag()) })}</span>}
           {' · '}
-          <span className="xl-note-text">{sm.big ? 'Large sheet: view only.' : !model.editable ? 'This file type opens view-only. Use Open in default app to edit it.' : !editable ? 'View only.' : model.structural ? 'This save will rewrite the workbook: styling, charts and images may be simplified.' : 'Cell edits are saved into the original file, so styling, charts and images are kept. Formulas recalculate here and again when opened in Excel.'}</span>
+          <span className="xl-note-text">{sm.big ? t('Large sheet: view only.') : !model.editable ? t('This file type opens view-only. Use Open in default app to edit it.') : !editable ? t('View only.') : model.structural ? t('This save will rewrite the workbook: styling, charts and images may be simplified.') : t('Cell edits are saved into the original file, so styling, charts and images are kept. Formulas recalculate here and again when opened in Excel.')}</span>
         </span>
         {!printed && stats && stats.count > 0 && (
-          <span className="xl-stats tnum" role="status" aria-label="Selection summary" data-stats>
-            {stats.numeric > 0 && stats.avg !== null && <span>Average: {fmtStat(stats.avg)}</span>}
-            <span>Count: {stats.numeric > 0 ? stats.numeric : stats.count}</span>
-            {stats.numeric > 0 && <span>Sum: {fmtStat(stats.sum)}</span>}
+          <span className="xl-stats tnum" role="status" aria-label={t('Selection summary')} data-stats>
+            {stats.numeric > 0 && stats.avg !== null && <span>{t('Average: {v0}', { v0: fmtStat(stats.avg) })}</span>}
+            <span>{t('Count: {v0}', { v0: stats.numeric > 0 ? stats.numeric : stats.count })}</span>
+            {stats.numeric > 0 && <span>{t('Sum: {v0}', { v0: fmtStat(stats.sum) })}</span>}
           </span>
         )}
       </div>

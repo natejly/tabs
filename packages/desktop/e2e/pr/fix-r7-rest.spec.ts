@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, setMainSize, test } from '../fixtures'
+import { expect, setMainSize, test, SHOWN_CHAT } from '../fixtures'
 import { openSessions } from '../stage'
 
 // Round 7 leftovers: grouped session-start notices, date headers in Sessions, the rail label shown once, the inline approval row hidden under its card, and a fresh install that opens quietly.
@@ -75,8 +75,8 @@ test('3+ session-start notices fold into one line that expands; a lone one stays
   await expect(group.locator('.notice').first()).toBeVisible()
   await expect(group.locator('.notice')).toHaveCount(3)
   await expect(group).toContainText('Started coding session "Refactor the authentication module"') // old wording is reworded
-  await expect(page.locator('.transcript .notice').filter({ hasText: 'One more, on its own' })).toHaveCount(1) // fewer than 3: as today, outside the group
-  await expect(page.locator('.transcript')).not.toContainText('with this Bot')
+  await expect(page.locator(`${SHOWN_CHAT} .transcript .notice`).filter({ hasText: 'One more, on its own' })).toHaveCount(1) // fewer than 3: as today, outside the group
+  await expect(page.locator(`${SHOWN_CHAT} .transcript`)).not.toContainText('with this Bot')
   await page.screenshot({ path: `${SHOTS}/notices-open-${info.project.name}.png` })
 })
 
@@ -125,7 +125,7 @@ test('wide window: the Bot chat column is at least 880 px and the composer match
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i')
   await setMainSize(env.app, page, 2560, 1400)
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(2560)
-  const w = await page.evaluate(() => [document.querySelector('.transcript-col')!.getBoundingClientRect().width, document.querySelector('.composer')!.getBoundingClientRect().width])
+  const w = await page.evaluate(() => [document.querySelector('.cs-chat .chat:not([hidden] *) .transcript-col')!.getBoundingClientRect().width, document.querySelector('.cs-chat .chat:not([hidden] *) .composer')!.getBoundingClientRect().width])
   expect(w[0]).toBeGreaterThanOrEqual(880)
   expect(Math.abs(w[0]! - w[1]!)).toBeLessThan(2)
   await page.screenshot({ path: `${SHOTS}/chat-2560.png` })

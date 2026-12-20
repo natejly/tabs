@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { errText } from '../../api'
 import { openItem } from '../../lib/stage'
 import { useApp } from '../../context'
-import { Banner, Button, MenuTrigger, SegmentedControl, Select, Spinner, type MenuEntry } from '../../ui'
+import { askConfirm, Banner, Button, MenuTrigger, SegmentedControl, Select, Spinner, type MenuEntry } from '../../ui'
 import { Combobox } from '../../ui/index'
 import { codeApi } from '../claude-code/api'
 import { PlainMarkdown } from '../claude-code/tab/PlainMarkdown'
@@ -51,7 +51,7 @@ export function IssueDetailView({ url, back, toast }: { url: string; back(): voi
   const act = async (f: () => Promise<Detail>, done?: () => void) => { setBusy(true); try { setD(await f()); done?.() } catch (e) { toast(errText(e)) } finally { setBusy(false) } }
   const patch = (p: Patch) => act(() => issuesApi.update(ref, p))
   const save = () => { if (!editing) return; const p: Patch = {}; if (editing.title.trim() && editing.title !== d.title) p.title = editing.title.trim(); if (editing.body !== d.body) p.body = editing.body; void act(() => (Object.keys(p).length ? issuesApi.update(ref, p) : Promise.resolve(d)), () => setEditing(null)) }
-  const send = () => { const body = text.trim(); if (body) void act(() => issuesApi.comment(ref, body, d.commentAudiences ? audience : undefined), () => setText('')) }
+  const send = async () => { const body = text.trim(); if (!body || !(await askConfirm({ title: t('Post this comment on {title}?', { title: d.title }), confirmLabel: t('Comment') }))) return; void act(() => issuesApi.comment(ref, body, d.commentAudiences ? audience : undefined), () => setText('')) }
   const react = (content: string, on: boolean, commentId?: string) => { void issuesApi.react(ref, content, on, commentId).catch((e) => toast(errText(e))) }
   const linkTo = async () => { const all = await codeApi.sessions().catch(() => []); setMine(all.filter((s) => s.state !== 'stopped' && s.state !== 'failed').map((s) => ({ id: s.id, agentId: s.agentId, title: s.title, linked: !!s.linkedIssues?.some((i) => i.url === d.url) }))) }
   const sessionItems: MenuEntry[] = mine.length ? mine.map((s) => ({ label: s.title || s.id, checked: s.linked, onSelect: () => { void (s.linked ? issueLinkApi.unlink(s.id, d.url) : issueLinkApi.link(s.id, linkOf(d))).then(() => { void issueLinkApi.sessions(d.url).then(setSessions); void linkTo() }).catch((e) => toast(errText(e))) } })) : [{ label: t('No running sessions'), disabled: true, onSelect: () => {} }]
@@ -84,7 +84,7 @@ export function IssueDetailView({ url, back, toast }: { url: string; back(): voi
         </>
       )}
       <div className="pr-bar">
-        {closedStates.length > 0 ? <Select label={t('State')} value={d.state.name} options={closedStates.map((s) => ({ value: s.name, label: s.name }))} onChange={(v) => { if (v !== d.state.name) void patch({ state: v }) }} /> : <span className="pr-badge">{d.state.name}</span>}
+        {closedStates.length > 0 ? <Select label={t('State')} value={d.state.name} options={closedStates.map((s) => ({ value: s.name, label: s.name }))} onChange={(v) => { if (v !== d.state.name) void askConfirm({ title: t('Change {title} to {state}?', { title: d.title, state: v }), confirmLabel: t('Change'), danger: /clos|cancel|done|resolv/i.test(v) }).then((ok) => { if (ok) void patch({ state: v }) }) }} /> : <span className="pr-badge">{d.state.name}</span>}
         {d.author && <span className="pr-meta">{t('Opened by {login} {v1}', { login: d.author.login, v1: ago(d.createdAt) })}</span>}
       </div>
       {d.caps.labels && (

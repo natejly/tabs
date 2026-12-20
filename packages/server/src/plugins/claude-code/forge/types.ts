@@ -49,6 +49,10 @@ export interface Forge {
     /** A comment on a line of the new side of the diff; starts a new thread. */
     lineComment(ref: string, c: { path: string; line: number; body: string }, cwd?: string, remote?: Remote): Promise<void>
   }
+  /** Open the change request from the server (token hosts: the worker never holds the token, so it only pushes). Returns the change request's URL. Absent = the worker opens it with `create`. */
+  open?(o: { base: string; head: string; title: string; body: string; draft: boolean }, cwd?: string, remote?: Remote): Promise<string>
+  /** Merge a stack of change requests the host stacks natively: the selected one and every open layer below it (GitCafe). Absent = no native stack merge. */
+  stack?: { merge(ref: string, o: { method?: 'squash' | 'merge' | 'rebase' }, cwd?: string, remote?: Remote): Promise<string>; restack?(ref: string, cwd?: string, remote?: Remote): Promise<string> }
   /** The last change-request URL the worker wrote is its claim, which the server then checks. */
   claim: RegExp
   /** Absent: Boathouse opens nothing here. */

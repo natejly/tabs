@@ -3,6 +3,7 @@ import { withMotion } from '../lib/motion'
 import { stageDispatch, stageGet } from '../lib/stage'
 import { MAX_PANES, canSplit, dropEdgesFor, paneShare, planDrop, rects, type Edge, type GridSizes, type PaneRect, type SplitGroup } from '../lib/splitGrid'
 import { BS_MIME } from './BrowserStrip'
+import { t } from '../../../shared/i18n'
 
 /** A split pane never gets narrower (or, stacked, shorter) than this. */
 export const PANE_MIN = 340, PANE_MIN_STACKED = 140
@@ -35,7 +36,7 @@ export function GridDividers({ grid, sizes, bodyW, bodyH }: { grid: SplitGroup; 
   const out: React.ReactNode[] = []
   if (grid.cols.length === 2) {
     const x = r[0]!.width
-    out.push(<div key="x" className="stage-divider stage-half" data-divider="col" role="separator" aria-orientation="vertical" aria-label="Resize columns" aria-valuemin={20} aria-valuemax={80} aria-valuenow={Math.round(x * 100)} tabIndex={0}
+    out.push(<div key="x" className="stage-divider stage-half" data-divider="col" role="separator" aria-orientation="vertical" aria-label={t('Resize columns')} aria-valuemin={20} aria-valuemax={80} aria-valuenow={Math.round(x * 100)} tabIndex={0}
       style={{ left: pc(x) }} onPointerDown={drag((fx) => setX(fx))} onKeyDown={key(x, 'ArrowLeft', 'ArrowRight', setX)} onDoubleClick={() => setX(0.5)} />)
   }
   grid.cols.forEach((n, c) => {
@@ -43,7 +44,7 @@ export function GridDividers({ grid, sizes, bodyW, bodyH }: { grid: SplitGroup; 
     const top = r[col(c)]!, y = top.height
     const stackedOnly = grid.cols.length === 1
     const set = (v: number) => setY(c, v)
-    out.push(<div key={`y${c}`} className={`stage-divider row${stackedOnly ? ' stage-half' : ''}`} data-divider={stackedOnly ? 'row' : `row-${c}`} role="separator" aria-orientation="horizontal" aria-label={stackedOnly ? 'Resize rows' : `Resize ${c === 0 ? 'left' : 'right'} column rows`} aria-valuemin={20} aria-valuemax={80} aria-valuenow={Math.round((stackedOnly ? sizes.y[0] : rows[c]!) * 100)} tabIndex={0}
+    out.push(<div key={`y${c}`} className={`stage-divider row${stackedOnly ? ' stage-half' : ''}`} data-divider={stackedOnly ? 'row' : `row-${c}`} role="separator" aria-orientation="horizontal" aria-label={stackedOnly ? t('Resize rows') : `Resize ${c === 0 ? 'left' : 'right'} column rows`} aria-valuemin={20} aria-valuemax={80} aria-valuenow={Math.round((stackedOnly ? sizes.y[0] : rows[c]!) * 100)} tabIndex={0}
       style={{ left: pc(top.left), width: pc(top.width), top: pc(y) }} onPointerDown={drag((_, fy) => set(fy))} onKeyDown={key(y, 'ArrowUp', 'ArrowDown', set)} onDoubleClick={() => set(0.5)} />)
   })
   return <>{out}</>
@@ -97,9 +98,9 @@ export function SplitDrop({ target, group, panes, paneRects, current, dragId }: 
             ))}
           </div>)}
       {hint && <div className="split-hint" data-testid="split-hint" data-edge={over!.edge} style={box(hint)}>
-        <span className="split-zone-label">{over!.edge === 'fill' ? 'Open here' : own ? `${LABEL[over!.edge]}, then pick a tab` : LABEL[over!.edge]}</span>
+        <span className="split-zone-label">{over!.edge === 'fill' ? t('Open here') : own ? `${LABEL[over!.edge]}, then pick a tab` : LABEL[over!.edge]}</span>
       </div>}
-      {full && nowhere && <div className="split-max" role="status" data-testid="split-max">Up to {MAX_PANES} panes</div>}
+      {full && nowhere && <div className="split-max" role="status" data-testid="split-max">{t('Up to {MAX_PANES} panes', { MAX_PANES })}</div>}
     </div>
   )
 }

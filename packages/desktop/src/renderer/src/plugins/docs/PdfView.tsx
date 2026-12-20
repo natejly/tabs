@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import { errText } from '../../api'
 import { PasswordPrompt } from './PasswordPrompt'
 import { Skeleton } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 /** First page as a ~72px-wide PNG for file lists. */
 export async function pdfThumb(buf: ArrayBuffer): Promise<Blob> {
@@ -127,17 +128,17 @@ export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuff
   if (err) return <div className="viewer-err error-text" role="alert">{err}</div>
   if (!doc) return <Skeleton lines={6} />
   const pager = <>
-        <Button disabled={cur <= 1} onClick={() => go(cur - 1)} aria-label="Previous page" variant="ghost" size="sm">‹</Button>
+        <Button disabled={cur <= 1} onClick={() => go(cur - 1)} aria-label={t('Previous page')} variant="ghost" size="sm">‹</Button>
         <span className="tnum hint" aria-label={`Page ${cur} of ${doc.numPages}`}>{cur} / {doc.numPages}</span>
-        <Button disabled={cur >= doc.numPages} onClick={() => go(cur + 1)} aria-label="Next page" variant="ghost" size="sm">›</Button>
+        <Button disabled={cur >= doc.numPages} onClick={() => go(cur + 1)} aria-label={t('Next page')} variant="ghost" size="sm">›</Button>
   </>
   const tools = <>
-        <Select label="Zoom" className="inline" value={zoom} onChange={(v) => setZoom(v as typeof zoom)} options={ZOOMS.map(([v, l]) => ({ value: v, label: l }))} />
+        <Select label={t('Zoom')} className="inline" value={zoom} onChange={(v) => setZoom(v as typeof zoom)} options={ZOOMS.map(([v, l]) => ({ value: v, label: l }))} />
         {finding || q ? (
-          <input className="input sm" type="search" aria-label="Find in document" placeholder="Find…" value={q} autoFocus onChange={(e) => setQ(e.target.value)}
+          <input className="input sm" type="search" aria-label={t('Find in document')} placeholder={t('Find…')} value={q} autoFocus onChange={(e) => setQ(e.target.value)}
             onBlur={() => { if (!q) setFinding(false) }} onKeyDown={(e) => { if (e.key === 'Enter') step(e.shiftKey ? -1 : 1); else if (e.key === 'Escape' && !q) setFinding(false) }} />
-        ) : <Tip label="Find"><Button type="button" aria-label="Find in document" onClick={() => setFinding(true)} variant="ghost" size="sm" className="icon"><Icon name="search" size={14} /></Button></Tip>}
-        {q.trim() && <span className="hint tnum">{hits.length ? `${hit + 1}/${hits.length} pages` : 'No matches'}</span>}
+        ) : <Tip label={t('Find')}><Button type="button" aria-label={t('Find in document')} onClick={() => setFinding(true)} variant="ghost" size="sm" className="icon"><Icon name="search" size={14} /></Button></Tip>}
+        {q.trim() && <span className="hint tnum">{hits.length ? `${hit + 1}/${hits.length} pages` : t('No matches')}</span>}
   </>
   return (
     <div className="pdf-view">

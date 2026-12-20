@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat } from '../fixtures'
 import { currentLayout } from '../stage'
 
 // Full layout: the edge tab toggles the chat window on a click (no hover). ⌘U/⌘I/⌘O only switch, never toggle.
@@ -29,7 +29,7 @@ test('click or Enter on the tab opens the chat and it stays until closed', async
   await away(page)
   await page.waitForTimeout(900)
   await expect(drawer(page)).toHaveCount(1)
-  await page.locator('.cs-chat-in textarea[aria-label="Message"]').first().focus() // Esc folds it with focus inside
+  await shownChat(page).box.focus() // Esc folds it with focus inside
   await page.keyboard.press('Escape')
   await expect(drawer(page)).toHaveCount(0)
 })

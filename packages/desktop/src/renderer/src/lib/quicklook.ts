@@ -1,4 +1,5 @@
 import type { LibraryItem } from '@boathouse/protocol'
+import { localeTag } from '../../../shared/i18n'
 
 /** Library Quick Look: the pure parts (which tiles it can show, how the arrows move, what to preview). */
 export const qlKey = (i: Pick<LibraryItem, 'pluginId' | 'id'>): string => `${i.pluginId}:${i.id}`
@@ -44,5 +45,5 @@ export function when(ms: number, now = Date.now()): string {
   if (m < 1) return 'now'
   if (m < 60) return `${m}m`
   if (m < 1440) return `${Math.floor(m / 60)}h`
-  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return new Date(ms).toLocaleDateString(localeTag(), { month: 'short', day: 'numeric' })
 }
