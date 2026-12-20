@@ -63,7 +63,7 @@ function useSize<T extends HTMLElement>() {
 
 /** The chat with the Stage beside it. The chat is always home; the Stage shows one item (two when opened beside) and is hidden when nothing is open. State: lib/stage.ts. */
 export function ChatStage() {
-  const { agents, crews, selected, selectedCrew, select, settings } = useApp()
+  const { agents, crews, crewsReady, selected, selectedCrew, select, settings } = useApp()
   const left = settings.stageSide === 'left' // the Stage sits between the Bot rail and the chat
   const st = useStage()
   const [root, w] = useSize<HTMLDivElement>()
@@ -196,8 +196,8 @@ export function ChatStage() {
     const known = new Set([...agents.map((a) => a.id), ...crews.crews.map((c) => c.id)])
     const main = agents.find((a) => a.isMain)?.id
     if (main) for (const i of st.items) if (i.kind === 'web' && !i.botId) stageDispatch({ t: 'move', id: i.id, botId: main }) // saved before pages were per Bot
-    if (known.size) stageDispatch({ t: 'keep', keep: (i) => known.has(i.botId) || (i.kind === 'web' && !i.botId) })
-  }, [agents, crews.crews, st.items])
+    if (known.size && crewsReady) stageDispatch({ t: 'keep', keep: (i) => known.has(i.botId) || (i.kind === 'web' && !i.botId) })
+  }, [agents, crews.crews, crewsReady, st.items])
 
   // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘U/⌘I/⌘O (or ⌘⌥1/2/3) pick Chat only, Split or Full (each only switches to it; pressed again, nothing happens) and ⌘⇧B cycles them; ⌘⇧[ ⌘⇧], ⌘← ⌘→ (not in a field with text) and Ctrl+Tab step through the tabs in strip order; ⌘⇧T reopens the last closed tab; ⌘⇧I Details; ⌘⇧C a coding session; Esc leaves a split; ⌘W (close-focus) closes the current tab.
   const codeOn = useDesktopPlugins().enabled.includes('coding')
@@ -258,6 +258,7 @@ export function ChatStage() {
       if (e.key === 'Escape' && D.current.strip && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]') && !(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable], webview, .xterm, .cm-editor')) { e.preventDefault(); stageDispatch({ t: 'full', on: false }); return }
       if (e.key === 'Escape') {
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !s.split || !s.shown || !s.current || !s.split.ids.includes(s.current)) return
+        if ((e.target as HTMLElement | null)?.closest?.('.ct[data-esc-turn]') || document.querySelector(`[data-tab="${CSS.escape(s.current)}"] .ct[data-esc-turn]`)) return // a running coding tab: Esc interrupts its turn first (its own handler); a second Esc, once idle, leaves the split
         if ((e.target as HTMLElement | null)?.closest?.('.ntp')) return // the New tab's field: Esc clears it, then closes the tab (its own rule)
         if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette') || document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]')) return // an open popover (or an overlay that closes itself) owns Escape even when focus has left it
         e.preventDefault(); withMotion(() => stageDispatch(s.pane !== null ? { t: 'cancelPane', index: s.pane } : { t: 'unsplit' })) // Esc on the empty pane removes it; otherwise leaves the split
