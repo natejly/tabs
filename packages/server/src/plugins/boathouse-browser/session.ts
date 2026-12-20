@@ -279,8 +279,8 @@ export function refOf(s: Session, epoch: number, snapshotId: unknown, ref?: stri
 
 const FACTS = `function(){const el=this,a=(n)=>(el.getAttribute&&el.getAttribute(n))||'',t=String(el.type||'').toLowerCase(),f=el.form||(el.closest&&el.closest('form'));
 const own=[a('aria-label'),a('title'),/^(submit|button|image|reset)$/.test(t)?el.value:'',(el.innerText||el.textContent||'')].join(' ').trim().slice(0,200);
-return {text:own,type:t,isPassword:t==='password',composer:el.tagName==='TEXTAREA'||!!el.isContentEditable||a('role')==='textbox',inForm:!!f,sensitiveForm:!!(f&&f.querySelector('input[type=password],input[autocomplete^=cc-]'))}}`
-export interface Facts { text?: string; type?: string; isPassword?: boolean; composer?: boolean; inForm?: boolean; sensitiveForm?: boolean }
+return {text:own,unnamed:!own&&(el.tagName==='BUTTON'||a('role')==='button'||/^(submit|button|image|reset)$/.test(t)),type:t,isPassword:t==='password',composer:el.tagName==='TEXTAREA'||!!el.isContentEditable||a('role')==='textbox',inForm:!!f,sensitiveForm:!!(f&&f.querySelector('input[type=password],input[autocomplete^=cc-]'))}}`
+export interface Facts { text?: string; unnamed?: boolean; type?: string; isPassword?: boolean; composer?: boolean; inForm?: boolean; sensitiveForm?: boolean }
 
 export async function factsOf(s: Session, targetId: string, backend?: number): Promise<Facts> {
   const sid = await sidOf(s, targetId)
@@ -302,9 +302,19 @@ async function centerOf(s: Session, sid: string, backend: number): Promise<[numb
   if (!r.quads?.[0]) throw new Error('That element is not visible. Scroll, then call read_page again.')
   return quadCenter(r.quads[0])
 }
+/** The gate judged this element, but a click lands on whatever is at the point: refuse when something else (an overlay, a consent layer) is on top. A lookup that fails or names nothing does not block. */
+async function assertUncovered(s: Session, sid: string, backend: number, x: number, y: number): Promise<void> {
+  const hit = (await s.cdp.send('DOM.getNodeForLocation', { x: Math.round(x), y: Math.round(y), includeUserAgentShadowDOM: false }, sid).catch(() => undefined)) as { backendNodeId?: number } | undefined
+  if (hit?.backendNodeId === undefined || hit.backendNodeId === backend) return
+  const [a, b] = await Promise.all([backend, hit.backendNodeId].map((n) => s.cdp.send('DOM.resolveNode', { backendNodeId: n }, sid).then((o) => (o as { object?: { objectId?: string } }).object?.objectId).catch(() => undefined)))
+  if (!a || !b) return
+  const inside = (await s.cdp.send('Runtime.callFunctionOn', { objectId: a, functionDeclaration: 'function(h){return this.contains(h)}', arguments: [{ objectId: b }], returnByValue: true }, sid).catch(() => undefined)) as { result?: { value?: boolean } } | undefined
+  if (inside?.result?.value === false) throw new Error('Another element covers that one, so the click was not sent. Close the overlay or dialog first, then call read_page again.')
+}
 export async function click(s: Session, targetId: string, backend: number): Promise<void> {
   const sid = await sidOf(s, targetId)
   const [x, y] = await centerOf(s, sid, backend)
+  await assertUncovered(s, sid, backend, x, y)
   for (const [type, extra] of [['mouseMoved', {}], ['mousePressed', { button: 'left', clickCount: 1 }], ['mouseReleased', { button: 'left', clickCount: 1 }]] as const) await s.cdp.send('Input.dispatchMouseEvent', { type, x, y, ...extra }, sid)
 }
 
@@ -442,7 +452,7 @@ export async function go(s: Session, targetId: string, url: string): Promise<str
   const sid = await sidOf(s, targetId)
   const r = await s.cdp.send('Page.navigate', { url }, sid) as { errorText?: string }
   if (r.errorText) return r.errorText
-  for (let i = 0; i < 100; i++) { if ((await evalIn<string>(s, targetId, 'document.readyState').catch(() => '')) === 'complete') break; await wait(150) }
+  for (let i = 0; i < 100; i++) { if (s.l.desktop && (await pageState(s, targetId).catch(() => undefined))?.dialog) break /* a blocking alert() holds Runtime.evaluate for the relay's 30 s each poll: stop waiting, the dialog is reported by status */; if ((await evalIn<string>(s, targetId, 'document.readyState').catch(() => '')) === 'complete') break; await wait(150) }
   return undefined
 }
 
