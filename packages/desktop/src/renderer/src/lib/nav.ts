@@ -7,14 +7,14 @@ export type View = (typeof VIEWS)[number] | 'site'
 /** The Settings nav groups, in T3 Code's order and grouping, over the pages Tabs has. `heading` false: T3 leaves the heading out (space only, read by screen readers). The Dev mode group lists ADVANCED_PAGES and shows only in Dev mode. */
 export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages: readonly SettingsPage[] }[] = [
   { label: 'Preferences', heading: false, pages: ['general', 'appearance', 'chat', 'shortcuts'] },
-  { label: 'Agents', heading: true, pages: ['models', 'safety', 'archive'] },
+  { label: 'Agents', heading: true, pages: ['models', 'tools', 'safety', 'archive'] },
   { label: 'Connections', heading: true, pages: ['backends', 'connections'] },
   { label: 'More', heading: false, pages: ['advanced', 'labs', 'about'] },
   { label: 'Dev mode', heading: true, pages: ['advanced/tuning', 'advanced/engines', 'advanced/server'] },
 ]
 
 /** The everyday pages (General, Appearance, Chat, Keybindings, Serving, Models, Safety, Connections), then Advanced, Labs and About, then three Dev-only pages. `shortcuts` is the Keybindings page: the id is older than the name. */
-export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'backends', 'models', 'safety', 'connections', 'shortcuts', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
+export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** The Dev-only pages (the name is older than the plain Advanced page, which is listed for everyone). They sit in the Dev mode group. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/tuning', 'advanced/engines', 'advanced/server']

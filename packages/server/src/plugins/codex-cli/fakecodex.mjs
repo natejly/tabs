@@ -195,6 +195,7 @@ async function handle(m) {
       note('thread/started', { thread: { id: thread } })
       if (m.method === 'thread/resume') { Object.assign(cum, { in: 1000, cached: 100, out: 500 }); note('thread/tokenUsage/updated', { threadId: thread, turnId: '', tokenUsage: { total: { totalTokens: 1500, inputTokens: 1000, cachedInputTokens: 100, cacheWriteInputTokens: 0, outputTokens: 500, reasoningOutputTokens: 0 }, last: {}, modelContextWindow: 200000 } }) } // Codex replays the thread's cumulative total on resume
       return
+    case 'thread/rollback': log({ rollback: p.numTurns }); return reply({ thread: { id: p.threadId } })
     case 'turn/start': {
       const text = (p.input ?? []).map((x) => x.text ?? '').join('')
       if ((p.input ?? []).some((x) => x.type !== 'text')) log({ input: (p.input ?? []).map((x) => ({ type: x.type, url: typeof x.url === 'string' ? x.url.slice(0, 40) : undefined })) })
