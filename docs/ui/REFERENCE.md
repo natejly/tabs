@@ -6,11 +6,11 @@ Before any UI change, read this. Reach for a component below before writing CSS.
 
 ## Rules
 
-- Controls (buttons, inputs, selects, segmented) use radius 8. No pill buttons or pill inputs.
+- Controls (buttons, inputs, selects, segmented) use radius 8. No pill buttons or pill inputs. (Liquid Glass on: capsules and round buttons are full radius, from `--gr-*`.)
 - Cards 12. Panels, panes, dialogs, menus, popovers, bubbles and the composer 16. Full radius only for chips, toggles, avatars, status dots.
 - Focus is a 2px solid outline with a 2px offset (-1px on inputs), keyboard focus only. No `box-shadow` rings, no Bot-colour glow, no `outline: none` without a `:focus-visible` replacement.
-- No gradients, glows or glass highlights on controls inside the panel. Cards and panels are flat with a 1px border; one shadow on menus and dialogs.
-- Menus and popovers: radius 16, padding 8, items radius 8 and 32px tall, full-bleed separators, one shadow. Use `ContextMenu`.
+- No gradients, glows or glass highlights on controls inside the panel while Liquid Glass is off. With it on, the glass primitives (`.g-*`, `R/ui/glass.css`) are the only place a rim, sheen or backdrop blur may be declared. Cards and panels are flat with a 1px border; one shadow on menus and dialogs.
+- Menus and popovers: radius 16, padding 8, items radius 8 and 32px tall, full-bleed separators, one shadow. Use `ContextMenu`. (Liquid Glass on: menus 14, items 8, dialogs and palette 20.)
 - Dialogs: radius 16, padding 24, widths 400, 520 or 720, 32px buttons with radius 8, destructive action is a filled red button. Use `Modal` or `askConfirm`.
 - Labels and buttons are sentence case. No uppercase tracked eyebrows, no negative letter-spacing on small text.
 - Font weight 600 only on titles. Body and controls are 400 or 500. Never 700 or above in UI text.
@@ -127,6 +127,83 @@ Motion tokens live in `motion.css` (it loads after `styles.css`, so the values a
 ### Off-scale radius tokens
 `--radius-icon` (6px). These exist for legacy surfaces; do not reach for them in new code.
 
+## Materials (Liquid Glass)
+
+Liquid Glass is an Appearance setting (`liquidGlass`, on by default) with a Glass opacity slider (`glassOpacity`, 40 to 100, default 80, shown only while the switch is on). It is one class on `<html>` (`html.glass`) plus `--glass-p`. Every glass rule lives in `ui/glass.css` or a `liquid-*.css` file and every selector starts with `html.glass`, so with the switch off nothing changes. Glass is the navigation and control layer. Content (messages, cards, code, documents, web pages, settings rows) stays solid.
+
+Fills are alphas at opacity 80 and scale with `--glass-k` (`--glass-p` / 80). The sidebar tint sits over native macOS vibrancy.
+
+| Token | Dark | Light | Midnight |
+|---|---|---|---|
+| `--material-sidebar` | `rgb(22 22 30 / max(.30, calc(var(--glass-k) * .40)))` | `rgb(246 246 248 / max(.34, calc(var(--glass-k) * .46)))` | `rgb(0 0 0 / max(.55, min(1, calc(var(--glass-k) * .85))))` |
+| `--material-chrome` | `rgb(23 23 23 / calc(var(--glass-k) * .62))` | `rgb(255 255 255 / calc(var(--glass-k) * .70))` | `rgb(10 10 10 / calc(var(--glass-k) * .72))` |
+| `--material-control` | `rgb(255 255 255 / calc(var(--glass-k) * .13 + var(--glass-boost)))` | `rgb(255 255 255 / calc(var(--glass-k) * .60 + var(--glass-boost)))` | `rgb(255 255 255 / calc(var(--glass-k) * .10 + var(--glass-boost)))` |
+| `--material-control-hover` | `rgb(255 255 255 / calc(var(--glass-k) * .19 + var(--glass-boost)))` | `rgb(255 255 255 / calc(var(--glass-k) * .78 + var(--glass-boost)))` | `rgb(255 255 255 / calc(var(--glass-k) * .15 + var(--glass-boost)))` |
+| `--material-overlay` | `rgb(37 37 37 / var(--glass-overlay-a))` | `rgb(246 244 240 / var(--glass-overlay-a))` | `rgb(20 20 20 / var(--glass-overlay-a))` |
+
+Blur and saturate: chrome 20px / 1.6 (1.4 midnight), overlay 28px / 1.8 (1.5 midnight). Sidebar and controls spend none.
+
+### Rim, sheen, shadow
+
+| Token | Dark | Light | Midnight |
+|---|---|---|---|
+| `--glass-rim-top` | `rgb(255 255 255 / .34)` | `rgb(255 255 255 / .95)` | `rgb(255 255 255 / .26)` |
+| `--glass-rim-bottom` | `rgb(255 255 255 / .24)` | `rgb(255 255 255 / .60)` | `rgb(255 255 255 / .16)` |
+| `--glass-keyline` | `rgb(0 0 0 / .40)` | `rgb(20 22 26 / .14)` | `rgb(0 0 0 / .55)` |
+| `--glass-shadow` | `0 1px 2px rgb(0 0 0 / .25), 0 6px 16px rgb(0 0 0 / .22)` | `0 1px 2px rgb(20 22 26 / .08), 0 6px 16px rgb(20 22 26 / .10)` | `0 1px 2px rgb(0 0 0 / .40), 0 6px 16px rgb(0 0 0 / .35)` |
+| `--glass-shadow-pop` | `0 10px 30px rgb(0 0 0 / .38), 0 2px 6px rgb(0 0 0 / .20)` | `0 10px 30px rgb(20 22 26 / .16), 0 2px 6px rgb(20 22 26 / .08)` | `0 10px 30px rgb(0 0 0 / .55), 0 2px 6px rgb(0 0 0 / .30)` |
+| `--glass-sep` | `rgb(255 255 255 / .11)` | `rgb(20 22 26 / .10)` | `rgb(255 255 255 / .09)` |
+
+The rim is a 1px gradient ring cut out with a mask on `::after` (bright along the top, a fainter lower edge, nothing on the sides). The sheen is the first background layer. Only the `.g-*` primitives declare them.
+
+### Radii and sizes
+
+| Token | px | Where |
+|---|---|---|
+| `--gr-1` | 6 | kbd chips, checkboxes |
+| `--gr-2` | 8 | menu and palette items, toolbar tiles |
+| `--gr-3` | 10 | window radius, selected sidebar row |
+| `--gr-4` | 14 | menus, popovers, toasts, floating panels |
+| `--gr-5` | 20 | dialogs, palette, quick entry |
+| `--gr-bubble` | 18 | owner bubble |
+| `--gr-full` | 999 | capsules, round buttons, avatars |
+
+Sizes: `--g-sidebar-w` 304 (264 below a 1100px window), `--g-row-h` 78, `--g-av` 38, `--g-h-field` 36, `--g-h-bar` 35, `--g-round-lg` 35, `--g-round` 30, `--g-round-bar` 32, `--g-inset` 8, `--g-dock-inset` 10.
+
+### Primitives (`ui/glass.css`)
+
+| Class | Use | Radius | Height |
+|---|---|---|---|
+| `.g-capsule` | search, composer field, omnibox | full | 36 |
+| `.g-round` (`.lg`, `.bar`, `.accent`) | icon buttons | full | 30 (35, 32) |
+| `.g-bar` | floating header or toolbar | full | 35 |
+| `.g-panel` | floating tile | 14 | auto |
+| `.g-surface` (`.xl`, `.toast`) | menus, popovers, palette, dialogs, toasts | 14 (20) | auto |
+| `.g-edge` (`.top`, `.bottom`) | blurred scroll-edge strip over a transcript | none | auto |
+| `.g-rim`, `.g-sheen` | rim or sheen on a custom shape | inherit | n/a |
+
+`::after` is the rim on every `.g-*` element; do not use it for anything else there.
+
+### Blur budget
+
+At most 3 CSS blur layers on screen (native vibrancy does not count), none animating at idle, none over a webview.
+
+| Layer | When |
+|---|---|
+| `.g-edge.top` in the open chat | a chat is open |
+| `.g-edge.bottom` in the open chat | a chat is open |
+| one `.g-surface` | a menu, popover, palette or dialog is open |
+
+Flat, no blur: sidebar, sidebar search, rows, round buttons, header capsule, composer capsule, omnibox, web toolbar, toasts (92% fill), quick entry (native vibrancy window), the plan dock. `design-tokens.test.ts` fails on a fourth blur surface.
+
+### Fallbacks
+
+- Reduce Transparency (live, main re-syncs vibrancy): solid fills, no blur, no sheen, rim kept; the slider is ignored.
+- Increase Contrast: opaque fills, the rim becomes a solid 1px `--control-border`, 3px focus ring.
+- Unfocused window (`html.blurred`): no blur composited.
+- Windows and Linux: no native vibrancy, fills about 10 points more opaque, sidebar solid.
+- Accent: the macOS accent colour, darkened until white text passes 4.5:1 (`glassAccent`); Tabs blue for graphite and multicolour. A picked Tabs accent swatch wins.
+
 ## Do and don't
 
 From the 2026-11-17 UX and unslop audits (`design-review-1115/audit-1117.md`, `unslop-1117.md`).
@@ -144,7 +221,7 @@ From the 2026-11-17 UX and unslop audits (`design-review-1115/audit-1117.md`, `u
 | Set uppercase, letter-spaced section labels (16 classes) | Sentence-case label at 12/500 in `--text-2` |
 | Declare `font-weight: 600` on body or control text (130 declarations) | 400 or 500; 600 on titles |
 | Use `13.125px`, `13.5px`, `11.5px` font sizes | `--t-13`, `--t-12`, `--t-11` |
-| Add `glass-highlight`, `backdrop-filter` or a resting shadow to a control or composer | A flat surface token and a 1px `--border` |
+| Add a rim, sheen or backdrop blur by hand | `.g-capsule`, `.g-round`, `.g-bar`, `.g-surface`, `.g-edge` (Liquid Glass), else a flat surface token and a 1px `--border` |
 | Dim text with `opacity` | `--text-2` or `--text-3` |
 | Add a new `*pulse*` keyframe or a glowing status dot | The existing status dot, no halo |
 | Hard-code colours or radii in `style={{ }}` | A CSS class using the tokens |
