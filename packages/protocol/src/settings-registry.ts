@@ -429,6 +429,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.working-section', 'Working section', 'connections', { g: 'detail', cond: true, kw: ['working', 'live sessions', 'running', 'top', 'sidebar', 'sessions', 'coding'] }),
   e('coding.project-grouping', 'Group checkouts', 'connections', { g: 'detail', cond: true, kw: ['repository', 'checkout', 'path', 'worktree', 'machine', 'project', 'coding'] }),
   e('coding.thread-groups', 'Thread groups (beta)', 'connections', { g: 'detail', cond: true, kw: ['group', 'colour', 'color', 'labs', 'beta', 'sessions', 'coding'] }),
+  e('sourcecontrol.tokens', 'Host tokens', 'connections', { g: 'detail', cond: true, kw: ['source control', 'token', 'bitbucket', 'gitcafe', 'tanstack', 'cursor origin', 'github', 'gitlab', '1password', 'secret', 'pull request'] }),
   e('coding.hide-tagged-threads', 'Hide tagged threads', 'connections', { g: 'detail', cond: true, kw: ['tags', 'hide', 'threads', 'sessions list', 'subagents', 'side chats', 'coding'] }),
   e('coding.hidden-thread-tags', 'Tags to hide', 'connections', { g: 'detail', cond: true, kw: ['tags', 'hide', 'threads', 'sessions list', 'coding'] }),
   e('coding.report-to', 'When a coding session you started finishes', 'connections', { g: 'detail', cond: true, kw: ['report', 'tell the bot', 'finished', 'chat', 'notice', 'coding'] }),

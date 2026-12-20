@@ -9,7 +9,7 @@ import { codeApi } from '../claude-code/api'
 import { useCodeConfig } from '../coding/hooks'
 import { schemaPatch } from '../SchemaSettings'
 import { codeMcpApi, formOf, type AgentSignIn, type Found, type McpForm, type McpRow, type Vars } from './api'
-import { t } from '../../../../shared/i18n'
+import { t, tn } from '../../../../shared/i18n'
 import { t as tr } from '../../../../shared/i18n'
 
 type Data = Awaited<ReturnType<typeof codeMcpApi.list>>
@@ -106,7 +106,7 @@ function ApproveDialog({ row, onClose, onDone }: { row: McpRow; onClose(): void;
         {err && <Banner kind="error">{err}</Banner>}
         <p>{row.type === 'stdio' ? t('Sessions will start this program on this Mac, outside Tabs\'s sandbox:') : t('Sessions will connect to this address:')}</p>
         <p className="mono">{sub(row)}</p>
-        {tools === undefined ? <Skeleton lines={2} /> : tools ? <><p>{t('It offers {length} tool{v1}:', { length: tools.length, v1: tools.length === 1 ? '' : 's' })}</p><p className="mono">{tools.join(', ') || 'none'}</p></> : <p className="hint">{t('Tabs does not start a program just to list its tools. Each call still asks you while a session is in Normal mode, and a session that read untrusted content asks every time.')}</p>}
+        {tools === undefined ? <Skeleton lines={2} /> : tools ? <><p>{tn(tools.length, 'It offers {n} tool:', 'It offers {n} tools:')}</p><p className="mono">{tools.join(', ') || 'none'}</p></> : <p className="hint">{t('Tabs does not start a program just to list its tools. Each call still asks you while a session is in Normal mode, and a session that read untrusted content asks every time.')}</p>}
         <p className="hint">{t('If you change what it runs, you approve it again.')}</p>
       </div>
     </Modal>

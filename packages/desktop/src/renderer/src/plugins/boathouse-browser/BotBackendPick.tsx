@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, errText, type BotBackendInfo, type BrowserBackend } from '../../api'
 import { useApp } from '../../context'
 import { Select, type SelectOption } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 export const BACKEND_OPTIONS: SelectOption[] = [
-  { value: 'auto', label: 'Automatic' },
-  { value: 'app', label: "This computer's app (watch and take over)" },
-  { value: 'cloud', label: 'The server (cloud): keeps going when your laptop is closed' },
+  { value: 'auto', get label() { return t('Automatic') } },
+  { value: 'app', get label() { return t('This computer\'s app (watch and take over)') } },
+  { value: 'cloud', get label() { return t('The server (cloud): keeps going when your laptop is closed') } },
 ]
 const DEFAULT = 'default'
 
@@ -24,9 +25,9 @@ export function BotBackendPick({ agentId }: { agentId: string }) {
   }
   return (
     <div className="bset-block" data-testid="bot-backend">
-      <h3 className="pane-title">Where the browser runs</h3>
-      <Select label="Where this Bot's browser runs" value={info.backend ?? DEFAULT} options={options} onChange={change} />
-      {info.effective === 'app' && !info.appConnected && <p className="hint">No app is connected, so this Bot cannot browse until one is.</p>}
+      <h3 className="pane-title">{t('Where the browser runs')}</h3>
+      <Select label={t('Where this Bot\'s browser runs')} value={info.backend ?? DEFAULT} options={options} onChange={change} />
+      {info.effective === 'app' && !info.appConnected && <p className="hint">{t('No app is connected, so this Bot cannot browse until one is.')}</p>}
     </div>
   )
 }

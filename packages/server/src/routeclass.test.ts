@@ -187,6 +187,7 @@ const CLASS: Record<string, Class> = {
   'PUT /api/local-endpoint': 'owner',
   'PUT /api/meetings/prefs': 'owner',
   'POST /api/missions': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'PUT /api/workflows/modes/:workflow': 'owner', // what a workflow's agent steps may do without asking (C9): only the home device sets it
   'POST /api/workflows/reload': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
   'POST /api/workflows/runs': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
   'POST /api/workflows/runs/:id/answer': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep

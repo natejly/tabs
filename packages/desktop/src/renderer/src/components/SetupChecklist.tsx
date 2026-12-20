@@ -5,6 +5,7 @@ import { useApp } from '../context'
 import { Banner, Spinner, Button } from '../ui'
 import { rowDot, runtimeRow, type RowT } from './setupChecklistLib'
 import { useViewActive } from './KeepAlive'
+import { t } from '../../../shared/i18n'
 
 /** Plain status rows for Bot computers: runtime, box image, phone access. One button per row; never a command to copy. */
 export function SetupChecklist({ compact, setting }: { compact?: boolean; setting?: string }) {
@@ -29,21 +30,21 @@ export function SetupChecklist({ compact, setting }: { compact?: boolean; settin
   const img = s.image
   const ready = rt.ok
   const off = s.enabled === false // Bot computers are off by default: one gray row, no runtime or image nagging
-  const rows: RowT[] = off ? [{ title: 'Bot computers', line: 'Off. Turn them on in Connections to give a Bot its own computer.', ok: false, action: { label: 'Open', run: async () => navigate('settings:connections') } }] : [
+  const rows: RowT[] = off ? [{ title: t('Bot computers'), line: 'Off. Turn them on in Connections to give a Bot its own computer.', ok: false, action: { label: t('Open'), run: async () => navigate('settings:connections') } }] : [
     { ...rt, ...(rtAct ? { action: { label: rtAct === 'start' ? 'Start' : s.install.label, run: act(rtAct) } } : {}) },
     img.state === 'building'
-      ? { title: 'Bot computer setup', line: 'Building… this takes a few minutes the first time', ok: false, busy: true, lines: img.lines, ...(img.step && img.steps ? { progress: { step: img.step, steps: img.steps } } : {}) }
-      : img.state === 'ready' ? { title: 'Bot computer setup', line: 'Ready', ok: true, action: { label: 'Rebuild', run: act('image') } }
-      : img.state === 'error' ? { title: 'Bot computer setup', line: errText(img.error ?? 'The build failed'), ok: false, bad: true, lines: img.lines, action: ready ? { label: 'Try again', run: act('image') } : undefined }
-      : { title: 'Bot computer setup', line: ready ? 'Not set up yet' : 'Waiting for the step above', ok: false, action: ready ? { label: 'Build', run: act('image') } : undefined },
+      ? { title: t('Bot computer setup'), line: 'Building… this takes a few minutes the first time', ok: false, busy: true, lines: img.lines, ...(img.step && img.steps ? { progress: { step: img.step, steps: img.steps } } : {}) }
+      : img.state === 'ready' ? { title: t('Bot computer setup'), line: 'Ready', ok: true, action: { label: t('Rebuild'), run: act('image') } }
+      : img.state === 'error' ? { title: t('Bot computer setup'), line: errText(img.error ?? 'The build failed'), ok: false, bad: true, lines: img.lines, action: ready ? { label: t('Try again'), run: act('image') } : undefined }
+      : { title: t('Bot computer setup'), line: ready ? 'Not set up yet' : 'Waiting for the step above', ok: false, action: ready ? { label: t('Build'), run: act('image') } : undefined },
   ]
   if (!compact) {
     // Pairing lives in one place, Connections > Devices; this row only reports it and links there.
-    const go = { label: 'Set up', run: async () => navigate('settings:connections') }
-    rows.push(!ts ? (tsErr ? { title: 'Phone access', line: "Couldn't check", ok: false, bad: true, action: { label: 'Retry', run: async () => loadTs() } } : { title: 'Phone access', line: 'Checking…', ok: false, busy: true })
-      : ts.serveUrl ? { title: 'Phone access', line: 'On', ok: true }
-      : !ts.installed ? { title: 'Phone access', line: 'Tailscale is not installed', ok: false, action: go }
-      : { title: 'Phone access', line: ts.connected ? 'Off' : 'Tailscale is not connected', ok: false, action: go })
+    const go = { label: t('Set up'), run: async () => navigate('settings:connections') }
+    rows.push(!ts ? (tsErr ? { title: t('Phone access'), line: "Couldn't check", ok: false, bad: true, action: { label: t('Retry'), run: async () => loadTs() } } : { title: t('Phone access'), line: 'Checking…', ok: false, busy: true })
+      : ts.serveUrl ? { title: t('Phone access'), line: 'On', ok: true }
+      : !ts.installed ? { title: t('Phone access'), line: 'Tailscale is not installed', ok: false, action: go }
+      : { title: t('Phone access'), line: ts.connected ? 'Off' : 'Tailscale is not connected', ok: false, action: go })
   }
   return (
     <div className="stack gap" data-setting={setting}>
@@ -62,14 +63,14 @@ function Row({ r, onErr, open, setOpen }: { r: RowT; onErr: (e: string | null) =
         <span className={`dot ${rowDot(r)}`} aria-hidden="true" />
         <div className="grow stack">
           <span className="item-title">{r.title}</span>
-          <span className="hint">{r.busy && <Spinner label="Working" />} {r.line}</span>
+          <span className="hint">{r.busy && <Spinner label={t('Working')} />} {r.line}</span>
         </div>
         {r.action && <Button disabled={working || r.busy} loading={working} onClick={() => void go()} size="sm">{r.action.label}</Button>}
       </div>
       {r.progress && <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={r.progress.steps} aria-valuenow={r.progress.step}><div className="progress-bar" style={{ '--p': r.progress.step / r.progress.steps } as CSSProperties} /></div>}
       {r.lines && r.lines.length > 0 && (
         <details open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
-          <summary className="hint">Details</summary>
+          <summary className="hint">{t('Details')}</summary>
           <pre className="mono hint" style={{ maxHeight: 160, overflow: 'auto', whiteSpace: 'pre-wrap' }}>{r.lines.join('\n')}</pre>
         </details>
       )}

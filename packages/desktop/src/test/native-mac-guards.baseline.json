@@ -520,10 +520,7 @@
   "img-no-drag": 1,
   "selectable-opt-in": 1
  },
- "G-22": {
-  "help-role-missing": 1,
-  "main/appMenu.ts-missing": 1
- },
+ "G-22": {},
  "G-23": {
   "components/BookmarksHost.tsx": 1,
   "components/CalendarGallery.tsx": 1,

@@ -1,6 +1,7 @@
 import type { OwnerCounts, OwnerLoginInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { askConfirm } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 export type OwnerState = OwnerCounts & { importedAt: number }
 
@@ -18,15 +19,15 @@ export function useOwnerData() {
   }, [api])
   useEffect(() => { reload() }, [reload])
   const removeAll = async (): Promise<boolean> => {
-    if (!api || !await askConfirm({ title: 'Remove imported Chrome data?', body: 'Removes the imported cookies from Tabs, and the saved passwords, bookmarks and history. Your Chrome profile is not touched.', confirmLabel: 'Remove', danger: true })) return false
+    if (!api || !await askConfirm({ title: t('Remove imported Chrome data?'), body: 'Removes the imported cookies from Tabs, and the saved passwords, bookmarks and history. Your Chrome profile is not touched.', confirmLabel: t('Remove'), danger: true })) return false
     await api.removeAll(); reload(); return true
   }
   const clearHistory = async () => {
-    if (!api || !await askConfirm({ title: 'Clear browsing history?', body: 'Removes every visited page, imported or browsed here. Bookmarks stay.', confirmLabel: 'Clear', danger: true })) return
+    if (!api || !await askConfirm({ title: t('Clear browsing history?'), body: 'Removes every visited page, imported or browsed here. Bookmarks stay.', confirmLabel: t('Clear'), danger: true })) return
     await api.clearHistory(); reload()
   }
   const removeLogin = async (l: OwnerLoginInfo) => {
-    if (!api || !await askConfirm({ title: 'Remove saved password?', body: `${l.username || 'No username'} on ${l.host}`, confirmLabel: 'Remove', danger: true })) return
+    if (!api || !await askConfirm({ title: t('Remove saved password?'), body: `${l.username || 'No username'} on ${l.host}`, confirmLabel: t('Remove'), danger: true })) return
     await api.passwords.remove(l.id); reload()
   }
   return { available: !!api, status, logins, reload, removeAll, clearHistory, removeLogin, imported: (status?.importedAt ?? 0) > 0 }
