@@ -12,7 +12,8 @@ import { keyDriven, motionMs, motionToken, withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
 import { clampRatio, cycleLayout, focusedPane, frontCount, stageGet as stageGetNow, itemOf, layoutOf, openPanel, setLayout, shownIds, shownPanes, stageDispatch, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { gridSizes, rects, splitEdgeFor, stackedRects, streamPanes, type PaneRect, type SplitGroup } from '../lib/splitGrid'
-import { isKeyLetter, MODAL, tabArrow } from '../lib/keynav'
+import { inWebTab, isKeyLetter, keyInput, MODAL, tabArrow } from '../lib/keynav'
+import { webMeaning } from '../../../shared/appChords'
 import { layoutChord, narrowView } from '../lib/layoutKeys'
 import { isPage, layoutFor, pickActive, rememberActive, rememberLayout, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
@@ -235,6 +236,15 @@ export function ChatStage() {
         }
         if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !e.shiftKey) { eat(); stageDispatch({ t: 'cyclePane', dir: e.code === 'BracketLeft' ? -1 : 1 }); focusPaneEl(focusedPane(stageGetNow())); return }
       }
+      const wm = !modal && !e.defaultPrevented ? webMeaning(keyInput(e), MAC, inWebTab(e.target)) : null // Chrome's meaning while a web tab has focus (shared/appChords.ts); ⌘←/→ there are Back and Forward, WebTab's
+      if (wm && wm.t !== 'history') {
+        eat()
+        const ids = T.current.map((t) => t.id)
+        if (wm.t === 'search') { if (!e.repeat) emit('tab-search'); return }
+        const to = !s.shown ? undefined : wm.t === 'step' ? stepTab(ids, F.current, wm.dir) : wm.n === 'last' ? ids[ids.length - 1] : ids[wm.n - 1]
+        if (to) stageDispatch({ t: 'focus', id: to })
+        return
+      }
       if (mod && !e.shiftKey && !e.altKey && isKeyLetter(e, 'y')) { eat(); if (!e.repeat) emit('open-history'); return } // ⌘Y: the History page
       if (mod && e.shiftKey && !e.altKey) {
         if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
@@ -278,7 +288,7 @@ export function ChatStage() {
       }
     }
     window.addEventListener('keydown', onKey, true)
-    const offClose = on('close-focus', () => { const s = S.current; if (!V.current || !s.shown) return; const to = L.current ?? F.current; if (!to || pinOfItem(to)) setLayout('hidden'); else close(to) }) // nothing left to close: ⌘W goes to Chat only (and again does nothing: the key never switches Bots or closes the window)
+    const offClose = on('close-focus', (d) => { const s = S.current; if (!V.current || !s.shown) return; const to = L.current ?? F.current; if (!to || pinOfItem(to)) setLayout('hidden'); else { const last = T.current.length <= 1 && (d as { web?: boolean } | undefined)?.web === true; close(to); if (last) window.close() } }) // from a web tab the last tab takes the window with it (Chrome; main hides the window to the tray) // nothing left to close: ⌘W goes to Chat only (and again does nothing: the key never switches Bots or closes the window)
     // Something wants the composer (Ask <Bot>, a hand-off, ⌘L) while the Stage has the whole window (900px): the chat comes back first.
     // A request older than the last time the owner showed the Stage is stale (a delayed emit must not hide a Stage that was just reopened).
     const offFocus = on('focus-composer', (d) => {
