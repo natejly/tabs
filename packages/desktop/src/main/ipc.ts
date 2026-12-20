@@ -34,6 +34,7 @@ import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
+import { webZoom } from './webZoom'
 import { ownerGoogleSignedIn, webFavicon, webPageIcon, webAppearance, webCapture, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShot, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
 import { registerBotLoginCopy } from './botLoginCopy'
@@ -290,6 +291,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webDev', (guestId, k) => webDev(Number(guestId), k === 'console' ? 'console' : 'source'))
   handle('desktop:webCapture', (guestId) => webCapture(Number(guestId)))
   handle('desktop:webAppearance', (guestId, mode) => webAppearance(Number(guestId), String(mode)))
+  handle('desktop:webZoom', (guestId, op) => webZoom(Number(guestId), String(op)))
   handle('desktop:webNavList', (guestId) => webNavList(Number(guestId)))
   handle('desktop:webGoToIndex', (guestId, i) => webGoToIndex(Number(guestId), Number(i)))
   handle('desktop:webPinned', (guestId, home) => webPinned(Number(guestId), typeof home === 'string' ? home : null))
