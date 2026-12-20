@@ -11,11 +11,16 @@ import { cap, errMsg, HttpError } from '../../util.js'
 import type { ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
+import net from 'node:net'
+import { deps } from '../packages/net.js'
+import { isBlockedIp } from '../web/tools.js'
 import { assertStartable, commandLine, crashed, forgetSup, stdioStatus, idleStdio, removeScratch, started, stdioTransport, touch, type ProcTransport, type StdioConfig } from './stdio.js'
 
 /** Tunable for tests. */
 export const limits = { connectMs: 10_000, callMs: 60_000, perMinute: 30 }
 /** Tunable for tests: the default time a package hook gets. */
+/** Tunable for tests: package servers must resolve to public addresses (tests serve from loopback). */
+export const netGuard = { publicOnly: true }
 export const hookLimits = { defaultMs: 10_000 }
 const MAX_RESULT = 100_000
 const MAX_TOOLS = 100
@@ -83,9 +88,18 @@ const withTimeout = <T>(p: Promise<T>, ms: number, what: string): Promise<T> => 
   return Promise.race([p, new Promise<never>((_, rej) => { t = setTimeout(() => rej(new Error(`${what} timed out after ${Math.round(ms / 1000)} s`)), ms) })]).finally(() => clearTimeout(t))
 }
 
-export async function connectClient(target: string | Transport, token?: string, ms = limits.connectMs): Promise<Client> {
+/** A package-declared server: its host must resolve to public addresses only (the text check in validate.ts cannot see `127.0.0.1.nip.io`). */
+export async function assertPublicHost(url: string): Promise<void> {
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
+  const addrs = net.isIP(host) ? [{ address: host }] : await deps.resolve(host).catch(() => [])
+  if (!addrs.length) throw new Error(`Could not find ${host}.`)
+  if (addrs.some((a) => isBlockedIp(a.address))) throw new Error('That address is private or local, so Tabs will not connect to it.')
+}
+
+/** `strict` (package servers): no redirects, so a public host cannot bounce the bearer token to an internal address. */
+export async function connectClient(target: string | Transport, token?: string, ms = limits.connectMs, strict = false): Promise<Client> {
   const client = new Client({ name: 'boathouse', version: '1.0.0' }, {})
-  const transport = typeof target === 'string' ? new StreamableHTTPClientTransport(new URL(target), { requestInit: token ? { headers: { Authorization: `Bearer ${token}` } } : {} }) : target
+  const transport = typeof target === 'string' ? new StreamableHTTPClientTransport(new URL(target), { requestInit: { ...(strict ? { redirect: 'manual' as const } : {}), ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}) } }) : target
   try {
     await withTimeout(client.connect(transport), ms, 'Connecting')
   } catch (e) {
@@ -198,7 +212,8 @@ export function session(ctx: Ctx, id: string): Promise<Client> {
           throw e
         }
       } else {
-        client = await connectClient(r.url, tokenOf(ctx, r), r.knobs?.startupMs)
+        if (r.source && netGuard.publicOnly) await assertPublicHost(r.url)
+        client = await connectClient(r.url, tokenOf(ctx, r), r.knobs?.startupMs, !!r.source)
         tools = await listTools(client, skipped, r.knobs?.startupMs)
       }
       const hash = hashTools(tools)
@@ -213,7 +228,7 @@ export function session(ctx: Ctx, id: string): Promise<Client> {
       return client
     })()
     l.sessions.set(id, s)
-    s.catch(() => { l.sessions.delete(id) }) // a failed connect is retried by the next call; the error surfaces there, not in the plugin state
+    s.catch(() => { if (l.sessions.get(id) === s) l.sessions.delete(id) }) // a failed connect is retried by the next call; the error surfaces there, not in the plugin state
   }
   return s
 }
