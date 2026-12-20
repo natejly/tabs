@@ -45,7 +45,7 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
     const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = own(c.req.param('id'))
     const n = turnOf(c.req.param('n'))
-    return c.json({ base: `Turn ${n}`, files: await read(() => diffTurn(s.cwd, s.id, n), 'The turn diff could not be read') })
+    return c.json({ base: `Turn ${n}`, files: await read(() => diffTurn(s.cwd, s.id, n, c.req.query('file')), 'The turn diff could not be read') })
   })
   app.get(`${B}/commits`, async (c) => {
     const no = ownerOrReviewPhone(ctx, c); if (no) return no
@@ -59,7 +59,7 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
     const { g } = gitSession(c.req.param('id'))
     const sha = c.req.param('sha')
     if (!/^[0-9a-f]{7,64}$/.test(sha)) throw new HttpError(400, 'Bad commit')
-    return c.json({ base: sha.slice(0, 7), files: await read(() => diffCommit(g, sha), 'The commit diff could not be read') })
+    return c.json({ base: sha.slice(0, 7), files: await read(() => diffCommit(g, sha, c.req.query('file')), 'The commit diff could not be read') })
   })
   // Dry run: exactly which files an undo (or redo) would restore, remove, leave alone, or be blocked by.
   app.get(`${B}/undo-plan`, async (c) => {
