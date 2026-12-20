@@ -6,7 +6,7 @@ export type View = (typeof VIEWS)[number] | 'site'
 
 /** The Settings nav groups, in T3 Code's order and grouping, over the pages Tabs has. `heading` false: T3 leaves the heading out (space only, read by screen readers). The Dev mode group lists ADVANCED_PAGES and shows only in Dev mode. */
 export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages: readonly SettingsPage[] }[] = [
-  { label: 'Preferences', heading: false, pages: ['general', 'appearance', 'chat', 'shortcuts'] },
+  { label: 'Preferences', heading: false, pages: ['general', 'appearance', 'chat', 'shortcuts', 'voice'] },
   { label: 'Agents', heading: true, pages: ['models', 'tools', 'safety', 'archive'] },
   { label: 'Connections', heading: true, pages: ['backends', 'connections'] },
   { label: 'More', heading: false, pages: ['advanced', 'labs', 'about'] },
@@ -14,7 +14,7 @@ export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages:
 ]
 
 /** The everyday pages (General, Appearance, Chat, Keybindings, Serving, Models, Safety, Connections), then Advanced, Labs and About, then three Dev-only pages. `shortcuts` is the Keybindings page: the id is older than the name. */
-export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
+export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'voice', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** The Dev-only pages (the name is older than the plain Advanced page, which is listed for everyone). They sit in the Dev mode group. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/tuning', 'advanced/engines', 'advanced/server']
@@ -43,9 +43,9 @@ export function autonomyOf(modes: Record<Surface, Mode>): Mode | 'mixed' {
   return vals.every((v) => v === vals[0]) ? vals[0]! : 'mixed'
 }
 
-/** Retired page ids that something outside this repo's current code can still send or hold: `voice` (Voice & shortcuts, now Shortcuts; phones and stored selections still name it), `health` (the server's old digest link, stored in notification rows) and `activity` (the retired top-level target old links use). Every other legacy id was removed once nothing produced it; a stale stored page falls back to General. */
+/** Retired page ids that something outside this repo's current code can still send or hold: `health` (the server's old digest link, stored in notification rows) and `activity` (the retired top-level target old links use). Every other legacy id was removed once nothing produced it; a stale stored page falls back to General. */
 export const ALIASES: Record<string, SettingsPage> = {
-  activity: 'safety', health: 'advanced/server', voice: 'shortcuts', keybindings: 'shortcuts', // voice was archived: its page became Shortcuts
+  activity: 'safety', health: 'advanced/server', keybindings: 'shortcuts',
   // pages from before the five-page Settings; stored page ids and old links still land somewhere
   privacy: 'safety', usage: 'models', 'advanced/computer': 'advanced/engines', 'advanced/logs': 'advanced/server',
 }
