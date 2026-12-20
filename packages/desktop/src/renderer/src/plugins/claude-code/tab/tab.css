@@ -251,3 +251,15 @@
 .ct-picker-none { padding: var(--s-2); color: var(--text-3); font-size: var(--t-13); }
 .ct-fallback { font-size: var(--t-12); color: var(--text-3); margin-left: var(--s-2); }
 .ct-fallback-use { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.rc-open { min-width: 0; text-align: left; }
+.rc-inline { width: 100%; min-height: 0; }
+.rc-chip { position: relative; }
+.rc-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rc-flash { animation: rc-flash 1.4s var(--ease-out, ease-out); }
+@keyframes rc-flash { from { background: var(--accent-soft, var(--surface-hover)); } to { background: transparent; } }
+/* "Reply to this response": shows under a reply on hover or focus. */
+.ct-text { position: relative; }
+.rc-reply { position: absolute; right: 0; bottom: 0; opacity: 0; transition: opacity var(--dur-snap, 160ms) var(--ease-out, ease-out); }
+.ct-text:hover .rc-reply, .ct-text:focus-within .rc-reply { opacity: 1; }
+/* A comment waiting for its send: a bar in the gutter beside the line. */
+.cd-line.rc-mark .cd-no, .cd-cell.rc-mark .cd-no { box-shadow: inset 3px 0 0 var(--accent); }
