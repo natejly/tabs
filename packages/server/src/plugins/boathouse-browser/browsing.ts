@@ -34,6 +34,8 @@ export function stepText(action: unknown, input: Record<string, unknown> = {}): 
     case 'resize': return 'Resized the page'
     case 'appearance': return 'Changed the page colours'
     case 'screenshot': return 'Took a screenshot'
+    case 'recording_start': return 'Started recording the tab'
+    case 'recording_stop': return 'Stopped recording the tab'
     case 'tab_close': return 'Closed a tab'
     case 'tab_switch': return 'Switched tabs'
     case 'tabs_list': return 'Checked the open tabs'
