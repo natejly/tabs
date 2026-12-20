@@ -15,6 +15,10 @@ settings:
     DEVELOPMENT_TEAM: ""
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
+    # Empty = unsigned capabilities, so a free Apple ID still builds. A paid team passes the *.entitlements paths (App Group, Live Activities, Associated Domains).
+    BOATHOUSE_ENTITLEMENTS: ""
+    BOATHOUSE_WIDGETS_ENTITLEMENTS: ""
+    BOATHOUSE_SHARE_ENTITLEMENTS: ""
 packages:
   BoathouseKit:
     path: BoathouseKit
@@ -28,6 +32,8 @@ targets:
           - Resources/Info.plist
     dependencies:
       - package: BoathouseKit
+      - target: BoathouseWidgets
+      - target: BoathouseShare
     info:
       path: Boathouse/Resources/Info.plist
       properties:
@@ -38,6 +44,15 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.natejly.boathouse
             CFBundleURLSchemes: [boathouse]
+        NSSupportsLiveActivities: true
+        BoathouseAppGroup: group.$(BOATHOUSE_BUNDLE_ID)
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: com.natejly.boathouse.ask
+            UIApplicationShortcutItemTitle: Ask the main Bot
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeCompose
+          - UIApplicationShortcutItemType: com.natejly.boathouse.newbot
+            UIApplicationShortcutItemTitle: New Bot
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeAdd
         NSCameraUsageDescription: Boathouse uses the camera to scan the pairing QR code and to attach photos to a message.
         NSFaceIDUsageDescription: Boathouse uses Face ID to keep your chats private when you open the app.
         NSPhotoLibraryUsageDescription: Boathouse reads the photos you choose to attach to a message.
@@ -53,3 +68,45 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID)
+        CODE_SIGN_ENTITLEMENTS: $(BOATHOUSE_ENTITLEMENTS)
+  BoathouseWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [BoathouseWidgets]
+    dependencies:
+      - package: BoathouseKit
+    info:
+      path: BoathouseWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Boathouse Widgets
+        BoathouseAppGroup: group.$(BOATHOUSE_BUNDLE_ID)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: NO
+        PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID).widgets
+        CODE_SIGN_ENTITLEMENTS: $(BOATHOUSE_WIDGETS_ENTITLEMENTS)
+  BoathouseShare:
+    type: app-extension
+    platform: iOS
+    sources: [BoathouseShare]
+    dependencies:
+      - package: BoathouseKit
+    info:
+      path: BoathouseShare/Info.plist
+      properties:
+        CFBundleDisplayName: Boathouse
+        BoathouseAppGroup: group.$(BOATHOUSE_BUNDLE_ID)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: NO
+        PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID).share
+        CODE_SIGN_ENTITLEMENTS: $(BOATHOUSE_SHARE_ENTITLEMENTS)

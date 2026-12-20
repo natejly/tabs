@@ -201,8 +201,8 @@ test('grants: a code is single use, wrong tries and the rate limit still hold wi
   ;({ code } = p.start('http://x', 'owner', true))
   const bad = code === '000000' ? '111111' : '000000'
   for (let i = 0; i < 3; i++) assert.equal(p.complete(bad), 'wrong')
-  assert.equal(p.complete(code), 'wrong') // burned; the grant went with it
-  assert.equal(p.minted(), undefined)
+  assert.equal(p.complete(code), 'wrong') // that source is locked out, even with the right code
+  assert.equal(p.complete(code, '2.2.2.2'), 'ok') // the code survives for others
   // a newer code replaces the old one, grant included
   p.start('http://x', 'owner', true)
   assert.deepEqual(p.start('http://x').grant, 'device')
