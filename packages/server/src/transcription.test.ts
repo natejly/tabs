@@ -43,7 +43,7 @@ test('status: without local whisper it needs a connection and says how to fix it
   } finally { t.cleanup() }
 })
 
-test('GET /api/transcription never reports OpenAI ready (no key route); 401 without auth; the voice routes other than transcribe are gone', async () => {
+test('GET /api/transcription never reports OpenAI ready (no key route); 401 without auth; only the voice plugin transcribe and speak routes remain', async () => {
   const b = mk()
   try {
     process.env.OPENAI_API_KEY = KEY
@@ -51,7 +51,8 @@ test('GET /api/transcription never reports OpenAI ready (no key route); 401 with
     assert.equal(jb.transcriber.openaiReady, false)
     assert.equal((await b.app.request('/api/transcription')).status, 401)
     assert.equal((await b.app.request('/api/voice/transcribe', { method: 'POST', headers: b.auth })).status, 415) // the voice plugin's dictation route is back; an empty body is not audio
-    for (const path of ['/api/voice', '/api/voice/speak', '/api/voice/turn']) assert.equal((await b.app.request(path, { method: 'POST', headers: b.auth })).status, 404, path)
+    assert.equal((await b.app.request('/api/voice/speak', { method: 'POST', headers: b.auth })).status, 400) // so is speak (an empty body is not text)
+    for (const path of ['/api/voice', '/api/voice/turn']) assert.equal((await b.app.request(path, { method: 'POST', headers: b.auth })).status, 404, path)
   } finally { b.cleanup() }
 })
 
