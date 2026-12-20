@@ -295,6 +295,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('usage.reset-credits', 'Reset credits', 'models', { key: 'usageSources.resetCredits', kw: ['reset', 'credit', 'use reset', 'claude', 'codex', 'banked', 'redeem', 'limits', 'unverified'] }),
   e('usage.hard-stop', 'Stop at the limit', 'models', { key: 'budget.hardStop', kw: ['hard stop'], was: ['Stop calls at the limit'] }),
 
+  // Secret providers (Safety > Secret providers)
+  e('safety.secret-providers', '1Password accounts', 'safety', { kw: ['secret', 'secrets', 'provider', '1password', 'op', 'onepassword', 'service account', 'connect', 'vault', 'reference', 'op://', 'unverified'] }),
+
   // Health (System)
   e('health.checklist', 'Setup', 'advanced', { cond: true, scope: 'mac', kw: ['bot computer checklist', 'docker', 'runtime', 'image', 'phone access'], was: ['System'] }),
   e('health.remote-only', 'Use only the paired server', 'backends', { scope: 'mac', kw: ['thin client', 'no local server', 'remote only', 'never start', 'this computer'] }),

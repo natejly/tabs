@@ -5,7 +5,8 @@ import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { askBadge, fieldsBody, KIND_FIELDS, KIND_LABELS, logLine, parseSites, showFor, type LogRow, type SecretBody, type SecretKind, type SecretRow, type VaultTool } from './lib'
 import { ErrorBanner, Sec } from '../../pages/common'
-import { Banner, EmptyState, Field, Modal, Switch, Button, Checkbox } from '../../ui'
+import { Banner, EmptyState, Field, Modal, Select, Switch, Button, Checkbox } from '../../ui'
+import { useSecretProviders } from '../secrets/SecretSourceInput'
 import { Icon } from '../../components/icons'
 
 const KINDS = Object.keys(KIND_LABELS) as SecretKind[]
@@ -19,6 +20,8 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
   const [fieldVals, setFieldVals] = useState<Record<string, string>>({})
   const [fromOp, setFromOp] = useState(secret?.source === 'op')
   const [ref, setRef] = useState(secret?.ref ?? '')
+  const [provider, setProvider] = useState(secret?.provider ?? '')
+  const providers = useSecretProviders()
   const [opOk, setOpOk] = useState<boolean | null>(null)
   const [replace, setReplace] = useState(!secret || secret.source === 'op')
   const [shown, setShown] = useState(false)
@@ -40,7 +43,7 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
 
   const save = async () => {
     setBusy(true); setErr(null)
-    const body: SecretBody = { name, kind, tools: [...picked], sites: parseSites(sites), note, useWithoutAsking: needTouch ? false : free, touchid: needTouch, ...(!replace ? {} : defs ? { fields: fieldsBody(fieldVals) ?? {} } : fromOp ? { source: 'op' as const, ref } : { value }) }
+    const body: SecretBody = { name, kind, tools: [...picked], sites: parseSites(sites), note, useWithoutAsking: needTouch ? false : free, touchid: needTouch, ...(!replace ? {} : defs ? { fields: fieldsBody(fieldVals) ?? {} } : fromOp ? { source: 'op' as const, ref, provider } : { value }) }
     setValue(''); setFieldVals({}) // the values leave React state before the request goes out
     try {
       if (!secret) await api.saveSecret(body)
@@ -75,6 +78,7 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
       )}
       {fromOp && !defs ? (
         <>
+          {providers.length > 0 && <Field label="Account">{(id) => <Select id={id} label="Account" value={provider} options={[{ value: '', label: '1Password app on this Mac' }, ...providers.map((p) => ({ value: p.name, label: p.name }))]} onChange={setProvider} />}</Field>}
           <Field label="1Password reference">
             {(id) => <input id={id} className="input mono" value={ref} placeholder="op://Private/GitHub/password" autoComplete="off" spellCheck={false} onChange={(e) => setRef(e.target.value.trim())} />}
           </Field>
