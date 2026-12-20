@@ -2271,3 +2271,16 @@ t('auto-move: a failure keeps the session here intact and is not retried for a w
     assert.ok(sessions(x.ctx).get(here), 'a session that runs on this computer is not touched')
   } finally { restore() }
 })
+
+test('A16: userMcpServers adds this folder\'s local servers and enabled plugins\' servers, from the session\'s own config folder', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-prof-'))
+  try {
+    const root = path.join(dir, 'plugins', 'cache', 'ctx7')
+    fs.mkdirSync(path.join(dir, 'plugins'), { recursive: true }); fs.mkdirSync(root, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ enabledPlugins: { 'context7@m': true, 'off@m': false } }))
+    fs.writeFileSync(path.join(dir, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'context7@m': [{ installPath: root }] } }))
+    fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ context7: { command: '${CLAUDE_PLUGIN_ROOT}/bin/run' } }))
+    fs.writeFileSync(path.join(dir, '.claude.json'), JSON.stringify({ mcpServers: { top: { command: 't' } }, projects: { '/r': { mcpServers: { local: { command: 'l' } } }, '/o': { mcpServers: { other: { command: 'o' } } } } }))
+    assert.deepEqual(userMcpServers('/nohome', dir, '/r'), { 'plugin:context7:context7': { command: `${root}/bin/run` }, top: { command: 't' }, local: { command: 'l' } })
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
