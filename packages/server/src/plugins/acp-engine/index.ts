@@ -6,6 +6,7 @@ import { HttpError } from '../../util.js'
 import { registerEngine } from '../claude-code/engines.js'
 import { killGroup } from '../codex-cli/cli.js'
 import type { PluginManifest } from '../types.js'
+import { isProfile, subModels, profileView } from './profiles.js'
 import { bindCtx, findBinary, isRecordedProcess, findBinaryAsync, newId, pickAgent, PRESETS, readAgents, writeAgents, type ResolvedAgent } from './agents.js'
 import { acpQuery } from './query.js'
 import { browse } from './registry.js'
@@ -23,7 +24,12 @@ registerEngine({
   },
   describe: (ctx, model) => { const a = pickAgent(readAgents(ctx), model); return 'error' in a ? undefined : { name: a.label, runs: a.line ?? [a.command, ...a.args].join(' ') } },
   attendedOnly: true, // an agent's own sign-in may be a subscription: owner-started turns only, including later messages to a running or resumed session
-  status: async (ctx) => { const on = readAgents(ctx).filter((a) => a.enabled && findBinary(a.command)); return { ready: !ctx.plugins.isOff('acp-engine') && on.length > 0, ...(on.length ? {} : { hint: 'Set up an agent in Settings → Models → Other agents.' }), models: on.map((a) => ({ id: a.id, label: a.label })) } }, // the model word of an other-agent session is the agent's id
+  // The model word of an other-agent session is the agent's id, then `/` and a sub-choice for a vendor profile (a Kiro agent, an fx backend and model), listed under the sub-choice's heading.
+  status: async (ctx) => {
+    const on = readAgents(ctx).filter((a) => a.enabled && findBinary(a.command))
+    const models = (await Promise.all(on.map(async (a) => { const subs = await subModels(a.profile, findBinary(a.command)!); return subs.length ? subs.map((s) => ({ id: `${a.id}/${s.id}`, label: s.label, group: s.group })) : [{ id: a.id, label: a.label }] }))).flat()
+    return { ready: !ctx.plugins.isOff('acp-engine') && on.length > 0, ...(on.length ? {} : { hint: 'Set up an agent in Settings → Models → Other agents.' }), models }
+  },
   query: acpQuery,
   kill: killGroup,
   // Pid-reuse guard: the process line must start with the exact executable recorded when this pid was spawned (agents and custom commands alike). No record = leave it alone.
@@ -33,9 +39,9 @@ registerEngine({
 
 const view = async (a: ResolvedAgent, fresh: boolean): Promise<AcpAgentView> => {
   const bin = await findBinaryAsync(a.command, fresh)
-  return { id: a.id, ...(a.preset ? { preset: a.preset } : {}), name: a.label, ...(a.name ? { displayName: a.name } : {}), enabled: a.enabled, command: a.line ?? [a.command, ...a.args].join(' '), installed: !!bin, ...(bin ? { path: bin } : {}) }
+  return { id: a.id, ...(a.preset ? { preset: a.preset } : {}), name: a.label, ...(a.name ? { displayName: a.name } : {}), ...(a.profile ? { unverified: true, profile: profileView(a.profile) } : {}), ...(a.signIn ? { signIn: a.signIn } : {}), ...(a.project ? { project: a.project } : {}), ...(a.location ? { location: a.location } : {}), ...(a.launchArgs ? { launchArgs: a.launchArgs } : {}), enabled: a.enabled, command: a.line ?? [a.command, ...a.args].join(' '), installed: !!bin, ...(bin ? { path: bin } : {}) }
 }
-const res = async (list: ResolvedAgent[], fresh = false): Promise<AcpAgentsRes> => ({ agents: await Promise.all(list.map((a) => view(a, fresh))), presets: PRESETS.map((p) => ({ id: p.id, label: p.label, command: [p.command, ...p.args].join(' ') })) })
+const res = async (list: ResolvedAgent[], fresh = false): Promise<AcpAgentsRes> => ({ agents: await Promise.all(list.map((a) => view(a, fresh))), presets: PRESETS.map((p) => ({ id: p.id, label: p.label, command: [p.command, ...p.args].join(' '), ...(isProfile(p.id) ? { unverified: true, profile: profileView(p.id) } : {}) })) })
 
 const acp: PluginManifest = {
   id: 'acp-engine',
