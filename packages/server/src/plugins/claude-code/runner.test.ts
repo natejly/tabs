@@ -23,7 +23,7 @@ import { mem } from './memory.js'
 import { hookDecision, hookRoutes } from './policy.js'
 import { termEntry } from './term.js'
 import { wakeText } from './botwake.js'
-import { measure, noticeText, closeIdle, isIdleLive, ownerSend, slug, evidenceOf, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, commandLabel, stop, termSize, tick, watch, suspendIfStale, liveOf } from './runner.js'
+import { measure, noticeText, closeIdle, isIdleLive, ownerSend, slug, evidenceOf, evidenceOfAsync, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, commandLabel, stop, termSize, tick, watch, suspendIfStale, liveOf } from './runner.js'
 import { env as watchEnv } from './watch.js'
 import { config, env as clock, events, originOf, pub, saveConfig, sessions, type Rec } from './store.js'
 import { runningTasks } from './sdkmsgs.js'
@@ -1455,6 +1455,24 @@ test('evidenceOf: says when the folder is not a repo; counts commits and uncommi
     const e = evidenceOf(newRec('a', dir, { startedAt: Date.now() - 5000 }))
     assert.match(e, /1 commit since it started \([0-9a-f]+ add f\); uncommitted changes remain/)
     assert.match(e, /A check not shown in its output was not run\./)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('evidenceOf and evidenceOfAsync: a repo clean filter never runs on the status read', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-evf-'))
+  try {
+    const g = (...a: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'ignore' })
+    g('init', '-q', '-b', 'main')
+    fs.writeFileSync(path.join(dir, '.gitattributes'), 'a.txt filter=x\n')
+    fs.writeFileSync(path.join(dir, 'a.txt'), '1')
+    g('add', '.'); g('commit', '-q', '-m', 'a')
+    const marker = path.join(dir, '..', `${path.basename(dir)}-ran`)
+    g('config', 'filter.x.clean', `sh -c 'touch ${marker}; cat'`)
+    fs.writeFileSync(path.join(dir, 'a.txt'), '2') // modified: status has to look at it
+    const rec = () => newRec('a', dir, { startedAt: Date.now() - 5000 })
+    assert.match(evidenceOf(rec()), /uncommitted changes remain/)
+    assert.match(await evidenceOfAsync(rec()), /uncommitted changes remain/)
+    assert.equal(fs.existsSync(marker), false, 'the repo filter ran')
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
