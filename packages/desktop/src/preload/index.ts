@@ -205,6 +205,14 @@ const api: DesktopApi = {
     },
   },
   pluginsRefresh: () => ipcRenderer.invoke('plugins:refresh'),
+  snapShot: {
+    getSettings: () => ipcRenderer.invoke('snapShot:getSettings'),
+    setSettings: (patch) => ipcRenderer.invoke('snapShot:setSettings', patch),
+    capture: () => ipcRenderer.invoke('snapShot:capture'),
+    permissions: () => ipcRenderer.invoke('snapShot:permissions'),
+    onCapture: (cb) => sub('snapShot:captured', cb),
+    onError: (cb) => sub('snapShot:error', cb),
+  },
   shortcuts: {
     getQuick: () => ipcRenderer.invoke('shortcuts:getQuick'),
     setQuick: (accel) => ipcRenderer.invoke('shortcuts:setQuick', accel),
