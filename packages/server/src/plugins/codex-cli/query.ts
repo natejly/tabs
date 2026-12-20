@@ -302,6 +302,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       case 'turn/completed': {
         const t = d.turn ?? {}
         if (d.turn?.id) finished.add(d.turn.id)
+        rec.codexTurns = (rec.codexTurns ?? 0) + 1 // a rewind point remembers this count: rolling back to it drops the turns after
         turnId = ''
         ledger()
         // Codex never completes a command the profile blocked: its row would run forever.
@@ -398,6 +399,12 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     }
     if (t.activePermissionProfile?.id !== PROFILE) throw new Error(PROFILE_REFUSED) // never fall back to a legacy sandbox mode
     tid = t.thread.id
+    if (!options.resume) rec.codexTurns = 0
+    else if (rec.codexDrop && !rec.forkOnResume) { // a rewind: cut the later turns out of the thread itself, not just the files
+      const n = rec.codexDrop
+      delete rec.codexDrop
+      await rpc!.request('thread/rollback', { threadId: tid, numTurns: n }).then(() => { rec.codexTurns = Math.max(0, (rec.codexTurns ?? n) - n) }, (e) => options.stderr?.(`Codex: the conversation was not rolled back: ${errMsg(e)}\n`))
+    }
     msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
     for await (const m of prompt) {
       if (closed) return
