@@ -265,6 +265,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.acp-agents', 'Other agents', 'models', { kw: ['acp', 'opencode', 'gemini', 'kiro', 'agent client protocol', 'other agent', 'coding', 'cli', 'custom command', 'preset', 'unverified'] }),
   e('models.grok', 'Grok', 'models', { kw: ['grok', 'grok cli', 'xai', 'cli', 'sign in', 'login', 'version', 'coding', 'models'] }),
   e('models.cursor', 'Cursor', 'models', { kw: ['cursor', 'cursor-agent', 'cli', 'sign in', 'login', 'version', 'coding', 'models'] }),
+  e('models.cursor-sdk', 'Cursor SDK', 'models', { kw: ['cursor', 'sdk', 'grok build', 'sign in', 'login', 'coding', 'images', 'steer', 'rewind', 'sub-agents', 'sandbox', 'unverified'] }),
   e('models.per-bot-coding-engine', 'Coding engine', 'bot/model', { scope: 'bot', kw: ['codex', 'cursor', 'grok', 'claude code', 'coding engine'] }),
   e('models.per-bot-coding-model', 'Coding model', 'bot/model', { scope: 'bot', kw: ['coding model', 'coding engine', 'cursor models', 'codex', 'grok', 'engine default'] }),
   e('models.engine-accounts', 'Engine accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'claude code', 'codex', 'profile', 'sign in'] }),
