@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { launchOf } from '../claude-code/enginelaunch.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -121,17 +122,17 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   /** Only OUR browser server may carry the exact name the early allow in prompts.ask matches; an owner's server of the same name (ours was dropped) is gated under another one, so it gets the normal card. */
   const named = (g: GateCall): GateCall => (oursOn || !g.toolName.startsWith(`mcp__${BROWSER_SERVER}__`) ? g : { ...g, toolName: g.toolName.replace(`mcp__${BROWSER_SERVER}__`, `mcp__${BROWSER_SERVER}(owner)__`) })
   /** One gate decision; a throw or an abort is a denial. */
-  async function gate(g: GateCall, id: string, reqId?: number | string): Promise<{ behavior: 'allow' } | { behavior: 'deny'; message: string }> {
+  async function gate(g: GateCall, id: string, reqId?: number | string, agent?: string): Promise<{ behavior: 'allow' } | { behavior: 'deny'; message: string }> {
     const ctl = new AbortController()
     asks.add(ctl)
     if (reqId !== undefined) byRequest.set(String(reqId), ctl) // `serverRequest/resolved` closes the card of a question Codex no longer waits for
-    try { return (await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, suggestions: [] } as never)) as { behavior: 'allow' } | { behavior: 'deny'; message: string } } catch (e) { return { behavior: 'deny', message: `Tabs could not decide: ${errMsg(e)}` } } finally { asks.delete(ctl); if (reqId !== undefined) byRequest.delete(String(reqId)) }
+    try { return (await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, ...(agent ? { agentID: agent } : {}), suggestions: [] } as never)) as { behavior: 'allow' } | { behavior: 'deny'; message: string } } catch (e) { return { behavior: 'deny', message: `Tabs could not decide: ${errMsg(e)}` } } finally { asks.delete(ctl); if (reqId !== undefined) byRequest.delete(String(reqId)) }
   }
   /** All calls must be allowed; the first denial wins and nothing after it is asked. */
-  async function allowAll(calls: GateCall[], id: string, reqId?: number | string): Promise<boolean> {
+  async function allowAll(calls: GateCall[], id: string, reqId?: number | string, agent?: string): Promise<boolean> {
     const key = JSON.stringify(calls)
     if (approved.get(id) === key) return true
-    for (const g of calls) if ((await gate(g, id, reqId)).behavior !== 'allow') return false
+    for (const g of calls) if ((await gate(g, id, reqId, agent)).behavior !== 'allow') return false
     if (closed) return false
     approved.set(id, key)
     return true
@@ -177,10 +178,12 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   async function onRequest(r: ServerRequest): Promise<unknown> {
     const p = r.params
     const item = typeof p.itemId === 'string' ? items.get(p.itemId) : undefined
+    const th = typeof p.threadId === 'string' && p.threadId !== tid ? p.threadId : undefined
+    const sub = th ? subs.parent(th) ?? th : undefined // a sub-agent's approval: the card says whose it is (its spawn call names it; plan.ts subOf)
     switch (r.method) {
       // Never acceptForSession or an exec-policy amendment. A command that may leave the sandbox is a distinct floor card (perm.ts outsideSandbox): accept is the only approve there is, and it runs as asked.
-      case 'item/commandExecution/requestApproval': return { decision: (await allowAll([commandCall(cwd, p, item, outsideSandbox(p, raw.get(String(p.turnId)) ?? { seen: false, escalated: false }))], String(p.approvalId ?? p.itemId))) ? 'accept' : 'decline' }
-      case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item, tmp), String(p.itemId))) ? 'accept' : 'decline' }
+      case 'item/commandExecution/requestApproval': return { decision: (await allowAll([commandCall(cwd, p, item, outsideSandbox(p, raw.get(String(p.turnId)) ?? { seen: false, escalated: false }))], String(p.approvalId ?? p.itemId), undefined, sub)) ? 'accept' : 'decline' }
+      case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item, tmp), String(p.itemId), undefined, sub)) ? 'accept' : 'decline' }
       case 'mcpServer/elicitation/request': return { action: (await allowAll([named(mcpCall(p))], `mcp:${String(p.serverName)}:${r.id}`)) ? 'accept' : 'decline', content: null, _meta: null }
       case 'item/permissions/requestApproval': return { permissions: {}, scope: 'turn' } // extra network or filesystem access: not granted
       case 'item/tool/requestUserInput': return askUser(r)
@@ -333,12 +336,13 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       if (closed) return void dropRemoteTmp(ctx, away, tmp)
       srv = await startRemoteEngine(ctx, rec, { command: 'codex', args: appServerArgs(!useGlobal), cwd, env: remoteEnv(codexEnv, d), ...(options.stderr ? { onStderr: options.stderr } : {}) })
     } else {
-      const bin = deps.resolve()
+      const ln = launchOf(ctx, rec) // the owner's CLI path, environment and arguments for Codex and this account
+      const bin = ln.bin ?? deps.resolve()
       if (!bin) throw new Error(NOT_INSTALLED)
       tmp = path.join(ctx.cfg.dataRoot, 'codex-tmp', rec.id) // private to this session, deleted with it
       fs.rmSync(tmp, { recursive: true, force: true })
       fs.mkdirSync(tmp, { recursive: true, mode: 0o700 })
-      srv = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, args: codexSkillArgs(ctx.settings.get().disabledSkills ?? [], cwd), tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
+      srv = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, args: [...codexSkillArgs(ctx.settings.get().disabledSkills ?? [], cwd), ...ln.args], env: ln.env, tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
       rec.pid = srv.pid
     }
     server = srv
