@@ -24,6 +24,9 @@ export const profilesApi = {
   sendCode: (engine: ProfileEngine, profile: string, code: string) => req<ProfileLogin>('POST', `${B}/profile-login/code`, { engine, profile, code }),
 }
 
+/** A background clone (server clonejobs.ts). */
+export interface CloneSnapshot { id: string; url: string; destinationPath: string; phase: 'running' | 'done' | 'failed' | 'cancelled'; stage: 'connecting' | 'counting' | 'receiving' | 'resolving' | 'checkout'; percent: number | null; detail: string | null; stalled: boolean; error: string | null; repoId?: string; label: string }
+
 export const codeApi = {
   summary: () => req<CodeSummary>('GET', `${B}/summary`),
   config: () => req<CodeConfig>('GET', `${B}/config`),
@@ -34,8 +37,12 @@ export const codeApi = {
   candidates: (machineId?: string) => req<CodeCandidate[]>('GET', `${B}/repos/candidates${machineId ? `?machineId=${encodeURIComponent(machineId)}` : ''}`),
   addRepo: (path: string, machineId?: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos`, { path, ...(machineId ? { machineId } : {}) }),
   /** Add a project (P25), server's own computer, owner only. Each answers like addRepo. */
-  cloneRepo: (url: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/clone`, { url }),
-  createRepo: (name: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/create`, { name }),
+  cloneRepo: (url: string) => req<CloneSnapshot>('POST', `${B}/repos/clone`, { url }),
+  cloneStatus: (id: string) => req<{ clones: CloneSnapshot[] }>('GET', `${B}/repos/clones`).then((r) => r.clones.find((c) => c.id === id)),
+  githubRepos: () => req<{ repos: { name: string; description: string; private: boolean }[] }>('GET', `${B}/repos/github`).then((r) => r.repos),
+  cancelClone: (id: string) => req<CloneSnapshot>('POST', `${B}/repos/clones/${encodeURIComponent(id)}/cancel`),
+  retryClone: (id: string) => req<CloneSnapshot>('POST', `${B}/repos/clones/${encodeURIComponent(id)}/retry`),
+  createRepo: (name: string, remote?: 'private' | 'public') => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/create`, { name, ...(remote ? { remote } : {}) }),
   initRepo: (id: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/${encodeURIComponent(id)}/init`),
   publishRepo: (id: string, visibility: 'private' | 'public') => req<{ ok: true; output: string }>('POST', `${B}/repos/${encodeURIComponent(id)}/publish`, { visibility }),
   /** The computers a session can run on, with online state and why one cannot. */

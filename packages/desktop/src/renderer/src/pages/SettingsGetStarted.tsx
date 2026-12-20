@@ -5,6 +5,7 @@ import { emit, on } from '../lib/bus'
 import { Icon } from '../components/icons'
 import { connectableApps } from '../components/onboarding/appsList'
 import type { Step } from '../components/onboarding/steps'
+import { CodingAgents } from '../components/onboarding/CodingAgents'
 import { Button } from '../ui'
 import { Sec } from './common'
 import { SettingRow } from './settingRow'
@@ -22,6 +23,7 @@ export function GetStarted() {
   const [model, setModel] = useState(false)
   const [chrome, setChrome] = useState(false)
   const [apps, setApps] = useState(false)
+  const [agentsOpen, setAgentsOpen] = useState(false)
   const load = useCallback(() => {
     api.onboarding().then((s) => setModel(s.detected.models)).catch(() => {})
     api.apps().then((r) => setApps(connectableApps(r).some((a) => a.state === 'ready'))).catch(() => {})
@@ -38,6 +40,10 @@ export function GetStarted() {
           <Button size="sm" aria-label={`${r.label}${done[r.step] ? ', done' : ''}`} onClick={() => emit('open-onboarding', { step: r.step })}>{done[r.step] ? 'Open again' : 'Open'}</Button>
         </SettingRow>
       ))}
+      <SettingRow label="Coding agents" desc="Install and sign in to Claude Code and Codex, one numbered step at a time, or set them all up. Unverified without real accounts.">
+        <Button size="sm" onClick={() => setAgentsOpen(true)}>Set up</Button>
+      </SettingRow>
+      {agentsOpen && <CodingAgents onClose={() => setAgentsOpen(false)} />}
     </Sec>
   )
 }
