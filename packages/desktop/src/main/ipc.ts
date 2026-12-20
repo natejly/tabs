@@ -73,6 +73,9 @@ async function htmlToPdf(html: string): Promise<Buffer> {
 }
 
 export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
+/** A chat, session or tab window runs the app, so it may call what the main window may, except what describes the main window itself (its visible chat, its coding tabs) or changes where the app runs. */
+export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode'])
+
 export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
@@ -84,7 +87,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       const fromQuick = event.sender === deps.quick.window()?.webContents && QUICK_CHANNELS.has(channel)
       const ov = deps.overlay()
       const fromOverlay = !!ov && event.sender === ov.window()?.webContents && OVERLAY_CHANNELS.has(channel)
-      const fromPop = !!deps.popouts.owns(event.sender) && POPOUT_CHANNELS.has(channel)
+      const fromPop = !!deps.popouts.owns(event.sender) && (POPOUT_CHANNELS.has(channel) || (deps.popouts.isApp(event.sender) && !MAIN_ONLY_CHANNELS.has(channel)))
       if (!fromMain && !fromQuick && !fromOverlay && !fromPop) throw new Error('Untrusted sender')
       return fn(...args)
     })

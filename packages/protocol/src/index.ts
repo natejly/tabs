@@ -1870,7 +1870,8 @@ export type PermKind = 'mic' | 'notifications' | 'files'
 export type PermState = 'granted' | 'denied' | 'unknown'
 export type PermsStatus = Record<PermKind, PermState>
 /** What a pop-out window needs to know about its item (the main process re-validates it). */
-export interface PopOutItem { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'ui'; id: string; title: string; version?: number; kind?: string }
+/** `chat`: `id` is the Bot. `code`: `id` is the session, `kind` its Bot. `web`: `id` is the tab ref, `kind` its Bot. The other types are viewers. */
+export interface PopOutItem { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'ui' | 'chat' | 'code' | 'web'; id: string; title: string; version?: number; kind?: string }
 export type DownloadState = 'progress' | 'done' | 'failed' | 'cancelled' | 'deleted'
 /** One row of the owner's Downloads popover. No path: main keeps it. */
 export interface DownloadRow {
