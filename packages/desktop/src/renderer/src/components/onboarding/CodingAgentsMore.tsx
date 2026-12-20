@@ -87,14 +87,16 @@ function ImportProjects() {
   const [picks, setPicks] = useState<Set<string>>(new Set())
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [withChats, setWithChats] = useState(false) // T3 also brings the conversations; here it is a choice, off until ticked
   useEffect(() => { void api.importScan().then((r) => { setRows(r.projects); setPicks(new Set(initialPicks(r.projects))) }).catch(() => setRows([])) }, [])
   if (!rows?.length) return null
-  const go = async () => { setBusy(true); try { const r = await api.importProjects([...picks]); setMsg(`Added ${r.added.length} project${r.added.length === 1 ? '' : 's'}${r.refused.length ? `, ${r.refused.length} could not be added` : ''}.`); setRows((x) => x?.filter((p) => !r.added.includes(p.path)) ?? null); setPicks(new Set()) } catch (e) { setMsg(errText(e)) } finally { setBusy(false) } }
+  const go = async () => { setBusy(true); try { const r = await api.importProjects([...picks], withChats); setMsg(`Added ${r.added.length} project${r.added.length === 1 ? '' : 's'}${r.conversations ? `, imported ${r.conversations.imported} conversation${r.conversations.imported === 1 ? '' : 's'}${r.conversations.skipped ? ` (${r.conversations.skipped} skipped)` : ''}` : ''}${r.refused.length ? `, ${r.refused.length} could not be added` : ''}.`); setRows((x) => x?.filter((p) => !r.added.includes(p.path)) ?? null); setPicks(new Set()) } catch (e) { setMsg(errText(e)) } finally { setBusy(false) } }
   return (
     <section className="stack gap-2" aria-label={t('Import projects')}>
       <b>{t('Import projects')}</b>
-      <span className="hint">{t('Folders you used with Claude Code or Codex. Active in the last 30 days with three or more conversations are ticked. Only the folders are added.')}</span>
+      <span className="hint">{t('Folders you used with Claude Code or Codex. Active in the last 30 days with three or more conversations are ticked.')}</span>
       {rows.map((r) => <Checkbox key={r.path} checked={picks.has(r.path)} label={`${r.label} (${r.conversations} conversation${r.conversations === 1 ? '' : 's'}) ${r.path}`} onChange={(on) => setPicks((s) => { const n = new Set(s); if (on) n.add(r.path); else n.delete(r.path); return n })} />)}
+      <Checkbox checked={withChats} label={t('Also import their 10 most recent conversations (kept as stopped, owner-only threads; nothing runs)')} onChange={setWithChats} />
       <div className="row gap"><Button size="sm" variant="primary" loading={busy} disabled={!picks.size} onClick={() => void go()}>{t('Import selected')}</Button>{msg && <span className="hint">{msg}</span>}</div>
     </section>
   )

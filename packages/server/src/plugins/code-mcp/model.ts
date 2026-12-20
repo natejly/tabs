@@ -4,6 +4,8 @@ import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { rememberSecret } from '../../redact.js'
 import { HttpError } from '../../util.js'
+import { parseSecretRef } from '@boathouse/protocol'
+import { derefSecret } from '../secrets/providers.js'
 import { liveToken, needsOwner, type McpOAuth } from '../mcp/oauth.js'
 import { gatewayOn, gatewayWire } from './gateway.js'
 import { liftArgs, liftUrl } from './lift.js'
@@ -172,6 +174,20 @@ export function expand(s: string, get: (n: string) => string | undefined, unset:
 // ---- what a session gets ----
 export type Wire = { type: 'stdio'; command: string; args: string[]; env: Record<string, string> } | { type: 'http'; url: string; headers: Record<string, string> }
 const plain = (ctx: Ctx, v: Val): string => (v.secret ? open(ctx.cfg.dataRoot, v.value) : v.value)
+
+// Secret-provider references (P117) in an env variable or header: read just before a session starts (warmCodeMcpRefs), kept in memory for 30 s and never written down.
+const refs = new Map<string, { v?: string; exp: number }>()
+const REF_KEEP_MS = 30_000
+const refTexts = (ctx: Ctx): string[] => store(ctx).list().flatMap((r) => [...Object.values(r.env ?? {}), ...Object.values(r.headers ?? {})]).map((v) => plain(ctx, v)).filter((t) => !!parseSecretRef(t))
+/** True while a session start would find a reference unread: the runner then reads them first and starts again. */
+export const codeMcpRefsCold = (ctx: Ctx): boolean => shareOn(ctx) && refTexts(ctx).some((t) => !((refs.get(t)?.exp ?? 0) > Date.now()))
+/** Read every reference now. One that cannot be read leaves its server out of the session (it is remembered as unread for the 30 s too). */
+export async function warmCodeMcpRefs(ctx: Ctx): Promise<void> {
+  for (const t of new Set(refTexts(ctx))) {
+    if ((refs.get(t)?.exp ?? 0) > Date.now()) continue
+    try { const v = await derefSecret(ctx, t); rememberSecret(v); refs.set(t, { v, exp: Date.now() + REF_KEEP_MS }) } catch { refs.set(t, { exp: Date.now() + REF_KEEP_MS }) }
+  }
+}
 export const shareOn = (ctx: Ctx): boolean => ctx.settings.pluginSetting('code-mcp', 'share') === true
 
 /** `get` that answers the server's own sealed secrets (`${TABS_SECRET_n}`) first. */
@@ -187,7 +203,12 @@ export const ownRefs = (ctx: Ctx, r: CodeMcp, get: (n: string) => string | undef
 export function wireOf(ctx: Ctx, r: CodeMcp, get: (n: string) => string | undefined, sid?: string): { wire?: Wire; why?: string } {
   const unset = new Set<string>()
   const ex = (s: string) => expand(s, ownRefs(ctx, r, get), unset)
-  const map = (m?: Record<string, Val>) => Object.fromEntries(Object.entries(m ?? {}).map(([k, v]) => { const x = ex(plain(ctx, v)); if (v.secret) rememberSecret(x); return [k, x] }))
+  const unread = new Set<string>()
+  const map = (m?: Record<string, Val>) => Object.fromEntries(Object.entries(m ?? {}).map(([k, v]) => {
+    let t = plain(ctx, v)
+    if (parseSecretRef(t)) { const hit = refs.get(t); if (hit?.v === undefined || hit.exp < Date.now()) { unread.add(k); return [k, ''] } t = hit.v }
+    const x = ex(t); if (v.secret) rememberSecret(x); return [k, x]
+  }))
   let wire: Wire
   if (r.type === 'stdio') wire = { type: 'stdio', command: ex(r.command!), args: (r.args ?? []).map(ex), env: map(r.env) }
   else {
@@ -204,6 +225,7 @@ export function wireOf(ctx: Ctx, r: CodeMcp, get: (n: string) => string | undefi
     const url = ex(r.url!)
     wire = gw ? gatewayWire(ctx, r.name, sid!) : { type: 'http', url, headers }
   }
+  if (unread.size) return { why: `${r.name} was left out: could not read the secret reference for ${[...unread].join(', ')}` }
   if (unset.size) return { why: `${r.name} was left out: ${[...unset].map((n) => '$' + n).join(', ')} ${unset.size === 1 ? 'is' : 'are'} not set` }
   return { wire }
 }

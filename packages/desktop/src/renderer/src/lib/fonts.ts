@@ -1,6 +1,6 @@
 /** Font pickers (Settings > Appearance): a short list of common faces plus whatever the system lets us enumerate. */
 export const MONO_FONTS = ['SF Mono', 'Menlo', 'Monaco', 'Courier New', 'JetBrains Mono', 'Fira Code', 'Source Code Pro', 'IBM Plex Mono', 'Cascadia Code', 'Hack', 'Consolas']
-export const UI_FONTS = ['Inter', 'SF Pro Text', 'Helvetica Neue', 'Arial', 'Avenir Next', 'Georgia', 'New York']
+export const UI_FONTS = ['SF Pro Text', 'Helvetica Neue', 'Arial', 'Avenir Next', 'Georgia', 'New York']
 
 /** A face is fixed-width when a narrow and a wide letter measure the same. `width` measures one string in that face (a canvas in the app, a stub in tests). */
 export function isMonospace(width: (text: string) => number): boolean {
