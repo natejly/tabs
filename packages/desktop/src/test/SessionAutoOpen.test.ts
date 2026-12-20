@@ -20,3 +20,17 @@ test('history, reloads, owner-started, other Bots and finished sessions never op
   assert.deepEqual(pickAutoOpen([old, mine, other, done], 'bot', new Set(), NOW), [])
   assert.deepEqual(pickAutoOpen([s({})], null, new Set(), NOW), [])
 })
+
+test('proactive panels: Diff after a turn with new edits, PR once, refused when the owner picked a panel, and never again until something new', async () => {
+  const { pickProactive } = await import('../renderer/src/plugins/claude-code/sessions/autoOpen')
+  const seen = new Map()
+  const tab = () => true
+  const at = (o: Partial<CodeSession>) => s({ turns: 1, files: [], ...o })
+  assert.deepEqual(pickProactive([at({})], seen, tab, () => false), []) // first sight only records
+  assert.deepEqual(pickProactive([at({ turns: 2, files: ['a.ts'] })], seen, tab, () => false), [{ id: 'a', panel: 'diff' }])
+  assert.deepEqual(pickProactive([at({ turns: 3, files: ['a.ts'] })], seen, tab, () => false), []) // same edits: nothing new
+  assert.deepEqual(pickProactive([at({ turns: 4, files: ['a.ts', 'b.ts'] })], seen, tab, () => true), []) // the owner picked a panel
+  assert.deepEqual(pickProactive([at({ turns: 5, files: ['a.ts', 'b.ts'] })], seen, tab, () => false), []) // refused change counts as seen
+  assert.deepEqual(pickProactive([at({ turns: 5, files: ['a.ts', 'b.ts'], result: { pr: { url: 'u' } } as CodeSession['result'] })], seen, tab, () => false), [{ id: 'a', panel: 'pr' }])
+  assert.deepEqual(pickProactive([at({ turns: 6, files: ['c.ts'] })], seen, () => false, () => false), []) // no tab open for it
+})
