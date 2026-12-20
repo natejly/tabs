@@ -26,11 +26,37 @@ export function fieldsOf(schema: Record<string, unknown> | undefined): CodeElici
   })
 }
 
+/** Passwords, keys, tokens, PINs, one-time codes and payment data are never collected through a form (the spec forbids it too). */
+const SECRET = /\b(pass(word|wd|phrase|code)?|pwd|secret|api key|access key|access token|auth(?:orization)? token|bearer token|token|private key|pin|otp|2fa|mfa|one time (?:code|password|pin)|verification code|security code|recovery code|seed phrase|credit|card number|cvv|cvc|ssn|social security|iban|routing number)\b/i
+/** A word the owner would read as a secret, in any spelling the text might use: camelCase, snake, kebab, width and zero-width tricks. */
+const secretWords = (s: unknown): boolean => typeof s === 'string' && SECRET.test(s.normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_.-]/g, ' '))
+/** A value that is itself shaped like a key or token (a default, an enum choice, an example) is a secret whatever the field is called. */
+const secretValue = (v: unknown): boolean => typeof v === 'string' && v.length < 5000 && redactSecrets(v) !== v
+/** True when the form asks for (or carries) a secret: field names, titles, descriptions, enum labels and the message are checked for words, every default, example and choice for secret shapes. */
+export function secretish(schema: Record<string, unknown> | undefined, message?: unknown): boolean {
+  if (secretWords(message) || secretValue(message)) return true
+  const props = schema && typeof schema.properties === 'object' && schema.properties ? (schema.properties as Record<string, Record<string, unknown>>) : {}
+  return Object.entries(props).some(([k, p]) => {
+    if (!p || typeof p !== 'object') return false
+    const vals = [p.default, p.const, ...(Array.isArray(p.enum) ? p.enum : []), ...(Array.isArray(p.examples) ? p.examples : []), ...(Array.isArray(p.oneOf) ? p.oneOf.flatMap((o: { const?: unknown; title?: unknown }) => [o?.const, o?.title]) : []), ...(Array.isArray(p.enumNames) ? p.enumNames : [])]
+    return p.format === 'password' || [k, p.title, p.description, ...vals].some(secretWords) || vals.some(secretValue)
+  })
+}
+/** The link of a URL-mode question: https, or http to this Mac only; never a login in the address. */
+export function elicitUrl(raw: unknown): URL | undefined {
+  try {
+    const u = new URL(String(raw))
+    if (u.username || u.password) return undefined
+    return u.protocol === 'https:' || (u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) ? u : undefined
+  } catch { return undefined }
+}
+
 export function elicitFor(ctx: Ctx, s: Rec): OnElicitation {
   return async (req: ElicitationRequest, { signal }) => {
     const id = crypto.randomBytes(8).toString('hex')
     const mode = req.mode === 'url' ? 'url' : 'form'
-    const url = mode === 'url' && typeof req.url === 'string' && /^https?:\/\//.test(req.url) ? req.url : undefined
+    const url = mode === 'url' ? elicitUrl(req.url)?.href : undefined
+    if ((mode === 'url' && !url) || (mode === 'form' && secretish(req.requestedSchema, req.message))) return { action: 'decline' } // a plain-http or secret-shaped ask gets no card
     s.elicit = { id, server: String(req.displayName ?? req.serverName).slice(0, 100), message: redactSecrets(String(req.message ?? '').slice(0, 2000)), mode, ...(url ? { url } : {}), ...(mode === 'form' ? { fields: fieldsOf(req.requestedSchema) } : {}) }
     addEvent(ctx, s.id, { kind: 'note', text: `${s.elicit.server} asks for ${mode === 'url' ? 'you to open a link' : 'your input'}: ${s.elicit.message.slice(0, 300)}` })
     s.step = 'Needs you: an MCP server is asking'
