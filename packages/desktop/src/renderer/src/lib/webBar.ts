@@ -61,6 +61,7 @@ export const webMoreItems = (bar: WebBar): MenuEntry[] => [
   'sep',
   { label: 'New window', icon: 'plus', shortcut: `${MOD}⌥N`, onSelect: () => emit('new-window', { private: false }) },
   { label: 'New private window', icon: 'plus', shortcut: `${MOD}⌥⇧N`, onSelect: () => emit('new-window', { private: true }) },
+  { label: 'Bookmarks', icon: 'pin', onSelect: () => emit('bookmarks', { act: 'manager' }) },
   { label: 'History', icon: 'clock', shortcut: `${MOD}Y`, onSelect: () => emit('open-history') },
   { label: 'Downloads', icon: 'download', shortcut: `${MOD}⇧J`, onSelect: () => emit('open-downloads') },
   { label: 'Settings', icon: 'settings', shortcut: `${MOD},`, onSelect: bar.act.settings },

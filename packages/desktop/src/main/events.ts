@@ -1,4 +1,5 @@
 // Global SSE client for the main process: keeps `state` fresh and reports fresh entries.
+import { syncMenuChecks } from './menuChecks'
 import type { Agent, CodeNote, Entry, Task } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import { mateFor, SSE_RESYNC, SSE_STALL_MS } from '@boathouse/protocol'
@@ -119,6 +120,7 @@ export function startHaltedPoll(): void {
         state.notify = body.budget?.ntfy !== false
         state.warnBeforeQuit = body.warnBeforeQuit !== false
         state.showFullUrls = body.showFullUrls === true
+        syncMenuChecks()
         if ((body.keepAwake !== false) !== state.keepAwake) { state.keepAwake = body.keepAwake !== false; emitState() }
       }
     } catch { /* server down: local file only */ }
