@@ -107,6 +107,7 @@ const api: DesktopApi = {
     },
     clearSiteData: (origin, profile) => ipcRenderer.invoke('web:clearSiteData', origin, profile),
     clearCache: (profile) => ipcRenderer.invoke('web:clearCache', profile),
+    passkeyStatus: () => ipcRenderer.invoke('web:passkeyStatus'),
   },
   downloads: {
     list: () => ipcRenderer.invoke('downloads:list'),
