@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 const mem = new Map<string, string>()
 ;(globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }
-const { addToGroup, groupOf, newGroup, placeInGroup, prune, removeFromGroup, resetTabGroups, tabGroups, ungroup, withTab } = await import('../renderer/src/lib/tabGroups')
+const { dropGroup, placeBeforeGroup, addToGroup, groupOf, newGroup, placeInGroup, prune, removeFromGroup, resetTabGroups, tabGroups, ungroup, withTab } = await import('../renderer/src/lib/tabGroups')
 
 test('tab groups: new group, join moves a tab between groups, leaving the last member drops the group, saved and reloaded', () => {
   resetTabGroups()
@@ -23,4 +23,12 @@ test('tab groups: pure helpers', () => {
   assert.deepEqual(prune([g], new Set(['c'])).map((x) => x.tabs), [['c']])
   assert.equal(prune([g], new Set()).length, 0)
   assert.deepEqual(withTab([g, { ...g, id: 'h', tabs: ['z'] }], 'h', 'b').map((x) => x.tabs), [['c'], ['z', 'b']])
+})
+
+test('tab groups: dropping on the chip joins at the start; dropping past the last tab leaves the group', () => {
+  const g = { id: 'g', botId: 'b', name: '', color: 'blue' as const, collapsed: false, tabs: ['b', 'c'] }
+  assert.deepEqual(placeBeforeGroup(['a', 'b', 'c', 'd'], g, 'd'), ['a', 'd', 'b', 'c'])
+  assert.equal(dropGroup([g], ['a', 'b', 'c'], 'c', true), undefined, 'trailing edge of the last member')
+  assert.equal(dropGroup([g], ['a', 'b', 'c'], 'c', false), g)
+  assert.equal(dropGroup([g], ['a', 'b', 'c'], 'b', true), g)
 })
