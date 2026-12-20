@@ -117,11 +117,11 @@ test('glass: no highlight, one overlay shadow layer, neutral selected-row overla
   assert.doesNotMatch(css, /--accent-soft:\s*rgba\(190/)
 })
 
-test('backdrop blur only on the named surfaces (Quick panel, top rail, plan dock, chat edge, glass surface and edge)', () => {
+test('backdrop blur only on the named surfaces (Quick panel, top rail, plan dock, chat edge, glass surface and edge, Settings scrim, browser find bar)', () => {
   for (const { name, css: c } of allCss)
     for (const d of c.split(/[;{}]/).map((x) => x.trim()).filter((x) => /backdrop-filter\s*:/.test(x) && !/:\s*none/.test(x) && !x.startsWith('@supports'))) {
       const rule = c.slice(0, c.indexOf(d)).split('}').pop() ?? ''
-      assert.match(rule, /quick-card|top-rail|sp-dock|chat-edge|g-surface|g-edge/, `${name}: ${d}`)
+      assert.match(rule, /quick-card|top-rail|sp-dock|chat-edge|g-surface|g-edge|settings-scrim|web-find/, `${name}: ${d}`)
     }
 })
 
@@ -231,15 +231,15 @@ const rules = (c: string): { sel: string; body: string }[] => [...c.matchAll(/(?
 
 test('glass is gated: every rule in the glass files starts with html.glass, no -pop/-menu classes', () => {
   for (const f of glassFiles) {
-    for (const r of rules(f.css)) for (const s of r.sel.split(',').map((x) => x.trim())) assert.match(s, /^html\.glass/, `${f.name}: ${s}`)
+    for (const r of rules(f.css)) for (const s of r.sel.split(',').map((x) => x.trim())) assert.match(s, /^(:where\()?html\.glass/, `${f.name}: ${s}`)
     assert.doesNotMatch(f.css, /\.[a-z-]+-(pop|menu)\b/, f.name)
   }
 })
 
-test('glass blur budget: only .g-surface and .g-edge blur, and the sidebar spends none', () => {
+test('glass blur budget: only .g-surface, .g-edge and the Settings scrim blur, and the sidebar spends none', () => {
   for (const f of glassFiles) for (const r of rules(f.css)) {
     if (!/backdrop-filter\s*:\s*blur/.test(r.body)) continue
-    for (const s of r.sel.split(',')) assert.match(s.trim(), /\.g-(surface|edge)\b/, `${f.name}: ${s}`)
+    for (const s of r.sel.split(',')) assert.match(s.trim(), /\.(g-(surface|edge)|settings-scrim)\b/, `${f.name}: ${s}`)
   }
   assert.doesNotMatch(glassFiles[1]!.css, /backdrop-filter\s*:\s*blur/)
 })
