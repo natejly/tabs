@@ -46,6 +46,7 @@ import { mem } from './memory.js'
 import { claudeExtraArgs, launchOf, type Launch } from './enginelaunch.js'
 import { canUseToolFor } from './perms.js'
 import { sessionGhToken } from './ghacct.js'
+import { remoteServers } from './remotebrowser.js'
 import { closeBrowserMcp, ensureBrowserMcp, sdkEnv as bmEnv, sdkServers, writeMcpConfig, writeSdkMcpConfig } from './browsermcp.js'
 import { capEventInput, planOpen, trackSub } from './plan.js'
 import { PLAIN_NOTE, SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
@@ -1322,7 +1323,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const owned = !eng && !remote && originOf(s) === 'user' ? applyProjectMcp(ctx, s, Object.fromEntries(Object.entries({ ...plainClaude(s, sdkEnv.CLAUDE_CONFIG_DIR).mcpServers, ...(s.cc?.mcpConfig ? mcpServersOf(s.cc.mcpConfig) : {}) }).filter(([n]) => !off.has(n)))) : undefined // the session's own MCP config (owner-only option) rides the same 0600 file; an agent server the owner switched off stays out
     const shared0 = remote || (eng && s.engine !== 'codex') ? { servers: {}, deny: [] } : forSession(ctx, s, (t) => note(ctx, s, t))
     const shared = { ...shared0, servers: applyProjectMcp(ctx, s, shared0.servers) ?? shared0.servers } // a project's switched-off servers go from the shared ones too // the servers the owner approved in Settings > Tools (Claude Code and Codex; off unless sharing is on)
-    const servers = remote ? {} : { ...owned, ...shared.servers, ...sdkServers(ctx, s.id).mcpServers } // MCP servers and the browser host live on this server: another computer's claude cannot reach them // the owner's user-level servers (untainted owner sessions only), the shared ones, plus this session's own browser host
+    const servers = remote ? remoteServers(ctx, s.id) : { ...owned, ...shared.servers, ...sdkServers(ctx, s.id).mcpServers } // MCP servers and the browser host live on this server: another computer's claude cannot reach them // the owner's user-level servers (untainted owner sessions only), the shared ones, plus this session's own browser host
     const mcpFile = !eng && (owned && Object.keys(owned).length || Object.keys(shared.servers).length) ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
     const options: Options = {
       cwd: sdkCwd(s), ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}), ...resumeAtOptions(s) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
