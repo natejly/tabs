@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { Spinner } from '../../../ui'
+import { PullRequests } from './PullRequests'
 import { registerSecondaryView } from './index'
 
 // Lazy: the diff and xterm code load when a view first opens, not with the Stage.
@@ -14,3 +15,5 @@ registerSecondaryView({ id: 'diff', label: 'Diff', Component: ({ session }) => <
 registerSecondaryView({ id: 'terminal', label: 'Terminal', Component: (c) => <Suspense fallback={fb}><Term {...c} /></Suspense> })
 /** Files: the worktree as a read-only tree with a preview (Files.tsx). */
 registerSecondaryView({ id: 'files', label: 'Files', Component: (c) => <Suspense fallback={fb}><Files {...c} /></Suspense> })
+/** Pull request: the session's linked pull requests (Details shows the same list). */
+registerSecondaryView({ id: 'pr', label: 'Pull request', Component: ({ session }) => <div className="stage-panel"><PullRequests s={session} /></div> })
