@@ -79,7 +79,7 @@ test('a plan 4xx on an image: the key when allowed, else a readable stop; plan-o
   // the same 4xx without an image is a real error, not an image problem
   await assert.rejects(payFor({ ...base, images: false, plan: source({ allowFallback: () => true }) }), ProviderError)
   // an auth or limit error on an image is still handled as before
-  const limited = async (t: string) => { if (t === 'plan-token') throw new ProviderError('OpenAI', 429, 'x'); return 'key' }
+  const limited = async (t: string) => { if (t === 'plan-token') throw new ProviderError('OpenAI', 429, 'usage limit reached'); return 'key' }
   assert.equal((await payFor({ ...base, run: limited, plan: source({ allowFallback: () => true }) })).reason, 'plan_limit')
 })
 
@@ -221,7 +221,7 @@ test('ChatGPT plan only never reaches for the key while signed in', async () => 
   await assert.rejects(payFor({ ...base, run: async (t) => rejects(t), images: true, plan: only() }), (e: unknown) => e instanceof PlanImageRejected)
   await assert.rejects(payFor({ ...base, plan: only({ serves: async () => false }) }), stops)
   await assert.rejects(payFor({ ...base, plan: only({ token: async () => ({ failed: true }) }) }), stops)
-  await assert.rejects(payFor({ ...base, run: async (t) => { ran++; if (t === 'plan-token') throw new ProviderError('OpenAI', 429, 'x'); return 1 }, plan: only() }), stops)
+  await assert.rejects(payFor({ ...base, run: async (t) => { ran++; if (t === 'plan-token') throw new ProviderError('OpenAI', 429, 'usage limit reached'); return 1 }, plan: only() }), stops)
   assert.equal(ran, 1) // only the plan attempt that hit its limit
   // signed out: nothing to protect, the key is the only way
   assert.equal((await payFor({ ...base, plan: only({ serves: async () => false, token: async () => ({}) }) })).billing, 'api_key')
@@ -278,7 +278,7 @@ test('payFor reports why the API key paid', async () => {
   assert.equal(await why({ plan: source({ serves: async () => false }) }), 'not_on_plan')
   assert.equal(await why({ plan: source({ token: async () => ({}) }) }), 'plan_signed_out')
   assert.equal(await why({ plan: source({ token: async () => ({ failed: true }), allowFallback: () => true }) }), 'plan_signed_out')
-  const limited = (async (t: string) => { if (t === 'plan-token') throw Object.assign(new Error('x'), { status: 429 }); return t }) as never
+  const limited = (async (t: string) => { if (t === 'plan-token') throw Object.assign(new Error('usage limit'), { status: 429 }); return t }) as never
   assert.equal(await why({ plan: source({ allowFallback: () => true }), run: limited }), 'plan_limit')
   resetPlanLimit()
   assert.equal((await payFor({ ...base, images: false, plan: source(), run: async () => 1 })).reason, undefined)
@@ -313,10 +313,10 @@ test('a plan limit that arrives as a stream error retries on the key, then skips
   resetPlanLimit()
 })
 
-test('plan limit with no API key says to add one, not the raw provider text', async () => {
+test('plan limit with no API key tells the owner to wait, not the raw provider text', async () => {
   resetPlanLimit()
   const client = limitClient({ key: undefined, bearers: [] })
-  await assert.rejects(client.stream(textReq(), sink), (e: Error) => e instanceof PlanStop && /Add an OpenAI API key/.test(e.message) && /resets \(around/.test(e.message) && !/Subscription Sharing/.test(e.message))
+  await assert.rejects(client.stream(textReq(), sink), (e: Error) => e instanceof PlanStop && /Wait until it resets/.test(e.message) && /resets \(around/.test(e.message) && !/Subscription Sharing/.test(e.message))
   resetPlanLimit()
 })
 
@@ -324,4 +324,11 @@ test('isPlanLimit knows quota error codes', () => {
   assert.ok(isPlanLimit({ code: 'insufficient_quota' }))
   assert.ok(isPlanLimit({ code: 'subscription_sharing_usage_limit_exceeded' }))
   assert.ok(!isPlanLimit({ code: 'invalid_request' }))
+})
+
+test('a bare or per-minute 429 is not a plan limit; a reset time or usage word is', () => {
+  assert.ok(!isPlanLimit(new ProviderError('OpenAI', 429, 'Too many requests')))
+  assert.ok(!isPlanLimit(new ProviderError('OpenAI', 429, 'slow down', { code: 'rate_limit_exceeded' })))
+  assert.ok(isPlanLimit(new ProviderError('OpenAI', 429, 'x', { resetsInSeconds: 600 })))
+  assert.ok(isPlanLimit(new ProviderError('OpenAI', 429, 'The usage limit has been reached')))
 })

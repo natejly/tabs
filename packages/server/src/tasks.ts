@@ -169,6 +169,7 @@ export class Tasks {
       if (t.status !== 'running') continue
       if (t.watchPid && t.pid && t.where === 'box') continue
       if (t.watchPid && t.pid && pidAlive(t.pid)) continue
+      if (t.handle?.startsWith('tmux:') && !t.watchPid) continue // a remote Mac's tmux session outlives this server; host_session_stop closes it
       if (t.watchPid && t.pid) this.close(t, 'failed', readExit(t.logPath), 'process was gone after restart')
       else if (t.idleAt && !t.waitingAt) this.finish(t.id, 'done', 'Ended by a restart between turns; nothing was running', !t.handle?.startsWith('claude-code:')) // idle between turns: nothing in flight to fail
       else this.finish(t.id, 'failed', 'server restarted', !t.handle?.startsWith('claude-code:')) // a Claude Code session already got its restart notice (recoverSessions); a wake here would start a model turn at boot
@@ -176,6 +177,7 @@ export class Tasks {
   }
 
   private ticking = false
+  private lastSweep = 0
   async tick(now = Date.now()): Promise<void> {
     if (this.ticking) return // a slow box probe can outlast the interval: two sweeps would each close the same job and wake its Bot twice
     this.ticking = true
@@ -183,6 +185,10 @@ export class Tasks {
   }
   private async sweep(now: number): Promise<void> {
     const stallMs = (this.ctx.settings.get().loop.jobStallMin || 10) * 60_000
+    // A sleep gap is not a stall: shift every running job's last-growth time by the time the server was not running sweeps.
+    const real = Date.now(), gap = this.lastSweep ? real - this.lastSweep - 15_000 : 0 // real clock, not `now`: a caller-supplied time is not a sleep
+    this.lastSweep = real
+    if (gap > 120_000) for (const t of this.coll.list()) if (t.status === 'running' && t.logAt !== undefined) { t.logAt += gap; this.coll.put(t) }
     for (const id of this.coll.list().filter((x) => x.status === 'running').map((x) => x.id)) {
       // Read fresh for each job, and again after a probe: the probe waits (up to 15 s), and a row read before it would be written back over a job that finished or was cancelled meanwhile.
       let t = this.coll.get(id)
@@ -203,7 +209,7 @@ export class Tasks {
           this.close(t, code === 0 ? 'done' : 'failed', code, code === null ? 'Process ended without an exit status (it was likely killed)' : undefined)
           continue
         }
-        if (t.logPath && t.where !== 'box') this.noteGrowth(t, logBytes(t.logPath), now, stallMs)
+        if (t.logPath && t.where !== 'box' && !t.handle?.startsWith('tmux:')) this.noteGrowth(t, logBytes(t.logPath), now, stallMs)
         // ponytail: one git log per coding job per sweep. Drop it if the sweep gets slow.
         if (t.status === 'running' && this.rememberCommit(t)) { this.coll.put(t); this.ctx.hub.publish('task', t) }
       } catch { /* one bad job does not stop the sweep */ }

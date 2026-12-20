@@ -34,7 +34,9 @@ test('overflow closes the subscriber instead of buffering without bound', async 
   const big = enqueueSSE(never, { writeTimeoutMs: 60_000, maxBytes: 100, onClose: (w) => { closed = w } })
   closed = undefined
   big('entry', { s: 'x'.repeat(500) })
-  assert.equal(closed, 'overflow')
+  assert.equal(closed, undefined) // a lone oversized frame on an empty queue goes out; closing would make the client reconnect forever
+  big('entry', { s: 'x'.repeat(500) })
+  assert.equal(closed, 'overflow') // a second one behind it is over the budget
 })
 
 test('a ping behind a stalled write resolves and closes the stream', async () => {
