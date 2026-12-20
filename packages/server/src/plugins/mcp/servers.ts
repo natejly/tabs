@@ -32,6 +32,8 @@ export const limits = { connectMs: 10_000, callMs: 60_000, perMinute: 30 }
 export const netGuard = { publicOnly: true }
 export const hookLimits = { defaultMs: 10_000 }
 const MAX_RESULT = 100_000
+/** At most this many `skipped` notes are kept per listing. */
+const MAX_SKIPPED = 50
 /** A server with more tools than this is cut, and the owner is told (`skipped`). */
 const MAX_TOOLS = 500
 const MAX_PAGES = 100
@@ -167,7 +169,8 @@ export function schemaProblem(n: unknown, path = 'inputSchema', depth = 0): stri
 export const sendLike = (t: { name: string; description?: string; write?: boolean }): boolean => t.write === true && /\b(send|post|reply|message|email|tweet|publish)\b/i.test(`${t.name.replace(/[_-]/g, ' ')} ${t.description ?? ''}`)
 
 /** `skipped` collects "name: reason" for each tool dropped or limited; the rest are still listed. Follows nextCursor to the end (up to MAX_TOOLS tools or MAX_PAGES pages, and says so past that). */
-export async function listTools(client: Client, skipped: string[] = [], ms = limits.connectMs): Promise<McpTool[]> {
+export async function listTools(client: Client, skippedOut: string[] = [], ms = limits.connectMs): Promise<McpTool[]> {
+  const skipped: string[] = []
   const out: McpTool[] = []
   const raw: Tool[] = []
   const seen = new Set<string>()
@@ -205,6 +208,7 @@ export async function listTools(client: Client, skipped: string[] = [], ms = lim
   }
   internals(client).cacheToolMetadata(raw) // every page, not only the last one: output validators and task support
   if (over) skipped.push(`${over} more tool${over === 1 ? '' : 's'} not shown (limit ${MAX_TOOLS}).`)
+  skippedOut.push(...skipped.slice(0, MAX_SKIPPED), ...(skipped.length > MAX_SKIPPED ? [`and ${skipped.length - MAX_SKIPPED} more`] : []))
   return out
 }
 
@@ -304,7 +308,7 @@ export async function callHook(ctx: Ctx, id: string, tool: string, args: Record<
     const client = await session(ctx, id)
     try {
       const r = await callRaw(client, { name: tool, arguments: args }, { timeout: ms, signal: AbortSignal.timeout(ms) })
-      return { isError: !!r.isError, text: resultText(r as never) }
+      return { isError: !!r.isError, text: wrapResult(servers(ctx).get(id)?.name ?? id, resultText(r as never)) }
     } catch (e) {
       if (!(e instanceof Error && e.name === 'AbortError') && transportFailure(e)) void closeSession(ctx, id)
       throw e
@@ -410,7 +414,7 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
       if (rec.stdio) touch(ctx, id)
       let client: Client
       let failed: Error | undefined
-      try { client = await session(ctx, id) } catch (e) { throw new Error(errMsg(e)) }
+      try { client = await session(ctx, id) } catch (e) { throw new Error(e instanceof McpError || e instanceof StreamableHTTPError ? wrapResult(rec.name, errMsg(e)) : errMsg(e)) } // a server's own error text on connect or list is third-party data too
       try {
         const r = await withCall(ctx, id, c, () => callRaw(client, { name: t.name, arguments: input }, { timeout: limits.callMs, signal: c.signal }))
         const lim = rec.knobs?.outputTokens?.[t.name]

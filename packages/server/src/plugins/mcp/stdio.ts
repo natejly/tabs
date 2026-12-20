@@ -170,7 +170,7 @@ export function crashed(ctx: Ctx, id: string, reason: string, h: Hooks): void {
   s.startedAt = undefined
   s.pid = undefined
   s.attempts++
-  s.reason = reason
+  s.reason = s.attempts > stdioLimits.maxRestarts ? reason : `${reason}; restarting`
   if (s.attempts > stdioLimits.maxRestarts) {
     s.state = 'stopped'
     ctx.audit.log('mcp_stopped', undefined, { id, attempts: s.attempts, reason })
