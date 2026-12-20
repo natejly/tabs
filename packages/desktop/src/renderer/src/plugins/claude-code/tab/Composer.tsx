@@ -235,7 +235,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     return onSend(typed, false) // the engine's own command or a skill: `/<name> args` as the message
   }
   /** ⌘⌥↵ (or ⌘↵ while idle): after the message is accepted, open the start box on this session's project, engine and model for the next one. */
-  const openNext = () => { primeStartBox({ repoId: s.repoId, engine: s.engine, botId: s.agentId, ...(s.model ? { model: s.model } : {}) }); requestCodeComposer(s.agentId) }
+  const openNext = () => { primeStartBox({ repoId: s.repoId, engine: s.engine ?? 'claude-code', botId: s.agentId, ...(s.model ? { model: s.model } : {}) }); requestCodeComposer(s.agentId) }
   const go = async (steer0: boolean, next = false) => {
     setEditing(null)
     const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues
