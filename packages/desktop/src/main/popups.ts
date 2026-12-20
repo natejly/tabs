@@ -18,7 +18,7 @@ import { POPUP_BAR_H, gestureActive, originStrip, popupAllowed, popupBounds, wit
 
 /** popup child window -> the tab (webview guest) that opened it, so a link in the popup opens as a Browser tab beside that tab. */
 const popupTab = new WeakMap<WebContents, WebContents>()
-const tabOf = (w: WebContents): WebContents | undefined => (w.hostWebContents ? w : popupTab.get(w)) // the tab behind a guest, or behind a popup (and its nested popups)
+export const tabOf = (w: WebContents): WebContents | undefined => (w.hostWebContents ? w : popupTab.get(w)) // the tab behind a guest, or behind a popup (and its nested popups)
 /** The app window's page behind a guest or popup (where its events and toasts go), or null. */
 export function hostOf(wc: WebContents | undefined): WebContents | null {
   const tab = wc ? tabOf(wc) : undefined, h = tab?.hostWebContents
@@ -127,7 +127,7 @@ function openPopup(opener: WebContents, o: { owner: boolean; width: number; heig
  * Wires window.open and link handling for one web guest (`file`: an HTML file page; `bot`: a Bot's session) or for a popup window opened by one (nested popups follow the tab behind them).
  * Returns nothing: the handler lives on `wc`.
  */
-export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: boolean }): void {
+export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: boolean; external?: (url: string) => void }): void {
   wc.setWindowOpenHandler(({ url, disposition, features }) => {
     if (o.file) { // a link out of a file page opens as a Browser tab (the web, in the owner's session); a file page never opens a window
       const host = wc.hostWebContents
@@ -135,6 +135,7 @@ export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: b
       return { action: 'deny' }
     }
     const tab = tabOf(wc), host = hostOf(wc)
+    if (o.external && /^(mailto|tel):/i.test(url)) { if (gestureActive(gestures.get(wc.id), Date.now())) { gestures.delete(wc.id); o.external(url) } return { action: 'deny' } } // a mail or phone link the owner clicked: asked about, then handed to the OS
     const d = popupDecision(url, disposition, features)
     if (d.kind === 'deny') return { action: 'deny' }
     if (!gestureActive(gestures.get(wc.id), Date.now())) { // not from a click or key: blocked, as Chrome does
