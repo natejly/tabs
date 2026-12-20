@@ -5,6 +5,7 @@ import { ReposSettings } from './ReposSettings'
 import { useCode } from '../coding/hooks'
 import { NotifySettings } from './NotifySettings'
 import { RowLayoutSettings } from './RowLayoutSettings'
+import { ProjectDefaults } from './ProjectDefaults'
 import { ThreadsSettings } from './ThreadsSettings'
 import { SessionListSettings } from './SessionListSettings'
 import { WorktreeSettings } from './WorktreeSettings'
@@ -35,6 +36,7 @@ export function CodeAppPage({ devMode, summary }: { devMode: boolean; summary: C
       </section>
       <NotifySettings />
       <RowLayoutSettings />
+      <ProjectDefaults />
       <ThreadsSettings />
       <SessionListSettings />
       <WorktreeSettings />

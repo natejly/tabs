@@ -55,6 +55,8 @@ export const viewApi = {
   range: (id: string, path: string, offset: number) => req<Slice>('GET', `${at(id)}/file/range?path=${encodeURIComponent(path)}&offset=${offset}`),
   /** Bytes of an image, video or audio file. */
   raw: async (id: string, path: string): Promise<Blob> => (await rawOk(await rawFetch(`${at(id)}/file/raw?path=${encodeURIComponent(path)}`, { timeoutMs: 60_000 }))).blob(),
+  /** Bytes of any file the tree may read (the context menu's Download). */
+  download: async (id: string, path: string): Promise<Blob> => (await rawOk(await rawFetch(`${at(id)}/file/download?path=${encodeURIComponent(path)}`, { timeoutMs: 60_000 }))).blob(),
   saveFile: (id: string, path: string, text: string, version: string) => req<{ path: string; size: number; version: string }>('PUT', `${at(id)}/file`, { path, text, version }),
   shells: (id: string) => req<ShellInfo[]>('GET', `${at(id)}/shells`),
   startShell: (id: string, body: { script?: string; /** The script body the owner confirmed; the server refuses the run when package.json says something else now. */ command?: string; cols?: number; rows?: number } = {}) => req<ShellInfo>('POST', `${at(id)}/shells`, body),

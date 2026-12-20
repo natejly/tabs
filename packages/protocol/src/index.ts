@@ -2023,10 +2023,16 @@ export interface DaemonNeedCredentialMessage { type: 'boathouse-daemon-need-cred
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
 /** One server this computer can use. `local` is this Mac's own server (token read from server.json, so `token` is empty). */
-export interface Backend { id: string; name: string; url: string; token: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; secrets?: boolean; /** Joined by link and not opted in: this computer's daemon does not serve it. */ noServe?: boolean }
+export interface Backend { id: string; name: string; url: string; token: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; secrets?: boolean; /** Joined by link and not opted in: this computer's daemon does not serve it. */ noServe?: boolean; /** Other addresses of the same server, after `url` in preference order; the fastest one answering is used on connect. */ routes?: string[]; /** Listed first in Environments. */ pinned?: boolean }
 /** What the renderer gets: never the token. */
-export interface BackendView { id: string; name: string; url: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; /** The backend the next launch uses. */ active: boolean; /** The backend this run is connected to (differs from `active` in the local fallback). */ running: boolean; removable: boolean }
+export interface BackendView { id: string; name: string; url: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; /** The backend the next launch uses. */ active: boolean; /** The backend this run is connected to (differs from `active` in the local fallback). */ running: boolean; removable: boolean; routes: string[]; pinned: boolean; /** The outside-agent MCP endpoint of this machine. */ mcpUrl: string }
 export type BackendStatus = Record<string, 'online' | 'offline'>
+/** One step of Check connection. `skip`: it does not apply, or an earlier step failed. */
+export interface DiagStage { id: 'tailnet' | 'health' | 'token' | 'daemon'; label: string; status: 'ok' | 'fail' | 'skip'; detail: string; ms?: number }
+/** What Check connection returns; `text` is the copyable report (never holds a token). */
+export interface DiagReport { traceId: string; at: number; target: string; ok: boolean; stages: DiagStage[]; text: string }
+/** One address of a machine, probed on /health. */
+export interface RouteProbe { url: string; ok: boolean; rttMs: number; reason?: ProbeReason }
 /** Which server this run uses. `fallback`: the local workspace, chosen because the configured home server was unreachable. `homeUrl`: the configured home server, when there is one. */
 export interface WorkspaceInfo { mode: 'remote' | 'local'; fallback: boolean; homeUrl?: string }
 export type PermKind = 'mic' | 'notifications' | 'files'
@@ -2096,6 +2102,13 @@ export interface DesktopApi {
   /** Makes `id` the active backend and relaunches. Resolves `{ ok: false }` instead of relaunching when the id is unknown. */
   switchBackend?(id: string): Promise<{ ok: boolean; error?: string }>
   renameBackend?(id: string, name: string): Promise<{ ok: boolean; error?: string }>
+  /** Staged check of one backend: tailnet, /health, token, daemon link. */
+  diagnoseBackend?(id: string): Promise<DiagReport>
+  /** Probes every address of a backend; `best` is the one a connect would use. */
+  probeRoutes?(id: string): Promise<{ probes: RouteProbe[]; best?: string }>
+  /** Replaces the extra addresses of a remote backend (validated; the first address stays `url`). */
+  setBackendRoutes?(id: string, routes: string[]): Promise<{ ok: boolean; error?: string }>
+  pinBackend?(id: string, pinned: boolean): Promise<{ ok: boolean }>
   /** Removes a backend (never the local one). Removing the active one switches to local, relaunching. */
   removeBackend?(id: string): Promise<{ ok: boolean; error?: string }>
   /** This computer's stable machine id (the daemon's). */
@@ -2159,6 +2172,8 @@ export interface DesktopApi {
     zoom(guestId: number, op: 'in' | 'out' | 'reset'): Promise<void>
     /** The tab's zoom changed (or loaded a saved level): percent, and the default percent (no chip when equal). */
     onZoom(cb: (e: { guestId: number; percent: number; def: number }) => void): () => void
+    /** The tab hover card's extras: the page's renderer memory in MB and a small preview picture (data URL); empty when the page cannot be read. */
+    hoverInfo(guestId: number): Promise<{ memoryMb?: number; preview?: string }>
     navList(guestId: number): Promise<{ entries: { title: string; url: string }[]; index: number }>
     /** Go to an entry of navList. */
     goToIndex(guestId: number, index: number): Promise<void>
@@ -2321,8 +2336,10 @@ export interface DesktopApi {
   onOfficeChanged(cb: (e: { id: string; size: number }) => void): () => void
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
   revealPath(file: string): Promise<boolean>
+  /** Start an OS drag of a file (Finder, another app); false when it is not an existing absolute file. Desktop only. */
+  startFileDrag(file: string): Promise<boolean>
   /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
-  openInEditor(file: string, editor?: 'cursor' | 'vscode' | 'vscode-insiders' | 'vscodium' | 'trae' | 'windsurf' | 'zed' | 'xcode' | 'finder' | 'terminal', pos?: { line: number; column?: number }): Promise<'vscode' | 'cursor' | 'default' | false>
+  openInEditor(file: string, editor?: 'cursor' | 'vscode' | 'vscode-insiders' | 'vscodium' | 'trae' | 'windsurf' | 'zed' | 'xcode' | 'finder' | 'terminal' | 'default', pos?: { line: number; column?: number }): Promise<'vscode' | 'cursor' | 'default' | false>
   /** Open a file with the operating system's default app. Desktop only. */
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane | 'screen' | 'accessibility'): Promise<void>
@@ -2770,7 +2787,9 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   /** Overrides Settings > Group checkouts for this project (SIDEBAR_GROUPINGS). */
   grouping?: 'repository' | 'path' | 'separate'
   /** GitHub: the gh login this repo's pull request work and its sessions' `gh` act as. The token is read from gh at each use and never stored. Absent = the owner-wide login for the repo's owner, else the active one. */
-  ghUser?: string }
+  ghUser?: string
+  /** Per-project overrides of the all-projects settings (projectDefaults.ts). */
+  defaults?: import('./projectDefaults.js').CodeProjectDefaults }
 /** The 18 project colours (a name each, so the Settings page uses a select) and the icons a project may use besides an emoji. */
 export const PROJECT_COLORS = ['red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose', 'slate'] as const
 export const PROJECT_ICONS = ['folder', 'code', 'globe', 'cube', 'branch', 'bell', 'check', 'pin'] as const
@@ -2819,14 +2838,26 @@ export interface CodeConfig {
   autoCleanup?: boolean
   /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
   autoPull?: boolean
+  /** Where a session starts when nobody said (all projects; a project's own default wins). Missing = the engine's own default. */
+  workspace?: 'new' | 'current'
   /** Minutes between background fetches of each open session's folder (so "behind" stays fresh): 1, 5 (default), 15, 30, 60, or 0 for never. */
   fetchMinutes?: number
   /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */
   commitStyle?: 'repo' | 'conventional'
   /** Extra writing instructions for those messages (max 500 characters). */
   commitNotes?: string
+  /** Use the repo's pull request template when writing PR text. Default on. */
+  followPrTemplate?: boolean
+  /** Strip recognised agent co-author and "generated by" lines from the message of a GitHub squash commit made from the Pull requests page. Default off. */
+  removeAgentCredits?: boolean
+  /** What `git submodule update --init` does in a new task worktree: 'recursive' (default), 'top' level only, or 'skip'. */
+  worktreeSubmodules?: 'recursive' | 'top' | 'skip'
   /** The model that writes commit messages and PR text, `<provider>:<id>`. Default: the background model. */
   writerModel?: string
+  /** The model that writes the review guide narrative, `<provider>:<id>`. Default: the background model. */
+  reviewModel?: string
+  /** Extra instructions for the review guide (max 500 characters). */
+  reviewNotes?: string
   /** How a new task branch is named: 'static' (default) prefix + title, 'semantic' the background model adds feat/ or fix/, 'custom' it names the branch by `branchNotes`. */
   branchNaming?: 'static' | 'semantic' | 'custom'
   /** Naming instructions for 'custom' (max 500 characters). */
@@ -3188,6 +3219,7 @@ export * from './botRelay.js'
 export * from './codeSession.js'
 export * from './codeClaude.js'
 export * from './codeStart.js'
+export * from './projectDefaults.js'
 export * from './codeMode.js'
 export * from './codeCommands.js'
 export * from './codeScratch.js'

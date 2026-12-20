@@ -44,6 +44,8 @@ const SHAPES: Pat[][] = [
   ['pr', 'view', url, '--json', DETAIL_FIELDS], ['pr', 'view', url, '--json', PREVIEW_FIELDS],
   ...[false, true].flatMap((del) => [false, true].map((auto): Pat[] => ['pr', 'merge', url, ...(auto ? ['--auto'] : []), method, ...(del ? ['--delete-branch'] : [])])),
   ['pr', 'merge', url, '--disable-auto'],
+  ['pr', 'view', url, '--json', 'title,commits'], // the commit messages a merge or squash commit is built from (Remove agent credits)
+  ...['--merge', '--squash'].flatMap((m) => [false, true].map((del): Pat[] => ['pr', 'merge', url, m, '--body', text(60_000), ...(del ? ['--delete-branch'] : [])])),
   ['pr', 'ready', url], ['pr', 'ready', url, '--undo'], ['pr', 'update-branch', url], ['pr', 'update-branch', url, '--rebase'],
   ['pr', 'close', url], ['pr', 'close', url, '--comment', text(20_000)], ['pr', 'reopen', url], ['pr', 'reopen', url, '--comment', text(20_000)],
   ['pr', 'edit', url, '--title', text(300)], ['pr', 'edit', url, '--body', (a) => a.length <= 60_000],
