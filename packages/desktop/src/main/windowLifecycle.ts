@@ -38,7 +38,7 @@ export function reloadOnCrash(win: BrowserWindow): void {
 }
 
 /** True when the owner chose to quit (or nothing is running). */
-export async function confirmQuit(win: BrowserWindow | null, running: number): Promise<boolean> {
+export async function confirmQuitRunning(win: BrowserWindow | null, running: number): Promise<boolean> {
   if (running === 0) return true
   const { message, detail } = quitPrompt(running)
   const ask = { type: 'warning' as const, message, detail, buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1 }
