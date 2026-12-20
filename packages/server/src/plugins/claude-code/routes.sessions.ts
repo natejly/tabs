@@ -54,7 +54,7 @@ export function safeDir(p: string): string | undefined {
 const absDir = z.string().max(1000) // safeDir is checked in the route, only for values this save changes (a folder that has since gone must not block other saves)
 const Repo = z.object({
   id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string(), // isRepo is checked in the route, only for paths that changed
-  base: z.string().max(200), vcs: z.enum(['git', 'none']).optional(), machineId: z.string().max(100).optional(), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), trusted: z.boolean().optional(),
+  base: z.string().max(200), vcs: z.enum(['git', 'none']).optional(), machineId: z.string().max(100).optional(), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), projectScripts: z.boolean().optional(), trusted: z.boolean().optional(),
 })
 const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
