@@ -27,6 +27,7 @@ import { codingMainPlugin } from './codingPlugin'
 import { commandsMainPlugin } from './commandsPlugin'
 import { dictationMainPlugin } from './dictationPlugin'
 import { installAppleSpeech } from './appleSpeechHost'
+import { talkMainPlugin } from './talkPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { runScreenshots } from './screenshot'
 import { dataFile, logsDir, repoRoot } from './paths'
@@ -269,6 +270,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     installAppleSpeech({ handle: ipc.handle })
     desktopPlugins.add(dictationMainPlugin({ handle: ipc.handle }))
     desktopPlugins.add(commandsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
+    desktopPlugins.add(talkMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
     desktopPlugins.setEnabled('meetings', true)
     desktopPlugins.setEnabled('coding', true)
     void ready.then(() => syncDesktopPlugins())

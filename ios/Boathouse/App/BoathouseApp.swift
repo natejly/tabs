@@ -57,12 +57,13 @@ struct BoathouseApp: App {
                     if args.contains("-uiPreviewLibrary") { state.path = [.library] }
                     if args.contains("-uiPreviewApproval") { state.path = [.chat("recruit")] }
                     if args.contains("-uiPreviewChatReady") { state.path = [.chat("recruit")] }
-                    if args.contains("-screen-preview") || args.contains("-terminal-preview") || args.contains("-uiPreviewCrew") || args.contains("-uiPreviewChatReady") || args.contains("-uiPreviewHome") || args.contains("-uiPreviewHomeSample") || args.contains("-uiPreviewSettings") || args.contains("-uiPreviewLibrary") || args.contains("-uiPreviewWork") || args.contains("-uiPreviewApproval") {
+                    if args.contains("-screen-preview") || args.contains("-talk-preview") || args.contains("-terminal-preview") || args.contains("-uiPreviewCrew") || args.contains("-uiPreviewChatReady") || args.contains("-uiPreviewHome") || args.contains("-uiPreviewHomeSample") || args.contains("-uiPreviewSettings") || args.contains("-uiPreviewLibrary") || args.contains("-uiPreviewWork") || args.contains("-uiPreviewApproval") {
                         state.phase = .ready
                         state.locked = false
                         state.showPairing = false
                     }
                     if args.contains("-screen-preview") { state.screen = ScreenRoute(id: "preview") }
+                    if args.contains("-talk-preview") { state.talk = TalkRoute(id: args.contains("-uiPreviewFixtures") ? "recruit" : "preview") }
                     if args.contains("-terminal-preview") { state.terminals = ScreenRoute(id: "preview") }
                     #endif
                 }
@@ -73,7 +74,8 @@ struct BoathouseApp: App {
                         if state.locked { Task { if await Lock.authenticate() { state.locked = false } } }
                     case .background:
                         state.background()
-                        if state.lockEnabled && state.phase == .ready { state.locked = true }
+                        if state.lockEnabled && state.phase == .ready { state.locked = true; state.talk = nil }
+                        state.dropPendingTalk()
                     default: break
                     }
                 }
