@@ -13,7 +13,7 @@ import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
 import { ensureCliToken } from './config.js'
 import { bodyLimit } from 'hono/body-limit'
-import { appOwner, browserGuard, isCli, denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
+import { appOwner, browserGuard, isCli, denyCli, denyNonApp, denyNonOwner, isLoopback, localPort, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { pluginHealth } from './plugins/pluginhealth.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -154,7 +154,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   // `?proof=<nonce>`: loopback callers get HMAC(cli token, nonce), which only the server that owns this data root can compute. The `tabs` command checks it before it sends any token.
   app.get('/health', (c) => {
     const nonce = c.req.query('proof')
-    const proof = nonce && cliToken && isLoopback(c) && nonce.length <= 200 ? crypto.createHmac('sha256', cliToken).update(`tabs-health:${nonce}`).digest('hex') : undefined
+    const proof = nonce && cliToken && isLoopback(c) && nonce.length <= 200 ? crypto.createHmac('sha256', cliToken).update(`tabs-health:${localPort(c) ?? ''}:${nonce}`).digest('hex') : undefined
     return c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...pluginHealth(ctx), ...(proof ? { proof } : {}) } : {}) })
   })
   hookRoutes(app, ctx) // unauthenticated besides /health and plugin `publicRoutes`; gated by its own secret and a Settings switch
@@ -253,7 +253,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/agents/failed', (c) => c.json(ctx.tx.lastFailed()))
   app.post('/api/agents', async (c) => {
     const raw = await c.req.json()
-    if (touchesOwnerFields(raw)) { const no = denyNonOwner(c); if (no) return no } // creating a Bot with Skip or grants is raising autonomy too
+    if (touchesOwnerFields(raw)) { const no = denyNonOwner(c) ?? denyCli(c); if (no) return no } // creating a Bot with Skip or grants is raising autonomy too
     const input = agentPatch.partial().parse(raw)
     checkAllowTools(ctx, ctx.agents.list().find((x) => x.isMain), input.allowTools, [])
     const a = ctx.agents.create(input)
@@ -262,7 +262,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.patch('/api/agents/:id', async (c) => {
     const raw = await c.req.json()
-    if (touchesOwnerFields(raw, ctx.agents.get(c.req.param('id')))) { const no = denyNonOwner(c); if (no) return no }
+    if (touchesOwnerFields(raw, ctx.agents.get(c.req.param('id')))) { const no = denyNonOwner(c) ?? denyCli(c); if (no) return no }
     const patch = agentPatch.partial().parse(raw)
     const cur = ctx.agents.get(c.req.param('id'))
     if (pc(c).get('principal').kind !== 'owner' && patch.proactivity && gateOf(cur?.proactivity)) patch.proactivity.heartbeat.decisionsGate = true // iOS echoes `proactivity` without the field; keep the owner's gate

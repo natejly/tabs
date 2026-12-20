@@ -12,7 +12,10 @@ class Window {
   private w = new Map<string, { start: number; n: number }>()
   /** 0 when allowed, else seconds to wait. */
   hit(key: string, limit: number, ms: number, now: number): number {
-    if (this.w.size > 5000) for (const [k, v] of this.w) if (now - v.start >= ms) this.w.delete(k)
+    if (this.w.size > 5000) { // expired entries go first; a flood of distinct sources (a forged header per request) is then bounded by dropping the oldest, so memory never grows past the cap
+      for (const [k, v] of this.w) if (now - v.start >= ms) this.w.delete(k)
+      for (const k of this.w.keys()) { if (this.w.size <= 5000) break; this.w.delete(k) }
+    }
     let e = this.w.get(key)
     if (!e || now - e.start >= ms) this.w.set(key, (e = { start: now, n: 0 }))
     return ++e.n > limit ? Math.max(1, Math.ceil((e.start + ms - now) / 1000)) : 0
@@ -27,10 +30,10 @@ export function ipPrefix(ip: string): string {
 }
 
 export type Refusal = { reason: string; status: 401 | 404 | 413 | 429 | 503; error: string; retry?: number }
-interface State { global: Window; perSource: Window; perMin: Window; perHour: Window; rejects: Map<string, { n: Record<string, number> }>; timer?: NodeJS.Timeout }
+interface State { global: Window; perSource: Window; bad: Window; perMin: Window; perHour: Window; rejects: Map<string, { n: Record<string, number> }>; timer?: NodeJS.Timeout }
 type Routine = NonNullable<ReturnType<Ctx['scheduler']['get']>> // the stored routine, with its secret's digest
 const states = new CtxWeakMap<State>()
-const state = (ctx: Ctx): State => states.get(ctx) ?? states.set(ctx, { global: new Window(), perSource: new Window(), perMin: new Window(), perHour: new Window(), rejects: new Map() }).get(ctx)!
+export const state = (ctx: Ctx): State => states.get(ctx) ?? states.set(ctx, { global: new Window(), perSource: new Window(), bad: new Window(), perMin: new Window(), perHour: new Window(), rejects: new Map() }).get(ctx)!
 
 /** One audit row per source per minute, with a count per reason: the limiter must not let the audit log grow with the request count. */
 export function flushRejects(ctx: Ctx): void {
@@ -67,14 +70,15 @@ export type Admitted = { ok: true; r: Routine } | { ok: false; refusal: Refusal;
  * Everything before the body is read. Unknown ids and wrong secrets count only against their own source, never the global ceiling, so a flood without a key cannot starve the owner's real senders.
  * Unknown id, wrong secret, paused, done and non-webhook routines are all the same 404.
  */
-export function admit(ctx: Ctx, d: { id: string; k: string; src: string }, now: number): Admitted {
+export function admit(ctx: Ctx, d: { id: string; k: string; src: string; /** A relay's buffer replayed by the owner: one batch from one source, so the per-source cap for keyed senders does not apply (the routine's and the global windows still do). */ replay?: boolean }, now: number): Admitted {
   const no = (reason: string, status: Refusal['status'], error: string, retry?: number): Admitted => ({ ok: false, refusal: refuse(ctx, d.src, { reason, status, error, ...(retry ? { retry } : {}) }) })
   if (!ctx.settings.get().allowWebhooks) return no('disabled', 503, 'disabled')
   const st = state(ctx)
-  const w1 = st.perSource.hit(d.src, 30, 60_000, now)
-  if (w1) return no('rate_limited', 429, 'rate limited', w1)
   const r = ctx.scheduler.get(d.id)
-  if (!r || !secretOk(r, d.k) || r.trigger.kind !== 'webhook') return no('not_found', 404, 'not found')
+  // Requests without the right key are limited on their own count (30 a minute a source): sources that cannot be told apart (everything through one proxy, or a local process with no header) share a key, and a flood of wrong keys must not lock the keyed senders out.
+  if (!r || !secretOk(r, d.k) || r.trigger.kind !== 'webhook') { const wb = st.bad.hit(d.src, 30, 60_000, now); return wb ? no('rate_limited', 429, 'rate limited', wb) : no('not_found', 404, 'not found') }
+  const w1 = d.replay ? 0 : st.perSource.hit(d.src, 30, 60_000, now)
+  if (w1) return no('rate_limited', 429, 'rate limited', w1)
   const w2 = st.global.hit('all', 300, 60_000, now)
   if (w2) return no('rate_limited', 429, 'rate limited', w2)
   const slow = st.perMin.hit(r.id, 60, 60_000, now) || st.perHour.hit(r.id, 120, 3_600_000, now)

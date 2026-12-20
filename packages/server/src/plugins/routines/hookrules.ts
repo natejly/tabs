@@ -235,7 +235,7 @@ export function replayHeld(ctx: Ctx, items: Held[], fire: (routineId: string, te
   return items.map((h) => {
     const { k, ...query } = h.query ?? {}
     const req: Request = { headers: Object.fromEntries(Object.entries(h.headers).map(([key, v]) => [key.toLowerCase(), v])), query, raw: h.body }
-    const g = gate(ctx, { id: h.routineId, k: k ?? '', src: REPLAY_SOURCE }, now)
+    const g = gate(ctx, { id: h.routineId, k: k ?? '', src: REPLAY_SOURCE, replay: true }, now)
     if (!g.ok) {
       if (g.slow) logDelivery(ctx, g.slow, req, 'rate_limited', now)
       return { routineId: h.routineId, outcome: g.refusal.reason === 'disabled' ? 'disabled' as const : g.refusal.reason === 'rate_limited' ? 'rate_limited' as const : 'unknown' as const }

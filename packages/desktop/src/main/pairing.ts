@@ -10,6 +10,7 @@ import { reusablePairing } from './handoff'
 import { dataRoot } from './paths'
 import { instanceNameOf, nameForUrl } from './backends'
 import { switchBackend } from './workspaceMain'
+import { pairRequestText } from './pairtext'
 import { isPairableUrl, LOCAL_URL, normalizeServerUrl } from './remote'
 
 /** Native yes/no before this computer is paired with another server; the renderer cannot answer it. What the code grants is not known until it is redeemed, so the result says it afterwards. */
@@ -103,17 +104,13 @@ export async function joinNodes(link: string): Promise<{ ok: boolean; error?: st
   return { ok: results.some((x) => x.ok), results }
 }
 
-/** What the approval dialog for a command-line pairing code says. Exported for its test. */
-export const pairRequestText = (r: { grant: string; label?: string }): { message: string; detail: string } => ({
-  message: `Allow a pairing code from the tabs command${r.label ? ` for "${r.label}"` : ''}?`,
-  detail: `${r.grant === 'owner' ? 'Whoever redeems it gets full control of Tabs on this computer: they can approve actions, change settings and run commands.' : 'Whoever redeems it can chat with your Bots and use their tools from the other computer or phone.'}\n\nThe code does not work until you approve it here. If you did not just run \`tabs pair\`, \`tabs up\` or \`tabs serve --pair\` yourself, choose Deny. A Bot can run those commands too.`,
-})
-
 /** A `tabs` command asked for a pairing code. It stays inert until this dialog says yes: the command's own token cannot answer it. Deny is the default. */
+const asked = new Set<string>() // a request is asked once, whether the live event or the catch-up read finds it first
 export async function askPairRequest(raw: unknown): Promise<void> {
-  const r = raw as { requestId?: unknown; grant?: unknown; label?: unknown } | null
-  if (!r || typeof r.requestId !== 'string' || !/^[0-9a-f]{16}$/.test(r.requestId) || (r.grant !== 'owner' && r.grant !== 'device')) return
-  const t = pairRequestText({ grant: r.grant, ...(typeof r.label === 'string' ? { label: r.label.slice(0, 100) } : {}) })
+  const r = raw as { requestId?: unknown; grant?: unknown; label?: unknown; tag?: unknown } | null
+  if (!r || typeof r.requestId !== 'string' || !/^[0-9a-f]{16}$/.test(r.requestId) || (r.grant !== 'owner' && r.grant !== 'device') || asked.has(r.requestId)) return
+  asked.add(r.requestId)
+  const t = pairRequestText({ grant: r.grant, ...(typeof r.label === 'string' ? { label: r.label.slice(0, 100) } : {}), ...(typeof r.tag === 'string' && /^\d{3}$/.test(r.tag) ? { tag: r.tag } : {}) })
   const opts = { type: 'warning' as const, ...t, buttons: ['Approve', 'Deny'], defaultId: 1, cancelId: 1 }
   const win = BrowserWindow.getFocusedWindow()
   const yes = (await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response === 0

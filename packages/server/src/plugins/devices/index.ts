@@ -361,8 +361,10 @@ function routes(app: Hono, ctx: Ctx): void {
     if (scope === 'mesh' && (grant !== 'owner' || secrets)) return c.json({ error: 'A server-link code is an owner code and carries no secrets' }, 400)
     // The `tabs` command (a Bot's shell can run it) mints a code that stays inert until the owner approves it in the app: the command's token cannot approve.
     const needsApproval = isCli(p)
-    rememberServe(ctx, url)
     const pr = pairing(ctx)
+    const busy = needsApproval ? pr.refuseAsk() : undefined
+    if (busy) return c.json({ error: busy }, 409)
+    rememberServe(ctx, url)
     const out = pr.start(url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined, scope, needsApproval)
     ctx.audit.log('pair_code_minted', undefined, { grant, ...(scope ? { scope } : {}), canUseSaved: secrets, expiresAt: out.expiresAt, ...(needsApproval ? { awaitingApproval: true } : {}) }) // never the code; not named `secrets`, which the audit scrubber redacts; an owner-grant minter is stamped as viaDevice
     const wait = pr.awaiting()

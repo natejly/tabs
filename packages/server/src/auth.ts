@@ -21,6 +21,10 @@ const LOOPBACK = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
 const socketAddr = (c: { env?: unknown }): string | undefined =>
   (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress
 
+/** The port this request arrived on (the server's own listening port). Bound into the `tabs` identity proof so a relay on another port cannot pass it on. */
+export const localPort = (c: { env?: unknown }): number | undefined =>
+  (c.env as { incoming?: { socket?: { localPort?: number } } } | undefined)?.incoming?.socket?.localPort
+
 /** The TCP peer is this machine (any header ignored). A browser page on the owner's Mac reaches the server this way too, so this alone proves nothing about who is asking. */
 export const loopbackSocket = (c: { env?: unknown }): boolean => LOOPBACK.includes(socketAddr(c) ?? '')
 
@@ -132,6 +136,10 @@ export const bearerOf = (c: { req: { header(n: string): string | undefined } }):
  * The same check for a single handler (a route-level `ownerOnly` would count as a second declaration of the route): `const no = denyNonOwner(c); if (no) return no`. */
 export const denyNonOwner = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }, msg = 'Only the home device can do that'): Response | undefined =>
   (c.get('principal') as Principal | undefined)?.kind === 'owner' ? undefined : c.json({ error: msg }, 403)
+
+/** The `tabs` command's token may not raise a Bot's or session's powers (Skip, autonomy, grants, a new trusted folder): a Bot's shell can run the command. Same call shape as `denyNonOwner`. */
+export const denyCli = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }, msg = 'The tabs command cannot do that. Do it in the app.'): Response | undefined =>
+  isCli(c.get('principal') as Principal | undefined) ? c.json({ error: msg }, 403) : undefined
 
 const APP_PLATFORMS = ['ios', 'darwin', 'win32', 'linux']
 /** Owner or a full app client's device token; a device without a known app platform (web side panel, telegram) is refused. Same call shape as `denyNonOwner`. */
