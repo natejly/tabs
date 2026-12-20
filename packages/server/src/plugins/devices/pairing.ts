@@ -4,6 +4,7 @@ import type { PairScope } from '@boathouse/protocol'
 const TTL_MS = 5 * 60_000
 const MAX_WRONG = 3
 const REPLAY_MS = 2 * 60_000
+const SOURCE_WRONG = 3 // wrong guesses one source gets before it is locked out; the code itself survives
 const LIMIT = 10 // attempts per IP per minute
 
 export type Grant = 'device' | 'owner'
@@ -15,12 +16,14 @@ export class Pairing {
   private cur?: Pending & { wrong: number; label?: string; by?: string; scope?: PairScope }
   private done = new Map<string, { key: string; result: unknown; until: number }>() // in memory only: the result holds a token
   private hits = new Map<string, number[]>()
+  private wrongBy = new Map<string, number>()
   constructor(private now: () => number = () => Date.now()) {} // late-bound so tests can move the clock
 
   /** What the code grants is fixed here and read back only when it is redeemed (`minted`). */
   start(url: string, grant: Grant = 'device', secrets = false, label?: string, by?: string, scope?: PairScope): Pending {
     const digits = grant === 'owner' ? 8 : 6 // full control gets a longer code: 10^8 against 3 tries a code and 10 tries a minute
     const code = String(crypto.randomInt(0, 10 ** digits)).padStart(digits, '0')
+    this.wrongBy.clear()
     this.cur = { code, url, expiresAt: this.now() + TTL_MS, grant, secrets, ...(label ? { label } : {}), ...(by ? { by } : {}), ...(scope ? { scope } : {}), wrong: 0 }
     return { code, url, expiresAt: this.cur.expiresAt, grant, secrets }
   }
@@ -31,20 +34,22 @@ export class Pairing {
   }
 
   /** Burns the code on success and after 3 wrong guesses. */
-  complete(code: string): 'ok' | 'expired' | 'wrong' {
-    const r = this.check(code)
+  complete(code: string, src = ''): 'ok' | 'expired' | 'wrong' {
+    const r = this.check(code, src)
     if (r === 'ok') this.cur = undefined
     return r
   }
 
   /** Same answer and attempt counting as `complete`, but a right code is not spent: lets the caller refuse for another reason first. */
-  check(code: string): 'ok' | 'expired' | 'wrong' {
+  check(code: string, src = ''): 'ok' | 'expired' | 'wrong' {
     const c = this.cur
     if (!c) return 'wrong'
     if (this.now() > c.expiresAt) return (this.cur = undefined), 'expired'
+    if ((this.wrongBy.get(src) ?? 0) >= SOURCE_WRONG) return 'wrong' // this source guessed enough: it cannot burn the code for everyone else
     const a = Buffer.from(code), b = Buffer.from(c.code)
     if (a.length === b.length && crypto.timingSafeEqual(a, b)) return 'ok'
-    if (++c.wrong >= MAX_WRONG) this.cur = undefined
+    this.wrongBy.set(src, (this.wrongBy.get(src) ?? 0) + 1)
+    if (++c.wrong >= MAX_WRONG * 10) this.cur = undefined // many sources together still burn it
     return 'wrong'
   }
 

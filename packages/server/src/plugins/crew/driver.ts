@@ -92,6 +92,7 @@ export const crewThreads: ThreadDriver = {
     quietSet(ctx).add(id)
     const f = roomOf(ctx, id)
     f?.stop()
+    stopAllWorkers(ctx, id) // the room's background workers run under the crew id; Stop ends them with the room
     return !!f
   },
   interruptAll(ctx) {
