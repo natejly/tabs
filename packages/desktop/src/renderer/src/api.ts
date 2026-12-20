@@ -1,6 +1,7 @@
 import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
 import type { HostPressure } from '@boathouse/protocol'
 import type { Diagnostics } from './lib/hostPressure'
+import type { OtlpCheck, OtlpInfo, Resources, Signal } from './lib/resources'
 import { redact } from '@boathouse/protocol/redact'
 import type { RoutineRun } from './plugins/routines/runs'
 import type { HealthSummary } from './lib/health'
@@ -289,6 +290,10 @@ export const api = {
   /** A client showing these coding sessions renews their background-work lease. */
   healthLease: (scopes: string[]) => req<{ ok: true }>('POST', '/api/health/lease', { scopes }),
   healthDiagnostics: (window: number) => req<Diagnostics>('GET', `/api/health/diagnostics?window=${window}`),
+  healthResources: (window: number) => req<Resources>('GET', `/api/health/resources?window=${window}`),
+  healthResourcesRetry: () => req<{ health: Resources['health'] }>('POST', '/api/health/resources/retry'),
+  healthOtlp: () => req<OtlpInfo>('GET', '/api/health/otlp'),
+  healthOtlpCheck: (signal: Signal, url: string) => req<OtlpCheck>('POST', '/api/health/otlp/check', { signal, url }),
   signalProcess: (pid: number, signal: 'SIGINT' | 'SIGKILL') => req<{ ok: true }>('POST', '/api/health/processes/signal', { pid, signal }),
   /** Fire and forget; the server only counts it. */
   reportReconnects: (count: number) => req('POST', '/api/health/events', { type: 'reconnect', count }),

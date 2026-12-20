@@ -9,6 +9,7 @@ import { officeExternal } from './officeExternal'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
+import { hostSignals } from './hostSignals'
 import { machineId } from './daemon'
 import { joinNodes, mintJoin, pairWithHome } from './pairing'
 import { enableServing, localComputers, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
@@ -276,6 +277,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   handle('desktop:canvasPage', (js: string) => { try { return tsxShell(js, readFileSync(path.join(app.getAppPath(), 'out/canvas-kit/runtime.js'), 'utf8')) } catch { return null } })
   handle('desktop:saveDelivered', (key, name, data) => delivered.save(key, name, data))
+  handle('desktop:hostSignals', () => hostSignals())
   handle('desktop:revealPath', (file) => {
     if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
     shell.showItemInFolder(file)
