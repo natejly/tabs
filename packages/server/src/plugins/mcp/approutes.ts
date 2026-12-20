@@ -1,13 +1,19 @@
 import type { Hono } from 'hono'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
-import { targetOf } from '../../toolpipeline.js'
+import type { Target } from '../../tools/types.js'
 import { cap, errMsg, HttpError, uid } from '../../util.js'
 import { allowOf, apps, buildCsp, contextText, resultOf, withCsp, type AppRec } from './app.js'
 import { allow, limits, pluginId, servers, session, toolNames } from './servers.js'
 import { presentMcp } from './present.js'
 import { touch } from './stdio.js'
 
+/** The turn target a card is raised for (a copy of toolpipeline's `targetOf`: plugins may not import kernel gate modules, only `ctx.gate`). */
+const targetOf = (ctx: Ctx, e: { agentId: string; sessionId: string; authorAgentId?: string }): Target => {
+  const agent = ctx.agents.get(e.authorAgentId ?? e.agentId)
+  if (!agent) throw new HttpError(404, 'No such Bot')
+  return { agent, tAgentId: e.agentId, tSessionId: e.sessionId, mSessionId: e.authorAgentId ? `${e.sessionId}:${e.authorAgentId}` : e.sessionId, ...(e.authorAgentId ? { author: e.authorAgentId } : {}) }
+}
 const MAX_MESSAGE = 2000
 const MAX_READ = 2 * 1024 * 1024
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})

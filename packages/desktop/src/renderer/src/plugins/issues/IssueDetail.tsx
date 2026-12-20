@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { errText } from '../../api'
 import { openItem } from '../../lib/stage'
+import { useApp } from '../../context'
 import { Banner, Button, MenuTrigger, SegmentedControl, Select, Spinner, type MenuEntry } from '../../ui'
 import { Combobox } from '../../ui/index'
 import { codeApi } from '../claude-code/api'
@@ -28,6 +29,7 @@ function Reactions({ groups, onReact }: { groups: Reaction[]; onReact(content: s
 
 /** One issue: description, activity, linked pull requests and sessions, with title, description, state, labels, assignees and comments changed as the owner's own presses. */
 export function IssueDetailView({ url, back, toast }: { url: string; back(): void; toast(m: string): void }) {
+  const { selected } = useApp()
   const [d, setD] = useState<Detail | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -106,7 +108,7 @@ export function IssueDetailView({ url, back, toast }: { url: string; back(): voi
                 <a className="pr-link" href={p.url} target="_blank" rel="noreferrer">{p.repository} #{p.number}</a><span>{p.title}</span>
                 <span className="pr-badge" data-tone={p.state === 'merged' ? 'ok' : p.state === 'closed' ? 'bad' : undefined}>{p.isDraft ? 'draft' : p.state}</span>
                 {p.closesIssue && <span className="pr-badge">{t('closes this')}</span>}
-                {/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(p.url) && <Button size="sm" variant="ghost" onClick={() => openItem({ kind: 'pulls', ref: p.url, title: `#${p.number}` }, { beside: true })}>{t('Open here')}</Button>}
+                {/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(p.url) && <Button size="sm" variant="ghost" onClick={() => openItem({ kind: 'pulls', ref: p.url, botId: selected?.id ?? '', title: `#${p.number}` }, { beside: true })}>{t('Open here')}</Button>}
               </div>
             </div>
           ))}
