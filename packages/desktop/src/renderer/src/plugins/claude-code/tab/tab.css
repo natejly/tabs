@@ -251,6 +251,7 @@
 .ct-picker-none { padding: var(--s-2); color: var(--text-3); font-size: var(--t-13); }
 .ct-fallback { font-size: var(--t-12); color: var(--text-3); margin-left: var(--s-2); }
 .ct-fallback-use { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.skill-body { white-space: pre-wrap; max-height: 60vh; overflow: auto; margin: 0; }
 .rc-open { min-width: 0; text-align: left; }
 .rc-inline { width: 100%; min-height: 0; }
 .rc-chip { position: relative; }

@@ -1,4 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { rankSkills, SETTINGS_PATHS, skillAt, skillExpandAt, skillTokens, type EngineCommand } from '@boathouse/protocol'
+import { SkillChips } from './SkillChips'
 import { enterSends, folderPathText, pasteBecomesFile, promptLengthError, recallStep, redirectsToComposer } from '../lib/composerPrefs'
 import { isRemoteServer } from '../plugins/claude-code/FolderBrowser'
 import type { AttachmentRef, Entry, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
@@ -207,21 +208,34 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const argChoices = argCmd?.complete ? argCmd.complete(argMatch![2]!.trim()) : []
   const [skills, setSkills] = useState<{ name: string; description: string }[]>([])
   const botSkills = agents.find((x) => x.id === agentId)?.skills
-  useEffect(() => { // fetched when the owner first types "/", then kept for this Bot
-    if (!typing || isCrew || settings.slashSkills === false || !botSkills?.length) return
+  const dq = !isCrew && !typing ? skillAt(text, caret) : undefined // the skill picker
+  const xq = !isCrew && !typing && !dq ? skillExpandAt(text, caret) : undefined // `:name` pastes a skill's instructions
+  const skillMenu = !!(dq || xq)
+  const hiddenSkills = settings.disabledSkills ?? []
+  useEffect(() => { // fetched when the owner first types "/" or "$", then kept for this Bot
+    if ((!typing && !skillMenu) || isCrew || (typing && settings.slashSkills === false) || !botSkills?.length) return
     void api.skills().then((all) => setSkills(all.filter((k) => botSkills.includes(k.name)))).catch(() => {})
-  }, [typing, isCrew, botSkills?.join(','), settings.slashSkills]) // eslint-disable-line react-hooks/exhaustive-deps
-  const slashItems: Item[] = argCmd?.complete
+  }, [typing, skillMenu, isCrew, botSkills?.join(','), settings.slashSkills]) // eslint-disable-line react-hooks/exhaustive-deps
+  const asFound: EngineCommand[] = skills.map((k) => ({ name: k.name, desc: k.description, source: 'skill', scope: 'user' }))
+  const dollarItems: Item[] = dq ? rankSkills(asFound, dq.query, hiddenSkills).map((k) => ({ key: `dollar-${k.name}`, left: `$${k.name}`, right: k.desc, pick: () => {
+    const word = `$${k.name}`, c = dq.start + word.length + 1
+    setText(`${text.slice(0, dq.start)}${word} ${text.slice(caret)}`); pendingCaret.current = c; setCaret(c); area.current?.focus()
+  } })) : xq ? asFound.filter((k) => !hiddenSkills.includes(k.name) && k.name.toLowerCase().startsWith(xq.query.toLowerCase())).slice(0, 20).map((k) => ({ key: `expand-${k.name}`, left: `:${k.name}`, right: `Paste its instructions: ${k.desc}`, pick: () => {
+    const from = xq.start, to = caret
+    void api.skill(k.name).then((d) => { setText((t) => `${t.slice(0, from)}${d.body.trim()}${t.slice(to)}`); area.current?.focus() }).catch((e) => setError(errText(e)))
+  } })) : []
+  const chipSkills = isCrew ? [] : skillTokens(text, skills.filter((k) => !hiddenSkills.includes(k.name)).map((k) => k.name)).map((n) => ({ name: n, description: skills.find((k) => k.name === n)?.description ?? '' }))
+  const slashItems: Item[] = skillMenu ? dollarItems : argCmd?.complete
     ? argChoices.map((o) => ({ key: o.value, left: o.value, right: o.label, pick: (run) => (run && o.value.toLowerCase() === argMatch![2]!.trim().toLowerCase() ? void runCommand(argCmd, o.value) : setText(`/${argCmd.name} ${o.value}`)) }))
     : modelArg
     ? choices.map((m) => ({ key: m.id, left: m.id === 'default' ? 'default' : m.id, right: m.label, pick: () => setText(`/model ${m.id}`) }))
     : [
       ...matches.map((c) => ({ key: c.name, left: `/${c.name}${c.args ? ` ${c.args}` : ''}`, right: c.description, pick: (run: boolean) => pickCommand(c, run) })),
       // The Bot's installed skills, after the commands: picking one asks the Bot to use it.
-      ...(typing && !isCrew && settings.slashSkills !== false ? skills.filter((k) => k.name.toLowerCase().startsWith(text.slice(1).toLowerCase()) && !COMMANDS.some((c) => c.name === k.name)).map((k) => ({ key: `skill-${k.name}`, left: `/${k.name}`, right: k.description, pick: () => { setText(`Use the ${k.name} skill: `); area.current?.focus() } })) : []),
+      ...(typing && !isCrew && settings.slashSkills !== false ? skills.filter((k) => k.name.toLowerCase().startsWith(text.slice(1).toLowerCase()) && !COMMANDS.some((c) => c.name === k.name) && !hiddenSkills.includes(k.name)).map((k) => ({ key: `skill-${k.name}`, left: `/${k.name}`, right: k.description, pick: () => { setText(`Use the ${k.name} skill: `); area.current?.focus() } })) : []),
     ]
   // "@": pick a Bot / crew / @everyone from the known set; the chip is stored with the message.
-  const mq = typing || modelArg || argChoices.length ? null : mentionQuery(text, caret)
+  const mq = typing || modelArg || argChoices.length || skillMenu ? null : mentionQuery(text, caret)
   useEffect(() => setIdx(0), [mq?.query])
   const mentionItems: Item[] = !mq ? [] : mentionOptions(agents, crews.crews, mq.query, { self: inCrew ? undefined : agentId, crewId: inCrew, memberIds: inCrew ? crews.crews.find((c) => c.id === inCrew)?.memberIds : undefined }).map((o) => ({
     key: `${o.kind}-${o.id}`, left: o.kind === 'everyone' ? '@everyone' : o.name,
@@ -230,7 +244,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     pick: () => pickMention(o),
   }))
   const items = mq ? mentionItems : slashItems
-  const popup = mq ? mentionItems.length > 0 && !closed : (typing || !!modelArg || argChoices.length > 0) && !closed && items.length > 0
+  const popup = mq ? mentionItems.length > 0 && !closed : (typing || skillMenu || !!modelArg || argChoices.length > 0) && !closed && items.length > 0
   const pickMention = (o: MentionOption) => {
     const r = applyMention(text, caret, o)
     setText(r.text)
@@ -551,7 +565,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
         </Banner>
       )}
       {popup && (
-        <Popover anchor={formRef} onClose={() => setClosed(true)} side="top" align="start" offset={8} role="listbox" sameWidth label={mq ? 'Mention a Bot or crew' : 'Commands'} id={listId} takeFocus={false} className="slash-list">
+        <Popover anchor={formRef} onClose={() => setClosed(true)} side="top" align="start" offset={8} role="listbox" sameWidth label={mq ? 'Mention a Bot or crew' : skillMenu ? 'Skills' : 'Commands'} id={listId} takeFocus={false} className="slash-list">
           <div className="slash-opts" onMouseDown={(e) => e.preventDefault() /* the text field keeps focus */}>
             {items.map((it, i) => (
               <div key={it.key} id={`slash-${i}`} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
@@ -574,6 +588,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
         onSubmit={(e) => { e.preventDefault(); send() }}
         top={<>
         <PluginPanels slot="composer-actions" agentId={agentId} />
+        <SkillChips variant="bot" chips={chipSkills} load={async (n) => (await api.skill(n)).body.trim()} />
         {pageCtx && <ComposerPageChip ctx={pageCtx} onChange={(c) => setPageContext(agentId, c)} onRemove={() => setPageContext(agentId, null)} />}
         {reply && (
           <div className="reply-chip" role="status">

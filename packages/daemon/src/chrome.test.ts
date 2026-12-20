@@ -247,3 +247,11 @@ test('the real /usr/bin/sqlite3 runner reads the fixture (no injected runner abo
   assert.ok(readFileSync(f.db).length > 0)
   assert.equal((await chromeOf(f.root).cookies(['notion.so'])).cookies[0]!.value, 'nv')
 })
+
+test('another Chromium browser is read from its own folder; Firefox and Safari are refused', darwin, async () => {
+  const brave = fixture([{ host: '.example.org', name: 's', hex: enc('brave-secret', '.example.org', 24) }])
+  const chrome = createChrome({ root: '/nonexistent', browserRoot: (id) => (id === 'brave' ? brave.root : '/nonexistent'), keychain: async () => PASSWORD, now: () => NOW_S * 1000 })
+  assert.deepEqual((await chrome.origins('Default', 'brave')).origins.map((o) => o.site), ['example.org'])
+  assert.equal((await chrome.cookies(['example.org'], 'Default', 'brave')).cookies[0]?.value, 'brave-secret')
+  await assert.rejects(chrome.origins('Default', 'firefox'), /cannot be imported/)
+})
