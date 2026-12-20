@@ -480,7 +480,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
                   )}
                 </Field>
                 <Field label={t('Instructions')}>
-                  {(id) => <textarea id={id} rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
+                  {(id) => <textarea id={id} data-text-replace rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
                 </Field>
                 {!existing && (
                   <fieldset className="tool-picks" aria-label={t('Tools')}>
