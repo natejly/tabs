@@ -1,7 +1,7 @@
 import { SNOOZE_FOREVER } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { setFlag } from './flags.js'
-import { autoSettleDue, wake, type SettleRules } from './lifecycle.js'
+import { autoSettleDue, wake, type SettleRules } from './lifestate.js'
 import { liveRec } from './runner.js'
 import { env as clock, sessions } from './store.js'
 

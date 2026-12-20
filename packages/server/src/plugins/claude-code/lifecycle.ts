@@ -5,6 +5,7 @@ import { procEnv } from './procs.js'
 import { liveRec } from './runner.js'
 import { shellKill, shellsAll } from './shell.js'
 import { env as clock, sessions, type Rec } from './store.js'
+export { autoSettleDue, wake, type SettleRules } from './lifestate.js'
 
 /** The session list's lifecycle states the owner sets besides pin and settle (flags.ts): snooze, archive, and "never auto-settle". Each mutates the live record when there is one, so the runner's next save keeps it. */
 const rec = (ctx: Ctx, id: string): Rec => {
@@ -26,15 +27,6 @@ export function setSnooze(ctx: Ctx, id: string, until: number | null): Rec {
   delete s.wokeAt
   sessions(ctx).put(s)
   return s
-}
-
-/** The snooze ended (time passed, or it asked for the owner, failed or got a message): back in the list, flagged unread with a Woke pill. */
-export function wake(s: Rec): boolean {
-  if (!s.snoozedUntil) return false
-  delete s.snoozedUntil
-  s.wokeAt = clock.now()
-  s.unreadAt = s.wokeAt
-  return true
 }
 
 export function setArchived(ctx: Ctx, id: string, on: boolean): Rec {
@@ -65,17 +57,6 @@ export function closeIdleShells(ctx: Ctx, sessionId: string): number {
     shellKill(ctx, sh); n++
   }
   return n
-}
-
-export interface SettleRules { days: number; onMerge: boolean; keepPrs: boolean }
-/** True when automatic settling should settle this session now. Running work, a question or approval waiting for the owner, pinned, snoozed, archived or "never" sessions are never settled. */
-export function autoSettleDue(s: Pick<Rec, 'createdAt'> & Partial<Pick<Rec, 'live' | 'waiting' | 'phase' | 'settledAt' | 'archivedAt' | 'discardedAt' | 'pinnedAt' | 'snoozedUntil' | 'autoSettle' | 'result' | 'endedAt' | 'startedAt'>>, r: SettleRules, now: number): boolean {
-  if (s.live || s.waiting || s.phase === 'running' || s.phase === 'needs_you' || s.settledAt || s.archivedAt || s.discardedAt || s.pinnedAt || s.autoSettle === 'never') return false
-  if (s.snoozedUntil && s.snoozedUntil > now) return false
-  const pr = s.result?.pr
-  if (r.onMerge && (pr?.state === 'merged' || pr?.state === 'closed')) return true
-  if (r.days > 0 && now - (s.endedAt ?? s.startedAt ?? s.createdAt) > r.days * 86_400_000) return !(r.keepPrs && pr)
-  return false
 }
 
 /** One page of Settled (newest settled first, or by creation), for the Sessions list's "Show more". Archived ones are not in it. */
