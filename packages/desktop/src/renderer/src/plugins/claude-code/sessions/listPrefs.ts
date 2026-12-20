@@ -3,8 +3,8 @@ import { api } from '../../../api'
 import { schemaPatch } from '../../SchemaSettings'
 import type { ProjectGrouping } from './model'
 
-export interface ListPrefs { sessionsLayout: 'date' | 'project'; projectGrouping: ProjectGrouping; threadGroups: boolean }
-export const DEFAULT_PREFS: ListPrefs = { sessionsLayout: 'date', projectGrouping: 'repository', threadGroups: false }
+export interface ListPrefs { sessionsLayout: 'date' | 'project'; projectGrouping: ProjectGrouping; threadGroups: boolean; hideTaggedThreads: boolean; hiddenThreadTags: string }
+export const DEFAULT_PREFS: ListPrefs = { sessionsLayout: 'date', projectGrouping: 'repository', threadGroups: false, hideTaggedThreads: false, hiddenThreadTags: '' }
 const GROUPINGS: readonly string[] = ['repository', 'path', 'separate']
 
 /** The Sessions list's own settings, read from the plugin's stored values (a bad or missing one is the default). */
@@ -12,6 +12,8 @@ export const readPrefs = (raw: Record<string, unknown> | undefined): ListPrefs =
   sessionsLayout: raw?.sessionsLayout === 'project' ? 'project' : 'date',
   projectGrouping: GROUPINGS.includes(raw?.projectGrouping as string) ? (raw!.projectGrouping as ProjectGrouping) : 'repository',
   threadGroups: raw?.threadGroups === true,
+  hideTaggedThreads: raw?.hideTaggedThreads === true,
+  hiddenThreadTags: typeof raw?.hiddenThreadTags === 'string' ? raw.hiddenThreadTags : '',
 })
 
 export function useListPrefs(active = true): [ListPrefs, <K extends keyof ListPrefs>(k: K, v: ListPrefs[K]) => Promise<void>] {
