@@ -47,6 +47,11 @@ test('startCmd uses pane targets for pipe-pane/display-message and cleans up on 
   assert.ok(c.includes(`|| { tmux kill-session -t '=bh-a'; exit 1; }`))
 })
 
+test('startCmd with a log writes the exit status next to it', () => {
+  const c = startCmd('a', 'c', undefined, '/tmp/l')
+  assert.ok(c.includes('echo $? > ') && c.includes('/tmp/l.exit'))
+})
+
 const hasTmux = spawnSync('sh', ['-c', 'command -v tmux']).status === 0
 test('startCmd works against a real tmux', { skip: !hasTmux }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'bh-tmux-'))
