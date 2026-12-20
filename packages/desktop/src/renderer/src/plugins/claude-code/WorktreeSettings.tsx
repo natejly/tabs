@@ -25,13 +25,14 @@ const NAMING = [
   { value: 'semantic', label: 'Add feat/, fix/ ... chosen by the background model' },
   { value: 'custom', label: 'Named by the model from my instructions' },
 ]
-const WORKTREE_KEYS = ['writerModel', 'branchNaming', 'branchNotes', 'branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes'] as const
+const WORKTREE_KEYS = ['writerModel', 'reviewModel', 'reviewNotes', 'branchNaming', 'branchNotes', 'branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes', 'followPrTemplate', 'removeAgentCredits', 'worktreeSubmodules'] as const
+const SUBMODULES = [{ value: 'recursive', label: 'Initialise recursively (default)' }, { value: 'top', label: 'Top level only' }, { value: 'skip', label: 'Skip' }]
 
 /** Carry the latest worktree settings into a whole-config save made from an older draft (ReposSettings), so it cannot undo them. */
 export function keepWorktree(draft: CodeConfig, cur: CodeConfig): CodeConfig {
   const out = { ...draft }
   for (const k of WORKTREE_KEYS) { if (cur[k] === undefined) delete out[k]; else (out as Record<string, unknown>)[k] = cur[k] }
-  out.repos = draft.repos.map((r) => { const w = cur.repos.find((x) => x.id === r.id)?.worktreeDir; const { worktreeDir: _d, ...rest } = r; return w ? { ...rest, worktreeDir: w } : rest })
+  out.repos = draft.repos.map((r) => { const c = cur.repos.find((x) => x.id === r.id); const { worktreeDir: _d, defaults: _f, ...rest } = r; return { ...rest, ...(c?.worktreeDir ? { worktreeDir: c.worktreeDir } : {}), ...(c?.defaults ? { defaults: c.defaults } : {}) } }) // project defaults save on their own route: a stale form must not undo them
   return out
 }
 
@@ -43,8 +44,10 @@ export function WorktreeSettings() {
   const [prefix, setPrefix] = useState('')
   const [bnotes, setBnotes] = useState('')
   const [notes, setNotes] = useState('')
+  const [rnotes, setRnotes] = useState('')
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => { if (config) setBnotes(config.branchNotes ?? '') }, [config?.branchNotes]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (config) setRnotes(config.reviewNotes ?? '') }, [config?.reviewNotes]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (config) setNotes(config.commitNotes ?? '') }, [config?.commitNotes]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (config) setPrefix(config.branchPrefix ?? '') }, [config?.branchPrefix]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!config) return null
@@ -96,11 +99,26 @@ export function WorktreeSettings() {
       <SettingRow setting="coding.writer-model" label="Commit and PR writer model" desc="The model that writes commit messages, pull request text and branch names. The background model when unset.">
         <ModelField label="Commit and PR writer model" value={config.writerModel ?? ''} none="Background model (default)" onChange={(v) => void save((c) => { const { writerModel: _w, ...rest } = c; return v ? { ...rest, writerModel: v } : rest })} />
       </SettingRow>
+      <SettingRow setting="coding.review-guide" label="Review guide model and instructions" desc="The model that writes a session's review guide when you press Write guide, and extra instructions for it. The background model when unset.">
+        <div className="stack gap-2">
+          <ModelField label="Review guide model" value={config.reviewModel ?? ''} none="Background model (default)" onChange={(v) => void save((c) => { const { reviewModel: _r, ...rest } = c; return v ? { ...rest, reviewModel: v } : rest })} />
+          <textarea className="textarea" rows={2} maxLength={500} aria-label="Review guide instructions" placeholder="Extra instructions (optional), for example: focus on security" value={rnotes} onChange={(e) => setRnotes(e.target.value)} onBlur={() => { const v = rnotes.trim(); if (v !== (config.reviewNotes ?? '')) void save((c) => { const { reviewNotes: _n, ...rest } = c; return v ? { ...rest, reviewNotes: v } : rest }) }} />
+        </div>
+      </SettingRow>
       <SettingRow setting="coding.branch-naming" label="Branch naming" desc="How a new session branch is named. A model-written name needs the background model and falls back to the prefix and title.">
         <div className="stack gap-2">
           <Select label="Branch naming" value={config.branchNaming ?? 'static'} options={NAMING} onChange={(v) => void save((c) => ({ ...c, branchNaming: v as CodeConfig['branchNaming'] }))} />
           {config.branchNaming === 'custom' && <textarea className="textarea" rows={2} maxLength={500} aria-label="Branch naming instructions" placeholder="Naming instructions, for example: include the ticket number" value={bnotes} onChange={(e) => setBnotes(e.target.value)} onBlur={() => { const v = bnotes.trim(); if (v !== (config.branchNotes ?? '')) void save((c) => { const { branchNotes: _n, ...rest } = c; return v ? { ...rest, branchNotes: v } : rest }) }} />}
         </div>
+      </SettingRow>
+      <SettingRow setting="coding.submodules" label="Submodules in new worktrees" desc="What happens to a repository's submodules when a session gets its own worktree. Skip it for repositories with heavy nested submodules.">
+        <Select label="Submodules in new worktrees" value={config.worktreeSubmodules ?? 'recursive'} options={SUBMODULES} onChange={(v) => void save((c) => ({ ...c, worktreeSubmodules: v as CodeConfig['worktreeSubmodules'] }))} />
+      </SettingRow>
+      <SettingRow setting="coding.pr-templates" label="Follow pull request templates" desc="When the repository has a pull request template, the written description fills in its sections.">
+        <Switch checked={config.followPrTemplate !== false} label="Follow pull request templates" onChange={(v) => void save((c) => ({ ...c, followPrTemplate: v }))} />
+      </SettingRow>
+      <SettingRow setting="coding.agent-credits" label="Remove agent credits when merging" desc="On the Pull requests page, a squash merge drops recognised agent co-author and generated-by lines from its message. Human co-authors stay.">
+        <Switch checked={config.removeAgentCredits === true} label="Remove agent credits when merging" onChange={(v) => void save((c) => ({ ...c, removeAgentCredits: v }))} />
       </SettingRow>
       <GlobalSetup />
       <DiffSettings />
