@@ -10,6 +10,7 @@ import { emit, on, requestCodeComposer } from '../lib/bus'
 import { openDownloadsPage } from '../lib/downloadsPage'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { openNewTab } from '../lib/newTab'
+import { openBrowserWindow } from '../lib/webTab'
 import { keyDriven, motionMs, motionToken, withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
 import { clampRatio, cycleLayout, focusedPane, frontCount, stageGet as stageGetNow, itemOf, layoutOf, openPanel, setLayout, shownIds, shownPanes, stageDispatch, toggleSplit, useStage, type StageItem } from '../lib/stage'
@@ -66,7 +67,7 @@ function useSize<T extends HTMLElement>() {
 
 /** The chat with the Stage beside it. The chat is always home; the Stage shows one item (two when opened beside) and is hidden when nothing is open. State: lib/stage.ts. */
 export function ChatStage() {
-  const { agents, crews, crewsReady, selected, selectedCrew, select, settings } = useApp()
+  const { agents, crews, crewsReady, selected, selectedCrew, select, settings, toast } = useApp()
   const left = settings.stageSide === 'left' // the Stage sits between the Bot rail and the chat
   const st = useStage()
   const [root, w] = useSize<HTMLDivElement>()
@@ -90,7 +91,8 @@ export function ChatStage() {
   const ownerBot = selected ?? agents.find((a) => selectedCrew?.memberIds.includes(a.id)) ?? agents.find((a) => a.isMain) ?? agents[0]
   const ownerRef = useRef(ownerBot); ownerRef.current = ownerBot
   const vis = useViewActive(), V = useRef(vis); V.current = vis // the Stage stays mounted (hidden) in Settings: its window shortcuts and bus handlers sleep
-  useEffect(() => on('new-tab', () => { if (V.current && ownerRef.current) openNewTab(ownerRef.current.id) }), [])
+  useEffect(() => on('new-tab', (d) => { if (V.current && ownerRef.current) openNewTab(ownerRef.current.id, (d as { profile?: string } | undefined)?.profile) }), [])
+  useEffect(() => on('new-window', (d) => { if (V.current && ownerRef.current && !openBrowserWindow(ownerRef.current.id, (d as { private?: boolean } | undefined)?.private === true)) toast('A new window needs the desktop app') }), []) // eslint-disable-line react-hooks/exhaustive-deps
   const half = st.half // the share of the Stage the left (stacked: top) of two items takes; persisted with the split
   const [body, bodyW, bodyH] = useBody()
   const stacked = bodyW > 0 && bodyW < STACK_BELOW
