@@ -7,7 +7,6 @@ import { dataFile } from './paths'
 import { REC_MAX_BYTES, keyLabel, recExt } from '../shared/recording'
 import type { IpcHandle } from './ipc'
 
-const KEEP_DAYS = 30
 const active = new Map<number, () => void>() // guest id -> stop watching input
 const pending = new Map<string, { res(v: Rec): void; t: NodeJS.Timeout }>()
 type Rec = { ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean } | { ok: false; error: string }
@@ -58,12 +57,13 @@ export function registerRecording(deps: { handle: IpcHandle; getWindow(): Browse
     } catch { return null }
   })
   handle('desktop:recEnd', (guestId: unknown) => { if (Number.isInteger(guestId)) { active.get(guestId as number)?.(); active.delete(guestId as number) } })
-  handle('desktop:recSave', (bytes: unknown, ext: unknown) => {
+  handle('desktop:recSave', (bytes: unknown, ext: unknown, keepDays: unknown) => {
+    const days = typeof keepDays === 'number' && keepDays >= 1 ? Math.min(365, keepDays) : 30 // the Settings retention of page captures, which recordings share
     const e = recExt(ext)
     if (!e || !(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > REC_MAX_BYTES) return null
     const dir = dataFile('browser-artifacts')
     mkdirSync(dir, { recursive: true })
-    for (const f of readdirSync(dir)) { try { const p = join(dir, f); if (/\.(mp4|webm)$/.test(f) && Date.now() - statSync(p).mtimeMs > KEEP_DAYS * 864e5) unlinkSync(p) } catch { /* gone already */ } }
+    for (const f of readdirSync(dir)) { try { const p = join(dir, f); if (/\.(mp4|webm)$/.test(f) && Date.now() - statSync(p).mtimeMs > days * 864e5) unlinkSync(p) } catch { /* gone already */ } }
     const file = join(dir, `recording-${new Date().toISOString().replace(/[:.]/g, '-')}.${e}`)
     writeFileSync(file, bytes)
     return file
