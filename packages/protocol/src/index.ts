@@ -208,6 +208,8 @@ export interface Settings {
   responseStreaming: 'full' | 'paragraph'
   /** A paste of 32 KiB or more becomes a text-file attachment (⌘/Ctrl+Shift+V pastes it inline). */
   largePasteAttach: boolean
+  /** An API key pasted into the composer becomes a chip to save to the vault instead of text (⌘/Ctrl+Shift+V skips the check). */
+  secretPasteGuard: boolean
   /** Pre-split name of the two above (one switch for both surfaces); read as their fallback only. */
   showToolCalls?: boolean
   /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
@@ -502,6 +504,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sendShortcut: 'enter',
   responseStreaming: 'full',
   largePasteAttach: true,
+  secretPasteGuard: true,
   showBotNames: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
