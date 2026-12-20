@@ -8,7 +8,7 @@ import { rememberEnvSecrets } from './redact.js'
 import { ensureToken, envPaths, loadConfig, loadEnvFiles } from './config.js'
 import { startDbBackups } from './db.js'
 import { createCtx, recover, type Ctx } from './ctx.js'
-import { activeBase, localKey } from './plugins/local/index.js'
+import { localBaseFor, localKey } from './plugins/local/index.js'
 import { planFor } from './plugins/chatgpt/session.js'
 import { cliClient } from './providers/cliclient.js'
 import { createRouter } from './providers/router.js'
@@ -28,7 +28,7 @@ rememberEnvSecrets()
 const cfg = loadConfig()
 // Keys come from Settings (encrypted) or the server's .env, looked up per call.
 let ctx!: Ctx
-ctx = createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p) => (p === 'local' ? localKey(ctx) : undefined), undefined, () => activeBase(ctx), () => planFor(ctx), cliClient) })
+ctx = createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p) => (p === 'local' ? localKey(ctx) : undefined), undefined, (m) => localBaseFor(ctx, m), () => planFor(ctx), cliClient) })
 await recover(ctx)
 const stopBackups = cfg.dataRoot === ':memory:' ? () => {} : startDbBackups(ctx.db, cfg.dataRoot)
 const token = ensureToken(cfg.dataRoot)
