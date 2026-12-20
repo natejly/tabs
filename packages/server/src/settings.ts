@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { seal } from './secrets.js'
@@ -69,6 +69,8 @@ const patchSchema = z
     effort: z.enum(['low', 'medium', 'high']),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
     theme: z.enum(THEME_SETTINGS),
+    themeLight: z.string().refine((id) => themeById(id).id === id && themeById(id).base === 'light', 'Not a light theme'),
+    themeDark: z.string().refine((id) => themeById(id).id === id && themeById(id).base === 'dark', 'Not a dark theme'),
     fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
     density: z.enum(['compact', 'default', 'comfortable']),
     accent: z.enum(['default', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
@@ -107,6 +109,7 @@ const patchSchema = z
     searchTemplate: z.string().max(500).refine((t) => t === '' || validSearchTemplate(t), 'A search address starts with http:// or https:// and contains %s'),
     searchSuggestions: z.boolean(),
     showFullUrls: z.boolean(),
+    autoFloatPreview: z.boolean(),
     showBookmarksBar: z.boolean(),
     browserZoom: z.number().int().min(25).max(500),
     browserDevice: z.string().min(1).max(60),
@@ -381,6 +384,7 @@ export class SettingsStore {
       searchTemplate: typeof s.searchTemplate === 'string' && validSearchTemplate(s.searchTemplate) ? s.searchTemplate : '',
       searchSuggestions: s.searchSuggestions === true,
       showFullUrls: s.showFullUrls === true,
+      autoFloatPreview: s.autoFloatPreview === true,
       showBookmarksBar: s.showBookmarksBar === true,
       openLinksIn: s.openLinksIn === 'system' ? 'system' : 'tab',
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
