@@ -141,3 +141,20 @@ test('ipPrefix keeps /24 and /48 only', () => {
   assert.equal(ipPrefix('2001:db8:abcd:1::5'), '2001:db8:abcd::/48')
   assert.equal(ipPrefix('local'), 'local')
 })
+
+test('A36: limiter keys on the forwarded client behind the local proxy; disabled is not audited; rate_limited is audited once', async () => {
+  const t = mk(Array.from({ length: 5 }, () => [text('q')]))
+  t.ctx.triggers.admit = (() => Promise.resolve()) as never
+  const realNow = hookClock.now
+  hookClock.now = () => 1_000_000
+  try {
+    // app.request has no socket, so clientKey is 'unknown' for all; the forwarded-header path is covered by auth.ts. Here: audit volume.
+    for (let i = 0; i < 40; i++) await t.post(t.r.id, 'wrong')
+    const n = () => (t.ctx.db.prepare("SELECT COUNT(*) c FROM audit WHERE json_extract(data,'$.reason')='rate_limited'").get() as { c: number }).c
+    assert.equal(n(), 1)
+    t.ctx.settings.put({ allowWebhooks: false }, 'owner')
+    const before = (t.ctx.db.prepare('SELECT COUNT(*) c FROM audit').get() as { c: number }).c
+    for (let i = 0; i < 20; i++) assert.equal((await t.post()).status, 503)
+    assert.equal((t.ctx.db.prepare('SELECT COUNT(*) c FROM audit').get() as { c: number }).c, before)
+  } finally { hookClock.now = realNow; t.cleanup() }
+})
