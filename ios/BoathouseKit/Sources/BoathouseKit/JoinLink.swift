@@ -15,7 +15,7 @@ public enum JoinLink {
 
     /// The nodes in the link; nil for anything malformed, oversize, another version, or pointing at a host a code must not be sent to.
     public static func parse(_ url: URL) -> [JoinNode]? {
-        guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false), comps.scheme == "boathouse", comps.host == "join" else { return nil }
+        guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false), comps.scheme == "boathouse", comps.host?.lowercased() == "join" else { return nil }
         let q = Dictionary((comps.queryItems ?? []).compactMap { i in i.value.map { (i.name, $0) } }, uniquingKeysWith: { a, _ in a })
         guard q["v"] == "1", let n = q["n"], !n.isEmpty, n.utf8.count <= maxPayload, let data = decode(n),
               let raw = try? JSONDecoder().decode([Raw].self, from: data), !raw.isEmpty, raw.count <= maxNodes else { return nil }

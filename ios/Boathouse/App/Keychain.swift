@@ -48,7 +48,6 @@ enum Keychain {
 
     /// Set when the saved list could not be read (locked phone, denied). `save` refuses to write until a read succeeds, so an unread list is never replaced.
     private(set) static var unreadable = false
-
     private static func read<T: Decodable>(_ account: String, _ type: T.Type) -> StoredRead<T> {
         var q = query(account)
         q[kSecReturnData as String] = true
@@ -68,13 +67,19 @@ enum Keychain {
                 var q = query("servers.unreadable"); q[kSecValueData as String] = raw
                 q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
                 SecItemDelete(query("servers.unreadable") as CFDictionary)
-                if SecItemAdd(q as CFDictionary, nil) == errSecSuccess { unreadable = false; return SavedServers() }
+                // Best effort: bytes that do not decode are of no use to the app, so a failed copy must not block pairing for good (the next save replaces them).
+                _ = SecItemAdd(q as CFDictionary, nil)
+                unreadable = false
+                return SavedServers()
             }
             unreadable = true
             return SavedServers()
         case .missing:
             unreadable = false
-            guard case .value(let old) = read("device", Credentials.self) else { return SavedServers() }
+            let legacy = read("device", Credentials.self)
+            // A legacy item that exists but cannot be read (locked phone) is not "never paired": block saves until it can be.
+            if case .unreadable(let corrupt, _) = legacy, !corrupt { unreadable = true; return SavedServers() }
+            guard case .value(let old) = legacy else { return SavedServers() }
             let l = sanitized(SavedServers(active: old.url, servers: [old]))
             if save(l) { SecItemDelete(query("device") as CFDictionary) }
             return l
