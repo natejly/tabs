@@ -2,7 +2,7 @@ import { quitOnSignal } from './signalQuit'
 import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol, shell, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, MenuItem, protocol, shell, type MenuItemConstructorOptions } from 'electron'
 import { appendToMenu, moveCloseAccelerator, type MenuTpl } from './menuLogic'
 import { menuTpl } from './menuTpl'
 import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell, withRtcStub } from './canvas'
@@ -42,7 +42,8 @@ import { installWebGuard } from './web'
 import { installDownloads } from './downloads'
 import { confirmQuit, installAuthPrompt, quitState } from './pageDialogs'
 import { installHtmlPages } from './htmlPages'
-import { installAppKeys } from './appKeys'
+import { installAppKeys, patchMenu } from './appKeys'
+import { BAR_ITEM, bookmarksSubmenu, withBookmarks } from './bookmarksMenuLogic'
 import { startBotRelay } from './botRelay'
 
 /** `--user-data-dir` from argv. Chromium applies it before JS; `setName` then rewrites userData onto the owner's Boathouse folder. */
@@ -280,6 +281,18 @@ if (!e2e && !app.requestSingleInstanceLock()) {
       ] }))
       Menu.setApplicationMenu(menu)
     }
+    // Bookmarks menu (Chrome's), after History: the renderer sends its bookmarks and the bar state, and the submenu is rebuilt from them. Accelerators are display only (the renderer owns ⌘D, ⌘⇧D, ⌘⇧B, ⌘⌥B).
+    const bm = (act: string) => navigate(`bookmarks:${act}`)
+    if (menu) {
+      const at = menu.items.findIndex((i) => i.role === 'window')
+      menu.insert(at < 0 ? menu.items.length : at, new MenuItem({ label: 'Bookmarks', submenu: bookmarksSubmenu([], false, bm) as MenuItemConstructorOptions[] }))
+      appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ label: BAR_ITEM, type: 'checkbox', checked: false, accelerator: 'CmdOrCtrl+Shift+B', registerAccelerator: false, click: () => bm('bar') }))
+      Menu.setApplicationMenu(menu)
+    }
+    ipcMain.on('bookmarks:menu', (e, items: unknown, bar: unknown) => {
+      if (e.sender !== mainWindow?.webContents || !Array.isArray(items) || items.length > 20_000) return
+      patchMenu((m) => withBookmarks(m, items as Parameters<typeof withBookmarks>[1], bar === true, bm))
+    })
     // Tab menu (Chrome's): acts on the front tab through the strip (BrowserStrip.tsx act); accelerators are display only (the renderer owns the keys).
     if (menu) {
       const tab = (a: string) => () => mainWindow?.webContents.send('web:nav', `tab:${a}`)
