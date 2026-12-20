@@ -1,5 +1,6 @@
 // PR watching ("babysit", T3 git-review-51) and the manual PR links of a session (git-review-50).
 // A watched PR is read about every 2 minutes through `gh pr view` (no webhook). A change that matters wakes the session's Bots (and steers the session when it is running).
+import { backgroundPaused } from '../health/background.js'
 import fs from 'node:fs'
 import type { CodeLinkedPr } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
@@ -144,6 +145,7 @@ function wake(ctx: Ctx, s: Rec, url: string, d: PrDiff, n: PrSnap): void {
 
 /** From the 15 s tick: each watched PR at most once per POLL_MS (POLL_FAST_MS while its checks run), never overlapping. Ends on merge or close, a settled or discarded session, 10 comment-only wakes or 8 failed reads. */
 export async function pollWatches(ctx: Ctx): Promise<void> {
+  if (backgroundPaused(ctx)) return
   const st = state.get(ctx) ?? (state.set(ctx, { w: new Map(), busy: false }), state.get(ctx)!)
   if (st.busy) return
   st.busy = true
