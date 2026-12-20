@@ -7,12 +7,13 @@ import { setAppsFilter } from '../lib/appsFilter'
 import { flashSetting } from '../lib/settingsFocus'
 import { revealCodingAgents } from '../components/CodingAgents'
 import type { BotTab, SettingsPage } from '../lib/nav'
+import { msg, t } from '../../../shared/i18n'
 
-const BOT_TAB_LABEL: Record<string, string> = { model: 'Model', permissions: 'Permissions', memory: 'Memory', routines: 'Routines', spending: 'Spending', computer: 'Computer' }
+const BOT_TAB_LABEL: Record<string, string> = { model: msg('Model'), permissions: msg('Permissions'), memory: msg('Memory'), routines: msg('Routines'), spending: msg('Spending'), computer: msg('Computer') }
 /** Section names, in the words the page list uses. */
 export const PAGE_LABELS: Record<SettingsPage, string> = SETTINGS_PAGE_LABELS
 /** Where a row lives, for the results list: a page, or "On each Bot › <tab>". */
-export const whereOf = (x: SettingsEntry): string => x.section.startsWith('bot/') ? `On each Bot › ${BOT_TAB_LABEL[x.section.slice(4)] ?? 'Settings'}` : PAGE_LABELS[x.section as SettingsPage] ?? x.section
+export const whereOf = (x: SettingsEntry): string => x.section.startsWith('bot/') ? t('On each Bot › {tab}', { tab: t(BOT_TAB_LABEL[x.section.slice(4)] ?? 'Settings') }) : t(PAGE_LABELS[x.section as SettingsPage] ?? x.section)
 /** The Bot editor tab a `bot/<tab>` section opens. Model and Permissions are parts of the General tab. */
 export const botTabOfSection = (section: string): BotTab => { const t = section.slice(4); return t === 'model' || t === 'permissions' ? 'general' : (t as BotTab) }
 
@@ -62,8 +63,8 @@ export function SettingsSearch() {
   return (
     <div className="set-search" role="search" ref={box} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
       <Icon name="search" size={14} />
-      <input ref={input} type="search" role="combobox" aria-label="Search settings" aria-autocomplete="list" aria-expanded={showing} aria-controls={list} aria-activedescendant={showing && hits[active] ? optId(active) : undefined}
-        placeholder={onApps ? 'Search settings, apps and skills' : 'Search settings'} value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)}
+      <input ref={input} type="search" role="combobox" aria-label={t('Search settings')} aria-autocomplete="list" aria-expanded={showing} aria-controls={list} aria-activedescendant={showing && hits[active] ? optId(active) : undefined}
+        placeholder={onApps ? t('Search settings, apps and skills') : t('Search settings')} value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             if (!hits.length) return
@@ -75,14 +76,14 @@ export function SettingsSearch() {
         }} />
       {showing && (
         <div className="set-search-list">
-          <div id={list} role="listbox" aria-label="Settings results">
+          <div id={list} role="listbox" aria-label={t('Settings results')}>
             {hits.map((x, i) => (
               <button key={x.id} id={optId(i)} type="button" role="option" tabIndex={-1} aria-selected={i === active} data-hit={x.id} onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => go(x)}>
-                <span className="grow truncate">{x.label}</span><span className="hint">{whereOf(x)}</span>
+                <span className="grow truncate">{t(x.label)}</span><span className="hint">{whereOf(x)}</span>
               </button>
             ))}
           </div>
-          {hits.length === 0 && gone.length === 0 && <span className="hint set-search-none">No setting matches</span>}
+          {hits.length === 0 && gone.length === 0 && <span className="hint set-search-none">{t('No setting matches')}</span>}
           {gone.map((r) => (
             <div key={r.label} className="set-search-gone" role="note"><span className="grow truncate">{r.label}</span><span className="hint">{r.where}</span></div>
           ))}

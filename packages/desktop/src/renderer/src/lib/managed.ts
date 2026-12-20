@@ -14,4 +14,3 @@ export function useManaged(): Managed {
 }
 /** Whether a setting key is managed. */
 export const isManaged = (m: Managed, key: string | undefined): boolean => !!key && m.keys.includes(key)
-export const MANAGED_NOTICE = 'Some settings are managed by your organization and cannot be changed here.'

@@ -29,6 +29,7 @@ import { GroupDialog, NameDialog } from './Dialogs'
 import { TagsDialog } from '../../../components/TagsDialog'
 import { loadProjectOrder, saveProjectOrder, useListPrefs } from './listPrefs'
 import { uiPrefs } from '../../../lib/uiPrefs'
+import { t } from '../../../../../shared/i18n'
 import { pushUndo } from '../../../lib/undoStack'
 import './sessions.css'
 import { useViewActive } from '../../../components/KeepAlive'
@@ -178,7 +179,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const archive = async (ss: readonly CodeSession[], on: boolean) => {
     const todo = ss.filter((s) => !s.live && !s.peer)
     if (!todo.length) return
-    if (on && uiPrefs().confirmArchive && !(await askConfirm({ title: todo.length === 1 ? 'Archive this session?' : `Archive ${todo.length} sessions?`, body: 'It leaves the list. Unarchive it from the archive. Settings > General > Confirmations turns this question off.', confirmLabel: 'Archive' }))) return
+    if (on && uiPrefs().confirmArchive && !(await askConfirm({ title: todo.length === 1 ? t('Archive this session?') : t('Archive {v0} sessions?', { v0: todo.length }), body: t('It leaves the list. Unarchive it from the archive. Settings > General > Confirmations turns this question off.'), confirmLabel: t('Archive') }))) return
     void Promise.all(todo.map((s) => codeApi.archive(s.id, on))).then(() => { void load(); pushUndo(`${on ? 'Archived' : 'Unarchived'} ${todo.length === 1 ? `"${todo[0]!.title}"` : `${todo.length} sessions`}`, async () => { await Promise.all(todo.map((s) => codeApi.archive(s.id, !on).catch(() => undefined))); await load() }, { kind: 'archive' }) }).catch(fail)
   }
   const neverSettle = (ss: readonly CodeSession[]) => { const never = !ss.every((s) => s.autoSettle === 'never'); void Promise.all(ss.map((s) => codeApi.autoSettle(s.id, never))).then(load).catch(fail) }
@@ -336,7 +337,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       <section key={f.key} className="pane-section ss-group" aria-label={`Project ${f.label}`} data-testid="sessions-folder">
         <SectionHead open={open} onToggle={() => toggleCollapsed(key)} mark={<ProjectMark repo={repo} label={f.label} />} name={f.label} count={f.rows.length} rows={f.rows} testid="sessions-folder-toggle"
           actions={<>
-            {prefs.projectOrder === 'manual' && <MenuTrigger label={`Order of ${f.label}`} items={[{ label: 'Move up', icon: 'chevron', disabled: folders[0]?.key === f.key, onSelect: () => moveProject(f.key, -1) }, { label: 'Move down', icon: 'chevron', disabled: folders[folders.length - 1]?.key === f.key, onSelect: () => moveProject(f.key, 1) }]}>{(p) => <Button {...p} variant="ghost" size="sm" className="icon" icon="moreH" aria-label={`Order of ${f.label}`} />}</MenuTrigger>}
+            {prefs.projectOrder === 'manual' && <MenuTrigger label={t('Order of {v0}', { v0: f.label })} items={[{ label: t('Move up'), icon: 'chevron', disabled: folders[0]?.key === f.key, onSelect: () => moveProject(f.key, -1) }, { label: t('Move down'), icon: 'chevron', disabled: folders[folders.length - 1]?.key === f.key, onSelect: () => moveProject(f.key, 1) }]}>{(p) => <Button {...p} variant="ghost" size="sm" className="icon" icon="moreH" aria-label={t('Order of {v0}', { v0: f.label })} />}</MenuTrigger>}
             {repo && !repo.machineId ? <Button variant="ghost" size="sm" className="icon" icon="plus" aria-label={`New session in ${f.label}`} tip="New session here" onClick={() => { pickStartRepo(f.repoId); emit('code-compose') }} /> : undefined}
           </>} />
         {open && <Capped rows={f.rows} open={more.has(key)} onMore={() => setMore((m) => flip(m, key))} render={row} />}
