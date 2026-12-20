@@ -72,6 +72,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.browser', 'Browser', 'general', { scope: 'mac', kw: ['boathouse browser', 'window', 'take over', 'idle', 'import from chrome', 'cookies', 'logins', 'bookmarks', 'favorites', 'history', 'remove imported', 'import again', 'address bar'], was: ['Tabs browser'] }),
   e('general.browser-passwords', 'Saved passwords', 'general', { scope: 'mac', kw: ['autofill', 'key', 'remove', 'chrome'] }),
   e('general.browser-history', 'Browsing history', 'general', { scope: 'mac', kw: ['clear', 'address bar', 'suggestions'] }),
+  e('general.browser-downloads', 'Downloads', 'general', { scope: 'mac', kw: ['ask where to save', 'save as', 'location', 'folder', 'always open', 'file type', 'pause', 'downloads page'] }),
   e('general.browser-tabs-on', 'Bot tabs open on', 'general', { scope: 'mac', kw: ['computer', 'device', 'laptop', 'which app', 'cloud', 'server', 'most recently used', 'where bots browse'] }),
   e('general.browser-shared', 'Logins for Bots', 'general', { scope: 'mac', kw: ['chrome logins', 'cookies', 'login', 'revoke', 'hand to', 'stop sharing', 'copy logins', 'sign out', 'passwords', 'cloud', 'server'], was: ['Shared with Bots', 'Logins', 'Chrome logins'] }),
   e('general.browser-sites', 'Site permissions', 'general', { scope: 'mac', kw: ['camera', 'microphone', 'location', 'geolocation', 'notifications', 'clipboard', 'allow', 'block', 'site settings'] }),

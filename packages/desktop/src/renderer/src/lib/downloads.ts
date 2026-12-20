@@ -68,3 +68,39 @@ const formatWhen = (ts: number, now: number): string => {
   if (d.toDateString() === t.toDateString()) return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
+
+/** Chrome shows the toolbar button only while something runs, is unseen, or finished recently; after this long idle it goes (the list stays on ⌘⇧J). */
+export const RECENT_MS = 3_600_000
+/** The bubble opens by itself when a download starts and closes after this long unless the pointer is on it. */
+export const AUTO_CLOSE_MS = 5000
+export const buttonShown = (r: DownloadRow[], seen: number, now: number): boolean =>
+  r.some((x) => x.state === 'progress' || (x.ended > 0 && now - x.ended < RECENT_MS)) || unseenOf(r, seen) > 0
+/** When the button next disappears on its own (ms from now), or null: the timer that re-renders it. */
+export const hideIn = (r: DownloadRow[], now: number): number | null => {
+  const ends = r.filter((x) => x.state !== 'progress' && x.ended > 0 && now - x.ended < RECENT_MS).map((x) => x.ended + RECENT_MS - now)
+  return ends.length ? Math.max(...ends) : null
+}
+/** Downloads that began after `since` and that the toolbar has not met yet: the bubble opens for them. */
+export const freshStarts = (r: DownloadRow[], known: ReadonlySet<string>, since: number): DownloadRow[] => r.filter((x) => x.state === 'progress' && x.started >= since && !known.has(x.id))
+
+/** The Downloads page search: name, site or address, every word. */
+export const matchesQuery = (d: DownloadRow, q: string): boolean => {
+  const hay = `${d.name} ${d.site} ${d.url}`.toLowerCase()
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w))
+}
+/** Chrome groups the page by day: "Today", "Yesterday", then the date. */
+export function dayLabel(ts: number, now: number): string {
+  const d = new Date(ts), t = new Date(now)
+  if (d.toDateString() === t.toDateString()) return 'Today'
+  if (d.toDateString() === new Date(now - 86_400_000).toDateString()) return 'Yesterday'
+  return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', ...(d.getFullYear() !== t.getFullYear() ? { year: 'numeric' } : {}) })
+}
+export function groupByDay(r: DownloadRow[], now: number): { label: string; rows: DownloadRow[] }[] {
+  const out: { label: string; rows: DownloadRow[] }[] = []
+  for (const x of r) {
+    const label = dayLabel(x.started, now)
+    const g = out[out.length - 1]
+    if (g && g.label === label) g.rows.push(x); else out.push({ label, rows: [x] })
+  }
+  return out
+}
