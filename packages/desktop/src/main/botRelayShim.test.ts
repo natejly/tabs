@@ -265,11 +265,11 @@ test('owner input: a tab is watched only while the Bot works in it (created Bot 
   const ow = { id: 900, session: OWN, isDestroyed: () => false, getURL: () => 'https://shop.example.com/', getTitle: () => 'T', debugger: { isAttached: () => true, attach() {}, detach() {}, async sendCommand() { return {} } } } as BotWc
   const offs: number[] = [], reports: number[] = []
   const shim = new BotShim({ sessionOf: sess, async openTab() { throw new Error('unused') }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} }, ownerSession: () => OWN, ownerTabs: () => [ow], lockNav: () => () => {}, watchInput: (w) => { return () => void offs.push(w.id) }, ownerInput: (_a, w) => void reports.push(w.id) })
-  await shim.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: 'o900' } })
+  await shim.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: 'o900', site: 'shop.example.com' } })
   assert.deepEqual(offs, [])
   await shim.handle({ agentId: A, method: 'Boathouse.giveTab', params: { targetId: 't900' } })
   assert.deepEqual(offs, [900])
-  await shim.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: 'o900' } })
+  await shim.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: 'o900', site: 'shop.example.com' } })
   shim.revokeGuest(900, 'taken-back')
   assert.deepEqual(offs, [900, 900])
 })

@@ -7,6 +7,8 @@ export const DL_SCHEME = 'tabsdl'
 export const DL_MAX = 200
 
 export interface DownloadEntry {
+  /** From a Private profile: kept in memory only, never saved to downloads.json. */
+  private?: true
   id: string
   name: string
   /** Absolute path in the Downloads folder. Never sent to the renderer. */
@@ -76,11 +78,12 @@ export function resolveDownload(list: DownloadEntry[], id: unknown, dir: string,
 
 /**
  * Extensions "Open with default app" may hand to the OS: documents, pictures, audio and video, plain data. Everything else (no extension, scripts, installers, disk images, archives such as zip
- * which Archive Utility unpacks, .fileloc/.webloc links, profiles, macro-enabled Office files, html/svg which a browser would run) is Show in Finder only.
+ * which Archive Utility unpacks, .fileloc/.webloc links, profiles, the legacy binary Office types .doc/.xls/.ppt and every macro-enabled one (.docm, .xlsm, .pptm, templates, add-ins), html/svg which a browser would run;
+ * Chrome's own dangerous-file list holds the same Office types) is Show in Finder only.
  */
 const OPENABLE = new Set([
   'pdf', 'txt', 'md', 'csv', 'tsv', 'json', 'log', 'rtf', 'epub',
-  'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'pages', 'numbers', 'key',
+  'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'pages', 'numbers', 'key',
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'tif', 'tiff', 'heic',
   'mp3', 'm4a', 'wav', 'aac', 'flac', 'ogg', 'opus', 'aiff', 'mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi',
 ])
@@ -130,3 +133,7 @@ export function withType(p: DownloadPrefs, ext: string, on: boolean): DownloadPr
   const rest = p.alwaysOpen.filter((x) => x !== e)
   return { ...p, alwaysOpen: on && OPENABLE.has(e) ? [...rest, e] : rest }
 }
+
+/** What goes to downloads.json: a Private profile's downloads stay in memory. */
+export const persistable = (l: readonly DownloadEntry[]): DownloadEntry[] => l.filter((e) => !e.private)
+
