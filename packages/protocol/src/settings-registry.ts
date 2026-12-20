@@ -286,6 +286,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.cleanup-repo', 'Per-project cleanup and sparse checkout', 'connections', { g: 'detail', cond: true, kw: ['project', 'repo', 'override', 'inherit', 'sparse', 'checkout', 'worktree', 'cleanup', 'coding'] }),
   e('coding.retention', 'Keep captures and logs for', 'connections', { g: 'detail', cond: true, kw: ['retention', 'captures', 'logs', 'storage', 'days', 'rotated', 'cleanup', 'coding'] }),
   e('coding.cleanup-now', 'Clean up now', 'connections', { g: 'detail', cond: true, kw: ['delete now', 'cleanup', 'report', 'removed', 'kept', 'orphaned', 'worktree', 'coding'] }),
+  e('coding.clone-host-folders', 'Clone into host folders', 'connections', { g: 'detail', cond: true, kw: ['clone', 'ghq', 'host', 'owner', 'folder layout', 'projects', 'git', 'coding'] }),
   e('coding.auto-pull', 'Keep checkouts up to date', 'connections', { g: 'detail', cond: true, kw: ['pull', 'fast-forward', 'fetch', 'behind', 'sync', 'git', 'coding'] }),
   e('coding.fetch-interval', 'Fetch from origin', 'connections', { g: 'detail', cond: true, kw: ['fetch', 'interval', 'minutes', 'behind', 'refresh', 'git', 'coding'] }),
   e('coding.commit-style', 'Commit and PR wording', 'connections', { g: 'detail', cond: true, kw: ['commit', 'message', 'pull request', 'conventional', 'template', 'writer', 'git', 'coding'] }),
