@@ -91,7 +91,7 @@ const allowed = (args: string[]): boolean => sparseSet(args) || SHAPES.some((p) 
  * The one list of config every server-side git call is given, as env config (or `-c`), so the allowlisted argv is unchanged and a repo's own `.git/config` cannot win: nothing it names may run a program
  * or redirect a transfer on the server, outside the worker's sandbox. `fixed` values are ours; `owner` keys keep what the owner's own system and global git config says (their ssh command, askpass, credential helpers), else the default.
  * Not listed because git ignores them from a repo's config (protected configuration only): `safe.directory`, `uploadpack.packObjectsHook`. External diff programs and textconv are switched off per call in `argvOf`; filter and merge drivers
- * are named in a repo's own config, which `GIT_ATTR_SOURCE` (snapshotArgs) keeps from being consulted wherever git writes files for us.
+ * are named in a repo's own config, which `GIT_ATTR_SOURCE` (set on every call here, and on og's reads) keeps from being consulted wherever git writes files for us.
  */
 export const HARDEN = {
   fixed: [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['core.pager', 'cat'], ['protocol.ext.allow', 'never'], ['remote.origin.uploadpack', 'git-upload-pack'], ['remote.origin.receivepack', 'git-receive-pack']] as [string, string][],
@@ -135,19 +135,18 @@ export const safeEnv = (extra?: Record<string, string>): NodeJS.ProcessEnv => {
   return e as NodeJS.ProcessEnv
 }
 /** Asked for on the command line, which beats any config: a diff must not start the program a repo names for external diffs or textconv, and a fetch must run the plain upload-pack (git reads a repo's own remote.<name>.uploadpack even over an env override). */
-const argvOf = (args: string[]): string[] => (args[0] === 'diff' ? ['diff', '--no-ext-diff', '--no-textconv', ...args.slice(1)] : args[0] === 'fetch' || args[0] === 'ls-remote' ? [args[0], '--upload-pack=git-upload-pack', ...args.slice(1)] : args)
+export const argvOf = (args: string[]): string[] => (args[0] === 'diff' ? ['diff', '--no-ext-diff', '--no-textconv', ...args.slice(1)] : args[0] === 'fetch' || args[0] === 'ls-remote' ? [args[0], '--upload-pack=git-upload-pack', ...args.slice(1)] : args)
 let attrSource: Promise<boolean> | undefined
 /** git 2.40+ reads GIT_ATTR_SOURCE; an older git ignores it, so snapshots would run worktree filters. Scratch sessions (whose protection includes it) refuse to start without. */
 export const gitHasAttrSource = (): Promise<boolean> => (attrSource ??= env.execFile('git', ['--version'], { cwd: os.tmpdir(), timeout: 5000, maxBuffer: 4096 }).then((r) => { const m = /(\d+)\.(\d+)/.exec(String(r.stdout)); return !!m && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 40)) }, () => false))
 /** The empty tree: as the attribute source it makes git read no .gitattributes at all, so no clean/smudge filter or textconv named there runs while a snapshot is taken (checkpoint.ts). */
-const NO_ATTRS = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
-const snapshotArgs = (args: string[]): boolean => args[0] === 'hash-object' || args[0] === 'switch' || args[0] === 'merge' // a branch switch writes files too: a smudge filter named in .git/config must not run
+export const NO_ATTRS = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 /** For a plain `git` spawn outside this wrapper (runner.ts evidenceOf, clones, a remote computer's git): the same HARDEN list as `-c` arguments. */
 export const noExec = (remote = false): string[] => hardenPairs(remote).flatMap(([k, v]) => ['-c', `${k}=${v}`])
 /** Allowlisted git (see spec). Throws GitRefused before spawning anything not in SHAPES; returns stdout. */
 export async function git(cwd: string, args: string[], { timeout = 60_000, env: extra, maxBuffer = 8 * 1024 * 1024, literal, signal }: { timeout?: number; /** Abort the git child (a cancelled worktree setup). */ signal?: AbortSignal; /** The paths named after `--` are file names, never pathspec magic or globs (a worker's file can be called `:!x` or `c*`). Off by default: the checkpoint code names directories. */ literal?: boolean; env?: Record<string, string>; /** Raise only for a call whose output is a plain list (git's own ceiling is the memory it takes). */ maxBuffer?: number } = {}): Promise<string> {
   if (!allowed(args)) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', argvOf(args), { cwd, timeout, maxBuffer, ...(signal ? { signal } : {}), env: safeEnv({ ...extra, ...(literal ? { GIT_LITERAL_PATHSPECS: '1' } : {}), ...(snapshotArgs(args) ? { GIT_ATTR_SOURCE: NO_ATTRS } : {}) }) })).stdout)
+  return String((await env.execFile('git', argvOf(args), { cwd, timeout, maxBuffer, ...(signal ? { signal } : {}), env: safeEnv({ ...extra, ...(literal ? { GIT_LITERAL_PATHSPECS: '1' } : {}), GIT_ATTR_SOURCE: NO_ATTRS }) })).stdout)
 }
 /** `git(...)` for the index shapes, always with `indexFile` as GIT_INDEX_FILE (absolute path, never the repo's own). */
 export async function gitIndexed(cwd: string, indexFile: string, args: string[], extra: Record<string, string> = {}, timeout = 60_000): Promise<string> {
