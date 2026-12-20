@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { KIND_LABEL } from '../../../shared/sitePermLabels'
 import { siteInfo } from '../../../shared/siteInfo'
 import { Icon } from './icons'
+import { frontProfile } from '../lib/webProfiles'
 import { Button, Popover, Select } from '../ui'
 
 const CHOICES = [{ value: 'ask', label: 'Ask' }, { value: 'allow', label: 'Allow' }, { value: 'block', label: 'Block' }]
@@ -36,7 +37,7 @@ export function SiteInfoButton({ url }: { url: string }) {
           )}
           <div className="si-act">
             {web && <Button size="sm" disabled={!Object.keys(row).length} onClick={() => void web.sitePermissions.forget(info.origin).then(setPerms).catch(() => {})}>Reset permissions</Button>}
-            {web?.clearSiteData && <Button size="sm" onClick={() => void web.clearSiteData(info.origin).then(() => setCleared(true)).catch(() => {})}>{cleared ? 'Cleared' : 'Clear site data'}</Button>}
+            {web?.clearSiteData && <Button size="sm" onClick={() => void web.clearSiteData(info.origin, frontProfile()).then(() => setCleared(true)).catch(() => {})}>{cleared ? 'Cleared' : 'Clear site data'}</Button>}
           </div>
         </Popover>
       )}
