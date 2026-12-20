@@ -94,7 +94,7 @@ export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
   const sig = (extra: { signal: AbortSignal }) => AbortSignal.any([extra.signal, h.ac!.signal])
   try {
     host = await startMcpHost({
-      list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools() : []), ...(media ? [mediaTool(s.id)] : []), renameTool()],
+      list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools(ctx) : []), ...(media ? [mediaTool(s.id)] : []), renameTool()],
       call: (p, extra) => (browser && p.name === NAME ? park(p, extra, (done) => void callIn(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : orch && (ORCH as readonly string[]).includes(p.name) ? park(p, extra, (done) => void orchIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : p.name === RENAME_TOOL ? Promise.resolve(callRename(ctx, s.id, p.arguments ?? {}))
