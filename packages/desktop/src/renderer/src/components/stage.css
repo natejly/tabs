@@ -295,3 +295,7 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .chat-stage[data-side='left'] .chat-edge { right: auto; left: 0; border-right: 1px solid var(--border-strong); border-left: 0; border-radius: 0 var(--radius-lg) var(--radius-lg) 0; }
 /* View source on a file page: the file's text over the page (the page stays loaded underneath, so View page returns to it as it was). */
 .web-source { position: absolute; inset: 0; overflow: auto; background: var(--bg); color: var(--text); z-index: 1; }
+/* Link status bubble (Chrome): bottom-left of the page, hops right when the pointer reaches it. */
+.web-bubble { position: absolute; left: 0; bottom: 0; max-width: 50%; padding: 3px 8px; border: 1px solid var(--border); border-left: 0; border-bottom: 0; border-radius: 0 6px 0 0; background: var(--surface); color: var(--text-2); font-size: var(--fs-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 2; }
+.web-bubble.right { left: auto; right: 0; border: 1px solid var(--border); border-right: 0; border-bottom: 0; border-radius: 6px 0 0 0; }
+html.glass .web-bubble { background: var(--material-chrome); }
