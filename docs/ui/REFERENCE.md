@@ -6,12 +6,13 @@ Before any UI change, read this. Reach for a component below before writing CSS.
 
 ## Rules
 
-- Controls (buttons, inputs, selects, segmented) use radius 8. No pill buttons or pill inputs. (Liquid Glass on: capsules and round buttons are full radius, from `--gr-*`.)
-- Cards 12. Panels, panes, dialogs, menus, popovers, bubbles and the composer 16. Full radius only for chips, toggles, avatars, status dots.
-- Focus is a 2px solid outline with a 2px offset (-1px on inputs), keyboard focus only. No `box-shadow` rings, no Bot-colour glow, no `outline: none` without a `:focus-visible` replacement.
-- No gradients, glows or glass highlights on controls inside the panel while Liquid Glass is off. With it on, the glass primitives (`.g-*`, `R/ui/glass.css`) are the only place a rim, sheen or backdrop blur may be declared. Cards and panels are flat with a 1px border; one shadow on menus and dialogs.
-- Menus and popovers: radius 16, padding 8, items radius 8 and 32px tall, full-bleed separators, one shadow. Use `ContextMenu`. (Liquid Glass on: menus 14, items 8, dialogs and palette 20.)
-- Dialogs: radius 16, padding 24, widths 400, 520 or 720, 32px buttons with radius 8, destructive action is a filled red button. Use `Modal` or `askConfirm`.
+- Native Mac look (NM-A1, REFERENCE-HIG): the font is the system font (`--font` is `system-ui`, mono is Menlo), surfaces are neutral, text uses the alpha label colours (`--label` to `--label-4`), controls and links use the macOS accent. No bundled fonts, no beige, no blue-tinted greys.
+- Controls (buttons, inputs, selects, segmented) are 24 pt tall (`--ctl-h-medium`; 20 small in dense chrome, 16 mini) with radius 6 (`--r-control`); large (28) and extra large (36) controls are capsules. (Liquid Glass on: capsules and round buttons are full radius, from `--gr-*`.)
+- Cards 10 (`--r-card`). Dialogs, menus, popovers, bubbles and the composer 16. The main panel is concentric with the 21 pt window corner (`--radius-panel` is `--window-r` minus the 8 px inset). Full radius only for chips, toggles, avatars, status dots.
+- Focus is one global ring in `styles.css`: a 3px outline in `--focus-ring-color` (the accent at 50 percent), offset 0 (-3px on rows), for keyboard focus on buttons and rows and any focus on text fields; hidden when the window is inactive. No `box-shadow` rings, no Bot-colour glow, no `--info` ring, no `outline: none` without a `:focus-visible` replacement.
+- No gradients, glows or glass highlights on controls inside the panel while Liquid Glass is off. With it on, the glass primitives (`.g-*`, `R/ui/glass.css`) are the only place a rim, sheen or backdrop blur may be declared. Cards and panels are flat with a hairline border; shadows only on floating surfaces (menus, popovers, dialogs, toasts, floating bars) and buttons darken on press, never move.
+- Menus and popovers: radius 16, padding 8, items radius 8 and 24px tall (the HIG menu row), full-bleed separators, one shadow. Use `ContextMenu`. (Liquid Glass on: menus 14, items 8, dialogs and palette 20.)
+- Dialogs: radius 16, padding 24, widths 400, 520 or 720, 24px buttons with radius 6, destructive action is a filled red button. Use `Modal` or `askConfirm`.
 - Labels and buttons are sentence case. No uppercase tracked eyebrows, no negative letter-spacing on small text.
 - Font weight 600 only on titles. Body and controls are 400 or 500. Never 700 or above in UI text.
 - Spacing and sizes come from the tokens above. No fractional pixel font sizes, no hex literals outside token definitions.
@@ -26,17 +27,52 @@ Read from the CSS custom properties in `styles.css` (the `:root` dark block, lig
 ### Radius
 | Token | Value |
 |---|---|
-| `--radius-sm` | `8px` |
-| `--radius-md` | `12px` |
+| `--r-mini` | `4px` |
+| `--r-small` | `6px` |
+| `--r-control` | `6px` |
+| `--r-card` | `10px` |
+| `--r-capsule` | `999px` |
+| `--r-tick` | `2px` |
+| `--radius-sm` | `var(--r-control)` |
+| `--radius-md` | `var(--r-card)` |
 | `--radius-lg` | `16px` |
 | `--radius-xl` | `16px` |
 | `--radius-bubble` | `16px` |
-| `--radius-panel` | `16px` |
+| `--radius-panel` | `calc(var(--window-r) - var(--s-2))` |
 | `--radius-full` | `999px` |
 | `--radius-icon` | `6px` |
 | `--r-inner` | `calc(var(--radius-xl) - var(--s-2))` |
 
 Target use: 8 controls (`--radius-sm`), 12 cards (`--radius-md`), 16 panels, modals, menus, popovers, bubbles, composer (`--radius-lg`), full only for chips, toggles, avatars and status dots. Inner radius = outer radius minus the inset; insets are 4, 8 or 12.
+
+### Control sizes (HIG 5.2)
+| Token | Value |
+|---|---|
+| `--ctl-h-mini` | `16px` |
+| `--ctl-h-small` | `20px` |
+| `--ctl-h-medium` | `24px` |
+| `--ctl-h-large` | `28px` |
+| `--ctl-h-xl` | `36px` |
+| `--ctl-r-mini` | `4px` |
+| `--ctl-r-small` | `6px` |
+| `--ctl-r-medium` | `6px` |
+| `--ctl-r-large` | `14px` |
+| `--ctl-r-xl` | `18px` |
+| `--ctl-text-mini` | `9px` |
+| `--ctl-text-small` | `11px` |
+| `--ctl-text-medium` | `13px` |
+| `--field-h-mini` | `19px` |
+| `--field-h-small` | `22px` |
+| `--field-h-medium` | `24px` |
+| `--search-h-medium` | `24.5px` |
+| `--ctl-hit` | `28px` |
+| `--ctl-hit-min` | `20px` |
+| `--row-h-small` | `24px` |
+| `--row-h-medium` | `32px` |
+| `--row-h-large` | `40px` |
+| `--hairline` | `1px` |
+
+Sizes come from these tokens (mini 16, small 20, medium 24, large 28, extra large 36). Dense chrome uses small; the browser toolbar keeps Chrome's 32. The `size` prop on the controls follows in NM-029 to NM-033.
 
 ### Spacing
 | Token | Value |
@@ -79,28 +115,29 @@ Use 2 (micro), 4, 8, 12, 16, 24, 32, 48. Off-scale steps still defined: `--s-5` 
 | `--lh-3` | `22px` |
 | `--lh-4` | `24px` |
 | `--lh-5` | `28px` |
-| `--font` | `'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif` |
-| `--font-display` | `'Space Grotesk', 'Inter', -apple-system, system-ui, sans-serif` |
-| `--mono` | `ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace` |
+| `--font` | `system-ui, sans-serif` |
+| `--mono` | `Menlo, monospace` |
+| `--font-mono` | `var(--mono)` |
+| `--font-sans` | `var(--font)` |
 
 Use the whole-pixel `--t-*` scale (caption 11/16, meta 12/16, UI 13/20, reading 15/22, h3 17/24, h2 22/28, h1 28/36). `--fs-*` are the old fractional steps () kept for unmigrated surfaces. Weights 400, 500, 600.
 
 ### Surfaces, text, status
 | Token | Dark | Light |
 |---|---|---|
-| `--glass-rail-bg` | `#101010` | `#f6f5f2` |
-| `--bg` | `#171717` | `#ffffff` |
-| `--surface` | `#1e1e1e` | `#f0eee9` |
-| `--surface-2` | `#252525` | `#f3f1ec` |
-| `--surface-hover` | `#282828` | `#f3f1ec` |
-| `--border` | `#2a2a2a` | `#e4e2dc` |
-| `--border-strong` | `#3d3d3d` | `#cfccc4` |
-| `--control-border` | `#727272` | `#838388` |
-| `--text` | `#ececec` | `#1a1a22` |
-| `--text-2` | `#c6c6c6` | `#44444f` |
-| `--text-3` | `#a8a8a8` | `#5c5c6e` |
-| `--accent` | `#ececec` | `#1a1a22` |
-| `--accent-fg` | `#171717` | `#ffffff` |
+| `--glass-rail-bg` | `#101010` | `#f6f6f6` |
+| `--bg` | `#1e1e1e` | `#ffffff` |
+| `--surface` | `#262626` | `#f5f5f5` |
+| `--surface-2` | `#2b2b2b` | `#fafafa` |
+| `--surface-hover` | `#2d2d2d` | `#ededed` |
+| `--border` | `var(--sys-separator)` | `var(--sys-separator)` |
+| `--border-strong` | `#4a4a4a` | `#c8c8c8` |
+| `--control-border` | `var(--control-bezel)` | `var(--control-bezel)` |
+| `--text` | `var(--label)` | `var(--label)` |
+| `--text-2` | `#c6c6c6` | `#4d4d4d` |
+| `--text-3` | `#acacac` | `#606060` |
+| `--accent` | `var(--accent-sys, #007aff)` | `var(--accent-sys, #007aff)` |
+| `--accent-fg` | `var(--accent-sys-fg, #ffffff)` | `var(--accent-sys-fg, #ffffff)` |
 | `--ok` | `#4cc38a` | `#13693f` |
 | `--warn` | `#e5a93d` | `#7d5200` |
 | `--bad` | `#f57a75` | `#b0242a` |
@@ -110,7 +147,10 @@ Use the whole-pixel `--t-*` scale (caption 11/16, meta 12/16, UI 13/20, reading 
 L0 to L2 are flat with a border; only L3 (menus, dialogs) has a shadow (`--overlay-shadow`). Hover, pressed and selected are alpha overlays. Never dim text with opacity; use `--text-2` or `--text-3`.
 
 ### Focus
-No `--focus-*` token exists yet. The ring colour is `--info`. Draw it as `outline: 2px solid var(--info); outline-offset: 2px` (`-1px` on inputs) on `:focus-visible`.
+| Token | Value |
+|---|---|
+| `--focus-ring-color` | `color-mix(in srgb, var(--accent-sys, #007aff) 50%, transparent)` |
+| `--focus-ring` | `0 0 0 3px var(--focus-ring-color)` |
 
 ### Overlays and motion
 | Token | Value |
@@ -125,7 +165,7 @@ No `--focus-*` token exists yet. The ring colour is `--info`. Draw it as `outlin
 Motion tokens live in `motion.css` (it loads after `styles.css`, so the values above are fallbacks). One UI curve, `--ease-out` (`cubic-bezier(0.23, 1, 0.32, 1)`); `--spring-snappy` for layout and disclosure; `--spring-bouncy` (4.6% overshoot) only for the Bot character and rare first-time moments. Durations: `--dur-hover` 140, `--dur-snap`/`--dur-pop` 160, `--dur-reveal` 240, `--dur-spring` 280. UI motion stays under 300ms. Keyboard-driven changes (`html[data-input=key]`, `keyDriven()` in `lib/motion.ts`) never animate. Reduced motion keeps fades and spinners, drops movement. See `docs/motion.md`.
 
 ### Off-scale radius tokens
-`--radius-icon` (6px). These exist for legacy surfaces; do not reach for them in new code.
+`--radius-sm` (var(--r-control)), `--radius-md` (var(--r-card)), `--radius-panel` (calc(var(--window-r) - var(--s-2))), `--radius-icon` (6px). These exist for legacy surfaces; do not reach for them in new code.
 
 ## Materials (Liquid Glass)
 
@@ -622,6 +662,7 @@ A button that opens a Menu under it. Sets `aria-haspopup` and `aria-expanded`; A
 | `label` | `string` |  |
 | `side?` | `Side` |  |
 | `align?` | `Align` |  |
+| `onOpen?` | `() => void` | Called each time the menu opens (to load the rows it shows). |
 | `children` | `(p: { ref: RefObject<HTMLButtonElement>; 'aria-haspopup': 'menu'; 'aria-expanded': boolean; 'aria-controls'?: string; onClick: () => void; onKeyDown: (e: KeyboardEvent) => void }) => ReactNode` |  |
 
 ```tsx
