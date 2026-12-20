@@ -12,7 +12,10 @@ import { measuredLine, prLine } from './facts.js'
 import { git } from './git.js'
 import { commandRefusal } from './goal.js'
 import { admit, detail, fresh, safe, slide, table, untrusted, UNTRUSTED_NOTE, waitFor, type View } from './outside.js'
+import { delegateTarget, machineLines, remoteStatus, startRemote, type Target } from './delegatemachine.js'
 import { engineView, engineViews } from './ownerstart.js'
+import { continueOnMachine, moveProblem } from './movecode.js'
+import { listCodeMachines } from './machines.js'
 import { targetFor } from './perms.js'
 import { closeIdle, create, liveRec, note, resume, save, steer, stop, stripForged } from './runner.js'
 import { scheduleCall } from './schedtools.js'
@@ -20,14 +23,14 @@ import { callExtra, EXTRA_NAMES, EXTRA_READS, extraTools } from './sessiontools.
 import { saveWith } from './save.js'
 import { outputBrief, outputLine, parseSchema } from './typedoutput.js'
 import { waitingWord } from './notice.js'
-import { repoOf, sessions, type Rec } from './store.js'
+import { addEvent, repoOf, sessions, type Rec } from './store.js'
 
 /**
  * Orchestration for a coding session's OWN agent (`delegate_task`): the same loopback `boathouse` host that serves the browser (browsermcp.ts) also serves these tools,
  * so every engine wired to it gets them. A child is a session of the same home Bot, repo and participants, never broader than its parent (mode, taint, source), one level deep.
  * Approval of the call itself is the session's existing permission pipeline (prompts.ask); the handler below never trusts it for the limits, the lineage or the engine's own ask rule.
  */
-export const ORCH = ['list_engines', 'delegate_task', 'task_status', 'task_send', 'task_cancel', 'schedule_task', 'list_scheduled_tasks', 'delete_scheduled_task', 'run_scheduled_task_now'] as const
+export const ORCH = ['list_engines', 'delegate_task', 'continue_on_machine', 'task_status', 'task_send', 'task_cancel', 'schedule_task', 'list_scheduled_tasks', 'delete_scheduled_task', 'run_scheduled_task_now'] as const
 /** Every tool this host serves for a session's agent: the orchestration ones above and sessiontools.ts. */
 export const ORCH_ALL: readonly string[] = [...ORCH, ...EXTRA_NAMES]
 type Name = (typeof ORCH)[number]
@@ -45,7 +48,12 @@ const allTools = (): McpTool[] => [
   {
     name: 'delegate_task',
     description: "Start ONE helper coding session in its own new git worktree and branch of this repo. The helper gets only `task`, never this conversation: write a self-contained brief. It starts from your last COMMIT; uncommitted edits stay out, so commit first if it must see them. Its result comes back to you as a message when it finishes: do not poll. If the helper can share your checkout and engine, use your own built-in subagent tool instead. Returns the helper's id.",
-    inputSchema: { type: 'object', required: ['task'], additionalProperties: false, properties: { outputSchema: { type: 'object', description: 'JSON Schema: the helper ends with a JSON block of that shape; its result reaches you as `output`' }, task: S('The brief: everything the helper needs'), title: S('Short title (default: first line of the brief)'), engine: { type: 'string', enum: [...CODE_ENGINES], description: "Coding engine (default: the owner's setting; see list_engines)" }, model: S("Model id from list_engines (default: the engine's own)"), effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] } } },
+    inputSchema: { type: 'object', required: ['task'], additionalProperties: false, properties: { outputSchema: { type: 'object', description: 'JSON Schema: the helper ends with a JSON block of that shape; its result reaches you as `output`' }, task: S('The brief: everything the helper needs'), title: S('Short title (default: first line of the brief)'), engine: { type: 'string', enum: [...CODE_ENGINES], description: "Coding engine (default: the owner's setting; see list_engines)" }, model: S("Model id from list_engines (default: the engine's own)"), effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] }, machine: S("Run the helper on another computer: its id or name from list_engines, or 'auto' for the one with the most free CPU and memory. It works in that computer's own copy of this project (not a worktree of this checkout), so push what it must see first. Default: this computer.") } },
+  },
+  {
+    name: 'continue_on_machine',
+    description: "Ask the owner to move THIS session to another computer's Tabs server, with its conversation, unpushed commits, uncommitted edits and new files, into a new worktree there. The owner answers a card. If they approve, the move happens once this session is idle: end your turn right after the call. This copy then becomes read-only and links to the new one. Use it when work needs that computer (its hardware, files or network).",
+    inputSchema: { type: 'object', required: ['machine'], additionalProperties: false, properties: { machine: S('Computer id or name from list_engines (one with its own Tabs server)'), reason: S('Why, in one sentence, shown on the card'), clone: { type: 'boolean', description: 'Let the other computer clone the project if it has no copy (default false)' } } },
   },
   {
     name: 'task_status',
@@ -90,7 +98,7 @@ const limitsText = (ctx: Ctx, parent: Rec): string => {
 async function listEngines(ctx: Ctx, parent: Rec): Promise<string> {
   const attended = async (id: CodeEngineId): Promise<boolean> => { const a = engineFor({ engine: id })?.attendedOnly; try { return typeof a === 'function' ? await a(ctx) : !!a } catch { return false } }
   const rows = (await Promise.all((await engineViews(ctx)).map(async (e) => ({ e, att: await attended(e.id) })))).map(({ e, att }) => `${e.id} · ${e.label} · ${e.ready ? 'ready' : `not ready: ${e.hint ?? 'unavailable'}`}${e.ready && e.models.length ? ` · models: ${e.models.map((m) => m.id).join(', ')}` : ''}${e.efforts ? ` · efforts: ${e.efforts.join(', ')}` : ''}${e.decides ? ' · its agent decides its own asks, so every start asks the owner first' : ''}${att ? ' · attended only: a Bot cannot start or message it, only the owner can' : ''}`)
-  return [...rows, limitsText(ctx, parent)].join('\n')
+  return [...rows, ...machineLines(ctx, repoOf(ctx, parent.repoId)), limitsText(ctx, parent)].join('\n')
 }
 
 async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signal: AbortSignal, touched: { id?: string }): Promise<string> {
@@ -107,6 +115,8 @@ async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signa
   const engine = (asked as CodeEngineId | undefined) ?? pickEngine(ctx, parent.agentId)
   const effort = opt(args.effort) as Rec['effort']
   if (effort && !['low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) throw new Error('"effort" must be low, medium, high, xhigh or max')
+  const want = opt(args.machine)
+  const target: Target = want ? (() => { try { return delegateTarget(ctx, repo, want) } catch (e) { throw new Error(`Not started: ${errMsg(e)}`) } })() : { kind: 'here' }
   const model = opt(args.model)
   if (model && !/^[A-Za-z0-9][\w.:/[\]-]{0,99}$/.test(model)) throw new Error('"model" must be a model id (letters, digits and . : / - _ [ ]).') // never a flag
   // ponytail: a count of helpers, not a spend budget; upgrade path: charge each helper's cost to the parent's budget
@@ -116,15 +126,16 @@ async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signa
   const live = liveKids(ctx, parent.id) + pending
   if (live >= LIMIT.children) throw new Error(`Not started: ${live} helpers of this session are already live (at most ${LIMIT.children}). Wait for one to finish, or stop one with task_cancel.`)
   starting.set(parent.id, pending + 1)
-  try { return await startReserved(ctx, parent, signal, touched, { repo, task: task + (typed.schema ? outputBrief(typed.schema) : ''), title, engine, effort, model, schema: typed.schema }) } finally { const n = (starting.get(parent.id) ?? 1) - 1; if (n > 0) starting.set(parent.id, n); else starting.delete(parent.id) }
+  try { return await startReserved(ctx, parent, signal, touched, { repo, task: task + (typed.schema ? outputBrief(typed.schema) : ''), title, engine, effort, model, schema: typed.schema, target }) } finally { const n = (starting.get(parent.id) ?? 1) - 1; if (n > 0) starting.set(parent.id, n); else starting.delete(parent.id) }
 }
 
 /** The rest of a start, with its slot already held by start(). */
-async function startReserved(ctx: Ctx, parent: Rec, signal: AbortSignal, touched: { id?: string }, o: { repo: NonNullable<ReturnType<typeof repoOf>>; task: string; title?: string; engine: CodeEngineId; effort: Rec['effort']; model?: string; schema?: Record<string, unknown> }): Promise<string> {
-  const { repo, task, title, engine, effort, model } = o
+async function startReserved(ctx: Ctx, parent: Rec, signal: AbortSignal, touched: { id?: string }, o: { repo: NonNullable<ReturnType<typeof repoOf>>; task: string; title?: string; engine: CodeEngineId; effort: Rec['effort']; model?: string; schema?: Record<string, unknown>; target: Target }): Promise<string> {
+  const { repo, task, title, engine, effort, model, target } = o
+  const away = target.kind !== 'here' // its engine is checked on that computer by the start itself
   const eng = await engineView(ctx, engine)
-  if (!eng.ready) throw new Error(`Not started: ${eng.hint ?? `${eng.label} is not ready.`}`)
-  if (model && model !== 'default' && !eng.models.some((m) => m.id === model)) throw new Error(`Not started: ${eng.label} has no model "${model.slice(0, 60)}" (list_engines shows them).`)
+  if (!away && !eng.ready) throw new Error(`Not started: ${eng.hint ?? `${eng.label} is not ready.`}`)
+  if (!away && model && model !== 'default' && !eng.models.some((m) => m.id === model)) throw new Error(`Not started: ${eng.label} has no model "${model.slice(0, 60)}" (list_engines shows them).`)
   await assertAttended(ctx, parent.source, { engine } as Rec).catch((e) => { throw new Error(`Not started: ${errMsg(e)}`) }) // as for the parent's own sends
   const t = targetFor(ctx, parent)
   if (!t) throw new Error('The Bot that owns this session no longer exists.')
@@ -142,10 +153,15 @@ async function startReserved(ctx: Ctx, parent: Rec, signal: AbortSignal, touched
   if (!cur) throw new Error('This session ended while the owner was asked, so nothing started.')
   const head = (await git(cur.cwd, ['rev-parse', 'HEAD']).catch(() => '')).trim()
   if (!/^[0-9a-f]{40,64}$/.test(head)) throw new Error('Not started: this session has no commit yet. Commit first: the helper starts from your last commit.')
+  if (target.kind === 'peer') {
+    const id = await startRemote(ctx, target, cur.id, { prompt: stripForged(task) + awayNote(target.machine.label), title, engine, model: model && model !== 'default' ? model : undefined, effort })
+    ctx.audit.log('code_task_remote', cur.agentId, { session: cur.id, task: id, peer: target.peer.id })
+    return `Started helper ${id} on ${target.machine.label} (its own Tabs server). Its result comes back to you as a message when it finishes: do not poll. task_status lists it.`
+  }
   {
     const profile = cur.profile && (cur.engine ?? 'claude-code') === engine ? cur.profile.id : undefined
     const s = await create(ctx, {
-      agentId: cur.agentId, source: cur.source, origin: 'agent', repoId: cur.repoId, prompt: stripForged(task), title, engine, ...(model && model !== 'default' ? { model } : {}), effort, profile, startRef: head, delegatedBy: cur.id,
+      agentId: cur.agentId, source: cur.source, origin: 'agent', repoId: target.kind === 'daemon' ? target.repo.id : cur.repoId, ...(target.kind === 'daemon' ? { machineId: target.machine.id } : {}), prompt: stripForged(task) + (target.kind === 'daemon' ? awayNote(target.machine.label) : ''), title, engine, ...(model && model !== 'default' ? { model } : {}), effort, profile, ...(target.kind === 'daemon' ? {} : { startRef: head }), delegatedBy: cur.id,
       ...(cur.startMode ? { startMode: cur.startMode } : {}), ...(cur.bots ? { bots: cur.bots } : {}), ...(cur.tainted ? { tainted: true, ...(cur.taintSources?.length ? { taintSources: cur.taintSources } : {}) } : {}), // never broader than the parent
       parent: { agentId: cur.agentId, name: `session "${cur.title}"` },
     })
@@ -157,6 +173,8 @@ async function startReserved(ctx: Ctx, parent: Rec, signal: AbortSignal, touched
     return `Started helper ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''} on ${CODE_ENGINE_LABELS[s.engine ?? 'claude-code']}. Its result comes back to you as a message when it finishes: do not poll. task_status shows it on request.`
   }
 }
+
+const awayNote = (label: string): string => `\n\n[You run on ${label}, in that computer's own checkout of the project, not a worktree of the parent's. Only what the parent pushed is there: run git status and git log first.]`
 
 const view = (ctx: Ctx, p: Rec): View => ({
   mine: () => kids(ctx, p.id),
@@ -174,11 +192,12 @@ async function run(ctx: Ctx, parent: Rec, name: Name, args: Record<string, unkno
   switch (name) {
     case 'list_engines': return listEngines(ctx, parent)
     case 'delegate_task': return start(ctx, parent, args, signal, touched)
+    case 'continue_on_machine': return moveRequest(ctx, parent, args, signal)
     case 'task_status': {
       const w = opt(args.wait)
       if (w && w !== 'any' && w !== 'all') throw new Error('"wait" must be any or all')
       if (w) { const out = await waitFor(ctx, v, { session: args.task, timeoutSec: args.timeoutSec }, w as 'any' | 'all', signal); v.mine().forEach((c) => absorb(ctx, parent, c)); return out }
-      if (!opt(args.task)) { const all = v.mine(); all.forEach((c) => absorb(ctx, parent, c)); return v.list() }
+      if (!opt(args.task)) { const all = v.mine(); all.forEach((c) => absorb(ctx, parent, c)); return [all.length ? v.list() : '', ...(await remoteStatus(ctx, parent.id))].filter(Boolean).join('\n') || NONE }
       const c = v.pick(args.task)
       touched.id = c.id
       absorb(ctx, parent, c)
@@ -345,3 +364,37 @@ export function noteChild(ctx: Ctx, s: Rec): void {
 }
 saveWith.onSave = noteChild
 ownerStop.helpers = stopHelpers
+
+// ---- continue_on_machine: the agent asks, the owner answers a card, the move waits for the session to be idle ----
+
+const moving = new Set<string>()
+const MOVE_WAIT_MS = 10 * 60_000
+async function moveRequest(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
+  const want = need(args.machine, 'machine').toLowerCase()
+  const m = listCodeMachines(ctx).machines.find((x) => x.id.toLowerCase() === want || x.label.toLowerCase() === want)
+  if (!m) throw new Error(`No computer "${want.slice(0, 60)}" (list_engines names them).`)
+  const clone = args.clone === true
+  const why = opt(args.reason)?.slice(0, 300)
+  const t = targetFor(ctx, parent)
+  if (!t) throw new Error('The Bot that owns this session no longer exists.')
+  const bad = moveProblem(ctx, { ...parent, state: 'idle' } as Rec) // the session is mid-turn now (this call): only the rest of the checks
+  if (bad && !bad.startsWith('Wait until')) throw new Error(`Not moved: ${bad}`)
+  if (moving.has(parent.id)) throw new Error('A move of this session is already waiting.')
+  const g = await ctx.gate.ask({
+    t: { ...t, mSessionId: `code:${parent.id}` }, surface: 'writes', toolName: 'continue_on_machine', toolUseId: uid(), toolEntryId: uid(), input: { machine: m.id, clone },
+    title: `${engineLabel(parent)}: move session to ${m.label}`, summary: `Session "${parent.title}" asks to continue on ${m.label}${why ? `: ${why}` : ''}`,
+    detail: `Its conversation summary, unpushed commits, uncommitted edits and new files (up to 10,000 files, 44 MiB) go to ${m.label}'s Tabs server and start a new session in a new worktree there. This copy stays here, read-only.${clone ? ` ${m.label} may clone the project if it has no copy.` : ''}\n\nThe reason below was written by a coding agent, not by you.\n\n${why ?? '(none given)'}`,
+    signal, source: 'agent', strict: true, force: true, chatRule: false, grant: false, run: parent.id,
+  })
+  if (!g.ok) throw new Error(`Not moved: ${g.reason}`)
+  moving.add(parent.id)
+  const t0 = Date.now()
+  const tick = (): void => {
+    const s = sessions(ctx).get(parent.id)
+    if (!s || Date.now() - t0 > MOVE_WAIT_MS) { moving.delete(parent.id); return }
+    if (s.state !== 'idle' && !['stopped', 'failed'].includes(s.state)) return void setTimeout(tick, 2000).unref()
+    void continueOnMachine(ctx, parent.id, { target: m.id, clone }, 'agent').catch((e) => { addEvent(ctx, parent.id, { kind: 'note', text: `The move to ${m.label} did not happen: ${errMsg(e).slice(0, 200)}`, from: 'system' }) }).finally(() => moving.delete(parent.id))
+  }
+  setTimeout(tick, 2000).unref()
+  return `The owner approved. End your turn now: the session moves to ${m.label} as soon as it is idle (it waits up to 10 minutes). Do not make further changes.`
+}

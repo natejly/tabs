@@ -1,11 +1,23 @@
 import { app, ipcMain, Menu, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { APP_CHORDS, setActiveChords } from '../shared/appChords'
-import { remapAccelerators, toAccelerator, type MenuTpl } from './menuLogic'
+import { localizeMenu, remapAccelerators, toAccelerator, type MenuTpl } from './menuLogic'
+import { t } from '../shared/i18n'
 import { menuTpl } from './menuTpl'
 import { forwardsKey } from './webGuard'
 
 let baseMenu: MenuTpl[] | null = null
 let lastMap: Record<string, string | null> = {}
+/** Builds the menu bar from the English base tree: the owner's rebound keys, then the interface language. */
+function setMenu(map: Record<string, string | null>): void {
+  if (baseMenu) Menu.setApplicationMenu(Menu.buildFromTemplate(localizeMenu(remapAccelerators(baseMenu, map), t) as MenuItemConstructorOptions[]))
+}
+
+/** Takes the finished (English) menu tree as the base and shows it. */
+export function installMenu(tree: MenuTpl[]): void { baseMenu = tree; setMenu(lastMap) }
+
+/** The interface language changed: rebuild the menu bar in it. */
+export function relocalizeMenu(): void { setMenu(lastMap) }
+
 /** The renderer's effective chords (id -> chord, shared/keybindings.ts effective()): what a page forwards, and the keys the menu shows. */
 function applyChords(eff: Record<string, string>): void {
   setActiveChords(Object.values(eff))
@@ -18,7 +30,7 @@ function applyChords(eff: Record<string, string>): void {
   const live = Menu.getApplicationMenu()
   if (!live || (!baseMenu && !Object.keys(map).length)) return
   baseMenu ??= live.items.map(menuTpl) as MenuTpl[]
-  Menu.setApplicationMenu(Menu.buildFromTemplate(remapAccelerators(baseMenu, map) as MenuItemConstructorOptions[]))
+  setMenu(map)
 }
 
 /** Changes the menu tree (a dynamic submenu) and rebuilds the menu with the owner's rebound keys applied, so a later rebind does not bring the old tree back. */
@@ -26,7 +38,7 @@ export function patchMenu(fn: (menu: MenuTpl[]) => MenuTpl[]): void {
   const live = Menu.getApplicationMenu()
   if (!live) return
   baseMenu = fn(baseMenu ?? (live.items.map(menuTpl) as MenuTpl[]))
-  Menu.setApplicationMenu(Menu.buildFromTemplate(remapAccelerators(baseMenu, lastMap) as MenuItemConstructorOptions[]))
+  setMenu(lastMap)
 }
 
 /**
