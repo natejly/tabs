@@ -1,5 +1,6 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { modOnly } from '../lib/keynav'
+import { inWebTab, keyInput, modOnly } from '../lib/keynav'
+import { webMeaning } from '../../../shared/appChords'
 import { createElement, useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react'
 import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@boathouse/protocol'
 import { LOCK_HINT_MS, hintOn, lockHintStep } from '../lib/lockHint'
@@ -390,9 +391,11 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       if (e.defaultPrevented || !modOnly(e, mac) || e.altKey) return
       const k = e.key.toLowerCase()
       if (k === 'g') { e.preventDefault(); findAct.current(e.shiftKey ? 'prev' : 'next'); return }
+      const m = webMeaning(keyInput(e), mac, inWebTab(e.target))
+      if (m?.t === 'history') { e.preventDefault(); e.stopImmediatePropagation(); const back = (m.dir < 0) !== (document.documentElement.dir === 'rtl'); try { if (back) wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } return } // ⌘← ⌘→ (Chrome: when no field has focus; main keeps them from a field), mirrored in a right-to-left window
       if (e.shiftKey) return
       if (k === 'e') { e.preventDefault(); findAct.current('sel'); return }
-      if (e.code === 'BracketLeft' || e.code === 'BracketRight') { e.preventDefault(); try { if (e.code === 'BracketLeft') wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } // ⌘[ and ⌘]: Back and Forward
+      if (e.code === 'BracketLeft' || e.code === 'BracketRight') { e.preventDefault(); try { if ((e.code === 'BracketLeft') !== (document.documentElement.dir === 'rtl')) wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } // ⌘[ and ⌘]: Back and Forward (swapped in a right-to-left window)
       else if (k === 'l') { e.preventDefault(); openAddr() } // focuses and selects the address
       else if (k === 'r') { e.preventDefault(); try { loading ? wv.current?.stop() : wv.current?.reload() } catch { /* not ready */ } }
       else if (k === 'f') { e.preventDefault(); openFind() }
