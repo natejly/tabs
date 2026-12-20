@@ -211,6 +211,22 @@ const api: DesktopApi = {
     reveal: (id, reason) => ipcRenderer.invoke('desktop:touchidReveal', id, reason),
     authorize: (id, reason) => ipcRenderer.invoke('desktop:touchidAuthorize', id, reason),
   },
+  talk: {
+    micStatus: () => ipcRenderer.invoke('talk:micStatus'),
+    askMic: () => ipcRenderer.invoke('talk:askMic'),
+    openMicSettings: () => ipcRenderer.invoke('talk:openMicSettings'),
+    openInputSettings: () => ipcRenderer.invoke('talk:openInputSettings'),
+    say: (text, o) => ipcRenderer.invoke('talk:say', text, o),
+    sayAudio: (text, o) => ipcRenderer.invoke('talk:sayAudio', text, o),
+    stopSaying: () => ipcRenderer.invoke('talk:stopSaying'),
+    listVoices: () => ipcRenderer.invoke('talk:listVoices'),
+    pttMode: () => ipcRenderer.invoke('talk:pttMode'),
+    setPtt: (on) => ipcRenderer.invoke('talk:setPtt', on),
+    setWake: (on) => ipcRenderer.invoke('talk:setWake', on),
+    onPtt: (cb) => sub('talk:ptt', (p: unknown) => { if (p === 'down' || p === 'up') cb(p) }),
+    onWake: (cb) => sub('talk:wake', () => cb()),
+    onWakeState: (cb) => sub('talk:wake-state', (s: { armed?: unknown; reason?: unknown }) => cb({ armed: s?.armed === true, ...(typeof s?.reason === 'string' ? { reason: s.reason } : {}) })),
+  },
   meetings: {
     sck: {
       available: () => ipcRenderer.invoke('meetings:sck:available'),
