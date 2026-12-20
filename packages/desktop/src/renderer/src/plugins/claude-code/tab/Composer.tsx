@@ -39,7 +39,7 @@ import { codeApi } from '../api'
 import { useComposerStash } from '../../../components/ComposerStash'
 import { compactChipShows, compactLabel } from './compactChip'
 import { ComposerContext, useEngineFast, useSessionContext, useWidth } from './ComposerContext'
-import { compactComposer, contextStripShows, workspaceLabel } from './composerContext'
+import { compactComposer, contextStripShows, workspaceLabel } from './composerLayout'
 
 /** The permission step of a session: its own mode when the owner started it with one (then Skip permissions is offered too), else the owning Bot's three steps (the gate reads the Bot's autonomy). The chip and the narrow More menu share it. */
 function usePermission(s: CodeSession) {
@@ -313,7 +313,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     ...(enforcesAsk(s) ? [{ label: `Permission \u00b7 ${perm.label}`, sub: perm.items } satisfies MenuEntry] : []),
     ...(fastOk && s.live ? [{ label: `Speed \u00b7 ${s.fast ? 'Fast' : 'Standard'}`, sub: [{ label: 'Standard', checked: !s.fast, onSelect: () => void tabApi.setModel(s.id, { fast: false }).catch((e) => setGit({ text: errText(e), error: true })) }, { label: 'Fast', checked: !!s.fast, onSelect: () => void tabApi.setModel(s.id, { fast: true }).catch((e) => setGit({ text: errText(e), error: true })) }] } satisfies MenuEntry] : []),
     ...(compactChip ? [{ label: compactLabel(s.context?.tokens ?? 0), checked: compactFirst, desc: 'Compact the conversation before the next send', onSelect: () => setCompactFirst((v) => !v) } satisfies MenuEntry] : []),
-    ...(stripOn && sctx.d ? ['sep' as const, { label: `Host \u00b7 ${s.machineLabel ?? sctx.d.machine}`, disabled: true } satisfies MenuEntry, { label: `Workspace \u00b7 ${workspaceLabel(s, sctx.d.worktree)}`, disabled: true } satisfies MenuEntry] : []),
+    ...(stripOn && sctx.d ? ['sep' as const, { label: `Host \u00b7 ${s.machineLabel ?? sctx.d.machine}`, disabled: true, onSelect: () => undefined } satisfies MenuEntry, { label: `Workspace \u00b7 ${workspaceLabel(s, sctx.d.worktree)}`, disabled: true, onSelect: () => undefined } satisfies MenuEntry] : []),
   ]
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
