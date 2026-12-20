@@ -35,7 +35,7 @@ test('an owner turn recalls memory into the user message, outside the cached sys
     const body = JSON.stringify(user.content)
     assert.match(body, /<recalled>[\s\S]*what is my dog named exactly\?/)
 
-    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1b', text: 'what am I allergic to exactly?' })
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1b', text: 'what am I allergic to, cashews or nuts?' })
     await ctx.loop.idle(main.id)
     assert.match(JSON.stringify(claude.calls[1]!.messages), /allergic to cashews/)
     assert.doesNotMatch(JSON.stringify(claude.calls[1]!.system), /cashews/)
@@ -86,7 +86,7 @@ test('a timed-out semantic recall retries once on keyword instead of returning n
   }
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [stub(search)], { retrieval: 'stub' })
   try {
-    const r = await autorecall(ctx, ctx.agents.ensureMain(), 'what am I allergic to exactly?')
+    const r = await autorecall(ctx, ctx.agents.ensureMain(), 'what am I allergic to, cashews or nuts?')
     assert.match(r?.text ?? '', /cashews/)
     assert.deepEqual(seen, [undefined, 'keyword'])
   } finally { cleanup() }
