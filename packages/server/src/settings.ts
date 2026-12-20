@@ -71,6 +71,7 @@ const patchSchema = z
     pauseWhenLocked: z.boolean(),
     pauseWhenLowPower: z.boolean(),
     searchEngine: z.enum(SEARCH_ENGINES.map((e) => e.id) as [SearchEngineId, ...SearchEngineId[]]),
+    browserZoom: z.number().int().min(25).max(500),
     messageBubbles: z.enum(['auto', 'on', 'off']),
     showBotToolCalls: z.boolean(),
     showCodeToolCalls: z.boolean(),
@@ -306,6 +307,7 @@ export class SettingsStore {
       powerProfile: s.powerProfile === 'battery' || s.powerProfile === 'performance' ? s.powerProfile : 'balanced',
       pauseWhenLocked: s.pauseWhenLocked !== false,
       pauseWhenLowPower: s.pauseWhenLowPower !== false,
+      browserZoom: Math.min(500, Math.max(25, Math.round(Number(s.browserZoom) || DEFAULT_SETTINGS.browserZoom))),
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) !== false, // one `showToolCalls` switch used to cover both surfaces
       showCodeToolCalls: (s.showCodeToolCalls ?? s.showToolCalls) !== false,
