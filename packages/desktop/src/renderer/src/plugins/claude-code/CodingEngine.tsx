@@ -5,6 +5,7 @@ import { api, ApiError, errText } from '../../api'
 import { tabApi } from './tab/api'
 import { modelChoices } from './tab/claude'
 import { SettingRow } from '../../pages/settingRow'
+import { Switch } from '../../ui'
 
 /** Which CLI runs a Bot's coding sessions by default (Models > Coding agents). The only place the default is set. */
 export function CodingEngine() {
@@ -30,6 +31,15 @@ export function CodingEngine() {
       </SettingRow>
       <SettingRow label="Effort in the model chip" setting="models.coding-effort-display" desc="Show the effort as its name or as level bars.">
         {(id) => <select id={id} value={settings.codeEffortDisplay} onChange={(e) => void patchSettings({ codeEffortDisplay: e.target.value as 'label' | 'bars' })}><option value="label">Name</option><option value="bars">Bars</option></select>}
+      </SettingRow>
+      <SettingRow label="Terminal text size" setting="models.terminal-font-size" desc="Text size of the terminals, 8 to 20 pixels.">
+        {(id) => <select id={id} value={settings.terminalFontSize} onChange={(e) => void patchSettings({ terminalFontSize: Number(e.target.value) })}>{Array.from({ length: 13 }, (_, i) => i + 8).map((n) => <option key={n} value={n}>{n} px</option>)}</select>}
+      </SettingRow>
+      <SettingRow label="Confirm closing a terminal" setting="models.terminal-confirm-close" desc="Ask first: closing stops what runs in the terminal and clears its history.">
+        {() => <Switch label="Confirm closing a terminal" checked={settings.terminalConfirmClose} onChange={(v) => void patchSettings({ terminalConfirmClose: v })} />}
+      </SettingRow>
+      <SettingRow label="Terminal screen-reader mode" setting="models.terminal-screen-reader" desc="Lets a screen reader read the terminal's rows, the current line and the caret.">
+        {() => <Switch label="Terminal screen-reader mode" checked={settings.terminalScreenReader} onChange={(v) => void patchSettings({ terminalScreenReader: v })} />}
       </SettingRow>
       <SettingRow label="Fallback coding model" setting="models.coding-fallback" desc="New coding sessions start on this model while their plan is out of usage.">
         {(id) => <select id={id} value={settings.codeFallbackModel} onChange={(e) => void patchSettings({ codeFallbackModel: e.target.value })}><option value="">None</option>{[...new Set([...models.map((m) => m.id), ...(settings.codeFallbackModel ? [settings.codeFallbackModel] : [])])].map((m) => <option key={m} value={m}>{models.find((x) => x.id === m)?.label ?? m}</option>)}</select>}
