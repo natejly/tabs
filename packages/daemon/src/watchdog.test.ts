@@ -45,8 +45,8 @@ test('startWatchdog: one helper in its own session; BOATHOUSE_DAEMON_NO_WATCHDOG
   const w = startWatchdog({ env: { ...process.env, BOATHOUSE_DAEMON_NO_WATCHDOG: '' } })
   try {
     assert.ok(w.pid)
-    const sid = execFileSync('ps', ['-o', 'sid=', '-p', String(w.pid)], { encoding: 'utf8' }).trim()
-    assert.equal(sid, String(w.pid), 'its own session leader: immune to the daemon\'s process group signals')
+    const stat = execFileSync('ps', ['-o', 'stat=', '-p', String(w.pid)], { encoding: 'utf8' }).trim() // sid is procps only; the s state flag (session leader) is in procps and BSD ps
+    assert.match(stat, /s/, 'its own session leader: immune to the daemon\'s process group signals')
     const c = sleeper(); w.track('x', c.pid!, c.pid!, processIdentity(c.pid!)!); w.untrack('x')
   } finally { if (w.pid) process.kill(w.pid, 'SIGKILL') }
   assert.equal(startWatchdog({ env: { ...process.env, BOATHOUSE_DAEMON_NO_WATCHDOG: '1' } }).pid, undefined)
