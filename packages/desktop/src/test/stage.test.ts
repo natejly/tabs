@@ -202,7 +202,7 @@ test('Focus page: full toggles, shows the Stage, and ends when the Stage hides o
   assert.equal(s.shown, false)
   const alone = run([{ t: 'full', on: true }]) // from nothing: the Stage opens (empty), the chat strips
   assert.equal(alone.shown, true)
-  assert.equal(saveAndLoadFull(alone), false) // never persisted
+  assert.equal(saveAndLoadFull(alone), true) // a maximized panel comes back after a restart (T3 saves it per thread; P102)
 })
 
 function saveAndLoadFull(s: StageState): boolean {
