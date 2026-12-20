@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 // "Done" must hide ~4s after the plan finishes even when the card is updated again inside that window (a cancelled step changes the count).
@@ -20,7 +20,7 @@ test('Done hides on time when the plan card changes again inside the window', as
   const box = page.getByRole('textbox', { name: 'Message' })
   for (let i = 0; i < 4; i++) {
     await box.fill('harden dock'); await box.press('Enter')
-    if (await page.locator('.bubble.user', { hasText: 'harden dock' }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
+    if (await page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: 'harden dock' }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
   }
   const dock = page.locator('.sp-dock')
   await expect(dock).toHaveAttribute('data-state', 'done', { timeout: 25_000 })

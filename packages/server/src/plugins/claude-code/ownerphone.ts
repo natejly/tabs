@@ -18,3 +18,6 @@ export const ownerOrReviewPhone = (ctx: Ctx, c: { get(k: string): unknown; json(
   if (ctx.settings.pluginSetting('claude-code', 'phoneReview') !== true) return c.json({ error: 'Turn on "Let a paired phone review code" in Claude Code settings to read diffs and files here' }, 403)
   return ownerOrPhone(ctx, c)
 }
+
+/** Who is asking: `owner`, `device`, ... (for the audit line of a route a phone may also use). */
+export const principalKind = (c: { get(k: string): unknown }): string | undefined => (c.get('principal') as { kind: string } | undefined)?.kind

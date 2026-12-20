@@ -1,6 +1,6 @@
 import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, resolveTheme, setCustomThemes, themeById, themeCssBlocked, type CustomTheme, type Settings, type ThemeDef } from '@boathouse/protocol'
 
-type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'htmlPreviewWidth' | 'separateFonts' | 'promptFontSize' | 'codeFontSize' | 'promptFontFamily' | 'codeFontFamily' | 'terminalFontFamily' | 'fontSmoothing' | 'codeWordWrap' | 'panelAnimation'>
+type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'contrast' | 'htmlPreviewWidth' | 'separateFonts' | 'promptFontSize' | 'codeFontSize' | 'promptFontFamily' | 'codeFontFamily' | 'terminalFontFamily' | 'fontSmoothing' | 'codeWordWrap' | 'panelAnimation'>
 
 const SYS = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif"
 const INTER = `'Inter', ${SYS}` // the stylesheet's default --font (bundled variable woff2)
@@ -57,7 +57,29 @@ export function appearanceVars(s: Partial<Look>, def: ThemeDef): Record<string, 
   if (pw) v['--preview-w'] = pw
   if (s.panelAnimation !== undefined && Number(s.panelAnimation) !== 200) v['--panel-ms'] = `${Math.min(400, Math.max(0, Math.round(Number(s.panelAnimation)) || 0))}ms` // motion.css derives --dur-panel and --dur-exit from it
   Object.assign(v, typographyVars(s))
+  Object.assign(v, contrastVars(def, v, s.contrast))
   return v
+}
+
+const hexRgb = (h: string): [number, number, number] | undefined => (/^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number] : undefined)
+/** `a` moved `t` (0-1) of the way to `b`; either not a #rrggbb colour leaves `a` as it is. */
+export function blend(a: string, b: string, t: number): string {
+  const x = hexRgb(a), y = hexRgb(b)
+  return x && y ? '#' + x.map((c, i) => Math.round(c + (y[i]! - c) * t).toString(16).padStart(2, '0')).join('') : a
+}
+/**
+ * Settings > Appearance > Contrast (50-200, default 100 = the theme as designed). Above 100 secondary text moves toward the text colour and borders toward it too (less far); below 100 they move toward the background (at most 40%).
+ * Only tokens that carry text and lines change, never surfaces, so it works the same with Liquid Glass on or off. `v` is the vars so far (--control-border is derived, not a theme token).
+ */
+export function contrastVars(def: ThemeDef, v: Record<string, string>, pct: number | undefined): Record<string, string> {
+  const p = Math.min(200, Math.max(50, Math.round(Number(pct)) || 100))
+  if (p === 100) return {}
+  const up = p > 100
+  const k = up ? (p - 100) / 100 : ((100 - p) / 50) * 0.4
+  const to = up ? def.t.text : def.t.bg
+  const out: Record<string, string> = {}
+  for (const [name, own, w] of [['--text-2', def.t.text2, 1], ['--text-3', def.t.text3, 1], ['--border', def.t.border, 0.6], ['--border-strong', def.t.borderStrong, 0.6], ['--control-border', v['--control-border'] ?? def.t.borderStrong, 0.6]] as const) out[name] = blend(own, to, k * w)
+  return out
 }
 
 /** Typography: the code font (which the terminal shares unless Separate fonts is on), prompt and code sizes. Only what differs from the stylesheet's own values. */

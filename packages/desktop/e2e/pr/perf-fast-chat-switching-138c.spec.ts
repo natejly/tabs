@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -15,14 +15,14 @@ test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 async function open(page: Page, name: string) {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
 }
 
 test('switching back shows the reply that finished while the chat was hidden, without a ticket or events round trip', async ({ page }) => {
   await open(page, 'Bot 03')
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill('perf138c stream'); await box.press('Enter')
-  await expect(page.locator('.transcript .msg-user').last()).toContainText('perf138c stream')
+  await expect(page.locator(`${SHOWN_CHAT} .transcript .msg-user`).last()).toContainText('perf138c stream')
   await open(page, 'Bot 04') // Bot 03 is now hidden (kept alive) while its reply streams
   // Let it finish on the server, then hold every new stream/ticket request so only the cache can supply the text.
   await page.waitForTimeout(6000)
@@ -35,5 +35,5 @@ test('switching back shows the reply that finished while the chat was hidden, wi
     }
   })
   await open(page, 'Bot 03')
-  await expect(page.locator('.transcript').filter({ hasText: MARKER })).toBeVisible({ timeout: 1500 })
+  await expect(page.locator(`${SHOWN_CHAT} .transcript`).filter({ hasText: MARKER })).toBeVisible({ timeout: 1500 })
 })
