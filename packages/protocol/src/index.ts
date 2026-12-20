@@ -1,6 +1,7 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 import type { BadgeId, BladePattern } from './botid.js'
 import type { AccentId, ThemeSetting } from './themes.js'
+import type { CustomTheme } from './customThemes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 import type { MissionView } from './missions.js'
@@ -190,6 +191,8 @@ export interface Settings {
   /** The themes System mode uses: the light one while the OS is light, the dark one while it is dark (a theme with that base). */
   themeLight: string
   themeDark: string
+  /** Themes the owner made or imported (Settings > Appearance > Create theme). Their ids (`custom-...`) are valid theme, themeLight and themeDark values. */
+  customThemes: CustomTheme[]
   /** Liquid Glass: frosted, reflective chrome (html.glass). Off keeps the classic look untouched. */
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
@@ -620,6 +623,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   themeLight: 'light',
   themeDark: 'dark',
+  customThemes: [],
   liquidGlass: true,
   glassOpacity: 80,
   panelAnimation: 200,
@@ -2884,6 +2888,7 @@ export function isWidgetUrl(raw: unknown): raw is string {
 export * from './botid.js'
 export * from './shortcuts.js'
 export * from './themes.js'
+export * from './customThemes.js'
 export * from './avatar.js'
 export * from './archetypes.js'
 export * from './noreply/noReply.js'

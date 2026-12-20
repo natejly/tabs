@@ -28,3 +28,12 @@ test('listDrafts: only the prefix, newest edit first, blanks left out; subscribe
   assert.equal(n, 1)
   assert.deepEqual(listDrafts('code:').map((d) => d.id), ['3', '1'])
 })
+
+test('a draft written by another window is kept, not overwritten, by this one', () => {
+  resetDraftsCache()
+  setDraft('p', 'mine')
+  store.set('boathouse.drafts', JSON.stringify({ ...JSON.parse(store.get('boathouse.drafts')!), q: 'other window' })) // a pop-out wrote q
+  setDraft('p', 'mine2')
+  assert.equal(getDraft('q'), 'other window')
+  assert.equal(getDraft('p'), 'mine2')
+})
