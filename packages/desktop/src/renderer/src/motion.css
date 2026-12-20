@@ -25,8 +25,8 @@
   --dur-tile: 180ms;
 
   /* Panels (sidebar, Stage) and exits. Layout changes land at once; only transform/opacity move. --ease-in is for exits. */
-  --dur-panel: 200ms;
-  --dur-exit: 150ms;
+  --dur-panel: var(--panel-ms, 200ms); /* Settings > Appearance > Panel animations sets --panel-ms; the reduced-motion block below still wins */
+  --dur-exit: calc(var(--panel-ms, 200ms) * 0.75);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --shift-panel: 32px;
 

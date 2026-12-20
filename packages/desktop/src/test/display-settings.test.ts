@@ -11,7 +11,7 @@ import { shownPercent } from '../renderer/src/lib/planBars'
 const at = new Date(2026, 0, 5, 15, 4).getTime()
 
 test('typography: defaults emit nothing, picks map to vars, terminal shares the code font unless separate', () => {
-  assert.deepEqual(typographyVars({ promptFontSize: 15, codeFontSize: 13, panelAnimationMs: 200, separateFonts: false }), {})
+  assert.deepEqual(typographyVars({ promptFontSize: 15, codeFontSize: 13, separateFonts: false }), {})
   const v = typographyVars({ codeFontFamily: 'Fira Code', promptFontSize: 18, codeFontSize: 11 })
   assert.equal(v['--mono'], "'Fira Code', monospace")
   assert.equal(v['--term-mono'], v['--mono'])
@@ -19,7 +19,6 @@ test('typography: defaults emit nothing, picks map to vars, terminal shares the 
   assert.ok(!('--prompt-font' in v))
   const sep = typographyVars({ separateFonts: true, codeFontFamily: 'Menlo', terminalFontFamily: 'Monaco', promptFontFamily: 'Georgia' })
   assert.equal(sep['--term-mono'], "'Monaco', monospace"); assert.equal(sep['--prompt-font'], "'Georgia', sans-serif")
-  assert.equal(typographyVars({ panelAnimationMs: 0 })['--dur-panel'], '0.01ms')
 })
 
 test('chat and preview width presets', () => {

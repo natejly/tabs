@@ -191,6 +191,16 @@ export interface Settings {
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
   glassOpacity: number
+  /** Panel animations: how long the sidebar and Stage take to slide in or out, 0..400 ms (200 = default). Reduced motion still wins. */
+  panelAnimation: number
+  /** Voice page: transcribe while recording so the text is ready sooner. */
+  voiceStreaming: boolean
+  /** Voice page: where local speech recognition runs. `auto` uses the GPU and falls back to the CPU after one GPU error. */
+  voiceDevice: VoiceDevice
+  /** Voice page: how long the speech model stays in memory while idle. */
+  voiceIdleUnload: VoiceIdleUnload
+  /** Voice page: the dictation language, `auto` to detect it (the English-only models always use English). */
+  voiceLanguage: string
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | AccentId
@@ -220,8 +230,6 @@ export interface Settings {
   fontSmoothing: boolean
   /** Wrap long lines in code blocks, diffs and file previews by default. */
   codeWordWrap: boolean
-  /** Duration of the side panel's open/close motion in ms, 0..400 (200 is the look before this setting; 0 = none; always none under the OS's reduced motion). */
-  panelAnimationMs: number
   /** Ask before deleting a Bot or a crew from the sidebar menu. */
   confirmDelete: boolean
   /** Mark a development or nightly build: the window artwork, a version pill, or nothing. */
@@ -595,6 +603,11 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   liquidGlass: true,
   glassOpacity: 80,
+  panelAnimation: 200,
+  voiceStreaming: true,
+  voiceDevice: 'auto',
+  voiceIdleUnload: '10m',
+  voiceLanguage: 'auto',
   fontFamily: 'system',
   density: 'default',
   accent: 'default',
@@ -613,7 +626,6 @@ export const DEFAULT_SETTINGS: Settings = {
   terminalFontFamily: '',
   fontSmoothing: true,
   codeWordWrap: false,
-  panelAnimationMs: 200,
   confirmDelete: true,
   envBadge: 'pill',
   sharedPanelWidth: false,
@@ -1247,6 +1259,8 @@ export interface TailscaleStatus { installed: boolean; connected: boolean; selfD
   /** Serve must be enabled on the tailnet at this URL (set by `tailscaleServe` only). */
   enableUrl?: string }
 /** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. */
+/** What Settings > About shows about the `tabs` launcher. */
+export interface CliCommandStatus { /** This build has the command inside it. */ available: boolean; /** The launcher runs on the system's Node, and none is on PATH. */ needsNode: boolean; installed: boolean; current: boolean; path: string; onPath: boolean; shadowedBy?: string; foreign?: boolean }
 export interface BindStatus { hosts: string[]; tailnetIp?: string; restartRequired?: boolean }
 
 /** IPv4 inside 100.64.0.0/10. A leading `::ffff:` (the socket form of a mapped address) counts. */
@@ -2037,6 +2051,22 @@ export type SitePermKind = 'camera' | 'microphone' | 'geolocation' | 'notificati
 export type SitePermDecision = 'allow' | 'block'
 /** Origin (`https://example.com`, `http://localhost:3000`) -> one remembered decision per permission. */
 export type SitePermissions = Record<string, Partial<Record<SitePermKind, SitePermDecision>>>
+export const VOICE_DEVICES = ['auto', 'gpu', 'cpu'] as const
+export type VoiceDevice = (typeof VOICE_DEVICES)[number]
+export const VOICE_IDLE_UNLOADS = ['never', 'now', '2m', '5m', '10m', '15m', '1h'] as const
+export type VoiceIdleUnload = (typeof VOICE_IDLE_UNLOADS)[number]
+/** Dictation languages the Voice page offers (whisper's ISO codes; `auto` detects). */
+export const VOICE_LANGUAGES = [['auto', 'Auto-detect'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['nl', 'Dutch'], ['pl', 'Polish'], ['ru', 'Russian'], ['uk', 'Ukrainian'], ['tr', 'Turkish'], ['ar', 'Arabic'], ['hi', 'Hindi'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese'], ['sv', 'Swedish'], ['da', 'Danish'], ['fi', 'Finnish'], ['no', 'Norwegian'], ['cs', 'Czech'], ['el', 'Greek'], ['he', 'Hebrew'], ['id', 'Indonesian'], ['vi', 'Vietnamese']] as const
+/** `GET /api/voice`: can the composer dictate, and how. */
+export interface VoiceInfo {
+  dictation: { available: boolean; reason?: 'no_key' | 'not_installed' }
+  transcriber: { chosen: string; effective?: string; openaiReady: boolean; fallback?: boolean }
+  local: LocalWhisperStatus
+  streaming: boolean
+  language: string
+}
+/** A model file already on this Mac that "Use existing" can link. */
+export interface ExistingModel { id: string; path: string; mb: number; source: string }
 export interface LocalWhisperStatus {
   /** whisper-cli path, null = not installed */
   binary: string | null
@@ -2046,7 +2076,9 @@ export interface LocalWhisperStatus {
   model: string
   /** binary && chosen model file present */
   ready: boolean
-  models: { id: string; label: string; mb: number; ready: boolean }[]
+  models: { id: string; label: string; mb: number; ready: boolean; lang: 'en' | 'multi'; linked?: boolean }[]
+  /** The speech model is held in memory right now. */
+  loaded?: boolean
   installing?: boolean
   download?: { model: string; received: number; total: number | null }
   /** last install/download failure, plain sentence */
@@ -2205,6 +2237,8 @@ export interface DesktopApi {
   getDevMode(): Promise<boolean>
   /** The app's version (app.getVersion()). */
   appVersion?(): Promise<string>
+  /** The `tabs` command line launcher (Settings > About). Missing outside the desktop app. */
+  cliCommand?: { status(): Promise<CliCommandStatus>; install(): Promise<{ ok: boolean; error?: string; path?: string }>; uninstall(): Promise<{ ok: boolean; path: string }>; addToPath(): Promise<{ ok: boolean; error?: string; file?: string; changed?: boolean }> }
   setDevMode(on: boolean): Promise<void>
   /** Thin-client mode: with a remote active, never start or fall back to the local server. */
   getRemoteOnly?(): Promise<boolean>
@@ -2287,8 +2321,19 @@ export interface DesktopApi {
     /** true/false = the owner chose (remembered); 'once' = allowed this time only (Allow this time); null = closed without choosing (denied once, not remembered). */
     permissionAnswer(reqId: string, allow: boolean | 'once' | null): Promise<void>
     /** Clears the cookies, storage and cache the owner's browser holds for one site (site-info bubble). */
-    clearSiteData(origin: string): Promise<void>
+    clearSiteData(origin: string, profile?: string): Promise<void>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
+  }
+  /** Browser profiles (main/webProfiles.ts): the named ones and which one new tabs open in. Default and Private are built in and not in `list`. */
+  webProfiles?: {
+    list(): Promise<{ list: { id: string; name: string }[]; def: string }>
+    add(name: string): Promise<{ ok: true; id: string } | { ok: false; error: string }>
+    rename(id: string, name: string): Promise<{ ok: boolean; error?: string }>
+    setDefault(id: string): Promise<{ ok: boolean; error?: string }>
+    remove(id: string): Promise<{ ok: boolean; error?: string }>
+    /** Cookies, storage and cache of one profile (`default`, `private` or a named id). */
+    clear(id: string): Promise<{ ok: boolean; error?: string }>
+    onChange(cb: (p: { list: { id: string; name: string }[]; def: string }) => void): () => void
   }
   /** The owner's Browser downloads (main/downloads.ts). Owner window only: a Bot has no way to list, open or reveal these. Rows carry no file path; every action names an id and main resolves it. */
   downloads?: {
@@ -2345,7 +2390,7 @@ export interface DesktopApi {
     /** Browsers found on this Mac that can be imported from. */
     sources(): Promise<OwnerSource[]>
     profiles(source?: BrowserSourceId): Promise<OwnerProfile[]>
-    run(profile: string, want: OwnerWant, source?: BrowserSourceId): Promise<{ ok: true; counts: OwnerCounts; skipped: number } | { ok: false; error: string }>
+    run(profile: string, want: OwnerWant, source?: BrowserSourceId, into?: string): Promise<{ ok: true; counts: OwnerCounts; skipped: number } | { ok: false; error: string }>
     onProgress(cb: (step: keyof OwnerWant) => void): () => void
     status(): Promise<OwnerCounts & { importedAt: number }>
     removeAll(): Promise<void>
