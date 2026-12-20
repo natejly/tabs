@@ -2,12 +2,15 @@
 // ponytail: no ${VAR} expansion, aliases, functions, here-docs or process substitution; $(...) is paren-counted without quote awareness. Wrapper operands that cannot be read fail closed (see peel); interpreters and script files are out of reach (docs/security/command-limits-2026-12-20.md).
 
 /** Tokenise into simple commands (argv lists); quotes are removed, $(...) and backticks are parsed as their own commands. */
-export const parse = (s: string): string[][] => {
-  const out: string[][] = []
-  let cur: string[] = [], w = '', has = false
+/** One simple command; `from` = the simple command whose output pipes into it, `dyn` = a $(...) or backtick sits in it (its words are not all literal). */
+export type Argv = string[] & { from?: Argv; dyn?: boolean }
+export const parse = (s: string): Argv[] => {
+  const out: Argv[] = []
+  let cur: Argv = [], w = '', has = false, last: Argv | undefined, pipeNext = false
   const word = () => { if (has) cur.push(w); w = ''; has = false }
-  const cmd = () => { word(); if (cur.length) out.push(cur); cur = [] }
+  const cmd = () => { word(); if (cur.length) { if (pipeNext && last) cur.from = last; pipeNext = false; out.push(cur); last = cur }; cur = [] }
   const subst = (i: number, close: string): number => {
+    cur.dyn = true
     let d = 1, j = i
     for (; j < s.length; j++) {
       if (close === '`') { if (s[j] === '\\') j++; else if (s[j] === '`') break }
@@ -45,7 +48,7 @@ export const parse = (s: string): string[][] => {
     else if (c === '`') { has = true; i = subst(i + 1, '`') }
     else if (c === '#' && !has) { while (i < s.length && s[i] !== '\n') i++ }
     else if (c === '&' && (/[<>]$/.test(w) || s[i + 1] === '>') && s[i + 1] !== '&') { w += c; has = true; i++ } // `2>&1`, `>&2`, `&>f`: redirect words, not a background `&`
-    else if (';&|\n()'.includes(c)) { cmd(); i++ }
+    else if (';&|\n()'.includes(c)) { cmd(); pipeNext = c === '|' && s[i + 1] !== '|' && s[i - 1] !== '|' && !!last; i++ }
     else if ((c === '{' || c === '}') && !has && (i + 1 >= s.length || /[\s;]/.test(s[i + 1]))) { cmd(); i++ }
     else if (/\s/.test(c)) { word(); i++ }
     else { w += c; has = true; i++ }
@@ -117,7 +120,7 @@ export const WRAPPERS: Record<string, { val?: RegExp; pos?: number; plain: boole
 const G_NAMES = ['timeout', 'nice', 'env', 'stdbuf', 'nohup', 'xargs', 'time', 'command']
 for (const k of G_NAMES) WRAPPERS[`g${k}`] = WRAPPERS[k]! // Homebrew coreutils and findutils spell these with a g
 /** Programs that run a command line whose grammar peel does not read (su -c, chroot dir cmd, parallel :::...): the inner command is never known, so they are opaque and peel reports them unsure. */
-export const OPAQUE_RUNNERS = ['su', 'pkexec', 'runuser', 'script', 'strace', 'parallel', 'unshare', 'nsenter', 'chroot', 'systemd-run', 'sandbox-exec', 'ssh']
+export const OPAQUE_RUNNERS = ['su', 'pkexec', 'runuser', 'script', 'strace', 'parallel', 'unshare', 'nsenter', 'chroot', 'systemd-run', 'sandbox-exec', 'ssh', 'entr']
 for (const k of OPAQUE_RUNNERS) WRAPPERS[k] = { plain: false }
 /** Shell keywords that can stand in front of a command (`then rm -rf ~`, `! rm x`, `do ...`, `{ ...`): the command after them is what runs. `time` is a wrapper, not listed. */
 const SHELL_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', 'coproc', '{', '}'])
@@ -144,7 +147,8 @@ export function peel(argv: string[], names?: ReadonlySet<string>): Peeled {
   const a = [...argv], wraps: string[] = [], envs: string[] = []
   let envUnsafe = false
   const out = (extra: Partial<Peeled> = {}): Peeled => ({ rest: a, wraps, envs, ...(envUnsafe ? { envUnsafe: true as const } : {}), ...extra })
-  for (;;) {
+  for (let depth = 0; ; depth++) {
+    if (depth > 12) return out({ unsure: 'wrappers nested too deep' }) // a fixed point not reached: fail closed
     while (a.length && (ASSIGN.test(a[0]) || SHELL_KEYWORDS.has(a[0]))) { if (SHELL_KEYWORDS.has(a[0])) a.shift(); else envs.push(a.shift()!) }
     const w0 = a.length ? base(a[0]).toLowerCase() : ''
     const w = G_NAMES.some((k) => w0 === `g${k}`) ? w0.slice(1) : w0 // gtimeout is timeout
@@ -188,23 +192,26 @@ export function peel(argv: string[], names?: ReadonlySet<string>): Peeled {
         }
       }
     }
-  }
-  if (wraps.some((x) => base(x).toLowerCase() === 'watch') && a.length === 1 && /\s/.test(a[0])) { // watch hands its command to `sh -c`
-    const cmds = parse(a[0])
-    if (cmds.length !== 1) return out({ unsure: 'watch' })
-    a.splice(0, 1, ...cmds[0])
+    if (w === 'watch' && a.length === 1 && /\s/.test(a[0])) { // watch hands its command to `sh -c`: its words are peeled again (`watch "nice rm -rf ~"`)
+      const cmds = parse(a[0])
+      if (cmds.length !== 1) return out({ unsure: 'watch' })
+      a.splice(0, 1, ...cmds[0])
+    }
   }
   return out()
 }
 
 /** Program and args of one simple command with redirections, VAR=x prefixes and wrappers (sudo, env, xargs...) stripped. `unsure`: the wrapper operands or the program word cannot be read, so callers treat the command as a hit. */
 const REDIR = /^(?:\d*|&)[<>]/
-export const unwrap = (argv: string[]): { name: string; args: string[]; unsure?: string } | undefined => {
+export const unwrap = (argv: Argv | string[]): { name: string; args: string[]; unsure?: string; here?: string; from?: Argv; dyn?: boolean } | undefined => {
   const a: string[] = []
+  let here: string | undefined // the text of a `<<<` here-string: a shell reading stdin runs it
   // ponytail: redirections are dropped by shape, so a quoted '>' operand is dropped too
   for (let k = 0; k < argv.length; k++) {
-    if (!REDIR.test(argv[k])) a.push(argv[k])
-    else if (/^(?:\d*|&)[<>]+&?$/.test(argv[k])) k++
+    const h = /^\d*<<<(.*)$/s.exec(argv[k])
+    if (h) here = h[1] || (k + 1 < argv.length ? argv[++k] : '')
+    else if (!REDIR.test(argv[k])) a.push(argv[k])
+    else if (/^(?:\d*|&)[<>]+[&|]?$/.test(argv[k])) k++
   }
   const p = peel(a)
   if (p.unsure) return { name: '', args: [], unsure: p.unsure }
@@ -213,7 +220,43 @@ export const unwrap = (argv: string[]): { name: string; args: string[]; unsure?:
   if (!name || /[$*?\s;&|<>()`]/.test(p.rest[0])) return { name: '', args: [], unsure: 'program word' } // `$X -rf ~`, `$(echo rm) x`, `/bin/r?`: what runs is not known
   const args = p.rest.slice(1)
   if (p.wraps.some((x) => /^g?xargs$/.test(base(x).toLowerCase()))) args.push('*') // appended paths are unknown and many: treated as a glob
-  return { name, args }
+  return { name, args, ...(here !== undefined ? { here } : {}), ...((argv as Argv).from ? { from: (argv as Argv).from } : {}), ...((argv as Argv).dyn ? { dyn: true } : {}) }
+}
+
+/** Programs that run a command of their own after a flag: find (-exec, -execdir, -ok, -okdir, ended by `;` or `{} +`), fd (-x, -X, --exec, --exec-batch: the rest of the line or `;`). One list for the floors, forge rules and the Bot computer policy. */
+const EXEC_FLAG: Record<string, RegExp> = { find: /^-(?:exec|execdir|ok|okdir)$/, fd: /^(?:-[xX]|--exec(?:-batch)?)$/, fdfind: /^(?:-[xX]|--exec(?:-batch)?)$/ }
+/** The commands a find/fd call runs, each as an argv; `open`: one has no terminator (find would refuse it: the parse is uncertain, so callers fail closed). undefined when the program is not one of these or runs nothing. */
+export const execRuns = (name: string, args: string[]): { cmds: string[][]; open: boolean } | undefined => {
+  const flag = Object.hasOwn(EXEC_FLAG, name) ? EXEC_FLAG[name] : undefined
+  if (!flag) return undefined
+  const cmds: string[][] = []
+  let open = false
+  args.forEach((x, i) => {
+    if (!flag.test(x)) return
+    const sub = args.slice(i + 1)
+    const end = name === 'find' ? sub.findIndex((y, j) => y === ';' || (y === '+' && sub[j - 1] === '{}')) : sub.indexOf(';')
+    if (end < 0 && name === 'find') open = true
+    cmds.push(end < 0 ? sub : sub.slice(0, end))
+  })
+  return cmds.length ? { cmds, open } : undefined
+}
+
+/**
+ * The program text a shell runs, when it is not an argument: `-c` script, a `<<<` here-string, or a pipe from echo/printf. `open`: that text is not literal ($, `...`, a command's output), so it cannot be judged.
+ * undefined: a script file operand, or nothing is fed to it.
+ */
+export const shellProgram = (u: { args: string[]; here?: string; from?: Argv; dyn?: boolean }): { text: string; open?: true } | undefined => {
+  const sc = shellScript(u.args)
+  if (sc !== undefined) return { text: sc }
+  const stdin = u.args.some((x) => /^-[a-zA-Z]*s[a-zA-Z]*$/.test(x))
+  const operands = u.args.filter((x, i) => !isFlag(x) && !/^[-+][oO]$/.test(u.args[i - 1] ?? '')) // `-o pipefail` is a flag value
+  if (operands.length && !stdin) return undefined
+  const lit = (t: string, dyn?: boolean) => (dyn || /[$`]/.test(t) ? { text: t, open: true as const } : { text: t })
+  if (u.here !== undefined) return lit(u.here, u.dyn)
+  if (!u.from) return undefined
+  const f = unwrap(u.from)
+  if (f && !f.unsure && (f.name === 'echo' || (f.name === 'printf' && !f.args.some((x) => x.includes('%')))) && !f.from) return lit(f.args.filter((x) => !/^-[neE]+$/.test(x)).join(f.name === 'echo' ? ' ' : ''), u.from.dyn)
+  return { text: '', open: true }
 }
 
 const HEREDOC = /^<<(-?)[ \t]*(?:'(\w+)'|"(\w+)"|\\([A-Za-z_]\w*)|([A-Za-z_]\w*))(?=[\s;&|)<>]|$)/
@@ -300,20 +343,15 @@ const check = (argv: string[]): boolean => {
   if (u.unsure) return true // fails closed: a floor hit
   const { name, args } = u
   if (SHELL_NAMES.includes(name)) {
-    const sc = shellScript(args)
-    return sc !== undefined && parse(sc).some(check)
+    const sp = shellProgram(u)
+    return !!sp && (!!sp.open || parse(sp.text).some(check))
   }
   if (name === 'eval') return parse(args.join(' ')).some(check)
+  const ex = execRuns(name, args)
+  if (ex && (ex.open || ex.cmds.some(check))) return true
   if (NAMES.has(name) || name.startsWith('mkfs')) return true
   if (name === 'rm') return rm(args)
-  if (name === 'find') {
-    if (args.includes('-delete')) return true
-    return args.some((x, i) => {
-      if (!['-exec', '-execdir', '-ok', '-okdir'].includes(x)) return false
-      const sub = args.slice(i + 1), end = sub.findIndex((y) => y === ';' || y === '+')
-      return check(end < 0 ? sub : sub.slice(0, end))
-    })
-  }
+  if (name === 'find') return args.includes('-delete')
   if (name === 'git') return git(args)
   if (name === 'dd') return args.some((x) => x.startsWith('of='))
   if (['chmod', 'chown', 'chgrp'].includes(name)) return args.some((x) => x === '--recursive' || short(x, 'R')) && args.some((x) => /^(?:\/|~|\$HOME)\/?$/.test(x))
@@ -363,16 +401,17 @@ const clobber = (argv: string[]): boolean => {
   if (u.unsure) return true // fails closed: a floor hit
   const { name, args } = u
   if (SHELL_NAMES.includes(name)) {
-    const sc = shellScript(args)
-    return sc !== undefined && clobbersFiles(sc)
+    const sp = shellProgram(u)
+    return !!sp && (!!sp.open || clobbersFiles(sp.text))
   }
   if (name === 'eval') return clobbersFiles(args.join(' '))
+  const ex = execRuns(name, args)
+  if (ex && (ex.open || ex.cmds.some(clobber))) return true
   if (name === 'rm' || name === 'unlink' || name === 'truncate') return true
   if (name === 'mv' || name === 'cp') return unlessNoClobber(args)
   if (name === 'tee') return !args.some((x) => x === '--append' || short(x, 'a'))
   if (name === 'sed' || name === 'perl') return args.some((x) => x === '--in-place' || x.startsWith('--in-place=') || (/^-[^-]/.test(x) && short(x, 'i')))
   if (name === 'ln') return args.some((x) => x === '--force' || short(x, 'f'))
-  if (name === 'find') return args.some((x, i) => ['-exec', '-execdir', '-ok', '-okdir'].includes(x) && clobber(args.slice(i + 1)))
   return false
 }
 

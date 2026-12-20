@@ -2,7 +2,7 @@ import { MIN_ROUTINE_INTERVAL_MIN, type DangerId, type Persistence } from '@boat
 import type { DB } from './db.js'
 import { kvGet, kvSet } from './db.js'
 import type { Ctx } from './ctx.js'
-import { apiMergeWrite, azInvokeWrite, gitForceOrReset, graphqlFromFile, parse, SHELL_NAMES, shellScript, stripInertHeredocs, unwrap, wordsAfter } from './destructive.js'
+import { apiMergeWrite, azInvokeWrite, execRuns, gitForceOrReset, graphqlFromFile, parse, SHELL_NAMES, shellProgram, stripInertHeredocs, unwrap, wordsAfter } from './destructive.js'
 
 export const GAP_MS = 30 * 60 * 1000
 export const CHECKIN_MS = 20 * 60 * 1000
@@ -211,13 +211,15 @@ const repoDelete = (name: string, a: string[]): boolean => {
   const verb = (groups: string[]): boolean => hasVerb(a, groups, ['delete'])
   return (name === 'gh' && verb(['repo'])) || (name === 'glab' && verb(['repo'])) || (name === 'tea' && verb(['repos', 'repo'])) || (name === 'az' && verb(['repos']))
 }
-const anyCmd = (cmd: string, hit: (name: string, a: string[]) => boolean): boolean => parse(cmd).some((argv) => {
+const anyCmd = (cmd: string, hit: (name: string, a: string[]) => boolean): boolean => parse(cmd).some((argv) => anyArgv(argv, hit))
+const anyArgv = (argv: string[], hit: (name: string, a: string[]) => boolean): boolean => {
   const u = unwrap(argv)
   if (!u) return false
   const name = u.name.toLowerCase()
-  if (SHELL_NAMES.includes(name)) { const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)); return i >= 0 && i + 1 < u.args.length && anyCmd(u.args[i + 1], hit) }
-  return name === 'eval' ? anyCmd(u.args.join(' '), hit) : hit(name, u.args)
-})
+  if (SHELL_NAMES.includes(name)) { const sp = shellProgram(u); return !!sp && anyCmd(sp.text, hit) }
+  if (name === 'eval') return anyCmd(u.args.join(' '), hit)
+  return !!execRuns(name, u.args)?.cmds.some((c) => anyArgv(c, hit)) || hit(name, u.args)
+}
 /** Is this command a merge on any forge (for the card heading, which says merge rather than force-push). */
 export const mergeHit = (cmd: string): boolean => anyCmd(cmd, mergeArgs)
 /** Is this command a repository deletion on any forge (card heading). */
@@ -225,19 +227,22 @@ export const repoDeleteHit = (cmd: string): boolean => anyCmd(cmd, repoDelete)
 
 /** A git force push (--force*, -f, +refspec) or hard reset in any simple command, through wrappers, sh -c, eval, $(...) and `\git`; shared with Claude Code's `dangerous`. */
 export function forceOrReset(cmd: string): boolean {
-  return parse(cmd).some((argv) => {
-    const u = unwrap(argv)
-    if (!u) return false
-    if (u.unsure) return true // fails closed: operands that cannot be read are a floor hit
-    const name = u.name.toLowerCase()
-    if (name === 'git') return gitForceOrReset(u.args)
-    if (mergeArgs(name, u.args) || repoDelete(name, u.args)) return true // merge is the owner's on every forge, in every form
-    if (SHELL_NAMES.includes(name)) {
-      const sc = shellScript(u.args)
-      return sc !== undefined && forceOrReset(sc)
-    }
-    return name === 'eval' && forceOrReset(u.args.join(' '))
-  })
+  return parse(cmd).some(forceArgv)
+}
+const forceArgv = (argv: string[]): boolean => {
+  const u = unwrap(argv)
+  if (!u) return false
+  if (u.unsure) return u.unsure !== 'ssh' // fails closed: operands that cannot be read are a floor hit (ssh runs elsewhere: its heading is not force-push)
+  const name = u.name.toLowerCase()
+  if (name === 'git') return gitForceOrReset(u.args)
+  if (mergeArgs(name, u.args) || repoDelete(name, u.args)) return true // merge is the owner's on every forge, in every form
+  if (SHELL_NAMES.includes(name)) {
+    const sp = shellProgram(u)
+    return !!sp && forceOrReset(sp.text) // text that is not literal asks through isDestructive; a force-push heading needs the words
+  }
+  if (name === 'eval') return forceOrReset(u.args.join(' '))
+  const ex = execRuns(name, u.args)
+  return !!ex && (ex.open || ex.cmds.some(forceArgv))
 }
 
 function deleteOutside(cmd: string, cwd?: string): boolean {

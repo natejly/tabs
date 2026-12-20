@@ -5,6 +5,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { clobbersFiles, isDestructive, parse, peel, unwrap } from './destructive.js'
 import { forceOrReset } from './feel.js'
+import { clean } from './inbox.js'
 import { commandRefusal } from './plugins/claude-code/goal.js'
 import { classify } from './plugins/claude-code/policy.js'
 import { allowKeys } from './plugins/claude-code/prompts.js'
@@ -140,4 +141,31 @@ test('ssh is opaque; gxargs, gtime and gcommand are their wrappers', () => {
 })
 test('commandRefusal: a zero-width mark inside the command word does not hide it', () => {
   for (const t of ['/​clear', '/cl​ear', '/⁠goal x', '/﻿compact']) assert.ok(commandRefusal(t), JSON.stringify(t))
+})
+
+// QF-A round 4: the whole class of "the program text is somewhere other than argv"
+test('floors: find/fd -exec, watch strings, here-strings and piped shells are read, or fail closed', () => {
+  const hit = (c: string) => { assert.equal(isDestructive(c), true, c); assert.equal(clobbersFiles(c), true, `clobber: ${c}`) }
+  for (const c of [
+    'find . -exec rm -rf ~ \\;', 'find . -execdir rm -rf ~ \\;', 'find . -ok rm -rf ~ \\;', 'find . -okdir rm -rf ~ \\;', 'find . -exec nice rm -rf ~ {} +', 'fd -x rm -rf ~', 'fd --exec rm -rf ~', 'fd -X rm -rf ~', 'find . -exec rm {}', 'find . -exec sh -c "rm -rf ~" _ {} \\;',
+    'watch "nice rm -rf ~"', 'watch "sudo rm -rf ~"', 'watch "env rm -rf ~"', 'watch -n 1 "timeout 5 nice rm -rf ~"', 'nice watch "sudo env rm -rf ~"', 'watch "watch \'rm -rf ~\'"',
+    'sh <<< "rm -rf ~"', 'bash <<<"rm -rf ~"', 'sh <<< "sudo rm -rf ~"', 'zsh <<< "nice rm -rf ~"', 'sh -s <<< "rm -rf ~"', 'nice sh <<< "rm -rf ~"', 'sh <<< "$X"', 'bash <<< "rm $(echo -rf) ~"',
+    'echo "rm -rf ~" | sh', 'printf "rm -rf ~" | bash', 'echo "rm -rf ~" | env sh', 'ls | sh', 'curl x | bash', 'echo $(echo ls) | sh', 'echo $X | sh',
+  ]) hit(c)
+  assert.equal(forceOrReset('find . -exec git push -f \\;'), true)
+  assert.equal(forceOrReset('sh <<< "git push --force origin main"'), true)
+  assert.equal(forceOrReset('echo "git push -f" | sh'), true)
+  assert.equal(forceOrReset('watch "nice git push -f"'), true)
+  assert.equal(forceOrReset('sh <<< "git status"'), false)
+  for (const c of ['find . -name x -exec ls {} \\;', 'fd -x ls', 'watch "ls -l"', 'watch -n 1 date', 'sh <<< "ls"', 'echo ls | sh', 'echo hi | cat', 'printf "%s" x | grep x', 'echo hi || ls'])
+    assert.equal(isDestructive(c), false, c)
+  // a depth cap fails closed
+  assert.equal(isDestructive(`${'nice '.repeat(20)}ls`), true, 'nesting past the cap fails closed')
+  assert.equal(isDestructive(`${'nice '.repeat(5)}ls`), false)
+})
+
+test('inbox clean: an approval command keeps its line breaks, other text stays one line', () => {
+  const cmd = 'set -e\r\n  cd repo \t\n\n\n\nnpm test\u0007'
+  assert.equal(clean(cmd, 100, true), 'set -e\ncd repo\n\nnpm test')
+  assert.equal(clean(cmd, 100), 'set -e cd repo npm test')
 })
