@@ -24,6 +24,9 @@ const CLASS: Record<string, Class> = {
   'POST /api/botcomputer/host/stop': 'owner',
   'POST /api/botcomputer/host/wipe': 'owner',
   'PUT /api/botcomputer/host-accept': 'owner',
+  'POST /api/home-widgets/:id/edits': 'device', // a phone's ticks and counter taps, applied only to elements still unchanged
+  'POST /api/home-widgets/:id/press': 'device', // a Home Screen button: the stored text goes to its own Bot, or its own routine runs
+  'DELETE /api/home-widgets/:id': 'owner',
   'POST /api/watches': 'owner', // what wakes a Bot, and what it may read
   'PATCH /api/watches/:id': 'owner',
   'DELETE /api/watches/:id': 'owner',
