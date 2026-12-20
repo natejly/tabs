@@ -6,11 +6,20 @@ export const env = { execFile: promisify(execFile) as (file: string, args: strin
 
 export class GhRefused extends Error {}
 const FIELDS = 'url,number,state,isDraft,headRefName,statusCheckRollup'
+export const WATCH_FIELDS = 'url,number,state,isDraft,headRefName,headRefOid,mergeable,reviewDecision,statusCheckRollup,comments,reviews'
+export const RUN_FIELDS = 'databaseId,name,conclusion,status,headSha'
 type Pat = string | ((a: string) => boolean)
 /** The only gh invocations the server can make. `pr create` is never one of them: the worker runs that. */
 const SHAPES: Pat[][] = [
   ['--version'], ['auth', 'status'],
   ['pr', 'view', (a) => /^(?!-)[\w./:@-]{1,300}$/.test(a), '--json', FIELDS],
+  // PR watching and the Bot's `code_pr` tool (prwatch.ts, prtools.ts). Writes are gated by the tool's own surface, never reachable from a worker's Bash.
+  ['pr', 'view', (a) => /^(?!-)[\w./:@-]{1,300}$/.test(a), '--json', WATCH_FIELDS],
+  ['pr', 'comment', (a) => /^(?!-)[\w./:@-]{1,300}$/.test(a), '--body', (a) => a.length > 0 && a.length <= 20_000],
+  ['pr', 'review', (a) => /^(?!-)[\w./:@-]{1,300}$/.test(a), (a) => a === '--approve' || a === '--request-changes' || a === '--comment', '--body', (a) => a.length <= 20_000],
+  ['run', 'list', '--branch', (a) => /^(?!-)[\w./@-]{1,300}$/.test(a), '--json', RUN_FIELDS, '--limit', '20'],
+  ['run', 'view', (a) => /^\d{1,15}$/.test(a), '--log-failed'],
+  ['run', 'rerun', (a) => /^\d{1,15}$/.test(a), '--failed'],
 ]
 const allowed = (a: string[]): boolean => SHAPES.some((p) => p.length === a.length && p.every((x, i) => (typeof x === 'string' ? x === a[i] : x(a[i]!))))
 
