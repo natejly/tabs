@@ -9,7 +9,7 @@ import { actAs, bindActor } from '../../actor.js'
 import { ensureToken } from '../../config.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
-import { ownerOrPhone } from './ownerphone.js'
+import { ownerOrPhone, ownerOrReviewPhone } from './ownerphone.js'
 import { HttpError } from '../../util.js'
 import { safeDir } from './routes.sessions.js'
 import { machineLabel } from './machines.js'
@@ -96,7 +96,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     return c.json(await runProjectAction(ctx, s, hit, 'manual'))
   })
   app.get(`${base}/files`, async (c) => {
-    const no = ownerOrPhone(ctx, c); if (no) return no
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = wt(c.req.param('id'), true)
     try { return c.json(onOtherComputer(ctx, s) ? await remoteListDir(ctx, s, c.req.query('path') ?? '') : await listDir(confine(s.cwd), c.req.query('path') ?? '', c.req.query('ignored') === '1')) } catch (e) { return refuse(() => { throw e }) }
   })
@@ -113,7 +113,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     return c.json(await searchContents(s.cwd, (c.req.query('q') ?? '').slice(0, 500), { matchCase: f('case'), word: f('word'), regex: f('regex') }))
   })
   app.get(`${base}/file`, async (c) => {
-    const no = ownerOrPhone(ctx, c); if (no) return no
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = wt(c.req.param('id'), true)
     if (onOtherComputer(ctx, s)) { try { return c.json(await remoteReadFile(ctx, s, c.req.query('path') ?? '')) } catch (e) { return refuse(() => { throw e }) } }
     return c.json(refuse(() => readFile(confine(s.cwd), c.req.query('path') ?? '')))

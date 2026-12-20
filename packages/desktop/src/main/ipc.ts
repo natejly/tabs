@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { app, dialog, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
-import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, getDevMode, setDevMode, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
+import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
 import { openInEditor } from './openInEditor'
 import { officeExternal } from './officeExternal'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
@@ -74,7 +74,7 @@ async function htmlToPdf(html: string): Promise<Buffer> {
 
 export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
 /** A chat, session or tab window runs the app, so it may call what the main window may, except what describes the main window itself (its visible chat, its coding tabs) or changes where the app runs. */
-export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode'])
+export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode', 'desktop:setRemoteOnly'])
 
 export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
 
@@ -140,6 +140,11 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:setDevMode', (v) => {
     if (typeof v !== 'boolean') throw new Error('Invalid value')
     setDevMode(v)
+  })
+  handle('desktop:getRemoteOnly', () => getRemoteOnly())
+  handle('desktop:setRemoteOnly', (v) => {
+    if (typeof v !== 'boolean') throw new Error('Invalid value')
+    setRemoteOnly(v)
   })
   handle('desktop:getRemoteServer', () => { const r = getRemoteServer(); return r && { url: r.url } }) // never the token
   handle('desktop:listBackends', () => { const { backends, activeId } = getBackendState(); return toViews(backends, activeId, runningBackendId()) })

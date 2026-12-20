@@ -50,6 +50,7 @@ export const CODE_SETTINGS: SettingsSchema = { fields: [
   { key: 'sendMedia', kind: 'toggle', label: 'Let coding agents send me files', desc: 'A session may show you screenshots, charts, recordings, PDFs and other files in its chat (its send_to_owner tool). Only files from its own folder, never secrets.', default: true },
   { key: 'mediaMaxMb', kind: 'number', label: 'Largest file an agent may send (MB)', desc: '0 uses the built-in limits (images 20, video 200, audio 50, PDF 50, text 5, other files 25).', min: 0, max: 2000, default: 0 },
   { key: 'staleAfter', kind: 'select', label: 'Put idle sessions to sleep after', desc: 'A session with no turn running, nothing waiting on you and no activity for this long has its process closed (never deleted). It shows as Sleeping and wakes with its next message. Closing a tab, quitting an app or a computer sleeping never stops a session.', options: STALE_OPTIONS, default: '24h' },
+  { key: 'phoneReview', kind: 'toggle', label: 'Let a paired phone review code', desc: 'Off (default): only this computer reads a session\'s diff, commits and files. On: a paired iPhone may read them (never edit, and secret files stay blocked).', default: false },
   { key: 'globalSetup', kind: 'toggle', label: 'Use my global Claude Code setup', desc: 'Off (default): coding sessions ignore your own ~/.claude settings, hooks, plugins, MCP servers and CLAUDE.md, and use only the project\'s (project MCP servers are not loaded either). Your Claude login still works either way.', default: false },
 ] }
 
