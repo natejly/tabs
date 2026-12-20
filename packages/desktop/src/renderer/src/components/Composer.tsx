@@ -25,6 +25,7 @@ import { takeDrop } from '../lib/railDrop'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
+import { ImageAnnotator } from './ImageAnnotator'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
 import { askConfirm, Avatar, Banner, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
@@ -99,6 +100,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const [images, setImages] = useState<ImageInput[]>([])
   const [docs, setDocs] = useState<Doc[]>([])
   const [attachErr, setAttachErr] = useState<string | null>(null)
+  const [annotate, setAnnotate] = useState<number | null>(null) // index of the attached picture being drawn on
   const [preparing, setPreparing] = useState(0)
   const dropped = useRef(new Set<string>()) // chips removed while still uploading
   const pasteInline = useRef(false)
@@ -627,7 +629,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
             ))}
             {images.map((im, i) => (
               <span className="attachment" key={i}>
-                <img alt={`Attachment ${i + 1}`} src={`data:${im.mediaType};base64,${im.dataBase64}`} />
+                <button type="button" className="annot-open" aria-label={`Draw on attachment ${i + 1}`} title="Draw on picture" onClick={() => setAnnotate(i)}><img alt={`Attachment ${i + 1}`} src={`data:${im.mediaType};base64,${im.dataBase64}`} /></button>
                 <Tip label="Remove" side="top"><button type="button" aria-label={`Remove attachment ${i + 1}`} onClick={() => setImages((c) => c.filter((_, j) => j !== i))}>
                   <Icon name="x" size={10} />
                 </button></Tip>
@@ -635,6 +637,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
             ))}
           </div>
         )}
+        {annotate !== null && images[annotate] && <ImageAnnotator src={`data:${images[annotate]!.mediaType};base64,${images[annotate]!.dataBase64}`} mediaType={images[annotate]!.mediaType} onCancel={() => setAnnotate(null)} onDone={(im) => { setImages((c) => c.map((x, j) => (j === annotate ? im : x))); setAnnotate(null) }} />}
         {attachErr && <div className="attach-error error-text pre-wrap" role="alert">{attachErr}</div>}
         {lengthErr && <div className="attach-error error-text" role="alert">{lengthErr}</div>}
         </>}
