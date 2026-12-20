@@ -110,7 +110,8 @@ public enum ApprovalSensitivity {
         return words.contains { w in text.range(of: "\\b" + w, options: .regularExpression) != nil }
     }
 
-    public static func isSensitive(_ a: ApprovalBody) -> Bool { isSensitive(surface: a.surface, title: a.presentation?.title ?? a.title, summary: a.summary) }
+    /// A card the phone cannot show whole is never approved from the lock screen: it opens the app.
+    public static func isSensitive(_ a: ApprovalBody) -> Bool { a.detailCut == true || isSensitive(surface: a.surface, title: a.presentation?.title ?? a.title, summary: a.summary) }
 
     /// The pending list carries no surface; the server marks only low-risk cards `inline`, so a non-inline card is sensitive.
     public static func isSensitive(_ p: PendingApproval) -> Bool { !p.inline || isSensitive(surface: "", title: p.title, summary: p.summary) }

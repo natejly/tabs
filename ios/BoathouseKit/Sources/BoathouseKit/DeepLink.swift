@@ -11,6 +11,10 @@ public enum DeepLink: Equatable, Sendable {
     case newBot
     /// `boathouse://widget-press?id=&el=&idx=`: a Home Screen widget button that messages its Bot or runs its routine.
     case widgetPress(id: String, element: Int, index: Int?)
+    /// `boathouse://connect/<plugin>`: the Reconnect link a notice or push carries. Opens the server's Settings.
+    case connect(pluginId: String)
+    /// `boathouse://code/<agentId>/<sessionId>`: a coding session started from the `tabs` command. Opens that Bot's coding view.
+    case code(agentId: String, sessionId: String)
     case pair(url: URL, code: String)
     /// `boathouse://join?v=1&n=...`: pair with every node in the link; the first is the one scanned from.
     case join(nodes: [JoinNode])
@@ -42,6 +46,13 @@ public enum DeepLink: Equatable, Sendable {
             return .newBot
         case "widget-press":
             return HomeWidgetLink.parse(url).map { .widgetPress(id: $0.id, element: $0.element, index: $0.index) }
+        case "connect":
+            guard let id = Self.segments(comps).first, Self.segments(comps).count == 1 else { return nil }
+            return .connect(pluginId: id)
+        case "code":
+            let seg = Self.segments(comps)
+            guard seg.count == 2 else { return nil }
+            return .code(agentId: seg[0], sessionId: seg[1])
         case "pair":
             guard let raw = q["url"], let u = URL(string: raw), PairingInput.isAllowed(u), let code = q["code"], !code.isEmpty else { return nil }
             return .pair(url: u, code: code)
@@ -51,6 +62,19 @@ public enum DeepLink: Equatable, Sendable {
             return nil
         }
     }
+
+    /// The non-empty path segments, percent-decoded (`mcp%3Aacme/` is `["mcp:acme"]`).
+    private static func segments(_ c: URLComponents) -> [String] { c.path.split(separator: "/").map(String.init) }
+
+    /// What the owner is asked before a link pairs this phone: the servers it would pair with, as host names. Nil for every other link.
+    public var pairingTargets: [(name: String?, host: String)]? {
+        switch self {
+        case .pair(let u, _): return [(nil, Self.hostLabel(u))]
+        case .join(let nodes): return nodes.map { ($0.name, Self.hostLabel($0.url)) }
+        default: return nil
+        }
+    }
+    private static func hostLabel(_ u: URL) -> String { (u.host ?? u.absoluteString) + (u.port.map { ":\($0)" } ?? "") }
 
     /// A notice or card `href` like `chat/<agentId>?entry=<entryId>`.
     public static func parse(href: String) -> DeepLink? { URL(string: "boathouse://" + href).flatMap(parse) }

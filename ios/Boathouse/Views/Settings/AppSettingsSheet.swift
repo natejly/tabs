@@ -24,6 +24,7 @@ struct ThisPhoneSettingsView: View {
     @State private var confirmStop = false
     @State private var confirmUnpair = false
     @AppStorage(AppState.liveActivityKey) private var liveActivity = false
+    @AppStorage(Notify.hideDetailsKey) private var hideDetails = true
 
     var body: some View {
         Form {
@@ -31,7 +32,8 @@ struct ThisPhoneSettingsView: View {
 
             Section {
                 Toggle("Require Face ID", isOn: $lock).onChange(of: lock) { _, v in state.lockEnabled = v }
-            } footer: { Text("Face ID or your passcode is asked each time Tabs opens.") }
+                Toggle("Hide notification details while locked", isOn: $hideDetails)
+            } footer: { Text("Face ID or your passcode is asked each time Tabs opens. While the phone is locked, notifications say only that something is waiting.") }
 
             Section {
                 NavigationLink { ServersView() } label: { LabeledContent("Backend", value: state.serverName.isEmpty ? "-" : state.serverName) }

@@ -33,10 +33,22 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>BoathouseLiveActivityPush</key>
+	<string>$(BOATHOUSE_LIVE_ACTIVITY_PUSH)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
+		<key>NSAllowsLocalNetworking</key>
 		<true/>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>ts.net</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+			</dict>
+		</dict>
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Boathouse uses the camera to scan the pairing QR code and to attach photos to a message.</string>
@@ -60,10 +72,6 @@
 			<key>UIApplicationShortcutItemType</key>
 			<string>com.natejly.boathouse.newbot</string>
 		</dict>
-	</array>
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>audio</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

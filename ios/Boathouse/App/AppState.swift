@@ -94,7 +94,7 @@ final class AppState {
     /// Per chat, bumped the moment the owner sends (before any upload or network), so the chat jumps to the bottom at once.
     var sends: [String: Int] = [:]
     var toast: String?
-    var locked = false { didSet { if oldValue && !locked { openPendingTalk() } } }
+    var locked = false { didSet { if oldValue && !locked { openPendingTalk(); runPendingWidgetPress(); Task { await drainShares() } } } }
     var path: [NavDestination] = []
     /// iPad regular width: sidebar + detail. The detail stack's root is the empty state, so path.first is the open chat.
     var split = false
@@ -206,6 +206,7 @@ final class AppState {
         }
         if TalkIntent.pending { TalkIntent.pending = false; pendingTalk = true }  // cold launch from the Action button
         watchOutbox()
+        if Keychain.unreadable { toast = Self.keychainSaveFailure }
     }
 
     // MARK: lifecycle
@@ -564,7 +565,7 @@ final class AppState {
         next.servers.append(c)
         let becomeActive = makeActive || saved.activeCreds == nil || creds?.url == url
         if becomeActive { next.active = url }
-        guard Keychain.save(next) else { throw APIError.transport("Could not save the pairing to the Keychain.") }
+        guard Keychain.save(next) else { throw APIError.transport(Self.keychainSaveFailure) }
         if becomeActive { activate(c, next, keepData: creds?.url == url); showPairing = false } else { saved = next }
         Task { await syncMesh() }
     }
@@ -589,7 +590,7 @@ final class AppState {
             next.servers.removeAll { $0.url == c.url }; next.servers.append(c)
         }
         next.active = first.url
-        guard Keychain.save(next) else { return outcomes.map { $0.error == nil ? JoinOutcome(name: $0.name, error: "Could not save the pairing to the Keychain.") : $0 } }
+        guard Keychain.save(next) else { return outcomes.map { $0.error == nil ? JoinOutcome(name: $0.name, error: Self.keychainSaveFailure) : $0 } }
         activate(first, next, keepData: creds?.url == first.url) // showPairing stays up: the sheet shows the per-node results
         return outcomes
     }
@@ -760,16 +761,47 @@ final class AppState {
             screen = ScreenRoute(id: id)
         case .talk(let id): beginTalk(agentId: id)
         case .newBot: showNewBot = true
-        case .widgetPress(let id, let el, let idx): Task { await pressHomeWidget(id: id, element: el, index: idx) }
+        case .widgetPress(let id, let el, let idx):
+            // Fires a server action as the owner: never while the app is locked (it waits for the unlock).
+            guard !locked else { pendingWidgetPress = (id, el, idx); return }
+            Task { await pressHomeWidget(id: id, element: el, index: idx) }
+        case .connect: open(.settings)
+        case .code(let agentId, _): open(.coding(agentId))
         case .mainChat:
             if let main = agents.first(where: { $0.isMain == true }) ?? agents.first { open(agentId: main.id) }
-        case .pair(let u, let code):
-            pendingPair = (u, code)
-            showPairing = true
-        case .join(let nodes):
-            pendingJoin = nodes
-            showPairing = true
+        case .pair, .join:
+            // A link anyone can send or show: nothing is stored or sent until the owner says yes.
+            pendingLink = link
         }
+    }
+    /// A pair or join link waiting for the owner's yes (RootView asks, naming the server and host).
+    var pendingLink: DeepLink?
+    func confirmPendingLink() {
+        defer { pendingLink = nil }
+        switch pendingLink {
+        case .pair(let u, let code)?: pendingPair = (u, code); showPairing = true
+        case .join(let nodes)?: pendingJoin = nodes; showPairing = true
+        default: break
+        }
+    }
+    @ObservationIgnored private var pendingWidgetPress: (String, Int, Int?)?
+    func dropPendingWidgetPress() { pendingWidgetPress = nil }
+    private func runPendingWidgetPress() {
+        guard let p = pendingWidgetPress else { return }
+        pendingWidgetPress = nil
+        Task { await pressHomeWidget(id: p.0, element: p.1, index: p.2) }
+    }
+
+    /// The saved list was unreadable at launch (phone locked, Keychain denied); try again, and never write over it meanwhile.
+    func retryKeychain() {
+        guard Keychain.unreadable else { return }
+        var l = Keychain.load()
+        guard !Keychain.unreadable else { return }
+        l.active = ServerBook.launchURL(active: l.active, defaultURL: l.defaultURL, saved: l.servers.map(\.url))
+        if let c = l.activeCreds { activate(c, l, keepData: false); locked = lockEnabled } else { saved = l }
+    }
+    static var keychainSaveFailure: String {
+        Keychain.unreadable ? "Could not read the saved servers from the Keychain. Unlock the phone and try again." : "Could not save the pairing to the Keychain."
     }
     /// A pairing QR/link received while unpaired; PairingView picks it up.
     var pendingPair: (URL, String)?
@@ -947,7 +979,7 @@ final class AppState {
             switch en.body {
             case .approval(let a):
                 Task { await refreshApprovals() }
-                if a.status == .pending { Notify.approvalNeeded(a, botId: en.agentId, botName: name(of: en.agentId)) }
+                if a.status == .pending, a.folded != true { Notify.approvalNeeded(a, botId: en.agentId, botName: name(of: en.agentId)) }
             case .taskEvent(let t) where t.event == "finished": Notify.finished(t, botId: en.agentId, botName: name(of: en.agentId))
             case .routineReport(let r) where r.done == true && r.name.localizedCaseInsensitiveContains("brief"): Notify.dailyBrief(r, botId: en.agentId, botName: name(of: en.agentId))
             case .widget(let w) where w.type == "core.notice" && w.state == "active" && !Visibility.isHiddenNotice(w):
