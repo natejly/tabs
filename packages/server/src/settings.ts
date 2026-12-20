@@ -82,6 +82,8 @@ const patchSchema = z
     pluginCatalog: z.string().max(300),
     allowUnsignedPlugins: z.boolean(),
     allowWebhooks: z.boolean(),
+    routineGateScripts: z.boolean(),
+    agentSchedules: z.boolean(),
     toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
     capabilities: z.record(z.enum(SLOT_IDS), z.string().regex(/^[a-z0-9-]{1,40}$/)),
     budget: z
