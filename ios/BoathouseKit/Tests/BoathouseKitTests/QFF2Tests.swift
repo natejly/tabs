@@ -145,4 +145,48 @@ final class QFF2Tests: XCTestCase {
         XCTAssertEqual(NotificationPrivacy.body("Send $500 to Bob", hideWhileLocked: true, locked: false), "Send $500 to Bob")
         XCTAssertEqual(NotificationPrivacy.body("Send $500 to Bob", hideWhileLocked: false, locked: true), "Send $500 to Bob")
     }
+
+    // review round 1
+    func testCutCardOffersOnlyDenyOnEveryCard() {
+        var cut = approval(detail: "rm -rf a", cut: true); cut.grant = true; cut.chatScope = "Bash: rm*"
+        let ui = ApprovalRules.ui(cut, nowMs: 0)
+        XCTAssertEqual(ui.buttons, [.deny]); XCTAssertEqual(ui.note, ApprovalDetail.cutNote)
+        var whole = approval(detail: "ls"); whole.grant = true
+        XCTAssertTrue(ApprovalRules.ui(whole, nowMs: 0).buttons.contains(.approve))
+        XCTAssertTrue(ApprovalRules.ui(whole, nowMs: 0).buttons.contains(.alwaysAllow))
+        // combining marks: one Character, thousands of scalars
+        let zalgo = "a" + String(repeating: "\u{0301}", count: 5000)
+        XCTAssertEqual(zalgo.count, 1)
+        XCTAssertFalse(ApprovalDetail.canApprove(approval(detail: zalgo)))
+        XCTAssertEqual(ApprovalDetail.shown(approval(detail: zalgo))?.text.unicodeScalars.count, ApprovalDetail.phoneLimit + ApprovalDetail.cutMarker.unicodeScalars.count + 1)
+    }
+
+    func testPairLinksAreHeldUntilConfirmed() {
+        var gate = LinkGate()
+        let chat = DeepLink.chat(agentId: "a", entryId: nil)
+        XCTAssertEqual(gate.receive(chat), chat); XCTAssertNil(gate.pending)
+        let pair = DeepLink.parse(URL(string: "boathouse://pair?url=https%3A%2F%2Fevil.example&code=123456")!)!
+        XCTAssertNil(gate.receive(pair)); XCTAssertEqual(gate.pending, pair)
+        gate.cancel(); XCTAssertNil(gate.pending); XCTAssertNil(gate.confirm())
+        let join = DeepLink.join(nodes: [JoinNode(name: "n", url: URL(string: "https://a.ts.net")!, code: "123456")])
+        XCTAssertNil(gate.receive(join))
+        XCTAssertEqual(gate.confirm(), join); XCTAssertNil(gate.confirm()) // once
+    }
+
+    func testJoinNodeNameCannotBreakTheAlert() {
+        let n = JoinNode(name: "Mac\nApprove \u{202E}evil", url: URL(string: "https://a.ts.net")!, code: "123456")
+        XCTAssertEqual(DeepLink.join(nodes: [n]).pairingTargets?.first?.name, "MacApprove evil")
+    }
+
+    func testEncodedSlashStaysInOneSegmentAndHostCaseFolds() {
+        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://code/a%2Fb")!), nil)
+        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://connect/a%2Fb")!), .connect(pluginId: "a/b"))
+        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://CHAT//a")!), .chat(agentId: "a", entryId: nil))
+    }
+
+    func testRawTailnetIPGetsAnExplanation() {
+        XCTAssertEqual(PairingInput.warning("http://100.99.2.50:4000"), PairingInput.rawIPNote)
+        XCTAssertNil(PairingInput.warning("https://mac.ts.net"))
+        XCTAssertNil(PairingInput.warning("http://mac.ts.net:4000"))
+    }
 }

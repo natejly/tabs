@@ -21,6 +21,8 @@ public enum ApprovalRules {
             if a.actionHash == nil { return ApprovalUI(buttons: [], note: "Out of date. Reopen it in the Mac app", status: status) }
             if touchid { return ApprovalUI(buttons: [], note: "Needs your Mac", status: status) }
             if a.vault?.request != nil { return ApprovalUI(buttons: [], note: "Open Boathouse on your Mac to answer", status: status) }
+            // Part of the action is hidden (server cut or the phone's limit): the only safe answer is Not now, on every card that can answer.
+            if !ApprovalDetail.canApprove(a) { return ApprovalUI(buttons: [.deny], note: ApprovalDetail.cutNote, status: status) }
             var b: [ApprovalButton] = [.approve, .deny]
             if canAlways(a) { b.append(.alwaysAllow) }
             if a.chatScope != nil { b.append(.alwaysChat) }

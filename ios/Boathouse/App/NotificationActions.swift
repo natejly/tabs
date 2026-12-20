@@ -19,14 +19,21 @@ enum Notify {
 
     @MainActor static func install(_ state: AppState) {
         router.state = state
-        let c = UNUserNotificationCenter.current()
-        c.delegate = router
+        UNUserNotificationCenter.current().delegate = router
+        registerCategories()
+    }
+
+    /// The placeholder the system shows when previews are hidden goes on every category, and only while the setting is on (call again when it changes).
+    static func registerCategories() {
+        let ph = hideDetails ? NotificationPrivacy.placeholder : ""
         let no = UNNotificationAction(identifier: deny, title: "Not now", options: [])
-        c.setNotificationCategories([
-            UNNotificationCategory(identifier: needsYou, actions: [UNNotificationAction(identifier: approve, title: "Approve", options: [.authenticationRequired]), no], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: NotificationPrivacy.placeholder, options: []),
-            UNNotificationCategory(identifier: needsYouSensitive, actions: [UNNotificationAction(identifier: approve, title: "Approve", options: [.foreground]), no], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: NotificationPrivacy.placeholder, options: []),
-            UNNotificationCategory(identifier: done, actions: [], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: brief, actions: [], intentIdentifiers: [], options: []),
+        func cat(_ id: String, _ actions: [UNNotificationAction]) -> UNNotificationCategory {
+            UNNotificationCategory(identifier: id, actions: actions, intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: ph, options: [])
+        }
+        UNUserNotificationCenter.current().setNotificationCategories([
+            cat(needsYou, [UNNotificationAction(identifier: approve, title: "Approve", options: [.authenticationRequired]), no]),
+            cat(needsYouSensitive, [UNNotificationAction(identifier: approve, title: "Approve", options: [.foreground]), no]),
+            cat(done, []), cat(brief, []),
         ])
     }
 

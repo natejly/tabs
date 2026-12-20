@@ -47,11 +47,32 @@ public enum ApprovalDetail {
     /// The text to draw (nil when the card has none) and whether any of it is hidden: cut by the server (`detailCut`) or by the phone's own limit.
     public static func shown(_ a: ApprovalBody) -> (text: String, cut: Bool)? {
         guard let raw = [a.detail, a.command].compactMap({ $0 }).first(where: { !$0.isEmpty }) else { return a.detailCut == true ? (cutMarker, true) : nil }
-        let phoneCut = raw.count > phoneLimit
+        // Unicode scalars, not Characters: a run of combining marks is one Character and would slip past the limit.
+        let scalars = raw.unicodeScalars
+        let phoneCut = scalars.count > phoneLimit
         let cut = phoneCut || a.detailCut == true
-        return (cut ? String(raw.prefix(phoneLimit)) + "\n" + cutMarker : raw, cut)
+        return (cut ? String(String.UnicodeScalarView(scalars.prefix(phoneLimit))) + "\n" + cutMarker : raw, cut)
     }
 
     /// Approve is offered only when the whole action is on screen.
     public static func canApprove(_ a: ApprovalBody) -> Bool { !(shown(a)?.cut ?? false) }
+}
+
+public extension ApprovalDetail {
+    /// The line a card shows in place of its Approve and Always allow buttons when part of the action is hidden.
+    static let cutNote = "Part of this is cut. Open it on your Mac to read all of it before approving."
+}
+
+/// A pair or join link anyone can send or show: held until the owner says yes, then released once. Nothing pairs without `confirm()`.
+public struct LinkGate: Sendable {
+    public private(set) var pending: DeepLink?
+    public init() {}
+    /// Returns the link when it may be acted on at once; pair and join links are held (nil) instead.
+    public mutating func receive(_ link: DeepLink) -> DeepLink? {
+        if link.pairingTargets != nil { pending = link; return nil }
+        return link
+    }
+    /// The held link, once, after the owner tapped Pair.
+    public mutating func confirm() -> DeepLink? { defer { pending = nil }; return pending }
+    public mutating func cancel() { pending = nil }
 }
