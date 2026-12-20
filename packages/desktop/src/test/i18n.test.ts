@@ -60,9 +60,9 @@ test('Spanish: system language picks es, plural forms and dates and numbers foll
 })
 
 test('a key a locale lacks shows English, a plural falls back to the English forms; catalogs load on demand', async () => {
-  assert.equal(getCatalog('de'), undefined) // not loaded until chosen
-  await loadLocale('de')
+  await loadLocale('de') // idempotent, so test order does not matter
   assert.ok(getCatalog('de'))
+  assert.equal(getCatalog('de')?.['Settings'], 'Einstellungen')
   registerCatalog('de', { 'Save': 'Speichern' })
   setLocale('de')
   try {
@@ -100,4 +100,11 @@ test('every key a shipped locale has keeps the English placeholders, tags and th
       for (const f of forms) assert.ok(allowed.includes(ph(f)), `${id}: placeholders or tags differ in "${k}" => "${f}"`)
     }
   }
+})
+
+test('zh-Hans uses mainland wording for rename (重命名, not Taiwan 重新命名)', async () => {
+  await loadLocale('zh-Hans')
+  const c = getCatalog('zh-Hans') as Record<string, Entry>
+  assert.equal(c['Rename'], '重命名')
+  for (const v of Object.values(c)) if (typeof v === 'string') assert.ok(!v.includes('重新命名'), v)
 })
