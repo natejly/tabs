@@ -25,6 +25,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/provider-updates/cancel': 'owner',
   'POST /api/provider-updates/:id/:op': 'owner',
   'POST /api/tabscli/feedback': 'owner',
+  'POST /api/voice/command-audit': 'owner', // the desktop records an instant command it ran: a fixed kind and target only
   'PUT /api/themes/environment': 'owner', // tabs theme set: publish and switch every window
   'DELETE /api/themes/environment': 'owner',
   'POST /api/themes/environment/publish': 'owner',
