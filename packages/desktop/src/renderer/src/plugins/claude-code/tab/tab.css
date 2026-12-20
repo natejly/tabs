@@ -216,3 +216,9 @@
 .cm-audio { width: 320px; max-width: 100%; }
 .cm-meta { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-size: var(--fs-2); color: var(--text-2); }
 .cm-file { display: inline-flex; align-items: center; gap: var(--s-2); max-width: 100%; }
+/* Streaming reply (CcParts PartialRow): settled blocks keep their DOM, each new block's elements fade in (T3's streaming fade, shorter). */
+.ct-partial > .md + .md { margin-top: var(--s-3); }
+.ct-partial .md > * { animation: fade var(--dur-reveal, 240ms) var(--ease-out, ease-out); }
+@media (prefers-reduced-motion: reduce) { .ct-partial .md > * { animation: fade var(--dur-reveal) var(--ease-out) !important; } }
+/* Jump to latest fades in rather than popping (its centring uses `translate`, so opacity only). */
+.ct-scroll-wrap > .jump-latest { animation: fade var(--dur-snap, 160ms) var(--ease-out, ease-out); }
