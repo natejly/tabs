@@ -1,0 +1,39 @@
+import { app, BrowserWindow, clipboard, dialog, shell } from 'electron'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { dataFile, logsDir } from './paths'
+import { redact } from '@boathouse/protocol/redact'
+import { splashText, startupFailureDetail } from './windowLifecycleLogic'
+
+const readStep = (): { step: number; of: number } | null => {
+  try { const j = JSON.parse(readFileSync(dataFile('upgrade-progress.json'), 'utf8')) as { step?: unknown; of?: unknown }; return typeof j.step === 'number' && typeof j.of === 'number' ? { step: j.step, of: j.of } : null } catch { return null }
+}
+const page = (text: string) => `data:text/html;charset=utf-8,${encodeURIComponent(`<meta charset=utf-8><body style="margin:0;display:grid;place-items:center;height:100vh;font:14px system-ui;color-scheme:light dark;background:Canvas;color:CanvasText;-webkit-app-region:drag;user-select:none"><p id=t>${text}</p>`)}`
+
+/** A small splash while the server takes longer than 1.5 s to answer (first start, a database upgrade). Resolves to a closer. */
+export function showSplashWhenSlow(ready: Promise<unknown>): void {
+  let win: BrowserWindow | null = null
+  const timer = setTimeout(() => {
+    win = new BrowserWindow({ width: 320, height: 120, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, show: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true } })
+    void win.loadURL(page(splashText(readStep())))
+    win.once('ready-to-show', () => win?.showInactive())
+    const poll = setInterval(() => { if (win && !win.isDestroyed()) void win.webContents.executeJavaScript(`document.getElementById('t').textContent=${JSON.stringify(splashText(readStep()))}`).catch(() => {}) }, 400)
+    win.on('closed', () => { clearInterval(poll); win = null })
+  }, 1500)
+  const done = () => { clearTimeout(timer); if (win && !win.isDestroyed()) win.close() }
+  void ready.then(done, done)
+}
+
+/** The recovery dialog when the server cannot start: the error with the end of server.log, Open logs, Copy details, Quit. */
+export async function showStartupFailure(err: unknown): Promise<void> {
+  const message = redact(err instanceof Error ? err.message : String(err))
+  let log = ''
+  try { log = redact(readFileSync(join(logsDir(), 'server.log'), 'utf8').slice(-4000)) } catch { /* no log yet */ }
+  const detail = startupFailureDetail(message, log)
+  for (;;) {
+    const r = await dialog.showMessageBox({ type: 'error', message: 'Tabs could not start its server', detail, buttons: ['Quit', 'Open logs', 'Copy details'], defaultId: 0, cancelId: 0 })
+    if (r.response === 1) shell.showItemInFolder(logsDir())
+    else if (r.response === 2) clipboard.writeText(detail)
+    else return void app.quit()
+  }
+}

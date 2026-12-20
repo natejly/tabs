@@ -199,6 +199,8 @@ export interface Settings {
   stageSide: 'right' | 'left'
   /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
   keepAwake: boolean
+  /** Cmd+Q needs a hold or a double press (Chrome's Warn Before Quitting). */
+  warnBeforeQuit: boolean
   /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery; performance ignores battery. */
   powerProfile: 'balanced' | 'performance' | 'battery'
   /** Pause background indexing while the screen is locked. */
@@ -534,6 +536,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatWidth: 'default',
   stageSide: 'right',
   keepAwake: true,
+  warnBeforeQuit: true,
   powerProfile: 'balanced',
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
@@ -2289,6 +2292,8 @@ export interface DesktopApi {
   onWindowHidden?(cb: () => void): () => void
   /** macOS native full screen entered or left (the window's traffic lights go away). Fires once on load if already full screen. Returns an unsubscribe. */
   onFullScreen?(cb: (on: boolean) => void): () => void
+  /** Cmd+Q was pressed once: show the 'Hold ⌘Q to quit' hint. */
+  onQuitHint?(cb: () => void): () => void
   /** A coding note delivered as an in-app toast (Settings > Coding): the target to open and the words. */
   onCodeToast?(cb: (t: { target: string; text: string }) => void): () => void
   /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */
