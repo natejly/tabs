@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { CodeSession } from '@boathouse/protocol'
-import { byDate, byProject, dateBucket, rangeIds, recent, snippetParts, stateOf, urgentState, type RepoInfo } from '../renderer/src/plugins/claude-code/sessions/model'
+import { byDate, byProject, dateBucket, rangeIds, recent, snippetParts, stateOf, sweepRange, urgentState, type RepoInfo } from '../renderer/src/plugins/claude-code/sessions/model'
 
 const s = (id: string, over: Partial<CodeSession> = {}): CodeSession => ({ id, agentId: 'a', repoId: 'r1', cwd: '/x', title: id, prompt: '', source: 'user', state: 'idle', live: false, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1, ...over })
 const label = (id: string) => ({ r1: 'Alpha', r2: 'Beta' })[id] ?? id
@@ -95,4 +95,16 @@ test('project folders: checkouts of one repository merge in repository mode, sta
   assert.deepEqual(merged.map((f) => f.rows.map((r) => r.id)), [['x', 'y'], ['z']]) // r3 opts out
   assert.equal(byProject(rows, repos, ident, 'separate').length, 3)
   assert.equal(urgentState([s('a', { phase: 'done' }), s('b', { phase: 'needs_you' }), s('c', { phase: 'running', state: 'running', live: true })]), 'needs-you')
+})
+
+test('snoozed sessions leave the list until they wake; created sort and sweep range', () => {
+  const now = 1_000_000
+  const list = [s('a', { phase: 'done', endedAt: 5, createdAt: 1 }), s('b', { phase: 'done', endedAt: 9, createdAt: 2, snoozedUntil: now + 10 }), s('c', { phase: 'done', endedAt: 1, createdAt: 3 }), s('d', { phase: 'done', endedAt: 2, createdAt: 4, snoozedUntil: now - 1 })]
+  const g = recent(list, label, '', 'updated', now)
+  assert.deepEqual(g.rows.map((r) => r.id), ['a', 'd', 'c'])
+  assert.deepEqual(g.snoozed.map((r) => r.id), ['b'])
+  assert.deepEqual(recent(list, label, '', 'created', now).rows.map((r) => r.id), ['d', 'c', 'a'])
+  const order = [s('x', { phase: 'done' }), s('y', { phase: 'running', live: true }), s('z', { phase: 'done' }), s('w', { phase: 'done', settledAt: 1 })]
+  assert.deepEqual(sweepRange(order, 'z', 'x', true), ['x', 'z']) // a running session is not swept
+  assert.deepEqual(sweepRange(order, 'x', 'w', false), ['w'])
 })
