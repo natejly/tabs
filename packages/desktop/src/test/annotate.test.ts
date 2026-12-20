@@ -29,3 +29,24 @@ test('the attachment carries the note, regions and marks, even with no picked el
   const up = pageUpload({ title: 'T', url: 'https://example.com/', annotation: a })!
   assert.match(up.file.body, /Freehand mark 1/)
 })
+
+test('style tweaks: checked values only, one entry per property, locked side, attachment lines', async () => {
+  const { cleanStyleValue, recordChange, rgbToHex, lockedSide } = await import('../shared/styleTweak')
+  assert.equal(cleanStyleValue('font-size', '18px'), '18px')
+  assert.equal(cleanStyleValue('padding', '4px 8px'), '4px 8px')
+  assert.equal(cleanStyleValue('background-color', 'url(https://x/y)'), null)
+  assert.equal(cleanStyleValue('width', '10px; color: red'), null)
+  assert.equal(cleanStyleValue('behavior', '1'), null)
+  assert.equal(cleanStyleValue('opacity', '1.5'), null)
+  assert.equal(cleanStyleValue('font-weight', '700'), '700')
+  assert.equal(rgbToHex('rgb(10, 20, 30)'), '#0a141e')
+  assert.equal(rgbToHex('rgba(0, 0, 0, 0)'), null)
+  assert.equal(lockedSide(100, 50, 200), 100)
+  const a = recordChange([], { selector: '#a', property: 'color', previous: 'red', value: 'blue' })
+  const b = recordChange(a, { selector: '#a', property: 'color', previous: 'blue', value: 'green' })
+  assert.deepEqual(b, [{ selector: '#a', property: 'color', previous: 'red', value: 'green' }])
+  assert.deepEqual(recordChange(b, { selector: '#a', property: 'color', previous: 'green', value: 'red' }), [])
+  const ann = { note: '', regions: [], marks: [], more: [], styles: b }
+  assert.equal(annotationLine(ann), '1 style change')
+  assert.match(annotationText(ann), /Style change on #a: color was red, now green/)
+})

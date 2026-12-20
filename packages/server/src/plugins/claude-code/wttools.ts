@@ -3,6 +3,8 @@ import { effective } from './projectdefaults.js'
 import { errMsg } from '../../util.js'
 import { errResult, type McpResult, type McpTool } from '../claude-plan/mcphost.js'
 import { gather } from './facts.js'
+import { fastOpt } from './fastcheckout.js'
+import { layoutRefusal } from './wtlayout.js'
 import { addWorktree, BRANCH_NAME, git, REF_OK, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { defaultBranch, liveRec } from './runner.js'
 import { save } from './save.js'
@@ -57,6 +59,8 @@ export async function callHandoff(ctx: Ctx, sid: string, args: Record<string, un
   if (why) return errResult(`Not moved: ${why}`)
   const branch = typeof args.branch === 'string' && args.branch.trim() ? args.branch.trim() : defaultBranch(s.title, config(ctx).branchPrefix)
   if (branch.length > 120 || !BRANCH_NAME.test(branch)) return errResult('Not moved: the branch name must be letters, digits, dot, dash, underscore or slash.')
+  const lay = layoutRefusal(repo)
+  if (lay) return errResult(`Not moved: ${lay}`)
   const setup = beginSetup(ctx, undefined)
   let made: { path: string; branch: string } | undefined
   try {
@@ -65,7 +69,7 @@ export async function callHandoff(ctx: Ctx, sid: string, args: Record<string, un
     const rb = await resolveBase(repo.path, repo.base)
     const head = args.from === 'head' ? (await git(s.cwd, ['rev-parse', 'HEAD'])).trim() : undefined
     if (head && !REF_OK.test(head)) return errResult('Not moved: the current commit could not be read.')
-    made = await addWorktree(repo.path, branch, head ?? rb.ref, { dir: worktreeParent(repo, config(ctx)), signal: setup.signal }, false, s.id)
+    made = await addWorktree(repo.path, branch, head ?? rb.ref, { dir: worktreeParent(repo, config(ctx)), signal: setup.signal, ...fastOpt(ctx, repo) }, false, s.id)
     await prepareWorktree(repo, effective(ctx, repo.id, 'submodules') as 'recursive' | 'top' | 'skip', made.path, setup)
     const rec = need(ctx, sid)!
     rec.cwd = made.path; rec.branch = made.branch; rec.madeWt = made.path
