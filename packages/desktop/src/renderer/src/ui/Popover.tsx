@@ -52,7 +52,7 @@ export const Popover = forwardRef<HTMLDivElement, PopoverProps>(function Popover
   return createPortal(
     <div
       ref={mergeRefs(panel, ref)} id={id} role={role} aria-label={label} tabIndex={-1} data-ui-layer data-side={p?.side}
-      className={cx('ui-pop', className)} onKeyDown={onKeyDown}
+      className={cx('ui-pop', 'g-surface', className)} onKeyDown={onKeyDown}
       style={{ ...style, left: p?.x ?? 0, top: p?.y ?? 0, maxHeight: p?.maxHeight }} // placed in a layout effect, so the first paint is already in position
     >{children}</div>, document.body)
 })
