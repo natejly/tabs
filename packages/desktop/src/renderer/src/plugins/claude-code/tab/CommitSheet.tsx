@@ -17,6 +17,9 @@ export function CommitSheet({ id, title, onClose, onDone }: { id: string; title:
   const [push, setPush] = useState(false)
   const [pr, setPr] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [off, setOff] = useState<Set<string>>(new Set()) // files the owner unticked
+  const [phase, setPhase] = useState('')
+  const [secs, setSecs] = useState(0)
   const [err, setErr] = useState('')
   useEffect(() => {
     let on = true
@@ -33,13 +36,20 @@ export function CommitSheet({ id, title, onClose, onDone }: { id: string; title:
   const commitNeeded = !!d && !d.can.commit
   const steps = (commitNeeded ? 1 : 0) + (push || pr ? 1 : 0)
   const label = pr ? (commitNeeded ? 'Commit, push & open' : 'Push & open') : push ? (commitNeeded ? 'Commit & push' : 'Push') : 'Commit'
+  useEffect(() => {
+    if (!busy) return
+    const t0 = Date.now(), t = setInterval(() => setSecs(Math.floor((Date.now() - t0) / 1000)), 1000)
+    return () => clearInterval(t)
+  }, [busy])
+  const files = d?.list.filter((f) => !f.secret) ?? []
+  const picked = files.filter((f) => !off.has(f.path)).map((f) => f.path)
   const run = async () => {
-    setBusy(true); setErr('')
+    setBusy(true); setErr(''); setSecs(0)
     const out: string[] = []
     try {
-      if (commitNeeded) out.push(await gitCommit(id, msg.trim()))
-      if (pr) out.push(await gitPr(id, '', title))
-      else if (push) out.push(await gitPush(id))
+      if (commitNeeded) { setPhase('Committing'); out.push(await gitCommit(id, msg.trim(), picked)) }
+      if (pr) { setPhase(`Pushing and opening the ${noun}`); out.push(await gitPr(id, '', title)) }
+      else if (push) { setPhase('Pushing'); out.push(await gitPush(id)) }
       onDone(joinSteps(out), true)
       onClose()
     } catch (e) {
@@ -49,13 +59,17 @@ export function CommitSheet({ id, title, onClose, onDone }: { id: string; title:
     }
   }
   return (
-    <Dialog title="Commit" size="md" onClose={onClose} dismissable={!busy} footer={<><Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button variant="primary" loading={busy} disabled={!d || steps === 0 || (commitNeeded && !msg.trim())} onClick={() => void run()}>{label}</Button></>}>
+    <Dialog title="Commit" size="md" onClose={onClose} dismissable={!busy} footer={<><Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button variant="primary" loading={busy} disabled={!d || steps === 0 || (commitNeeded && (!msg.trim() || picked.length === 0))} onClick={() => void run()}>{label}</Button></>}>
       <div className="dp-sheet" data-testid="commit-sheet">
         {err && <Banner kind="error">{err}</Banner>}
+        {busy && phase && <p className="hint" role="status" data-testid="commit-phase">{phase}… {secs}s</p>}
         {!d && !err && <p className="hint" role="status">Reading the changes…</p>}
         {d && (commitNeeded ? (
           <>
-            <p className="hint" data-testid="commit-count">{d.files} {d.files === 1 ? 'file' : 'files'} will be committed{d.branch ? <> to <strong>{d.branch}</strong></> : null}{d.secrets ? `. ${d.secrets} that look like secrets ${d.secrets === 1 ? 'is' : 'are'} left out.` : '.'}</p>
+            <p className="hint" data-testid="commit-count">{picked.length} of {d.files} {d.files === 1 ? 'file' : 'files'} will be committed{d.branch ? <> to <strong>{d.branch}</strong></> : null}{d.secrets ? `. ${d.secrets} that look like secrets ${d.secrets === 1 ? 'is' : 'are'} left out.` : '.'}</p>
+            <div className="dp-sheet-steps" role="group" aria-label="Files to commit" data-testid="commit-files">
+              {files.map((f) => <Checkbox key={f.path} checked={!off.has(f.path)} disabled={busy} onChange={(v) => setOff((o) => { const n = new Set(o); if (v) n.delete(f.path); else n.add(f.path); return n })} label={`${f.status ?? ''} ${f.path}`.trim()} />)}
+            </div>
             <label className="dp-sheet-field"><span>Commit message</span><textarea className="textarea" rows={4} maxLength={2000} aria-label="Commit message" value={msg} onChange={(e) => setMsg(e.target.value)} /></label>
           </>
         ) : <p className="hint" data-testid="commit-count">{d.can.commit ?? 'Nothing to commit.'}</p>)}

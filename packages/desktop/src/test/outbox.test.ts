@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AttachmentRef } from '@boathouse/protocol'
-import { backoffMs, BACKOFF_CAP, createOutbox, createReplayer, MAX_AUTO_ATTEMPTS, OUTBOX_KEY, type KV, type OutboxEntry } from '../renderer/src/lib/outbox'
+import { backoffMs, BACKOFF_CAP, createOutbox, createReplayer, MAX_AUTO_AGE, MAX_AUTO_ATTEMPTS, OUTBOX_KEY, type KV, type OutboxEntry } from '../renderer/src/lib/outbox'
 import { ApiError } from '../renderer/src/api'
 import { alreadyHandled, resolveResilient } from '../renderer/src/components/entries/ApprovalCardView'
 import { hydratePending, pendingOf, reconcilePending } from '../renderer/src/lib/pendingSends'
@@ -73,7 +73,7 @@ test('replay after reload reuses the same messageId and never twice once sent', 
 
 test('backoff is bounded, replay stops after the attempt cap and on definitive 4xx', async () => {
   assert.equal(backoffMs(1), 2000); assert.equal(backoffMs(20), BACKOFF_CAP)
-  const b = createOutbox(fake()); b.put(entry('m1'))
+  const b = createOutbox(fake()); b.put(entry('m1', { at: 1e12 })) // far-future `at`: this test is about the attempt cap, not age
   const d = deps(b, { fail: () => new TypeError('net') })
   for (let i = 0; i < MAX_AUTO_ATTEMPTS + 5; i++) { d.t.v += 10 * 60_000; await d.r.kick() }
   assert.equal(d.sent.length, MAX_AUTO_ATTEMPTS)
@@ -84,6 +84,14 @@ test('backoff is bounded, replay stops after the attempt cap and on definitive 4
   assert.equal(d2.sent.length, 1) // definitive: left as Not sent for a manual Retry
   assert.equal((await d2.r.attempt('m2', true)).status, 'failed') // manual Retry still tries
   assert.equal(d2.sent.length, 2)
+})
+
+test('a message older than MAX_AUTO_AGE is not replayed automatically, but Retry still sends it', async () => {
+  const b = createOutbox(fake()); b.put(entry('old', { at: 100_000 - MAX_AUTO_AGE - 1 })); b.put(entry('fresh', { at: 100_000 - 1000 }))
+  const d = deps(b)
+  await d.r.kick(true)
+  assert.deepEqual(d.sent.map((x) => x.id), ['fresh'])
+  assert.equal((await d.r.attempt('old', true)).status, 'sent')
 })
 
 test('not hot-looping: a failure waits out its backoff before auto replay', async () => {

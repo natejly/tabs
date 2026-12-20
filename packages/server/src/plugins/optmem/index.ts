@@ -14,7 +14,7 @@ const contextPreview = Symbol.for('boathouse.contextPreview')
 const pinKey = (agentId: string) => `optmem.wake:${agentId}`
 const isWake = (t: string) => t.startsWith('What you know about the owner') || t.startsWith('Your memory')
 /** `v`: the memory version the blocks were built at; a later change to a line or summary makes the pin stale. */
-interface Pin { session: string; v?: string; blocks: string[] }
+interface Pin { session: string; v?: string; blocks: string[]; lines?: [number, number] }
 function readPin(ctx: Ctx, agentId: string): Pin | undefined {
   const raw = kvGet(ctx.db, pinKey(agentId))
   if (!raw) return
@@ -24,12 +24,9 @@ function readPin(ctx: Ctx, agentId: string): Pin | undefined {
   } catch { /* absent or stale */ }
 }
 /** The blocks each Bot's wake was last built from, and the memory version read BEFORE building them. Only these may be pinned, and only under that version. */
-const built = new CtxWeakMap<Map<string, { v: string; blocks: string[] }>>()
+const built = new CtxWeakMap<Map<string, { v: string; blocks: string[]; lines: [number, number] }>>()
 const builtOf = (ctx: Ctx) => built.get(ctx) ?? (built.set(ctx, new Map()), built.get(ctx)!)
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
-function kept(blocks: string[], shared: number, own: number): string[] {
-  return blocks.filter((b) => (b.startsWith('What you know about the owner') ? shared > 0 : own > 0))
-}
 
 const GUIDE = `- memory_nap / memory_zoom / memory_forget (OptMem): if memory_note or your memory asks for a compression, do what it says with memory_nap (already loaded) before your next real action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves (lines noted after reading outside content come back labelled, and reading them counts as reading that content), memory_forget drops a bad summary. The shared owner memory is compressed in the background; you are not asked to.`
 
@@ -132,11 +129,11 @@ function store(ctx: Ctx): MemoryStore {
       const v = m.version(agentId) // read before building: a write during the build leaves the pin stale, never wrong
       if (session && !preview) {
         const pin = readPin(ctx, agentId)
-        if (pin?.session === session && pin.v === v) return kept(pin.blocks, c.sharedWakeLines, c.ownWakeLines)
+        if (pin?.session === session && pin.v === v && pin.lines?.[0] === c.sharedWakeLines && pin.lines[1] === c.ownWakeLines) return pin.blocks
       }
       // 0 lines (only a chat's scope can set it) leaves that block out. The owner block never carries a nap (compressed in the background).
       const blocks = [c.sharedWakeLines > 0 && m.wake(OWNER, false, c.sharedWakeLines), c.ownWakeLines > 0 && m.wake(agentId, has('memory_nap'), c.ownWakeLines)].filter(Boolean) as string[]
-      if (session && !preview) builtOf(ctx).set(agentId, { v, blocks })
+      if (session && !preview) builtOf(ctx).set(agentId, { v, blocks, lines: [c.sharedWakeLines, c.ownWakeLines] })
       return blocks
     },
     async list(o = {}) {
@@ -203,8 +200,8 @@ const optmem: PluginManifest = {
     // they were built at; a write since then (this turn's memory_note or nap, an owner delete) makes that version stale, so the next turn rebuilds.
     const b = builtOf(ctx).get(agent.id), pin = readPin(ctx, agent.id)
     if (!b || !same(b.blocks, blocks)) return
-    if (pin?.session === info.sessionId && pin.v === b.v) return
-    kvSet(ctx.db, pinKey(agent.id), JSON.stringify({ session: info.sessionId, v: b.v, blocks } satisfies Pin))
+    if (pin?.session === info.sessionId && pin.v === b.v && pin.lines?.join() === b.lines.join()) return
+    kvSet(ctx.db, pinKey(agent.id), JSON.stringify({ session: info.sessionId, v: b.v, blocks, lines: b.lines } satisfies Pin))
   },
 }
 export default optmem

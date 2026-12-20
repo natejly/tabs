@@ -26,12 +26,12 @@ export function createTray(showWindow: () => void, quit: () => void): void {
     tray?.setImage(icon(ts))
     clearTimeout(expiry)
     if (ts === 'done') expiry = setTimeout(refresh, doneUntil - now + 50)
-    const label = statusLabel({ halted: state.halted, pending: state.approvals.size })
+    const label = statusLabel({ halted: state.halted, pending: state.approvals.size, stopFailed: state.stopFailed })
     tray?.setContextMenu(
       Menu.buildFromTemplate([
         { label, enabled: false },
-        { label: 'Stop all agents', click: () => void stopAll() },
-        { label: 'Resume', click: () => void resume() },
+        { label: 'Stop all agents', click: () => void stopAll().catch(() => {}) },
+        { label: 'Resume', click: () => void resume().catch(() => {}) },
         { label: 'Open Tabs', click: showWindow },
         { type: 'separator' },
         { label: 'Quit', click: quit },
