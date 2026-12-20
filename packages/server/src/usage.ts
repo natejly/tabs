@@ -227,14 +227,22 @@ export class Usage {
   private flags(): Record<string, string> {
     return JSON.parse(kvGet(this.db, 'budgetPaused') ?? '{}')
   }
-  /** Mark a Bot (or '' for the global cap) as budget-paused for today. */
-  pause(agentId: string): void {
-    kvSet(this.db, 'budgetPaused', JSON.stringify({ ...this.flags(), [agentId]: this.today() }))
+  /** Mark a Bot (or '' for the global cap) as budget-paused for today. `daily` = a daily USD cap did it, so isPaused re-checks the cap (a raised cap or Stop-at-limit off lifts it at once). */
+  pause(agentId: string, o: { daily?: boolean } = {}): void {
+    kvSet(this.db, 'budgetPaused', JSON.stringify({ ...this.flags(), [agentId]: o.daily ? `${this.today()}|daily` : this.today() }))
   }
-  /** True while paused for today's cap (clears itself when the day rolls over). */
+  /** True while paused for today's cap (clears itself when the day rolls over, or when a daily cap that caused it is no longer reached). */
   isPaused(agentId: string): boolean {
     const f = this.flags()
-    return f[agentId] === this.today() || f[''] === this.today()
+    const today = this.today()
+    let paused = false
+    for (const key of agentId ? [agentId, ''] : ['']) {
+      const v = f[key]
+      if (v === undefined || v.split('|')[0] !== today) continue
+      if (v.endsWith('|daily') && !this.check(key || undefined)) { delete f[key]; kvSet(this.db, 'budgetPaused', JSON.stringify(f)); continue } // check() only reads the ledger: it never pauses
+      paused = true
+    }
+    return paused
   }
   clearPauses(): void {
     kvSet(this.db, 'budgetPaused', '{}')

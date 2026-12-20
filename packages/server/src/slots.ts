@@ -118,6 +118,8 @@ export interface MemoryStore {
   /** `o.agent`: the Bot as this turn sees it (a settings preview passes an unsaved copy); default is the stored Bot with that id. */
   wake(agentId: string, has: (tool: string) => boolean, o?: { agent?: Agent }): Promise<string | string[] | undefined>
   list(o?: { agentId?: string; scope?: MemoryScope }): Promise<MemoryLine[]>
+  /** The summaries over one scope's lines (`hi` exclusive). Absent on a provider with no summaries. */
+  tree?(o: { agentId?: string; scope?: MemoryScope }): Promise<{ lo: number; hi: number; text: string }[]>
   remove(id: string): Promise<boolean>
   /** Replace one line's text. Absent on a provider that cannot edit. Summaries covering it should be dropped. */
   edit?(id: string, text: string): Promise<boolean>

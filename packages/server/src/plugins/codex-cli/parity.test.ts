@@ -49,12 +49,12 @@ test('spawnUse / spawnResult: a Task-shaped call named by the prompt; the agents
   assert.equal(spawnResult({ status: 'completed', agentsStates: { k: { status: 'errored', message: 'boom' } } }).isError, true)
 })
 
-test('TokenMeter: cumulative totals become per-thread deltas; cached input is split out, reasoning counts as output; a resumed main thread baselines', () => {
+test('TokenMeter: cumulative totals become per-thread deltas; cached input is split out, reasoning is not added to output (it is a subset of outputTokens); a resumed main thread baselines', () => {
   const m = new TokenMeter(false, () => 'main')
-  assert.deepEqual(m.add('main', tot(100, 40, 10, 5)), { input: 60, output: 15, cacheRead: 40, cacheWrite: 0 })
+  assert.deepEqual(m.add('main', tot(100, 40, 10, 5)), { input: 60, output: 10, cacheRead: 40, cacheWrite: 0 })
   assert.deepEqual(m.add('main', tot(150, 60, 20, 5)), { input: 30, output: 10, cacheRead: 20, cacheWrite: 0 })
   assert.deepEqual(m.add('kid', tot(7, 0, 3)), { input: 7, output: 3, cacheRead: 0, cacheWrite: 0 })
-  assert.deepEqual(m.take(), { input: 97, output: 28, cacheRead: 60, cacheWrite: 0 })
+  assert.deepEqual(m.take(), { input: 97, output: 23, cacheRead: 60, cacheWrite: 0 })
   assert.deepEqual(m.take(), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
   assert.deepEqual(m.add('main', tot(140, 60, 20, 5)).input, 0) // a total that went down is never negative spend
   const r = new TokenMeter(true, () => 'main')
@@ -80,4 +80,9 @@ test('TurnConfig: a switch is taken once; max is Codex\'s xhigh; a session\'s ow
   c.set({ model: 'm' })
   c.set({ effort: 'low' })
   assert.deepEqual(c.take(), { model: 'm', effort: 'low' })
+})
+
+test('norm: output is outputTokens alone when reasoning tokens are reported (they are a subset, not extra)', () => {
+  const m = new TokenMeter(false, () => 'main')
+  assert.equal(m.add('main', tot(100, 0, 40, 25)).output, 40)
 })
