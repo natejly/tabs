@@ -23,6 +23,9 @@ const CLASS: Record<string, Class> = {
   'POST /api/tabscli/db/reclaim': 'owner', // the `tabs` command's server side: the whole /api/tabscli prefix is ownerOnly
   'POST /api/provider-updates/update-all': 'owner', // installs and updates the coding CLIs: the whole /api/provider-updates prefix is ownerOnly
   'POST /api/provider-updates/cancel': 'owner',
+  'DELETE /api/provider-updates/antigravity/runtime': 'owner', // deletes Tabs' own downloaded agy
+  'POST /api/voice/call': 'owner', // the desktop says a Talk call opened or closed
+  'POST /api/claude-code/repos/import': 'owner', // Welcome > Import projects: adds folders the conversation scan offered
   'POST /api/provider-updates/:id/:op': 'owner',
   'POST /api/tabscli/feedback': 'owner',
   'POST /api/voice/command-audit': 'owner', // the desktop records an instant command it ran: a fixed kind and target only
@@ -791,6 +794,7 @@ const WS: Record<string, 'owner' | 'view-only' | 'device'> = {
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/ws$': 'owner',
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/peek$': 'owner',
   '^\\/api\\/boathouse-browser\\/relay$': 'owner',
+  '^\\/api\\/voice\\/live\\/ws$': 'device', // the phone's live call transcription (iOS LiveTranscriber): owner or an unscoped device token, refused while Settings > Voice > Live call transcription is off (the default)
   '^\\/api\\/mesh\\/tunnel\\/(\\d{1,5})$': 'owner', // devices/ports.ts: only a linked server's mesh token (principal.scope === 'mesh') is let in
 }
 
