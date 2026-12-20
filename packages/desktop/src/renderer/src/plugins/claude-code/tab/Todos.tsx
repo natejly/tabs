@@ -2,6 +2,7 @@ import './plan.css'
 import { useState } from 'react'
 import { Icon } from '../../../components/icons'
 import { Button } from '../../../ui'
+import { Collapse } from '../../../components/entries/Collapse'
 import { visible } from './clean'
 import { todoSummary, type Todo } from './model'
 
@@ -17,7 +18,7 @@ export function Todos({ todos }: { todos: Todo[] }) {
         <span className="truncate ct-todos-cur">{current ? visible(current) : done === total ? 'All done' : ''}</span>
         <Icon name="chevron" size={12} />
       </Button>
-      {open && (
+      <Collapse open={open} lazy>
         <ul className="ct-todos-list">
           {todos.map((t, i) => (
             <li key={i} className={t.status}>
@@ -27,7 +28,7 @@ export function Todos({ todos }: { todos: Todo[] }) {
             </li>
           ))}
         </ul>
-      )}
+      </Collapse>
     </div>
   )
 }

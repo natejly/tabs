@@ -1,4 +1,6 @@
 import type { CodeSession } from '@boathouse/protocol'
+import { memo } from 'react'
+import { streamBlocks } from './streamBlocks'
 import { Icon } from '../../../components/icons'
 import { Button, Tip } from '../../../ui'
 import { usd } from '../text'
@@ -34,7 +36,13 @@ export function StatusLine({ text }: { text: string }) {
   return <div className="ct-row ct-statusline" data-testid="ct-statusline"><span className="truncate">{visible(text)}</span></div>
 }
 
-/** The assistant's text of the turn in flight (token streaming): the look of a text row, announced politely; the finished text event replaces it. */
+/** A settled block of a streaming reply: same text, same DOM, never re-parsed. */
+const Block = memo(function Block({ text }: { text: string }) { return <PlainMarkdown text={text} /> })
+
+/** The assistant's text of the turn in flight (token streaming): the look of a text row, announced politely; the finished text event replaces it. Only the block being written re-parses per token (streamBlocks). */
 export function PartialRow({ text }: { text: string }) {
-  return <div className="ct-text ct-partial" data-streaming="true" aria-live="polite" data-testid="ct-partial"><PlainMarkdown text={visible(capped(text))} /></div>
+  const { done, tail } = streamBlocks(visible(capped(text)))
+  const blocks = tail.trim() ? [...done, tail] : done
+  // One component for settled blocks and the tail: the tail settling keeps its element (no remount, no replayed fade).
+  return <div className="ct-text ct-partial" data-streaming="true" aria-live="polite" data-testid="ct-partial">{blocks.map((b, i) => <Block key={i} text={b} />)}</div>
 }
