@@ -16,3 +16,11 @@ test('typed keys are found inside prose', () => {
   assert.deepEqual(typedKeys(`use "${a}", thanks`), [a])
   assert.deepEqual(typedKeys('no key here'), [])
 })
+
+test('looksPastedKey: one key-shaped value arriving in one step is a paste; typing and plain text are not', async () => {
+  const { looksPastedKey } = await import('../renderer/src/lib/secretPaste')
+  assert.equal(looksPastedKey('', 'ghp_' + 'a'.repeat(36)), true)
+  assert.equal(looksPastedKey('ghp_' + 'a'.repeat(35), 'ghp_' + 'a'.repeat(36)), false)
+  assert.equal(looksPastedKey('', 'just a long ordinary sentence here'), false)
+  assert.equal(looksPastedKey('', 'ghp_' + 'a'.repeat(36) + '\nsk-' + 'b'.repeat(30)), false)
+})

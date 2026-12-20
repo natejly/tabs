@@ -7,6 +7,7 @@ import { emit, on } from '../../lib/bus'
 import { MAX_DICTATION_MS, PARTIAL_EVERY_MS, clipEngine, dictateShortcut, getDictation, setDictation } from '../../lib/dictation'
 import { showToast } from '../../lib/toast'
 import { clipToWav } from '../../lib/wav'
+import { t } from '../../../../shared/i18n'
 
 type Win = Window & { __voiceMockAudio?: boolean }
 interface Live { target: string; engine: 'local' | 'openai' | 'apple'; locale?: string; mr: MediaRecorder | null; chunks: Blob[]; timers: ReturnType<typeof setTimeout>[]; busy: boolean; gen: number }
@@ -85,7 +86,7 @@ export function DictationHost() {
       try {
         const text = l.engine === 'apple' ? await appleTranscribe(blob, l.locale!) : (await transcribe(blob, { engine: l.engine })).trim()
         if (text) emit('dictate-insert', { agentId: l.target, text })
-        else showToast("Didn't catch anything. Try again closer to the microphone.", { id: 'dictate-empty' })
+        else showToast(t('Didn\'t catch anything. Try again closer to the microphone.'), { id: 'dictate-empty' })
       } catch (e) { showToast(errText(e), { id: 'dictate-fail' }) }
     }
     const offToggle = on('dictate-toggle', (d) => { if (live.current) void finish(false); else void begin(String(d)) })

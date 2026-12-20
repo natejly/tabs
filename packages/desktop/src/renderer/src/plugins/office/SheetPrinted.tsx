@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from '../docs/pdfjsLib'
 import { PageCanvas } from './SlidePdf'
+import { t } from '../../../../shared/i18n'
 
 const BASE_W = 720, GAP = 16
 
@@ -35,7 +36,7 @@ export function SheetPrinted({ doc, aspect, zoom, onPage, boxRef }: { doc: PDFDo
   }
   useEffect(report, [w, h, count]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div ref={boxRef} className="xl-printed" data-pages={count} onScroll={report} tabIndex={0} aria-label="Printed pages">
+    <div ref={boxRef} className="xl-printed" data-pages={count} onScroll={report} tabIndex={0} aria-label={t('Printed pages')}>
       <div className="xl-printed-in" style={{ width: w }}>
         {Array.from({ length: count }, (_, i) => <Page key={i} doc={doc} n={i + 1} w={w} h={h} root={boxRef} />)}
       </div>

@@ -1,5 +1,6 @@
 // The only gh invocations the Pull requests page can make. Owner presses only: routes.ts checks the owner, and a worker's Bash never reaches this list.
 import { env } from '../claude-code/gh.js'
+import { cliEnvFor } from '../sourcecontrol/tokens.js'
 import { kvGet, kvSet } from '../../db.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
@@ -97,5 +98,5 @@ export async function run(ctx: Ctx, args: string[], write = false, timeout = 30_
     if (r.exitCode) throw new HttpError(503, `gh exited ${r.exitCode} on that computer`)
     return r.stdout
   }
-  return String((await env.execFile('gh', args, { timeout, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } })).stdout)
+  return String((await env.execFile('gh', args, { timeout, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1', ...(await cliEnvFor('github')) } })).stdout)
 }

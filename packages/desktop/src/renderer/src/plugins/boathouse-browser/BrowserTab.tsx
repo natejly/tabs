@@ -21,6 +21,7 @@ import { AddressBar } from '../../components/AddressBar'
 import { openAppNext } from '../../lib/tour'
 import { useEvents } from '../../useEvents'
 import { Avatar, Button, Tip } from '../../ui'
+import { t } from '../../../../shared/i18n'
 import './browsertab.css'
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
@@ -81,13 +82,13 @@ export function ApprovalBar({ name, pend, body, step, site, labels }: { name: st
       <div className="bt-need-t">
         <span className="truncate">{line}</span>
         {draft && !editing && <span className="bt-need-s truncate" title={draft.body}>{draft.subject ? `${draft.subject}: ` : ''}{draft.body.replace(/\s+/g, ' ')}</span>}
-        {draft && editing && <input className="bt-need-in" aria-label="Edit the draft" value={text} onChange={(e) => setText(e.target.value)} autoFocus />}
+        {draft && editing && <input className="bt-need-in" aria-label={t('Edit the draft')} value={text} onChange={(e) => setText(e.target.value)} autoFocus />}
         {err && <span className="bt-need-e" role="alert">{err}</span>}
       </div>
       {draft
-        ? <button type="button" className="bt-btn" disabled={busy} aria-pressed={editing} onClick={() => setEditing((v) => !v)}>Edit</button>
-        : <button type="button" className="bt-btn" disabled={busy} onClick={() => go('deny')}>Deny</button>}
-      <button type="button" className="bt-btn primary" disabled={busy} onClick={() => go('allow-once')}>{draft ? 'Send' : 'Allow'}</button>
+        ? <button type="button" className="bt-btn" disabled={busy} aria-pressed={editing} onClick={() => setEditing((v) => !v)}>{t('Edit')}</button>
+        : <button type="button" className="bt-btn" disabled={busy} onClick={() => go('deny')}>{t('Deny')}</button>}
+      <button type="button" className="bt-btn primary" disabled={busy} onClick={() => go('allow-once')}>{draft ? t('Send') : t('Allow')}</button>
     </div>
   )
 }
@@ -102,12 +103,12 @@ function AboutPop({ name, chip, onClose, anchor, desktop, actions }: { name: str
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key, true); window.removeEventListener('blur', onClose) }
   }, [anchor, onClose])
   const body = (
-    <div ref={ref} className="bt-pop" role="dialog" aria-label="About this browser">
-      <div className="bt-pop-t">{name}&apos;s browser</div>
-      <div className="bt-pop-r"><strong>Its own logins.</strong> {name} never sees the sites you are signed in to, unless you hand it a page.</div>
-      <div className="bt-pop-r"><strong>Asks first.</strong> {name} checks with you before it buys, sends or signs in.</div>
-      {chip === 'Allowed site' && <div className="bt-pop-r"><strong>Allowed site.</strong> You allowed this site, so {name} can work here without asking each time.</div>}
-      {actions && <div className="bt-pop-r"><Button size="sm" disabled={!actions.canTake} onClick={() => { onClose(); actions.takeOver() }}>Take over</Button> <Button size="sm" onClick={() => { onClose(); actions.stop() }}>Stop {name}</Button></div>}
+    <div ref={ref} className="bt-pop" role="dialog" aria-label={t('About this browser')}>
+      <div className="bt-pop-t">{t('{name}’s browser', { name })}</div>
+      <div className="bt-pop-r"><strong>{t('Its own logins.')}</strong> {t('{name} never sees the sites you are signed in to, unless you hand it a page.', { name })}</div>
+      <div className="bt-pop-r"><strong>{t('Asks first.')}</strong> {t('{name} checks with you before it buys, sends or signs in.', { name })}</div>
+      {chip === 'Allowed site' && <div className="bt-pop-r"><strong>{t('Allowed site.')}</strong> {t('You allowed this site, so {name} can work here without asking each time.', { name })}</div>}
+      {actions && <div className="bt-pop-r"><Button size="sm" disabled={!actions.canTake} onClick={() => { onClose(); actions.takeOver() }}>{t('Take over')}</Button> <Button size="sm" onClick={() => { onClose(); actions.stop() }}>{t('Stop {name}', { name })}</Button></div>}
     </div>
   )
   return desktop ? <LayerPortal anchor={anchor}>{body}</LayerPortal> : body
@@ -210,9 +211,9 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
 
   if (enabled === false) return (
     <div className="bt bt-empty" role="status">
-      <strong>Browser is off</strong>
-      <p>The Tabs browser is a separate Chrome that only {name} uses, with its own profile. It is off until you turn it on in Apps, and it only opens public sites.</p>
-      <button type="button" className="bt-btn" onClick={() => { openAppNext('boathouse-browser'); emit('apps:open'); navigate('apps') }}>Open Apps</button>
+      <strong>{t('Browser is off')}</strong>
+      <p>{t('The Tabs browser is a separate Chrome that only {name} uses, with its own profile. It is off until you turn it on in Apps, and it only opens public sites.', { name })}</p>
+      <button type="button" className="bt-btn" onClick={() => { openAppNext('boathouse-browser'); emit('apps:open'); navigate('apps') }}>{t('Open Apps')}</button>
     </div>
   )
   const url = page?.url || state?.url || ''
@@ -227,39 +228,39 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   const face = bot ? <Avatar agent={bot} size={20} /> : null
   return (
     <div className={`bt bot-scope${onTakeBack ? ' handed' : ''}`} style={botStyleOf(bot)}>
-      <div ref={bar} className="bt-toolbar" role="toolbar" aria-label="Browser">
-        <Tip label={held ? 'Back' : 'Take over to navigate'}><button type="button" className="bt-icon" aria-label="Back" disabled={!held || !canBack} onClick={() => nav('back')}><span className="flip"><Icon name="chevron" size={14} /></span></button></Tip>
-        <Tip label={held ? 'Forward' : 'Take over to navigate'}><button type="button" className="bt-icon" aria-label="Forward" disabled={!held || !canFwd} onClick={() => nav('forward')}><Icon name="chevron" size={14} /></button></Tip>
-        <Tip label={held ? 'Reload' : 'Take over to navigate'}><button type="button" className="bt-icon" aria-label="Reload" disabled={!held} onClick={() => nav('reload')}><Icon name="routines" size={14} /></button></Tip>
-        <AddressBar value={held && !state?.desktop ? (addr ?? url) : url} {...(url ? { page: url } : {})} readOnly={!(held && !state?.desktop)} label="Address and search bar"
-          placeholder={url ? '' : state?.running || state?.desktop ? 'Blank page' : 'Not open'}
+      <div ref={bar} className="bt-toolbar" role="toolbar" aria-label={t('Browser')}>
+        <Tip label={held ? t('Back') : t('Take over to navigate')}><button type="button" className="bt-icon" aria-label={t('Back')} disabled={!held || !canBack} onClick={() => nav('back')}><span className="flip"><Icon name="chevron" size={14} /></span></button></Tip>
+        <Tip label={held ? t('Forward') : t('Take over to navigate')}><button type="button" className="bt-icon" aria-label={t('Forward')} disabled={!held || !canFwd} onClick={() => nav('forward')}><Icon name="chevron" size={14} /></button></Tip>
+        <Tip label={held ? t('Reload') : t('Take over to navigate')}><button type="button" className="bt-icon" aria-label={t('Reload')} disabled={!held} onClick={() => nav('reload')}><Icon name="routines" size={14} /></button></Tip>
+        <AddressBar value={held && !state?.desktop ? (addr ?? url) : url} {...(url ? { page: url } : {})} readOnly={!(held && !state?.desktop)} label={t('Address and search bar')}
+          placeholder={url ? '' : state?.running || state?.desktop ? t('Blank page') : t('Not open')}
           onChange={(v) => setAddr(v)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const u = typedUrl(addr ?? ''); if (!u) { toast('That is not a web address'); return } send({ t: 'nav', op: 'go', url: u }); setAddr(null) } else if (e.key === 'Escape') { setAddr(null); e.currentTarget.blur() } }} />
-        {onTakeBack && <Tip label="Open this page in your own browser again, with your logins"><button type="button" className="bt-btn quiet" onClick={() => onTakeBack(url)}>Back to my browser</button></Tip>}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const u = typedUrl(addr ?? ''); if (!u) { toast(t('That is not a web address')); return } send({ t: 'nav', op: 'go', url: u }); setAddr(null) } else if (e.key === 'Escape') { setAddr(null); e.currentTarget.blur() } }} />
+        {onTakeBack && <Tip label={t('Open this page in your own browser again, with your logins')}><button type="button" className="bt-btn quiet" onClick={() => onTakeBack(url)}>{t('Back to my browser')}</button></Tip>}
         {/* One prompt per waiting page: while the draft bar (Edit / Send) is showing it is the prompt, and Take over and Stop move into the ⓘ popover. */}
-        {state?.desktop && pageKey && <Button variant={picking[pageKey] ? 'secondary' : 'ghost'} icon="pick" aria-label="Point at an element" aria-pressed={!!picking[pageKey]} tip={picking[pageKey] ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || entry?.wc === undefined} onClick={() => setBotWebPicking(pageKey, !picking[pageKey])} />}
+        {state?.desktop && pageKey && <Button variant={picking[pageKey] ? 'secondary' : 'ghost'} icon="pick" aria-label={t('Point at an element')} aria-pressed={!!picking[pageKey]} tip={picking[pageKey] ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || entry?.wc === undefined} onClick={() => setBotWebPicking(pageKey, !picking[pageKey])} />}
         {state?.desktop && tabId && <FloatButton id={tabId} />}
-        {!drafting && <div className={`bt-ctl${held ? ' you' : needs ? ' needs' : isDone ? ' done' : ''}`} role="group" aria-label="Control">
+        {!drafting && <div className={`bt-ctl${held ? ' you' : needs ? ' needs' : isDone ? ' done' : ''}`} role="group" aria-label={t('Control')}>
           {held ? <>
-            <span className="bt-ctl-t">You have control</span>
-            <button type="button" className="bt-btn" onClick={() => ctl(false)}>Give back</button>
+            <span className="bt-ctl-t">{t('You have control')}</span>
+            <button type="button" className="bt-btn" onClick={() => ctl(false)}>{t('Give back')}</button>
           </> : isDone ? <>
-            <span className="bt-done" role="img" aria-label="Done"><Icon name="check" size={10} /></span>
-            <span className="bt-ctl-t">Done</span><span className="bt-muted">·</span>
-            <button type="button" className="bt-btn" onClick={() => clearDone(tabId!)}>Keep tab</button>
-            <button type="button" className="bt-btn" onClick={() => close(tabId!)}>Close</button>
+            <span className="bt-done" role="img" aria-label={t('Done')}><Icon name="check" size={10} /></span>
+            <span className="bt-ctl-t">{t('Done')}</span><span className="bt-muted">·</span>
+            <button type="button" className="bt-btn" onClick={() => clearDone(tabId!)}>{t('Keep tab')}</button>
+            <button type="button" className="bt-btn" onClick={() => close(tabId!)}>{t('Close')}</button>
           </> : <>
             {needs ? <span className="bt-needs-dot" aria-hidden="true" /> : face}
             <span className="bt-ctl-t">{needs || state?.handoff ? `${name} needs you${needs ? '' : ' here'}` : you ? `You're driving. ${name} is paused.` : driving ? `${name} is driving` : `${name}’s tab`}</span>
-            <button type="button" className="bt-btn" disabled={!state?.running || !live} onClick={() => ctl(true)}>Take over</button>
+            <button type="button" className="bt-btn" disabled={!state?.running || !live} onClick={() => ctl(true)}>{t('Take over')}</button>
             {(driving || needs) && <Tip label={`Stop ${name}`}><button type="button" className="bt-icon" aria-label={`Stop ${name}`} onClick={stop}><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="2" fill="currentColor" /></svg></button></Tip>}
           </>}
         </div>}
-        <button type="button" className={`bt-btn steps${drawer ? ' on' : ''}`} aria-expanded={drawer} onClick={() => setSteps((v) => !v)}>Steps{lines.length > 0 && <span className="bt-count">{lines.length}</span>}</button>
-        <Tip label="About this browser"><button type="button" className={`bt-icon${info ? ' on' : ''}`} aria-label="About this browser" aria-expanded={info} onClick={() => setInfo((v) => !v)}><Icon name="info" size={16} /></button></Tip>
+        <button type="button" className={`bt-btn steps${drawer ? ' on' : ''}`} aria-expanded={drawer} onClick={() => setSteps((v) => !v)}>{t('Steps')}{lines.length > 0 && <span className="bt-count">{lines.length}</span>}</button>
+        <Tip label={t('About this browser')}><button type="button" className={`bt-icon${info ? ' on' : ''}`} aria-label={t('About this browser')} aria-expanded={info} onClick={() => setInfo((v) => !v)}><Icon name="info" size={16} /></button></Tip>
         {info && <AboutPop name={name} chip={chip} anchor={bar.current} desktop={!!state?.desktop} onClose={() => setInfo(false)} actions={drafting ? { takeOver: () => ctl(true), stop, canTake: !!state?.running && live } : undefined} />}
       </div>
-      {held && <div className="bt-held" role="group" aria-label="Your turn" data-testid="held-bar">
+      {held && <div className="bt-held" role="group" aria-label={t('Your turn')} data-testid="held-bar">
         {/* Status only: the one hand-back control is Give back in the toolbar (two buttons for one act read as two acts). */}
         <span className="bt-held-t truncate">{state?.handoff ? `${name} needs you here. Finish, then use Give back.` : working ? `Your turn. ${name} is waiting.` : `You have control of this page. ${name} is paused.`}</span>
       </div>}
@@ -267,29 +268,29 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
       <div className="bt-body">
         <div className="bt-main">
           <div ref={stage} className={`bt-stage${held ? ' held' : ''}`} tabIndex={held ? 0 : -1} onKeyDown={key} onKeyUp={key}
-            aria-label={held ? 'Page: you are driving' : 'Page'}
+            aria-label={held ? t('Page: you are driving') : t('Page')}
             onPaste={(e) => { if (!held) return; const t = e.clipboardData.getData('text/plain'); if (t) { e.preventDefault(); send({ t: 'text', text: t }) } }}>
             {!state?.desktop && state?.running && frame
               ? <img ref={img} alt={`${name}'s browser`} className="bt-frame" draggable={false} src={`data:image/jpeg;base64,${frame.data}`} onMouseMove={mouse('move')} onMouseDown={mouse('down')} onMouseUp={mouse('up')} onContextMenu={(e) => { if (held) e.preventDefault() }} />
               : pageKey ? null : <div className="bt-empty inner">
-                {!live || !state ? <p>Connecting…</p> : state.desktop ? <p>{name} has not opened a page yet. Its pages show here as tabs.</p> : state.running ? <p>Waiting for the page…</p> : <>
-                  <strong>{name}&apos;s browser is not open</strong>
-                  <p>It opens the first time {name} needs a website. You can also open it now and browse alongside.</p>
-                  <button type="button" className="bt-btn" onClick={() => void post('open')}>Start browser</button>
+                {!live || !state ? <p>{t('Connecting…')}</p> : state.desktop ? <p>{t('{name} has not opened a page yet. Its pages show here as tabs.', { name })}</p> : state.running ? <p>{t('Waiting for the page…')}</p> : <>
+                  <strong>{t('{name}’s browser is not open', { name })}</strong>
+                  <p>{t('It opens the first time {name} needs a website. You can also open it now and browse alongside.', { name })}</p>
+                  <button type="button" className="bt-btn" onClick={() => void post('open')}>{t('Start browser')}</button>
                 </>}
               </div>}
           </div>
         </div>
         {drawer && (
-          <aside className="bt-drawer" aria-label="Steps">
-            <div className="bt-dhead"><span className="bt-dt truncate">Steps · {name}</span><button type="button" className="bt-icon sm" aria-label="Close Steps" onClick={() => setSteps(false)}><Icon name="x" size={12} /></button></div>
+          <aside className="bt-drawer" aria-label={t('Steps')}>
+            <div className="bt-dhead"><span className="bt-dt truncate">{t('Steps · {name}', { name })}</span><button type="button" className="bt-icon sm" aria-label={t('Close Steps')} onClick={() => setSteps(false)}><Icon name="x" size={12} /></button></div>
             <div className="bt-dbody">
               {lines.length === 0
-                ? <p className="bt-muted">No steps yet. They appear as {name} uses the browser.</p>
+                ? <p className="bt-muted">{t('No steps yet. They appear as {name} uses the browser.', { name })}</p>
                 : <ol className="bt-steps">{lines.map((l) => <li key={l.id} className={`bt-step ${l.state === 'error' ? 'err' : l.state === 'current' ? (working && !held ? 'cur' : 'paused') : 'done'}`}><span className="bt-dot" /><span className="bt-step-t">{l.text}</span>{l.n > 1 && <span className="bt-rep">×{l.n}</span>}</li>)}</ol>}
             </div>
             <div className="bt-dfoot">
-              <div className="bt-muted">Repeated steps are folded into one line.</div>
+              <div className="bt-muted">{t('Repeated steps are folded into one line.')}</div>
               {/* Steers the run from here: the same send the composer makes while a run is going, so the Bot is not stopped. */}
               <form className="bt-tell" onSubmit={(e) => { e.preventDefault(); const t = tell.trim(); if (!t) return; setTell(''); api.sendPrompt(agentId, t).catch((err) => toast(errText(err))) }}>
                 <input value={tell} onChange={(e) => setTell(e.target.value)} placeholder={`Tell ${name}…`} aria-label={`Tell ${name}`} />

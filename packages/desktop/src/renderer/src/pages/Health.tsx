@@ -7,6 +7,7 @@ import { SettingRow } from './settingRow'
 import { ErrorBanner, Sec, type Save } from './common'
 import { Switch, Button } from '../ui'
 import { useViewActive } from '../components/KeepAlive'
+import { t, localeTag } from '../../../shared/i18n'
 
 const THRESHOLDS = [1, 3, 5, 10, 25, 50]
 
@@ -20,7 +21,7 @@ function ErrorGroups({ recent }: { recent: HealthSummary['recent'] }) {
             <ul className="list">
               {g.rows.map((r, i) => (
                 <li key={`${r.ts}${i}`} className="list-item">
-                  <span className={`badge ${levelBadge(r.level)}`}>{r.level}</span> <span className="hint">{new Date(r.ts).toLocaleTimeString()} {r.scope}</span> {r.msg}
+                  <span className={`badge ${levelBadge(r.level)}`}>{r.level}</span> <span className="hint">{new Date(r.ts).toLocaleTimeString(localeTag())} {r.scope}</span> {r.msg}
                 </li>
               ))}
             </ul>
@@ -49,7 +50,7 @@ export function HealthPage({ save }: { save: Save }) {
   )
   return (
     <>
-      <Sec title="Raw health" setting="rawhealth.summary" actions={<Button onClick={load} size="sm">Refresh</Button>}>
+      <Sec title={t('Raw health')} setting="rawhealth.summary" actions={<Button onClick={load} size="sm">{t('Refresh')}</Button>}>
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         {s && (
           <>
@@ -59,21 +60,21 @@ export function HealthPage({ save }: { save: Save }) {
             {stat('Failed sends', s.failedSends)}
             {stat('Failed pushes', s.failedPushes)}
             {stat('Reconnects since start', s.reconnects, false)}
-            <SettingRow label="Server up for"><span className="badge">{formatUptime(s.uptimeMs)}</span></SettingRow>
-            {s.googleInvalid?.map((e) => <p key={e} className="hint">Google needs a sign-in for {e}. Reconnect it in {SETTINGS_PATHS.google}.</p>)}
-            {s.stuckJobs.map((j) => <p key={j.id} className="hint">Stuck {j.kind}: {j.title} (since {new Date(j.since).toLocaleString()})</p>)}
+            <SettingRow label={t('Server up for')}><span className="badge">{formatUptime(s.uptimeMs)}</span></SettingRow>
+            {s.googleInvalid?.map((e) => <p key={e} className="hint">{t('Google needs a sign-in for {e}. Reconnect it in {google}.', { e, google: SETTINGS_PATHS.google })}</p>)}
+            {s.stuckJobs.map((j) => <p key={j.id} className="hint">{t('Stuck {kind}: {title} (since {v2})', { kind: j.kind, title: j.title, v2: new Date(j.since).toLocaleString(localeTag()) })}</p>)}
           </>
         )}
       </Sec>
-      <Sec title="Errors by surface" setting="rawhealth.errors">
-        {s && !s.recent.length && <p className="hint">No recent errors</p>}
+      <Sec title={t('Errors by surface')} setting="rawhealth.errors">
+        {s && !s.recent.length && <p className="hint">{t('No recent errors')}</p>}
         {s && <ErrorGroups recent={s.recent} />}
       </Sec>
-      <Sec title="Daily digest">
-        <SettingRow setting="rawhealth.digest" label="Tell me when things keep failing" desc="One message a day in the main Bot's chat when failures in the last 24 hours reach the threshold.">
-          <Switch label="Daily digest" checked={digest.enabled} onChange={(v) => void save({ healthDigest: { ...digest, enabled: v } })} />
+      <Sec title={t('Daily digest')}>
+        <SettingRow setting="rawhealth.digest" label={t('Tell me when things keep failing')} desc={t('One message a day in the main Bot\'s chat when failures in the last 24 hours reach the threshold.')}>
+          <Switch label={t('Daily digest')} checked={digest.enabled} onChange={(v) => void save({ healthDigest: { ...digest, enabled: v } })} />
         </SettingRow>
-        <SettingRow setting="rawhealth.digest-threshold" label="Failures needed">
+        <SettingRow setting="rawhealth.digest-threshold" label={t('Failures needed')}>
           {(id) => (
             <select id={id} value={digest.threshold} disabled={!digest.enabled} onChange={(e) => void save({ healthDigest: { ...digest, threshold: Number(e.target.value) } })}>
               {[...new Set([...THRESHOLDS, digest.threshold])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}

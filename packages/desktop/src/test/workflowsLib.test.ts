@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkflowRun } from '@boathouse/protocol'
-import { keyOf, linkOf, needKind, NO_FILTERS, selectAfter, visibleRuns } from '../renderer/src/plugins/workflows/lib'
+import { answerBody, keyOf, linkOf, needKind, NO_FILTERS, parseRunRef, reasonTarget, runRef, selectAfter, serverQuery, visibleRuns } from '../renderer/src/plugins/workflows/lib'
 
 const run = (id: string, o: Partial<WorkflowRun>): WorkflowRun => ({ id, workflow: 'w', version: '1', status: 'done', tags: [], startedAt: 1, updatedAt: 1, ...o })
 
@@ -30,4 +30,21 @@ test('after an answer the selection moves to the next item; keys map as document
   assert.deepEqual([keyOf({ key: 'j' }), keyOf({ key: 'K' }), keyOf({ key: '3' }), keyOf({ key: '/' }), keyOf({ key: 'r', metaKey: true }), keyOf({ key: 'x' })], [{ act: 'move', by: 1 }, { act: 'move', by: -1 }, { act: 'pick', n: 3 }, { act: 'filter' }, null, null])
   assert.equal(linkOf(run('x', { subject: 'https://github.com/o/r/pull/1' })), 'https://github.com/o/r/pull/1')
   assert.equal(linkOf(run('x', { subject: 'issue 12' })), null)
+})
+
+test('R answers with a reason on a question and still resumes a failed run; a run on a linked computer keeps its server in routes and tab refs', () => {
+  assert.deepEqual(keyOf({ key: 'r' }), { act: 'reason' }) // was Resume in P84: the reason key now (Resume is still R on a failed or paused run)
+  assert.equal(reasonTarget(run('q', { status: 'waiting', waiting: { kind: 'ask', name: 'a' } })), 'reason')
+  assert.equal(reasonTarget(run('f', { status: 'failed' })), 'resume')
+  assert.equal(reasonTarget(run('d', { status: 'done' })), null)
+  assert.equal(reasonTarget(null), null)
+  assert.deepEqual(answerBody('ok?', 'yes', '  checked  '), { name: 'ok?', choice: 'yes', reason: 'checked' })
+  assert.deepEqual(answerBody('ok?', null, '   '), { name: 'ok?', choice: null })
+  assert.equal(serverQuery('p 1'), '?server=p%201')
+  assert.equal(serverQuery('this'), '')
+  assert.equal(serverQuery('all'), '')
+  assert.equal(runRef({ id: 'r1' }), 'r1')
+  assert.equal(runRef({ id: 'r1', server: { id: 'this' } }), 'r1')
+  assert.deepEqual(parseRunRef(runRef({ id: 'r1', server: { id: 'p9' } })), { server: 'p9', id: 'r1' })
+  assert.deepEqual(parseRunRef('r1'), { id: 'r1' })
 })
