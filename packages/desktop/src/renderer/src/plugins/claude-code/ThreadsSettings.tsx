@@ -29,7 +29,7 @@ export function ThreadsSettings() {
   useEffect(() => {
     void api.settings().then((s) => {
       const c = s.plugins?.['claude-code']
-      setPresets(parseSnoozePresets(c?.snoozePresets)); setDays(typeof c?.autoSettleDays === 'number' ? c.autoSettleDays : 7); setMerge(c?.autoSettleOnMerge !== false); setKeep(c?.autoSettleKeepPrs === true); setSort(c?.sessionSort === 'created' ? 'created' : 'updated')
+      setPresets(parseSnoozePresets(c?.snoozePresets)); setDays(typeof c?.autoSettleDays === 'number' ? c.autoSettleDays : 7); setMerge(c?.autoSettleOnMerge !== false); setKeep(c?.autoSettleKeepPrs === true); setSort(c?.sessionSort === 'created' || c?.sessionSort === 'manual' ? c.sessionSort : 'updated')
     }).catch(() => {})
   }, [])
   const put = async (key: string, v: string | number | boolean, undo: () => void) => {
@@ -42,7 +42,7 @@ export function ThreadsSettings() {
     <section className="stack gap-3" aria-label={t('Sessions list')} data-testid="threads-settings">
       <h3 className="code-group">{t('Sessions list')}</h3>
       <SettingRow setting="coding.session-sort" label={t('Sort sessions by')} desc={t('The Sessions list orders by last activity, or by when each session was created.')}>
-        <Select label={t('Sort sessions by')} value={sort} options={[{ value: 'updated', label: t('Last activity') }, { value: 'created', label: t('Created') }]} onChange={(v) => { const was = sort; setSort(v); void put('sessionSort', v, () => setSort(was)) }} />
+        <Select label={t('Sort sessions by')} value={sort} options={[{ value: 'updated', label: t('Last activity') }, { value: 'created', label: t('Created') }, { value: 'manual', label: t('Custom order') }]} onChange={(v) => { const was = sort; setSort(v); void put('sessionSort', v, () => setSort(was)) }} />
       </SettingRow>
       <SettingRow setting="coding.auto-settle-days" label={t('Settle idle sessions after')} desc={t('A finished session nobody has touched for this long moves to Settled by itself, even with Tabs closed. Running sessions and ones waiting for you are never settled.')}>
         <Select label={t('Settle idle sessions after')} value={String(days)} options={dayOptions} onChange={(v) => { const was = days; setDays(Number(v)); void put('autoSettleDays', Number(v), () => setDays(was)) }} />
