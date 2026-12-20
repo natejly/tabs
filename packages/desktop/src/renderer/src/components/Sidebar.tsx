@@ -27,6 +27,8 @@ import { BotCrewmate } from './crewmate/BotCrewmate'
 import { popOutApp } from '../lib/popout'
 import { askConfirm, Avatar, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { botDeleteCopy, crewDeleteCopy } from '../lib/undoDelete'
+import { uiPrefs } from '../lib/uiPrefs'
+import { t } from '../../../shared/i18n'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
@@ -388,7 +390,7 @@ export function Sidebar() {
       details,
       edit,
       unread,
-      { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => apply(pinned ? unpin(layout, a.id) : pin(layout, a.id)) },
+      { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => { if (pinned && uiPrefs().confirmUnpin) void askConfirm({ title: t('Unpin {v0}?', { v0: a.name }), body: t('It leaves the pinned rows and goes back to the list.'), confirmLabel: t('Unpin') }).then((ok) => { if (ok) apply(unpin(layout, a.id)) }); else apply(pinned ? unpin(layout, a.id) : pin(layout, a.id)) } },
       {
         label: t('Crews'), icon: 'folder' as const, sub: [
           ...st.crews.map((c) => {
@@ -414,7 +416,7 @@ export function Sidebar() {
     const bots = allBots.filter((b) => !b.archived && !b.hidden)
     const home = lastBotId() ?? ownerId // "move back to tabs" lands in the Bot workspace last in front
     const gone = () => { removePin(p.id); unloadSite(p.id) }
-    const unpin: MenuItem = { label: t('Unpin (move back to tabs)'), icon: 'pin', onSelect: () => { if (home) sendPinned(p, home, select); else gone() } }
+    const unpin: MenuItem = { label: t('Unpin (move back to tabs)'), icon: 'pin', onSelect: () => { const go = () => { if (home) sendPinned(p, home, select); else gone() }; if (uiPrefs().confirmUnpin) void askConfirm({ title: t('Unpin this site?'), body: t('It moves back to the tabs.'), confirmLabel: t('Unpin') }).then((ok) => { if (ok) go() }); else go() } }
     const close: MenuItem = { label: t('Close'), icon: 'x', danger: true, onSelect: gone }
     return [
       { label: t('Open'), icon: 'globe', onSelect: () => openPin(p) },

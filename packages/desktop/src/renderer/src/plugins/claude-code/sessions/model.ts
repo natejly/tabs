@@ -109,15 +109,25 @@ export function projectKey(s: CodeSession, repos: ReadonlyMap<string, RepoInfo>,
 }
 
 export interface Folder { key: string; label: string; repoId: string; rows: CodeSession[] }
-/** Rows into project folders, the folder with the most recent activity first; each folder's rows keep the order given. */
-export function byProject(rows: readonly CodeSession[], repos: ReadonlyMap<string, RepoInfo>, identity: Readonly<Record<string, string | null>>, mode: ProjectGrouping): Folder[] {
+export type ProjectOrder = 'updated' | 'created' | 'manual'
+/** Rows into project folders, in the chosen order (default: the folder with the most recent activity first; `created` = newest first session created; `manual` = the owner's list, folders it does not name after it by activity); each folder's rows keep the order given. */
+export function byProject(rows: readonly CodeSession[], repos: ReadonlyMap<string, RepoInfo>, identity: Readonly<Record<string, string | null>>, mode: ProjectGrouping, order: ProjectOrder = 'updated', manual: readonly string[] = []): Folder[] {
   const out = new Map<string, Folder>()
   for (const s of rows) {
     const { key, label } = projectKey(s, repos, identity, mode)
     const f = out.get(key) ?? out.set(key, { key, label, repoId: s.repoId, rows: [] }).get(key)!
     f.rows.push(s)
   }
-  return [...out.values()].sort((a, b) => Math.max(...b.rows.map((r) => at(r))) - Math.max(...a.rows.map((r) => at(r))))
+  const newest = (f: Folder, by: SortBy): number => Math.max(...f.rows.map((r) => at(r, by)))
+  const pos = (f: Folder): number => { const i = manual.indexOf(f.key); return i < 0 ? Infinity : i }
+  return [...out.values()].sort((a, b) => (order === 'manual' && pos(a) !== pos(b) ? (pos(a) < pos(b) ? -1 : 1) : newest(b, order === 'created' ? 'created' : 'updated') - newest(a, order === 'created' ? 'created' : 'updated')))
+}
+/** Move a folder one place in the manual list (`shown` = the folders as drawn now); returns the new list of keys. */
+export function moveFolder(shown: readonly string[], key: string, by: -1 | 1): string[] {
+  const i = shown.indexOf(key), j = i + by
+  if (i < 0 || j < 0 || j >= shown.length) return [...shown]
+  const next = [...shown]; next.splice(i, 1); next.splice(j, 0, key)
+  return next
 }
 
 /** The rows a drag from `from` to `to` sweeps over (either direction, both ends included) that the action applies to: settling skips running sessions and ones already settled, bringing back takes only settled ones. */
