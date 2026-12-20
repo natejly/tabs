@@ -2268,10 +2268,21 @@ export interface DesktopApi {
     /** true/false = the owner chose (remembered); 'once' = allowed this time only (Allow this time); null = closed without choosing (denied once, not remembered). */
     permissionAnswer(reqId: string, allow: boolean | 'once' | null): Promise<void>
     /** Clears the cookies, storage and cache the owner's browser holds for one site (site-info bubble). */
-    clearSiteData(origin: string): Promise<void>
-    /** Empties the Browser session's HTTP cache (all sites: Chromium keeps one cache). */
-    clearCache(): Promise<void>
+    clearSiteData(origin: string, profile?: string): Promise<void>
+    /** Empties a profile's HTTP cache (all sites: Chromium keeps one cache per profile). */
+    clearCache(profile?: string): Promise<void>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
+  }
+  /** Browser profiles (main/webProfiles.ts): the named ones and which one new tabs open in. Default and Private are built in and not in `list`. */
+  webProfiles?: {
+    list(): Promise<{ list: { id: string; name: string }[]; def: string }>
+    add(name: string): Promise<{ ok: true; id: string } | { ok: false; error: string }>
+    rename(id: string, name: string): Promise<{ ok: boolean; error?: string }>
+    setDefault(id: string): Promise<{ ok: boolean; error?: string }>
+    remove(id: string): Promise<{ ok: boolean; error?: string }>
+    /** Cookies, storage and cache of one profile (`default`, `private` or a named id). */
+    clear(id: string): Promise<{ ok: boolean; error?: string }>
+    onChange(cb: (p: { list: { id: string; name: string }[]; def: string }) => void): () => void
   }
   /** The owner's Browser downloads (main/downloads.ts). Owner window only: a Bot has no way to list, open or reveal these. Rows carry no file path; every action names an id and main resolves it. */
   downloads?: {
@@ -2328,7 +2339,7 @@ export interface DesktopApi {
     /** Browsers found on this Mac that can be imported from. */
     sources(): Promise<OwnerSource[]>
     profiles(source?: BrowserSourceId): Promise<OwnerProfile[]>
-    run(profile: string, want: OwnerWant, source?: BrowserSourceId): Promise<{ ok: true; counts: OwnerCounts; skipped: number } | { ok: false; error: string }>
+    run(profile: string, want: OwnerWant, source?: BrowserSourceId, into?: string): Promise<{ ok: true; counts: OwnerCounts; skipped: number } | { ok: false; error: string }>
     onProgress(cb: (step: keyof OwnerWant) => void): () => void
     status(): Promise<OwnerCounts & { importedAt: number }>
     removeAll(): Promise<void>
