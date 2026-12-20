@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { GOLDEN } from '../../../scripts/genui-bench/golden'
-import { boxOf, expect, setMainSize, test } from './fixtures'
+import { boxOf, expect, setMainSize, test, shownChat, SHOWN_CHAT } from './fixtures'
 import type { ElectronApplication, Page } from '@playwright/test'
 
 const SHOTS = process.env.GENUI_SHOTS_DIR ?? 'test-results/genui-shots'
@@ -15,6 +15,9 @@ async function ask(page: Page, env: { url: string; token: string }, id: string, 
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
     return r.json() as Promise<any>
   }
+  // The Claude plan has no native tool search, so auto mode defers ui_render behind tool_search; the scripted model calls it directly.
+  const cur = await call('GET', '/api/settings')
+  await call('PUT', '/api/settings', { ...cur, loop: { ...cur.loop, toolSearch: 'off' } })
   const name = `Gen ${id}`
   const agent = await call('POST', '/api/agents', { name })
   await call('PATCH', `/api/agents/${agent.id}`, { plugins: [...new Set([...(agent.plugins ?? []), 'genui'])] })
@@ -23,7 +26,8 @@ async function ask(page: Page, env: { url: string; token: string }, id: string, 
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  const box = page.locator(`.composer textarea[placeholder^="Message ${name}"]`) // since #828 a Main chat is already open after a reload: wait for this Bot's own composer
+  const box = shownChat(page).box // the shown chat's box; the Main chat from #828 is kept hidden, so wait for this Bot's placeholder before typing
+  await expect(box).toHaveAttribute('placeholder', new RegExp(`^Message ${name}`))
   await expect(box).toBeVisible()
   await page.evaluate(() => {
     const w = window as unknown as { __sawLive?: boolean }
@@ -42,7 +46,7 @@ async function ask(page: Page, env: { url: string; token: string }, id: string, 
 
 /** Horizontally inside the chat column and the window (a tall card may scroll vertically in the transcript). */
 const inColumn = (page: Page, card: ReturnType<Page['locator']>) => expect.poll(async () => {
-  const b = await boxOf(card), col = await boxOf(page.locator('.transcript-col')), vw = await page.evaluate(() => innerWidth)
+  const b = await boxOf(card), col = await boxOf(page.locator(`${SHOWN_CHAT} .transcript-col`)), vw = await page.evaluate(() => innerWidth)
   return b.x >= col.x - 1 && b.x + b.width <= col.x + col.width + 1 && b.x >= 0 && b.x + b.width <= vw + 1
 }, { message: 'card inside the chat column and window' }).toBe(true)
 
@@ -87,7 +91,7 @@ for (const c of GOLDEN) {
 
     if (SHOWCASE.includes(c.id)) {
       if (testInfo.project.name.startsWith('large')) {
-        await card.getByRole('button', { name: 'Open in new tab' }).click()
+        await card.getByRole('button', { name: 'Open in panel' }).click()
         const panel = page.locator('aside.stage')
         await expect(panel.locator('.genui')).toBeVisible()
         await expect(panel.locator('.gu-heavy')).toHaveCount(0)
@@ -140,7 +144,7 @@ test('genui: a button sends the Bot a message labelled as from the app', async (
   const card = await ask(page, env, c.id, c.prompt)
   await card.getByLabel('Your name').fill('Sam')
   await card.getByRole('button', { name: 'Send feedback' }).click()
-  await expect(page.locator('.transcript').getByText(/From the "Send feedback" app.*Here is my feedback/)).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .transcript`).getByText(/From the "Send feedback" app.*Here is my feedback/)).toBeVisible({ timeout: 20_000 })
 })
 
 test('genui: hostile text stays text', async ({ page, env }) => {

@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openStagePanel } from '../stage'
 import { shotPath } from '../shot'
 
@@ -42,7 +42,7 @@ test('disclosures animate and hide when closed, the caret is solid, rows swap th
 
   const dir = shotPath('chat-polish', testInfo.project.name)
   mkdirSync(dir, { recursive: true })
-  const shot = (name: string) => page.locator('.chat').first().screenshot({ path: `${dir}/${name}.png` })
+  const shot = (name: string) => shownChat(page).root.first().screenshot({ path: `${dir}/${name}.png` })
   const settle = () => page.waitForTimeout(350) // longer than --dur-snap plus the 150ms row stagger
 
   // Caret: present while streaming, and solid.
@@ -124,7 +124,7 @@ test('disclosures animate and hide when closed, the caret is solid, rows swap th
   await expect(think.getByText(`${MARK}-thinking`)).toBeHidden()
 
   // Approval Details.
-  const card = page.locator('.approval.pending')
+  const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
   const toggle = card.locator('.approval-details-toggle')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(card.getByText(`${MARK}-detail`)).toBeHidden()

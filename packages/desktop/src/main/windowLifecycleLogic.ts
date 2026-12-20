@@ -1,4 +1,5 @@
 // Pure rules for window restore, crash reload and the quit prompt (no electron imports).
+import { t, tn } from '../shared/i18n'
 export type Rect = { x: number; y: number; width: number; height: number }
 export type SavedWindow = Partial<Rect> & { maximized?: boolean; fullScreen?: boolean }
 
@@ -22,8 +23,8 @@ export const isCrashReason = (reason: string): boolean => reason !== 'clean-exit
 
 export function quitPrompt(running: number): { message: string; detail: string } {
   return {
-    message: running === 1 ? 'A Bot is still working. Quit anyway?' : `${running} Bots are still working. Quit anyway?`,
-    detail: 'Quitting stops their runs. Close the window instead to keep them going in the menu bar.',
+    message: tn(running, 'A Bot is still working. Quit anyway?', '{n} Bots are still working. Quit anyway?'),
+    detail: t('Quitting stops their runs. Close the window instead to keep them going in the menu bar.'),
   }
 }
 

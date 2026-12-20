@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
 // The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
@@ -26,10 +26,10 @@ test('coding tab on the real routes: co-input (send and steer at once), approve 
   writeFileSync(env.fakeScript, JSON.stringify({ go: { match: 'zz-tab', tool: 'code', input: { action: 'start', repo: 'tab-repo', prompt: 'Add a farewell file', title: 'Stage farewell', worktree: 'none' } } }))
   await openBotChat(page, 'Throwaway')
   await showChat(page)
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill('zz-tab'); await box.press('Enter')
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
-  const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
+  const approveChat = async () => { const b = page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
   await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Stage farewell') }, { timeout: 30_000 }).toBe(true)
   const s = (await sessions()).find((x) => x.title === 'Stage farewell')
   const bots = async (): Promise<string[]> => (await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).bots ?? [env.throwaway]
@@ -110,9 +110,9 @@ test('an ask in a background session of the same Bot still raises the toast, abo
   writeFileSync(env.fakeScript, JSON.stringify({ a: start('bg-repo-a', 'alpha'), b: start('bg-repo-b', 'bravo') }))
   await openBotChat(page, 'Throwaway')
   await showChat(page)
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
-  const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click() }
+  const approveChat = async () => { const b = page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click() }
   for (const t of ['alpha', 'bravo']) {
     await showChat(page)
     await box.fill(`zz-${t}`); await box.press('Enter')
@@ -133,7 +133,7 @@ test('an ask in a background session of the same Bot still raises the toast, abo
     expect(t.y + t.height).toBeLessThanOrEqual(c.y + 1)
     await page.screenshot({ path: `${SHOTS}/toast-background-${info.project.name}.png` })
   } else { // the chat shows its card beside the Stage: no toast needed, and none covers the composer
-    await expect(page.locator('.approval.pending')).toBeVisible({ timeout: 25_000 }) // the chat card is gone (#1149): the ask is an approval card beside the Stage
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toBeVisible({ timeout: 25_000 }) // the chat card is gone (#1149): the ask is an approval card beside the Stage
     await expect(toast).toHaveCount(0)
   }
   await call(env, 'POST', '/api/approvals/deny-all').catch(() => undefined)

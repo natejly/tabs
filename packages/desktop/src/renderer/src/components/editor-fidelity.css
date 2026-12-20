@@ -1,7 +1,7 @@
 /* Bot editor per App-BotEditor. Scoped by the form id so nothing else changes. --ed is the chosen Crewmate color (set inline on the form and the Save button); the surfaces (opaque modal, scrim) are untouched. */
 .ui-dialog:has(#bot-editor) { width: min(1000px, 100%); max-height: min(92vh, 760px); padding: 0; gap: 0; } /* the form pads its own head, body and foot */
 .ui-dialog:has(#bot-editor) .ui-dialog-head { padding: 32px 36px 16px; }
-.ui-dialog:has(#bot-editor) .ui-dialog-head > h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; font-family: 'Space Grotesk', var(--font); font-weight: 600; font-size: var(--t-17); line-height: 28px; letter-spacing: 0; }
+.ui-dialog:has(#bot-editor) .ui-dialog-head > h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; font-family: var(--font); font-weight: 600; font-size: var(--t-17); line-height: 28px; letter-spacing: 0; }
 .ed-sub { font-family: var(--font); font-weight: 400; font-size: var(--t-13); letter-spacing: 0; color: var(--text-3); }
 .ui-dialog:has(#bot-editor) .ui-dialog-body { padding: 24px 36px 20px; }
 .ui-dialog:has(#bot-editor) .ui-dialog-foot { padding: 16px 36px 28px; margin: 0 36px; padding-inline: 0; border-top: 1px solid var(--border); gap: 8px; }
@@ -15,7 +15,7 @@
 .ed-card { position: sticky; top: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 380px; padding: 20px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--border); }
 .ed .crew-preview { width: auto; height: auto; background: none; border-radius: 0; }
 .ed-card-id { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
-.ed-card-name { font-family: 'Space Grotesk', var(--font); font-weight: 600; font-size: var(--t-17); line-height: 26px; overflow-wrap: anywhere; }
+.ed-card-name { font-family: var(--font); font-weight: 600; font-size: var(--t-17); line-height: 26px; overflow-wrap: anywhere; }
 .ed-card-call { font-size: var(--t-13); color: var(--text-3); }
 .ed-fields { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .ed-group { display: flex; flex-direction: column; gap: 8px; }

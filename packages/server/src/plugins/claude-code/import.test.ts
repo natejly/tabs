@@ -8,6 +8,7 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { registerEngine } from './engines.js'
 import { done, init, installFake, newRec, say, setup } from './fakesdk.js'
 import { setFlag } from './flags.js'
+import { importRecent } from './importconv.js'
 import { adopt, allSessions, listFor, terminalNote, terminalSessions } from './import.js'
 import { procEnv } from './procs.js'
 procEnv.table = () => [] // never read this computer's real processes
@@ -378,5 +379,20 @@ test('unread: set on, cleared off, unknown session 404', async () => {
     assert.ok(setUnread(ctx, 'u', true).unreadAt); assert.ok(sessions(ctx).get('u')!.unreadAt)
     assert.equal(setUnread(ctx, 'u', false).unreadAt, undefined)
     assert.throws(() => setUnread(ctx, 'ghost', true), (e: { status?: number }) => e.status === 404)
+  } finally { cleanup() }
+})
+
+test('importRecent: adopts the newest conversations up to the cap, skips running, imported and unreadable ones, and is repeatable', async () => {
+  const { ctx, cleanup, agentId } = mk()
+  try {
+    const ids = [0, 1, 2, 3].map((n) => `4444444${n}-aaaa-4bbb-8ccc-00000000000${n}`)
+    ids.forEach((id, n) => { claude(id, repo, turn(repo, `question ${n}`, `answer ${n}`)); const f = path.join(home, '.claude', 'projects', slug(repo), `${id}.jsonl`); const t = new Date(Date.now() - (n + 5) * 3_600_000); fs.utimesSync(f, t, t) })
+    const first = await importRecent(ctx, 'r1', agentId, 2)
+    assert.deepEqual(first, { imported: 2, skipped: 2 })
+    assert.deepEqual(sessions(ctx).list().map((s) => s.title).sort(), ['question 0', 'question 1']) // the newest two
+    assert.ok(sessions(ctx).list().every((s) => s.state === 'stopped' && s.tainted && !s.bots?.length))
+    const second = await importRecent(ctx, 'r1', agentId, 10)
+    assert.equal(second.imported, 2); assert.equal(sessions(ctx).list().length, 4) // already imported ones are not copied again
+    assert.deepEqual(await importRecent(ctx, 'r1', agentId, 10), { imported: 0, skipped: 4 })
   } finally { cleanup() }
 })

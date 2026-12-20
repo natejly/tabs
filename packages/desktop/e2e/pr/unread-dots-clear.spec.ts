@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat } from '../fixtures'
 
 /** Red unread dots must go once the owner has the chat in front of them. Two real causes: a server-set markedUnread that lands while the chat is already open, and a split-screen tile that is visible but not the focused one. */
 /** Wide rows wear .unread-dot; the narrow rail's tiles wear the count bubble in its plain-dot form. */
@@ -9,7 +9,7 @@ test('markedUnread set while the chat is already open clears, so no dot appears 
   const bots = (await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; name: string; markedUnread?: boolean }[]
   const a = bots.find((b) => b.name === 'Bot 01')!, b = bots.find((x) => x.name === 'Bot 02')!
   await page.locator(`.rail [data-id="${a.id}"]`).click()
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(shownChat(page).box).toBeVisible()
   // The server flags it (an error landing, a health note, the phone's "mark unread") while the owner is looking at it.
   await fetch(`${env.url}/api/agents/${a.id}`, { method: 'PATCH', headers: h, body: JSON.stringify({ markedUnread: true }) })
   await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as typeof bots).find((x) => x.id === a.id)!.markedUnread ?? false, { message: 'the open chat is marked read on the server' }).toBe(false)
@@ -26,7 +26,7 @@ async function crewSetup(page: import('@playwright/test').Page, env: { url: stri
   const crew = crews.find((c) => c.name === 'Crew')!
   const other = ((await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; name: string }[]).find((b) => b.name === 'Bot 01')!
   await page.locator(`.rail [data-id="${other.id}"]`).click()
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(shownChat(page).box).toBeVisible()
   const send = (agentId: string, text: string) => fetch(`${env.url}/api/sendPrompt`, { method: 'POST', headers: h, body: JSON.stringify({ agentId, text, messageId: crypto.randomUUID() }) })
   return { crew, other, send }
 }
