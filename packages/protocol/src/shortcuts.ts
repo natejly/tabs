@@ -21,6 +21,7 @@ export const CHEAT_SHEET: { group: string; rows: ShortcutRow[] }[] = [
   { group: 'Chat', rows: [
     ['Mod Shift N', 'New note'], ['Mod Shift A', 'Jump to the approval card that is waiting (then Mod Enter approves, Esc says not now). Tab from an empty message box does the same', 'Jump to the approval waiting; Mod Enter approves'], ['Esc', 'Leave the message box; while a turn is running, interrupt it instead (the text stays)'],
     ['Mod Shift M', 'Cycle Ask first, Auto and Act on its own in the message box (Plan first is Mod Shift P; Skip permissions is picked from the mode menu). Shift Tab only moves focus', 'Cycle Ask first, Auto and Act on its own'], ['Mod .', 'Stop the current run (in every layout and in coding sessions)', 'Stop the current run'], ['Mod Opt Shift .', 'Stop all'],
+    ['Ctrl Shift , / Ctrl Shift .', 'Lower / raise the thinking effort of the model in the message box'], ['Up / Down', 'In an empty message box: recall your earlier messages in this chat, newest first (Down walks back to your draft)'], ['Mod Shift V', 'Paste a long text inline instead of as a file attachment'],
   ] },
   { group: 'Coding session (the tab in front)', rows: [
     ['/', 'Focus the message box (nothing typed in)'], ['Mod Shift A', 'Focus the pending request (Mod Enter approves, Esc says not now)'], ['Mod Shift .', 'Stop the current turn (the session stays)'],
