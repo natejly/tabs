@@ -212,6 +212,8 @@ export interface Settings {
   panelAnimation: number
   /** Voice page: transcribe while recording so the text is ready sooner. */
   voiceStreaming: boolean
+  /** Voice page: live call transcription over the server's realtime socket (OpenAI gpt-live-transcribe). Off by default and unverified: Tabs stores no OpenAI key to test it with. Apple on-device speech stays the phone's default. */
+  voiceLive: boolean
   /** Voice page: where local speech recognition runs. `auto` uses the GPU and falls back to the CPU after one GPU error. */
   voiceDevice: VoiceDevice
   /** Voice page: how long the speech model stays in memory while idle. */
@@ -680,6 +682,7 @@ export const DEFAULT_SETTINGS: Settings = {
   glassOpacity: 80,
   panelAnimation: 200,
   voiceStreaming: true,
+  voiceLive: false,
   voiceDevice: 'auto',
   voiceIdleUnload: '10m',
   voiceLanguage: 'auto',
@@ -1370,9 +1373,9 @@ export type UpdateChannel = 'stable' | 'nightly'
 export const UPDATE_CHANNELS: readonly UpdateChannel[] = ['stable', 'nightly']
 /** One coding CLI as Settings and the sidebar Update button see it. */
 export interface ProviderUpdateRow {
-  id: 'claude' | 'codex' | 'cursor' | 'grok'; name: string; installed: boolean; path?: string; version?: string; latest?: string; outdated: boolean
+  id: 'claude' | 'codex' | 'cursor' | 'grok' | 'antigravity'; name: string; installed: boolean; path?: string; version?: string; latest?: string; outdated: boolean
   /** Who owns the install (Homebrew, a node package manager, the CLI's own updater); `unknown` means Tabs cannot update it. */
-  owner: 'brew' | 'npm' | 'pnpm' | 'bun' | 'volta' | 'self' | 'unknown'
+  owner: 'brew' | 'npm' | 'pnpm' | 'bun' | 'volta' | 'self' | 'managed' | 'unknown'
   /** The command that updates it, shown and copyable. */
   updateCommand: string; manual: boolean; installCommand: string
   advisory: { level: 'ok' | 'limited' | 'unsupported' | 'incompatible'; message?: string }
@@ -2277,6 +2280,8 @@ export interface VoiceInfo {
   local: LocalWhisperStatus
   streaming: boolean
   language: string
+  /** Live call transcription over a socket: the switch, and whether a key makes it usable now. Unverified. */
+  live?: { enabled: boolean; ready: boolean }
   /** Spoken replies: OpenAI speech when a key exists (`POST /api/voice/speak`), else this Mac's voice. */
   tts?: { engine: 'openai' | 'local'; voices: string[] }
 }

@@ -16,6 +16,9 @@ import { BUNDLED } from './manifest.js'
 import { latestOf, releasedAt } from './registry.js'
 import { exec, versionOf } from './run.js'
 import { ProviderUpdates } from './service.js'
+import { installManaged, managedBinary, realDeps } from './antigravity.js'
+import { findBinary, PRESETS, registerFallbackBinary } from '../acp-engine/agents.js'
+import { removeManaged } from './antigravity.js'
 
 /** The repository's copy of the compatibility manifest: newer than the one bundled when CLIs shipped since this build. */
 export const MANIFEST_URL = 'https://raw.githubusercontent.com/natejly/tabs/main/docs/cli-manifest.json'
@@ -47,10 +50,15 @@ const providerupdates: PluginManifest = {
     for (const a of ctx.agents.list()) busy.agent(a)
     for (const t of ctx.tasks.list()) busy.task(t)
     ctx.hub.subscribe((ch, p) => { if (ch === 'agent') busy.agent(p as Parameters<BusySet['agent']>[0]); else if (ch === 'task') busy.task(p as Parameters<BusySet['task']>[0]) })
+    // Antigravity: when Google's installer fails (or has no build for this Mac) Tabs downloads Google's runtime itself into its data root, checked against Google's sha512.
+    const agyRoot = path.join(ctx.cfg.dataRoot, 'runtimes', 'antigravity')
+    registerFallbackBinary('agy', () => managedBinary(agyRoot))
+    const providers = PROVIDERS.map((p) => (p.id === 'antigravity' ? { ...p, managed: { owns: (bin: string) => bin === managedBinary(agyRoot), run: async (o: { onLine(l: string): void; signal: AbortSignal }) => { await installManaged(agyRoot, realDeps(), o) } } } : p))
+    const forgetAll = () => { resetCliCache(); forgetCodexLookup(); forgetCursorLookup(); forgetGrokLookup(); engineChanged() }
     const svc = new ProviderUpdates({
-      providers: PROVIDERS, version: versionOf, latest: (p) => latestOf(p), released: (p, v) => releasedAt(p, v), exec, now: Date.now,
+      providers, version: versionOf, latest: (p) => latestOf(p), released: (p, v) => releasedAt(p, v), exec, now: Date.now,
       manifest: () => manifest, busy: () => busy.size > 0, checks: () => ctx.settings.get().providerUpdateChecks !== false, auto: () => ctx.settings.get().autoUpdateProviders === true, offline: offline(),
-      changed: () => { resetCliCache(); forgetCodexLookup(); forgetCursorLookup(); forgetGrokLookup(); engineChanged() },
+      changed: forgetAll,
     })
     const refreshManifest = async () => {
       if (offline() || ctx.settings.get().providerUpdateChecks === false) return
@@ -70,6 +78,10 @@ const providerupdates: PluginManifest = {
     app.get('/api/provider-updates', async (c) => { await svc.refresh(c.req.query('refresh') === '1'); return c.json(svc.state()) })
     // The job runs on after the answer: the page polls GET for its log and results. run() claims the one job slot before its first await, so `running` is already true here.
     const begin = (go: () => Promise<boolean>) => { if (svc.running) throw new HttpError(409, 'Another install or update is running'); void go().catch(() => {}); return svc.state() }
+    // Welcome > Coding agents: the other agents on this Mac, by their command names on PATH and the usual install folders. Nothing runs; the owner adds one in Models > Other agents.
+    app.get('/api/provider-updates/detected', (c) => c.json({ agents: PRESETS.filter((p) => p.id !== 'antigravity').flatMap((p) => { const bin = findBinary(p.command); return bin ? [{ id: p.id, name: p.label, command: p.command, path: bin }] : [] }) }))
+    // T3's "Remove downloaded runtime": deletes Tabs' own copy of agy (never one the owner installed). Sign-in stays where agy keeps it.
+    app.delete('/api/provider-updates/antigravity/runtime', (c) => { if (svc.running) throw new HttpError(409, 'Another install or update is running'); removeManaged(agyRoot); forgetAll(); return c.json({ ok: true }) })
     app.post('/api/provider-updates/update-all', async (c) => { await svc.refresh(); return c.json(begin(() => svc.updateAll())) })
     app.post('/api/provider-updates/cancel', (c) => { svc.cancel(); return c.json(svc.state()) })
     app.post('/api/provider-updates/:id/:op', async (c) => {

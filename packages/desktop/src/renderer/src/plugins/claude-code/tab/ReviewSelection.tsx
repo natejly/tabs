@@ -4,6 +4,7 @@ import type { CodeSession } from '@boathouse/protocol'
 import { errText } from '../../../api'
 import { useApp } from '../../../context'
 import { on } from '../../../lib/bus'
+import { play, readState, speechSupported, stop as stopRead, useReadState } from '../../../lib/readAloud'
 import { Button } from '../../../ui'
 import { askSideChat } from './sideChat'
 import { addReview, lineAt, MarksContext, useReviews, REVIEW_TEXT_MAX, type ReviewItem } from './reviewComments'
@@ -12,9 +13,6 @@ type Target = Omit<ReviewItem, 'id' | 'kind' | 'comment'> & { /** `reply` mode: 
 /** `diff`: lines of a changed file (rows carry data-no, their section data-path). `file`: the open file's text, which `path` names. `reply`: any text in the transcript. */
 export type ReviewMode = 'diff' | 'file' | 'reply'
 
-/** What is being read aloud (the browser's own voices), so the same button stops it. */
-let reading = false
-const stopReading = () => { reading = false; window.speechSynthesis?.cancel() }
 const stripRest = ({ rest: _r, ...t }: Target): Omit<Target, 'rest'> => t
 const within = (root: Element, r: Range) => root.contains(r.commonAncestorContainer)
 
@@ -50,11 +48,11 @@ function resolve(root: HTMLElement, mode: ReviewMode, path: string | undefined, 
 /** A floating Quote / Comment pair over a selection inside `root`. Quote adds the lines to the session composer as a chip; Comment asks for a note first (⌘Enter adds, Esc cancels). */
 export function ReviewSelection({ root, sid, mode, path, session }: { root: RefObject<HTMLElement | null>; sid: string; mode: ReviewMode; path?: string; /** `reply` mode: the session, for Ask in side chat. */ session?: CodeSession }) {
   const { toast } = useApp()
-  const [, tick] = useState(0)
+  const reading = useReadState()
   const [bar, setBar] = useState<{ x: number; y: number; t: Target } | null>(null)
   const [note, setNote] = useState<string | null>(null) // null = not writing one
   const writing = useRef(false)
-  useEffect(() => () => { if (mode === 'reply') stopReading() }, [mode]) // leaving the tab ends the reading
+  useEffect(() => () => { if (mode === 'reply' && readState().id === 'selection') stopRead() }, [mode]) // leaving the tab ends the reading
   writing.current = note !== null
   const barRef = useRef(bar)
   barRef.current = bar
@@ -84,7 +82,7 @@ export function ReviewSelection({ root, sid, mode, path, session }: { root: RefO
         <Button size="sm" variant="ghost" onClick={() => add('quote')}>{mode === 'reply' ? 'Cite' : 'Quote'}</Button>
         {mode !== 'reply' && <Button size="sm" variant="ghost" onClick={() => setNote('')}>Comment</Button>}
         {mode === 'reply' && session && <Button size="sm" variant="ghost" onClick={() => { const t = bar.t.excerpt; done(); askSideChat(session, t).catch((e) => toast(errText(e))) }}>Ask in side chat</Button>}
-        {mode === 'reply' && bar.t.rest && typeof window !== 'undefined' && 'speechSynthesis' in window && <Button size="sm" variant="ghost" icon="speaker" onClick={() => { if (reading) { stopReading(); tick((n) => n + 1); return } const u = new SpeechSynthesisUtterance(bar.t.rest); u.onend = u.onerror = () => { reading = false; tick((n) => n + 1) }; reading = true; window.speechSynthesis.speak(u); tick((n) => n + 1) }}>{reading ? 'Stop reading' : 'Read from here'}</Button>}
+        {mode === 'reply' && bar.t.rest && speechSupported() && <Button size="sm" variant="ghost" icon="speaker" onClick={() => { if (reading.id === 'selection') stopRead(); else play('selection', { text: bar.t.rest! }) }}>{reading.id === 'selection' ? 'Stop reading' : 'Read from here'}</Button>}
       </> : <div className="rc-edit">
         <textarea className="ui-field rc-note" autoFocus rows={3} maxLength={REVIEW_TEXT_MAX} value={note} placeholder="Say what to change" aria-label="Review comment"
           onChange={(e) => setNote(e.target.value)}
