@@ -1,10 +1,11 @@
-import type { GrokStatus } from '@boathouse/protocol'
+import type { PlanWindow, GrokStatus } from '@boathouse/protocol'
+import { parseCliLimits } from '../usage/cliLimits.js'
 import type { Ctx } from '../../ctx.js'
 import { engineChanged } from '../claude-code/clistate.js'
 import { forgetGrokLookup, grokVersion, NOT_INSTALLED, resolveGrok, runGrok, SIGNED_OUT } from './cli.js'
 import { FALLBACK_MODELS, parseModels, type Listed } from './models.js'
 
-interface Raw { at: number; installed: boolean; version?: string; path?: string; signedIn?: boolean; account?: string; models?: Listed[]; error?: string }
+interface Raw { at: number; installed: boolean; version?: string; path?: string; signedIn?: boolean; account?: string; windows?: PlanWindow[]; models?: Listed[]; error?: string }
 const TTL = 60_000
 let raw: Raw | undefined
 let refreshing: Promise<void> | undefined
@@ -32,7 +33,8 @@ async function probe(): Promise<Raw> {
   if (!s.signedIn) return { ...base, signedIn: false }
   if (who.failed) return { ...base, error: (text.trim().split('\n')[0] || 'The grok CLI did not answer `grok whoami`.').slice(0, 200) }
   const models = parseModels((await runGrok(bin, ['models'])).out)
-  return { ...base, signedIn: true, ...(s.account ? { account: s.account } : {}), models: models.length ? models : FALLBACK_MODELS }
+  const windows = parseCliLimits(text) // unverified: the CLI documents no usage readout, so this only fires when its status text carries a percentage line
+  return { ...base, signedIn: true, ...(s.account ? { account: s.account } : {}), ...(windows.length ? { windows } : {}), models: models.length ? models : FALLBACK_MODELS }
 }
 
 function derive(ctx: Ctx, r: Raw | undefined): GrokStatus {
@@ -42,7 +44,7 @@ function derive(ctx: Ctx, r: Raw | undefined): GrokStatus {
   if (!r.installed) return { state: 'not_installed', hint: NOT_INSTALLED, ...base }
   if (r.error) return { state: 'error', hint: r.error, ...more, ...base }
   if (!r.signedIn) return { state: 'signed_out', hint: SIGNED_OUT, ...more, ...base }
-  return { state: 'ready', ...more, ...(r.account ? { account: r.account } : {}), ...base, models: r.models ?? FALLBACK_MODELS }
+  return { state: 'ready', ...more, ...(r.account ? { account: r.account } : {}), ...(r.windows?.length ? { windows: r.windows } : {}), ...base, models: r.models ?? FALLBACK_MODELS }
 }
 
 const refresh = (): Promise<void> => (refreshing ??= probe().then((r) => { raw = r }).catch(() => {}).finally(() => { refreshing = undefined }))
