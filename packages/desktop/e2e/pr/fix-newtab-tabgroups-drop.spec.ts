@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { gotoUrl } from '../stage'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync } from 'node:fs'
@@ -27,7 +27,7 @@ test('New tab has no page starters', async ({ page }) => {
 test('dragging a file over the chat highlights the composer, drop clears it', async ({ page }) => {
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
-  const composer = page.locator('.composer').first()
+  const composer = page.locator(`${SHOWN_CHAT} .composer`).first()
   await expect(composer).toBeVisible()
   const fire = (type: string) => composer.evaluate((el, t) => {
     const dt = new DataTransfer()

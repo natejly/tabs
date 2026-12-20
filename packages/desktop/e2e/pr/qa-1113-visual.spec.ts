@@ -1,6 +1,6 @@
 import http from 'node:http'
 import { mkdirSync } from 'node:fs'
-import { test, expect, setMainSize } from '../fixtures'
+import { test, expect, setMainSize, SHOWN_CHAT } from '../fixtures'
 import { gotoUrl } from '../stage'
 
 // Visual review capture (QA 1113): rail + chat, Open box (⌘T), ⌘N box, Browser toolbar + autocomplete, at 1280 and 1600. Local fixture only.
@@ -22,8 +22,8 @@ test('visual capture', async ({ page, env, theme, size }) => {
       await expect(box).toBeVisible()
       await page.screenshot({ path: `${OUT}/chat-${tag}.png` })
       // At rest the composer is the two-line card (#1076): textarea row + chip row = 82px. On the second pass a page is open, so the "@ this page" chip row sits above them inside the box (+32px, intended).
-      const chipRow = await page.locator('.composer > :not(.cshell-bar):not(textarea)').count()
-      const composerH = async () => Math.round((await page.locator('.composer').first().boundingBox())!.height)
+      const chipRow = await page.locator(`${SHOWN_CHAT} .composer > :not(.cshell-bar):not(textarea)`).count()
+      const composerH = async () => Math.round((await page.locator(`${SHOWN_CHAT} .composer`).first().boundingBox())!.height)
       await expect.poll(composerH, { message: 'composer at rest is the two-line card (about 100px)', timeout: 5000 }).toBeGreaterThanOrEqual(96)
       await expect.poll(composerH, { timeout: 5000 }).toBeLessThanOrEqual(chipRow ? 140 : 112)
       await box.fill('a typed message that is long enough to see the composer at rest and typed')

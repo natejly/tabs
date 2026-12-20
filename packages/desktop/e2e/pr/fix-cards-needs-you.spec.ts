@@ -1,10 +1,10 @@
 import { writeFileSync } from 'node:fs'
 import { call, shoot } from '../chatfix'
-import { expect, setMainSize, test } from '../fixtures'
+import { expect, setMainSize, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
 const openBot = async (page: import('@playwright/test').Page, name: string) => {
   await page.locator('.rail').getByRole('button', { name, exact: true }).click()
-  await page.locator('.composer textarea').waitFor()
+  await shownChat(page).box.waitFor()
 }
 
 test('needs-you card, failure copy, resolved line with Undo, doc cards with previews', async ({ page, env, theme }) => {
@@ -15,9 +15,9 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   await page.reload(); await page.locator('.rail').waitFor()
   await setMainSize(e.app, page, 1440, 900)
   await openBot(page, 'Card Bot')
-  const area = page.locator('.composer textarea')
+  const area = shownChat(page).box
   await area.fill('cn write'); await area.press('Enter')
-  const card = page.locator('.approval:not(.resolved)')
+  const card = page.locator(`${SHOWN_CHAT} .approval:not(.resolved)`)
   await expect(card).toBeVisible({ timeout: 30_000 })
 
   // pending card: 960 wide, radius 12, 3px amber bar, title + one summary line, neutral Approve, no key hints at rest
@@ -48,22 +48,22 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
 
   // approve: the write fails (no box in the test server): the run ends without a "Didn't finish" card
   await card.getByRole('button', { name: /^Approve/ }).click()
-  await expect(page.locator('.approval:not(.resolved)')).toHaveCount(0, { timeout: 30_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .approval:not(.resolved)`)).toHaveCount(0, { timeout: 30_000 })
   await page.waitForTimeout(2000) // a card, if any, lands at turn end
-  await expect(page.locator('.wg-card[aria-label="Handoff"]')).toHaveCount(0)
+  await expect(page.locator(`${SHOWN_CHAT} .wg-card[aria-label="Handoff"]`)).toHaveCount(0)
   await shoot(page, e, 'failed', theme)
 
   // deny a second write: one resolved line with Undo, no card
   await area.fill('cn write'); await area.press('Enter')
-  const second = page.locator('.approval:not(.resolved)')
+  const second = page.locator(`${SHOWN_CHAT} .approval:not(.resolved)`)
   await expect(second).toBeVisible({ timeout: 30_000 })
   await second.getByRole('button', { name: /^Not now/ }).click()
-  await expect(page.locator('.approval')).toHaveCount(0) // a card the owner answered leaves the chat
+  await expect(page.locator(`${SHOWN_CHAT} .approval`)).toHaveCount(0) // a card the owner answered leaves the chat
   await shoot(page, e, 'resolved', theme)
 
   // doc cards in a sent message: a real excerpt for md and csv, a 56px chip row when there is nothing to show
   await area.click()
-  await page.locator('.composer input[type="file"]').setInputFiles([
+  await page.locator(`${SHOWN_CHAT} .composer input[type="file"]`).setInputFiles([
     { name: 'q3-summary.md', mimeType: 'text/markdown', buffer: Buffer.from('# Q3 summary\n\nRevenue grew 12% while costs stayed flat.\n') },
     { name: 'vendors.csv', mimeType: 'text/csv', buffer: Buffer.from('vendor,amount\nMeridian Freight,1200\nNorth Dock,830\n') },
     { name: 'blank.txt', mimeType: 'text/plain', buffer: Buffer.from('  \n') },
@@ -105,7 +105,7 @@ test('send and long-content approvals: recipients on the line, 4 lines of body i
   await page.reload(); await page.locator('.rail').waitFor()
   await setMainSize(e.app, page, 1440, 900)
   await page.locator(`.rail-bot[data-id="${e.throwaway}"]`).click()
-  const mail = page.locator('.approval:not(.resolved)').first()
+  const mail = page.locator(`${SHOWN_CHAT} .approval:not(.resolved)`).first()
   await expect(mail).toBeVisible({ timeout: 20_000 })
   await expect(mail.locator('.approval-one')).toContainText('dana@meridian.example') // recipients on the summary line
   const pv = mail.locator('.approval-preview-text:not(.approval-tail)')
@@ -116,7 +116,7 @@ test('send and long-content approvals: recipients on the line, 4 lines of body i
   await expect(pv).toContainText('P.S. numbers attached')
   expect(await pv.evaluate((el) => el.classList.contains('clamp'))).toBe(false)
   // an approval with no content stays one line: no preview block
-  const open = page.locator('.approval:not(.resolved)').nth(1)
+  const open = page.locator(`${SHOWN_CHAT} .approval:not(.resolved)`).nth(1)
   await expect(open.locator('.approval-preview')).toHaveCount(0)
   await shoot(page, e, 'send-expanded', theme)
 })

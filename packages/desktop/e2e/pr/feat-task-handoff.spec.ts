@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { deleteBotsItCreates, expect, test } from '../fixtures'
+import { deleteBotsItCreates, expect, test, SHOWN_CHAT } from '../fixtures'
 
 // Real turns (scripted model, real handoff plugin) cover Partly done and Needs you. An approval cannot expire in a test (12 h), so the
 // resume card and the done-with-file card are seeded into the transcript; the click on "Approve and resume" is forwarded to the same
@@ -47,10 +47,10 @@ const freshBot = async (env: Env, name: string) => {
 }
 const open = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
 }
 const say = async (page: Page, text: string) => { const box = page.getByRole('textbox', { name: 'Message' }); await box.fill(text); await box.press('Enter') }
-const card = (page: Page) => page.locator('.wg-card[aria-label="Handoff"]')
+const card = (page: Page) => page.locator(`${SHOWN_CHAT} .wg-card[aria-label="Handoff"]`)
 const shot = async (page: Page, name: string, env: { theme: string; size: { width: number } }, which: 'first' | 'last' = 'last') => {
   if (!SHOTS) return
   mkdirSync(SHOTS, { recursive: true })
@@ -63,7 +63,7 @@ test('a turn with open todos ends with no status card; a blocked step gives Need
   const bot = await freshBot(env, 'HO real')
   await open(page, bot.name)
   await say(page, 'ho partial')
-  await expect(page.locator('.assistant .md').last()).toBeVisible({ timeout: 30_000 }) // the reply is there
+  await expect(page.locator(`${SHOWN_CHAT} .assistant .md`).last()).toBeVisible({ timeout: 30_000 }) // the reply is there
   await page.waitForTimeout(1500) // a card, if any, lands at turn end
   await expect(card(page)).toHaveCount(0)
 
@@ -72,7 +72,7 @@ test('a turn with open todos ends with no status card; a blocked step gives Need
   await expect(card(page).locator('.wg-chip', { hasText: 'Needs you' })).toBeVisible({ timeout: 30_000 })
   await expect(card(page).last()).toContainText('blocked by your approval settings')
   await expect(card(page).getByRole('button', { name: 'Approve and resume' })).toHaveCount(0) // only an expired card can be re-asked
-  await expect(page.locator('.assistant .md').last()).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .assistant .md`).last()).toBeVisible()
   await shot(page, 'needs-you', { theme, size })
 })
 
@@ -111,7 +111,7 @@ test('a done turn with a deliverable shows just the file, Open works; Approve an
   await expect(done.locator('.wg-name')).toHaveText('handoff-report.md')
   await expect(done.locator('.wg-chip', { hasText: /^(Done|Partly done|Needs you|Not verified)$/ })).toHaveCount(0) // done with a file: just the chip of the file, no status noise
   for (const b of ['Open', 'Reveal']) await expect(done.getByRole('button', { name: b })).toBeVisible()
-  await expect(page.locator('.assistant .md', { hasText: 'The report is ready.' })).toBeVisible() // the reply above is untouched
+  await expect(page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: 'The report is ready.' })).toBeVisible() // the reply above is untouched
   await shot(page, 'done-file', { theme, size }, 'first')
   await done.getByRole('button', { name: 'Open' }).click()
   const viewer = page.getByRole('group', { name: / (file|tile)$/ }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last() // the file opens as a workbench tab pane, not the Bot panel
@@ -124,5 +124,5 @@ test('a done turn with a deliverable shows just the file, Open works; Approve an
   await expect(needs).toContainText('Needs you: Write a file on Bot (the approval expired)')
   await shot(page, 'needs-resume', { theme, size })
   await needs.getByRole('button', { name: 'Approve and resume' }).click()
-  await expect(page.locator('.approval.pending')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toBeVisible({ timeout: 30_000 })
 })
