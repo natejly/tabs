@@ -15,7 +15,7 @@ import { cancelProg, endProg, progOf, startProg, type Prog } from './gitprogress
 import { untrackedLines } from './details.js'
 import { gather, measuredLine, numstat, plainFacts, prLine } from './facts.js'
 import { refreshPr } from './finish.js'
-import { BRANCH_NAME, env as gitEnv } from './git.js'
+import { BRANCH_NAME, env as gitEnv, hardenPairs } from './git.js'
 import { env as cliEnv, firstLine } from './forge/cli.js'
 import { createAllowed, forgeOf } from './forge/index.js'
 import { SECRET } from './policy.js'
@@ -60,7 +60,7 @@ class Refused extends Error {}
  */
 export async function og(cwd: string, args: string[], o: { timeout?: number; hooks?: boolean; maxBuffer?: number; signal?: AbortSignal; onData?: (chunk: string) => void } = {}): Promise<string> {
   if (!allowed(args)) throw new Refused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  const cfg = ['-c', 'core.fsmonitor=false', ...(o.hooks ? [] : ['-c', 'core.hooksPath=/dev/null'])]
+  const cfg = hardenPairs().filter(([k]) => !(o.hooks && k === 'core.hooksPath')).flatMap(([k, v]) => ['-c', `${k}=${v}`]) // the shared list; a commit the owner asked to run its hooks keeps them
   const run = gitEnv.execFile('git', [...cfg, ...args], { cwd, timeout: o.timeout ?? 30_000, maxBuffer: o.maxBuffer ?? 8 * 1024 * 1024, ...(o.signal ? { signal: o.signal } : {}), env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' } as NodeJS.ProcessEnv })
   if (o.onData) { const ch = (run as unknown as { child?: ChildProcess }).child; ch?.stderr?.on('data', (d) => o.onData!(String(d))); ch?.stdout?.on('data', (d) => o.onData!(String(d))) } // the hook's and git's own words, live
   return String((await run).stdout)

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { app, dialog, nativeImage, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, setBackendRoutes, setBackendPinned, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
-import { installedEditors, openInEditor, remoteEditorUrl } from './openInEditor'
+import { confined, installedEditors, openInEditor, remoteEditorUrl } from './openInEditor'
 import { copyToDownloads, readTextFileCapped } from './fileOps'
 import { cliAddToPath, cliInstall, cliStatus, cliUninstall, realDeps } from './cliCommand'
 import { checkForUpdates, downloadUpdate, installUpdate, updateStatus } from './updater'
@@ -25,7 +25,7 @@ import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile, repoRoot } from './paths'
 import { emitState, state } from './state'
 import { writeFileAtomic } from './jsonFile'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -57,6 +57,8 @@ import type { QuickEntry } from './quick-entry'
 import type { PopOuts } from './popout'
 import { relocalizeMenu } from './appKeys'
 import { LOCALES, setLocale } from '../shared/i18n'
+/** A path with every link resolved, for the checks that judge where a file really is. */
+const realOf = (f: string): string | undefined => { try { return realpathSync.native(f) } catch { return undefined } }
 
 // The quick-entry window shares the renderer bundle but may only call these.
 const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'quick:hide', 'quick:openMain', 'quick:resize'])
@@ -299,6 +301,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   // A drag of a tree row out to Finder or another app (webContents.startDrag); the row sets the path, which must be an existing absolute file.
   handle('desktop:startFileDrag', async (file) => {
     if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file) || statSync(file).isDirectory()) return false
+    if (!confined(file, [homedir(), tmpdir()], realOf)) return false // the same roots as Open, judged by real path: a link cannot hand out a file from elsewhere
     const icon = await app.getFileIcon(file, { size: 'small' }).catch(() => nativeImage.createEmpty())
     getWindow()?.webContents.startDrag({ file, icon: icon.isEmpty() ? nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==') : icon })
     return true
@@ -321,7 +324,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:openOfficeCopy', (name, data) => office.open(name, data))
   handle('desktop:readOfficeCopy', (id) => office.read(id))
   handle('desktop:closeOfficeCopy', (id) => office.close(id))
-  handle('desktop:openInEditor', (file, editor, pos) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f), openApp: (a, f) => new Promise((ok) => execFile('/usr/bin/open', ['-a', a, f], (err) => ok(!err))), appDirs: [ '/Applications', path.join(homedir(), 'Applications'), path.join(homedir(), 'Applications/JetBrains Toolbox') ], run: (bin, args) => new Promise((ok) => execFile(bin, args, (err) => ok(!err))), roots: [homedir(), tmpdir()] }, editor, pos))
+  handle('desktop:openInEditor', (file, editor, pos) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f), openApp: (a, f) => new Promise((ok) => execFile('/usr/bin/open', ['-a', a, f], (err) => ok(!err))), appDirs: [ '/Applications', path.join(homedir(), 'Applications'), path.join(homedir(), 'Applications/JetBrains Toolbox') ], run: (bin, args) => new Promise((ok) => execFile(bin, args, (err) => ok(!err))), roots: [homedir(), tmpdir()], real: realOf }, editor, pos))
   handle('desktop:openRemoteEditor', async (editor, host, file, pos) => {
     const u = typeof editor === 'string' && typeof host === 'string' && typeof file === 'string' ? remoteEditorUrl(editor, host, file, pos) : null
     if (!u) return false

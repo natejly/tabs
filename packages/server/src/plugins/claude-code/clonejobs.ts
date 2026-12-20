@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { CodeRepo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
-import { NO_EXEC } from './git.js'
+import { noExec } from './git.js'
 import { config } from './store.js'
 import { childEnv } from './term.js'
 
@@ -68,7 +68,7 @@ export const getClone = (id: string): CloneSnapshot | undefined => { const j = j
 
 function attempt(j: Job, url: string, dir: string): Promise<{ ok: boolean; err: string }> {
   return new Promise((resolve) => {
-    const args = [...NO_EXEC, '-c', 'protocol.ext.allow=never', '-c', 'protocol.file.allow=never', 'clone', '--progress', '--', url, dir]
+    const args = [...noExec(), '-c', 'protocol.ext.allow=never', '-c', 'protocol.file.allow=never', 'clone', '--progress', '--', url, dir]
     const proc = env.spawn('git', args, { cwd: path.dirname(dir), env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' } as NodeJS.ProcessEnv })
     j.proc = proc
     let buf = '', tail = ''

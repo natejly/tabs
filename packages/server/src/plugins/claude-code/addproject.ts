@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
-import { env as gitEnv, NO_EXEC } from './git.js'
+import { env as gitEnv, noExec } from './git.js'
 import { env as ghEnv, ghProblem } from './gh.js'
 import { startClone } from './clonejobs.js'
 import { addRepo, isRepo } from './repos.js'
@@ -27,7 +27,7 @@ export const folderName = (v: string): string => v.trim().replace(/\/+$/, '').re
 
 const run = async (cwd: string, args: string[], timeout = 60_000): Promise<string> => {
   const e = { ...childEnv(), GIT_TERMINAL_PROMPT: '0' } as NodeJS.ProcessEnv
-  return String((await gitEnv.execFile('git', [...NO_EXEC, ...args], { cwd, timeout, maxBuffer: 4 * 1024 * 1024, env: e })).stdout)
+  return String((await gitEnv.execFile('git', [...noExec(), ...args], { cwd, timeout, maxBuffer: 4 * 1024 * 1024, env: e })).stdout)
 }
 const fail = (what: string, e: unknown): never => { throw new HttpError(400, `${what}: ${errMsg(e)}`.slice(0, 300)) }
 
