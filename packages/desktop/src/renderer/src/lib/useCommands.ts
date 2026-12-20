@@ -13,7 +13,7 @@ import { useDesktopPlugins } from './useDesktopPlugins'
 import { BOT_TEMPLATES } from './templates'
 import { openAppNext } from './tour'
 import { shortcutLabel } from './shortcuts'
-import { openItem, setLayout, toggleStage, type Layout } from './stage'
+import { openItem, setLayout, stageGet, toggleStage, type Layout } from './stage'
 import type { OCommand } from './omnibox'
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
@@ -52,6 +52,11 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     if (selected) add('edit', `Edit ${selected.name}`, 'edit')
     if (pluginRows.some((r) => r.id === 'selfimprove' && r.enabledGlobally)) add('copy-ideas', 'Copy improvement ideas as prompt', 'copy-ideas')
     add('go-files', 'Go to Files', 'library', { keywords: 'library' })
+    const front = stageGet(), fi = front.items.find((i) => i.id === front.current)
+    if (fi?.kind === 'code' || fi?.kind === 'codeview') { // a coding session is in front: its file search and content search
+      add('code-find-file', 'Go to file…', 'code-finder:file', { keywords: 'open file quick open fuzzy path coding session', shortcut: `${MOD}P` })
+      add('code-find-text', 'Search in files…', 'code-finder:text', { keywords: 'find text grep content project coding session', shortcut: `${MOD}⇧F` })
+    }
     add('browser', "Open the Bot's browser", 'browser', { keywords: 'web site chrome' })
     add('preview', 'Open preview…', 'preview', { keywords: 'localhost server dev site' })
     add('toggle-sidebar', 'Toggle sidebar', 'toggle-rail', { keywords: 'hide show rail', shortcut: `${MOD}B` })
@@ -104,6 +109,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     else if (cmd === 'toggle-panel') toggleStage()
     else if (cmd === 'panel-side') void patchSettings({ stageSide: settings.stageSide === 'left' ? 'right' : 'left' }).catch(notifyError).finally(() => setTimeout(() => emit('focus-composer'), 60)) // the palette closes onto nothing: put focus back in the chat // same setter as Settings > Panel side; unset means right
     else if (cmd.startsWith('layout:')) setLayout(cmd.slice(7) as Layout)
+    else if (cmd.startsWith('code-finder:')) setTimeout(() => emit('code:finder', { mode: cmd.slice(12) }), 0) // after the palette has closed
     else if (cmd === 'shortcuts') emit('cheatsheet')
     else if (cmd === 'toggle-rail') toggleRail(true)
     else if (cmd.startsWith('template:')) {

@@ -39,6 +39,7 @@
 .ss:not([data-empty]) .ss-hero { min-height: 0; flex: none; padding-top: var(--s-6); padding-bottom: var(--s-2); } /* with sessions to list, the composer is just the top of the page: no empty gap above the list */
 .ss[data-empty] .ss-hero { --hero-h: max(280px, calc(100vh - 200px)); }
 .ss-recent { display: flex; align-items: center; gap: var(--s-2); }
+.ss-scope { flex: none; max-width: 150px; }
 .ss-recent-h { margin: 0; font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
 .ss-search:not(#x) { margin-left: auto; width: 140px; flex: none; height: 28px; box-sizing: border-box; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm, 6px); background: transparent; box-shadow: none; color: var(--text); font: inherit; font-size: var(--fs-1); }
 .ss-search::placeholder { color: var(--text-3); }
@@ -102,3 +103,7 @@
 [data-pc="red"] { --pc: #dc2626; } [data-pc="orange"] { --pc: #ea580c; } [data-pc="amber"] { --pc: #d97706; } [data-pc="yellow"] { --pc: #ca8a04; } [data-pc="lime"] { --pc: #65a30d; } [data-pc="green"] { --pc: #16a34a; }
 [data-pc="emerald"] { --pc: #059669; } [data-pc="teal"] { --pc: #0d9488; } [data-pc="cyan"] { --pc: #0891b2; } [data-pc="sky"] { --pc: #0284c7; } [data-pc="blue"] { --pc: #2563eb; } [data-pc="indigo"] { --pc: #4f46e5; }
 [data-pc="violet"] { --pc: #7c3aed; } [data-pc="purple"] { --pc: #9333ea; } [data-pc="fuchsia"] { --pc: #c026d3; } [data-pc="pink"] { --pc: #db2777; } [data-pc="rose"] { --pc: #e11d48; } [data-pc="slate"] { --pc: #64748b; }
+
+/* Snooze, settle sweep and archive (P15). */
+.ss-tile[data-sweep] { background: var(--surface-2); } /* rows a settle drag is sweeping over */
+.ss-tile:hover .ss-main, .ss-tile:focus-within .ss-main { padding-right: 130px; } /* snooze and more join the hover buttons */

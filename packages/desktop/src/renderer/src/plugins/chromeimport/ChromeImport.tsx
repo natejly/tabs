@@ -1,4 +1,4 @@
-import { isSensitiveSite, type Agent, type ChromeExpiry, type ChromeGrant, ChromeOrigin, ChromeProfile } from '@boathouse/protocol'
+import { BROWSER_SOURCES, isSensitiveSite, type Agent, type ChromeExpiry, type ChromeGrant, ChromeOrigin, ChromeProfile } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { emit } from '../../lib/bus'
 import { api } from '../../api'
@@ -72,6 +72,7 @@ function ImportDialog({ agentId, granted, preset, onSignin, onClose }: { agentId
   const now = useNow(60_000)
   const [ok, setOk] = useState(false)
   const [hint, setHint] = useState<string | null>(null)
+  const [browser, setBrowser] = useState('chrome')
   const [profile, setProfile] = useState('')
   const [profiles, setProfiles] = useState<ChromeProfile[]>([])
   const [origins, setOrigins] = useState<ChromeOrigin[]>([])
@@ -89,14 +90,14 @@ function ImportDialog({ agentId, granted, preset, onSignin, onClose }: { agentId
   useEffect(() => {
     if (!ok) return
     let dead = false
-    api.chromeOrigins(profile || undefined).then((o) => {
+    api.chromeOrigins(profile || undefined, browser).then((o) => {
       if (dead) return
       setProfiles(o.profiles)
       setOrigins(o.origins)
       if (!profile && o.profiles[0]) setProfile(o.profiles[0].dir)
     }).catch((e) => { if (!dead) setErr(e) })
     return () => { dead = true }
-  }, [ok, profile])
+  }, [ok, profile, browser])
   const { labels, siteOf } = offered(origins, chosen, now)
   const rows = previewOf(origins, chosen, granted)
   const sensitiveOffered = origins.filter((o) => isSensitiveSite(o.site))
@@ -104,7 +105,7 @@ function ImportDialog({ agentId, granted, preset, onSignin, onClose }: { agentId
   const go = async () => {
     setRunning(true); setErr(null)
     try {
-      const r = await api.chromeImport({ agentId, sites: rows.map((x) => x.site), expiry, allowSensitive: rows.filter((x) => x.sensitive).map((x) => x.site), ...(profile ? { profile } : {}) })
+      const r = await api.chromeImport({ agentId, sites: rows.map((x) => x.site), expiry, allowSensitive: rows.filter((x) => x.sensitive).map((x) => x.site), ...(profile ? { profile } : {}), browser })
       const lines = resultLines(r)
       setDone(lines.length ? lines : ['Nothing was copied.'])
       setRunning(false)
@@ -119,8 +120,13 @@ function ImportDialog({ agentId, granted, preset, onSignin, onClose }: { agentId
         {ok && !done && (
           <>
             <Banner kind="warn">{WARNING}</Banner>
+            <Field label="Browser">{(id) => (
+              <select id={id} value={browser} onChange={(e) => { setBrowser(e.target.value); setProfile(''); setChosen([]) }}>
+                {BROWSER_SOURCES.filter((b) => b.engine === 'chromium').map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            )}</Field>
             {profiles.length > 1 && (
-              <Field label="Chrome profile">{(id) => (
+              <Field label="Profile">{(id) => (
                 <select id={id} value={profile} onChange={(e) => { setProfile(e.target.value); setChosen([]) }}>
                   {profiles.map((p) => <option key={p.dir} value={p.dir}>{profileLabel(p)}</option>)}
                 </select>

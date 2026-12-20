@@ -9,7 +9,7 @@ export type SettingsScope = 'account' | 'bot' | 'mac' | 'device'
 export type SettingsTier = 'everyday' | 'more' | 'dev'
 export type SettingsPlatform = 'mac' | 'ios'
 /** The five everyday pages, the Advanced page, three Dev pages, and the Bot editor (`bot/<tab>`): a row that moved onto a Bot points there. */
-export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'tools' | 'labs' | 'about' | `advanced/${string}` | `bot/${string}`
+export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'tools' | 'labs' | 'about' | `advanced/${string}` | `bot/${string}`
 
 export interface SettingsEntry {
   id: string
@@ -83,6 +83,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('appearance.liquid-glass', 'Liquid Glass', 'appearance', { key: 'liquidGlass', kw: ['glass', 'frosted', 'transparent', 'blur', 'vibrancy', 'translucent', 'messages'] }),
   e('appearance.glass-opacity', 'Glass opacity', 'appearance', { key: 'glassOpacity', cond: true, kw: ['transparency', 'opacity', 'frosted', 'glass'] }),
   e('general.search-engine', 'Search engine', 'general', { key: 'searchEngine', kw: ['instant commands', 'search destination', 'google', 'duckduckgo', 'bing', 'brave', 'browser', 'address bar', 'web'], was: ['Search destination'] }),
+  e('general.search-template', 'Custom search address', 'general', { key: 'searchTemplate', cond: true, kw: ['search engine', 'template', 'custom', '%s', 'address bar', 'browser'] }),
+  e('general.search-suggestions', 'Search suggestions', 'general', { key: 'searchSuggestions', kw: ['autocomplete', 'address bar', 'omnibox', 'suggest', 'privacy', 'browser'] }),
+  e('general.show-full-urls', 'Always show full URLs', 'general', { key: 'showFullUrls', kw: ['address bar', 'omnibox', 'url', 'path', 'https', 'browser'] }),
   e('general.browser-zoom', 'Default page zoom', 'general', { key: 'browserZoom', kw: ['zoom', 'magnify', 'page size', 'text size', 'percent', 'browser', '125%', '150%'] }),
   e('appearance.panel-side', 'Panel side', 'appearance', { key: 'stageSide', kw: ['left', 'right', 'stage', 'tabs', 'panel', 'side'] }),
   e('appearance.bot-tool-calls', 'Show tool calls in Bot chats', 'chat', { key: 'showBotToolCalls', kw: ['tools', 'hide', 'chat', 'commands', 'activity', 'transcript', 'compact', 'crew'], was: ['Show tool calls'] }),
@@ -92,6 +95,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('chat.subagent-click', 'Opening subagents', 'chat', { key: 'subagentClick', kw: ['subagent', 'agent', 'child thread', 'tab', 'right panel', 'click', 'timeline', 'coding'] }),
   e('chat.resize-images', 'Resize images', 'chat', { key: 'resizeImages', kw: ['image', 'attachment', '2000 px', 'original', 'photo', 'composer'] }),
   e('chat.slash-skills', 'Skills in the slash menu', 'chat', { key: 'slashSkills', kw: ['skill', 'slash', 'command', 'composer'] }),
+  e('chat.hidden-skills', 'Hidden skills', 'chat', { key: 'disabledSkills', kw: ['skill', 'hide', 'disable', 'dollar', 'picker', 'agent'] }),
   e('chat.open-last-message', 'Open chats at your last message', 'chat', { key: 'openAtLastMessage', kw: ['scroll', 'newest', 'bottom', 'open', 'thread'] }),
   e('chat.response-streaming', 'Response streaming', 'chat', { key: 'responseStreaming', kw: ['stream', 'paragraph', 'wait for full', 'reply', 'typing'] }),
   e('chat.large-paste', 'Attach large pastes', 'chat', { key: 'largePasteAttach', kw: ['paste', 'attachment', 'long text', 'composer', '32 KiB'] }),
@@ -273,12 +277,20 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.auto-pull', 'Keep checkouts up to date', 'connections', { g: 'detail', cond: true, kw: ['pull', 'fast-forward', 'fetch', 'behind', 'sync', 'git', 'coding'] }),
   e('coding.fetch-interval', 'Fetch from origin', 'connections', { g: 'detail', cond: true, kw: ['fetch', 'interval', 'minutes', 'behind', 'refresh', 'git', 'coding'] }),
   e('coding.commit-style', 'Commit and PR wording', 'connections', { g: 'detail', cond: true, kw: ['commit', 'message', 'pull request', 'conventional', 'template', 'writer', 'git', 'coding'] }),
+  e('coding.writer-model', 'Commit and PR writer model', 'connections', { g: 'detail', cond: true, kw: ['commit', 'pull request', 'model', 'writer', 'text generation', 'git', 'coding'] }),
+  e('coding.branch-naming', 'Branch naming', 'connections', { g: 'detail', cond: true, kw: ['branch', 'semantic', 'feat', 'fix', 'prefix', 'instructions', 'worktree', 'git', 'coding'] }),
   e('pulls.merge-method', 'Pull request merge method', 'connections', { g: 'detail', cond: true, kw: ['merge', 'squash', 'rebase', 'pull request', 'default', 'per repository', 'github'] }),
   e('pulls.routing', 'Read pull requests on another computer', 'connections', { g: 'detail', cond: true, kw: ['pull request', 'gh', 'paired computer', 'route', 'read and act', 'github', 'machine'] }),
   e('coding.notify', 'Notify me about coding sessions', 'connections', { g: 'detail', cond: true, kw: ['notification', 'alert', 'banner', 'push', 'phone', 'needs me', 'finished', 'failed', 'merged', 'coding'] }),
   e('coding.notify-how', 'How to tell me about coding sessions', 'connections', { g: 'detail', cond: true, kw: ['sound only', 'banner', 'notification sound', 'alert', 'coding'] }),
   e('coding.notify-toast', 'Toast instead of a banner while Tabs is in front', 'connections', { g: 'detail', cond: true, kw: ['in-app', 'toast', 'banner', 'focus', 'coding'] }),
   e('coding.row-layout', 'Session rows', 'connections', { g: 'detail', cond: true, kw: ['sidebar', 'row', 'layout', 'branch', 'pull request', 'provider', 'project', 'coding'] }),
+  e('coding.session-sort', 'Sort sessions by', 'connections', { g: 'detail', cond: true, kw: ['order', 'created', 'last activity', 'newest', 'sessions list', 'coding'] }),
+  e('coding.auto-settle-days', 'Settle idle sessions after', 'connections', { g: 'detail', cond: true, kw: ['auto settle', 'inactive', 'days', 'idle', 'sessions list', 'coding'] }),
+  e('coding.auto-settle-merge', 'Settle when its pull request merges or closes', 'connections', { g: 'detail', cond: true, kw: ['auto settle', 'merged', 'closed', 'pull request', 'pr', 'coding'] }),
+  e('coding.auto-settle-keep-prs', 'Keep sessions that have a pull request', 'connections', { g: 'detail', cond: true, kw: ['auto settle', 'pull request', 'keep', 'coding'] }),
+  e('coding.snooze-presets', 'Snooze presets', 'connections', { g: 'detail', cond: true, kw: ['snooze', 'hide until', 'wake', 'sessions list', 'later', 'coding'] }),
+  e('archive.sessions', 'Archived sessions', 'archive', { g: 'detail', kw: ['archive', 'unarchive', 'hidden sessions', 'delete', 'coding'] }),
   e('coding.sessions-layout', 'Group sessions', 'connections', { g: 'detail', cond: true, kw: ['sidebar', 'project', 'folders', 'date', 'boring sidebar', 'sessions', 'coding'] }),
   e('coding.project-grouping', 'Group checkouts', 'connections', { g: 'detail', cond: true, kw: ['repository', 'checkout', 'path', 'worktree', 'machine', 'project', 'coding'] }),
   e('coding.thread-groups', 'Thread groups (beta)', 'connections', { g: 'detail', cond: true, kw: ['group', 'colour', 'color', 'labs', 'beta', 'sessions', 'coding'] }),

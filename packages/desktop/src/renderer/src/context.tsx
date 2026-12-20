@@ -14,6 +14,7 @@ import { setModelsHost } from './components/ModelSelect'
 import { emit, noteSelected, on } from './lib/bus'
 import { installKeyRules } from './lib/keyRules'
 import { chordsForMain } from '../../shared/keybindings'
+import { setSearchTemplate } from '../../shared/webUrl'
 import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
@@ -236,6 +237,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const moments = useRef(createMoments(startedAt.current))
   const settingsRef = useRef(settings)
   settingsRef.current = settings
+  setSearchTemplate(settings.searchTemplate) // the Custom search engine's address (shared/webUrl)
   const missed = useRef(false) // an event/refetch was skipped while patching; resync once the patches settle
   const patching = useRef(0) // in-flight patchSettings calls; a `settings` event or refetch landing meanwhile would clobber the optimistic state
   const agentsRef = useRef(agents)
