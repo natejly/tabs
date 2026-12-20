@@ -13,6 +13,7 @@ import { useDesktopPlugins } from './useDesktopPlugins'
 import { BOT_TEMPLATES } from './templates'
 import { openAppNext } from './tour'
 import { shortcutLabel } from './shortcuts'
+import { useWebProfiles } from './webProfiles'
 import { openItem, setLayout, stageGet, toggleStage, type Layout } from './stage'
 import type { OCommand } from './omnibox'
 
@@ -26,6 +27,7 @@ const keys = (id: string) => { const l = shortcutLabel(id); return l ? `${MOD}${
  */
 export function useCommands(open: boolean, textQ: string): { commands: OCommand[]; run(c: OCommand): void } {
   const { agents, crews, routines, selected, navigate, select, setEditor, openBeside, openInLibrary, devMode, refreshAgents, halted, stopAll, resume, toast, settings, patchSettings } = useApp()
+  const webProfiles = useWebProfiles()
   const [resumeSetup, setResumeSetup] = useState(false)
   const [pluginRows, setPluginRows] = useState<AppRow[]>([])
   const [plug, setPlug] = useState<PaletteAction[]>([])
@@ -58,6 +60,12 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
       add('code-find-text', 'Search in files…', 'code-finder:text', { keywords: 'find text grep content project coding session', shortcut: `${MOD}⇧F` })
     }
     add('browser', "Open the Bot's browser", 'browser', { keywords: 'web site chrome' })
+    add('new-private-tab', 'New private tab', 'new-tab:private', { keywords: 'incognito profile browse' })
+    for (const p of webProfiles.list) add(`new-tab-${p.id}`, `New tab in ${p.name}`, `new-tab:${p.id}`, { keywords: 'profile browse' })
+    if (window.desktop.popOut) {
+      add('new-window', 'New window', 'new-window', { shortcut: keys('newwindow'), keywords: 'browser' })
+      add('new-private-window', 'New private window', 'new-window:private', { shortcut: keys('privatewindow'), keywords: 'incognito browser' })
+    }
     add('preview', 'Open preview…', 'preview', { keywords: 'localhost server dev site' })
     add('toggle-sidebar', 'Toggle sidebar', 'toggle-rail', { keywords: 'hide show rail', shortcut: `${MOD}B` })
     add('toggle-panel', 'Chat only (hide the tabs) and back', 'toggle-panel', { keywords: 'stage tabs side close open panel hide' })
@@ -81,7 +89,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     // Archived or hidden Bots come back when picked, but only once the query names them.
     if (textQ) for (const a of agents.filter((x) => x.archived || x.hidden)) add(`restore-${a.id}`, a.name, `restore:${a.id}`, { detail: a.archived ? 'Archived' : 'Hidden' })
     return out
-  }, [open, resumeSetup, pluginRows, plug, plugins.enabled, plugins.more, selected, routines, crews.crews, agents, halted, devMode, textQ])
+  }, [open, resumeSetup, pluginRows, plug, plugins.enabled, plugins.more, selected, routines, crews.crews, agents, halted, devMode, textQ, webProfiles])
   const run = (c: OCommand) => {
     const cmd = c.run
     const anyBot = selected ?? agents.find((a) => !a.archived)
@@ -102,6 +110,8 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
       const b = agents.find((a) => a.id === cmd.slice(8))
       if (b) void (b.archived ? api.archiveAgent(b.id, false) : api.updateAgent(b.id, { hidden: false })).then(() => refreshAgents()).then(() => select(b.id)).catch(notifyError)
     }
+    else if (cmd.startsWith('new-tab:')) setTimeout(() => emit('new-tab', { profile: cmd.slice(8) }), 0) // after the palette has closed
+    else if (cmd === 'new-window' || cmd === 'new-window:private') setTimeout(() => emit('new-window', { private: cmd.endsWith(':private') }), 0)
     else if (cmd === 'resume-setup') emit('resume-setup')
     else if (cmd === 'stop-all') void stopAll().catch(notifyError)
     else if (cmd === 'resume-all') void resume().catch(notifyError)
