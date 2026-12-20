@@ -42,9 +42,11 @@ import { hiddenSessionIds } from './tagfilter.js'
 import { endBypassAll } from './sessionctl.js'
 import { sdkSessions } from './sdksessions.js'
 import { sdkCwd } from './runner.js'
+import { removeTaskRepos } from './taskfolder.js'
 import { dropImages } from './toolimages.js'
 import { dropMedia } from './sendmedia.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
+import { diffTarget } from './diffrepo.js'
 
 /** An existing folder: absolute, symlinks resolved, never `/`, the home folder itself, or anything inside a `.git` folder. */
 export function safeDir(p: string): string | undefined {
@@ -62,6 +64,7 @@ const Repo = z.object({
   id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string(), // isRepo is checked in the route, only for paths that changed
   base: z.string().max(200), vcs: z.enum(['git', 'none']).optional(), machineId: z.string().max(100).optional(), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), projectScripts: z.boolean().optional(), layoutApproved: z.object({ create: z.string().regex(/^[0-9a-f]{64}$/).optional(), remove: z.string().regex(/^[0-9a-f]{64}$/).optional() }).optional(), trusted: z.boolean().optional(), ghUser: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/).optional(), color: z.enum(PROJECT_COLORS).optional(), icon: z.string().max(16).optional(), iconImage: z.string().max(300).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), grouping: z.enum(['repository', 'path', 'separate']).optional(), defaults: ProjectDefaultsSchema.optional(),
   cleanup: z.union([z.literal('off'), Rules]).optional(), sparsePaths: z.array(z.string().regex(SPARSE_PATH)).max(50).optional(),
+  folders: z.array(z.string().max(1000)).max(128).optional(), // tracked folders (multirepo.ts): kept through a whole-config save; added and removed only by their own routes
 })
 const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
@@ -303,12 +306,13 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const q = c.req.query()
     const scope = q.scope === 'worktree' ? 'worktree' : 'branch'
     if (q.base !== undefined && !REF_OK.test(q.base)) throw new HttpError(400, 'That is not a branch name.')
-    const recorded = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
+    const tgt = other ? undefined : diffTarget(s, q.repo) // `?repo=` reads another repository of a multi-repository session
+    const recorded = tgt ? tgt.base : s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
     const base = q.base ?? recorded
     // No recorded base: the working tree against HEAD still reads, so the view is never a dead 409.
     const use = scope === 'branch' && !base ? 'worktree' : scope
     const ctxN = q.u !== undefined && /^\d{1,4}$/.test(q.u) ? Number(q.u) : undefined
-    try { return c.json({ base: use === 'worktree' ? 'HEAD' : q.base ?? s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(other ? gitOf(ctx, s) : s.cwd, base ?? 'HEAD', { scope: use, ignoreWs: q.w === '1', context: ctxN, only: q.file }) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
+    try { return c.json({ base: use === 'worktree' ? 'HEAD' : q.base ?? (tgt ? tgt.base : s.result?.base ?? s.ship?.base) ?? base, files: await diffFiles(other ? gitOf(ctx, s) : tgt?.cwd ?? s.cwd, base ?? 'HEAD', { scope: use, ignoreWs: q.w === '1', context: ctxN, only: q.file }) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
   })
   // Branches the Diff view can compare against (local and remote), newest first.
   app.get('/api/claude-code/sessions/:id/refs', async (c) => {
@@ -316,7 +320,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const s = get(c.req.param('id'))
     const other = onOtherComputer(ctx, s)
     if (s.vcs === 'none' || (!other && !fs.existsSync(s.cwd))) return c.json({ refs: [] })
-    try { return c.json({ refs: await refsOf(other ? gitOf(ctx, s) : s.cwd) }) } catch { return c.json({ refs: [] }) }
+    try { return c.json({ refs: await refsOf(other ? gitOf(ctx, s) : diffTarget(s, c.req.query('repo'))?.cwd ?? s.cwd) }) } catch { return c.json({ refs: [] }) }
   })
   // Read-only: what is on disk for every stored session, with plain advice. Removes nothing.
   app.get('/api/claude-code/worktrees/report', async (c) => {
@@ -333,6 +337,9 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     let kept: string | undefined // a worktree git refused to remove (dirty, unmerged): unlocked so it is the owner's plain folder, and reported
     const wtQ = c.req.query('worktree') // the delete dialog's choice; absent (a Bot, a script) follows the setting
     const dropWt = wtQ === 'remove' || (wtQ !== 'keep' && config(ctx).deleteWorktreeWithThread !== 'never')
+    if (s.taskRepos?.length && !s.remote) { // a multi-repository task folder: the other repositories' worktrees go (or are kept) with the first one
+      if (dropWt) { const k = await removeTaskRepos(s); if (k.length) kept = k[0] } else for (const r of s.taskRepos) await git(r.path, ['worktree', 'unlock', r.cwd]).catch(() => {})
+    }
     if (rp && !s.remote && s.branch && s.cwd !== rp.path && ownWorktree(s, rp.path) && !sharedWorktree(ctx, s)) {
       if (!dropWt) await git(rp.path, ['worktree', 'unlock', s.cwd]).catch(() => {}) // kept on purpose: no longer a session's, so the owner's plain folder
       else if (fs.existsSync(s.cwd)) await removeWorktree(rp.path, s.cwd, s.id).then(() => git(rp.path, ['branch', '-d', s.branch!])).catch(async () => { kept = s.cwd; await git(rp.path, ['worktree', 'unlock', s.cwd]).catch(() => {}) })

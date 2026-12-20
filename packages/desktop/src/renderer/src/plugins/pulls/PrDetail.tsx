@@ -7,6 +7,7 @@ import { Badges } from './Badges'
 import { pullsApi, type ActBody, type Detail, type Method, type PullsConfig, type TimelineItem } from './api'
 import { mergeRisk } from './model'
 import { PrCheckoutDialog, HandoffMenu } from './PrCheckout'
+import { PrArtifacts } from './PrArtifacts'
 import { PrFiles, headMoved, prRef, quickApprove } from './PrReview'
 import { fixChecks, resolveConflicts } from './handoff'
 
@@ -64,7 +65,7 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
   const [method, setMethod] = useState<Method>('squash')
   const [delBranch, setDelBranch] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [tab, setTab] = useState<'summary' | 'files' | 'timeline'>('summary')
+  const [tab, setTab] = useState<'summary' | 'files' | 'timeline' | 'artifacts'>('summary')
   const [newest, setNewest] = useState(true)
   const [showBots, setShowBots] = useState(true)
   const [showResolved, setShowResolved] = useState(false)
@@ -163,9 +164,9 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
         </div>
       )}
       {d.state === 'closed' && <div className="pr-bar"><Button size="sm" variant="secondary" disabled={busy} onClick={() => setComment('reopen')}>Reopen</Button></div>}
-      <SegmentedControl label="View" value={tab} options={[{ value: 'summary', label: 'Summary' }, { value: 'files', label: 'Files changed' }, { value: 'timeline', label: 'Timeline' }]} onChange={setTab} />
+      <SegmentedControl label="View" value={tab} options={[{ value: 'summary', label: 'Summary' }, { value: 'files', label: 'Files changed' }, { value: 'timeline', label: 'Timeline' }, { value: 'artifacts', label: 'Artifacts' }]} onChange={setTab} />
       <div className="pr-body">
-        {tab === 'files' ? <PrFiles d={d} toast={toast} onSubmitted={() => void load()} /> : tab === 'summary' ? (
+        {tab === 'files' ? <PrFiles d={d} toast={toast} onSubmitted={() => void load()} /> : tab === 'artifacts' ? <PrArtifacts url={url} sha={d.sha} /> : tab === 'summary' ? (
           <>
             {editing ? (
               <div className="pr-edit">

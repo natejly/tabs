@@ -6,12 +6,13 @@
  * Changes: React 18, no touch bottom sheet or drill-in, submenus are nested Popovers (so Escape closes only the top layer), item model is a plain array, skin is ui/primitives.css.
  * See THIRD_PARTY_NOTICES.md.
  */
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type KeyboardEvent } from 'react'
 import { Icon, type IconName } from '../components/icons'
 import { useRovingFocus } from './hooks'
 import { Popover } from './Popover'
 import { useTypeahead } from './typeahead'
 import { cx } from './util'
+import { entryAt, toNative } from '../../../shared/nativeMenu'
 import type { Align, Side } from './position'
 
 /** One selectable menu row. `checked` makes it a checkbox item with a check mark; `danger` tints it red; `keepOpen` leaves the menu open after selecting. */
@@ -102,6 +103,17 @@ export function Menu({ items, onClose, anchor, side = 'bottom', align = 'start',
  * {pt && <ContextMenu x={pt.x} y={pt.y} onClose={() => setPt(null)} items={items} />}
  */
 export function ContextMenu({ x, y, items, onClose, label }: { x: number; y: number; items: MenuEntry[]; onClose: () => void; label?: string }) {
+  // In the desktop app a right-click menu is a real OS menu (an entry that draws its own content keeps it in the page).
+  const native = typeof window !== 'undefined' && window.desktop?.environment?.nativeMenus && window.desktop.showMenu ? toNative(items) : null
+  const hold = useRef({ items, onClose })
+  hold.current = { items, onClose }
+  useEffect(() => {
+    if (!native) return
+    let dead = false
+    void window.desktop.showMenu!(native, { x, y }).then((path) => { if (dead) return; hold.current.onClose(); const e = path ? entryAt<{ onSelect?: () => void }>(hold.current.items, path) : undefined; e?.onSelect?.() }).catch(() => hold.current.onClose())
+    return () => { dead = true }
+  }, [x, y]) // eslint-disable-line react-hooks/exhaustive-deps -- one popup per open
+  if (native) return null
   return <Menu anchor={{ x, y }} items={items} onClose={onClose} label={label} side="bottom" align="start" />
 }
 

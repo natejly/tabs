@@ -11,7 +11,7 @@ import { cap, errMsg, uid } from '../../util.js'
 import { errResult, park, startMcpHost, type McpHost, type McpResult } from '../claude-plan/mcphost.js'
 import { ownerCtx } from '../scope.js'
 import { getSites } from '../web/gate.js'
-import { callOrch, canOrchestrate, ORCH, ORCH_READS, orchTools } from './delegate.js'
+import { callOrch, canOrchestrate, ORCH_ALL, ORCH_READS, orchTools } from './delegate.js'
 import { engineFor } from './engines.js'
 import { callRename, RENAME_NAME, RENAME_TOOL, renameTool } from './renametool.js'
 import { callSecret, SECRET_NAME, SECRET_TOOL, secretTool } from './secrettool.js'
@@ -104,7 +104,7 @@ export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
     host = await startMcpHost({
       list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools(ctx) : []), ...(media ? [mediaTool(s.id)] : []), renameTool(), ...(!s.remote && !s.scratch ? wtTools().filter((t) => s.engine !== undefined && s.engine !== 'claude-code' ? true : t.name !== WT_WRITE) : []), ...(!s.remote ? [secretTool()] : [])],
       call: (p, extra) => (browser && p.name === NAME ? park(p, extra, (done) => void callIn(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
-        : orch && (ORCH as readonly string[]).includes(p.name) ? park(p, extra, (done) => void orchIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
+        : orch && ORCH_ALL.includes(p.name) ? park(p, extra, (done) => void orchIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : !s.remote && p.name === SECRET_TOOL ? park(p, extra, (done) => void callSecret(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : !s.remote && (WT_TOOLS as readonly string[]).includes(p.name) ? park(p, extra, (done) => void wtIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : p.name === RENAME_TOOL ? Promise.resolve(callRename(ctx, s.id, p.arguments ?? {}))
@@ -147,6 +147,8 @@ const serversOf = (h: Host, token: string): NonNullable<Options['mcpServers']> =
 /** Claude Code expands this in MCP headers, so the SDK's `--mcp-config <json>` on the claude process's argv never holds the bearer. */
 const TOKEN_VAR = 'BOATHOUSE_MCP_TOKEN'
 /** The SDK options for a live session's host (empty when it has none). Only this server: the owner's own MCP config is never read (strictMcpConfig stays). */
+/** The loopback host of a live session (port and bearer): the remote route proxies to it. */
+export const hostOf = (ctx: Ctx, id: string): McpHost | undefined => hosts(ctx).get(id)?.host
 export const sdkServers = (ctx: Ctx, id: string): Pick<Options, 'mcpServers'> => { const h = hosts(ctx).get(id); return h ? { mcpServers: serversOf(h, '${' + TOKEN_VAR + '}') } : {} }
 /** The bearer goes to the claude process through its environment, named in the header above. */
 export const sdkEnv = (ctx: Ctx, id: string): Record<string, string> => { const h = hosts(ctx).get(id); return h ? { [TOKEN_VAR]: h.host.token } : {} }

@@ -11,6 +11,7 @@ struct BoathouseApp: App {
     init() {
         UIScrollView.appearance().showsVerticalScrollIndicator = false
         UIScrollView.appearance().showsHorizontalScrollIndicator = false
+        CrashReports.shared.start()
     }
 
     @ViewBuilder private var root: some View {
