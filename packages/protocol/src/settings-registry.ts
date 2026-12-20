@@ -375,6 +375,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.branch-naming', 'Branch naming', 'connections', { g: 'detail', cond: true, kw: ['branch', 'semantic', 'feat', 'fix', 'prefix', 'instructions', 'worktree', 'git', 'coding'] }),
   e('pulls.merge-method', 'Pull request merge method', 'connections', { g: 'detail', cond: true, kw: ['merge', 'squash', 'rebase', 'pull request', 'default', 'per repository', 'github'] }),
   e('pulls.routing', 'Read pull requests on another computer', 'connections', { g: 'detail', cond: true, kw: ['pull request', 'gh', 'paired computer', 'route', 'read and act', 'github', 'machine'] }),
+  e('issues.accounts', 'Linear and Jira accounts', 'connections', { g: 'detail', cond: true, kw: ['issues', 'linear', 'jira', 'api key', 'token', 'atlassian', 'site', 'account', 'tracker', 'unverified'] }),
+  e('issues.places', 'Where issues are read from', 'connections', { g: 'detail', cond: true, kw: ['issues', 'repository', 'team', 'project', 'github', 'gitlab', 'forgejo', 'azure devops', 'linear team', 'jira project', 'bind', 'tracker'] }),
   e('coding.submodules', 'Submodules in new worktrees', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'submodule', 'recursive', 'skip', 'git', 'coding'] }),
   e('coding.fast-worktree', 'Fast worktree checkout (Labs)', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'checkout', 'apfs', 'copy-on-write', 'clone', 'cache', 'speed', 'labs', 'macos', 'coding'] }),
   e('coding.pr-templates', 'Follow pull request templates', 'connections', { g: 'detail', cond: true, kw: ['pull request', 'template', 'description', 'writer', 'git', 'coding'] }),
