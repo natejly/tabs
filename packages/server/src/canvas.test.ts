@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Canvas, CanvasVersion } from '@boathouse/protocol'
 import { createApp } from './http.js'
+import { embedImages, plain } from './plugins/canvas/htmlrender.js'
 import { compileCanvas } from './plugins/canvas/compile.js'
-import { applyOps, CANVAS_GUIDE, MAX_HTML, restoreVersion, writeVersion } from './plugins/canvas/tools.js'
+import { applyOps, CANVAS_GUIDE, MAX_HTML, MAX_RENDER, restoreVersion, writeVersion } from './plugins/canvas/tools.js'
 import { recover, type Ctx } from './ctx.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -95,7 +96,7 @@ test('caps and unknown id', () => withCtx(async ({ ctx, a }) => {
   const ops = Array.from({ length: 51 }, () => ({ op: 'set_title', title: 'q' }))
   await assert.rejects(call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops }), /50/)
   await assert.rejects(call(ctx, a, 'canvas_read', { id: 'nope' }), /No such canvas/)
-  assert.throws(() => applyOps('a', 't', [{ op: 'replace_all', html: 'x'.repeat(MAX_HTML + 1) }]), /too large/)
+  assert.throws(() => applyOps('a', 't', [{ op: 'replace_all', html: 'x'.repeat(MAX_RENDER + 1) }]), /too large/) // a page may hold inline pictures, so only a TSX body stays at MAX_HTML (checked in canvas_create and canvas_edit)
 }))
 
 test('history keeps 50 versions; restore makes a new version', () => withCtx(async ({ ctx, a }) => {
@@ -245,4 +246,19 @@ test('http: canvas state roundtrip, size cap, kept in Trash, cleared on purge', 
   assert.deepEqual(ctx.store<{ state: unknown }>('canvas_state').get(id)?.state, { k: [1, 2] })
   await f(`/api/files/trash?agentId=${a}&tid=${id}`, { method: 'DELETE' })
   assert.equal(ctx.store('canvas_state').get(id), undefined)
+}))
+
+test('html_render publishes an html canvas, embeds local pictures and hides them from reads', () => withCtx(async ({ ctx, a }) => {
+  const out = await call(ctx, a, 'html_render', { title: 'P', html: '<p>hi</p>' })
+  const id = /page (\S+) /.exec(out)![1]!
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.format, 'html')
+  const png = Buffer.alloc(300, 7)
+  const r = embedImages('<img src="a/b.png"><div style="background:url(x.png)"></div><img src="https://e.com/y.png"><img src="gone.png">', (p) => (p === 'a/b.png' || p === 'x.png' ? { mime: 'image/png', bytes: png } : undefined))
+  assert.equal(r.embedded, 2)
+  assert.deepEqual(r.missing, ['gone.png'])
+  assert.match(r.html, /src="data:image\/png;base64,/)
+  assert.match(r.html, /url\(data:image\/png;base64,/)
+  assert.ok(r.html.includes('https://e.com/y.png'))
+  assert.equal(plain(r.html).includes(png.toString('base64')), false)
+  await assert.rejects(call(ctx, a, 'canvas_create', { title: 'T', tsx: 'x'.repeat(MAX_HTML + 1) }), /too large/)
 }))

@@ -17,7 +17,7 @@ import { enqueue, flushQueue, isOffline, readQueue } from './offlineQueue'
 import { showToast } from '../../../lib/toast'
 import { ActiveSessions } from './ActiveSessions'
 import { activeSessions, isActive } from './active'
-import { canPurge, deleteSession } from './deleteSession'
+import { canPurge, deleteSession, hasWorktree } from './deleteSession'
 import { ImportPane } from './ImportPane'
 import { UnsentDrafts } from './UnsentDrafts'
 import { isUnread } from './pills'
@@ -186,12 +186,13 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const [delBusy, setDelBusy] = useState(false)
   const [delErr, setDelErr] = useState<string | null>(null)
   const [purge, setPurge] = useState(false) // asked each time, never remembered
-  const askDelete = (ss: CodeSession[]) => { setDelErr(null); setPurge(false); setDel(ss) }
+  const [dropWt, setDropWt] = useState(true)
+  const askDelete = (ss: CodeSession[]) => { setDelErr(null); setPurge(false); setDropWt(true); setDel(ss); void codeApi.config().then((c) => setDropWt(c.deleteWorktreeWithThread !== 'never')).catch(() => {}) }
   const remove = async (ss: CodeSession[]) => {
     setDelBusy(true); setDelErr(null)
     try {
       for (const s of ss) {
-        await deleteSession(s.id, purge && canPurge(s))
+        await deleteSession(s.id, purge && canPurge(s), hasWorktree(s) ? dropWt : undefined)
         for (const i of stageGet().items) if (i.kind === 'code' && i.ref === s.id) stageDispatch({ t: 'close', id: i.id }) // its open tab goes with it
       }
       setDel(null); setSel(new Set()); void load()
@@ -371,7 +372,13 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       )}
       {del && (
         <Dialog role="alertdialog" size="sm" title={del.length === 1 ? `Delete "${del[0]!.title}"?` : `Delete ${del.length} sessions?`} onClose={() => setDel(null)} footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delBusy} onClick={() => void remove(del)} data-testid="ss-delete-confirm">Delete</Button></>}>
-          <p>{del.length === 1 ? 'The session and its transcript are removed.' : 'The sessions and their transcripts are removed.'} This cannot be undone. {del.length === 1 ? 'Its worktree folder and branch stay' : 'Their worktree folders and branches stay'} on disk.</p>
+          <p>{del.length === 1 ? 'The session and its transcript are removed.' : 'The sessions and their transcripts are removed.'} This cannot be undone.</p>
+          {del.some(hasWorktree) && (
+            <>
+              <Checkbox checked={dropWt} onChange={setDropWt} label={del.length === 1 ? 'Also remove its worktree and branch' : 'Also remove their worktrees and branches'} data-testid="ss-delete-worktree" />
+              <p className="hint ss-purge-hint">Only when nothing would be lost: a worktree with uncommitted changes, unpushed commits or another session in it stays. Change the default in Settings, Coding.</p>
+            </>
+          )}
           {del.some(canPurge) && (
             <>
               <Checkbox checked={purge} onChange={setPurge} label="Also delete Claude Code's own transcript" data-testid="ss-delete-purge" />
