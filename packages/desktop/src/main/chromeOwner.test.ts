@@ -314,3 +314,11 @@ test('forgetVisit: removes the history row (any spelling of the address), report
   assert.deepEqual(history.map((x) => x.title), ['B'])
   assert.equal(forgetVisit(history, 'https://nope.test/'), false)
 })
+
+test('historyList: newest first, every query word must match title or address', async () => {
+  const { historyList } = await import('./chromeOwnerLogic')
+  const h = (url: string, title: string, at: number) => ({ kind: 'visited' as const, url, title, at, visits: 1 })
+  const history = [h('https://a.com/x', 'Alpha docs', 1), h('https://b.com/y', 'Beta docs', 3), h('https://c.com/z', 'Gamma', 2), h('ftp://nope', 'docs', 9)]
+  assert.deepEqual(historyList({ history }, '').map((r) => r.url), ['https://b.com/y', 'https://c.com/z', 'https://a.com/x'])
+  assert.deepEqual(historyList({ history }, 'docs beta').map((r) => r.url), ['https://b.com/y'])
+})
