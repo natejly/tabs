@@ -109,6 +109,7 @@ const patchSchema = z
     confirmDelete: z.boolean(),
     envBadge: z.enum(['pill', 'artwork', 'none']),
     sharedPanelWidth: z.boolean(),
+    keepComposerContext: z.boolean(),
     stageSide: z.enum(['right', 'left']),
     liquidGlass: z.boolean(),
     glassOpacity: z.number().int().min(40).max(100),

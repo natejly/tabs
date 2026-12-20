@@ -259,6 +259,8 @@ export interface Settings {
   envBadge: 'pill' | 'artwork' | 'none'
   /** One side-panel width for every Bot, instead of one per Bot. */
   sharedPanelWidth: boolean
+  /** T3's Composer context: keep the coding composer's host, workspace and branch controls after the session has started (before its first message they always show). */
+  keepComposerContext: boolean
   /** Which side of the chat the ⌘I Stage sits on (the Bot rail stays at the window's left). */
   stageSide: 'right' | 'left'
   /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
@@ -701,6 +703,7 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmDelete: true,
   envBadge: 'pill',
   sharedPanelWidth: false,
+  keepComposerContext: false,
   stageSide: 'right',
   keepAwake: true,
   updateChannel: 'stable',
@@ -3646,7 +3649,7 @@ export interface CodeCardData {
   discarded?: boolean
   mergedLocally?: boolean
 }
-export interface CodeDiffFile { path: string; /** A multi-repository session's turn diff: the repository the file sits in. */ repo?: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; /** A turn diff: this file came in with a pull, merge or rebase, not from the turn's own edits. */ brought?: boolean; error?: string }
+export interface CodeDiffFile { path: string; /** A multi-repository session's turn diff: the repository the file sits in. */ repo?: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; /** Lines added and removed in the whole patch, set only when it was cut (the shown part under-counts). */ add?: number; del?: number; /** A turn diff: this file came in with a pull, merge or rebase, not from the turn's own edits. */ brought?: boolean; error?: string }
 /** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
 export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
 export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number }
@@ -3720,6 +3723,7 @@ export * from './settings-registry.js'
 export * from './settingsNames.js'
 export * from './botRelay.js'
 export * from './codeSession.js'
+export * from './chatgptLimit.js'
 export * from './codeClaude.js'
 export * from './codeStart.js'
 export * from './projectDefaults.js'
