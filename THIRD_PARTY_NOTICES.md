@@ -63,7 +63,8 @@ The "Preview" markdown editor (`packages/desktop/src/renderer/src/plugins/docs/i
 
 ## T3 Code (T3 Tools Inc.)
 
-In `packages/desktop/src/renderer/src/plugins/claude-code/tab/`, `Details.tsx` follows its `ThreadDetailsPanel` (structure and styling), `WorkRows.tsx` and `timeline.ts` its work log, and `streamBlocks.ts` its `markdownStreamBlocks`.
+`packages/server/src/plugins/pulls/credits.ts` follows the agent-credit patterns of T3 Code's `mergeMessage.ts`
+(recognised agent co-author emails and the generated-by pattern); the rest is written for Tabs.
 
 ```
 MIT License
