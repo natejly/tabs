@@ -29,6 +29,7 @@ import { EXPAND_KEY, parseExpanded } from '../lib/dockChat'
 import { Chat } from './Chat'
 import { BookmarksHost } from './BookmarksHost'
 import { HistoryDialog } from './HistoryDialog'
+import { TaskManagerDialog } from './TaskManagerDialog'
 import { step as historyStep, visit as historyVisit } from '../lib/stageHistory'
 import { useViewActive, ViewActive, KeepAlive, StreamSlot } from './KeepAlive'
 import { BS_MIME, TabGlyph, useStripTabs } from './BrowserStrip'
@@ -459,6 +460,7 @@ export function ChatStage() {
       </div>
       <BrowserStateDriver front={on_ ? lit_ : null} />
       <HistoryDialog {...(ownerBot ? { botId: ownerBot.id } : {})} />
+      <TaskManagerDialog />
       <BookmarksHost {...(ownerBot ? { botId: ownerBot.id } : {})} />
     </div>
   )

@@ -11,7 +11,7 @@ const sub = <T>(ch: string, fn: (v: T) => void) => {
 }
 
 const api: DesktopApi = {
-  environment: { platform: process.platform, isDesktop: true, vibrancy: process.argv.includes(VIBRANCY_ARG) },
+  environment: { platform: process.platform, isDesktop: true, nativeMenus: process.env.BOATHOUSE_E2E !== '1', vibrancy: process.argv.includes(VIBRANCY_ARG) },
   getServerConnection: () => ipcRenderer.invoke('desktop:getServerConnection'),
   tryHome: () => ipcRenderer.invoke('desktop:tryHome'),
   onReconnect: (cb) => sub('workspace:reconnect', cb),
@@ -77,6 +77,13 @@ const api: DesktopApi = {
     onNav: (cb) => sub('web:nav', cb),
     dev: (guestId, k) => ipcRenderer.invoke('desktop:webDev', guestId, k),
     capture: (guestId, keepDays) => ipcRenderer.invoke('desktop:webCapture', guestId, keepDays),
+    recBegin: (guestId, input) => ipcRenderer.invoke('desktop:recBegin', guestId, input),
+    recFrame: (guestId, maxW) => ipcRenderer.invoke('desktop:recFrame', guestId, maxW),
+    recSave: (bytes, ext, keepDays) => ipcRenderer.invoke('desktop:recSave', bytes, ext, keepDays),
+    recEnd: (guestId) => ipcRenderer.invoke('desktop:recEnd', guestId),
+    onRecInput: (cb) => sub('web:rec-input', cb),
+    onRecCmd: (cb) => sub('web:rec-cmd', cb),
+    recReply: (id, result) => ipcRenderer.invoke('desktop:recReply', id, result),
     hoverInfo: (guestId) => ipcRenderer.invoke('desktop:webHoverInfo', guestId),
     appearance: (guestId, mode) => ipcRenderer.invoke('desktop:webAppearance', guestId, mode),
     zoom: (guestId, op) => ipcRenderer.invoke('desktop:webZoom', guestId, op),
@@ -260,6 +267,9 @@ const api: DesktopApi = {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
   },
   onCodeToast: (cb) => sub('desktop:codeToast', (raw: unknown) => { const t = raw as { target?: unknown; text?: unknown }; if (typeof t?.target === 'string' && typeof t.text === 'string') cb({ target: t.target, text: t.text }) }),
+  showMenu: (items, pos) => ipcRenderer.invoke('desktop:showMenu', items, pos),
+  openFile: () => ipcRenderer.invoke('desktop:openFile'),
+  taskManager: { list: () => ipcRenderer.invoke('desktop:taskList'), end: (pid) => ipcRenderer.invoke('desktop:taskEnd', pid) },
   onFullScreen: (cb) => sub('desktop:fullscreen', (on: unknown) => cb(on === true)),
   onQuitHint: (cb) => sub('desktop:quitHint', () => cb()),
   onWindowHidden: (cb) => {

@@ -34,7 +34,7 @@ import { confirmQuitRunning, holdToQuit } from './windowLifecycle'
 import { showSplashWhenSlow, showStartupFailure } from './startupWindow'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
-import { startUpdater } from './updater'
+import { checkForUpdatesNow, startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 import { disableDnsPrefetch, installPreviewGuard } from './preview'
 import { appOrigins } from './previewGuard'
@@ -182,6 +182,13 @@ function dock(item: unknown) {
   if (wc.isLoading()) return void wc.once('did-finish-load', () => setTimeout(() => wc.send('desktop:dock', item), 1500)) // let React subscribe
   wc.send('desktop:dock', item)
 }
+/** File > Open File…: an HTML file from disk opens as a page tab (the same path as opening one with Tabs from Finder; Browser tabs refuse file: addresses on purpose). */
+async function openHtmlFile(): Promise<void> {
+  const o = { title: 'Open file', properties: ['openFile' as const], filters: [{ name: 'HTML pages', extensions: ['html', 'htm'] }] }
+  const r = await (mainWindow ? dialog.showOpenDialog(mainWindow, o) : dialog.showOpenDialog(o))
+  const f = r.canceled ? null : osHtmlFile(r.filePaths[0] ?? '')
+  if (f) navigate(`htmlfile:${f}`)
+}
 function navigate(view: string) {
   if (!app.isReady()) return void (pendingNav = view)
   showMain()
@@ -249,7 +256,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const ready = ensureServer()
     ready.catch((e) => { console.error('[desktop] server:', e); if (!e2e && !lifecycle.isQuitting) void showStartupFailure(e) })
     if (!e2e) showSplashWhenSlow(ready)
-    const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
+    const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()), openFile: () => void openHtmlFile() })
     snapShot = installSnapShot({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain() })
     installDownloads({ handle: ipc.handle, getWindow: () => mainWindow })
     installHtmlPages({ handle: ipc.handle, getWindow: () => mainWindow, appUrls: () => appOrigins(serverUrl()) }) // HTML files as web pages (htmlPages.ts)
@@ -313,11 +320,14 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const item = (label: string, click: () => void, accelerator?: string) => () => new MenuItem({ label, click, ...(accelerator ? { accelerator, registerAccelerator: false } : {}) })
     const sep = () => new MenuItem({ type: 'separator' })
     if (menu) {
-      appendToMenu(menu.items, 'fileMenu', sep, item('New Window', () => navigate('browser:window'), 'CmdOrCtrl+Alt+N'), item('New Private Window', () => navigate('browser:private-window'), 'CmdOrCtrl+Alt+Shift+N'), sep, item('Open Location…', web('open-location')), item('Print…', web('print'), 'CmdOrCtrl+P'))
+      appendToMenu(menu.items, 'fileMenu', sep, item('New Window', () => navigate('browser:window'), 'CmdOrCtrl+Alt+N'), item('New Private Window', () => navigate('browser:private-window'), 'CmdOrCtrl+Alt+Shift+N'), sep, item('Open File…', () => void openHtmlFile(), 'CmdOrCtrl+Alt+O'), item('Open Location…', web('open-location')), sep, item('Save Page As…', web('save-page')), item('Save as PDF…', web('save-pdf')), item('Print…', web('print'), 'CmdOrCtrl+P'))
+      const full = new MenuItem({ label: 'Always Show Full URLs', type: 'checkbox', checked: state.showFullUrls, click: () => navigate('pref:full-urls') })
+      appendToMenu(menu.items, 'viewMenu', sep, () => full)
       appendToMenu(menu.items, 'viewMenu', sep, item('Stop', web('stop')), item('Hard Reload', web('hard-reload'), 'CmdOrCtrl+Shift+R'),
         () => new MenuItem({ label: 'Developer', submenu: [
           { label: 'View Source', accelerator: 'CmdOrCtrl+Alt+U', registerAccelerator: false, click: web('source') },
           { label: 'JavaScript Console', accelerator: 'CmdOrCtrl+Alt+J', registerAccelerator: false, click: web('console') },
+          { label: 'Inspect Elements', accelerator: 'CmdOrCtrl+Alt+C', registerAccelerator: false, click: web('inspect-pick') },
         ] }))
       // Zoom is the page's, as Chrome's: Electron's own zoom roles resize the app, so they go and these step the front Browser tab (Chrome's list, per site). The accelerators work from anywhere in the window; with a page focused its own key handler runs first.
       const viewItems = menu.items.find((i) => i.role?.toLowerCase() === 'viewmenu')?.submenu?.items ?? []
@@ -325,6 +335,13 @@ if (!e2e && !app.requestSingleInstanceLock()) {
       appendToMenu(menu.items, 'viewMenu', sep, () => new MenuItem({ label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: web('zoom-reset') }), () => new MenuItem({ label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: web('zoom-in') }), () => new MenuItem({ label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: web('zoom-out') }))
       appendToMenu(menu.items, 'help', item('Report an Issue…', () => void shell.openExternal('https://github.com/natejly/tabs/issues/new')))
       const app0 = menu.items[0]?.submenu
+      appendToMenu(menu.items, 'window', sep, item('Downloads', () => navigate('downloads:open'), 'CmdOrCtrl+Shift+J'), item('Task Manager', () => navigate('taskmanager:open')))
+      appendToMenu(menu.items, 'help', item('Check for Updates…', () => void checkForUpdatesNow(mainWindow)))
+      if (process.platform === 'darwin' && app0) {
+        const prefs = [new MenuItem({ type: 'separator' }), new MenuItem({ label: 'Clear Browsing Data…', accelerator: 'CmdOrCtrl+Shift+Backspace', registerAccelerator: false, click: () => navigate('settings:browser#general.browser-history') }), new MenuItem({ label: 'Import Bookmarks and Settings…', click: () => navigate('settings:browser') }), new MenuItem({ label: 'Warn Before Quitting', type: 'checkbox', checked: state.warnBeforeQuit, click: () => navigate('pref:warn-quit') })]
+        const at2 = app0.items.findIndex((i) => i.role === 'services')
+        prefs.forEach((m, n) => app0.insert(Math.max(at2, 1) + n, m))
+      }
       if (process.platform === 'darwin' && app0) { const at = app0.items.findIndex((i) => i.role === 'services'); app0.insert(Math.max(at, 1) - 0, new MenuItem({ label: 'Settings…', accelerator: 'CmdOrCtrl+,', registerAccelerator: false, click: () => navigate('settings') })) }
       Menu.setApplicationMenu(menu)
     }

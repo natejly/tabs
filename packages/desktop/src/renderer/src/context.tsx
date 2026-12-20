@@ -402,6 +402,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (code) return openCodeSession(code.agentId, code.sessionId)
     if (target.startsWith('chat:')) { return select(target.slice(5).split('?')[0]!) } // chat:<id> (an old `?thread=` suffix is ignored: a Bot has one chat)
     if (target.startsWith('connect:') && target.length > 8) { const c = parseConnect(target.slice(8)); openAppNext(c.id, !c.account, c.account); emit('apps:open'); setPage('connections'); return setView('settings') } // open the app's page and start its connect flow (or one account's Reconnect)
+    if (target === 'pref:full-urls' || target === 'pref:warn-quit') { const k = target === 'pref:full-urls' ? 'showFullUrls' : 'warnBeforeQuit'; return void patchSettings({ [k]: !(k === 'warnBeforeQuit' ? settingsRef.current.warnBeforeQuit !== false : settingsRef.current.showFullUrls === true) }).catch(() => {}) } // the View and app menu checkboxes
     const os = osTarget(target) // a link another app handed to Tabs: a page tab, a draft, a sign-in return, an HTML file
     if (os) return runOsTarget(os)
     if (target === 'chat') {
@@ -477,7 +478,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   toggleRef.current = toggleDevMode
   useEffect(() => {
     const off = on('toggle-dev', () => toggleRef.current())
-    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current(); else if (v === 'rail:toggle') toggleRail(true); else if (v === 'browser:window' || v === 'browser:private-window') emit('new-window', { private: v === 'browser:private-window' }); else if (v === 'history:open') emit('open-history'); else if (v === 'downloads:open') emit('open-downloads'); else if (v.startsWith('bookmarks:')) { const [, act, ...u] = v.split(':'); emit('bookmarks', { act, ...(u.length ? { url: u.join(':') } : {}) }) } }) // the Bookmarks menu: bookmarks:manager, :star-front, :all, :bar, :open:<url>
+    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current(); else if (v === 'rail:toggle') toggleRail(true); else if (v === 'browser:window' || v === 'browser:private-window') emit('new-window', { private: v === 'browser:private-window' }); else if (v === 'history:open') emit('open-history'); else if (v === 'downloads:open') emit('open-downloads'); else if (v === 'taskmanager:open') emit('open-task-manager'); else if (v.startsWith('bookmarks:')) { const [, act, ...u] = v.split(':'); emit('bookmarks', { act, ...(u.length ? { url: u.join(':') } : {}) }) } }) // the Bookmarks menu: bookmarks:manager, :star-front, :all, :bar, :open:<url>
     return off
   }, [])
   useEffect(() => {

@@ -17,6 +17,7 @@ import { resumeWakes } from './delegate.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
+import { remoteMcpRoutes } from './remotebrowser.js'
 import { CODE_SETTINGS, config, migrateAutoPermissions, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git, removeWorktree } from './git.js'
 import { lockSessionWorktrees } from './wtsafe.js'
@@ -185,7 +186,7 @@ const plugin: PluginManifest = {
   inbox: {
     reconcile: reconcileItems,
   },
-  publicRoutes: (app, ctx) => { hookRoutes(app, ctx); outsideMcp(app, ctx) }, // /mcp checks its own token, loopback and Host
+  publicRoutes: (app, ctx) => { hookRoutes(app, ctx); outsideMcp(app, ctx); remoteMcpRoutes(app, ctx) }, // /mcp checks its own token, loopback and Host
   routes: codeRoutes,
   upgrades: (ctx) => [...termUpgrades(ctx), ...shellUpgrades(ctx)],
 }
