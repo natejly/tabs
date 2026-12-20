@@ -462,7 +462,25 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     out.close()
   }
 
+  // MCP Apps (claude-code/mcpapps.ts): the same three calls the Claude SDK query offers, answered by the app-server for this thread.
+  const live = (): Rpc => { if (!rpc || !tid) throw new Error('Codex is not running a thread'); return rpc }
+  async function mcpServerStatus(): Promise<{ name: string; status: string; tools: { name: string; _meta?: unknown }[] }[]> {
+    const out: { name: string; status: string; tools: { name: string; _meta?: unknown }[] }[] = []
+    for (let cursor: string | undefined, n = 0; n < 20; n++) {
+      const page = await live().request<{ data?: { name: string; tools?: Record<string, { name?: string; _meta?: unknown }> }[]; nextCursor?: string | null }>('mcpServerStatus/list', { threadId: tid, detail: 'toolsAndAuthOnly', ...(cursor ? { cursor } : {}) })
+      for (const sv of page.data ?? []) out.push({ name: sv.name, status: 'connected', tools: Object.entries(sv.tools ?? {}).map(([k, t]) => ({ name: t.name ?? k, _meta: t._meta })) })
+      if (!page.nextCursor) break
+      cursor = page.nextCursor
+    }
+    return out
+  }
+  const readMcpResource = (server: string, uri: string): Promise<unknown> => live().request('mcpServer/resource/read', { threadId: tid, server, uri })
+  async function request(r: Record<string, unknown>): Promise<{ response?: unknown }> {
+    if (r.subtype !== 'mcp_call' || typeof r.server !== 'string' || typeof r.name !== 'string') throw new Error('Codex only supports MCP tool calls here')
+    return { response: await live().request('mcpServer/tool/call', { threadId: tid, server: r.server, tool: r.name, arguments: r.arguments ?? {} }) }
+  }
+
   options.abortController?.signal.addEventListener('abort', close)
   void boot().catch((e) => fail(e))
-  return { next: () => out.next(), return: async () => (close(), { value: undefined, done: true as const }), throw: async (e: unknown) => (close(), Promise.reject(e)), [Symbol.asyncIterator]() { return this }, interrupt, close, setTurnConfig } as unknown as Query
+  return { next: () => out.next(), return: async () => (close(), { value: undefined, done: true as const }), throw: async (e: unknown) => (close(), Promise.reject(e)), [Symbol.asyncIterator]() { return this }, interrupt, close, setTurnConfig, mcpServerStatus, readMcpResource, request } as unknown as Query
 }
