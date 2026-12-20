@@ -13,7 +13,7 @@ import { assemble } from '../claude-code/attachmap.js'
 import { newRec, setup } from '../claude-code/fakesdk.js'
 import { mem } from '../claude-code/memory.js'
 import { save } from '../claude-code/save.js'
-import { env as runnerEnv, resume, startSession, steer, stop } from '../claude-code/runner.js'
+import { env as runnerEnv, liveQuery, resume, startSession, steer, stop } from '../claude-code/runner.js'
 import { config, saveConfig, sessions, events, type Rec } from '../claude-code/store.js'
 import { killGroup, startServer, TEST_BIN, TEST_HOME } from './cli.js'
 import './index.js' // registers the engine
@@ -174,6 +174,15 @@ t('a shell command reaches our approval gate; approving it runs it, output strea
   assert.ok(log.some((l) => l.approval === 'command' && l.decision === 'accept' && /echo hi/.test(l.command)))
 })
 
+t('MCP Apps: the Codex query lists ui-linked tools per thread, reads a view and calls a tool through the app-server', async (x) => {
+  const id = await x.start({ prompt: 'hello' })
+  await idle(x, id)
+  const q = liveQuery(x.ctx, id)!.query as unknown as { mcpServerStatus(): Promise<{ name: string; tools: { name: string }[] }[]>; readMcpResource(s: string, u: string): Promise<{ contents: { text: string }[] }>; request(r: Record<string, unknown>): Promise<{ response: { content: { text: string }[] } }> }
+  assert.deepEqual((await q.mcpServerStatus()).map((s) => [s.name, s.tools.map((t) => t.name)]), [['ui.srv', ['chart']]])
+  assert.equal((await q.readMcpResource('ui.srv', 'ui://c/v1')).contents[0]!.text, '<p>view</p>')
+  assert.equal((await q.request({ subtype: 'mcp_call', server: 'ui.srv', name: 'chart', arguments: {} })).response.content[0]!.text, 'called ui.srv/chart')
+  await assert.rejects(q.request({ subtype: 'other' }))
+})
 t('D: Act auto-allows a read-only command (no card), a write still asks', async (x) => {
   const id = await x.start({ prompt: 'SHELL: pwd && ls' })
   await idle(x, id)

@@ -29,3 +29,28 @@ test('GET /api/voice says dictation is unavailable with no local model; the mock
     assert.equal(none.status, 503)
   } finally { cleanup() }
 })
+
+test('POST /api/voice/speak: the mock plays a WAV, a missing key and bad input are refused, and Talk settings validate', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const app = createApp(ctx, 'tok')
+    const h = { authorization: 'Bearer tok', 'content-type': 'application/json' }
+    const speak = (b: unknown) => app.request('/api/voice/speak', { method: 'POST', headers: h, body: JSON.stringify(b) })
+    const ok = await speak({ text: 'Hello there.', voice: 'marin' })
+    assert.equal(ok.headers.get('content-type'), 'audio/wav')
+    assert.equal(Buffer.from(await ok.arrayBuffer()).toString('ascii', 0, 4), 'RIFF')
+    assert.equal((await speak({ text: '  ', voice: 'marin' })).status, 400)
+    assert.equal((await speak({ text: 'Hi', voice: 'nobody' })).status, 400)
+    assert.equal((await speak({ text: 'x'.repeat(4001), voice: 'marin' })).status, 413)
+    delete process.env.BOATHOUSE_VOICE_MOCK
+    assert.equal((await speak({ text: 'Hello there.', voice: 'marin' })).status, 503) // Tabs stores no OpenAI key
+    const info = await (await app.request('/api/voice', { headers: h })).json() as { tts: { engine: string } }
+    assert.equal(info.tts.engine, 'local')
+    const put = (b: unknown) => app.request('/api/settings', { method: 'PUT', headers: h, body: JSON.stringify(b) })
+    assert.equal((await put({ talkWpm: 400 })).status >= 400, true)
+    assert.equal((await put({ talkListen: 'sometimes' })).status >= 400, true)
+    assert.equal((await put({ talkWpm: 180, talkListen: 'ptt' })).status, 200)
+    const got = await (await app.request('/api/settings', { headers: h })).json() as { talkWpm: number; talkListen: string; talkWake: boolean }
+    assert.deepEqual([got.talkWpm, got.talkListen, got.talkWake], [180, 'ptt', false])
+  } finally { cleanup() }
+})
