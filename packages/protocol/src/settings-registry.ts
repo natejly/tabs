@@ -195,7 +195,10 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('apps.skills', 'Skills', 'connections', { kw: ['add skill', 'prompts', 'instructions'], was: ['Add skill'] }),
   e('apps.engines', 'Engines', 'advanced', { kw: ['capabilities', 'providers', 'implementation'] }),
   e('apps.catalog', 'Get more plugins', 'advanced/engines', { tier: 'dev', kw: ['install', 'catalog', 'url'] }),
+  e('labs.workflows', 'Workflows', 'labs', { key: 'workflowsEnabled', kw: ['durable', 'typescript', 'automation', 'journal', 'steps', 'agents', 'labs', 'runs', 'replay', 'hot reload', 'sleep'] }),
   e('apps.unsigned', 'Allow unsigned plugins', 'labs', { tier: 'dev', key: 'allowUnsignedPlugins', kw: ['signature', 'signed', 'third-party', 'install'] }),
+  e('labs.mcp-gateway', 'MCP gateway (unverified)', 'labs', { scope: 'mac', kw: ['mcp', 'gateway', 'oauth', 'token', 'loopback', 'labs', 'agents'] }),
+  e('labs.agent-mcp', 'Let agents propose MCP servers (unverified)', 'labs', { scope: 'mac', kw: ['mcp', 'agent', 'add server', 'approve', 'labs', 'coding'] }),
   // Tools (MCP servers for coding sessions)
   e('tools.share', 'Share MCP servers with coding sessions', 'tools', { scope: 'mac', kw: ['mcp', 'coding', 'claude', 'codex', 'servers', 'tools', 'share'] }),
   e('tools.servers', 'MCP servers for coding sessions', 'tools', { scope: 'mac', kw: ['mcp', 'add server', 'approve', 'secret', 'variable', 'env', 'oauth', 'sign in'] }),
@@ -217,6 +220,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // Devices
   e('devices.paired', 'Paired devices', 'connections', { kw: ['pair a phone', 'tailscale', 'qr', 'code', 'phone', 'revoke'], was: ['Pair a phone'] }),
   e('devices.ssh', 'SSH environments', 'connections', { scope: 'mac', kw: ['ssh', 'remote', 'host', 'tunnel', 'known_hosts', 'ssh config', 'wsl', 'update server', 'forward port', 'password'] }),
+  e('devices.sources', 'Device sources', 'connections', { scope: 'mac', kw: ['simulator', 'ssh', 'cloud', 'pool', 'remote device', 'expo', 'check versions', 'test connection', 'session cap'] }),
   e('devices.pair-home', 'Connect to another Tabs', 'advanced', { scope: 'mac', kw: ['remote server', 'home'], was: ['Pair this computer with a home device'] }),
   e('devices.phone-access', 'Phone access', 'advanced/server', { scope: 'mac', tier: 'dev', cond: true, kw: ['tailscale', 'bind'] }),
   e('devices.capture', 'Browser & Mac capture', 'advanced/server', { tier: 'dev', kw: ['token', 'extension'] }),
@@ -303,6 +307,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('health.local-exec', 'Commands on this Mac', 'safety', { scope: 'mac', kw: ['commands', 'run on this mac'], was: ['Local execution'] }),
   e('health.gate-scripts', 'Gate scripts on routines', 'advanced', { key: 'routineGateScripts', kw: ['gate', 'precheck', 'shell', 'scheduled task'] }),
   e('health.agent-schedules', 'Let coding agents schedule tasks', 'advanced', { key: 'agentSchedules', kw: ['schedule_task', 'scheduled task', 'agent'] }),
+  e('health.hold-webhooks', 'Replay held webhooks', 'advanced', { key: 'holdWebhooks', kw: ['webhook', 'relay', 'offline', 'hold'] }),
   e('health.webhooks', 'Let other apps start routines', 'advanced', { key: 'allowWebhooks', kw: ['webhook', 'web link'], was: ['Incoming webhooks'] }),
 
   // Memory
@@ -378,6 +383,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.branch-naming', 'Branch naming', 'connections', { g: 'detail', cond: true, kw: ['branch', 'semantic', 'feat', 'fix', 'prefix', 'instructions', 'worktree', 'git', 'coding'] }),
   e('pulls.merge-method', 'Pull request merge method', 'connections', { g: 'detail', cond: true, kw: ['merge', 'squash', 'rebase', 'pull request', 'default', 'per repository', 'github'] }),
   e('pulls.routing', 'Read pull requests on another computer', 'connections', { g: 'detail', cond: true, kw: ['pull request', 'gh', 'paired computer', 'route', 'read and act', 'github', 'machine'] }),
+  e('issues.accounts', 'Linear and Jira accounts', 'connections', { g: 'detail', cond: true, kw: ['issues', 'linear', 'jira', 'api key', 'token', 'atlassian', 'site', 'account', 'tracker', 'unverified'] }),
+  e('issues.places', 'Where issues are read from', 'connections', { g: 'detail', cond: true, kw: ['issues', 'repository', 'team', 'project', 'github', 'gitlab', 'forgejo', 'azure devops', 'linear team', 'jira project', 'bind', 'tracker'] }),
   e('coding.submodules', 'Submodules in new worktrees', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'submodule', 'recursive', 'skip', 'git', 'coding'] }),
   e('coding.fast-worktree', 'Fast worktree checkout (Labs)', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'checkout', 'apfs', 'copy-on-write', 'clone', 'cache', 'speed', 'labs', 'macos', 'coding'] }),
   e('coding.pr-templates', 'Follow pull request templates', 'connections', { g: 'detail', cond: true, kw: ['pull request', 'template', 'description', 'writer', 'git', 'coding'] }),
