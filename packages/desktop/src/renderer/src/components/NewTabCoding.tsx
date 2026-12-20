@@ -23,6 +23,8 @@ import { Icon, type IconName } from './icons'
 import { AddProjectDialog, type AddProjectMode } from './AddProjectDialog'
 import { CcOptionsToggle, CcStartOptions, checkCc, EMPTY_CC, toCcOptions, useCcCaps, type CcForm } from './CcStartOptions'
 import { scoped } from '../lib/workspace'
+import { groupName, samePick, startVariant, toggleExtra, type Pick } from '../lib/sendVariants'
+import { showToast } from '../lib/toast'
 import type { OpenItem } from '../lib/stage'
 import '../plugins/claude-code/tab/tab.css'
 import './modelpicker.css'
@@ -81,7 +83,7 @@ function PlusMenu({ items }: { items: MenuEntry[] }) {
 }
 
 /** Engine rail + model list in the chat composer's picker card (modelpicker.css); Claude Code adds a thinking-effort row. The trigger reads `<model> <effort> ⌄`. */
-function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, onEffort, onSetup }: { engines: CodeEngineView[]; engine: CodeEngineView; model: string | undefined; effort: StartEffort | undefined; open: boolean; setOpen(v: boolean): void; onPick(engine: string, model: string): void; onEffort(e: StartEffort | undefined): void; onSetup(): void }) {
+function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, onEffort, onSetup, extras, onExtra }: { extras: readonly Pick[]; onExtra(engine: string, model: string): void; engines: CodeEngineView[]; engine: CodeEngineView; model: string | undefined; effort: StartEffort | undefined; open: boolean; setOpen(v: boolean): void; onPick(engine: string, model: string): void; onEffort(e: StartEffort | undefined): void; onSetup(): void }) {
   const [rail, setRail] = useState(engine.id)
   const [q, setQ] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
@@ -93,13 +95,14 @@ function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, o
   const toggle = () => { setRail(engine.id); setQ(''); setOpen(!open) }
   const pick = (e: CodeEngineView, id: string) => { onPick(e.id, id); setOpen(false) }
   const name = cur && cur.label !== 'Default' ? cur.label : engine.label // "Default" alone says nothing: the engine's name does
-  const label = `${engine.label}${engine.preview ? ' (Preview)' : ''} · ${cur?.label ?? 'Default'}${effort ? ` · ${cap(effort)}` : ''}`
+  const label = `${engine.label}${engine.preview ? ' (Preview)' : ''} · ${cur?.label ?? 'Default'}${effort ? ` · ${cap(effort)}` : ''}${extras.length ? ` and ${extras.length} more` : ''}`
   return (
     <span className="mp">
       <Tip label={label} side="top">
         <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger composer-chip ncs-engine${open ? ' on' : ''}`} aria-label={`Engine and model: ${label}`} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <span className="mp-name truncate">{name}</span>
           {effort && <span className="ncs-effort-v">{cap(effort)}</span>}
+          {!!extras.length && <span className="ncs-effort-v" data-testid="ncs-extras">+{extras.length}</span>}
           <Icon name="chevron" size={11} />
         </Button>
       </Tip>
@@ -121,8 +124,8 @@ function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, o
             {shown.models.length > 6 && <input data-autofocus type="search" className="mp-search" placeholder="Search models" aria-label="Search models" value={q} onChange={(e) => setQ(e.target.value)} />}
             <div id={`${uid}-list`} className="mp-list" role="listbox" aria-label="Models">
               {rows.map((m) => (
-                <div key={m.id} role="option" aria-selected={shown.id === engine.id && m.id === model} className="mp-opt" tabIndex={0} onClick={() => pick(shown, m.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(shown, m.id) } }}>
-                  <span className={`mp-radio${shown.id === engine.id && m.id === model ? ' on' : ''}`} aria-hidden="true">{shown.id === engine.id && m.id === model && <Icon name="check" size={12} />}</span>
+                <div key={m.id} role="option" aria-selected={(shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id }))} className="mp-opt" tabIndex={0} title="Shift-click to also send the same prompt to this model" onClick={(e) => (e.shiftKey && shown.ready ? onExtra(shown.id, m.id) : pick(shown, m.id))} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (e.shiftKey && shown.ready) onExtra(shown.id, m.id); else pick(shown, m.id) } }}>
+                  <span className={`mp-radio${(shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id })) ? ' on' : ''}`} aria-hidden="true">{((shown.id === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: shown.id, model: m.id }))) && <Icon name="check" size={12} />}</span>
                   <span className="mp-opt-name">{m.label}</span>{m.isDefault && m.label !== 'Default' && <span className="mp-def">Default</span>}
                 </div>
               ))}
@@ -182,6 +185,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const [text, setText] = useState('')
   const [caret, setCaret] = useState(0)
   const [plan, setPlan] = useState(false)
+  const [extras, setExtras] = useState<Pick[]>([]) // shift-clicked models: the same prompt goes to each, in its own session
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [pick, setPick] = useState(0)
@@ -320,7 +324,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   useEffect(() => { setPick(0); setHush(false) }, [text])
 
   const can = (!!text.trim() || !att.ids.length) && (!!repo || scratch) && !!engine && !busy && !att.busy // an empty box opens the folder idle; files need words to ride
-  const go = async (override?: string, confirm = false) => {
+  const go = async (override?: string, confirm = false, background = false) => {
     const body = (override ?? text).trim()
     if ((!body && att.ids.length) || (!repo && !scratch) || !engine || busy || att.busy) return
     if (ccOn && ccBad) { setCcOpen(true); setErr(CC_FIX); return }
@@ -329,9 +333,20 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     const sid = crypto.randomUUID()
     setSetupId(sid)
     try {
-      const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(ccOpts ? { cc: ccOpts } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : existingWt ? { workspace: 'current' as const, worktreePath: existingWt.path } : { workspace }), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(att.ids.length ? { stage: stage.current, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
+      const once = (eng: string, mdl: string | undefined, decides: boolean | undefined, stg: string | undefined) => codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: eng, ...(mdl ? { model: mdl } : {}), ...(effort && eng === engine.id ? { effort } : {}), ...(ccOpts && eng === engine.id ? { cc: ccOpts } : {}), ...(!decides ? { mode } : {}), ...(scratch ? {} : existingWt ? { workspace: 'current' as const, worktreePath: existingWt.path } : { workspace }), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(stg && att.ids.length ? { stage: stg, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
+      const r = await once(engine.id, model, engine.decides, stage.current)
+      const others = extras.filter((x) => !samePick(x, { engine: engine.id, model }))
+      if (others.length) { // the same prompt to each picked model, each its own session (and worktree); the lot shown as one group in the sidebar. Files ride with the first session only.
+        const rest = await Promise.allSettled(others.map((x) => { const e = engines.find((y) => y.id === x.engine); return once(x.engine, x.model, e?.decides, undefined) }))
+        const ids = [r.id, ...rest.flatMap((x) => (x.status === 'fulfilled' ? [x.value.id] : []))]
+        try { const g = await codeApi.createGroup(groupName(body), 'blue'); await Promise.all(ids.map((id) => codeApi.setGroup(id, g.id))) } catch { /* the sessions run; only the grouping is missing */ }
+        const failed = rest.length + 1 - ids.length
+        if (failed) showToast(`${failed} of ${rest.length + 1} models did not start`)
+        setExtras([])
+      }
       set({ repoId: repo?.id ?? SCRATCH, engine: engine.id, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
-      onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
+      if (background) showToast(`Started ${r.title ?? 'a session'} in the background`, { action: { label: 'Open', run: () => onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title }) } }) // the box stays, ready for the next prompt
+      else onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
       setSetupId(null); setText(''); setPlan(false); setBusy(false); att.clear(); att.setNotice(null); stage.current = newStage() // the files went with the session
       setCc(EMPTY_CC); setCcOpen(false) // like Plan first, the options were for that start
     } catch (e) { setSetupId(null); setErr(errText(e)); setBusy(false); void revalidateStartCoding(true); setRemoteTick((t) => t + 1) } // a refused start (an engine that is no longer ready) also means the list shown was old: refresh it now
@@ -359,9 +374,9 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     if (!c.arg) { setText(''); void run(c, '', `/${c.name}`); return }
     setText(`/${c.name} `); setCaret(c.name.length + 2); requestAnimationFrame(() => box.current?.focus())
   }
-  const submit = () => {
+  const submit = (background = false) => {
     const cmd = resolveCommand(text, all)
-    if (cmd) void run(cmd.cmd, cmd.arg, text.trim()); else void go()
+    if (cmd) void run(cmd.cmd, cmd.arg, text.trim()); else void go(undefined, false, background)
   }
   const insertAt = (ch: '@' | '/') => {
     const el = box.current
@@ -435,7 +450,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
               if ((e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) || e.key === 'Tab') { e.preventDefault(); choose(pick); return }
             }
             if (pickerOpen && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setHush(true); return }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (hasContent) submit() } // Enter on an empty box does nothing; the button opens the folder idle
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (hasContent) submit(!!startVariant(e, /Mac|iPhone|iPad/.test(navigator.platform))) } // Enter on an empty box does nothing; the button opens the folder idle
           }} />
         <AttachStrip items={att.items} onRemove={att.remove} />
         {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
@@ -451,11 +466,11 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         <div className="ncs-bar">
           <PlusMenu items={plusItems} />
           <span className="grow" />
-          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } })} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} />}
+          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } })} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} extras={extras} onExtra={(e, m) => setExtras((x) => toggleExtra(x, { engine: engine.id, model }, { engine: e, model: m }))} />}
           {engine?.decides
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label="Agent decides what to ask"><Icon name="lock" size={14} /><span className="mode-text">Agent decides</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
-          <Button variant="primary" icon="send" className="ncs-send" aria-label="Start coding session" tip={hasContent ? 'Start (Enter)' : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
+          <Button variant="primary" icon="send" className="ncs-send" aria-label="Start coding session" tip={hasContent ? 'Start (Enter). ⌘Enter starts in the background' : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
         </div>
       </div>
       {ccOn && <CcOptionsToggle open={ccOpen} onToggle={() => setCcOpen((o) => !o)} form={cc} errors={ccErrs} controls={ccId} />}
