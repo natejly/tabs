@@ -47,9 +47,6 @@ targets:
         NSSupportsLiveActivities: true
         BoathouseAppGroup: group.$(BOATHOUSE_BUNDLE_ID)
         UIApplicationShortcutItems:
-          - UIApplicationShortcutItemType: com.natejly.boathouse.ask
-            UIApplicationShortcutItemTitle: Ask the main Bot
-            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeCompose
           - UIApplicationShortcutItemType: com.natejly.boathouse.newbot
             UIApplicationShortcutItemTitle: New Bot
             UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeAdd

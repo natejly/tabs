@@ -296,6 +296,9 @@ public final class BoathouseAPI: @unchecked Sendable {
         try await call("GET", "/api/library", query: ["kind": kind, "author": author, "agentId": agentId, "q": q, "limit": String(limit)])
     }
     public func usage(days: Int = 7) async throws -> UsageResponse { try await call("GET", "/api/usage", query: ["days": String(days)]) }
+    public func usageLimits() async throws -> UsageLimitsResponse { try await call("GET", "/api/usage/limits") }
+    /// Hands the server the push token of a Bot's Live Activity so Apple push can update it in the background (no-op server-side unless the owner turned that on).
+    public func putLiveActivityToken(agentId: String, token: String) async throws { let _: JSONValue = try await call("PUT", "/api/live-activity/token/\(agentId)", body: ["token": token]) }
     public func usageRange(_ range: String = "7d") async throws -> UsageRangeResponse { try await call("GET", "/api/usage/range", query: ["range": range]) }
     public func audit(agentId: String? = nil, limit: Int = 200, before: String? = nil) async throws -> [AuditEvent] {
         try await call("GET", "/api/audit", query: ["agentId": agentId, "limit": String(limit), "before": before])
