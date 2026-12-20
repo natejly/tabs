@@ -61,7 +61,7 @@ import { Icon } from './icons'
 import { JumpToLatest } from './JumpToLatest'
 import { threadsOf, threadTitle, useThreadsTick, useThreadState } from '../lib/threads'
 import { BotPillMenu } from './BotPillMenu'
-import { t } from '../../../shared/i18n'
+import { t, tn } from '../../../shared/i18n'
 
 const FETCH = 101 // a page plus one row: a full page that ends exactly on message 0 must not offer "Load earlier messages"
 const TAIL = 30 // first paint of a chat draws only this many newest rows; the rest follows right after (older rows are off-screen, and they were most of the switch cost)
@@ -527,7 +527,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
 
       {totals && totals.turns > 0 && (
         <div className="usage-total hint tnum" aria-label={t('Conversation token usage')} title={t('This Bot\'s own turns. Helpers (subagents) and the live activity line are billed separately; see Usage.')}>
-          <span>{t('Conversation · {turns} turn{v1}', { turns: totals.turns, v1: totals.turns === 1 ? '' : 's' })}</span>
+          <span>{tn(totals.turns, 'Conversation · {n} turn', 'Conversation · {n} turns')}</span>
           <span>{tokenParts(totals).join(' · ')}</span>
           <span>{costLabel(totals.usd, totals.pricedTurns, totals.unpricedTurns)}</span>
         </div>

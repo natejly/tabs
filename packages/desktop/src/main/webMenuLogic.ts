@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 /** The right-click menu of a Browser tab page (owner or Bot), as plain descriptors. Pure: no electron imports, so tests load it directly. */
 export interface MenuParams {
   linkURL?: string; srcURL?: string; mediaType?: string; selectionText?: string
@@ -29,45 +30,45 @@ export function webMenuItems(p: MenuParams, o: { bot: boolean; canGoBack: boolea
   const f = p.editFlags ?? {}
   const sel = (p.selectionText ?? '').trim()
   const groups: MenuItem[][] = []
-  if (p.linkURL) groups.push([...(!o.bot && isWeb(p.linkURL) ? [{ id: 'open-link', label: 'Open link in new tab' }] : []), ...(!o.bot && isWeb(p.linkURL) ? [{ id: 'open-link-window', label: 'Open link in new window' }, ...(o.incognito ? [{ id: 'open-link-private', label: 'Open link in incognito window' }] : []), ...(o.incognito ? (o.profiles ?? []).map((q) => ({ id: `open-link-as:${q.id}`, label: `Open link as ${q.name}` })) : []), { id: 'save-link', label: 'Save link as…' }] : []), { id: 'copy-link', label: 'Copy link address' }, ...(mailOf(p.linkURL) ? [{ id: 'copy-email', label: 'Copy email address' }] : [])])
-  if (p.mediaType === 'image' && p.srcURL) groups.push([...(!o.bot && isWeb(p.srcURL) ? [{ id: 'open-image', label: 'Open image in new tab' }] : []), ...(!o.bot && isWeb(p.srcURL) ? [{ id: 'save-image', label: 'Save image as…' }] : []), { id: 'copy-image', label: 'Copy image' }, { id: 'copy-image-url', label: 'Copy image address' }, ...(!o.bot && isWeb(p.srcURL) ? [{ id: 'lens', label: 'Search image with Google Lens' }] : [])])
+  if (p.linkURL) groups.push([...(!o.bot && isWeb(p.linkURL) ? [{ id: 'open-link', label: t('Open link in new tab') }] : []), ...(!o.bot && isWeb(p.linkURL) ? [{ id: 'open-link-window', label: t('Open link in new window') }, ...(o.incognito ? [{ id: 'open-link-private', label: t('Open link in incognito window') }] : []), ...(o.incognito ? (o.profiles ?? []).map((q) => ({ id: `open-link-as:${q.id}`, label: t('Open link as {name}', { name: q.name }) })) : []), { id: 'save-link', label: t('Save link as…') }] : []), { id: 'copy-link', label: t('Copy link address') }, ...(mailOf(p.linkURL) ? [{ id: 'copy-email', label: t('Copy email address') }] : [])])
+  if (p.mediaType === 'image' && p.srcURL) groups.push([...(!o.bot && isWeb(p.srcURL) ? [{ id: 'open-image', label: t('Open image in new tab') }] : []), ...(!o.bot && isWeb(p.srcURL) ? [{ id: 'save-image', label: t('Save image as…') }] : []), { id: 'copy-image', label: t('Copy image') }, { id: 'copy-image-url', label: t('Copy image address') }, ...(!o.bot && isWeb(p.srcURL) ? [{ id: 'lens', label: t('Search image with Google Lens') }] : [])])
   if ((p.mediaType === 'video' || p.mediaType === 'audio') && isWeb(p.srcURL)) {
-    const v = p.mediaType === 'video', m = p.mediaFlags ?? {}, n = v ? 'video' : 'audio'
+    const v = p.mediaType === 'video', m = p.mediaFlags ?? {}
     groups.push([
-      { id: 'loop', label: 'Loop', checked: !!m.isLooping },
-      ...(v && m.canToggleControls ? [{ id: 'controls', label: 'Show controls', checked: !!m.isControlsVisible }] : []),
-      ...(v && m.canShowPictureInPicture ? [{ id: 'pip', label: 'Picture in picture' }] : []),
-      ...(!o.bot ? [{ id: 'save-media', label: `Save ${n} as…` }] : []), { id: 'copy-media-url', label: `Copy ${n} address` },
-      ...(!o.bot ? [{ id: 'open-media', label: `Open ${n} in new tab` }] : []),
+      { id: 'loop', label: t('Loop'), checked: !!m.isLooping },
+      ...(v && m.canToggleControls ? [{ id: 'controls', label: t('Show controls'), checked: !!m.isControlsVisible }] : []),
+      ...(v && m.canShowPictureInPicture ? [{ id: 'pip', label: t('Picture in picture') }] : []),
+      ...(!o.bot ? [{ id: 'save-media', label: v ? t('Save video as…') : t('Save audio as…') }] : []), { id: 'copy-media-url', label: v ? t('Copy video address') : t('Copy audio address') },
+      ...(!o.bot ? [{ id: 'open-media', label: v ? t('Open video in new tab') : t('Open audio in new tab') }] : []),
     ])
   }
   if (sel) {
     const go = selectionUrl(sel)
-    const g: MenuItem[] = [...(p.isEditable ? [] : [{ id: 'copy', label: 'Copy' }]), ...(!o.bot ? [{ id: 'search', label: `Search the web for “${clip(sel)}”` }, ...(go ? [{ id: 'go-url', label: `Go to ${clip(go)}` }] : []), { id: 'translate-sel', label: 'Translate selection' }] : []), ...(p.isEditable ? [] : [...(!o.bot ? [{ id: 'copy-highlight', label: 'Copy link to highlight' }] : []), { id: 'print', label: 'Print…' }])]
+    const g: MenuItem[] = [...(p.isEditable ? [] : [{ id: 'copy', label: t('Copy') }]), ...(!o.bot ? [{ id: 'search', label: t('Search the web for “{text}”', { text: clip(sel) }) }, ...(go ? [{ id: 'go-url', label: t('Go to {text}', { text: clip(go) }) }] : []), { id: 'translate-sel', label: t('Translate selection') }] : []), ...(p.isEditable ? [] : [...(!o.bot ? [{ id: 'copy-highlight', label: t('Copy link to highlight') }] : []), { id: 'print', label: t('Print…') }])]
     if (g.length) groups.push(g)
   }
   if (p.isEditable) {
     const spell: MenuItem[] = p.misspelledWord ? ((p.dictionarySuggestions ?? []).slice(0, 5).map((s, i) => ({ id: `spell:${i}`, label: s })) as MenuItem[]) : []
-    if (p.misspelledWord && !spell.length) spell.push({ id: 'no-spell', label: 'No spelling suggestions', enabled: false })
-    if (p.misspelledWord) spell.push({ id: 'add-dict', label: 'Add to dictionary' })
+    if (p.misspelledWord && !spell.length) spell.push({ id: 'no-spell', label: t('No spelling suggestions'), enabled: false })
+    if (p.misspelledWord) spell.push({ id: 'add-dict', label: t('Add to dictionary') })
     if (spell.length) groups.push(spell)
     groups.push([
-      { id: 'undo', label: 'Undo', enabled: !!f.canUndo }, { id: 'redo', label: 'Redo', enabled: !!f.canRedo }, SEP,
-      { id: 'cut', label: 'Cut', enabled: !!f.canCut }, { id: 'copy', label: 'Copy', enabled: !!f.canCopy }, { id: 'paste', label: 'Paste', enabled: !!f.canPaste },
-      { id: 'paste-plain', label: 'Paste and match style', enabled: !!f.canPaste }, { id: 'select-all', label: 'Select all', enabled: f.canSelectAll !== false },
+      { id: 'undo', label: t('Undo'), enabled: !!f.canUndo }, { id: 'redo', label: t('Redo'), enabled: !!f.canRedo }, SEP,
+      { id: 'cut', label: t('Cut'), enabled: !!f.canCut }, { id: 'copy', label: t('Copy'), enabled: !!f.canCopy }, { id: 'paste', label: t('Paste'), enabled: !!f.canPaste },
+      { id: 'paste-plain', label: t('Paste and match style'), enabled: !!f.canPaste }, { id: 'select-all', label: t('Select all'), enabled: f.canSelectAll !== false },
     ])
     if (!o.bot) {
       const sp = o.spell
       const langs = (sp?.available ?? []).map((c): MenuItem => ({ id: `lang:${c}`, label: c, checked: sp!.active.includes(c) }))
       groups.push([
-        ...(sp ? [{ id: 'spell-toggle', label: 'Check spelling while typing', checked: sp.enabled }, ...(langs.length ? [{ id: 'spell-langs', label: 'Spelling languages', submenu: langs }] : [])] : []),
-        { id: 'dir', label: 'Writing direction', submenu: [{ id: 'dir:auto', label: 'Default' }, { id: 'dir:ltr', label: 'Left to right' }, { id: 'dir:rtl', label: 'Right to left' }] },
-        ...(o.emoji ? [{ id: 'emoji', label: 'Emoji' }] : []),
+        ...(sp ? [{ id: 'spell-toggle', label: t('Check spelling while typing'), checked: sp.enabled }, ...(langs.length ? [{ id: 'spell-langs', label: t('Spelling languages'), submenu: langs }] : [])] : []),
+        { id: 'dir', label: t('Writing direction'), submenu: [{ id: 'dir:auto', label: t('Default') }, { id: 'dir:ltr', label: t('Left to right') }, { id: 'dir:rtl', label: t('Right to left') }] },
+        ...(o.emoji ? [{ id: 'emoji', label: t('Emoji') }] : []),
       ])
     }
   }
-  if (!groups.length) groups.push([{ id: 'back', label: 'Back', enabled: o.canGoBack }, { id: 'forward', label: 'Forward', enabled: o.canGoForward }, { id: 'reload', label: 'Reload' }, SEP, ...(!o.bot ? [{ id: 'save-page', label: 'Save page as…' }] : []), { id: 'print', label: 'Print…' }, ...(!o.bot ? [{ id: 'translate', label: 'Translate page' }, SEP, { id: 'view-source', label: 'View page source' }] : [])])
-  groups.push([{ id: 'inspect', label: 'Inspect' }])
+  if (!groups.length) groups.push([{ id: 'back', label: t('Back'), enabled: o.canGoBack }, { id: 'forward', label: t('Forward'), enabled: o.canGoForward }, { id: 'reload', label: t('Reload') }, SEP, ...(!o.bot ? [{ id: 'save-page', label: t('Save page as…') }] : []), { id: 'print', label: t('Print…') }, ...(!o.bot ? [{ id: 'translate', label: t('Translate page') }, SEP, { id: 'view-source', label: t('View page source') }] : [])])
+  groups.push([{ id: 'inspect', label: t('Inspect') }])
   return groups.flatMap((g, i) => (i ? [SEP, ...g] : g))
 }
 

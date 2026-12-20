@@ -20,6 +20,7 @@ import { FileReview } from '../plugins/docs/FileReview'
 import { StagePanel } from './StagePanels'
 import { ExpandableViewer } from './viewer/ExpandableViewer'
 import { FullView } from './FullView'
+import { t, t as tl } from '../../../shared/i18n'
 
 const BrowserTab = lazy(() => import('../plugins/boathouse-browser/BrowserTab').then((m) => ({ default: m.BrowserTab })))
 const WebTab = lazy(() => import('./WebTab').then((m) => ({ default: m.WebTab })))
@@ -109,7 +110,7 @@ async function confirmDriven(t: StageItem, env: TabCloseEnv): Promise<boolean> {
   const driven = (bot?.status === 'working' || bot?.status === 'thinking') && !st?.held && !!st?.tabId && e?.wc !== undefined && st.tabId === `t${e.wc}` && !st.heldTabs?.includes(st.tabId)
   if (!driven) return true
   const name = bot?.name ?? 'the Bot'
-  if (!(await askConfirm({ title: `Stop ${name}?`, body: `${name} is working in this tab. Closing it stops the run.`, confirmLabel: 'Stop and close', danger: true }))) return false
+  if (!(await askConfirm({ title: `Stop ${name}?`, body: `${name} is working in this tab. Closing it stops the run.`, confirmLabel: tl('Stop and close'), danger: true }))) return false
   await api.interrupt(t.botId).catch(() => {})
   return true
 }

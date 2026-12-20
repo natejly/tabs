@@ -4,6 +4,7 @@ import { wall, type GEvent } from './calgrid'
 import { ActionButton, Actions, Avatar, Card, Chip, dayLabel, Meta, OpenButton, Row, timeRange, openUrl, type WidgetProps } from '../../widgets/kit'
 
 import { AccountChip, CardAccount as Acct } from './accounts'
+import { t } from '../../../../shared/i18n'
 const MORE = 3
 const status = (s?: string) => ({ accepted: 'Going', declined: 'Declined', tentative: 'Maybe' } as Record<string, string>)[s ?? ''] ?? 'No reply'
 
@@ -24,7 +25,7 @@ const Event: FC<WidgetProps> = ({ data: d, state, act }) => {
       {d?.grid && DATE.test(String(d.grid.date)) && Array.isArray(d.grid.events) && <CalGrid tz={zoneOf(d.grid.tz)} days={[String(d.grid.date)]} events={d.grid.events} highlightId={String(d.id)} label={`Schedule for ${dayLabel(String(d.grid.date))}`} />}
       {state === 'active' && (
         <Actions>
-          {canRsvp && (['yes', 'maybe', 'no'] as const).map((r) => <ActionButton key={r} confirm label={r === 'yes' ? 'Yes' : r === 'no' ? 'No' : 'Maybe'} onClick={() => void act('rsvp', { response: r })} />)}
+          {canRsvp && (['yes', 'maybe', 'no'] as const).map((r) => <ActionButton key={r} confirm label={r === 'yes' ? t('Yes') : r === 'no' ? t('No') : t('Maybe')} onClick={() => void act('rsvp', { response: r })} />)}
           <OpenButton url={d?.url} />
         </Actions>
       )}
@@ -48,7 +49,7 @@ const Agenda: FC<WidgetProps> = ({ data: d, act }) => {
   const days: string[] = Array.isArray(d?.days) && d.days.length > 1 ? d.days.map(String).filter((x: string) => DATE.test(x)) : DATE.test(date) ? [date] : []
   const [want, setWant] = useState<'day' | 'week'>(d?.view === 'week' ? 'week' : 'day')
   const [focus, setFocus] = useState<string>()
-  if (!days.length) return <Card><Row><Meta>Nothing scheduled</Meta></Row></Card>
+  if (!days.length) return <Card><Row><Meta>{t('Nothing scheduled')}</Meta></Row></Card>
   const weekData = days.length > 1
   const week = want === 'week' && weekData
   const today = wall(Date.now(), tz).date
@@ -60,9 +61,9 @@ const Agenda: FC<WidgetProps> = ({ data: d, act }) => {
       <Row className="wg-head">
         <strong className="wg-title">{week ? rangeLabel(days) : dayLabel(one)}</strong>
         <span className="wg-slot" data-slot="account"><AccountChip account={d?.account} /></span>
-        <Seg label="View" value={week ? 'week' : 'day'} onChange={pick} options={[{ id: 'day', label: 'Day' }, { id: 'week', label: 'Week' }]} />
+        <Seg label={t('View')} value={week ? 'week' : 'day'} onChange={pick} options={[{ id: 'day', label: t('Day') }, { id: 'week', label: t('Week') }]} />
       </Row>
-      {evs.length === 0 && <Row><Meta>Nothing scheduled</Meta></Row>}
+      {evs.length === 0 && <Row><Meta>{t('Nothing scheduled')}</Meta></Row>}
       <CalGrid tz={tz} days={shown} events={evs} label={week ? `Week of ${rangeLabel(days)}` : `Schedule for ${dayLabel(one)}`} onPickDay={(x) => { setFocus(x); setWant('day') }} />
     </Card>
   )
@@ -74,7 +75,7 @@ const Tasks: FC<WidgetProps> = ({ data: d, state, act }) => {
     <Card>
       <Row><strong className="wg-title">{String(d?.title ?? 'Tasks')}</strong></Row>
       <Acct d={d} />
-      {tasks.length === 0 && <Row><Meta>No tasks</Meta></Row>}
+      {tasks.length === 0 && <Row><Meta>{t('No tasks')}</Meta></Row>}
       {tasks.map((k) => (
         <label key={String(k.id)} className={`check wg-task${k.done ? ' done' : ''}`}>
           <input type="checkbox" checked={!!k.done} disabled={state !== 'active'} onChange={() => void act('toggle', { taskId: k.id, done: !k.done })} />

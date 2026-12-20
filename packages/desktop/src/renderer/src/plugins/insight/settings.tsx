@@ -6,9 +6,9 @@ import { Sec } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
 import { insightApi, type InsightJob } from './api'
 import { Button } from '../../ui'
-import { t } from '../../../../shared/i18n'
+import { t, localeTag } from '../../../../shared/i18n'
 
-const when = (t?: number) => (t ? new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never run')
+const when = (t?: number) => (t ? new Date(t).toLocaleString(localeTag(), { dateStyle: 'medium', timeStyle: 'short' }) : 'never run')
 
 function JobRow({ job, reload, fail }: { job: InsightJob; reload(): void; fail(e: unknown): void }) {
   const { navigate, select } = useApp()

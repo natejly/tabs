@@ -5,6 +5,7 @@ import { openDownloadsPage } from '../lib/downloadsPage'
 import { Button, Popover } from '../ui'
 import { DownloadRowView } from './DownloadRowView'
 import { Icon } from './icons'
+import { t } from '../../../shared/i18n'
 import './downloads.css'
 
 const BUBBLE_ROWS = 10
@@ -56,7 +57,7 @@ export function DownloadsButton({ botId }: { botId: string }) {
   if (!d || (!open && !buttonShown(rows, seen, Date.now()))) return null
   return (
     <>
-      <Button ref={anchor} variant="ghost" className={`wtb-dl${pop ? ' pop' : ''}`} aria-label={active.length ? `Downloads, ${active.length} in progress` : fresh ? `Downloads, ${fresh} new` : 'Downloads'} aria-haspopup="dialog" aria-expanded={open}
+      <Button ref={anchor} variant="ghost" className={`wtb-dl${pop ? ' pop' : ''}`} aria-label={active.length ? `Downloads, ${active.length} in progress` : fresh ? `Downloads, ${fresh} new` : t('Downloads')} aria-haspopup="dialog" aria-expanded={open}
         tip="Downloads" onClick={() => { if (open) close(); else { setNow(Date.now()); autoOpen.current = false; setOpen(true) } }}>
         <span className="dl-glyph">
           <Icon name="download" size={16} />
@@ -65,17 +66,17 @@ export function DownloadsButton({ botId }: { botId: string }) {
         </span>
       </Button>
       {open && (
-        <Popover anchor={anchor} onClose={close} side="bottom" align="end" role="dialog" label="Downloads" className="dl-panel">
+        <Popover anchor={anchor} onClose={close} side="bottom" align="end" role="dialog" label={t('Downloads')} className="dl-panel">
           <div className="dl-bubble" onPointerEnter={hold(false)} onPointerLeave={leave} onPointerDown={hold(true)} onFocusCapture={hold(true)}>
             <div className="dl-head">
-              <span className="dl-title">Recent downloads</span>
-              <Button size="sm" variant="ghost" onClick={() => { openDownloadsPage(botId); close() }}>Show all</Button>
+              <span className="dl-title">{t('Recent downloads')}</span>
+              <Button size="sm" variant="ghost" onClick={() => { openDownloadsPage(botId); close() }}>{t('Show all')}</Button>
             </div>
             {rows.length === 0
-              ? <p className="dl-empty hint">Files you download appear here.</p>
+              ? <p className="dl-empty hint">{t('Files you download appear here.')}</p>
               : <ul className="dl-list">{rows.slice(0, BUBBLE_ROWS).map((r) => <DownloadRowView key={r.id} r={r} now={now} botId={botId} onShown={close} />)}</ul>}
             <div className="dl-foot">
-              <Button size="sm" variant="ghost" icon="folder" onClick={() => void d.folder().catch(() => toast('Could not open the Downloads folder'))}>Open folder</Button>
+              <Button size="sm" variant="ghost" icon="folder" onClick={() => void d.folder().catch(() => toast(t('Could not open the Downloads folder')))}>{t('Open folder')}</Button>
             </div>
           </div>
         </Popover>
