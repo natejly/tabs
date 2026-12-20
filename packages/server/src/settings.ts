@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { seal } from './secrets.js'
@@ -72,6 +72,9 @@ const patchSchema = z
     pauseWhenLocked: z.boolean(),
     pauseWhenLowPower: z.boolean(),
     searchEngine: z.enum(SEARCH_ENGINES.map((e) => e.id) as [SearchEngineId, ...SearchEngineId[]]),
+    searchTemplate: z.string().max(500).refine((t) => t === '' || validSearchTemplate(t), 'A search address starts with http:// or https:// and contains %s'),
+    searchSuggestions: z.boolean(),
+    showFullUrls: z.boolean(),
     browserZoom: z.number().int().min(25).max(500),
     messageBubbles: z.enum(['auto', 'on', 'off']),
     showBotToolCalls: z.boolean(),
@@ -327,6 +330,9 @@ export class SettingsStore {
       pauseWhenLocked: s.pauseWhenLocked !== false,
       pauseWhenLowPower: s.pauseWhenLowPower !== false,
       browserZoom: Math.min(500, Math.max(25, Math.round(Number(s.browserZoom) || DEFAULT_SETTINGS.browserZoom))),
+      searchTemplate: typeof s.searchTemplate === 'string' && validSearchTemplate(s.searchTemplate) ? s.searchTemplate : '',
+      searchSuggestions: s.searchSuggestions === true,
+      showFullUrls: s.showFullUrls === true,
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) !== false, // one `showToolCalls` switch used to cover both surfaces
       showCodeToolCalls: (s.showCodeToolCalls ?? s.showToolCalls) !== false,
