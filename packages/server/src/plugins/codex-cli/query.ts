@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { CHATGPT_WORKSPACE_LIMIT_LINE, isChatGptWorkspaceLimit } from '@boathouse/protocol'
 import { launchOfAsync } from '../claude-code/enginelaunch.js'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -54,12 +55,15 @@ export const USAGE_LIMIT = 'Codex usage limit reached.'
 /** `Codex usage limit reached. Resets at <ISO>` (the runner's limit wait reads that shape, retry.ts resetAt). */
 export const usageLimitLine = (at?: number): string => (at && Number.isFinite(at) ? `${USAGE_LIMIT} Resets at ${new Date(at).toISOString()}` : USAGE_LIMIT)
 
+/** What a failed turn stores for a usage limit: the workspace cap has no reset time (the admin raises it, "Copy request for admin" in the session), a personal limit says when it lifts. */
+export const limitLine = (e: { message?: string } | null | undefined, at?: number): string => (isChatGptWorkspaceLimit(e?.message) ? CHATGPT_WORKSPACE_LIMIT_LINE : usageLimitLine(at))
+
 /** A turn failure in plain words; an auth failure also says how to sign in. */
 export function failure(e: { message?: string; codexErrorInfo?: unknown } | null | undefined): string {
   const info = typeof e?.codexErrorInfo === 'string' ? e.codexErrorInfo : ''
   const msg = e?.message || 'Codex failed'
   if (info === 'unauthorized') return `${msg}. ${SIGN_IN_HINT}`
-  if (info === 'usageLimitExceeded') return USAGE_LIMIT // Codex's own text (often 150+ characters) goes to stderr at the call site
+  if (info === 'usageLimitExceeded') return limitLine(e) // Codex's own text (often 150+ characters) goes to stderr at the call site
   return msg
 }
 
@@ -315,7 +319,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         if (t.status === 'failed') { // a usage limit also says when it lifts (an ISO time the runner's usage-limit wait reads, retry.ts resetAt)
           const at = t.error?.codexErrorInfo === 'usageLimitExceeded' ? resetAtOf(rec.id) : undefined
           if (t.error?.codexErrorInfo === 'usageLimitExceeded' && t.error.message) options.stderr?.(`Codex: ${String(t.error.message).replace(/\s+/g, ' ').slice(0, 2000)}\n`)
-          result({ subtype: 'error_during_execution', error: t.error?.codexErrorInfo === 'usageLimitExceeded' ? usageLimitLine(at) : failure(t.error) })
+          result({ subtype: 'error_during_execution', error: t.error?.codexErrorInfo === 'usageLimitExceeded' ? limitLine(t.error, at) : failure(t.error) })
         }
         else if (t.status === 'interrupted') result({ subtype: 'error_during_execution', empty: true }) // the owner's own interrupt: the runner reads it as one
         else result({ subtype: 'success' })

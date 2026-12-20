@@ -3092,3 +3092,25 @@ html[style*="--preview-w"] .transcript-col .resizable-embed:not([style*="width"]
 .text-preview-bar { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .text-preview-body { flex: 1; min-height: 0; overflow: auto; }
 .text-preview .codeblock { margin: 0; border-radius: 0; border-width: 0; }
+
+/* Workflows page (Settings > Labs > Workflows, plugins/workflows) */
+.wf { display: flex; flex-direction: column; gap: var(--s-3); outline: none; }
+.wf-filters { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+.wf-filters .input { flex: 1 1 12rem; min-width: 8rem; }
+.wf-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); align-items: start; }
+.wf-body.open { grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); }
+.wf-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--s-2); }
+.wf-row { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-lg); cursor: pointer; }
+.wf-row.on { border-color: var(--accent); }
+.wf-pane { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-lg); min-width: 0; }
+.wf-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--s-2); }
+.wf-step { display: flex; flex-direction: column; gap: var(--s-1); padding-top: var(--s-2); border-top: 1px solid var(--border); }
+.wf-pre { margin: 0; padding: var(--s-2); max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg, var(--surface)); border-radius: var(--radius-md); }
+.wf-defs { display: flex; flex-direction: column; gap: var(--s-3); }
+.wf-defs-grid { display: grid; grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+.wf-defs-grid > div { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.wf-editor { min-height: 20rem; resize: vertical; white-space: pre; overflow: auto; tab-size: 2; }
+.wf-file { width: 100%; justify-content: space-between; }
+.wf-file[aria-current] { background: var(--accent-soft); }
+.wf-loaderr { display: block; }
+@media (max-width: 760px) { .wf-body.open, .wf-defs-grid { grid-template-columns: minmax(0, 1fr); } }

@@ -150,4 +150,21 @@ const ImportCard: FC<WidgetProps> = ({ data, state, act }) => {
 }
 ;(ImportCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true
 
-export const renderers: Record<string, FC<WidgetProps>> = { 'claude-code.import': ImportCard, 'claude-code.session': CodingCard, 'claude-code.allow_repo': AllowRepoCard, 'claude-code.questions': Questions } // a Claude Code question or post-restart approval: the core questions card
+interface LinkMachineData { machineId: string; label: string; platform: string; reason: string; state: 'asked' | 'linking' | 'dismissed' }
+
+/** A Bot asks the owner to link another computer. Link is the owner's click (the server refuses a Bot or a paired phone); it gives the same one-time yes as Settings > Connections. */
+const LinkMachineCard: FC<WidgetProps> = ({ data, state, act }) => {
+  const d = data as LinkMachineData
+  const { navigate } = useApp()
+  return (
+    <Card>
+      <Row><strong className="wg-title truncate">{t('Link {label}?', { label: d.label })}</strong>{d.platform && <Meta>{d.platform}</Meta>}</Row>
+      <Row><Meta>{t('A Bot would like to run coding sessions on this computer. It cannot link it itself.{v0}', { v0: d.reason ? ` Why: ${d.reason}` : '' })}</Meta></Row>
+      {state === 'active' && <Actions><Button type="button" size="sm" variant="primary" onClick={() => void act('link')}>{t('Link')}</Button><Button type="button" size="sm" onClick={() => navigate('settings:connections')}>{t('Open Connections')}</Button><Button type="button" size="sm" variant="ghost" onClick={() => void act('dismiss')}>{t('Not now')}</Button></Actions>}
+      {state !== 'active' && <Row><Meta>{d.state === 'linking' ? t('Linking in the background') : t('Not now')}</Meta></Row>}
+    </Card>
+  )
+}
+;(LinkMachineCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true
+
+export const renderers: Record<string, FC<WidgetProps>> = { 'claude-code.link-machine': LinkMachineCard, 'claude-code.import': ImportCard, 'claude-code.session': CodingCard, 'claude-code.allow_repo': AllowRepoCard, 'claude-code.questions': Questions } // a Claude Code question or post-restart approval: the core questions card

@@ -38,16 +38,16 @@ import { SkillChips } from '../../../components/SkillChips'
 import { codeApi } from '../api'
 import { useComposerStash } from '../../../components/ComposerStash'
 import { compactChipShows, compactLabel } from './compactChip'
+import { ComposerContext, useEngineFast, useSessionContext, useWidth } from './ComposerContext'
+import { compactComposer, contextStripShows, workspaceLabel } from './composerContext'
 import { t } from '../../../../../shared/i18n'
 
-/** Permission chip: the session's own mode when the owner started it with one (then Skip permissions is offered too), else the owning Bot's three steps (the gate reads the Bot's autonomy). An engine that cannot enforce Ask shows who decides instead. `open` is held by the composer so `/mode` can open it. */
-function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; setOpen(v: boolean): void }) {
+/** The permission step of a session: its own mode when the owner started it with one (then Skip permissions is offered too), else the owning Bot's three steps (the gate reads the Bot's autonomy). The chip and the narrow More menu share it. */
+function usePermission(s: CodeSession) {
   const { agents, settings, refreshAgents, patchAgent } = useApp()
   const [err, setErr] = useState<string | null>(null)
-  const btn = useRef<HTMLButtonElement>(null)
   const [picked, setPicked] = useState<CodeMode | undefined>() // the answer to our own change, until the session read catches up
   useEffect(() => setPicked(undefined), [s.startMode])
-  if (!enforcesAsk(s)) return <Tip label={t('This agent decides what to ask. Tabs cannot make it ask first.')}><Button variant="ghost" size="sm" className="ct-perm cshell-txt cshell-perm" aria-label={t('Agent decides what to ask')}>{t('Agent decides')}</Button></Tip>
   const me = agents.find((a) => a.id === s.agentId)
   const own = picked ?? s.startMode // an owner-started session carries the mode picked on the New tab: the chip is about this session, not the home Bot
   const mode: ComposerMode = own ?? modeOf(me, settings.autonomy)
@@ -62,6 +62,14 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
     } catch (e) { setErr(errText(e)) }
   }
   const items = codeModeEntries(mode, (m) => void pick(m), !!own) // a session that follows its Bot has no Skip of its own: that switch is the Bot's
+  return { mode, label, err, items }
+}
+
+/** Permission chip. An engine that cannot enforce Ask shows who decides instead. `open` is held by the composer so `/mode` can open it. */
+function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; setOpen(v: boolean): void }) {
+  const btn = useRef<HTMLButtonElement>(null)
+  const { mode, label, err, items } = usePermission(s)
+  if (!enforcesAsk(s)) return <Tip label={t('This agent decides what to ask. Tabs cannot make it ask first.')}><Button variant="ghost" size="sm" className="ct-perm cshell-txt cshell-perm" aria-label={t('Agent decides what to ask')}>{t('Agent decides')}</Button></Tip>
   return (
     <>
       <Button ref={btn} variant="ghost" size="sm" className={`ct-perm cshell-txt cshell-perm${mode === 'skip' ? ' skip' : ''}`} aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} title={label} onClick={() => setOpen(!open)}><span className="ct-perm-full">{label}</span>{mode === 'skip' && <span className="ct-perm-short">{t('Skip')}</span>}</Button>
@@ -134,6 +142,15 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   useDictateInsert(dictId, area, (v, c) => { setText(v); setCaret(c); requestAnimationFrame(() => area.current?.setSelectionRange(c, c)) })
   const pickFile = useRef<HTMLInputElement>(null)
   const { settings } = useApp()
+  // T3's composer footer: below 620 px the secondary controls fold into a "More composer controls" menu, and the branch strip keeps only the branch.
+  const shell = useRef<HTMLElement>(null)
+  const narrow = compactComposer(useWidth(shell))
+  const stripOn = contextStripShows(s, settings.keepComposerContext === true)
+  const sctx = useSessionContext(s, stripOn)
+  const fastOk = useEngineFast(s.engine ?? 'claude-code')
+  const perm = usePermission(s)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreBtn = useRef<HTMLButtonElement>(null)
   const found = useEngineCommands(s.scratch ? undefined : s.repoId, s.engine, s.id)
   const hiddenSkills = settings.disabledSkills ?? []
   const listed = found.filter((f) => f.source !== 'skill' || (settings.slashSkills !== false && !hiddenSkills.includes(f.name))) // Settings > Chat: skills in the slash menu, hidden skills
@@ -293,10 +310,17 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   useEffect(() => on('code-add-files', (d) => { const r = d as { sessionId: string; files: File[] }; if (r.sessionId === s.id) takeRef.current(r.files) }), [s.id])
   const ctx = { session: s }
   const showStop = running && (unresponsive || (!text.trim() && !att.ids.length && !reviews.length)) // Codex-style: Stop takes the send button's place until something is typed (Enter still sends)
+  const moreItems: MenuEntry[] = [
+    ...(enforcesAsk(s) ? [{ label: `Permission \u00b7 ${perm.label}`, sub: perm.items } satisfies MenuEntry] : []),
+    ...(fastOk && s.live ? [{ label: `Speed \u00b7 ${s.fast ? 'Fast' : 'Standard'}`, sub: [{ label: t('Standard'), checked: !s.fast, onSelect: () => void tabApi.setModel(s.id, { fast: false }).catch((e) => setGit({ text: errText(e), error: true })) }, { label: t('Fast'), checked: !!s.fast, onSelect: () => void tabApi.setModel(s.id, { fast: true }).catch((e) => setGit({ text: errText(e), error: true })) }] } satisfies MenuEntry] : []),
+    ...(compactChip ? [{ label: compactLabel(s.context?.tokens ?? 0), checked: compactFirst, desc: t('Compact the conversation before the next send'), onSelect: () => setCompactFirst((v) => !v) } satisfies MenuEntry] : []),
+    ...(stripOn && sctx.d ? ['sep' as const, { label: `Host \u00b7 ${s.machineLabel ?? sctx.d.machine}`, disabled: true } satisfies MenuEntry, { label: `Workspace \u00b7 ${workspaceLabel(s, sctx.d.worktree)}`, disabled: true } satisfies MenuEntry] : []),
+  ]
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
+    <>
     <ComposerShell
-      className="ct-composer" barClass="ct-bar" dragging={dragging} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(TREE_FILE) || e.dataTransfer.types.includes(SESSION_DRAG)) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); const sid = e.dataTransfer.getData(SESSION_DRAG); if (sid) { e.preventDefault(); mentionSession(sid, e.dataTransfer.getData(SESSION_TITLE) || 'session'); return } const tree = e.dataTransfer.getData(TREE_FILE); if (tree) { e.preventDefault(); setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}@${tree} `); area.current?.focus(); return } if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}
+      ref={shell} className="ct-composer" barClass="ct-bar" dragging={dragging} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(TREE_FILE) || e.dataTransfer.types.includes(SESSION_DRAG)) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); const sid = e.dataTransfer.getData(SESSION_DRAG); if (sid) { e.preventDefault(); mentionSession(sid, e.dataTransfer.getData(SESSION_TITLE) || 'session'); return } const tree = e.dataTransfer.getData(TREE_FILE); if (tree) { e.preventDefault(); setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}@${tree} `); area.current?.focus(); return } if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}
       top={<>
       {open && <Picker rows={rows} active={pick} onPick={choose} label={dollar || expand ? t('Skills') : hash ? t('Pull requests') : at ? t('Files, sessions and models') : t('Commands')} testid={at || hash ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
@@ -312,8 +336,11 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
         <Tip label={s.live ? t('Attach a picture, PDF or text file') : t('This session has closed. Send a message to wake it, then attach.')}><Button ref={plusBtn} size="sm" variant="ghost" icon="plus" className="cshell-icon" aria-label={t('Attach files')} aria-haspopup={extra.length ? 'menu' : undefined} aria-expanded={extra.length ? plusOpen : undefined} disabled={!s.live} onClick={() => (extra.length ? setPlusOpen((o) => !o) : pickFile.current?.click())} /></Tip>
         {plusOpen && <Menu anchor={plusBtn} side="top" align="start" label={t('Add')} items={[{ label: t('Attach files…'), icon: 'attach', onSelect: () => pickFile.current?.click() }, ...extra.map((a): MenuEntry => ({ label: a.label, onSelect: () => void a.run(ctx) }))]} onClose={() => setPlusOpen(false)} />}
         {stash.button}
-        <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />
-        {compactChip && <Tip label={t('The prompt cache has lapsed, so this send re-reads the whole conversation. Compact first to shrink it.')}><Button size="sm" variant={compactFirst ? 'secondary' : 'ghost'} className="ct-chip" aria-pressed={compactFirst} data-testid="ct-compact" onClick={() => setCompactFirst((v) => !v)}>{compactLabel(s.context?.tokens ?? 0)}</Button></Tip>}
+        {narrow
+          ? <><Tip label={t('More composer controls')}><Button ref={moreBtn} size="sm" variant="ghost" className="cshell-icon" aria-label={t('More composer controls')} aria-haspopup="menu" aria-expanded={moreOpen} data-testid="ct-more" onClick={() => setMoreOpen((o) => !o)}>{"\u2026"}</Button></Tip>
+            {moreOpen && <Menu anchor={moreBtn} side="top" align="start" label={t('More composer controls')} items={moreItems} onClose={() => setMoreOpen(false)} />}</>
+          : <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />}
+        {!narrow && compactChip && <Tip label={t('The prompt cache has lapsed, so this send re-reads the whole conversation. Compact first to shrink it.')}><Button size="sm" variant={compactFirst ? 'secondary' : 'ghost'} className="ct-chip" aria-pressed={compactFirst} data-testid="ct-compact" onClick={() => setCompactFirst((v) => !v)}>{compactLabel(s.context?.tokens ?? 0)}</Button></Tip>}
         {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
         {s.scratch && <span className="ct-chip" title={t('A fresh folder with no remote. Turn it into a project to keep it or push it.')}>{t('Scratch folder')}</span>}
       </>}
@@ -355,5 +382,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       {continueOpen && <ContinueDialog s={s} onClose={() => setContinueOpen(false)} onDone={(_e, id) => { setContinueOpen(false); if (id) openSession(id, s.agentId, s.title) }} />}
       <input ref={pickFile} type="file" multiple hidden data-testid="ct-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
     </ComposerShell>
+    {stripOn && <ComposerContext s={s} ctx={sctx} narrow={narrow} onMove={() => setContinueOpen(true)} />}
+    </>
   )
 }

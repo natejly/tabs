@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { notifyError, useApp } from '../context'
 import { Banner, Button, Switch } from '../ui'
 import { PLAIN } from '../lib/plain'
@@ -7,6 +7,9 @@ import { Sec } from './common'
 import { schemaPatch } from '../plugins/SchemaSettings'
 import { SettingRow } from './settingRow'
 import { t } from '../../../shared/i18n'
+import { on } from '../lib/bus'
+import { takeWorkflows } from '../lib/workflowsNav'
+import { WorkflowsPage } from '../plugins/workflows/WorkflowsPage'
 
 const SEEN = 'boathouse.labsSeen'
 const seen = (): boolean => { try { return localStorage.getItem(SEEN) === '1' } catch { return true } }
@@ -17,7 +20,10 @@ export function LabsPage() {
   const codeMcp = (settings.plugins?.['code-mcp'] ?? {}) as Record<string, unknown>
   const [warn, setWarn] = useState(() => !seen())
   const [err, setErr] = useState<string | null>(null)
+  const [flows, setFlows] = useState(() => takeWorkflows() && settings.workflowsEnabled === true)
+  useEffect(() => on('open-workflows', () => { if (takeWorkflows()) setFlows(true) }), [])
   const dismiss = () => { try { localStorage.setItem(SEEN, '1') } catch { /* no storage: shown again next time */ } setWarn(false) }
+  if (flows && settings.workflowsEnabled === true) return <WorkflowsPage onBack={() => setFlows(false)} />
   return (
     <>
     {warn && (
@@ -34,6 +40,7 @@ export function LabsPage() {
         <Switch checked={devMode} label={PLAIN.devLabel} onChange={(v) => { setErr(null); setDevMode(v).catch((e) => setErr(errText(e))) }} />
       </SettingRow>
       <SettingRow setting="labs.workflows" label={t('Workflows')} desc={t('Run TypeScript files from the workflows folder as durable runs: each step is saved, so a run picks up where it stopped after a restart. Runs pause while this is off. Files you put in that folder run on this Mac with the same reach as the app, so only add ones you wrote or read.')}>
+        {settings.workflowsEnabled === true && <Button size="sm" onClick={() => setFlows(true)}>{t('Open')}</Button>}
         <Switch checked={settings.workflowsEnabled === true} label={t('Workflows')} onChange={(v) => void patchSettings({ workflowsEnabled: v }).catch(notifyError)} />
       </SettingRow>
       <SettingRow setting="labs.mcp-gateway" label={t('MCP gateway (unverified)')} desc={t('Coding sessions reach your URL servers through a loopback address on this Mac, so a server token never lands in an agent config. Needs \'Share MCP servers with coding sessions\' on (Settings > Tools).')}>

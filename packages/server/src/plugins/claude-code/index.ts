@@ -28,6 +28,7 @@ import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
 import { botsOf, rehome } from './control.js'
 import { importWidget } from './importcard.js'
+import { linkMachineWidget } from './linkmachine.js'
 import { dropFromIndex, ensureSearch } from './search.js'
 import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
@@ -104,6 +105,7 @@ const plugin: PluginManifest = {
     'claude-code.allow_repo': allowRepoWidget,
     'claude-code.questions': questionsWidget,
     'claude-code.import': importWidget,
+    'claude-code.link-machine': linkMachineWidget,
     'claude-code.session': {
       parse: parseCard,
       actions: {
