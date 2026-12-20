@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
+import { liftArgs, liftUrl } from './lift.js'
 import { homes, parseClaudeJson, parseCodexToml, toml } from './found.js'
 import { approved, envSource, expand, forSession, forgetEnv, lookupEnv, parse, sessionServers, signature, store, threads, view, warmEnv, type Wire } from './model.js'
 
@@ -156,4 +157,11 @@ test('a secret typed into args or the URL is sealed on save, shown as a referenc
     // references to the login shell and ordinary text are not secrets
     assert.equal(parse(ctx, { name: 'p', type: 'stdio', command: 'x', args: ['--token', '${T}', '--region=eu', '--out', '/tmp/a'] }).secrets, undefined)
   } finally { m.cleanup() }
+})
+
+test('lift: --pat/--pw/--jwt flags, #token= fragments and encoded names are sealed; --key-file is not', () => {
+  const put = (v: string) => `<${v.length}>`
+  assert.deepEqual(liftArgs(['--pat', 'abcdef', '--pw=hunter2', '--jwt', 'eyJx', '--key-file', '/p/k.pem', '--path', '/x', '--key-file=/p/k.pem'], put), ['--pat', '<6>', '--pw=<7>', '--jwt', '<4>', '--key-file', '/p/k.pem', '--path', '/x', '--key-file=/p/k.pem'])
+  assert.equal(liftUrl('https://h.example/cb#token=abc123', put), 'https://h.example/cb#token=<6>')
+  assert.equal(liftUrl('https://h.example/x?api%5Fkey=abc123', put), 'https://h.example/x?api%5Fkey=<6>')
 })

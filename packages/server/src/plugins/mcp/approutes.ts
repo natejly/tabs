@@ -34,7 +34,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const { rec, server } = load(ctx, c.req.param('ref'))
     const csp = buildCsp(rec.view.csp)
-    return c.json({ title: rec.title, server: server.name, html: withCsp(rec.view.html, csp), csp, allow: allowOf(rec.view.permissions), permissions: rec.view.permissions ?? {}, toolInput: rec.input, toolResult: rec.result, tool: { name: rec.tool } })
+    return c.json({ agentId: rec.agentId, title: rec.title, server: server.name, html: withCsp(rec.view.html, csp), csp, allow: allowOf(rec.view.permissions), permissions: rec.view.permissions ?? {}, toolInput: rec.input, toolResult: rec.result, tool: { name: rec.tool } })
   })
 
   app.post('/api/apps/mcp/app/:ref/call', async (c) => {
