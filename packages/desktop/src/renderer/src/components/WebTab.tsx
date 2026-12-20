@@ -225,6 +225,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }, [])
   const focusedRef = useRef(focused)
   focusedRef.current = focused
+  // Swipe and the mouse's Back/Forward buttons (main/window.ts) step the tab in front.
+  useEffect(() => window.desktop.web?.onNav((d) => { if (focusedRef.current) { try { if (d === 'back') wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } }), [])
   const sync = useCallback(() => {
     const el = wv.current
     if (!el || !ready.current) return
@@ -458,7 +460,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           </span>
         </div>
       )}
-      <WebToolbar slim={!!pin} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
+      <WebToolbar slim={!!pin} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
