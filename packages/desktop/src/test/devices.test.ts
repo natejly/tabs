@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseChatLink, parsePairLink } from '../main/remote'
+import { parseChatLink, parseCodeLink, parsePairLink } from '../main/remote'
 import { parseStatus } from '../main/tailscale'
 import { agentBoxLabel, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf, removeMachineState } from '../renderer/src/plugins/devices/devices'
 
@@ -104,4 +104,9 @@ test('Remove shows for computers only and is enabled only while offline', () => 
   assert.match(on.title, /online/)
   const off = removeMachineState({ kind: 'computer', online: false, label: 'box' })
   assert.deepEqual([off.show, off.disabled], [true, false])
+})
+
+test('parseCodeLink: a session link becomes a code: navigate target; junk is undefined', () => {
+  assert.equal(parseCodeLink('boathouse://code/bot-1/sess_2'), 'code:bot-1/sess_2')
+  for (const bad of ['boathouse://code/a', 'boathouse://code/a/b/c', 'boathouse://code/a b/c', 'boathouse://chat/a/b']) assert.equal(parseCodeLink(bad), undefined)
 })

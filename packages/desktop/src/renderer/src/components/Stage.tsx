@@ -9,6 +9,7 @@ import { botStyleOf } from '../lib/botColor'
 import { emit, on, requestCodeComposer } from '../lib/bus'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { openNewTab } from '../lib/newTab'
+import { openBrowserWindow } from '../lib/webTab'
 import { keyDriven, motionMs, motionToken, withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
 import { clampRatio, cycleLayout, focusedPane, frontCount, stageGet as stageGetNow, itemOf, layoutOf, openPanel, setLayout, shownIds, shownPanes, stageDispatch, toggleSplit, useStage, type StageItem } from '../lib/stage'
@@ -66,7 +67,8 @@ function useSize<T extends HTMLElement>() {
 
 /** The chat with the Stage beside it. The chat is always home; the Stage shows one item (two when opened beside) and is hidden when nothing is open. State: lib/stage.ts. */
 export function ChatStage() {
-  const { agents, crews, crewsReady, selected, selectedCrew, select, settings } = useApp()
+  const { agents, crews, crewsReady, selected, selectedCrew, select, settings, toast } = useApp()
+  const settingsRef = useRef(settings); settingsRef.current = settings
   const left = settings.stageSide === 'left' // the Stage sits between the Bot rail and the chat
   const st = useStage()
   const [root, w] = useSize<HTMLDivElement>()
@@ -90,7 +92,8 @@ export function ChatStage() {
   const ownerBot = selected ?? agents.find((a) => selectedCrew?.memberIds.includes(a.id)) ?? agents.find((a) => a.isMain) ?? agents[0]
   const ownerRef = useRef(ownerBot); ownerRef.current = ownerBot
   const vis = useViewActive(), V = useRef(vis); V.current = vis // the Stage stays mounted (hidden) in Settings: its window shortcuts and bus handlers sleep
-  useEffect(() => on('new-tab', () => { if (V.current && ownerRef.current) openNewTab(ownerRef.current.id) }), [])
+  useEffect(() => on('new-tab', (d) => { if (V.current && ownerRef.current) openNewTab(ownerRef.current.id, (d as { profile?: string } | undefined)?.profile) }), [])
+  useEffect(() => on('new-window', (d) => { if (V.current && ownerRef.current && !openBrowserWindow(ownerRef.current.id, (d as { private?: boolean } | undefined)?.private === true)) toast('A new window needs the desktop app') }), []) // eslint-disable-line react-hooks/exhaustive-deps
   const half = st.half // the share of the Stage the left (stacked: top) of two items takes; persisted with the split
   const [body, bodyW, bodyH] = useBody()
   const stacked = bodyW > 0 && bodyW < STACK_BELOW
@@ -187,7 +190,8 @@ export function ChatStage() {
     if (sp && !S.current.split && sp.ids.every((x) => x === null || vis(x))) stageDispatch({ t: 'group', group: sp, focus: want ?? sp.ids.find((x) => x !== null) ?? undefined, quiet: true })
     const l = layoutFor(owner) // a Bot never seen keeps the layout on screen
     if (l) {
-      stageDispatch({ t: 'ratio', ratio: l.ratio }); stageDispatch({ t: 'half', half: l.half }); stageDispatch({ t: 'rows', y: l.rows })
+      if (!settingsRef.current.sharedPanelWidth) stageDispatch({ t: 'ratio', ratio: l.ratio }) // Settings > Appearance: one panel width for every Bot
+      stageDispatch({ t: 'half', half: l.half }); stageDispatch({ t: 'rows', y: l.rows })
       const now = layoutOf(S.current), was = !l.shown ? 'hidden' : l.full ? 'full' : 'split'
       if (now !== was && (was === 'hidden' || want)) setLayout(was) // nothing of this Bot's left to show: stay hidden rather than open a blank tab
     }
@@ -238,6 +242,7 @@ export function ChatStage() {
         }
         if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !e.shiftKey) { eat(); stageDispatch({ t: 'cyclePane', dir: e.code === 'BracketLeft' ? -1 : 1 }); focusPaneEl(focusedPane(stageGetNow())); return }
       }
+      if (!modal && e.ctrlKey && !e.metaKey && e.shiftKey && !e.altKey && (e.key === 'PageUp' || e.key === 'PageDown')) { eat(); if (!e.repeat) emit('strip-act', { a: e.key === 'PageUp' ? 'move-left' : 'move-right' }); return } // Ctrl+Shift+PageUp/PageDown: move the tab (Chrome)
       const wm = !modal && !e.defaultPrevented ? webMeaning(keyInput(e), MAC, inWebTab(e.target)) : null // Chrome's meaning while a web tab has focus (shared/appChords.ts); ⌘←/→ there are Back and Forward, WebTab's
       if (wm?.t === 'bookbar') { eat(); if (!e.repeat) emit('bookmarks', { act: 'bar' }); return } // ⌘⇧B in a web tab: the bookmarks bar (elsewhere it cycles the layout, below)
       if (wm && wm.t !== 'history') {
