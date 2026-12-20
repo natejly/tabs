@@ -1,7 +1,7 @@
 // Test helper (not a test file): a scripted stand-in for the SDK's query().
 import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Ctx } from '../../ctx.js'
-import { env as runnerEnv } from './runner.js'
+import { env as runnerEnv, timing } from './runner.js'
 import { DEFAULT_CONFIG, saveConfig, type Rec } from './store.js'
 
 export type Step = SDKMessage | { wait: Promise<void> } | { stderr: string } | { throw: Error } | { end: true }
@@ -107,6 +107,7 @@ export const fgStarted = (taskId: string, toolUseId: string): Step => sysMsg('ta
 
 /** A repo-less setup: config with one repo (cwd must exist, so tests pass a temp dir) and an Anthropic key. */
 export function setup(ctx: Ctx, cwd: string, over: Partial<typeof DEFAULT_CONFIG> = {}, key = true): void {
+  timing.sealMs = -1 // every folder can be checkpointed now (P09), which makes idle wait on git: tests that are not about checkpoints skip the seal; sealidle.test turns it back on
   saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: cwd, base: 'origin/main', forge: 'github' }], ...over })
 }
 let n = 0

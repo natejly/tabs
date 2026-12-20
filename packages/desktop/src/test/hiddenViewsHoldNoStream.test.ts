@@ -9,7 +9,7 @@ import { join } from 'node:path'
 const SRC = join(import.meta.dirname, '../renderer/src')
 const walk = (d: string): string[] => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(f) && !/\.test\./.test(f) ? [p] : [] })
 // The window's one global stream, and the pop-out window (its own process and connection pool, a single stream).
-const ALWAYS_ON = ['context.tsx', 'components/PopOut.tsx']
+const ALWAYS_ON = ['context.tsx', 'components/PopOut.tsx', 'plugins/voice/TalkHost.tsx'] // TalkHost: one stream, only while a voice call is live (never a kept-alive hidden view)
 
 test('every useEvents call site in a view that can stay mounted hidden is gated on `enabled`', () => {
   const bad: string[] = []
@@ -24,8 +24,8 @@ test('every useEvents call site in a view that can stay mounted hidden is gated 
   assert.ok(gated >= 3, 'Chat, SubagentThread and the Browser approval bar are gated')
 })
 
-test('the open chat gates its stream on being shown', () => {
-  assert.match(readFileSync(join(SRC, 'components/Chat.tsx'), 'utf8'), /useEvents\(\s*\{\s*enabled: vis,/)
+test('the open chat gates its stream on being shown', () => { // A32: streamOk = shown (useStreamActive) and not a read-only old thread
+  assert.match(readFileSync(join(SRC, 'components/Chat.tsx'), 'utf8'), /useEvents\(\s*\{\s*enabled: streamOk,/)
 })
 
 // A 2x2 grid shows up to four tabs at once: with the global stream and the open chat that is 2 + 4 = 6, the whole per-origin budget, so the Stage hands out only two pane stream slots

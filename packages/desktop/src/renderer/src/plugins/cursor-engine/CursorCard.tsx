@@ -28,7 +28,7 @@ function SignIn({ onDone }: { onDone(): void }) {
       {waiting && !login.url && <Skeleton lines={1} />}
       {waiting && login.url && (
         <div className="stack gap-2" role="group" aria-label={t('Cursor sign-in')}>
-          <span>{rich('Open <a>{host}</a> and sign in to Cursor.', { a: (c) => <ExtLink href={login.url}>{c}</ExtLink> }, { host: new URL(login.url).host })}</span>
+          <span>{rich('Open <a>{host}</a> and sign in to Cursor.', { a: (c) => <ExtLink href={login.url ?? ''}>{c}</ExtLink> }, { host: new URL(login.url).host })}</span>
           <div className="row gap"><span className="hint grow">{t('Waiting for you to finish. Cursor keeps the login itself; Tabs never sees it.')}</span><Button size="sm" onClick={() => void cancel()}>{t('Cancel')}</Button></div>
         </div>
       )}

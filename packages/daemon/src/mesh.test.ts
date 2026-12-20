@@ -109,6 +109,7 @@ test('a 401 re-mints for that server only; the other connection is untouched', a
   try {
     m.sync([{ url: ua, mint: async () => `a${++mintsA}` }, { url: ub, mint: async () => `b${++mintsB}` }])
     await until(() => a.got.hellos > 0 && b.got.hellos > 0)
+    await new Promise((r) => setTimeout(r, 1100)) // past the re-mint gap: a 401 right after a mint now means a revoked computer and backs off to minutes (A24)
     a.st.cred = 'a2' // a's server forgot the credential; the daemon will present a1 on its next call
     a.notify(); a.srv.closeAllConnections()
     await until(() => mintsA >= 2 && a.got.hellos >= 2)
@@ -193,7 +194,7 @@ test('hello carries the live spawns of that server; a lease with no server conta
     a.st.down = true // the server is gone: no successful exchange from now on
     await new Promise((r) => setTimeout(r, 1500))
     a.st.down = false
-    await until(() => a.got.frames.some((f) => f.type === 'control' && f.event === 'exit'), 8000)
+    await until(() => a.got.frames.some((f) => f.type === 'control' && f.event === 'exit'), 20000) // each poll now measures host load first (P73): slower under a busy host
     const exit = a.got.frames.find((f) => f.type === 'control' && f.event === 'exit') as { signal?: string }
     assert.equal(exit.signal, 'SIGKILL', 'the lease killed the process')
     assert.ok(hellos.some((h) => Array.isArray(h.liveSpawns)), 'hello has liveSpawns')

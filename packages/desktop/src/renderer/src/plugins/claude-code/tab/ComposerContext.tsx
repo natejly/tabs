@@ -5,7 +5,7 @@ import { Icon } from '../../../components/icons'
 import { Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { Combobox, type SelectOption } from '../../../ui/index'
 import { tabApi } from './api'
-import { workspaceLabel } from './composerContext'
+import { workspaceLabel } from './composerLayout'
 import { detailsApi, type Details } from './viewApi'
 import { t } from '../../../../../shared/i18n'
 
