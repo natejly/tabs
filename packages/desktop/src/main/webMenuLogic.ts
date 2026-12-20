@@ -26,7 +26,10 @@ export function highlightUrl(page: string, sel: string): string | undefined {
 export const lookUp = (sel: string): MenuItem => ({ id: 'lookup', label: `Look Up “${clip(sel)}”` })
 export const SERVICES: MenuItem = { id: 'services', role: 'services', label: 'Services' }
 export const shareOf = (text: string): MenuItem => ({ id: 'share', role: 'shareMenu', label: 'Share', share: text })
-const mailOf = (u: string): string | undefined => (/^mailto:/i.test(u) ? decodeURIComponent(u.slice(7).split('?')[0]!) : undefined)
+/** decodeURIComponent that never throws: text with a bad escape (a page chooses it) stays as it is. */
+export const safeDecode = (s: string): string => { try { return decodeURIComponent(s) } catch { return s } }
+/** The address of a mailto: link, or undefined. */
+export const mailOf = (u: string): string | undefined => (/^mailto:/i.test(u) ? safeDecode(u.slice(7).split('?')[0]!) : undefined)
 
 const isWeb = (u: string | undefined): u is string => !!u && /^https?:\/\//i.test(u)
 
