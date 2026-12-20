@@ -216,7 +216,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // The pending approval of a waiting session, as its card shows it (the gate's own entry: detail up to 4,096 chars with a truncation marker, secrets redacted). The wait record's copy is shorter and unmarked.
   app.get('/api/claude-code/sessions/:id/approval', (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const w = get(c.req.param('id')).waiting
     if (w?.kind !== 'approval' || !w.approvalId) return c.json(null) // nothing waiting (it was just answered): null, not an error the page would log
     const b = ctx.gate.pendingCard(w.approvalId)
@@ -343,7 +343,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     })
   })
   app.get('/api/claude-code/sessions/:id/events', (c) => {
-    const no = denyNonOwner(c); if (no) return no // thinking text is new content: owner only, like the live stream
+    const no = ownerOrPhone(c); if (no) return no // thinking text is new content: the home device and a paired iPhone only (the phone already reads the same text from /term)
     const s = get(c.req.param('id'))
     const n = (v: string | undefined, d: number) => (v !== undefined && Number.isFinite(Number(v)) ? Math.floor(Number(v)) : d)
     return c.json(events(ctx, s.id, Math.max(n(c.req.query('after'), 0), 0), Math.min(Math.max(n(c.req.query('limit'), 200), 1), 1000)))
