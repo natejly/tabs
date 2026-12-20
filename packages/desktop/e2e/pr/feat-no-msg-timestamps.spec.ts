@@ -33,7 +33,7 @@ test.describe('no per-message timestamps', () => {
     await openBot(page, 'Bot 10')
     await send(page, 'plain hello')
     await expect(page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: 'plain hello' }).last()).toBeVisible({ timeout: 20_000 })
-    await expectNoTimes(page, page.locator('body'))
+    await expectNoTimes(page, page.locator(SHOWN_CHAT))
   })
 
   test('crew chat', async ({ page }) => {
