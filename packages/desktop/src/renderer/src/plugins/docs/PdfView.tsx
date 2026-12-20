@@ -4,6 +4,7 @@ import { Icon } from '../../components/icons'
 import { Tip, Button, Select } from '../../ui'
 import { createPortal } from 'react-dom'
 import { errText } from '../../api'
+import { PasswordPrompt } from './PasswordPrompt'
 import { Skeleton } from '../../ui'
 
 /** First page as a ~72px-wide PNG for file lists. */
@@ -67,6 +68,9 @@ function Page({ doc, n, scale, est, root, onSeen }: { doc: PDFDocumentProxy; n: 
 export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuffer>; text: string; bar?: HTMLElement | null }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [lock, setLock] = useState<'required' | 'incorrect' | null>(null)
+  const [password, setPassword] = useState<string | undefined>()
+  const bytes = useRef<ArrayBuffer | null>(null) // kept while the password prompt is open, so a retry sends only the password
   const [zoom, setZoom] = useState<(typeof ZOOMS)[number][0]>('fit')
   const [width, setWidth] = useState(600)
   const [base, setBase] = useState<{ w: number; h: number }>({ w: 612, h: 792 })
@@ -78,21 +82,25 @@ export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuff
   const [hit, setHit] = useState(0)
   const root = useRef<HTMLDivElement>(null)
 
+  useEffect(() => { bytes.current = null; setPassword(undefined) }, [load]) // a different file starts clean
   useEffect(() => {
     let dead = false
     let d: PDFDocumentProxy | undefined
     pdfjs.GlobalWorkerOptions.workerSrc = worker()
-    load().then(async (buf) => {
-      d = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise
+    setLock(null)
+    ;(bytes.current ? Promise.resolve(bytes.current) : load()).then(async (buf) => {
+      bytes.current = buf
+      d = await pdfjs.getDocument({ data: new Uint8Array(buf.slice(0)), isEvalSupported: false, password }).promise
+      bytes.current = null
       if (dead) return void d.destroy()
       const vp = (await d.getPage(1)).getViewport({ scale: 1 })
       if (dead) return void d.destroy() // a switch or unmount during getPage: never publish a document the cleanup already destroyed
       setBase({ w: vp.width, h: vp.height })
       setDoc(d)
-    }).catch((e) => !dead && setErr(/password/i.test(String(e?.name ?? e)) ? 'This PDF is password-protected.' : errText(e)))
+    }).catch((e) => { if (dead) return; if (e?.name === 'PasswordException') setLock(e.code === 2 ? 'incorrect' : 'required'); else { bytes.current = null; setErr(errText(e)) } })
     // Drop the destroyed document from state too, or Pages keep calling getPage on it until the next load lands.
     return () => { dead = true; setDoc(null); void d?.destroy() }
-  }, [load])
+  }, [load, password])
   useEffect(() => {
     const el = root.current
     if (!el) return
@@ -115,6 +123,7 @@ export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuff
   }
   useEffect(() => { setHit(0); if (hits[0]) go(hits[0]) }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (lock) return <PasswordPrompt incorrect={lock === 'incorrect'} onSubmit={setPassword} />
   if (err) return <div className="viewer-err error-text" role="alert">{err}</div>
   if (!doc) return <Skeleton lines={6} />
   const pager = <>
