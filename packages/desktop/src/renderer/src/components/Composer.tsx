@@ -89,6 +89,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   const [images, setImages] = useState<ImageInput[]>([])
   const [docs, setDocs] = useState<Doc[]>([])
   const [attachErr, setAttachErr] = useState<string | null>(null)
+  const [preparing, setPreparing] = useState(0)
   const dropped = useRef(new Set<string>()) // chips removed while still uploading
   const inflight = useRef(0) // sends in flight; a steered send waits on the server's triage, and Enter must not be swallowed meanwhile
   const [error, setError] = useState<string | null>(null)
@@ -282,10 +283,13 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
     }
     if (errors.length) setAttachErr(errors.join('\n'))
     if (!imgs.length) return
-    try {
-      const added = await Promise.all(imgs.map(prepareImage))
-      setImages((cur) => [...cur, ...added])
-    } catch (e) { setError(errText(e)) }
+    setPreparing((n) => n + imgs.length) // images still decoding count as uploading: Enter must not send the text without them
+    const done = await Promise.allSettled(imgs.map(prepareImage)) // one bad image must not drop the others
+    setPreparing((n) => n - imgs.length)
+    const added = done.flatMap((d) => (d.status === 'fulfilled' ? [d.value] : []))
+    if (added.length) setImages((cur) => [...cur, ...added])
+    const bad = done.find((d): d is PromiseRejectedResult => d.status === 'rejected')
+    if (bad) setError(errText(bad.reason))
   }
   // Files can be dropped anywhere in the window (Electron would otherwise just ignore a drop outside the composer). Other drop zones preventDefault first.
   const add = useRef(addFiles)
@@ -393,7 +397,8 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
     { label: 'Open pages', icon: 'globe', sub: pages.map((p) => ({ label: pageLabel(p), onSelect: () => pickPage(p.tabId) })) },
   ]
   const ready = docs.filter((d) => d.ref)
-  const { uploading, failed } = chipState(docs)
+  const { uploading: docsUploading, failed } = chipState(docs)
+  const uploading = docsUploading || preparing > 0
   /**
    * While a turn runs: Enter hands the message to it (read at its next tool result, like Claude Code); ⌘/Ctrl+Enter sends it now, cutting the step in flight (an empty box pushes what is waiting);
    * ⌘/Ctrl+Alt+Enter, or the New request button, answers it as a separate request alongside the turn; Alt+Enter (dev mode) and the Queue button wait for the turn's end.

@@ -45,6 +45,8 @@ const SENT_TTL = 60 * 60_000 // an answered send whose echo never came is forgot
 export const MAX_AUTO_ATTEMPTS = 8
 export const BACKOFF_BASE = 2000
 export const BACKOFF_CAP = 60_000
+/** Past this age a message waits for the owner's Retry: a Friday message must not reach the Bot on Monday. */
+export const MAX_AUTO_AGE = 5 * 60_000
 export const MIN_GAP = 3000 // forced kicks (online, focus) never hit the same send twice within this
 
 /** Delay before the next automatic attempt after `attempts` failures: 2 s, 4 s, 8 s ... capped. */
@@ -138,13 +140,13 @@ export function createReplayer(d: ReplayDeps) {
   let scope: string | undefined
 
   const eligible = (e: OutboxEntry, force: boolean): boolean => {
-    if (e.sent || e.definitive || inflight.has(e.id)) return false
+    if (e.sent || e.definitive || inflight.has(e.id) || now() - e.at > MAX_AUTO_AGE) return false
     if (force) return now() - (e.lastAt ?? 0) >= MIN_GAP
     return e.attempts < MAX_AUTO_ATTEMPTS && (e.nextAt ?? 0) <= now()
   }
   const arm = () => {
     cancel?.(); cancel = null
-    const next = d.box.list(scope).filter((e) => !e.sent && !e.definitive && !inflight.has(e.id) && e.attempts < MAX_AUTO_ATTEMPTS && e.failed !== undefined)
+    const next = d.box.list(scope).filter((e) => !e.sent && !e.definitive && !inflight.has(e.id) && now() - e.at <= MAX_AUTO_AGE && e.attempts < MAX_AUTO_ATTEMPTS && e.failed !== undefined)
     if (!next.length) return
     const at = Math.min(...next.map((e) => e.nextAt ?? 0))
     cancel = schedule(() => { cancel = null; void kick() }, Math.max(250, at - now()))
