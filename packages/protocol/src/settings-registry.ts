@@ -64,6 +64,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // General
   e('general.notifications', 'Notifications', 'connections', { key: 'budget.ntfy', ios: true, kw: ['phone notifications', 'topic', 'send test', 'phone', 'ntfy', 'push', 'alerts'], was: ['Phone notifications'] }),
   e('general.keep-awake', 'Keep this Mac awake while work runs', 'general', { scope: 'mac', key: 'keepAwake', kw: ['sleep', 'caffeinate', 'power', 'suspend', 'runs'] }),
+  e('general.hold-to-quit', 'Hold ⌘Q to quit', 'general', { scope: 'mac', key: 'warnBeforeQuit', kw: ['quit', 'warn before quitting', 'confirm', 'double press', 'command q'] }),
   e('general.power-profile', 'Power profile', 'general', { scope: 'mac', key: 'powerProfile', kw: ['battery saver', 'balanced', 'performance', 'indexing', 'battery', 'background'] }),
   e('general.pause-locked', 'Pause background work when locked', 'general', { scope: 'mac', key: 'pauseWhenLocked', kw: ['lock screen', 'indexing', 'background', 'power'] }),
   e('general.pause-low-power', 'Pause background work in Low Power Mode', 'general', { scope: 'mac', key: 'pauseWhenLowPower', kw: ['low power', 'indexing', 'background', 'power', 'battery'] }),
