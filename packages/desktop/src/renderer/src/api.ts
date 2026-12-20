@@ -43,7 +43,7 @@ export { ApiError, ApiTimeoutError } from './lib/net'
 /** `GET /api/apps/mcp/servers/:id` */
 export interface McpFolder { path: string; write: boolean }
 export interface McpStdioInfo { commandLine: string; sandboxed: boolean; folders: McpFolder[]; envNames: string[]; status: { state: 'idle' | 'starting' | 'running' | 'backoff' | 'stopped'; reason?: string; since?: number; tail?: string } }
-export interface McpServerInfo { url: string; stdio?: McpStdioInfo; lastConnectedAt?: number; skipped?: string[]; diff?: { added: string[]; removed: string[]; changed: string[] } }
+export interface McpServerInfo { url: string; stdio?: McpStdioInfo; lastConnectedAt?: number; skipped?: string[]; diff?: { added: string[]; removed: string[]; changed: string[] }; pendingHash?: string }
 /** `POST /api/apps/mcp/local` (owner only): the review step lists the tools; `step: 'approve'` stores them. */
 export interface McpLocalReview { step: 'review'; commandLine: string; sandboxed: boolean; folders: McpFolder[]; envNames: string[]; tools: { name: string; description: string }[]; hash: string; skipped?: string[] }
 export type GoogleLevel = 'off' | 'read' | 'draft' | 'full'
