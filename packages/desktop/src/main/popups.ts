@@ -75,6 +75,9 @@ const LOCK='<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 
 function set(s){const i=document.getElementById('i');i.innerHTML=s.secure?LOCK:WARN;i.setAttribute('class',s.secure?'ok':'warn');document.getElementById('t').textContent=s.text;document.body.title=s.text}
 </script>`
 
+/** popup windows open per tab, capped so a page cannot flood the screen */
+const open = new WeakMap<WebContents, number>()
+const MAX_POPUPS = 5
 let building = false
 /** True while main/popups.ts is constructing a popup's page: web.ts guards that WebContents as a popup (its type is `browserView`, not `window`) the moment it is created. */
 export const isPopupBuild = (): boolean => building
@@ -115,7 +118,7 @@ function openPopup(opener: WebContents, o: { owner: boolean; width: number; heig
   win.once('closed', () => { for (const w of [wc, bar.webContents]) if (!w.isDestroyed()) w.close() })
   opener.once('destroyed', () => { if (!win.isDestroyed()) win.close() }) // the popup goes with the tab that opened it
   const tab = tabOf(opener)
-  if (tab) popupTab.set(wc, tab)
+  if (tab) { popupTab.set(wc, tab); open.set(tab, (open.get(tab) ?? 0) + 1); wc.once('destroyed', () => open.set(tab, Math.max(0, (open.get(tab) ?? 1) - 1))) }
   for (const cb of listeners) { try { cb({ window: win, contents: wc, opener, tab, owner: o.owner }) } catch (e) { console.warn('[desktop] popup listener failed', (e as Error).message) } }
   return wc
 }
@@ -142,10 +145,12 @@ export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: b
         return { action: 'deny' }
       }
     }
+    gestures.delete(wc.id) // one click, one window: the gesture is spent
     if (d.kind === 'tab' && !o.bot) {
       if (tab && host) host.send('web:open', { guestId: tab.id, url: d.url, ...(d.background ? { background: true } : {}) }) // from a popup too: a new Browser tab in the opener's window
       return { action: 'deny' }
     }
+    if (tab && (open.get(tab) ?? 0) >= MAX_POPUPS) { console.warn('[desktop] a popup was blocked (too many open)'); return { action: 'deny' } }
     // A popup (or, for a Bot's page, any new window: the Bot has no tab opener, so it stays a popup in the Bot's own session).
     const w = d.kind === 'popup' ? d.width : 800, h = d.kind === 'popup' ? d.height : 650
     const parent = host ? BrowserWindow.fromWebContents(host) : BrowserWindow.fromWebContents(wc)
