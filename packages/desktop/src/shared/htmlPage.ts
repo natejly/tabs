@@ -71,6 +71,13 @@ export const mayServe = (netPage: boolean, isEntry: boolean): boolean => !netPag
 export const stillNet = (netPage: boolean, isPage: boolean, hashAllowed: boolean): boolean => netPage && !(isPage && !hashAllowed)
 
 /** The confirm shown before a file page opens a link in a Browser tab: the full address, so data a script put in it is plain to read. A very long one is refused (nothing readable could be confirmed). */
-export const FILE_LINK_MAX = 2000
+export const FILE_LINK_MAX = 500 // fits a small display's dialog whole: a longer address could hide its tail below the fold
 export const fileLinkPrompt = (url: string): { message: string; detail: string } | null =>
   url.length > FILE_LINK_MAX ? null : { message: 'This page wants to open a link in a Browser tab', detail: url }
+
+/** WebRTC bypasses both the CSP and webRequest (STUN/TURN over UDP or a name lookup): a file page the owner did not give the internet gets no UDP at all. */
+export const pageWebRtcPolicy = (net: boolean): 'default_public_interface_only' | 'disable_non_proxied_udp' => (net ? 'default_public_interface_only' : 'disable_non_proxied_udp')
+
+/** After the owner cancels a file page's link prompt, that page may not ask again for this long. */
+export const LINK_COOLDOWN_MS = 30_000
+export const linkCooledDown = (cancelledAt: number | undefined, now: number): boolean => cancelledAt === undefined || now - cancelledAt >= LINK_COOLDOWN_MS

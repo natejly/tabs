@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { libraryPath, resolveInRoot, scopeOf } from './htmlScope'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { serverToken, serverUrl } from './server'
-import { HTML_PARTITION, HTML_SCHEME, isDropPageName, isHtmlFileName, isPageHash, pageCsp, mayServe, pageRequestVerdict, parsePageUrl, stillNet, typeOf, withNetAllowed, type HtmlSource } from '../shared/htmlPage'
+import { HTML_PARTITION, HTML_SCHEME, isDropPageName, isHtmlFileName, isPageHash, pageCsp, mayServe, pageRequestVerdict, pageWebRtcPolicy, parsePageUrl, stillNet, typeOf, withNetAllowed, type HtmlSource } from '../shared/htmlPage'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 
@@ -196,7 +196,7 @@ export function installHtmlPages(o: { handle: (channel: string, fn: (...args: an
   const users = new Map<string, Set<number>>() // token -> the page guests showing it: the registration goes when the last one closes
   app.on('web-contents-created', (_e, wc) => {
     if (wc.getType() === 'webview' && isHtmlSession(wc.session)) {
-      wc.on('did-navigate', (_ev, url) => { const t = parsePageUrl(url)?.token; if (t && regs.has(t)) { const s = users.get(t) ?? new Set<number>(); s.add(wc.id); users.set(t, s) } })
+      wc.on('did-navigate', (_ev, url) => { const t = parsePageUrl(url)?.token; wc.setWebRTCIPHandlingPolicy(pageWebRtcPolicy(!!t && regs.get(t)?.net === true)); if (t && regs.has(t)) { const s = users.get(t) ?? new Set<number>(); s.add(wc.id); users.set(t, s) } })
       wc.once('destroyed', () => {
         for (const [t, s] of users) { s.delete(wc.id); if (!s.size) { users.delete(t); const r = regs.get(t); if (r) { regs.delete(t); if (byKey.get(r.key) === t) byKey.delete(r.key) } } }
       if (!users.size) void htmlSession().clearStorageData().catch(() => {}) // pages the owner gave the internet share this session: what one set (cookies, storage) is gone before another opens
