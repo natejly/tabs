@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 /** What a page tab's chip shows about its live page: loading (spinner), audible (speaker, click mutes), muted, crashed (sad icon). WebTab publishes it while mounted. */
-export interface TabLive { loading: boolean; audible: boolean; muted: boolean; crashed: boolean; mute?(): void }
+export interface TabLive { loading: boolean; audible: boolean; muted: boolean; crashed: boolean; mute?(): void; guest?(): number | null }
 const live = new Map<string, TabLive>()
 const subs = new Set<() => void>()
 const NONE: TabLive = { loading: false, audible: false, muted: false, crashed: false }

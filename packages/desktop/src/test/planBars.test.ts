@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { barTone, resetText, windowTitle } from '../renderer/src/lib/planBars'
+import { barTone, paceText, resetText, windowTitle } from '../renderer/src/lib/planBars'
 import { claudePlanWindows, claudeUsageBars } from '../renderer/src/plugins/claude-plan/state'
 
 test('bar colour: normal below 75, warning from 75, danger from 90', () => {
@@ -37,4 +37,12 @@ test('usage bars: no plan numbers falls back to the session notice, indeterminat
   assert.equal(claudeUsageBars(none, { status: 'allowed_warning', kind: 'seven_day', utilization: 0.8 })[0]!.percent, 80)
   assert.deepEqual(claudeUsageBars(none, { status: 'allowed' }), [])
   assert.deepEqual(claudeUsageBars(null), [])
+})
+
+test('pace: compares used share with an even burn over the window', () => {
+  const now = Date.parse('2026-01-05T12:00:00Z'), reset = now + 2.5 * 3_600_000 // halfway through a 5-hour window
+  assert.equal(paceText({ kind: 'five_hour', percent: 50, resetsAt: reset }, now), 'On pace')
+  assert.equal(paceText({ kind: 'five_hour', percent: 80, resetsAt: reset }, now), '30 points ahead of an even pace')
+  assert.equal(paceText({ kind: 'five_hour', percent: 20, resetsAt: reset }, now), '30 points under an even pace')
+  assert.equal(paceText({ kind: 'mystery', percent: 20, resetsAt: reset }, now), '')
 })

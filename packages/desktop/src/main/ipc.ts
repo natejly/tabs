@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process'
-import { app, dialog, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, nativeImage, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
-import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
-import { openInEditor } from './openInEditor'
+import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, setBackendRoutes, setBackendPinned, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
+import { installedEditors, openInEditor, remoteEditorUrl } from './openInEditor'
+import { copyToDownloads, readTextFileCapped } from './fileOps'
 import { cliAddToPath, cliInstall, cliStatus, cliUninstall, realDeps } from './cliCommand'
 import { officeExternal } from './officeExternal'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
@@ -14,7 +15,8 @@ import { enableServing, localComputers, mintComputerCode, servingStatus, type Se
 import * as tailscale from './tailscale'
 import { refreshDeviceToken } from './authRefresh'
 import { adoptRemoteToken, homeAnswers, readLocalToken, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
-import { toViews } from './backends'
+import { toViews, cleanRoutes } from './backends'
+import { diagnose, raceRoutes } from './connection'
 import { LOCAL_URL } from './remote'
 import { relaunchInto, removeBackendAndSwitch, retryHomeNow, switchBackend, tryHomeAgain } from './workspaceMain'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
@@ -38,7 +40,7 @@ import { openExternalSafe } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
 import { webZoom } from './webZoom'
 import { omniboxClipboardText, omniboxSuggest } from './omnibox'
-import { ownerGoogleSignedIn, webFavicon, webPageIcon, webAppearance, webCapture, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShot, webShare, webTake } from './web'
+import { ownerGoogleSignedIn, webFavicon, webPageIcon, webAppearance, webCapture, webHoverInfo, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShot, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
 import { registerBotLoginCopy } from './botLoginCopy'
 import { sealer } from './seal'
@@ -53,7 +55,7 @@ const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme
 const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
 
 /** A pop-out window shows one doc/canvas/file: it may read its server connection, theme, tsx canvas shell, open links, and dock. */
-export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'desktop:canvasPage', 'desktop:openExternal', 'desktop:dock', 'desktop:exportDoc', 'desktop:saveDelivered', 'desktop:revealDelivered', 'desktop:revealPath', 'desktop:openInEditor'])
+export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'desktop:canvasPage', 'desktop:openExternal', 'desktop:dock', 'desktop:exportDoc', 'desktop:saveDelivered', 'desktop:revealDelivered', 'desktop:revealPath', 'desktop:startFileDrag', 'desktop:openInEditor'])
 
 /** Prints a standalone html page to PDF in a hidden, sandboxed, script-less-for-the-app window (embedded canvases still run in their own sandboxed frames). */
 async function htmlToPdf(html: string): Promise<Buffer> {
@@ -164,6 +166,27 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:switchBackend', (id) => switchBackend(String(id)))
   handle('desktop:renameBackend', (id, name) => (renameBackend(String(id), String(name)) ? { ok: true } : { ok: false, error: 'Could not rename that backend.' }))
   handle('desktop:removeBackend', (id) => removeBackendAndSwitch(String(id)))
+  handle('desktop:diagnoseBackend', async (id) => {
+    const b = getBackendState().backends.find((x) => x.id === String(id))
+    if (!b) throw new Error('Unknown server')
+    const local = b.kind === 'local'
+    const url = local ? LOCAL_URL : b.url
+    const token = local ? readLocalToken() : b.token
+    return diagnose({ name: b.name, url, token }, {
+      tailscale: tailscale.status,
+      devices: async (u, t) => { const r = await fetch(`${u}/api/devices`, { headers: { authorization: `Bearer ${t}` }, signal: AbortSignal.timeout(4000) }); return r.ok ? { list: (await r.json()) as { kind?: string; online?: boolean }[] } : { status: r.status } },
+    })
+  })
+  handle('desktop:probeRoutes', (id) => {
+    const b = getBackendState().backends.find((x) => x.id === String(id))
+    return raceRoutes(b ? [b.kind === 'local' ? LOCAL_URL : b.url, ...(b.routes ?? [])] : [])
+  })
+  handle('desktop:setBackendRoutes', (id, routes) => {
+    const b = getBackendState().backends.find((x) => x.id === String(id))
+    const c = b ? cleanRoutes('', Array.isArray(routes) ? routes : []) : { routes: [], error: 'Unknown server' }
+    return c.error || !setBackendRoutes(String(id), c.routes) ? { ok: false, error: c.error ?? 'Could not save the addresses.' } : { ok: true }
+  })
+  handle('desktop:pinBackend', (id, pinned) => ({ ok: setBackendPinned(String(id), pinned === true) }))
   handle('desktop:tailscaleStatus', () => tailscale.status())
   handle('desktop:tailscaleServe', () => tailscale.serve())
   handle('desktop:tailscaleUnserve', () => tailscale.unserve())
@@ -176,7 +199,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:refreshAuth', () => refreshDeviceToken({
     remote: () => remoteServer(),
     fetch,
-    persist: (url, token) => { const b = getBackendState().backends.find((x) => x.kind === 'remote' && x.url === url); if (b) addBackend({ url, token, name: b.name, grant: b.grant, secrets: b.secrets }) },
+    persist: (url, token) => { const b = getBackendState().backends.find((x) => x.kind === 'remote' && (x.url === url || x.routes?.includes(url))); if (b) addBackend({ url: b.url, token, name: b.name, grant: b.grant, secrets: b.secrets }) },
     adopt: adoptRemoteToken,
   }))
   handle('desktop:mintJoinBundle', () => mintJoin())
@@ -253,6 +276,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     shell.showItemInFolder(file)
     return true
   })
+  // A drag of a tree row out to Finder or another app (webContents.startDrag); the row sets the path, which must be an existing absolute file.
+  handle('desktop:startFileDrag', async (file) => {
+    if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file) || statSync(file).isDirectory()) return false
+    const icon = await app.getFileIcon(file, { size: 'small' }).catch(() => nativeImage.createEmpty())
+    getWindow()?.webContents.startDrag({ file, icon: icon.isEmpty() ? nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==') : icon })
+    return true
+  })
   const office = officeExternal({
     tmp: tmpdir(),
     mkdir: (d) => mkdirSync(d, { recursive: true, mode: 0o700 }),
@@ -271,8 +301,31 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:openOfficeCopy', (name, data) => office.open(name, data))
   handle('desktop:readOfficeCopy', (id) => office.read(id))
   handle('desktop:closeOfficeCopy', (id) => office.close(id))
-  handle('desktop:openInEditor', (file, editor, pos) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f), openApp: (a, f) => new Promise((ok) => execFile('/usr/bin/open', ['-a', a, f], (err) => ok(!err))), roots: [homedir(), tmpdir()] }, editor, pos))
+  handle('desktop:openInEditor', (file, editor, pos) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f), openApp: (a, f) => new Promise((ok) => execFile('/usr/bin/open', ['-a', a, f], (err) => ok(!err))), appDirs: [ '/Applications', path.join(homedir(), 'Applications'), path.join(homedir(), 'Applications/JetBrains Toolbox') ], run: (bin, args) => new Promise((ok) => execFile(bin, args, (err) => ok(!err))), roots: [homedir(), tmpdir()] }, editor, pos))
+  handle('desktop:openRemoteEditor', async (editor, host, file, pos) => {
+    const u = typeof editor === 'string' && typeof host === 'string' && typeof file === 'string' ? remoteEditorUrl(editor, host, file, pos) : null
+    if (!u) return false
+    try { await shell.openExternal(u); return true } catch { return false }
+  })
+  handle('desktop:installedEditors', () => installedEditors(existsSync, homedir()))
+  handle('desktop:downloadFile', (file) => copyToDownloads(file, { roots: [homedir(), tmpdir()], downloads: app.getPath('downloads') }))
+  handle('desktop:readTextFile', (file) => readTextFileCapped(file, { roots: [homedir(), tmpdir()] }))
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
+  // Native drag out of a Library file (macOS and Windows). The file is staged first; the drag starts from the dragstart event.
+  const dragIcons = new Map<string, Electron.NativeImage>()
+  handle('desktop:stageDrag', async (key, name, data) => {
+    if (process.platform !== 'darwin' && process.platform !== 'win32') return false
+    await delivered.stage(key, name, data)
+    const f = delivered.staged(key)
+    if (f) dragIcons.set(String(key), await app.getFileIcon(f, { size: 'normal' }).catch(() => nativeImage.createEmpty()))
+    return !!f
+  })
+  ipcMain.on('desktop:startDrag', (event, key) => {
+    const win = getWindow()
+    if (!win || event.sender !== win.webContents) return
+    const file = delivered.staged(key)
+    if (file) event.sender.startDrag({ file, icon: dragIcons.get(String(key)) ?? nativeImage.createEmpty() })
+  })
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
@@ -285,6 +338,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   // Owner gesture from the app window only (not in POPOUT_CHANNELS); a Bot tab has no app preload (only the sandboxed Google sign-in stub, which exposes nothing), so a page cannot reach it.
   handle('desktop:openInChrome', (url) => openInChrome(url, process.platform, chromeLauncher((u) => shell.openExternal(u))))
+  // Tabs as the macOS default web browser (links and .html files from other apps open as a tab). Asked for from Settings only: macOS shows its own confirmation.
+  handle('desktop:isDefaultBrowser', () => process.platform === 'darwin' && app.isDefaultProtocolClient('https'))
+  handle('desktop:setDefaultBrowser', () => process.platform === 'darwin' && app.setAsDefaultProtocolClient('https') && app.setAsDefaultProtocolClient('http'))
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
@@ -299,6 +355,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webPageIcon', (guestId) => webPageIcon(Number(guestId)))
   handle('desktop:webDev', (guestId, k) => webDev(Number(guestId), k === 'console' ? 'console' : 'source'))
   handle('desktop:webCapture', (guestId) => webCapture(Number(guestId)))
+  handle('desktop:webHoverInfo', (guestId) => webHoverInfo(Number(guestId)))
   handle('desktop:webAppearance', (guestId, mode) => webAppearance(Number(guestId), String(mode)))
   handle('omnibox:suggest', (engine, q) => omniboxSuggest(engine, q))
   handle('omnibox:clipboardText', () => omniboxClipboardText())

@@ -2,7 +2,7 @@
 import { api, CliError, flags, printJson, type Conn, type Global } from './client.js'
 
 export const USAGE_USAGE = `tabs usage <limits|tokens|cost> [--since YYYY-MM-DD] [--until YYYY-MM-DD]
-  limits   the plan quota Tabs last saw, and today's and this week's spend
+  limits   the plan quotas Tabs last saw (cached), and the last 7 days' spend
   tokens   tokens per day and model
   cost     dollars per day and model, with the models that have no price yet`
 
@@ -14,8 +14,8 @@ export async function usage(argv: readonly string[], _g: Global, c: () => Promis
   const f = flags(rest, { options: { since: { type: 'string' }, until: { type: 'string' } } })
   const conn = await c()
   if (sub === 'limits') {
-    const [plan, week] = await Promise.all([api<unknown>(conn, 'GET', '/api/claude-plan/status').catch(() => null), api<unknown>(conn, 'GET', '/api/usage/range?range=7d')])
-    printJson({ claudePlan: plan, last7Days: week })
+    const [limits, week] = await Promise.all([api<unknown>(conn, 'GET', '/api/usage/limits').catch(() => null), api<unknown>(conn, 'GET', '/api/usage/range?range=7d')]) // no ?refresh: the cached quotas only
+    printJson({ limits, last7Days: week })
     return 0
   }
   const q = new URLSearchParams({ since: f.values.since ?? day(Date.now() - 6 * 86_400_000), until: f.values.until ?? day(Date.now()) })

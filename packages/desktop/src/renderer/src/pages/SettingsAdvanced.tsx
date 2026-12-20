@@ -16,6 +16,7 @@ import { removeConfirmed, statusLabel, statusOf, switchTo, useBackends } from '.
 import { PairWithHome } from '../plugins/devices/SettingsDevices'
 import { AddPhoneDialog } from '../plugins/devices/JoinNodes'
 import { ServeComputers } from '../plugins/devices/ServeComputers'
+import { Environments } from '../plugins/devices/Environments'
 import { SettingRow, rowShown } from './settingRow'
 import { billingShown, chatgptState, keyState, KEY_LINKS } from '../lib/providerStates'
 import { shownError } from '../lib/visibility'
@@ -279,6 +280,7 @@ export function BackendsSection({ setting }: { setting?: string }) {
         )
       })}
       {msg && <div className="error-text" role="alert">{msg}</div>}
+      <Environments setting="health.environments" />
       {pairing && <Dialog title="Pair a new server" size="md" onClose={() => { setPairing(false); reload(); refresh() }}><PairWithHome /></Dialog>}
       {addPhone && <AddPhoneDialog onClose={() => setAddPhone(false)} />}
       {renaming && (
