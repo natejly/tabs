@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// Interface-language tooling (docs/i18n.md).
+//   node scripts/i18n.mjs check              fail on new hard-coded text (the ratchet) or a stale source catalog
+//   node scripts/i18n.mjs extract            rewrite packages/desktop/i18n/en.json (every t()/tn()/msg() message)
+//   node scripts/i18n.mjs baseline           record today's counts as the new ceiling (only ever lower it)
+//   node scripts/i18n.mjs codemod <files..>  wrap hard-coded text in t() (then run extract and baseline)
+import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { scan, transform, used } from './i18nScan.mjs'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const desk = join(root, 'packages/desktop')
+const BASELINE = join(desk, 'i18n/baseline.json'), CATALOG = join(desk, 'i18n/en.json')
+// dev-only galleries and fixtures show sample text, not product copy
+const SKIP = /(\.test\.tsx?$|Gallery\.tsx$|\/test\/|\/mock\.ts$)/
+const ROOTS = [join(desk, 'src/renderer/src'), join(desk, 'src/main')]
+
+const walk = (d, out = []) => { for (const n of readdirSync(d)) { const p = join(d, n); if (statSync(p).isDirectory()) { if (n !== 'node_modules') walk(p, out) } else if (/\.tsx?$/.test(n) && !SKIP.test(p)) out.push(p) } return out }
+const files = () => ROOTS.flatMap((r) => walk(r)).filter((f) => f.endsWith('.tsx') || /\/main\/(index|tray|bookmarksMenuLogic)\.ts$/.test(f))
+const rel = (f) => relative(desk, f)
+const read = (f) => readFileSync(f, 'utf8')
+const readJson = (f, d) => { try { return JSON.parse(read(f)) } catch { return d } }
+
+export function counts() {
+  const c = {}
+  for (const f of files()) { const n = scan(f, read(f)).length; if (n) c[rel(f)] = n }
+  return c
+}
+export function catalog() {
+  const m = {}
+  for (const f of [...ROOTS.flatMap((r) => walk(r))]) for (const u of used(f, read(f))) m[u.msg] = u.one ? { one: u.one, other: u.msg } : u.msg
+  // Settings row names and page names live in the protocol package (shared with the server and the phone); the desktop translates them where it shows them.
+  const proto = join(root, 'packages/protocol/src')
+  for (const mt of read(join(proto, 'settings-registry.ts')).matchAll(/\be\('[^']+',\s*'((?:[^'\\]|\\.)*)'/g)) m[mt[1].replace(/\\'/g, "'")] ??= mt[1].replace(/\\'/g, "'")
+  const labels = /SETTINGS_PAGE_LABELS = \{([\s\S]*?)\n\} as const/.exec(read(join(proto, 'settingsNames.ts')))?.[1] ?? ''
+  for (const mt of labels.matchAll(/:\s*'((?:[^'\\]|\\.)*)'/g)) m[mt[1]] ??= mt[1]
+  return Object.fromEntries(Object.keys(m).sort().map((k) => [k, m[k]]))
+}
+const write = (f, o) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, JSON.stringify(o, null, 2) + '\n') }
+
+const [cmd, ...args] = process.argv.slice(2)
+if (cmd === 'check') {
+  const base = readJson(BASELINE, {}), now = counts(), bad = []
+  for (const [f, n] of Object.entries(now)) if (n > (base[f] ?? 0)) bad.push(`${f}: ${n} hard-coded strings (allowed ${base[f] ?? 0}). Wrap them in t('...') from shared/i18n, or add // i18n-ignore if it is not copy.`)
+  const stale = JSON.stringify(catalog()) !== JSON.stringify(readJson(CATALOG, null))
+  if (stale) bad.push('packages/desktop/i18n/en.json is out of date: run `node scripts/i18n.mjs extract`.')
+  if (bad.length) { console.error(bad.join('\n')); process.exit(1) }
+  const left = Object.values(now).reduce((a, b) => a + b, 0)
+  console.log(`i18n ok: ${Object.keys(catalog()).length} messages, ${left} hard-coded strings left (ceiling ${Object.values(base).reduce((a, b) => a + b, 0)})`)
+} else if (cmd === 'extract') {
+  write(CATALOG, catalog()); console.log(`wrote ${rel(CATALOG)}: ${Object.keys(catalog()).length} messages`)
+} else if (cmd === 'baseline') {
+  const base = readJson(BASELINE, null), now = counts()
+  if (base) for (const [f, n] of Object.entries(now)) if (n > (base[f] ?? 0) && !args.includes('--force')) { console.error(`${f} would raise its ceiling (${base[f] ?? 0} -> ${n}); fix it or pass --force`); process.exit(1) }
+  write(BASELINE, now); console.log(`baseline: ${Object.keys(now).length} files, ${Object.values(now).reduce((a, b) => a + b, 0)} strings`)
+} else if (cmd === 'codemod') {
+  let total = 0
+  for (const a of args) {
+    const f = join(process.cwd(), a)
+    const importFrom = relative(dirname(f), join(desk, 'src/shared/i18n')).replace(/^(?!\.)/, './')
+    const { text, count } = transform(f, read(f), importFrom)
+    if (count) { writeFileSync(f, text); total += count; console.log(`${a}: ${count}`) }
+  }
+  console.log(`${total} edits`)
+} else { console.error('usage: i18n.mjs check | extract | baseline | codemod <files>'); process.exit(2) }

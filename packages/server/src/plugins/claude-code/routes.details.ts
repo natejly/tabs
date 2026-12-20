@@ -111,7 +111,7 @@ export function detailsRoutes(app: Hono, ctx: Ctx): void {
       if (!id || seen.has(id)) return
       seen.add(id)
       const x = byId.get(id)
-      items.push({ id, agentId: x?.agentId, title: x?.title ?? title ?? 'Coding session', relation, state: x?.state, ...(relation === 'Side chat' ? { engine: x?.engine ?? 'claude-code', phase: x?.phase, live: !!x?.live, ...(x?.mergedBackAt ? { mergedBack: true } : {}) } : {}), ...(relation === 'Delegated by' || relation === 'Helper' ? { engine: x?.engine ?? 'claude-code', ...(relation === 'Helper' ? { phase: x?.phase, live: !!x?.live } : {}) } : {}) })
+      items.push({ id, agentId: x?.agentId, title: x?.title ?? title ?? 'Coding session', relation, state: x?.state, ...(relation === 'Side chat' ? { engine: x?.engine ?? 'claude-code', phase: x?.phase, live: !!x?.live, ...(x?.mergedBackAt ? { mergedBack: true } : {}) } : {}), ...(relation === 'Delegated by' || relation === 'Helper' ? { engine: x?.engine ?? 'claude-code', ...(relation === 'Helper' ? { phase: x?.phase, live: !!x?.live, ...(x ? { createdAt: x.createdAt } : {}) } : {}) } : {}) })
     }
     add(s.parent?.sessionId, 'Started by')
     add(s.delegatedBy, 'Delegated by', 'Coding session')

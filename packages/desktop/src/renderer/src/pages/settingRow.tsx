@@ -3,6 +3,7 @@ import { useId, type ReactNode } from 'react'
 import { notifyError, useAppOptional } from '../context'
 import { Icon } from '../components/icons'
 import { Tip } from '../ui'
+import { t } from '../../../shared/i18n'
 
 /** One settings row: label and at most one sentence on the left, control on the right. */
 export function SettingRow({ label, desc, block, setting, children }: {
@@ -27,7 +28,7 @@ export function SettingRow({ label, desc, block, setting, children }: {
       <div className="set-row-copy">
         <span className="set-row-title">
           {fn ? <label className="set-row-label" htmlFor={id}>{label}</label> : <span className="set-row-label">{label}</span>}
-          {changed && <Tip label="Reset to default"><button type="button" className="set-reset" aria-label={`Reset ${label} to default`} onClick={() => void reset()}><Icon name="undo" size={12} /></button></Tip>}
+          {changed && <Tip label={t('Reset to default')}><button type="button" className="set-reset" aria-label={`Reset ${label} to default`} onClick={() => void reset()}><Icon name="undo" size={12} /></button></Tip>}
         </span>
         {desc ? <span className="set-row-desc" id={descId}>{desc}</span> : null}
       </div>

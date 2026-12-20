@@ -4,10 +4,11 @@ import { api, errText } from '../../api'
 import { SettingRow } from '../../pages/settingRow'
 import { Banner, Button, Select, Switch } from '../../ui'
 import { schemaPatch } from '../SchemaSettings'
+import { t } from '../../../../shared/i18n'
 
 const DAY_CHOICES = [0, 1, 2, 3, 5, 7, 14, 30, 60, 90]
-const KINDS = [{ value: 'in', label: 'After a length of time' }, { value: 'today', label: 'Today at' }, { value: 'tomorrow', label: 'Tomorrow at' }, ...WEEKDAYS.map((d, i) => ({ value: String(i), label: `Next ${d} at` }))]
-const UNITS = [{ value: '1', label: 'Minutes' }, { value: '60', label: 'Hours' }, { value: '1440', label: 'Days' }]
+const KINDS = [{ value: 'in', get label() { return t('After a length of time') } }, { value: 'today', get label() { return t('Today at') } }, { value: 'tomorrow', get label() { return t('Tomorrow at') } }, ...WEEKDAYS.map((d, i) => ({ value: String(i), label: `Next ${d} at` }))]
+const UNITS = [{ value: '1', get label() { return t('Minutes') } }, { value: '60', get label() { return t('Hours') } }, { value: '1440', get label() { return t('Days') } }]
 
 /** A preset spec as the editor's fields. */
 export function specFields(spec: string): { kind: string; amount: number; unit: string; time: string } {
@@ -28,7 +29,7 @@ export function ThreadsSettings() {
   useEffect(() => {
     void api.settings().then((s) => {
       const c = s.plugins?.['claude-code']
-      setPresets(parseSnoozePresets(c?.snoozePresets)); setDays(typeof c?.autoSettleDays === 'number' ? c.autoSettleDays : 7); setMerge(c?.autoSettleOnMerge !== false); setKeep(c?.autoSettleKeepPrs === true); setSort(c?.sessionSort === 'created' ? 'created' : 'updated')
+      setPresets(parseSnoozePresets(c?.snoozePresets)); setDays(typeof c?.autoSettleDays === 'number' ? c.autoSettleDays : 7); setMerge(c?.autoSettleOnMerge !== false); setKeep(c?.autoSettleKeepPrs === true); setSort(c?.sessionSort === 'created' || c?.sessionSort === 'manual' ? c.sessionSort : 'updated')
     }).catch(() => {})
   }, [])
   const put = async (key: string, v: string | number | boolean, undo: () => void) => {
@@ -38,22 +39,22 @@ export function ThreadsSettings() {
   const savePresets = (next: string[]) => { const was = presets; setPresets(next); void put('snoozePresets', JSON.stringify(next), () => setPresets(was)) }
   const dayOptions = [...new Set([...DAY_CHOICES, days])].sort((a, b) => a - b).map((d) => ({ value: String(d), label: d === 0 ? 'Never' : `${d} ${d === 1 ? 'day' : 'days'}` }))
   return (
-    <section className="stack gap-3" aria-label="Sessions list" data-testid="threads-settings">
-      <h3 className="code-group">Sessions list</h3>
-      <SettingRow setting="coding.session-sort" label="Sort sessions by" desc="The Sessions list orders by last activity, or by when each session was created.">
-        <Select label="Sort sessions by" value={sort} options={[{ value: 'updated', label: 'Last activity' }, { value: 'created', label: 'Created' }]} onChange={(v) => { const was = sort; setSort(v); void put('sessionSort', v, () => setSort(was)) }} />
+    <section className="stack gap-3" aria-label={t('Sessions list')} data-testid="threads-settings">
+      <h3 className="code-group">{t('Sessions list')}</h3>
+      <SettingRow setting="coding.session-sort" label={t('Sort sessions by')} desc={t('The Sessions list orders by last activity, or by when each session was created.')}>
+        <Select label={t('Sort sessions by')} value={sort} options={[{ value: 'updated', label: t('Last activity') }, { value: 'created', label: t('Created') }, { value: 'manual', label: t('Custom order') }]} onChange={(v) => { const was = sort; setSort(v); void put('sessionSort', v, () => setSort(was)) }} />
       </SettingRow>
-      <SettingRow setting="coding.auto-settle-days" label="Settle idle sessions after" desc="A finished session nobody has touched for this long moves to Settled by itself, even with Tabs closed. Running sessions and ones waiting for you are never settled.">
-        <Select label="Settle idle sessions after" value={String(days)} options={dayOptions} onChange={(v) => { const was = days; setDays(Number(v)); void put('autoSettleDays', Number(v), () => setDays(was)) }} />
+      <SettingRow setting="coding.auto-settle-days" label={t('Settle idle sessions after')} desc={t('A finished session nobody has touched for this long moves to Settled by itself, even with Tabs closed. Running sessions and ones waiting for you are never settled.')}>
+        <Select label={t('Settle idle sessions after')} value={String(days)} options={dayOptions} onChange={(v) => { const was = days; setDays(Number(v)); void put('autoSettleDays', Number(v), () => setDays(was)) }} />
       </SettingRow>
-      <SettingRow setting="coding.auto-settle-merge" label="Settle when its pull request merges or closes" desc="The session moves to Settled once its pull request is merged or closed.">
-        <Switch checked={merge} label="Settle when its pull request merges or closes" onChange={(v) => { const was = merge; setMerge(v); void put('autoSettleOnMerge', v, () => setMerge(was)) }} />
+      <SettingRow setting="coding.auto-settle-merge" label={t('Settle when its pull request merges or closes')} desc={t('The session moves to Settled once its pull request is merged or closed.')}>
+        <Switch checked={merge} label={t('Settle when its pull request merges or closes')} onChange={(v) => { const was = merge; setMerge(v); void put('autoSettleOnMerge', v, () => setMerge(was)) }} />
       </SettingRow>
-      <SettingRow setting="coding.auto-settle-keep-prs" label="Keep sessions that have a pull request" desc="Idle settling skips a session that has a pull request. A merged or closed one still settles when the switch above is on.">
-        <Switch checked={keep} label="Keep sessions that have a pull request" onChange={(v) => { const was = keep; setKeep(v); void put('autoSettleKeepPrs', v, () => setKeep(was)) }} />
+      <SettingRow setting="coding.auto-settle-keep-prs" label={t('Keep sessions that have a pull request')} desc={t('Idle settling skips a session that has a pull request. A merged or closed one still settles when the switch above is on.')}>
+        <Switch checked={keep} label={t('Keep sessions that have a pull request')} onChange={(v) => { const was = keep; setKeep(v); void put('autoSettleKeepPrs', v, () => setKeep(was)) }} />
       </SettingRow>
-      <SettingRow setting="coding.snooze-presets" label="Snooze presets" desc={`The choices in a session's Snooze menu, up to ${MAX_SNOOZE_PRESETS}. Custom and Indefinitely are always there.`}>
-        <Button variant="ghost" size="sm" onClick={() => savePresets(DEFAULT_SNOOZE_PRESETS)}>Reset</Button>
+      <SettingRow setting="coding.snooze-presets" label={t('Snooze presets')} desc={`The choices in a session's Snooze menu, up to ${MAX_SNOOZE_PRESETS}. Custom and Indefinitely are always there.`}>
+        <Button variant="ghost" size="sm" onClick={() => savePresets(DEFAULT_SNOOZE_PRESETS)}>{t('Reset')}</Button>
       </SettingRow>
       {presets.map((sp, i) => {
         const f = specFields(sp)
@@ -69,7 +70,7 @@ export function ThreadsSettings() {
           </div>
         )
       })}
-      <div><Button variant="ghost" size="sm" icon="plus" disabled={presets.length >= MAX_SNOOZE_PRESETS} onClick={() => savePresets([...presets, 'in:30'])}>Add preset</Button></div>
+      <div><Button variant="ghost" size="sm" icon="plus" disabled={presets.length >= MAX_SNOOZE_PRESETS} onClick={() => savePresets([...presets, 'in:30'])}>{t('Add preset')}</Button></div>
       {err && <Banner kind="error">{err}</Banner>}
     </section>
   )
