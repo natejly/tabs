@@ -4,12 +4,15 @@ import './composer-shell.css'
 
 /** Liquid Glass: the round glass classes for the icon and send buttons of any composer (plugins included), so callers need not know about the option. Looks through wrappers such as Tip. */
 function roundify(n: ReactNode): ReactNode {
-  return Children.map(n, (c) => {
+  const one = (c: ReactNode): ReactNode => {
     if (!isValidElement<{ className?: string; children?: ReactNode }>(c)) return c
     const cn = c.props.className ?? ''
     if (/\bcshell-(icon|send)\b/.test(cn)) return /\bg-round\b/.test(cn) ? c : cloneElement(c, { className: `${cn} g-round${/\bcshell-send\b/.test(cn) ? ' accent' : ''}` })
-    return c.props.children ? cloneElement(c, undefined, roundify(c.props.children)) : c
-  })
+    const ch = c.props.children
+    if (!ch) return c
+    return cloneElement(c, undefined, Array.isArray(ch) ? Children.map(ch, one) : one(ch)) // a lone child stays a lone child (Tip reads its props)
+  }
+  return Array.isArray(n) ? Children.map(n, one) : one(n)
 }
 
 /** The one composer box, used by the Bot chat and every plugin's session composer: `top` (chips, attachments, notices), the text field as children, then a bottom row of `left` ([+] permissions ...) and `right` (context, model and effort) with `send` last. Controls bring the classes `cshell-icon`, `cshell-txt` (plus `cshell-perm` / `cshell-model`) and `cshell-send` so both look identical. */
