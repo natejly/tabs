@@ -13,6 +13,7 @@ import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
 import { ErrorBanner, Sec, type Save, type SettingsBlock } from './common'
 import { SettingRow } from './settingRow'
+import { DisplaySections, ScreenReaderSection } from './SettingsDisplay'
 import { HiddenSkills } from '../components/HiddenSkills'
 import { LimitsPage, LocalModels, ModelDefaults, ModelEngines, ModelsAdvanced, ProvidersSec, BackendsSection } from './SettingsAdvanced'
 import { CapabilityEngines, EnginesPage } from './SettingsEngines'
@@ -70,7 +71,7 @@ function RestoreDefaults() {
 }
 
 export function Settings() {
-  const { patchSettings, devMode, page, setPage, setView, setEditor } = useApp()
+  const { settings, patchSettings, devMode, page, setPage, setView, setEditor } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [appOpen, setAppOpen] = useState(false)
   const [usage, setUsage] = useState(false)
@@ -143,6 +144,11 @@ export function Settings() {
               </SettingRow>
             </Sec>
             <Sec title="Time and work"><TimezoneSection save={save} /><PowerSection save={save} /><ResumeSetting /><ServiceSetting /></Sec>
+            <Sec title="Confirmations">
+              <SettingRow setting="general.confirm-delete" label="Confirm before deleting" desc="Ask before a Bot or crew is deleted from the sidebar menu. Off deletes at once.">
+                <Switch checked={settings.confirmDelete !== false} label="Confirm before deleting" onChange={(v) => void save({ confirmDelete: v })} />
+              </SettingRow>
+            </Sec>
             </>
           )}
           {cur === 'appearance' && <Appearance save={save} />}
@@ -241,6 +247,7 @@ function Appearance({ save }: { save: Save }) {
         <Segmented<string> label="Text size" value={settings.density ?? 'default'} options={[{ value: 'compact', label: 'Small' }, { value: 'default', label: 'Default' }, { value: 'comfortable', label: 'Large' }]} onChange={(v) => void save({ density: v as SettingsT['density'] })} />
       </SettingRow>
     </Sec>
+    <DisplaySections save={save} />
     </>
   )
 }
@@ -263,6 +270,7 @@ function ChatSettings({ save }: { save: Save }) {
         <Segmented<string> label="Response streaming" value={settings.responseStreaming ?? 'full'} options={[{ value: 'full', label: 'Wait for full reply' }, { value: 'paragraph', label: 'Finished paragraphs' }]} onChange={(v) => void save({ responseStreaming: v as SettingsT['responseStreaming'] })} />
       </SettingRow>
     </Sec>
+    <ScreenReaderSection save={save} />
     <Sec title="Composer">
       <SettingRow setting="chat.send-shortcut" label="Send shortcut" desc="Shift+Enter always adds a new line.">
         <Segmented<string> label="Send shortcut" value={settings.sendShortcut ?? 'enter'} options={[{ value: 'enter', label: 'Enter' }, { value: 'modMultiline', label: '⌘/Ctrl+Enter for multi-line' }, { value: 'mod', label: 'Always ⌘/Ctrl+Enter' }]} onChange={(v) => void save({ sendShortcut: v as SettingsT['sendShortcut'] })} />

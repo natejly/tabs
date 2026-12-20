@@ -1,13 +1,14 @@
 // Electron half of the Browser tab's per-site permissions (policy: sitePerms.ts). Owner tabs prompt in the app and remember the answer; a Bot's camera, microphone and location wait on an approval card in that Bot's chat.
-import { BrowserWindow, desktopCapturer, dialog, ipcMain, session, systemPreferences, type Session, type WebContents } from 'electron'
+import { BrowserWindow, desktopCapturer, dialog, ipcMain, session, systemPreferences, webContents as allWebContents, type Session, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { botOfPartition, type SitePermKind } from '@boathouse/protocol'
 import type { IpcHandle } from './ipc'
+import { isBotSession, isWebSession } from './web'
 import { getSitePermissions, setSitePermissions } from './local-settings'
 import { partitionOfProfile } from '../shared/webProfiles'
 import { serverToken, serverUrl } from './server'
-import { checkAllowed, decide, dismissKey, forgetSite, rememberAnswer, sameOrigin, setSitePerm, topOrigin, type PermDetails } from './sitePerms'
+import { checkAllowed, decide, kindsOf, dismissKey, forgetSite, rememberAnswer, sameOrigin, setSitePerm, topOrigin, type PermDetails } from './sitePerms'
 
 const PROMPT_MS = 60_000 // no answer = deny this once
 const BOT_MS = 125_000 // the server cancels its card at 120 s
@@ -73,8 +74,15 @@ async function askBot(wc: WebContents, agentId: string, origin: string, kinds: S
 }
 
 /** `ses.setPermissionRequestHandler` for an owner session (bot=false) or a Bot's. */
-export const permissionRequest = (bot: boolean) => (wc: WebContents | null, permission: string, cb: (ok: boolean) => void, details: unknown): void => {
-  if (!wc || wc.isDestroyed()) return cb(false)
+/** A page now holds the camera, microphone or screen: tell the window that hosts it so the tab chip shows the recording dot (Electron has no capture-state event for a guest, so the grant stands in for use; the dot clears when the page navigates). */
+function noteCapture(wc: WebContents, kinds: string[]): void {
+  const host = wc.hostWebContents
+  if (kinds.length && host && !host.isDestroyed()) host.send('web:capture', { guestId: wc.id, kinds })
+}
+
+export const permissionRequest = (bot: boolean) => (wc: WebContents | null, permission: string, cb0: (ok: boolean) => void, details: unknown): void => {
+  if (!wc || wc.isDestroyed()) return cb0(false)
+  const cb = (ok: boolean): void => { if (ok && permission === 'media' && !wc.isDestroyed()) noteCapture(wc, kindsOf(permission, (details ?? {}) as PermDetails)); cb0(ok) }
   const d = (details ?? {}) as PermDetails
   const agentId = bot ? botOf(wc.session) : null
   const askedFrom = wc.getURL()
@@ -112,6 +120,14 @@ export function registerSitePermsIpc(handle: IpcHandle): void {
   handle('web:sitePermissions:get', () => getSitePermissions())
   handle('web:sitePermissions:set', (origin, kind, value) => setSitePermissions(setSitePerm(getSitePermissions(), String(origin), String(kind), String(value))))
   handle('web:clearSiteData', async (origin, profile) => { const u = new URL(String(origin)); if (u.protocol === 'http:' || u.protocol === 'https:') await session.fromPartition(partitionOfProfile(typeof profile === 'string' ? profile : undefined)).clearStorageData({ origin: u.origin }) })
+  handle('web:clearCache', async (profile) => { await session.fromPartition(partitionOfProfile(typeof profile === 'string' ? profile : undefined)).clearCache() })
+  handle('web:passkeyStatus', async () => {
+    // The page's own answer: WebAuthn needs a secure context, so ask an open owner https tab (never a Bot's). Nothing is created or sent.
+    const wc = allWebContents.getAllWebContents().find((w) => w.getType() === 'webview' && !w.isDestroyed() && isWebSession(w.session) && !isBotSession(w.session) && w.getURL().startsWith('https://'))
+    if (!wc) return 'no-tab'
+    const probe = wc.executeJavaScript(`typeof PublicKeyCredential==='undefined'?'unsupported':PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(v=>v?'available':'unavailable',()=>'unavailable')`)
+    return await Promise.race([probe, new Promise((r) => setTimeout(() => r('unavailable'), 3000))]).catch(() => 'unavailable')
+  })
   handle('web:sitePermissions:forget', (origin) => setSitePermissions(forgetSite(getSitePermissions(), String(origin))))
 }
 
@@ -127,6 +143,8 @@ export const displayMediaRequest = (bot: boolean) => (req: { frame: { top?: unkn
       const o = { type: 'question' as const, buttons: [...screens.map((s) => s.name.slice(0, 40)), 'Cancel'], defaultId: screens.length, cancelId: screens.length, title: 'Share your screen', message: 'A page wants to share your screen', detail: 'Choose what to share.' }
       const r = await (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o))
       cb(screens[r.response] ? { video: screens[r.response]! } : {})
+      const from = screens[r.response] && req.frame ? allWebContents.fromFrame(req.frame as unknown as Electron.WebFrameMain) : null
+      if (from) noteCapture(from, ['screen'])
     } catch { cb({}) } // no screen-recording permission, or the dialog failed: refuse
   })()
 }

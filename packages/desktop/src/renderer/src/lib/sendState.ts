@@ -14,7 +14,9 @@ export function pendingSendMode(mode: SendMode | undefined, answered: boolean): 
 
 /** The chip's words, from what the server did (its reply mode and the entry's flags), never a client guess. A Stop's "Not sent" wins; no chip until the server has answered (nothing shows while steering is in progress). */
 export function sendChipText(o: { unsent?: boolean; mode?: SendMode; answered: boolean }): string | undefined {
-  return o.unsent ? 'Not sent' : undefined // a steer has no label (the reply says enough), and queued has no words: the bubble is muted instead (see `isQueuedSend`)
+  if (o.unsent) return 'Not sent'
+  // T3 labels a steer: waiting until the running turn reads it, then plain "Steer". Queued has no words: the bubble is muted instead (see `isQueuedSend`).
+  return o.mode === 'steered' ? (o.answered ? 'Steer' : 'Steer \u00b7 waiting to be read') : undefined
 }
 
 /** A queued message no turn has taken up yet: only its own bubble renders muted. The server sets `queued` on that entry when it holds the message behind a running turn and clears it when a turn takes it up (so a reply to an earlier message never clears it, and merged messages clear together). A Stop's "Not sent" wins. */

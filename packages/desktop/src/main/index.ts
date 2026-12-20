@@ -2,7 +2,7 @@ import { quitOnSignal } from './signalQuit'
 import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol, shell, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, MenuItem, protocol, shell, type MenuItemConstructorOptions } from 'electron'
 import { appendToMenu, moveCloseAccelerator, type MenuTpl } from './menuLogic'
 import { menuTpl } from './menuTpl'
 import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell, withRtcStub } from './canvas'
@@ -15,7 +15,8 @@ import { registerIpc } from './ipc'
 import { clearBounces, dismissAll, dismissHandled, notifyCode, notifyEntry } from './notify'
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
-import { parseChatLink, parsePairLink } from './remote'
+import { parseChatLink, parseCodeLink, parsePairLink } from './remote'
+import { installOnFirstLaunch, realDeps } from './cliCommand'
 import { osHtmlFile, osLinkTarget } from './links'
 import { joinNodes } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
@@ -25,7 +26,7 @@ import { createPopOuts } from './popout'
 import { codingMainPlugin } from './codingPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { runScreenshots } from './screenshot'
-import { logsDir } from './paths'
+import { dataFile, logsDir, repoRoot } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { installWorkspace } from './workspaceMain'
 import { lifecycle, state } from './state'
@@ -41,7 +42,8 @@ import { installWebGuard } from './web'
 import { installDownloads } from './downloads'
 import { confirmQuit, installAuthPrompt, quitState } from './pageDialogs'
 import { installHtmlPages } from './htmlPages'
-import { installAppKeys } from './appKeys'
+import { installAppKeys, patchMenu } from './appKeys'
+import { BAR_ITEM, bookmarksSubmenu, withBookmarks } from './bookmarksMenuLogic'
 import { startBotRelay } from './botRelay'
 
 /** `--user-data-dir` from argv. Chromium applies it before JS; `setName` then rewrites userData onto the owner's Boathouse folder. */
@@ -224,6 +226,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     else if (p) void handlePairLink(p)
     else if (url.startsWith('boathouse://join?')) void handleJoinLink(url)
     else if (parseChatLink(url)) navigate(clickTarget({ agentId: parseChatLink(url)! }))
+    else if (parseCodeLink(url)) navigate(parseCodeLink(url)!) // `tabs .` and `tabs thread start --open`
     else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`)
     else if (inbox) navigate('chat')
     else showMain()
@@ -239,6 +242,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     installPreviewGuard(() => appOrigins(serverUrl()))
     installWebGuard(() => [serverUrl()])
     installAppKeys()
+    if (!e2e) installOnFirstLaunch(realDeps({ packaged: app.isPackaged, resources: process.resourcesPath, repoRoot: repoRoot() }), dataFile('cli-command-offered'))
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     installWorkspace(() => mainWindow) // before ensureServer: it may need to ask
@@ -273,6 +277,34 @@ if (!e2e && !app.requestSingleInstanceLock()) {
         { label: 'Forward', accelerator: 'CmdOrCtrl+]', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'forward') },
         { type: 'separator' },
         { label: 'Show Full History', accelerator: 'CmdOrCtrl+Y', registerAccelerator: false, click: () => navigate('history:open') },
+        { label: 'Downloads', accelerator: 'CmdOrCtrl+Shift+J', registerAccelerator: false, click: () => navigate('downloads:open') },
+      ] }))
+      Menu.setApplicationMenu(menu)
+    }
+    // Bookmarks menu (Chrome's), after History: the renderer sends its bookmarks and the bar state, and the submenu is rebuilt from them. Accelerators are display only (the renderer owns ⌘D, ⌘⇧D, ⌘⇧B, ⌘⌥B).
+    const bm = (act: string) => navigate(`bookmarks:${act}`)
+    if (menu) {
+      const at = menu.items.findIndex((i) => i.role === 'window')
+      menu.insert(at < 0 ? menu.items.length : at, new MenuItem({ label: 'Bookmarks', submenu: bookmarksSubmenu([], false, bm) as MenuItemConstructorOptions[] }))
+      appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ label: BAR_ITEM, type: 'checkbox', checked: false, accelerator: 'CmdOrCtrl+Shift+B', registerAccelerator: false, click: () => bm('bar') }))
+      Menu.setApplicationMenu(menu)
+    }
+    ipcMain.on('bookmarks:menu', (e, items: unknown, bar: unknown) => {
+      if (e.sender !== mainWindow?.webContents || !Array.isArray(items) || items.length > 20_000) return
+      patchMenu((m) => withBookmarks(m, items as Parameters<typeof withBookmarks>[1], bar === true, bm))
+    })
+    // Tab menu (Chrome's): acts on the front tab through the strip (BrowserStrip.tsx act); accelerators are display only (the renderer owns the keys).
+    if (menu) {
+      const tab = (a: string) => () => mainWindow?.webContents.send('web:nav', `tab:${a}`)
+      const t = (label: string, a: string, accelerator?: string) => ({ label, click: tab(a), ...(accelerator ? { accelerator, registerAccelerator: false } : {}) })
+      const at = menu.items.findIndex((i) => i.label === 'History')
+      menu.insert(at < 0 ? menu.items.length : at, new MenuItem({ label: 'Tab', submenu: [
+        t('New Tab', 'new', 'CmdOrCtrl+T'), t('New Tab to the Right', 'new-right'), t('Reopen Closed Tab', 'reopen', 'CmdOrCtrl+Shift+T'),
+        { type: 'separator' }, t('Duplicate Tab', 'duplicate'), t('Pin Tab', 'pin'), t('Mute Site', 'mute'), t('Reload Tab', 'reload'), t('Hard Reload Tab', 'hard-reload'),
+        { type: 'separator' }, t('Select Next Tab', 'next', 'CmdOrCtrl+Shift+]'), t('Select Previous Tab', 'prev', 'CmdOrCtrl+Shift+['), t('Move Tab Left', 'move-left', 'Ctrl+Shift+PageUp'), t('Move Tab Right', 'move-right', 'Ctrl+Shift+PageDown'),
+        { type: 'separator' }, t('Close Tab', 'close', 'CmdOrCtrl+W'), t('Close Other Tabs', 'close-others'), t('Close Tabs to the Right', 'close-right'),
+        { type: 'separator' }, t('Clear Cookies for This Site', 'clear-cookies'), t('Clear Cache', 'clear-cache'),
+        { type: 'separator' }, { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'home') },
       ] }))
       Menu.setApplicationMenu(menu)
     }

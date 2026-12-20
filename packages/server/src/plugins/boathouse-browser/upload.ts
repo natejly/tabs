@@ -46,3 +46,13 @@ export function pruneUploads(dataRoot: string, agentId: string): void {
 export function sweepUploads(dataRoot: string, agentId?: string): void {
   try { rmSync(join(dataRoot, 'boathouse-browser', 'uploads', ...(agentId ? [agentId] : [])), { recursive: true, force: true }) } catch { /* nothing staged */ }
 }
+
+/** One of the Bot's own downloads, by the exact path `downloads` listed (the desktop answers; nothing else is a path the Bot may read). Same size cap as a library file. */
+export async function downloadOf(s: { cdp: { send(m: string, p?: Record<string, unknown>): Promise<unknown> } }, text: unknown): Promise<{ name: string; path: string; size: number }> {
+  const want = typeof text === 'string' ? text.trim() : ''
+  const r = await s.cdp.send('Boathouse.downloads', {}).catch(() => undefined) as { items?: { name: string; path: string; size: number }[] } | undefined
+  const d = want ? r?.items?.find((x) => x.path === want) : undefined
+  if (!d) throw new Error('An absolute path only works for a file in your downloads (the downloads action lists them). A library file is named by its library path, like reports/q3.pdf.')
+  if (d.size > MAX_UPLOAD) throw new Error(`${d.name} is larger than ${MAX_UPLOAD / 1_048_576} MB, too big to upload.`)
+  return d
+}
