@@ -29,6 +29,8 @@ const SHELL_BROWSING = " To browse, use the `computer` tool (its Chromium is on 
 export const shellWithoutComputer = (t: ToolDef): ToolDef => (t.name === 'box_shell' ? { ...t, description: SHELL_BASE } : t)
 
 /** ponytail: substring heuristic, a renamed binary or script file slips past; upgrade to destructive.parse argv matching if the ceiling bites. */
+/** The screen's input tools: from the Bot's shell they drive the same X display the `computer` tool gates (the display has no auth), so after untrusted content they ask like the tool does. */
+const DRIVES_SCREEN = /\b(xdotool|xte|xvfb-run|vncdo|vncdotool|x11vnc|xinput|xsendevent)\b/
 const EGRESS = /\b(curl|wget|nc|ncat|ssh|scp|rsync)\b|git\s+push|\/dev\/tcp|urllib|requests\.(post|put)|fetch\(/
 
 export const boxTools: ToolDef[] = [
@@ -46,7 +48,7 @@ export const boxTools: ToolDef[] = [
     surface: 'box_shell',
     autoVet: true, // Auto vets the Bot's shell even when it would run unasked (box_write_file shares the surface but is vetted by path)
     outboundWhenTainted: true, // after untrusted content, a command that can carry data out asks (Skip does not waive)
-    taintGate: (i) => EGRESS.test(String(i.command ?? '')),
+    taintGate: (i) => EGRESS.test(String(i.command ?? '')) || DRIVES_SCREEN.test(String(i.command ?? '')),
     vault: {},
     present: (ctx, i, o) => presentShell(`Run a command on ${o.agent.name}'s computer?`)(ctx, i, o),
     destructive: (i) => isDestructive(String(i.command ?? '')),
@@ -55,6 +57,7 @@ export const boxTools: ToolDef[] = [
     async run(i, c) {
       const command = str(i.command, 'command')
       const timeoutSec = optNum(i.timeoutSec)
+      if (i.show === true && c.vaultAllows) throw new Error('Saved secrets cannot be used with show: the command and its output would appear on the screen. Run it without show')
       if (FETCHES_OUTSIDE.test(command)) (c.turn.tainted = true, c.turn.sources.add('computer'), c.turn.chat?.add('computer')) // its output is outside content
       // Same check as the `computer` tool. Code-mode calls come through this run() too, so they are refused as well.
       if (controlFor(c.ctx).blocksBot(c.t.agent.id)) return OWNER_HAS_IT
