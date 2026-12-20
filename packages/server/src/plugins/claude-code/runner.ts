@@ -26,6 +26,7 @@ import { claimGoal, commandRefusal, goalDelivered, goalLine, markGoal, pinnedGoa
 import { engineFor, pickEngine, registeredEngine } from './engines.js'
 import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
+import { runAutomatic } from './projectactions.js'
 import { NO_EXEC, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { ensureFolder } from './wtsafe.js'
 import { wakeBots } from './botwake.js'
@@ -1682,6 +1683,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     if (idle) { rec.state = 'idle'; rec.phase = phaseOf(rec); sessions(ctx).put(rec); syncCard(ctx, rec) } // the same record a closed session leaves: the first message resumes it
     else await startSession(ctx, rec, undefined, undefined, o.extra)
   } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); await undoWt(); throw e } finally { release() } // a refused start leaves no empty scratch folder
+  if (wt === 'new' && madeWt && !o.scratch) void runAutomatic(ctx, rec, 'worktree-create').catch(() => {}) // project file setup actions (off unless the repo switched them on)
   if (originOf(rec) !== 'user') note(ctx, rec, shipLine(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
   if (!o.title?.trim() && o.prompt.trim()) env.name(ctx, rec.id, o.prompt, title)
