@@ -12,6 +12,8 @@ import { openSealedJson } from './sealLogic'
 import type { IpcHandle } from './ipc'
 import { HANDED_NO_FILL, isGuestHanded, onGuestHanded } from './handedGuests'
 import { onPopupWindow } from './popups'
+import { isNamedProfileId } from '../shared/webProfiles'
+import { profileKnown, sessionOfProfile } from './webProfiles'
 import { attachAutofill, handedOver, type AutofillDeps } from './autofill'
 
 /**
@@ -103,8 +105,10 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
   handle('chromeOwner:sources', () => (process.env.BOATHOUSE_E2E === '1' ? (e2eRoot && existsSync(e2eRoot) ? [{ id: 'chrome' as const, name: 'Chrome', engine: 'chromium' as const }] : []) : installedSources())) // e2e: only the fixture Chrome
   handle('chromeOwner:profiles', (source?: unknown) => { const id = sourceOf(source); return readProfiles(sourceRoot(id, e2eRoot) ?? rootOf(browserSource(id)!), id) })
   handle('chromeOwner:status', () => ({ ...counts(load()), importedAt: load().importedAt }))
-  handle('chromeOwner:run', async (profile: unknown, want: Partial<OwnerWant>, sourceArg?: unknown) => {
+  handle('chromeOwner:run', async (profile: unknown, want: Partial<OwnerWant>, sourceArg?: unknown, into?: unknown) => {
+    const named = isNamedProfileId(into) && profileKnown(into) ? sessionOfProfile(into) : null // a chosen Browser profile gets the cookies only: they sit in that profile's own session, and are cleared with it (Settings > Browser > Profiles)
     const w: OwnerWant = { cookies: !!want?.cookies, passwords: !!want?.passwords, bookmarks: !!want?.bookmarks, history: !!want?.history }
+    if (named) { w.passwords = false; w.bookmarks = false; w.history = false }
     if (!Object.values(w).some(Boolean)) return { ok: false, error: 'Choose something to import.' }
     if (!sealOk) return { ok: false, error: 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.' }
     try {
@@ -112,7 +116,13 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
       const read = await readChrome(String(profile), w, readOpts(source), (step) => getWindow()?.webContents.send('chromeOwner:progress', step))
       const s = load()
       const ok = (k: keyof OwnerWant) => w[k] && !read.failed.includes(k) // a part that could not be read keeps what was imported before
-      if (ok('cookies')) {
+      if (ok('cookies') && named) {
+        for (const c of read.cookies) {
+          const d = cookieToDetails(c, Date.now() / 1000)
+          if (d) { try { await named.cookies.set(d) } catch { /* a cookie the jar refuses is skipped */ } }
+          c.value = ''
+        }
+      } else if (ok('cookies')) {
         if (!s.source || s.source === source) await removeCookies(s) // a second import from the same browser replaces the first; one from another browser adds to it
         s.source = source
         for (const c of read.cookies) {
