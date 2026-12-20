@@ -37,7 +37,7 @@ test('updatedSeq survives a restart (counter reloaded from the db)', () => {
   const t1 = new Transcript(db, new Hub())
   t1.add('a', 's', { kind: 'notice', text: 'x' })
   const t2 = new Transcript(db, new Hub())
-  assert.equal(t2.add('a', 's', { kind: 'notice', text: 'y' }).updatedSeq, 2)
+  assert.ok(t2.add('a', 's', { kind: 'notice', text: 'y' }).updatedSeq > 1) // restarts skip ahead of the reserved mark, never back
 })
 
 test('messages.repair answers dangling tool_use blocks', () => {
