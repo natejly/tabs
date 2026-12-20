@@ -45,6 +45,7 @@ export const makePrTool = (which: (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown
     method: { type: 'string', enum: ['squash', 'merge', 'rebase'], description: 'merge: how (default merge)' },
     auto: { type: 'boolean', description: 'merge: wait for the checks and merge by itself' },
     delete_branch: { type: 'boolean', description: 'merge: delete the branch after' },
+    stack: { type: 'string', enum: ['merge', 'restack'], description: 'merge: on a host with native stacks (GitCafe, TanStack Source) land this pull request and every open layer below it (merge), or rebase the stack (restack, GitCafe)' },
     on: { type: 'boolean', description: 'watch: true (default) to start, false to stop; resolve: false reopens the thread' },
     lines: { type: 'number', description: `ci_logs: how many trailing lines (default ${TAIL.dflt})` },
   },
@@ -252,6 +253,10 @@ async function other(c: ToolCtx, f: Awaited<ReturnType<typeof forgeFor>>, act: (
       if (!a?.merge) throw no(`${forge.cli} has no command to merge`)
       moved('merge')
       const method = (['squash', 'merge', 'rebase'] as const).find((x) => x === i.method)
+      if (i.stack === 'merge' || i.stack === 'restack') {
+        if (i.stack === 'merge' ? !forge.stack : !forge.stack?.restack) throw no(`${forge.label} has no native stack ${i.stack}`)
+        return i.stack === 'merge' ? forge.stack!.merge(ref, { ...(method ? { method } : {}) }, cwd, remote) : forge.stack!.restack!(ref, cwd, remote)
+      }
       await a.merge(ref, { ...(method ? { method } : {}), auto: i.auto === true, deleteBranch: i.delete_branch === true }, cwd, remote)
       return `Merged ${v.url}.`
     }

@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { boxOf, expect, stubApi, test } from '../fixtures'
+import { boxOf, expect, stubApi, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 import type { Page } from '@playwright/test'
 
@@ -16,7 +16,7 @@ const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(shownChat(page).box).toBeVisible()
 }
 
 test('A13: a send while the server is down says so and keeps the draft', async ({ page }, info) => {
@@ -30,7 +30,7 @@ test('A13: a send while the server is down says so and keeps the draft', async (
     }) as typeof fetch
   })
   try {
-    const box = page.locator('.composer textarea')
+    const box = shownChat(page).box
     await box.fill('hello while down')
     await box.press('Enter')
     await expect(page.getByRole('alert').filter({ hasText: "can't reach its server" })).toBeVisible()
@@ -45,9 +45,9 @@ test('A15.2: typed reply card has one Send and a labelled close button', async (
   writeFileSync(env.fakeScript, JSON.stringify({ polish: { match: 'polish quiz', tool: 'ask_owner', input: { title: 'Which tools may I use?', multi: true, options: [{ id: 'g', label: 'Gmail' }, { id: 'c', label: 'Calendar' }] } }, ...JSON.parse(before) }))
   try {
   await openBot(page, 'Throwaway')
-  await page.locator('.composer textarea').fill('polish quiz')
-  await page.locator('.composer button.send').click()
-  const card = page.locator('.transcript .wg-card').filter({ hasText: 'Which tools may I use?' }).last()
+  await shownChat(page).box.fill('polish quiz')
+  await page.locator(`${SHOWN_CHAT} .composer button.send`).click()
+  const card = page.locator(`${SHOWN_CHAT} .transcript .wg-card`).filter({ hasText: 'Which tools may I use?' }).last()
   await expect(card).toBeVisible({ timeout: 20_000 })
   await expect(card.getByRole('button', { name: 'Send', exact: true })).toHaveCount(1)
   await expect(card.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
@@ -63,11 +63,11 @@ test('A15.2: typed reply card has one Send and a labelled close button', async (
 
 test('A15.4: a tall draft keeps the controls on the bottom row', async ({ page }, info) => {
   await openBot(page, 'Bot 01')
-  const area = page.locator('.composer textarea')
+  const area = shownChat(page).box
   await area.fill(Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n'))
   await expect.poll(async () => (await boxOf(area)).height).toBeGreaterThan(100)
   await shot(page, 'a15-4-tall-draft', info.project.name)
-  const [t, s] = [await boxOf(area), await boxOf(page.locator('.composer button.send'))]
+  const [t, s] = [await boxOf(area), await boxOf(page.locator(`${SHOWN_CHAT} .composer button.send`))]
   expect(s.y + s.height, 'send button sits at the bottom of the textarea').toBeGreaterThanOrEqual(t.y + t.height - 12)
   await area.fill('')
 })
