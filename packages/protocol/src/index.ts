@@ -246,6 +246,12 @@ export interface Settings {
   stageSide: 'right' | 'left'
   /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
   keepAwake: boolean
+  /** Which release track the desktop app follows: Stable, or Nightly (prereleases). */
+  updateChannel: UpdateChannel
+  /** Look up newer versions of the coding CLIs (Claude Code, Codex, Cursor, Grok); off sends nothing to the network. */
+  providerUpdateChecks: boolean
+  /** Update an outdated coding CLI by itself once its release is a day old and no Bot or session is working. */
+  autoUpdateProviders: boolean
   /** Cmd+Q needs a hold or a double press (Chrome's Warn Before Quitting). */
   warnBeforeQuit: boolean
   /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery; performance ignores battery. */
@@ -661,6 +667,9 @@ export const DEFAULT_SETTINGS: Settings = {
   sharedPanelWidth: false,
   stageSide: 'right',
   keepAwake: true,
+  updateChannel: 'stable',
+  providerUpdateChecks: true,
+  autoUpdateProviders: false,
   warnBeforeQuit: true,
   powerProfile: 'balanced',
   pauseWhenLocked: true,
@@ -1302,6 +1311,28 @@ export interface TailscaleStatus { installed: boolean; connected: boolean; selfD
   enableUrl?: string }
 /** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. */
 /** What Settings > About shows about the `tabs` launcher. */
+export type UpdateChannel = 'stable' | 'nightly'
+export const UPDATE_CHANNELS: readonly UpdateChannel[] = ['stable', 'nightly']
+/** One coding CLI as Settings and the sidebar Update button see it. */
+export interface ProviderUpdateRow {
+  id: 'claude' | 'codex' | 'cursor' | 'grok'; name: string; installed: boolean; path?: string; version?: string; latest?: string; outdated: boolean
+  /** Who owns the install (Homebrew, a node package manager, the CLI's own updater); `unknown` means Tabs cannot update it. */
+  owner: 'brew' | 'npm' | 'pnpm' | 'bun' | 'volta' | 'self' | 'unknown'
+  /** The command that updates it, shown and copyable. */
+  updateCommand: string; manual: boolean; installCommand: string
+  advisory: { level: 'ok' | 'limited' | 'unsupported' | 'incompatible'; message?: string }
+  /** Models that need a newer CLI than this one. */
+  updateRequired: { match: string; minCli: string }[]
+}
+export interface ProviderUpdateJob { kind: 'install' | 'update'; ids: string[]; current?: string; log: string[]; results: Record<string, { ok: boolean; error?: string }>; startedAt: number; done?: boolean }
+export interface ProviderUpdateState { checks: boolean; auto: boolean; checkedAt: number; rows: ProviderUpdateRow[]; job?: ProviderUpdateJob }
+/** The desktop app's own update, as the About page, the menu and the sidebar see it. */
+export type DesktopUpdatePhase = 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'ready' | 'manual' | 'error'
+export interface DesktopUpdateStatus {
+  phase: DesktopUpdatePhase; version: string; channel: UpdateChannel; next?: string; percent?: number; checkedAt?: number; error?: string
+  /** Why this copy cannot update itself: not a packaged build, no feed token, or the other track holds the newer build. */
+  manual?: 'unpackaged' | 'no-token' | 'track'
+}
 export interface CliCommandStatus { /** This build has the command inside it. */ available: boolean; /** The launcher runs on the system's Node, and none is on PATH. */ needsNode: boolean; installed: boolean; current: boolean; path: string; onPath: boolean; shadowedBy?: string; foreign?: boolean }
 export interface BindStatus { hosts: string[]; tailnetIp?: string; restartRequired?: boolean }
 
@@ -2301,6 +2332,8 @@ export interface DesktopApi {
   getDevMode(): Promise<boolean>
   /** The app's version (app.getVersion()). */
   appVersion?(): Promise<string>
+  /** The app's own updates: Check for Updates, download, restart. Missing outside the desktop app. */
+  updates?: { status(): Promise<DesktopUpdateStatus>; check(): Promise<DesktopUpdateStatus>; download(): Promise<DesktopUpdateStatus>; install(): Promise<void>; onStatus(cb: (s: DesktopUpdateStatus) => void): () => void }
   /** The `tabs` command line launcher (Settings > About). Missing outside the desktop app. */
   cliCommand?: { status(): Promise<CliCommandStatus>; install(): Promise<{ ok: boolean; error?: string; path?: string }>; uninstall(): Promise<{ ok: boolean; path: string }>; addToPath(): Promise<{ ok: boolean; error?: string; file?: string; changed?: boolean }> }
   setDevMode(on: boolean): Promise<void>
