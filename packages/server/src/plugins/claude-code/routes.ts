@@ -18,6 +18,9 @@ import { scratchRoutes } from './routes.scratch.js'
 import { addProjectRoutes } from './routes.addproject.js'
 import { sessionRoutes } from './routes.sessions.js'
 import { ownerStartRoutes } from './ownerstart.js'
+import { denyNonOwner } from '../../auth.js'
+import { setupRoutes } from './wtsetup.js'
+import { cleanupRoutes } from './wtcleanup.js'
 import { startEnginesRoutes } from './startengines.js'
 import { commandRoutes } from './commands.js'
 import { termRoutes } from './termroutes.js'
@@ -41,6 +44,8 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   projectDefaultsRoutes(app, ctx)
   sessionRoutes(app, ctx)
   ownerStartRoutes(app, ctx)
+  setupRoutes(app, ctx, denyNonOwner)
+  cleanupRoutes(app, ctx, denyNonOwner)
   startEnginesRoutes(app, ctx)
   commandRoutes(app, ctx)
   attachRoutes(app, ctx)
