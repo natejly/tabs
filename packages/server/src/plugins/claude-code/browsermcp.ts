@@ -229,6 +229,9 @@ async function callIn(ctx: Ctx, sid: string, args: Record<string, unknown>, sign
   return B.keepingCurrent(() => run(ctx, sid, args, signal)) // no tabOf in prepare or run moves the Bot's active tab
 }
 
+/** Tab opens in flight per Bot (after their approval, before the tab exists): counted against the cap with the open tabs. */
+const opening = new Map<string, number>()
+
 async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal: AbortSignal): Promise<McpResult> {
   const { B, browserTool } = await load()
   const h = hosts(ctx).get(sid), rec = liveRec(ctx, sid)
@@ -272,7 +275,9 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
     else input.tabId = on
   }
   if (act === 'preview_open') { if (h.preview && h.tabs.has(h.preview)) input.tabId = h.preview; else delete input.tabId } // one preview tab per session: its own, never the Bot's current tab or another session's
-  if ((input.action === 'tab_new' || (act === 'preview_open' && !input.tabId)) && (!live || live.length >= B.MAX_TABS)) return fail(!live ? 'The browser could not list its tabs just now, so no tab was opened (opening one could close a tab that is not yours). Try again.' : `The browser already has ${B.MAX_TABS} tabs open; close one of yours with tab_close first. A session never closes tabs that are not its own.`) // tab_new would close the least recently used tab, which may be another session's or the Bot's
+  const opens = input.action === 'tab_new' || (act === 'preview_open' && !input.tabId)
+  const tooMany = `The browser already has ${B.MAX_TABS} tabs open; close one of yours with tab_close first. A session never closes tabs that are not its own.`
+  if (opens && (!live || live.length >= B.MAX_TABS)) return fail(!live ? 'The browser could not list its tabs just now, so no tab was opened (opening one could close a tab that is not yours). Try again.' : tooMany) // tab_new would close the least recently used tab, which may be another session's or the Bot's
 
   // ---- the gate: prepare, classify, ask, approved, run ----
   if (h.turnId !== rec.turnId) { h.turn = { quiet: false, tainted: false, sources: new Set(), chat: new Set(), source: rec.source }; h.turnId = rec.turnId } // a new prompt or resume starts with no site grants (taint stays on the record)
@@ -341,6 +346,14 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
   }
   if (ctx.settings.get().halted) return fail(HALTED) // Stop all hit while the card waited
   if (signal.aborted) return fail('Call cancelled')
+  // The card may have waited minutes, and other calls open tabs meanwhile: count again now, and hold a slot until this open is done.
+  if (opens) {
+    const s1 = b.sessions.get(agent.id)
+    const n = s1 ? await B.pages(s1).then((p) => p.filter((x) => !x.owner).length, () => undefined) : 0
+    if (n === undefined) return fail('The browser could not list its tabs just now, so no tab was opened (opening one could close a tab that is not yours). Try again.')
+    if (n + (opening.get(agent.id) ?? 0) >= B.MAX_TABS) return fail(tooMany)
+    opening.set(agent.id, (opening.get(agent.id) ?? 0) + 1) // no await between the check and this
+  }
   const images: { mediaType: string; dataBase64: string }[] = []
   let out: string
   try {
@@ -351,7 +364,7 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
   } catch (e) {
     ctx.audit.log('code_browser_call', agent.id, { session: rec.id, action: act, outcome: 'error', ...where(prepared) })
     return fail(errMsg(e))
-  }
+  } finally { if (opens) { const k = (opening.get(agent.id) ?? 1) - 1; if (k > 0) opening.set(agent.id, k); else opening.delete(agent.id) } }
   out = scrub(out)
   // The session's own tab: the id this session's own tab_new call returned on its first line, never a list diff (another session or the Bot may open tabs meanwhile).
   if (prepared.action === 'tab_new' || prepared.action === 'preview_open') { const id = /^(?:Opened )?tabId (\S+?)\.?$/.exec(out.split('\n', 1)[0]!)?.[1]; if (id) { h.tabs.add(id); h.current = id; if (prepared.action === 'preview_open') h.preview = id } }

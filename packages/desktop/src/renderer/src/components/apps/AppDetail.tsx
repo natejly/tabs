@@ -125,7 +125,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
       {row.kind === 'mcp' && mcp && (
         <Sec title={t('Server')}>
           {mcp.stdio ? <LocalServer id={row.id} info={mcp.stdio} onChanged={onChanged} /> : <div className="card"><span className="mono pre-wrap">{mcp.url}</span>{mcp.lastConnectedAt && <span className="hint">{t('Last connected {v0}', { v0: formatRelative(mcp.lastConnectedAt, Date.now()) })}</span>}</div>}
-          {mcp.skipped?.length ? <div className="card"><span className="hint">{t('Some tools were skipped because their schema is invalid:')}</span>{mcp.skipped.map((n) => <div key={n} className="mono pre-wrap">{n}</div>)}</div> : null}
+          {mcp.skipped?.length ? <div className="card"><span className="hint">{t('Some tools were skipped or limited:')}</span>{mcp.skipped.map((n) => <div key={n} className="mono pre-wrap">{n}</div>)}</div> : null}
           {row.state === 'needs_review' && mcp.diff && (
             <div className="card app-review" role="group" aria-label={t('Review changes')}>
               <strong>{t('This server\'s tools changed since you approved them')}</strong>
@@ -133,7 +133,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
               {mcp.diff.added.map((n) => <div key={`a${n}`} className="diff add">+ {n}</div>)}
               {mcp.diff.removed.map((n) => <div key={`r${n}`} className="diff del">- {n}</div>)}
               {mcp.diff.changed.map((n) => <div key={`c${n}`} className="diff chg">{t('~ {n} (description or inputs changed)', { n })}</div>)}
-              <div className="row gap"><Button disabled={busy} onClick={() => act(() => api.connectApp(row.id, { step: 'accept' }))} variant="primary">{t('Accept')}</Button><Button disabled={busy} onClick={disconnect} variant="danger">{confirming ? t('Confirm remove') : t('Remove')}</Button></div>
+              <div className="row gap"><Button disabled={busy} onClick={() => act(() => api.connectApp(row.id, { step: 'accept', hash: mcp.pendingHash }))} variant="primary">{t('Accept')}</Button><Button disabled={busy} onClick={disconnect} variant="danger">{confirming ? t('Confirm remove') : t('Remove')}</Button></div>
             </div>
           )}
         </Sec>
