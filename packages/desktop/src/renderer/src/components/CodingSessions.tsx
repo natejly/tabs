@@ -1,4 +1,6 @@
 import type { Task } from '@boathouse/protocol'
+import { Icon } from './icons'
+import { useHeavySessions } from './HostPressure'
 import { useApp } from '../context'
 import { useCodingSessions, type SessionRow } from '../lib/codingSessions'
 import { visibleTasks } from '../lib/tasks'
@@ -27,6 +29,7 @@ export function CodingSessions({ agentId }: { agentId: string }) {
   const rows = useCodingSessions(agentId)
   const shells = useShellTasks(agentId)
   const now = useNow(60_000)
+  const heavy = useHeavySessions() // the sessions using the most of a computer that is in trouble
   const [err, setErr] = useState<unknown>(null)
   if (!rows.length && !shells.length) return null
   // One list, running first then newest: coding runs and terminals open as tabs, the Bot's shell jobs expand in place.
@@ -36,6 +39,7 @@ export function CodingSessions({ agentId }: { agentId: string }) {
         <Button variant="ghost" className="pane-row" data-session={r.id} onClick={(e) => openSession(r, agentId, e.metaKey || e.ctrlKey)}>
           <span className={`cs-dot ${r.state}`} aria-hidden="true" />
           <span className="grow truncate item-title" title={r.title}>{r.title}</span>
+          {heavy.has(r.id) && <span title="Using a lot of memory or CPU on a computer that is struggling" data-testid="cs-heavy"><Icon name="warn" size={12} /></span>}
           {r.engine && <span className="hint" data-engine={r.engine}>{r.engine}</span>}
           <span className="hint">{r.step && r.live ? r.step : STATE_WORD[r.state] ?? r.state}</span>
           {r.files > 0 && <span className="hint">{r.files} {r.files === 1 ? 'file' : 'files'}</span>}

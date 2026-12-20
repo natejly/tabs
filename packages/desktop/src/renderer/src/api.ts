@@ -1,4 +1,6 @@
 import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
+import type { HostPressure } from '@boathouse/protocol'
+import type { Diagnostics } from './lib/hostPressure'
 import { redact } from '@boathouse/protocol/redact'
 import type { RoutineRun } from './plugins/routines/runs'
 import type { HealthSummary } from './lib/health'
@@ -6,7 +8,7 @@ import type {
   Agent, AgentInput, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, CommandsSetting, Device, DeviceCommands, InstanceInfo, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, ModelCapsInfo, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, RecommendedResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
-import type { BotLogin, CopiedLogin, OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeWebShare, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
+import type { Bookmark, BotLogin, CopiedLogin, OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeWebShare, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
 import type { LogRow, SecretBody, SecretRow, VaultTool } from './plugins/vault/lib'
 import type { ImsgPermissions } from './lib/imessage'
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingLive, type MeetingNotesView, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
@@ -282,6 +284,12 @@ export const api = {
   loopLog: async (n = 400) => (await req<{ lines: string[] }>('GET', `/api/loop-log${q({ n })}`)).lines ?? [],
   recentErrors: async () => (await req<{ errors: { ts: string; source?: string; scope: string; msg: string; botId?: string; stack?: string }[] }>('GET', '/api/errors')).errors ?? [],
   healthSummary: () => req<HealthSummary>('GET', '/api/health/summary'),
+  hostPressure: () => req<HostPressure>('GET', '/api/health/pressure'),
+  forceStopSession: (sessionId: string) => req<{ ok: true; killed: number }>('POST', '/api/health/pressure/force-stop', { sessionId }),
+  /** A client showing these coding sessions renews their background-work lease. */
+  healthLease: (scopes: string[]) => req<{ ok: true }>('POST', '/api/health/lease', { scopes }),
+  healthDiagnostics: (window: number) => req<Diagnostics>('GET', `/api/health/diagnostics?window=${window}`),
+  signalProcess: (pid: number, signal: 'SIGINT' | 'SIGKILL') => req<{ ok: true }>('POST', '/api/health/processes/signal', { pid, signal }),
   /** Fire and forget; the server only counts it. */
   reportReconnects: (count: number) => req('POST', '/api/health/events', { type: 'reconnect', count }),
   reportError: (e: { source: 'renderer'; msg: string; stack?: string; botId?: string }) => req('POST', '/api/errors', e),
@@ -596,6 +604,12 @@ export const api = {
   chromeSigninDone: (b: { agentId: string; site: string; expiry?: ChromeExpiry; allowSensitive?: string[] }) => req<{ imported: Record<string, number> }>('POST', '/api/chromeimport/signin/done', b),
   chromeRevoke: (id: string) => req<{ status: 'removed' | 'pending' }>('DELETE', `/api/chromeimport/grants/${encodeURIComponent(id)}`),
   // Details > Logins of a Bot (plugin boathouse-browser, served from chromeimport's grants): no values anywhere
+  // The owner's own bookmarks (plugin bookmarks, owner only)
+  bookmarks: () => req<{ items: Bookmark[]; imported: boolean }>('GET', '/api/bookmarks'),
+  bookmarkAdd: (b: { kind?: 'url' | 'folder'; title?: string; url?: string; parent?: string; pos?: number }) => req<Bookmark>('POST', '/api/bookmarks', b),
+  bookmarkEdit: (id: string, b: { title?: string; url?: string; parent?: string; pos?: number }) => req<Bookmark>('PATCH', `/api/bookmarks/${encodeURIComponent(id)}`, b),
+  bookmarkDelete: (id: string) => req<{ ok: true }>('DELETE', `/api/bookmarks/${encodeURIComponent(id)}`),
+  bookmarkImport: (rows: { title: string; url: string; path?: string }[]) => req<{ added: number }>('POST', '/api/bookmarks/import', { rows }),
   localServers: () => req<{ servers: { port: number; pid: number; name: string; cwd?: string; ours: boolean }[] }>('GET', '/api/boathouse-browser/servers'),
   stopLocalServer: (pid: number, port: number) => req<{ ok: true }>('POST', '/api/boathouse-browser/servers/stop', { pid, port }),
   botLogins: (id: string) => req<{ logins: BotLogin[] }>('GET', `/api/boathouse-browser/${encodeURIComponent(id)}/logins`),

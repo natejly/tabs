@@ -46,6 +46,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/profiles': 'owner',
   'PATCH /api/claude-code/profiles/:id': 'owner',
   'DELETE /api/claude-code/profiles/:id': 'owner',
+  'PUT /api/claude-code/engine-launch': 'owner',
   'POST /api/claude-code/profile-login': 'owner',
   'POST /api/claude-code/profile-login/cancel': 'owner',
   'POST /api/claude-code/profile-login/code': 'owner',

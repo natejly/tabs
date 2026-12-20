@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync
 import { dataFile } from './paths'
 import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails } from './webGuard'
 import { installWebZoom } from './webZoom'
@@ -15,6 +15,7 @@ import { parsePageUrl } from '../shared/htmlPage'
 import { isHtmlSession } from './htmlPages'
 import { isPreviewOrigin } from '../shared/previewUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
+import { cleanStyleValue, STYLE_MAX, styleJs } from '../shared/styleTweak'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { boundComponent, boundHover, boundPick, pickJs, reactJs, type PickBox, type PickedElement } from '../shared/pickElement'
 import { remoteServer, serverToken, serverUrl } from './server'
@@ -23,7 +24,7 @@ import { botOfPartition, registrableDomain, type ChromeCookie } from '@boathouse
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { devKey, installWebMenu } from './webMenu'
 import { isReserved, trackDownload } from './downloads'
-import { confirmExternal, installLeavePrompt } from './pageDialogs'
+import { confirmExternal, installJsDialogs, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
 import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
@@ -75,9 +76,8 @@ export function installWebGuard(appUrls: () => string[]): void {
       if (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL())) return item.cancel()
       const dir = app.getPath('downloads')
       const name = downloadName(item.getFilename(), (n) => existsSync(join(dir, n)) || isReserved(join(dir, n)))
-      item.setSavePath(join(dir, name))
-      trackDownload(item, join(dir, name))
-      item.once('done', (_ev, state) => { if (host && !host.isDestroyed()) host.send('web:download', { name, ok: state === 'completed' }) }) // never opened
+      trackDownload(item, join(dir, name)) // sets the save path itself, or asks the owner where (main/downloads.ts)
+      item.once('done', (_ev, state) => { if (state === 'cancelled' && !item.getSavePath()) return; if (host && !host.isDestroyed()) host.send('web:download', { name: basename(item.getSavePath() || name), ok: state === 'completed' }) }) // never opened
     })
   }
   app.on('web-contents-created', (_e, wc) => {
@@ -115,14 +115,15 @@ export function installWebGuard(appUrls: () => string[]): void {
     // no 'certificate-error' listener on purpose: an unhandled error is denied by default, and calling the callback synchronously inside a listener
     // frees Chromium's SSLErrorHandler before Electron's app-level emit reads its URL (use-after-free, electron/electron#55799, open in 45.6.0)
     installLeavePrompt(wc, isBotSession(wc.session))
+    installJsDialogs(wc, isBotSession(wc.session)) // alert/confirm/prompt as "<origin> says" with prevent-more (owner tabs); a Bot tab's sign-in ask for its status
     installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
     installWebZoom(wc, isBotSession(wc.session)) // ⌘= ⌘+ ⌘- ⌘0, Ctrl+wheel, pinch, per-site levels (a popup too)
     if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
     if (!isBotSession(wc.session) && !isProfileSession(wc.session) && !file) { // a file page, a Private or named profile's and a Bot's visits and favicons never feed the owner's autocomplete
-      wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
-      wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle()) })
-      wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
+      wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle(), wc.id))
+      wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle(), wc.id) })
+      wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title, wc.id))
       wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
     }
     wc.on('before-input-event', (e, input) => {
@@ -254,6 +255,27 @@ export async function webShot(guestId: number, x: number, y: number, w: number, 
   } catch { return { ok: false } }
 }
 
+/**
+ * Live style tweaks while the owner annotates (P91). Same guard as the pick: an app-window sender and a page the owner is looking at. Only an allowed property with a value that fits its kind is applied (shared/styleTweak.ts);
+ * the page is told nothing but a style change, and the strings that come back are bounded plain text. `revert` puts every inline value back (Cancel).
+ */
+export async function webStyle(guestId: number, mode: 'read' | 'set' | 'revert', selector?: unknown, property?: unknown, value?: unknown): Promise<{ ok: true; values: Record<string, string>; previous?: string } | { ok: false }> {
+  const wc = pickGuest(guestId, 0, 0)
+  if (!wc) return { ok: false }
+  const sel = typeof selector === 'string' && selector.length <= STYLE_MAX.selector ? selector : ''
+  if (mode !== 'revert' && !sel) return { ok: false }
+  const prop = typeof property === 'string' ? property : '', val = mode === 'set' ? cleanStyleValue(prop, value) : ''
+  if (mode === 'set' && val === null) return { ok: false }
+  try {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const raw = await Promise.race([wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: styleJs(mode, sel, prop, val ?? '') }]), new Promise<null>((r) => { timer = setTimeout(() => r(null), 2000) })]).finally(() => clearTimeout(timer)) as { values?: unknown; previous?: unknown } | null
+    if (!raw || typeof raw.values !== 'object' || !raw.values) return { ok: false }
+    const values: Record<string, string> = {}
+    for (const [k, v] of Object.entries(raw.values as Record<string, unknown>)) if (typeof v === 'string' && k.length < 32) values[k] = v.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, STYLE_MAX.value)
+    return { ok: true, values, ...(typeof raw.previous === 'string' ? { previous: raw.previous.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, STYLE_MAX.value) } : {}) }
+  } catch { return { ok: false } }
+}
+
 // ---- favicons: fetched here (the renderer's CSP blocks remote images), sent as data: URLs, cached per origin in memory and in a small file ----
 const FAV_MAX = 150
 let favs: Map<string, string> | null = null
@@ -316,10 +338,9 @@ export async function webHoverInfo(guestId: number): Promise<{ memoryMb?: number
   }
   return { memoryMb, preview: hit.url ?? undefined }
 }
-/** Saved captures older than this are deleted on the next capture (a fixed retention). */
-const CAPTURE_DAYS = 30
-/** The camera button: the whole page as a PNG in <data>/browser-artifacts, the path back (null when the page cannot be captured). */
-export async function webCapture(guestId: number): Promise<string | null> {
+/** Saved captures older than the Settings retention (browserArtifactsAfterDays, default 30) are deleted on the next capture. */
+/** The camera button: the whole page as a PNG in <data>/browser-artifacts, the path and the picture back (null when the page cannot be captured). */
+export async function webCapture(guestId: number, keepDays?: number): Promise<{ file: string; png: string } | null> {
   const wc = ownerGuest(guestId)
   if (!wc) return null
   try {
@@ -327,10 +348,11 @@ export async function webCapture(guestId: number): Promise<string | null> {
     if (!png.length) return null
     const dir = dataFile('browser-artifacts')
     mkdirSync(dir, { recursive: true })
-    for (const f of readdirSync(dir)) { try { const p = join(dir, f); if (f.endsWith('.png') && Date.now() - statSync(p).mtimeMs > CAPTURE_DAYS * 864e5) unlinkSync(p) } catch { /* gone already */ } }
+    const days = Number.isFinite(keepDays) && keepDays! >= 1 ? Math.min(365, keepDays!) : 30
+    for (const f of readdirSync(dir)) { try { const p = join(dir, f); if (f.endsWith('.png') && Date.now() - statSync(p).mtimeMs > days * 864e5) unlinkSync(p) } catch { /* gone already */ } }
     const file = join(dir, `tab-${new Date().toISOString().replace(/[:.]/g, '-')}.png`)
     writeFileSync(file, png)
-    return file
+    return { file, png: png.toString('base64') }
   } catch { return null }
 }
 /** The tab's prefers-color-scheme: light or dark, or system to go back to following the Mac. */

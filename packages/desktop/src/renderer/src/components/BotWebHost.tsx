@@ -19,6 +19,7 @@ import { presentTense } from '../lib/browserTabs'
 import { itemId, openItem, stageDispatch, useStage } from '../lib/stage'
 import { noteOwnerInput, useOwnerDriving } from '../lib/ownerDriving'
 import { openWebTab } from '../lib/webTab'
+import { floatOnly } from '../lib/floatPreview'
 import './botweb.css'
 
 interface Webview extends HTMLElement { capturePage(): Promise<{ toDataURL(): string }>; getURL(): string; getTitle(): string; getWebContentsId(): number; goBack(): void; goForward(): void; reload(): void; canGoBack(): boolean; canGoForward(): boolean }
@@ -93,10 +94,11 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
   const annotated = (a: Annotated) => {
     setBotWebPicking(e.key, false)
     const el = a.element, url = el?.url ?? at ?? ''
-    setPageContext(e.agentId, { title: el?.title || webLabel(url), url, ...(el ? { element: el } : {}), ...(a.annotation.more.length || a.annotation.regions.length || a.annotation.marks.length || a.annotation.note ? { annotation: a.annotation } : {}), note: 'Only what you marked on the page is attached.' })
+    setPageContext(e.agentId, { title: el?.title || webLabel(url), url, ...(el ? { element: el } : {}), ...(a.annotation.more.length || a.annotation.regions.length || a.annotation.marks.length || a.annotation.styles?.length || a.annotation.note ? { annotation: a.annotation } : {}), note: 'Only what you marked on the page is attached.' })
     if (a.shot) emit('composer-add-image', { agentId: e.agentId, image: a.shot })
     if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
     select(e.agentId); emit('focus-composer', { at: Date.now() })
+    if (a.send) setTimeout(() => emit('composer-send', { agentId: e.agentId }), 300)
   }
   return <>
     {createElement('webview', {
@@ -183,6 +185,8 @@ export function LayerPortal({ anchor, align = 'right', children }: { anchor: HTM
 export function BotWebHost() {
   const { entries } = useBotWeb()
   const wb = useStage()
+  const { settings } = useApp()
+  const autoFloat = useRef(false); autoFloat.current = settings.autoFloatPreview === true
   const layer = useRef<HTMLDivElement>(null)
   const [el, setEl] = useState<HTMLDivElement | null>(null)
   useEffect(() => { setEl(layer.current); setBotWebLayer(layer.current); return () => setBotWebLayer(null) }, [])
@@ -190,7 +194,7 @@ export function BotWebHost() {
     const d = window.desktop.botweb
     if (!d) return
     const offs = [
-      d.onOpen((m) => { addBotWeb(m); openItem({ kind: 'botweb', ref: m.key, botId: m.agentId, title: webLabel(m.url) || 'Bot browser' }, { focus: false }) }),
+      d.onOpen((m) => { addBotWeb(m); openItem({ kind: 'botweb', ref: m.key, botId: m.agentId, title: webLabel(m.url) || 'Bot browser' }, { focus: false }); if (autoFloat.current) floatOnly(itemId('botweb', m.key)) }), // Auto-show floating preview: the page the Bot opened floats over the chat
       d.onClose((m) => { removeBotWeb(m.key); stageDispatch({ t: 'close', id: itemId('botweb', m.key) }) }),
       d.onReveal((m) => stageDispatch({ t: 'focus', id: itemId('botweb', m.key) })),
       d.onAct((m) => setBotWebAct(m.key, m)),

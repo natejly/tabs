@@ -3032,6 +3032,39 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .font-specimen { padding: var(--s-4); gap: var(--s-2); }
 .font-specimen p { margin: 0; }
 
+/* P41 rest: reply rendering and message actions */
+.md-alert-insight { --alert: var(--accent, #4493f8); }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { position: relative; }
+.md-anchor { margin-left: var(--s-2); color: var(--text-3); font-weight: 400; text-decoration: none; opacity: 0; transition: opacity var(--dur-snap, 160ms) var(--ease-out, ease-out); }
+.md :is(h1, h2, h3, h4, h5, h6):hover > .md-anchor, .md-anchor:focus-visible { opacity: 1; }
+.md-chip { display: inline-flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font: inherit; font-size: 0.92em; cursor: pointer; }
+.md-chip:hover { background: var(--surface-hover); }
+.md-cite { display: inline-flex; align-items: baseline; gap: var(--s-1); max-width: 100%; padding: 0 var(--s-2); border-left: 2px solid var(--border-strong); background: var(--surface-2); border-radius: var(--radius-sm); color: var(--text-2); font-size: 0.92em; }
+.md-cite-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28em; }
+.md-cite-note { color: var(--text); }
+.md-template { display: flex; align-items: center; gap: var(--s-3); margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.md-template-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.md-media { display: inline-flex; flex-direction: column; gap: var(--s-1); max-width: 100%; }
+.md-media video { max-width: 100%; border-radius: var(--radius-md); }
+img.md-zoomable { cursor: zoom-in; }
+.thumb-btn { padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: var(--radius-md); }
+.thumbs { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.iv-stage { grid-row: 2; place-self: stretch; display: grid; place-items: center; overflow: hidden; cursor: zoom-in; touch-action: none; min-height: 0; }
+.iv-stage.zoomed { cursor: grab; }
+.iv-img { max-width: min(94vw, 100%); max-height: calc(100vh - 72px); object-fit: contain; border-radius: var(--radius-md); user-select: none; transform-origin: center; }
+.reaction-time { padding: 0 var(--s-2); white-space: nowrap; }
+.ct-msg-actions { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; gap: 2px; opacity: 0; transition: opacity var(--dur-snap, 160ms) var(--ease-out, ease-out); }
+.ct-text:hover .ct-msg-actions, .ct-text:focus-within .ct-msg-actions { opacity: 1; }
+.ct-msg-actions .rc-reply { position: static; opacity: 1; }
+.ct-time { padding: 0 var(--s-1); white-space: nowrap; }
+.ct-copyprompt { display: inline-flex; align-items: center; opacity: 0; transition: opacity var(--dur-snap, 160ms) var(--ease-out, ease-out); }
+.ct-owner:hover .ct-copyprompt, .ct-owner:focus-within .ct-copyprompt { opacity: 1; }
+.ct-steer-label { color: var(--text-3); font-size: var(--fs-1); margin-right: var(--s-2); }
+/* engine account badge: initials on the account's accent colour */
+.acct-badge { --tint: var(--text-3); display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--s-1); box-sizing: border-box; border-radius: var(--radius-full); border: 1px solid var(--tint); color: var(--tint); font: 600 10px/1 var(--mono); letter-spacing: .02em; flex: none; }
+.acct-badge.t-blue { --tint: var(--gc-blue); } .acct-badge.t-green { --tint: var(--gc-green); } .acct-badge.t-orange { --tint: var(--gc-orange); } .acct-badge.t-red { --tint: var(--gc-red); }
+.acct-badge.t-purple { --tint: var(--gc-purple); } .acct-badge.t-pink { --tint: var(--gc-pink); } .acct-badge.t-teal { --tint: var(--gc-teal); }
+
 /* Settings > Appearance: Smooth text off falls back to the system's text rendering; HTML preview width puts a Bot's embedded page wider than the chat column (cqw is the chat pane: .chat is a size container). */
 html[data-no-smoothing] body { -webkit-font-smoothing: auto; }
 html[style*="--preview-w"] .transcript-col .resizable-embed:not([style*="width"]) { width: var(--preview-w); max-width: none; position: relative; left: 50%; translate: -50% 0; }

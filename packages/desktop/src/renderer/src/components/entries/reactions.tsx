@@ -6,6 +6,9 @@ import { emit, reportChatError } from '../../lib/bus'
 import { answerText, quoteOf } from '../../lib/replies'
 import { Icon } from '../icons'
 import { Button, Menu, Popover, Tip } from '../../ui'
+import { clock } from '../../lib/timeFormat'
+import { msgTime } from '../../lib/msgTime'
+import { useReadAloud } from '../../lib/readAloud'
 
 /** What Chat shares with the bubbles: the loaded entries (quote lookup), as a store so a streamed token wakes only the rows whose selected answer changed, not every row. */
 export interface ChatEntriesStore { get(): Entry[]; subscribe(cb: () => void): () => void }
@@ -103,6 +106,7 @@ export function ReactionBar({ entry, reactions: server, quote, saveTo }: { entry
   useEffect(() => () => clearTimeout(copiedT.current), [])
   const emojiBtn = useRef<HTMLButtonElement>(null)
   const moreBtn = useRef<HTMLButtonElement>(null)
+  const aloud = useReadAloud(entry.entryId)
   const react = (emoji: ReactionEmoji) => {
     const on = !reactions?.some((r) => r.emoji === emoji && r.by === 'owner')
     setOpen(null)
@@ -124,9 +128,11 @@ export function ReactionBar({ entry, reactions: server, quote, saveTo }: { entry
         {/* Copy is one click and says it worked: the icon morphs into a check for a moment (the bar stays lit while it shows). */}
         <Tip label={copied ? 'Copied' : 'Copy'}><Button variant="ghost" size="sm" className={`copy-btn${copied ? ' copied' : ''}`} aria-label={copied ? 'Copied' : 'Copy'} onClick={copy}><span className="copy-ico" aria-hidden="true"><Icon name="copy" size={14} /><Icon name="check" size={14} /></span></Button></Tip>
         <span className="sr-only" role="status">{copied ? 'Copied' : ''}</span>
+        {aloud.supported && quote.trim() && <Tip label={aloud.on ? 'Stop reading' : 'Read aloud'}><Button variant="ghost" size="sm" aria-label={aloud.on ? 'Stop reading' : 'Read aloud'} aria-pressed={aloud.on} onClick={() => aloud.toggle(text)}><Icon name={aloud.on ? 'stop' : 'speaker'} size={14} /></Button></Tip>}
         <button ref={emojiBtn} type="button" aria-label="Add reaction" aria-haspopup="true" aria-expanded={open === 'emoji'} onClick={() => toggle('emoji')}><Icon name="smile" size={14} /></button>
         <button type="button" className="reply-btn" aria-label="Reply" onClick={() => emit('reply-to', { agentId: entry.agentId, entryId: entry.entryId, quote })}><Icon name="reply" size={14} /></button>
         <button ref={moreBtn} type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={open === 'more'} onClick={() => toggle('more')}><Icon name="moreH" size={14} /></button>
+        {entry.createdAt > 0 && <time className="reaction-time hint" dateTime={new Date(entry.createdAt).toISOString()} title={msgTime(entry.createdAt)}>{clock(entry.createdAt)}</time>}
         {open === 'emoji' && (
           <Popover anchor={emojiBtn} onClose={() => setOpen(null)} side="bottom" align="end" role="group" label="Reactions" className="reaction-emoji-picker">
             {REACTION_EMOJI.map((e) => (
