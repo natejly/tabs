@@ -6,7 +6,8 @@ import type { PluginManifest } from '../types.js'
 import { codexFingerprint, killGroup, NOT_INSTALLED, notInstalledOn, resolveCodex } from './cli.js'
 import { codexQuery } from './query.js'
 import { cancelLogin, loginState, startLogin } from './login.js'
-import { codexStatus } from './status.js'
+import { authOfHome, codexStatus } from './status.js'
+import { profileEnv } from '../claude-code/profiles.js'
 
 /**
  * Codex as a coding engine for the Claude Code app's sessions (runner, cards, approvals and the Computer tab are shared). Design: docs/codex-engine.md.
@@ -16,7 +17,7 @@ import { codexStatus } from './status.js'
 registerEngine({
   id: 'codex',
   enforcesAsk: true,
-  attendedOnly: async (ctx) => (await codexStatus(ctx)).auth !== 'apiKey', // a ChatGPT sign-in (or one we cannot read) is the owner's subscription: owner-sent turns only, checked on every message (claude-code/attended.ts)
+  attendedOnly: async (ctx, rec) => { const home = rec?.profile ? profileEnv(ctx, rec)?.CODEX_HOME : undefined; return (home ? await authOfHome(home) : (await codexStatus(ctx)).auth) !== 'apiKey' }, // the session's own account decides, not the default one // a ChatGPT sign-in (or one we cannot read) is the owner's subscription: owner-sent turns only, checked on every message (claude-code/attended.ts)
   hint: 'Tabs asks the owner before each shell command and each file edit, so every shell call is a separate approval card. Combine related checks into ONE shell command instead of several.',
   runsRemote: true, // on another paired computer: its own `codex` and sign-in, started over the bridge (claude-code/remoteengine.ts)
   remoteBin: 'codex',
