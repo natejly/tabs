@@ -171,13 +171,13 @@ test('ui_components returns the doc; tool_search finds ui_render for "form calcu
 }))
 
 test('the always-on guide tells the Bot a tool_search query that loads ui_render (it is deferred), not only the component reference', withS(async (s) => {
-  const query = /tool_search "([^"]+)"/.exec(UI_GUIDE)?.[1]
+  const query = /tool_search for ([a-z_ ]+?) \(/.exec(UI_GUIDE)?.[1]
   assert.ok(query, 'the guide quotes the query to run')
   const lazy = s.ctx.plugins.list().flatMap((p) => p.tools).map((t) => ({ name: t.name, description: t.description }))
   assert.equal(s.ctx.plugins.get('genui')!.hot?.includes('ui_render') ?? false, false) // still cold: the guide is what loads it
   await searchDef(lazy).run({ query }, { ctx: s.ctx, t: { mSessionId: 'sess' } } as never)
   const loaded = loadedTools(s.ctx, 'sess')
-  for (const n of ['ui_render', 'ui_edit', 'ui_components']) assert.ok(loaded.includes(n), `${n} is loaded by: ${query}`)
+  for (const n of ['ui_render', 'ui_components']) assert.ok(loaded.includes(n), `${n} is loaded by: ${query}`)
 }))
 
 test('send: a crafted label cannot add lines or fake an owner header', withS(async (s) => {

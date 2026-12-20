@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { libraryPath, resolveInRoot, scopeOf } from './htmlScope'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { serverToken, serverUrl } from './server'
-import { HTML_PARTITION, HTML_SCHEME, isDropPageName, isHtmlFileName, isPageHash, pageCsp, mayServe, pageRequestVerdict, pageWebRtcPolicy, parsePageUrl, stillNet, typeOf, withNetAllowed, type HtmlSource } from '../shared/htmlPage'
+import { GuestNet, HTML_PARTITION, HTML_SCHEME, isDropPageName, isHtmlFileName, isPageHash, pageCsp, mayServe, pageRequestVerdict, pageWebRtcPolicy, parsePageUrl, stillNet, typeOf, withNetAllowed, type HtmlSource } from '../shared/htmlPage'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 
@@ -153,7 +153,9 @@ function poll(): void {
 }
 
 /** Whether the page showing in this guest may use the internet: its registration says so (the owner's switch). Anything unknown is no. */
+const guestNet = new GuestNet() // shut at navigation start, set when the new page commits: the old page's answer never carries over
 function allowsNet(id: number | undefined): boolean {
+  if (!guestNet.allows(id)) return false
   try { const wc = id ? webContents.fromId(id) : undefined, t = wc && !wc.isDestroyed() ? parsePageUrl(wc.getURL())?.token : undefined; return !!t && regs.get(t)?.net === true } catch { return false }
 }
 
@@ -196,8 +198,12 @@ export function installHtmlPages(o: { handle: (channel: string, fn: (...args: an
   const users = new Map<string, Set<number>>() // token -> the page guests showing it: the registration goes when the last one closes
   app.on('web-contents-created', (_e, wc) => {
     if (wc.getType() === 'webview' && isHtmlSession(wc.session)) {
-      wc.on('did-navigate', (_ev, url) => { const t = parsePageUrl(url)?.token; wc.setWebRTCIPHandlingPolicy(pageWebRtcPolicy(!!t && regs.get(t)?.net === true)); if (t && regs.has(t)) { const s = users.get(t) ?? new Set<number>(); s.add(wc.id); users.set(t, s) } })
+      const shut = () => { guestNet.start(wc.id); wc.setWebRTCIPHandlingPolicy(pageWebRtcPolicy(false)) }
+      wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) shut() }) // before the new page can run: no network, no UDP, until it commits
+      wc.on('will-navigate', shut); wc.on('will-redirect', shut)
+      wc.on('did-navigate', (_ev, url) => { const t = parsePageUrl(url)?.token, net = !!t && regs.get(t)?.net === true; guestNet.commit(wc.id, net); wc.setWebRTCIPHandlingPolicy(pageWebRtcPolicy(net)); if (t && regs.has(t)) { const s = users.get(t) ?? new Set<number>(); s.add(wc.id); users.set(t, s) } })
       wc.once('destroyed', () => {
+        guestNet.drop(wc.id)
         for (const [t, s] of users) { s.delete(wc.id); if (!s.size) { users.delete(t); const r = regs.get(t); if (r) { regs.delete(t); if (byKey.get(r.key) === t) byKey.delete(r.key) } } }
       if (!users.size) void htmlSession().clearStorageData().catch(() => {}) // pages the owner gave the internet share this session: what one set (cookies, storage) is gone before another opens
       })
