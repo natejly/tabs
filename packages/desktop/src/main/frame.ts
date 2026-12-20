@@ -32,5 +32,9 @@ export function darwinFrame(platform: string) {
   }
 }
 
+/** Windows and Linux: no native title bar, only the system buttons drawn over the app's own top row (the renderer pads .window-row by env(titlebar-area-*)). */
+export const overlayColors = (dark: boolean) => ({ color: '#00000000', symbolColor: dark ? '#e6e6e6' : '#1f1f1f', height: TOP_RAIL_H })
+export const overlayFrame = (platform: string, dark: boolean) => (platform === 'darwin' ? {} : { titleBarStyle: 'hidden' as const, titleBarOverlay: overlayColors(dark) })
+
 /** Native vibrancy material per appearance. 'sidebar' is already a bright wash in light, so the light frame tint over it read as opaque; 'popover' lets the desktop through there (measured over a striped backdrop). Dark keeps 'sidebar'. */
 export const vibrancyMaterial = (dark: boolean) => (dark ? 'sidebar' : 'popover') as 'sidebar' | 'popover'

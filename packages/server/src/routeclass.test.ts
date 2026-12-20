@@ -45,9 +45,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/profile-login': 'owner',
   'POST /api/claude-code/profile-login/cancel': 'owner',
   'POST /api/claude-code/profile-login/code': 'owner',
-  'POST /api/claude-code/sessions/:id/interrupt': 'owner', // denyNonOwner
   'POST /api/claude-code/sessions/:id/resume-now': 'owner', // denyNonOwner
-  'POST /api/claude-code/sessions/:id/send-held': 'owner', // denyNonOwner
   'PATCH /api/claude-code/sessions/:id': 'owner', // rename (denyNonOwner)
   'POST /api/claude-code/sessions/:id/plan': 'owner',
   'POST /api/claude-code/sessions/:id/question': 'owner',
@@ -62,7 +60,6 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/sessions/:id/scratch/delete': 'owner',
   'POST /api/claude-code/sessions/:id/scratch/project': 'owner',
   'POST /api/claude-code/sessions/:id/branch': 'owner',
-  'POST /api/claude-code/sessions/:id/model': 'owner',
   'POST /api/claude-code/sessions/:id/rewind': 'owner',
   'POST /api/claude-code/sessions/:id/redo-turn': 'owner',
   'POST /api/claude-code/sessions/:id/undo-turn': 'owner',
@@ -138,7 +135,6 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/sessions/:id/continue': 'owner',
   'POST /api/claude-code/sessions/:id/fork': 'owner',
   'POST /api/claude-code/sessions/:id/resume': 'owner',
-  'POST /api/claude-code/sessions/:id/steer': 'owner',
   'PUT /api/claude-code/sessions/:id/file': 'owner', // the owner saves an edit of a worktree file (viewroutes.ts): contained, capped, refused if the file changed since it was opened
   'POST /api/claude-code/sessions/:id/shells': 'owner', // the owner's own terminal in the worktree (viewroutes.ts)
   'DELETE /api/claude-code/sessions/:id/shells/:sid': 'owner',
@@ -347,6 +343,11 @@ const CLASS: Record<string, Class> = {
   'DELETE /api/claude-code/sessions/:id/bots/:botId': 'mixed',
   'POST /api/claude-code/sessions/:id/bots': 'mixed',
   'POST /api/claude-code/sessions/:id/send': 'mixed',
+  'POST /api/claude-code/sessions/:id/interrupt': 'mixed',
+  'POST /api/claude-code/sessions/:id/send-held': 'mixed',
+  'POST /api/claude-code/sessions/:id/model': 'mixed',
+  'POST /api/claude-code/sessions/:id/steer': 'mixed',
+  'POST /api/claude-code/sessions/:id/queued/:seq': 'mixed',
   'POST /api/claude-code/sessions/:id/attachments': 'mixed',
   'DELETE /api/claude-code/sessions/:id/attachments/:aid': 'mixed',
   'PUT /api/claude-code/sessions/:id/goal': 'mixed',
@@ -599,7 +600,7 @@ const MIXED_PROOF: Record<string, string> = {
   'PATCH /api/routines/:id': 'routeclass.test.ts (routines)', 'POST /api/suggestions/:id/accept': 'routeclass.test.ts (suggestions)',
   'POST /api/approvals/:id/resolve': 'routeclass.test.ts (grant card Always)', 'POST /api/uc/credential': 'routeclass.test.ts (uc)',
   'PUT /api/apps/imessage/recipients/:id': 'plugins/imessage/ownerwrites.test.ts', 'PATCH /api/apps/google/accounts/:id': 'plugins/imessage/ownerwrites.test.ts',
-  'POST /api/claude-code/sessions/:id/send': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'POST /api/claude-code/sessions/:id/bots': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'DELETE /api/claude-code/sessions/:id/bots/:botId': 'plugins/claude-code ownerOrPhone: a non-phone device is refused',
+  'POST /api/claude-code/sessions/:id/send': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'POST /api/claude-code/sessions/:id/interrupt': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/send-held': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/model': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/steer': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/queued/:seq': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/bots': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'DELETE /api/claude-code/sessions/:id/bots/:botId': 'plugins/claude-code ownerOrPhone: a non-phone device is refused',
   'POST /api/claude-code/sessions/:id/attachments': 'plugins/claude-code/attachroutes.test.ts (phone: same caps; side-panel device 403)', 'DELETE /api/claude-code/sessions/:id/attachments/:aid': 'plugins/claude-code/attachroutes.test.ts', 'PUT /api/claude-code/sessions/:id/goal': 'plugins/claude-code/attachroutes.test.ts (side-panel device 403)',
   'POST /api/widgets/:entryId/action': 'ownergate.test.ts (widget action ownerOnly)', 'DELETE /api/devices/:id': 'plugins/devices (notPhone, home machine refused)',
 }

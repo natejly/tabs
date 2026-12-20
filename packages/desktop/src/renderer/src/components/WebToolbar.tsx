@@ -15,9 +15,11 @@ import './addressbar.css'
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ slim, zoom, onFind, more, blocked, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, onPick, onAsk, onHand, onTakeBack }: {
   /** A pinned site's workspace: only back, forward, reload, the address, Find and the ⋯ menu (no Bot chip, point-at or downloads). */
   slim?: boolean
+  /** The page is zoomed away from the default: a percent chip beside the address, its menu steps or resets. */
+  zoom?: { percent: number; by(op: 'in' | 'out' | 'reset'): void }
   onFind?(): void
   /** The page's ⋯ menu (back, find, Chrome, sign-ins...). */
   more: MenuEntry[]
@@ -87,6 +89,13 @@ export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, ur
       {file
         ? <div className="wtb-file" role="group" aria-label="File page" title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />File</span><span className="wtb-file-name truncate">{file.name}</span></div>
         : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} page={url || undefined} siteInfo inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
+      {zoom && (
+        <MenuTrigger label="Page zoom" side="bottom" align="end" items={[
+          { label: 'Zoom in', icon: 'plus', onSelect: () => zoom.by('in') },
+          { label: 'Zoom out', icon: 'minus', onSelect: () => zoom.by('out') },
+          { label: 'Reset', icon: 'x', onSelect: () => zoom.by('reset') },
+        ]}>{(p) => <Button {...p} variant="secondary" size="sm" className="wtb-zoom" icon="search" aria-label={`Page zoom ${zoom.percent}%`} tip="Page zoom">{zoom.percent}%</Button>}</MenuTrigger>
+      )}
       {blocked && (
         <MenuTrigger label="Popup blocked" side="bottom" align="end" items={[
           { label: 'Allow this popup', icon: 'check', onSelect: () => blocked.answer(false) },

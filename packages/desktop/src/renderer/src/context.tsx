@@ -12,6 +12,8 @@ import { kickOutbox } from './lib/chatSend'
 import { api, errText, getConnection } from './api'
 import { setModelsHost } from './components/ModelSelect'
 import { emit, noteSelected, on } from './lib/bus'
+import { installKeyRules } from './lib/keyRules'
+import { chordsForMain } from '../../shared/keybindings'
 import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
@@ -393,6 +395,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
+  useEffect(() => window.desktop.onQuitHint?.(() => showToast('Hold ⌘Q to quit', { id: 'quit-hint', ms: 1500 })), [])
+  useEffect(() => window.desktop.onCodeToast?.((t) => showToast(t.text, { id: `code:${t.target}`, action: { label: 'Open', run: () => navRef.current(t.target) } })), [])
   useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on); if (!on) restoreAfterFullScreen() }), []) // the Bot pill sits by the traffic lights, which native full screen removes
   useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
   // Open a chat, session or tab in this window: a pop-out window does it for its own thing when it is ready, and the main window does it when that window is docked.
@@ -465,6 +469,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [ready])
+
+  const rulesRef = useRef(settings.keybindings)
+  rulesRef.current = settings.keybindings ?? []
+  const rulesKey = JSON.stringify(settings.keybindings ?? [])
+  useEffect(() => { if (ready) window.desktop?.setChords?.(chordsForMain(JSON.parse(rulesKey))) }, [ready, rulesKey])
+  useEffect(() => ready ? installKeyRules(() => rulesRef.current, window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)) : undefined, [ready])
 
   // A chat's passing status and failures are toasts, not grey rows (lib/chatToasts.ts). Only the chat on screen toasts; the rail dot and notifications cover the rest.
   const lastUser = useRef<Record<string, string>>({}) // the owner's last message per Bot, for Try again

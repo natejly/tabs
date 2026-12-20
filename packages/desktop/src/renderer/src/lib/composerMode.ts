@@ -1,3 +1,4 @@
+import type { Effort } from '@boathouse/protocol'
 import type { Agent } from '@boathouse/protocol'
 import type { AgentPatch } from '../api'
 import { chatStep, chatStepPatch, PERMISSION_STEPS, skipPatch, type Autonomy, type PermissionStep } from '@boathouse/protocol'
@@ -59,3 +60,9 @@ export async function updateAgentOptimistic(
   io.patchAgent(id, patch as Partial<Agent>)
   try { await io.update(id, patch); await io.refresh() } catch (e) { io.patchAgent(id, prev as Partial<Agent>); throw e }
 }
+
+/** Ctrl+Shift+, and Ctrl+Shift+. step the reasoning effort down and up (T3's keys; Ctrl on every platform, so ⌘ keeps its meaning). */
+export const effortStepKey = (e: { code: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }): -1 | 0 | 1 =>
+  !e.shiftKey || !e.ctrlKey || e.metaKey || e.altKey ? 0 : e.code === 'Comma' ? -1 : e.code === 'Period' ? 1 : 0
+/** The level one step from `cur`, clamped at the ends. */
+export const stepLevel = (levels: readonly Effort[], cur: Effort, dir: -1 | 1): Effort => levels[Math.min(levels.length - 1, Math.max(0, levels.indexOf(cur) + dir))] ?? cur

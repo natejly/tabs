@@ -70,6 +70,21 @@ export function visibleEntry(e: Entry, dev: boolean, showTools = true, failuresO
   return !(b.kind === 'user_message' && b.initiator !== 'user' && !b.from) // "Routine fired" prompts are noise
 }
 
+/**
+ * Zen (Settings > Chat > Tool calls): of the Bot's replies between two owner messages only the last one stays, so the chat reads as prompt and final answer.
+ * Approvals, questions, errors and cards are not replies and stay. Dev mode and Find keep everything (callers skip this).
+ */
+export function zenEntries<T extends { body: EntryBody }>(entries: readonly T[]): T[] {
+  const drop = new Set<number>()
+  let seenFinal = false
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const b = entries[i]!.body
+    if (b.kind === 'user_message' && b.initiator === 'user') seenFinal = false
+    else if (b.kind === 'assistant_text' && (b.streaming || b.text.trim())) { if (seenFinal) drop.add(i); else seenFinal = true }
+  }
+  return drop.size ? entries.filter((_, i) => !drop.has(i)) : [...entries]
+}
+
 /** Drops an event line identical (text and items) to the previous visible entry's, for transcripts that already hold a repeat. Input is already filtered by visibleEntry. */
 export function dedupeEventLines(entries: Entry[]): Entry[] {
   const same = (a: EntryBody, b: EntryBody) => a.kind === 'event_line' && b.kind === 'event_line' && a.text === b.text && (a.items ?? []).join('\n') === (b.items ?? []).join('\n')
