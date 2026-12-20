@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { MAX_BOT_DOWNLOADS, addBotDownload, botDownloadPrompt, capBotDownload, botDownloadRefusal, type BotDownload } from '../shared/botDownloads'
 
@@ -23,4 +24,8 @@ test('a download of unknown size is cancelled once the received bytes pass 1 GiB
   capBotDownload({ on: (_ev, cb) => { fire = cb }, getReceivedBytes: () => received, cancel: () => { cancelled++ } })
   received = 1024 ** 3; fire(); assert.equal(cancelled, 0, 'exactly at the cap is fine')
   received = 1024 ** 3 + 1; fire(); assert.equal(cancelled, 1)
+})
+
+test('the Bot download handler wires capBotDownload (sec-1-10)', () => {
+  assert.match(readFileSync(new URL('../main/botDownloads.ts', import.meta.url), 'utf8'), /capBotDownload\(item\)/)
 })

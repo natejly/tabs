@@ -4,6 +4,7 @@ import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { popupDecision, popupTitle } from './webGuard'
 import { isWebUrl, siteOfUrl } from '../shared/webUrl'
 import { isPromptableExternally } from './external'
+import { isPrivateSession } from './privateSession'
 import { POPUP_BAR_H, gestureActive, originStrip, popupAllowed, popupBounds, withPopupAllowed } from '../shared/popupPolicy'
 
 /**
@@ -35,7 +36,10 @@ export const onPopupWindow = (cb: (i: PopupWindowInfo) => void): (() => void) =>
 const gestures = new Map<number, number>()
 const allowFile = () => join(app.getPath('userData'), 'popup-allow.json')
 let allow: string[] | null = null
+const privateAllow: string[] = [] // a Private tab's "always allow": in memory, never the Default list or its file
+const allowListFor = (wc: WebContents): string[] => (isPrivateSession(wc.session) ? privateAllow : allowList())
 const allowList = (): string[] => allow ??= (() => { const v = readJsonObject<{ sites: unknown }>(allowFile()).sites; return Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : [] })()
+const allowSiteFor = (wc: WebContents, site: string): void => { if (isPrivateSession(wc.session)) { const n = withPopupAllowed(privateAllow, site); privateAllow.splice(0, privateAllow.length, ...n) } else allowSite(site) }
 const allowSite = (site: string): void => { allow = withPopupAllowed(allowList(), site); try { writeFileAtomic(allowFile(), JSON.stringify({ sites: allow })) } catch (e) { console.warn('[desktop] popup allow list not saved', (e as Error).message) } }
 
 /** the owner's tab -> the last popup it was refused (what Allow opens) */
@@ -63,7 +67,7 @@ export function installPopupIpc(): void {
     blocked.delete(tab.id)
     tell(tab, 0)
     if (answer === null) return
-    if (answer === true) allowSite(b.site)
+    if (answer === true) allowSiteFor(tab, b.site)
     if (isWebUrl(b.url)) e.sender.send('web:open', { guestId: tab.id, url: b.url })
   })
 }
@@ -144,7 +148,7 @@ export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: b
     if (d.kind === 'deny') return { action: 'deny' }
     if (!gestureActive(gestures.get(wc.id), Date.now())) { // not from a click or key: blocked, as Chrome does
       const page = tab?.getURL() ?? wc.getURL(), site = siteOfUrl(page)
-      if (o.bot || !tab || !popupAllowed(allowList(), site)) {
+      if (o.bot || !tab || !popupAllowed(allowListFor(wc), site)) {
         if (!o.bot && tab && site) { const n = (blocked.get(tab.id)?.n ?? 0) + 1; blocked.set(tab.id, { url: d.kind === 'tab' ? d.url : isWebUrl(url) ? url : '', site, n }); tell(tab, n, site) }
         else console.warn('[desktop] a popup was blocked (no user gesture)')
         return { action: 'deny' }
