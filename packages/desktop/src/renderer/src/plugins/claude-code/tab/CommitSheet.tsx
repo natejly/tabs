@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { errText } from '../../../api'
-import { Banner, Button, Checkbox, Dialog } from '../../../ui'
+import { Banner, Button, Checkbox, Dialog, Select } from '../../../ui'
+import { codeApi } from '../api'
 import { gitBranchName, gitCancel, gitCommit, gitDraft, gitPr, gitProgress, gitPush, type GitProgress } from './gitCommands'
 
 type Draft = Awaited<ReturnType<typeof gitDraft>>
@@ -11,8 +12,12 @@ export const final = (r?: string): string | undefined => (r && !/^(Nothing to pu
 export const joinSteps = (out: string[]): string => out.map((l, i) => (i < out.length - 1 ? l.replace(/\s*Measured:[\s\S]*$/, '') : l)).join(' ')
 
 /** The sheet behind "Commit, push & PR": the message to edit, how many files go in, and a step each for push and pull request (off, with the plain reason, when the repo cannot do it). The press on Commit is the owner's approval; the routes and their checks are the ones the old one-click button used. */
-export function CommitSheet({ id, title, onClose, onDone }: { id: string; title: string; onClose: () => void; onDone: (text: string, ok: boolean, prUrl?: string) => void }) {
+export function CommitSheet({ id: sid, title, onClose, onDone }: { id: string; title: string; onClose: () => void; onDone: (text: string, ok: boolean, prUrl?: string) => void }) {
   const [d, setD] = useState<Draft | null>(null)
+  const [gid, setGid] = useState(sid) // which repository: the session's own, or `<session>#<n>` for another repository of its task folder
+  const [repos, setRepos] = useState<{ value: string; label: string }[]>([])
+  useEffect(() => { let on = true; void codeApi.sessionRepos(sid).then((r) => { if (on) { const o = r.repos.map((x) => ({ value: /\/repos\/(\d+)\/git$/.exec(x.git)?.[1] ? `${sid}#${/\/repos\/(\d+)\/git$/.exec(x.git)![1]}` : sid, label: x.branch ? `${x.name} (${x.branch})` : x.name })); setRepos(o); if (o.length && !o.some((x) => x.value === sid)) setGid(o[0]!.value) } }).catch(() => {}); return () => { on = false } }, [sid])
+  const id = gid
   const [msg, setMsg] = useState('')
   const [push, setPush] = useState(false)
   const [pr, setPr] = useState(false)
@@ -26,6 +31,7 @@ export function CommitSheet({ id, title, onClose, onDone }: { id: string; title:
   const [prog, setProg] = useState<GitProgress | null>(null)
   useEffect(() => {
     let on = true
+    setD(null); setOff(new Set()); setErr(''); setOnNew(false); setBranch('')
     void gitDraft(id).then((x) => {
       if (!on) return
       setD(x); setMsg(x.message)
@@ -67,6 +73,7 @@ export function CommitSheet({ id, title, onClose, onDone }: { id: string; title:
   return (
     <Dialog title="Commit" size="md" onClose={onClose} dismissable={!busy} footer={<><Button variant="ghost" onClick={busy ? () => void gitCancel(id) : onClose} data-testid="commit-cancel">{busy ? 'Stop' : 'Cancel'}</Button><Button variant="primary" loading={busy} disabled={!d || steps === 0 || (commitNeeded && (!msg.trim() || picked.length === 0 || (onNew && !newBranch)))} onClick={() => void run()}>{label}</Button></>}>
       <div className="dp-sheet" data-testid="commit-sheet">
+        {repos.length > 1 && <label className="dp-sheet-field"><span>Repository</span><Select label="Repository" value={gid} options={repos} disabled={busy} onChange={setGid} /></label>}
         {err && <Banner kind="error">{err}</Banner>}
         {busy && phase && <p className="hint" role="status" data-testid="commit-phase">{phase}… {secs}s{prog?.active && prog.hook ? <> · running <code>{prog.hook}</code></> : null}{prog?.active && prog.line ? <> · <span data-testid="commit-line">{prog.line}</span></> : null}</p>}
         {!d && !err && <p className="hint" role="status">Reading the changes…</p>}
