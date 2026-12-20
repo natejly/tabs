@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { popupDecision, popupTitle } from './webGuard'
 import { isWebUrl, siteOfUrl } from '../shared/webUrl'
+import { isPromptableExternally } from './external'
 import { POPUP_BAR_H, gestureActive, originStrip, popupAllowed, popupBounds, withPopupAllowed } from '../shared/popupPolicy'
 
 /**
@@ -135,7 +136,7 @@ export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: b
       return { action: 'deny' }
     }
     const tab = tabOf(wc), host = hostOf(wc)
-    if (o.external && /^(mailto|tel):/i.test(url)) { if (gestureActive(gestures.get(wc.id), Date.now())) { gestures.delete(wc.id); o.external(url) } return { action: 'deny' } } // a mail or phone link the owner clicked: asked about, then handed to the OS
+    if (o.external && isPromptableExternally(url)) { if (gestureActive(gestures.get(wc.id), Date.now())) { gestures.delete(wc.id); o.external(url) } return { action: 'deny' } } // a mail, phone or app link the owner clicked: asked about, then handed to the OS
     const d = popupDecision(url, disposition, features)
     if (d.kind === 'deny') return { action: 'deny' }
     if (!gestureActive(gestures.get(wc.id), Date.now())) { // not from a click or key: blocked, as Chrome does
