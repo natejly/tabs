@@ -49,10 +49,10 @@ const web: PluginManifest = {
       status: () => (braveKey() ? { state: 'ready' } : { state: 'needs_connection', hint: 'Add a Brave Search API key in Settings, or BRAVE_API_KEY to the server\'s .env.' }),
     },
   ],
-  forProvider: (p, ctx, agent) => {
+  forProvider: (p, ctx, agent, readOnly) => {
     let sp: SearchProvider
     try { sp = ctx.slots.get('search', { agent }) } catch { return { tools: [webFetchTool], serverTools: [] } }
-    const st = sp.serverTools?.(p) ?? []
+    const st = readOnly ? [] : sp.serverTools?.(p) ?? [] // read-only turns drop server tools, so keep the local read-only ones
     if (st.some((t) => serverToolName(t) === 'web_search')) return { serverTools: st, tools: st.some((t) => serverToolName(t) === 'web_fetch') ? [] : [webFetchTool] }
     return { tools: sp.search ? [webFetchTool, webSearchTool] : [webFetchTool], serverTools: [] }
   },
