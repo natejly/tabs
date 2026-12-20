@@ -56,6 +56,10 @@ export function webMenuItems(p: MenuParams, o: { bot: boolean; canGoBack: boolea
 export const isDevToolsKey = (i: { type: string; code: string; meta: boolean; control: boolean; alt: boolean; shift: boolean }, mac: boolean): boolean =>
   i.type === 'keyDown' && i.code === 'KeyI' && (mac ? i.meta && i.alt && !i.control : i.control && i.shift && !i.alt)
 
+/** ⌘P (Ctrl+P): print the page. */
+export const isPrintKey = (i: { type: string; code: string; meta: boolean; control: boolean; alt: boolean; shift: boolean }, mac: boolean): boolean =>
+  i.type === 'keyDown' && i.code === 'KeyP' && !i.alt && !i.shift && (mac ? i.meta && !i.control : i.control && !i.meta)
+
 export type DevKey = 'toggle' | 'console' | 'source'
 /** Chrome's developer chords: F12 / ⌥⌘I (Ctrl+Shift+I) toggle DevTools, ⌥⌘J (Ctrl+Shift+J) the console, ⌥⌘U (Ctrl+U) view source. */
 export const devKeyAction = (i: { type: string; code: string; key?: string; meta: boolean; control: boolean; alt: boolean; shift: boolean }, mac: boolean): DevKey | null => {
