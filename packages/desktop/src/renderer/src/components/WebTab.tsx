@@ -3,6 +3,7 @@ import { modOnly } from '../lib/keynav'
 import { createElement, useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react'
 import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@boathouse/protocol'
 import { LOCK_HINT_MS, hintOn, lockHintStep } from '../lib/lockHint'
+import { errCode, failHost } from '../../../shared/pageDialogs'
 import { wantsText } from '../../../shared/sitePermLabels'
 import { api, errText } from '../api'
 import { useApp } from '../context'
@@ -121,6 +122,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [loading, setLoading] = useState(false)
   const [nav, setNav] = useState({ back: false, fwd: false })
   const [fail, setFail] = useState('')
+  const [failMore, setFailMore] = useState<{ code: string; host: string } | null>(null) // the Chrome-style ERR_ line under the plain reason
   const [finding, setFinding] = useState<{ q: string; at: number; n: number } | null>(null)
   const bots = useMemo(() => agents.filter((a) => !a.archived && !a.hidden), [agents])
   // The toolbar's Bot is the workspace's selected Bot, never the tab's opener (owner web tabs are shared across Bots). Only the hand-off sheet may aim at another Bot (its picker, or a page dropped on a Bot in the rail).
@@ -217,7 +219,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }
 
   const go = useCallback((u: string) => {
-    setFail(''); setLoading(true)
+    setFail(''); setFailMore(null); setLoading(true)
     if (!ready.current) { pending.current = u; return }
     wv.current?.loadURL(u).catch(() => {}) // a refused or failed load shows through did-fail-load
   }, [])
@@ -277,7 +279,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       ['did-navigate', () => { setLh('navigate'); sync() }], ['did-navigate-in-page', sync],
       ['enter-html-full-screen', () => setLh('enter-fs')], ['leave-html-full-screen', () => setLh('leave-fs')],
       ['page-title-updated', (e) => { const t = (e as Event & { title: string }).title; setPageTitle(t); setTitleRef.current(t || webLabel(el.getURL())) }],
-      ['did-fail-load', (e) => { const f = e as Event & { errorCode: number; errorDescription: string; isMainFrame: boolean }; if (f.isMainFrame && f.errorCode !== -3) setFail(failReason(f.errorDescription)) }],
+      ['did-fail-load', (e) => { const f = e as Event & { errorCode: number; errorDescription: string; isMainFrame: boolean; validatedURL: string }; if (f.isMainFrame && f.errorCode !== -3) { setFail(failReason(f.errorDescription)); setFailMore({ code: errCode(f.errorDescription), host: failHost(f.validatedURL) }) } }],
       ['found-in-page', (e) => { const r = (e as Event & { result: { activeMatchOrdinal: number; matches: number } }).result; setFinding((f) => (f ? { ...f, at: r.activeMatchOrdinal, n: r.matches } : f)) }],
     ]
     for (const [n, h] of on) el.addEventListener(n, h)
@@ -489,7 +491,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         {source !== null && <pre className="viewer-source web-source" aria-label="Source" tabIndex={0}>{source}</pre>}
         {picking && gid !== null && <PickOverlay guestId={gid} onPick={(e) => void picked(e)} onCancel={stopPick} />}
         {pick && !driverId && wv.current && (() => { const b = wv.current!.getBoundingClientRect(); return <ContextMenu x={b.left + pick.field.x} y={b.top + pick.field.y + 4} onClose={() => closePick2()} items={pick.accounts.map((a) => ({ label: a.username ? `${a.username} \u00b7 ${a.host}` : a.host, icon: 'key' as const, onSelect: () => void fillLogin(a) }))} /> })()}
-        {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span><Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
+        {fail && <div className="web-fail" role="alert"><strong>{failMore?.host ? `${failMore.host} didn't load` : 'This page did not load'}</strong><span className="hint">{fail}</span>{failMore?.code && <code className="hint">{failMore.code}</code>}<Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
       </div>
       {sheet && sheetBot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={sheetBot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} unmove={() => { const g = guestId(); if (g !== null) void window.desktop.botweb?.takeBackTab(g) }} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); emit('focus-composer', { at: Date.now() }) }} />}
     </div>
