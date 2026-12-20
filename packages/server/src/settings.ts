@@ -84,6 +84,14 @@ const patchSchema = z
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
     dashboardStylePrompt: z.string().max(8000),
     trustedDomains: z.array(z.string().max(255)).max(500).transform(normDomains),
+    codeModelFavorites: z.array(z.string().trim().min(1).max(200)).max(200),
+    codeModelHidden: z.array(z.string().trim().min(1).max(200)).max(200),
+    codeCustomModels: z.array(z.string().trim().min(1).max(200)).max(100),
+    codeLimitRecovery: z.enum(['resume', 'snooze', 'off']),
+    codeFallbackModel: z.string().trim().max(200),
+    codeAutoCompact: z.number().int().refine((n) => n === 0 || (n >= 100_000 && n <= 1_000_000), 'Use 0 or 100000 to 1000000'),
+    codeIdleCompaction: z.enum(['never', 'on-return', 'before-expiry']),
+    codeEffortDisplay: z.enum(['label', 'bars']),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
@@ -93,6 +101,7 @@ const patchSchema = z
     disabledPlugins: z.array(z.string().max(200)).max(500),
     pluginCatalog: z.string().max(300),
     allowUnsignedPlugins: z.boolean(),
+    keybindings: z.array(z.object({ command: z.string().regex(/^-?[a-z][a-z0-9:]{0,40}$/), key: z.string().regex(/^[A-Za-z0-9+\[\]\\,.\/;'`=-]{1,40}$/), when: z.string().max(100).regex(/^[a-zA-Z!&|() ]*$/).optional() })).max(200),
     allowWebhooks: z.boolean(),
     routineGateScripts: z.boolean(),
     agentSchedules: z.boolean(),

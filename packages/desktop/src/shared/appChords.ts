@@ -19,17 +19,22 @@ const CODES: Record<string, string> = { '[': 'BracketLeft', ']': 'BracketRight',
 const codeOf = (key: string, shift: boolean, alt: boolean): string | undefined => CODES[key] ?? (alt && /^[A-Za-z]$/.test(key) ? `Key${key.toUpperCase()}` : (shift || alt) && /^[0-9]$/.test(key) ? `Digit${key}` : undefined)
 const parse = (chord: string) => {
   const p = chord.split('+'), key = p[p.length - 1]!
-  return { mod: p[0] === 'Mod', ctrl: p[0] === 'Ctrl', shift: p.includes('Shift'), alt: p.includes('Alt'), key, code: codeOf(key, p.includes('Shift'), p.includes('Alt')) }
+  return { bare: p[0] !== 'Mod' && p[0] !== 'Ctrl', mod: p[0] === 'Mod', ctrl: p[0] === 'Ctrl', shift: p.includes('Shift'), alt: p.includes('Alt'), key, code: codeOf(key, p.includes('Shift'), p.includes('Alt')) }
 }
-const PARSED = Object.values(APP_CHORDS).map(parse)
-const OWNER = [...PARSED, ...Object.values(OWNER_TAB_CHORDS).map(parse)]
+let PARSED = Object.values(APP_CHORDS).map(parse)
+let OWNER = [...PARSED, ...Object.values(OWNER_TAB_CHORDS).map(parse)]
+/** The chords in force: the defaults plus the owner's rebinds (settings.keybindings; the renderer tells main, main/keyRules.ts). Chords with no menu item (F6, Shift+F10) are included, so a page forwards them too. */
+export function setActiveChords(chords: readonly string[]): void {
+  PARSED = chords.map(parse)
+  OWNER = [...PARSED, ...Object.values(OWNER_TAB_CHORDS).map(parse)]
+}
 
 /** Is this key press one of the app's shortcuts? `ownerTab`: it came from an owner's Browser tab, which also takes ⌘R. */
 export function isAppChord(i: KeyInput, mac: boolean, ownerTab = false): boolean {
   const cmd = mac ? i.meta : i.control
   for (const c of ownerTab ? OWNER : PARSED) {
     if (c.shift !== i.shift || c.alt !== i.alt) continue
-    if (c.ctrl ? !(i.control && !i.meta) : !(cmd && (mac ? !i.control : !i.meta))) continue // Mod: the platform's key alone; Ctrl: Control without ⌘
+    if (c.bare ? (i.control || i.meta) : c.ctrl ? !(i.control && !i.meta) : !(cmd && (mac ? !i.control : !i.meta))) continue // Mod: the platform's key alone; Ctrl: Control without ⌘
     if (c.code ? i.code === c.code : i.key.toLowerCase() === c.key.toLowerCase()) return true
   }
   return false
