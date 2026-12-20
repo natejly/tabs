@@ -76,6 +76,8 @@ export const botWebSlot = (key: string): HTMLElement | undefined => {
 }
 
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
+/** Calls `f` whenever the store changes, including a slot claim or release (BotWebHost re-places its page then). */
+export const subscribeBotWebSlots = subscribe
 export const useBotWeb = (): Slice => useSyncExternalStore(subscribe, () => state)
 /** Test hook. */
 export const botWebSnapshot = (): Slice => state

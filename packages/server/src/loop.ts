@@ -548,9 +548,9 @@ export class Loop {
     let carry: Queued[] = []
     const cur = this.runs.get(req.sessionId ?? agent.currentSessionId) // the run of the thread this message is for: another thread's turn is not preempted, and its queue is not carried into this one
     if (initiator === 'user' && cur?.current && PRIORITY[cur.current] < PRIORITY.user && !cur.abort.signal.aborted) {
-      // L7: the preempted routine/task turn runs again after the owner's (its trigger already fired; nothing else would re-run it)
+      // L7: the preempted routine/task/Bot-to-Bot turn runs again after the owner's (its trigger already fired; nothing else would re-run it)
       const pre = cur.turnQ
-      carry = [...(pre && (pre.initiator === 'routine' || pre.initiator === 'task') ? [pre.initiator === 'task' ? { ...pre, rerun: true } : pre] : []), ...cur.queue.splice(0)]
+      carry = [...(pre && (pre.initiator === 'routine' || pre.initiator === 'task' || pre.initiator === 'agent') ? [pre.initiator === 'routine' ? pre : { ...pre, rerun: true }] : []), ...cur.queue.splice(0)]
       ctx.audit.log('preempted', agent.id, { running: cur.current })
       cur.abort.abort()
     }
@@ -610,7 +610,7 @@ export class Loop {
       this.abortSteer(key, agent.id, q.now)
       // Cards the turn is waiting on are declined (never approved) with what the owner said; other plugins close theirs through `onSteer`.
       ctx.approvals.steer(agent.id, { id: q.messageId, text: q.text }, key) // the main turn's own cards only; a worker's, routine's or hook's keep waiting
-      this.onSteer(agent, active!.turnAt, q)
+      this.onSteer(agent, active!.turnAt, q, key)
       this.noteMode(q.messageId, 'steered')
       return { dispatched: true, mode: 'steered' }
     }
@@ -667,12 +667,14 @@ export class Loop {
     if (cut && !cut.signal.aborted) { cut.abort(); this.ctx.audit.log('steer_interrupt', agentId, { sessionId, own: true }) }
     else this.cutPending.add(sessionId)
   }
+  /** A queued message left the run without being read: with no steer waiting any more, tools stop seeing one (steerPending/cutPending would stay set to the turn's end). */
+  private steerGone(run: Run): void { if (!run.queue.some((q) => q.steer)) this.steerRead(run.sid) }
   /** The steer was read (or can no longer be): tool calls starting later run normally again. */
   private steerRead(sessionId: string): void { this.steerPending.delete(sessionId); this.cutPending.delete(sessionId) }
 
-  private onSteer(agent: Agent, since: number, q?: { messageId: string; text: string }): void {
+  private onSteer(agent: Agent, since: number, q: { messageId: string; text: string } | undefined, sessionId: string): void {
     for (const m of this.ctx.plugins.list()) {
-      try { m.onSteer?.(this.ctx, { agentId: agent.id, sessionId: agent.currentSessionId, since, messageId: q?.messageId, text: q?.text }) } catch (e) { log.error('plugin', `[plugin ${m.id}] onSteer failed: ${errMsg(e)}`) }
+      try { m.onSteer?.(this.ctx, { agentId: agent.id, sessionId, since, messageId: q?.messageId, text: q?.text }) } catch (e) { log.error('plugin', `[plugin ${m.id}] onSteer failed: ${errMsg(e)}`) }
     }
   }
 
@@ -881,6 +883,7 @@ export class Loop {
         this.unsteer(waiting)
         this.release(waiting)
         this.ctx.tx.update(messageId, { withdrawn: true, queued: false, steering: false })
+        this.steerGone(run)
         this.save(agentId) // queue:<agentId> in kv drops it too
         this.changed(agentId)
         return true
@@ -891,7 +894,7 @@ export class Loop {
       }
       const q = run.queue.splice(i, 1)[0]!
       this.save(agentId)
-      if (action === 'cancel') { this.unsent(q); this.changed(agentId); return true }
+      if (action === 'cancel') { this.ctx.approvals.withdrawSteer(agentId, messageId); this.unsent(q); this.steerGone(run); this.changed(agentId); return true }
       this.release(q)
       q.steer = true
       q.now = true // "Send now": it cuts the step in flight too
@@ -914,7 +917,7 @@ export class Loop {
         if (!q.steer) { q.held = false; q.steer = true; this.ctx.tx.update(q.messageId, { queued: false, steering: true }) }
         q.now = true
         this.ctx.approvals.steer(agentId, { id: q.messageId, text: q.text }, run.sid)
-        this.onSteer(agent, run.turnAt, q)
+        this.onSteer(agent, run.turnAt, q, run.sid)
       }
       if (!hit.length) continue
       n += hit.length
@@ -1187,16 +1190,18 @@ export class Loop {
           }
         } finally {
           run.abort.signal.removeEventListener('abort', link)
-          this.steerRead(sid)
+          if (!detached()) this.steerRead(sid) // a detached run's flags belong to the newer run
           if (run.turn) this.answering(agentId, run.turn.messageId, false)
           run.current = run.turn = run.turnStartLen = run.turnQ = undefined
           run.waited = true
-          this.flushMerges(run)
+          if (!detached()) this.flushMerges(run)
           if (!detached()) ctx.settings.setTurnModel(agentId, sid, null)
         }
       }
     } finally {
-      this.flushMerges(run)
+      // L10: a detached run's held side exchanges go to the newer run, which appends them at a turn boundary; writing them now could land between a tool_use and its tool_result.
+      if (detached()) this.runs.get(run.sid)!.merges.push(...run.merges.splice(0))
+      else this.flushMerges(run)
       // L10: a run that was detached (a tool ignored its abort) must not touch what the Bot's newer run owns.
       if (!detached()) {
         ctx.settings.setTurnModel(agentId, run.sid, null)
@@ -1694,6 +1699,9 @@ export class Loop {
         return carry + finalText
       }
       if (!uses.length) {
+        // The owner spoke while this reply was being written: it reads that message before any nudge (a nudge would send the model on with the old plan).
+        const late = signal.aborted ? undefined : await o.steer?.() // a stopped turn leaves a steered message queued (as below): it runs as the next turn
+        if (late?.length) { this.put(signal, t.mSessionId, { role: 'user', content: late }); continue }
         // Gave up with routes untried: send it back, bounded by persistence.
         if (!quiet && (source === 'user' || source === 'task') && !lastRound && guard.denied === 0 && guard.giveUps < GIVEUP_CONTINUES[persistence] && givesUp(finalText)) {
           const untried = untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used)
@@ -1728,11 +1736,7 @@ export class Loop {
             continue
           }
         }
-        // The owner spoke while this reply was being written: keep the turn going with it rather than ending behind it.
-        const late = signal.aborted ? undefined : await o.steer?.() // a stopped turn leaves a steered message queued (as below): it runs as the next turn
-        if (!late?.length) return carry + finalText
-        this.put(signal, t.mSessionId, { role: 'user', content: late })
-        continue
+        return carry + finalText
       }
       if (lastRound) {
         // The model ignored tool_choice none: answer its calls so the history stays valid, then give up.
@@ -1766,7 +1770,7 @@ export class Loop {
 
       // H2: corrective ladder per call (note, then not run, then halt); streaks count rounds, not calls inside one parallel round.
       const sigOf = (u: ToolUse) => `${u.name}:${canon(u.input)}`
-      const stuck = guard.stuck.plan(uses.map((u) => ({ name: u.name, sig: sigOf(u), poll: !!snap.defs.find((d) => d.name === u.name)?.poll })))
+      const stuck = guard.stuck.plan(uses.map((u) => ({ name: u.name, sig: sigOf(u), poll: !!snap.defs.find((d) => d.name === u.name)?.poll })), maxRounds)
       const stuckEvent = (kind: StuckKind, action: 'note' | 'block' | 'halt', tool: string) => ctx.trace.event({ type: 'stuck', kind, action, tool, turnId: guard.turnId })
       if (stuck.halt) {
         const results = uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Stopped: repeated action' }))
@@ -1774,7 +1778,7 @@ export class Loop {
         end.reason = 'loop_detected'
         stuckEvent(stuck.halt.kind, 'halt', stuck.halt.tool)
         const hu = uses.find((u) => u.name === stuck.halt!.tool) ?? uses[0]!
-        return this.halt(o, 'Stopped: the Bot repeated the same action', 'loop_detected', { tool: hu.name, input: hu.input }, finalText)
+        return this.halt(o, stuck.halt.kind === 'per_tool_cap' ? `Stopped: the Bot called ${hu.name} too many times in one run. Say "continue" and I'll pick up from here.` : 'Stopped: the Bot repeated the same action', 'loop_detected', { tool: hu.name, input: hu.input }, finalText)
       }
 
       // P5: calls in one round run concurrently, so a round that reads untrusted content taints the outbound calls beside it too.
@@ -1804,7 +1808,8 @@ export class Loop {
         saveManifest(ctx, t.tSessionId, manifest)
       }
       // A tool that ends the turn (pass): keep the history alternating and stop without another model round.
-      if (uses.some((u) => snap.defs.find((d) => d.name === u.name)?.endsTurn && !results.find((r) => r.tool_use_id === u.id)?.is_error)) {
+      // (a steer taken at this boundary is unanswered: another model round reads it first)
+      if (!steers.length && uses.some((u) => snap.defs.find((d) => d.name === u.name)?.endsTurn && !results.find((r) => r.tool_use_id === u.id)?.is_error)) {
         end.reason = 'ends_turn'
         this.put(signal, t.mSessionId, { role: 'assistant', content: [{ type: 'text', text: '(done)' }] as never })
         return ''
@@ -1818,7 +1823,7 @@ export class Loop {
         return this.halt(o, `This ${source === 'routine' ? 'routine' : 'background run'} stopped because ${guard.expiredCards} approval cards went unanswered, so the rest didn't run. Approve it next time or tell the Bot how to proceed.`, 'denials_stop', { expired: guard.expiredCards }, finalText)
       }
       // H3: 3 consecutive / 10 total denials (unattended runs: 3 in total, E23) stop the run.
-      if ((guard.consecutiveDenied >= 3 || guard.denied >= (source === 'user' ? 10 : 3)) && !signal.aborted) {
+      if ((guard.consecutiveDenied >= 3 || guard.denied >= (source === 'user' ? 10 : 3)) && !signal.aborted && !steers.length) {
         end.reason = 'denials_stop'
         return this.halt(o, source === 'user' ? 'Stopped after repeated denials — tell the Bot how you\'d like to proceed.' : `This ${source === 'routine' ? 'routine' : 'background run'} stopped because an approval card was denied or unanswered, so the rest didn't run. Approve it next time or tell the Bot how to proceed.`, 'denials_stop', { denied: guard.denied }, finalText)
       }
