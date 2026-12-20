@@ -82,7 +82,7 @@ export function enqueueSSE(write: (event: string, data: string) => Promise<unkno
   }
   const enqueue = (run: () => Promise<unknown>, size: number): Promise<void> => {
     if (closed) return Promise.resolve()
-    if (frames + 1 > maxFrames || bytes + size > maxBytes) { close('overflow'); return Promise.resolve() }
+    if (frames + 1 > maxFrames || (frames > 0 && bytes + size > maxBytes)) { close('overflow'); return Promise.resolve() } // an empty queue always takes one frame, however big: closing would only make the client re-ask for the same thing
     return new Promise<void>((done) => { queue.push({ run, bytes: size, done }); bytes += size; frames++; void pump() })
   }
   const send = ((event: string, data: unknown) => {
@@ -99,7 +99,7 @@ export function enqueueSSE(write: (event: string, data: string) => Promise<unkno
     if (closed) return
     const cur = payload
     const it: Item = { run: () => { const f = encode(cur); if (!f) return Promise.resolve(); let body: string; try { body = JSON.stringify(f[1]) } catch { return Promise.resolve() } return write(f[0], body) }, bytes: size, done: () => {}, key }
-    if (frames + 1 > maxFrames || bytes + size > maxBytes) { close('overflow'); return }
+    if (frames + 1 > maxFrames || (frames > 0 && bytes + size > maxBytes)) { close('overflow'); return }
     keyed.set(key, it)
     queue.push(it); bytes += size; frames++; void pump()
   }
@@ -115,12 +115,13 @@ const DELTA_MEMORY = 64
  * delta for an entry whose only change is an appended string field, relative to the last full state THIS connection wrote.
  * A first sight, replay, or any other change goes out as the ordinary full frame, so non-opted clients see exactly the old frames.
  */
-export function entrySender(send: Sender, delta: boolean): (e: Entry) => void {
+export function entrySender(send: Sender, delta: boolean): (e: Entry, replay?: boolean) => void {
   const held = new Map<string, Entry>() // what the client has after everything written so far
   const remember = (e: Entry) => { held.delete(e.entryId); held.set(e.entryId, e); if (held.size > DELTA_MEMORY) held.delete(held.keys().next().value!) }
-  return (e) => {
+  return (e, replay) => {
     let size = 256
     for (const v of Object.values(e.body as unknown as Record<string, unknown>)) if (typeof v === 'string') size += v.length
+    if (replay) size = 0 // replay is a bounded burst of rows already in memory, written before anything can drain: counting it against the byte budget closed the stream before one frame went out, forever
     send.latest(`entry:${e.entryId}`, e, size, (latest) => {
       const prev = delta ? held.get(latest.entryId) : undefined
       const d = prev && diffEntry(prev, latest)

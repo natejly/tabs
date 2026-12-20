@@ -6,7 +6,7 @@ import { embedServer, LlamaEmbedder, llamaInfo } from '../retrieval/llama.js'
 import type { LocalRuntime } from '../../slots.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError } from '../../util.js'
-import { tierModel } from '../../providers/models.js'
+import { isCliChat } from '../../providers/models.js'
 import type { PluginManifest } from '../types.js'
 import {
   baseFor, cachedStatus, chatAt, detectRuntime, discoverLocal, embedAt, listAt, localQuickReady,
@@ -145,6 +145,11 @@ export async function listedLocal(ctx: Ctx, fresh = false): Promise<LocalModel[]
   return models
 }
 
+/** A model a running server really listed (cached by the poll), for the low-tier fallback: a made-up id such as `local:default` is a 404 on Ollama. */
+const firstListedLocal = (ctx: Ctx): string | undefined => listed.get(ctx)?.models[0]?.id
+/** Test hook: seed the listing cache. */
+export const setListedForTest = (ctx: Ctx, models: LocalModel[]): void => { listed.set(ctx, { at: Date.now(), models }) }
+
 function statusFor(ctx: Ctx, id: RuntimeId) {
   const row = runtimeRows(ctx).find((r) => r.id === id)!
   const ok = id === 'openai-compat' || row.running || (id === 'llama' && row.installed)
@@ -183,7 +188,7 @@ const local: PluginManifest = {
     const timer = setInterval(poll, 30_000); timer.unref()
     void import('../chatgpt/session.js').then(({ readFlag }) => {
       if (dead) return
-      ctx.settings.lowFallback = (p) => (p === 'claude-cli' || p === 'opencode' || (p === 'openai' && readFlag(ctx).status === 'connected') || !localChatReady(ctx) ? undefined : tierModel('local', 'low'))
+      ctx.settings.lowFallback = (p) => (p === 'claude-cli' || p === 'opencode' || isCliChat(p) || (p === 'openai' && readFlag(ctx).status === 'connected') || !localChatReady(ctx) ? undefined : firstListedLocal(ctx))
     })
     return () => { dead = true; clearInterval(timer); ctx.settings.lowFallback = undefined }
   },

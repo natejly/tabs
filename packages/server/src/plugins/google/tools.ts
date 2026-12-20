@@ -52,6 +52,8 @@ const card = (c: GC, type: string, w: { data: unknown; fallback: string }): void
 }
 const from = (a?: Account): string => (a ? ` (From: ${a.email})` : '')
 const fromLine = (a?: Account): string => (a ? `From: ${a.email}\n` : '')
+/** A Drive query shape (`name contains 'x'`, `mimeType = '...'`, `'id' in parents`); a plain phrase is not one. */
+const DRIVE_QUERY = /\b\w+\s+(contains|=|!=|<|>)\s*'|'[^']*'\s+in\s+parents/i
 const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length))) as T
 
 /** Binary docs (PDF, DOCX, XLSX, XLS, CSV, text) go through the same extraction as composer uploads; the Bot gets text, never a base64 blob. */
@@ -370,8 +372,8 @@ const calendarTools: GTool[] = [
         summary: opt(i.title),
         start: opt(i.start) ? when(c.ctx, i.start as string) : undefined,
         end: opt(i.end) ? when(c.ctx, i.end as string) : undefined,
-        attendees: Array.isArray(i.attendees) ? strs(i.attendees).map((email) => ({ email })) : undefined,
-        location: opt(i.location), description: opt(i.description),
+        ...(Array.isArray(i.attendees) ? { attendees: strs(i.attendees).map((email) => ({ email })) } : {}), // [] removes every guest
+        ...(typeof i.location === 'string' ? { location: i.location } : {}), ...(typeof i.description === 'string' ? { description: i.description } : {}), // "" clears the field
         ...(i.meet === true ? { conferenceData: { createRequest: { ...MEET.conferenceData.createRequest, requestId: randomUUID() } } } : {}),
       })
       const e: Ev = await c.g(`${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`, { method: 'PATCH', query: { sendUpdates: 'none', ...(i.meet === true ? { conferenceDataVersion: 1 } : {}) }, body })
@@ -499,7 +501,7 @@ const docTools: GTool[] = [
     summary: (i) => `Search Drive: ${i.query}`,
     async run(i, c) {
       const q = str(i.query, 'query')
-      const r = await c.g(`${DRIVE}/files`, { query: { q: /\b(contains|=|in parents)\b/.test(q) ? q : `fullText contains '${esc(q)}' and trashed = false`, pageSize: LIST_CAP, fields: 'files(id,name,mimeType,modifiedTime,webViewLink)' } })
+      const r = await c.g(`${DRIVE}/files`, { query: { q: DRIVE_QUERY.test(q) ? q : `fullText contains '${esc(q)}' and trashed = false`, pageSize: LIST_CAP, fields: 'files(id,name,mimeType,modifiedTime,webViewLink)' } })
       return out(((r.files ?? []) as object[]).slice(0, LIST_CAP))
     },
   },

@@ -139,6 +139,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const ip = clientKey(c)
     const p = pairing(ctx)
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
+    if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return c.json({ error: 'Send JSON' }, 415) // text/plain is a no-preflight "simple" request any web page can fire
     const b = completeBody.parse(await c.req.json())
     const replay = p.replayOf(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip })
     if (replay) {
