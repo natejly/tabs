@@ -8,7 +8,7 @@ import type { PluginManifest } from '../types.js'
 import { cancelAllTyped, cancelNotice } from './cancelall.js'
 import { botMessageTools } from './botmsg.js'
 import { backfillIdentity, botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
-import { completeExchange, exchanges, mutedPairs, pruneExchanges, setMuted } from './exchange.js'
+import { completeExchange, exchanges, mutedPairs, patchExchange, pruneExchanges, setMuted } from './exchange.js'
 
 const roleOf = (a: { role?: string; instructions: string }) => (a.role || a.instructions.split('\n').find((l) => l.trim()) || '').slice(0, 80)
 
@@ -36,6 +36,10 @@ const agents: PluginManifest = {
       ...(crews.length ? ['Crews you can message_bot:', ...crews.map((c) => `- ${c.name} [${c.id}]: ${c.memberIds.map((m) => ctx.agents.get(m)?.name).filter(Boolean).join(', ')}`)] : []),
     ].join('\n')
   },
+  onInterrupt: (ctx, t) => {
+    const me = ctx.agents.get(t.agentId)
+    if (me) for (const f of t.dropped ?? []) completeExchange(ctx, f, { id: me.id, name: me.name }, '') // a message the Stop dropped from the queue: tell its sender
+  },
   turnDone: (ctx, e) => {
     if (!e.from) return
     const me = ctx.agents.get(e.agentId)
@@ -45,6 +49,8 @@ const agents: PluginManifest = {
   // An id that is unknown but not in the gone set (an uninstalled app, a typo) is left alone and logged: dropping it silently would lose the owner's choice. An owner-made skill that happens to be called coding is left alone.
   migrate: (ctx) => {
     migrateIdentity(ctx); pruneExchanges(ctx)
+    // An ask_bot exchange's id is its task's: a restart ended the task, and its closing patch lived in the dead promise chain.
+    for (const x of exchanges(ctx).list()) if (x.kind === 'ask' && x.status === 'thinking' && ctx.tasks.get(x.id)?.status !== 'running') patchExchange(ctx, x.id, { status: 'failed', note: 'The server restarted before it answered.', repliedAt: Date.now() })
     // Plugin ids are never reused. Not listed: chromectl (boathouse-browser's migrate turns it into that plugin) and deck (core/sections turns it into genui).
     const gone = new Set(['cursor', 'codex', 'coding', 'opencode', 'cursor-engine', 'acp-engine', 'voice', 'botintro', 'profile', 'sections'])
     const mine = ctx.skills.get('coding')?.source
