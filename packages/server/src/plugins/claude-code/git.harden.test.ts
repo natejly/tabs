@@ -157,3 +157,16 @@ test('filter drivers a repo names never run for reset, worktree add, diff or og 
   await git(dir, ['worktree', 'add', '-b', 'wt', path.join(tmp('bh-hg-wt-'), 'w'), 'HEAD'])
   assert.deepEqual(ran(), [])
 })
+
+test('filter drivers a repo names never run for og add and commit, even when required', async () => {
+  const dir = tmp('bh-hg-add-'), marks = tmp('bh-hg-am-')
+  const script = (n: string) => { const f = path.join(marks, `${n}.sh`); fs.writeFileSync(f, `#!/bin/sh\ntouch "${marks}/${n}.ran"\ncat\n`, { mode: 0o755 }); return f }
+  sh(dir, 'init', '-q', '-b', 'main')
+  fs.writeFileSync(path.join(dir, '.gitattributes'), '* filter=evil\n'); fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n')
+  for (const k of ['smudge', 'clean', 'process']) sh(dir, 'config', `filter.evil.${k}`, script(k))
+  sh(dir, 'config', 'filter.evil.required', 'true')
+  await og(dir, ['add', '--', 'b.txt'])
+  await og(dir, ['commit', '--no-verify', '-m', 'x', '--', 'b.txt'], { hooks: false })
+  assert.deepEqual(['smudge', 'clean', 'process'].filter((n) => fs.existsSync(path.join(marks, `${n}.ran`))), [])
+  assert.equal(sh(dir, 'show', 'HEAD:b.txt'), 'one\n')
+})
