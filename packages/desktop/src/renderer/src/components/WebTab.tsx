@@ -529,7 +529,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, appearance, zoom: zoom?.percent ?? 100, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, appearance, zoom])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
   const toggleMute = useCallback(() => { try { const m = !wv.current!.isAudioMuted(); wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
-  useEffect(() => { setTabLive(tab.id, { loading, audible, muted, crashed, mute: toggleMute }) }, [tab.id, loading, audible, muted, crashed, toggleMute])
+  useEffect(() => { setTabLive(tab.id, { loading, audible, muted, crashed, mute: toggleMute, guest: guestId }) }, [tab.id, loading, audible, muted, crashed, toggleMute])
   useEffect(() => () => setTabLive(tab.id, null), [tab.id])
   useEffect(() => () => setWebBar(tab.id, null), [tab.id])
   const label = sharedLabel(shared, bot?.id)

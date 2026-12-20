@@ -289,6 +289,23 @@ export function webNavList(guestId: number): { entries: { title: string; url: st
   const h = ownerGuest(guestId)?.navigationHistory
   return h ? { entries: h.getAllEntries().map((e) => ({ title: e.title, url: e.url })), index: h.getActiveIndex() } : { entries: [], index: 0 }
 }
+/** What the tab hover card shows beyond the title: the page's memory (its renderer process, MB) and a small preview picture (data URL), kept 20 s per tab so sweeping across tabs does not capture each time. */
+const previews = new Map<number, { at: number; url: string | null }>()
+export async function webHoverInfo(guestId: number): Promise<{ memoryMb?: number; preview?: string }> {
+  const wc = ownerGuest(guestId)
+  if (!wc) return {}
+  const pid = wc.getOSProcessId()
+  const m = app.getAppMetrics().find((x) => x.pid === pid)?.memory
+  const memoryMb = m ? Math.round(m.workingSetSize / 1024) : undefined // KB -> MB
+  let hit = previews.get(guestId)
+  if (!hit || Date.now() - hit.at > 20_000) {
+    let url: string | null = null
+    try { const img = await wc.capturePage(); if (!img.isEmpty()) url = img.resize({ width: 256, quality: 'good' }).toDataURL() } catch { /* a page that is not showing cannot be captured */ }
+    hit = { at: Date.now(), url }; previews.set(guestId, hit)
+    if (previews.size > 40) previews.delete(previews.keys().next().value!)
+  }
+  return { memoryMb, preview: hit.url ?? undefined }
+}
 /** Saved captures older than this are deleted on the next capture (a fixed retention). */
 const CAPTURE_DAYS = 30
 /** The camera button: the whole page as a PNG in <data>/browser-artifacts, the path back (null when the page cannot be captured). */
