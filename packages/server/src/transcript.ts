@@ -349,7 +349,7 @@ export class Messages {
    * If the session ends with unanswered tool_use blocks (crash/restart), answer them so the next request is valid.
    * `known` may supply the real result of a tool that finished before the crash (P6: never re-run it).
    */
-  repair(sessionId: string, known?: (toolUseId: string) => { content: string; isError: boolean } | undefined, why = 'Interrupted before the tool finished.'): void {
+  repair(sessionId: string, known?: (toolUseId: string) => { content: string; isError: boolean } | undefined, why = 'Interrupted before the tool reported back. The call may have run partly or fully; check before repeating it.'): void {
     const last = this.last(sessionId)
     if (last?.role !== 'assistant' || !Array.isArray(last.content)) return
     const uses = last.content.filter((b) => b.type === 'tool_use')
