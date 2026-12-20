@@ -10,8 +10,10 @@ import { listFiles, load, sniff, markSent, readCapped, readFileRef, remove, reso
 import { randomUUID } from 'node:crypto'
 import { claimGoal, cleanGoal, endGoal, goalDelivered, goalLine } from './goal.js'
 import { fitImage } from './imagefit.js'
-import { engineOptions, sessionContext } from './handoff.js'
+import { engineOptions, sessionContext, snapshotContext } from './handoff.js'
 import { mentionTail, recentPrs } from './mentionctx.js'
+import { machineLabels, machineRows, projectRows } from './mentionlists.js'
+import { peerEvents, peerOwning, peerSessions } from './peers.js'
 import { compactOnReturn } from './idlecompact.js'
 import { idleSinceOf, liveRec, note, ownerSend, save, steer } from './runner.js'
 import { sessions, type Rec } from './store.js'
@@ -22,7 +24,7 @@ const SEEN = 'See what I attached.'
 /** Same repo; scratch sessions all share one repo id, so they must also be the same Bot's or the same folder. */
 export const mentionable = (s: Rec, o: Rec): boolean => o.repoId === s.repoId && (s.repoId !== SCRATCH_REPO || o.agentId === s.agentId || o.cwd === s.cwd)
 
-export interface SendBody { text: string; steer?: boolean; attachments?: string[]; files?: string[]; /** `@session` mentions: other sessions of this repo whose record rides this message as context. */ sessions?: string[]; models?: string[]; prs?: number[] }
+export interface SendBody { text: string; steer?: boolean; attachments?: string[]; files?: string[]; /** `@session` mentions: other sessions of this repo whose record rides this message as context. */ sessions?: string[]; models?: string[]; prs?: number[]; machines?: string[] }
 /** The owner's message with its files: ids resolved, @file paths read (each checked), shaped for the session's engine, then sent. The files are marked sent only once the message is on its way. */
 export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ queued: boolean }> {
   const items = await resolve(ctx, s.id, b.attachments ?? [])
@@ -31,6 +33,18 @@ export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ qu
   for (const f of (b.files ?? []).slice(0, L.fileRefs)) files.push(far ? await remoteFileRef(ctx, s, f) : await readFileRef(s.cwd, f))
   let extra: Extra | undefined = assemble(s.engine, items, files)
   for (const id of new Set(b.sessions ?? [])) { // the owner's own other sessions of the same repo, never this one
+    const peer = sessions(ctx).get(id) ? undefined : await peerOwning(ctx, id)
+    if (peer) { // another server's session: a snapshot of its stored record rides the message, and the record is untrusted there as much as here
+      const evs = await peerEvents(ctx, peer, id)
+      const row = (await peerSessions(ctx)).find((x) => x.id === id)
+      if (!evs || !row) throw new HttpError(404, `${peer.name} could not be reached, so that session cannot be attached.`)
+      const r = liveRec(ctx, s.id) ?? s
+      r.tainted = true
+      r.taintSources = [...new Set([...(r.taintSources ?? []), 'session-mention'])]
+      save(ctx, r)
+      extra = { blocks: [], refs: [], ...extra, tail: `${extra?.tail ?? ''}\n\n${snapshotContext(row.title, row.prompt ?? '', evs)}` }
+      continue
+    }
     const o = sessions(ctx).get(id)
     if (!o || o.id === s.id || !mentionable(s, o)) throw new HttpError(404, 'That session is not one of this repo\'s sessions.')
     if (o.tainted) { // the record carries what that session read: this one is as untrusted as it is (mirrors handoff's fresh())
@@ -41,7 +55,7 @@ export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ qu
     }
     extra = { blocks: [], refs: [], ...extra, tail: `${extra?.tail ?? ''}\n\n${await sessionContext(ctx, o)}` }
   }
-  const named = mentionTail(b.models, b.prs)
+  const named = mentionTail(b.models, b.prs, machineLabels(ctx, b.machines))
   if (named) extra = { blocks: [], refs: [], ...extra, tail: `${extra?.tail ?? ''}\n\n${named}` }
   const say = b.text.trim() || SEEN
   const cur = liveRec(ctx, s.id) ?? s
@@ -117,10 +131,13 @@ export function attachRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const s = get(c.req.param('id'))
     const q = (c.req.query('q') ?? '').slice(0, 200)
+    const agent = (c.req.query('agent') ?? '').slice(0, 80) // a pasted boathouse://chat/<id> link: that Bot's sessions, newest first
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)
-    const others = sessions(ctx).list().filter((o) => o.id !== s.id && mentionable(s, o) && words.every((w) => o.title.toLowerCase().includes(w))).sort((a, b) => b.createdAt - a.createdAt).slice(0, 6)
+    const others = sessions(ctx).list().filter((o) => o.id !== s.id && mentionable(s, o) && (agent ? o.agentId === agent : words.every((w) => o.title.toLowerCase().includes(w)))).sort((a, b) => b.createdAt - a.createdAt).slice(0, 6)
     const models = (await engineOptions(ctx).catch(() => [])).flatMap((e) => e.models.map((m) => ({ id: m.id, label: m.label, engine: e.id }))).filter((m) => words.every((w) => `${m.id} ${m.label}`.toLowerCase().includes(w))).slice(0, 6)
-    return c.json({ models, files: await (onOtherComputer(ctx, s) ? remoteRepoFiles(ctx, s.machineId!, s.cwd, q) : listFiles(s.cwd, q)).catch(() => []), sessions: others.map((o) => ({ id: o.id, title: o.title.slice(0, 120), engine: o.engine ?? 'claude-code' })) })
+    const projects = projectRows(ctx, q), machines = machineRows(ctx, q)
+    const far = onOtherComputer(ctx, s) ? [] : words.length ? (await peerSessions(ctx).catch(() => [])).filter((o) => words.every((w) => o.title.toLowerCase().includes(w))).slice(0, 3) : []
+    return c.json({ models, projects, machines, files: await (onOtherComputer(ctx, s) ? remoteRepoFiles(ctx, s.machineId!, s.cwd, q) : listFiles(s.cwd, q)).catch(() => []), sessions: [...others.map((o) => ({ id: o.id, title: o.title.slice(0, 120), engine: o.engine ?? 'claude-code' })), ...far.map((o) => ({ id: o.id, title: o.title.slice(0, 120), engine: o.engine ?? 'claude-code', snapshot: o.peer?.label ?? 'another server' }))] })
   })
   app.get(`${B}/open-prs`, async (c) => { // (not `/prs`, which routes.prs.ts owns for linked PRs) the `#` list: open PRs of this repo, GitHub only
     const no = denyNonOwner(c); if (no) return no

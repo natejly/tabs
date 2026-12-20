@@ -7,6 +7,8 @@ import { Badges } from './Badges'
 import { pullsApi, type ActBody, type Detail, type Method, type PullsConfig, type TimelineItem } from './api'
 import { mergeRisk } from './model'
 import { PrCheckoutDialog, HandoffMenu } from './PrCheckout'
+import { PrArtifacts } from './PrArtifacts'
+import { PrStack } from './PrStack'
 import { PrFiles, headMoved, prRef, quickApprove } from './PrReview'
 import { fixChecks, resolveConflicts } from './handoff'
 
@@ -58,13 +60,13 @@ function Item({ it, pr, onReact, onEdit }: { it: TimelineItem; pr: ReturnType<ty
 }
 
 /** One pull request: summary (description, labels, reviewers, checks, change breakdown, comments), timeline, and owner-press actions. */
-export function PrDetailView({ url, back, toast }: { url: string; back(): void; toast(m: string): void }) {
+export function PrDetailView({ url, back, toast, go }: { url: string; back(): void; toast(m: string): void; go?(url: string): void }) {
   const [d, setD] = useState<Detail | null>(null)
   const [cfg, setCfg] = useState<PullsConfig | null>(null)
   const [method, setMethod] = useState<Method>('squash')
   const [delBranch, setDelBranch] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [tab, setTab] = useState<'summary' | 'files' | 'timeline'>('summary')
+  const [tab, setTab] = useState<'summary' | 'files' | 'timeline' | 'artifacts'>('summary')
   const [newest, setNewest] = useState(true)
   const [showBots, setShowBots] = useState(true)
   const [showResolved, setShowResolved] = useState(false)
@@ -149,6 +151,7 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
         <MenuTrigger label="More actions" items={menu}>{(p) => <Button size="sm" variant="secondary" {...p}>More</Button>}</MenuTrigger>
       </div>
       <div className="pr-meta">{d.repo}: {d.head} into {d.base} by {d.author}{d.autoMerge ? ' - auto-merge is on' : ''}{d.mergeState && d.mergeState !== 'clean' ? ` - ${d.mergeState}` : ''}</div>
+      {!d.host && <PrStack d={d} method={method} go={go} toast={toast} onDone={() => void load()} />}
       {open && (
         <div className="pr-bar">
           <Select label="Merge method" value={method} options={METHODS} onChange={(v) => setMethod(v as Method)} />
@@ -163,9 +166,9 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
         </div>
       )}
       {d.state === 'closed' && <div className="pr-bar"><Button size="sm" variant="secondary" disabled={busy} onClick={() => setComment('reopen')}>Reopen</Button></div>}
-      <SegmentedControl label="View" value={tab} options={[{ value: 'summary', label: 'Summary' }, { value: 'files', label: 'Files changed' }, { value: 'timeline', label: 'Timeline' }]} onChange={setTab} />
+      <SegmentedControl label="View" value={tab} options={[{ value: 'summary', label: 'Summary' }, { value: 'files', label: 'Files changed' }, { value: 'timeline', label: 'Timeline' }, { value: 'artifacts', label: 'Artifacts' }]} onChange={setTab} />
       <div className="pr-body">
-        {tab === 'files' ? <PrFiles d={d} toast={toast} onSubmitted={() => void load()} /> : tab === 'summary' ? (
+        {tab === 'files' ? <PrFiles d={d} toast={toast} onSubmitted={() => void load()} /> : tab === 'artifacts' ? <PrArtifacts url={url} sha={d.sha} /> : tab === 'summary' ? (
           <>
             {editing ? (
               <div className="pr-edit">

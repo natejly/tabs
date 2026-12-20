@@ -4,6 +4,7 @@ import type { Forge, PrLookup, RuleResult } from './types.js'
 /** The only tea invocations the server can make. The change request is found by filtering the repo's list locally, so no URL, number or branch ever reaches argv. */
 export const tea = cliFor('tea', [
   ['--version'], ['login', 'list', '--output', 'json'],
+  ['pulls', 'list', '--state', 'open', '--fields', 'index,title', '--output', 'json', '--limit', '40'],
   ['pulls', 'list', '--state', 'all', '--fields', 'index,state,head,url,title', '--output', 'json', '--limit', '100'],
   ['pulls', 'list', '--state', 'all', '--fields', 'index,state,head,url,title,mergeable,comments', '--output', 'json', '--limit', '100'],
   ['pulls', 'merge', (a) => /^\d{1,9}$/.test(a), '--style', (a) => ['merge', 'rebase', 'squash'].includes(a)],
@@ -37,6 +38,7 @@ export const forgejo: Forge = {
       if (h ? !hosts.includes(h) : !hosts.length) return `tea has no login for ${h ?? 'any server'}. ${add}`
     } catch { return `tea is not signed in${h ? ` to ${h}` : ''}. ${add}` }
   },
+  async list(cwd) { const j = JSON.parse(await tea(['pulls', 'list', '--state', 'open', '--fields', 'index,title', '--output', 'json', '--limit', '40'], cwd)) as TeaPr[]; return (Array.isArray(j) ? j : []).flatMap((x) => (/^\d{1,9}$/.test(String(x.index)) ? [{ number: Number(x.index), title: String(x.title ?? '') }] : [])) },
   async view(ref0, cwd, remote): Promise<PrLookup> {
     if (/^https?:\/\//i.test(ref0)) { try { if (!remote || new URL(ref0).hostname.toLowerCase() !== remote.host) return { ok: false, missing: false, why: 'that link is for a different server' } } catch { return { ok: false, missing: false, why: 'that is not a valid link' } } }
     try {

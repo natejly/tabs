@@ -21,6 +21,7 @@ export const SEARCH_Q = LINES(['query($q:String!){viewer{login} search(query:$q,
 export const DETAIL_FIELDS = 'id,number,title,url,state,isDraft,body,labels,reviewRequests,reviews,comments,commits,statusCheckRollup,mergeable,mergeStateStatus,reviewDecision,headRefName,headRefOid,baseRefName,author,autoMergeRequest,updatedAt,files,additions,deletions,isCrossRepository,maintainerCanModify,reactionGroups'
 export const PREVIEW_FIELDS = 'number,title,url,state,isDraft,author,updatedAt,reviewDecision,statusCheckRollup,additions,deletions'
 export const Q = {
+  autoStack: 'mutation($id:ID!,$m:PullRequestMergeMethod!,$oid:GitObjectID){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:$m,expectedHeadOid:$oid,includeStack:true}){clientMutationId}}',
   revert: 'mutation($id:ID!){revertPullRequest(input:{pullRequestId:$id}){pullRequest{id}}}',
   dequeue: 'mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}',
   react: 'mutation($id:ID!,$c:ReactionContent!){addReaction(input:{subjectId:$id,content:$c}){reaction{content}}}',
@@ -31,6 +32,8 @@ export const Q = {
   editReview: 'mutation($id:ID!,$body:String!){updatePullRequestReviewComment(input:{pullRequestReviewCommentId:$id,body:$body}){pullRequestReviewComment{id}}}',
   editComment: 'mutation($id:ID!,$body:String!){updateIssueComment(input:{id:$id,body:$body}){issueComment{id}}}',
 }
+/** The message GitHub would write for a merge or squash commit, and the head it was built from (Remove agent credits). */
+export const MERGE_MSG_Q = 'query($owner:String!,$name:String!,$number:Int!,$method:PullRequestMergeMethod!){repository(owner:$owner,name:$name){pullRequest(number:$number){isMergeQueueEnabled headRefOid viewerMergeBodyText(mergeType:$method)}}}'
 export const THREADS_Q = LINES(['query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){id headRefOid',
   'reviewThreads(first:100){nodes{id isResolved isOutdated path line startLine originalLine diffSide viewerCanResolve viewerCanUnresolve',
   'comments(first:50){nodes{id author{login} body createdAt url viewerCanUpdate pullRequestReview{state}}}}}}}}'])
@@ -44,8 +47,8 @@ const SHAPES: Pat[][] = [
   ['pr', 'view', url, '--json', DETAIL_FIELDS], ['pr', 'view', url, '--json', PREVIEW_FIELDS],
   ...[false, true].flatMap((del) => [false, true].map((auto): Pat[] => ['pr', 'merge', url, ...(auto ? ['--auto'] : []), method, ...(del ? ['--delete-branch'] : [])])),
   ['pr', 'merge', url, '--disable-auto'],
-  ['pr', 'view', url, '--json', 'title,commits'], // the commit messages a merge or squash commit is built from (Remove agent credits)
-  ...['--merge', '--squash'].flatMap((m) => [false, true].map((del): Pat[] => ['pr', 'merge', url, m, '--body', text(60_000), ...(del ? ['--delete-branch'] : [])])),
+  ['api', 'graphql', '-f', `query=${MERGE_MSG_Q}`, '-f', re(/^owner=[\w.-]+$/), '-f', re(/^name=[\w.-]+$/), '-F', re(/^number=\d{1,9}$/), '-f', (a) => a === 'method=MERGE' || a === 'method=SQUASH'],
+  ...['--merge', '--squash'].flatMap((m) => [false, true].flatMap((auto) => [false, true].map((del): Pat[] => ['pr', 'merge', url, ...(auto ? ['--auto'] : []), m, '--body', text(60_000), '--match-head-commit', re(/^[0-9a-f]{7,64}$/), ...(del ? ['--delete-branch'] : [])]))),
   ['pr', 'ready', url], ['pr', 'ready', url, '--undo'], ['pr', 'update-branch', url], ['pr', 'update-branch', url, '--rebase'],
   ['pr', 'close', url], ['pr', 'close', url, '--comment', text(20_000)], ['pr', 'reopen', url], ['pr', 'reopen', url, '--comment', text(20_000)],
   ['pr', 'edit', url, '--title', text(300)], ['pr', 'edit', url, '--body', (a) => a.length <= 60_000],
@@ -58,7 +61,13 @@ const SHAPES: Pat[][] = [
   ['api', '-X', 'POST', re(/^repos\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d{1,15}\/approve$/)],
   gql(Q.revert, idArg), gql(Q.dequeue, idArg),
   ...[Q.react, Q.unreact].map((q) => gql(q, idArg, (a) => REACTIONS.includes(a.replace(/^c=/, '')) && a.startsWith('c='))),
+  ['api', re(/^repos\/[\w.-]+\/[\w.-]+\/pulls\/\d+\/artifacts\?per_page=5&page=\d{1,3}(&commit_oid=[0-9a-f]{7,64})?$/)], // the artifacts attached to a revision (PR artifacts tab)
   ['pr', 'diff', url],
+  // Stacked pull requests (P109): read the stack, merge it through a layer, poll the merge, arm auto-merge for it.
+  ['api', re(/^repos\/[\w.-]+\/[\w.-]+\/stacks\?pull_request=\d{1,9}$/)],
+  ['api', '-X', 'PUT', re(/^repos\/[\w.-]+\/[\w.-]+\/pulls\/\d{1,9}\/merge-async$/), '-f', (a) => ['merge', 'squash', 'rebase'].some((m) => a === `merge_method=${m}`), '-f', 'merge_action=default', '-f', re(/^sha=[0-9a-f]{7,64}$/)],
+  ['api', re(/^repos\/[\w.-]+\/[\w.-]+\/pulls\/\d{1,9}\/merge-async\/[\w-]{1,80}$/)],
+  gql(Q.autoStack, idArg, re(/^m=(MERGE|SQUASH|REBASE)$/), re(/^oid=[0-9a-f]{7,64}$/)),
   ['api', '-H', 'Accept: application/vnd.github.diff', re(/^repos\/[\w.-]+\/[\w.-]+\/commits\/[0-9a-f]{7,64}$/)], // one commit of the pull request
   ['api', re(/^repos\/[\w.-]+\/[\w.-]+\/pulls\/\d+\/files\?per_page=100&page=\d{1,2}$/)], // the file list, when GitHub refuses the whole diff as too large ['pr', 'view', url, '--json', 'headRefOid'],
   ['api', 'graphql', '-f', `query=${THREADS_Q}`, '-f', re(/^owner=[\w.-]+$/), '-f', re(/^name=[\w.-]+$/), '-F', re(/^number=\d{1,9}$/)],
