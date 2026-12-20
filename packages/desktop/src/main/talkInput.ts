@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { app, type BrowserWindow } from 'electron'
 import { createPttController, PTT_STDIO } from './ptt'
 import { createBinaryResolver } from './sck'
-import { parseWakeLine } from './wake'
+import { createWakeGuard, parseWakeLine } from './wake'
 
 const run = promisify(execFile)
 const SWIFTC = '/usr/bin/swiftc' // fixed path: a PATH entry must not decide what compiles our helper
@@ -43,7 +43,7 @@ function lines(stream: NodeJS.ReadableStream | null, onLine: (s: string) => void
 /** Starts nothing by itself: the fn helper (which asks for Input Monitoring) only while a push-to-talk call is open, the wake listener only when `setWake(true)`. */
 export function startTalkInput(d: { getWindow: () => BrowserWindow | null; shortcut: Shortcuts }) {
   const send = (ch: string, payload: unknown) => { const w = d.getWindow(); if (w && !w.isDestroyed()) w.webContents.send(ch, payload) }
-  if (process.env.BOATHOUSE_E2E === '1' || process.platform !== 'darwin') return { mode: (): 'fn' | 'shortcut' => 'shortcut', setPtt(_on: boolean) {}, setWake(_on: boolean) {}, stop() {} }
+  if (process.env.BOATHOUSE_E2E === '1' || process.platform !== 'darwin') return { mode: (): 'fn' | 'shortcut' => 'shortcut', setPtt(_on: boolean) {}, setWake(_on: boolean) {}, setBlocked(_on: boolean) {}, stop() {} }
   const pttBins = resolver('boathouse-ptt', 'ptt', 'Push-to-talk needs the fn helper, and swiftc was not found. Use the fallback shortcut.', 'Could not build the boathouse-ptt helper.')
   // A real app bundle: TCC reads its Info.plist. A bare binary is blamed on the parent app and aborts without a speech-usage string.
   const wakeExe = 'boathouse-wake.app/Contents/MacOS/boathouse-wake'
@@ -83,7 +83,7 @@ export function startTalkInput(d: { getWindow: () => BrowserWindow | null; short
       const ev = parseWakeLine(line)
       if (!ev) return
       if (ev.kind === 'armed') { wakeArmed = true; send('talk:wake-state', { armed: true }) }
-      if (ev.kind === 'wake') send('talk:wake', true)
+      if (ev.kind === 'wake' && guard.heard()) send('talk:wake', true)
       if (ev.kind === 'need') {
         wakeArmed = false
         send('talk:wake-state', { armed: false, reason: ev.why === 'mic' ? 'The wake phrase needs the microphone. Allow it in System Settings, then turn this on again.'
@@ -93,11 +93,14 @@ export function startTalkInput(d: { getWindow: () => BrowserWindow | null; short
     })
     child.once('exit', () => { if (wakeChild === child) { wakeChild = null; wakeArmed = false; send('talk:wake-state', { armed: false }) } })
   }
+  const guard = createWakeGuard({ start: () => void startWake(), stop: stopWake })
   const stopPtt = () => { ptt.stop(); stopChild(pttChild); pttChild = null }
   return {
     mode: () => ptt.mode(),
     setPtt(on: boolean) { wantPtt = on; if (on) void startPtt(); else stopPtt() },
-    setWake(on: boolean) { if (on) void startWake(); else stopWake() },
+    setWake(on: boolean) { guard.want(on) },
+    /** Locked, asleep or halted: the wake helper stops and a phrase is ignored until this is false again. */
+    setBlocked(on: boolean) { guard.block(on) },
     stop() { closed = true; stopPtt(); stopWake() },
   }
 }
