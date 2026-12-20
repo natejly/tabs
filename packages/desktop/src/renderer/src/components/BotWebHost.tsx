@@ -93,7 +93,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
   const annotated = (a: Annotated) => {
     setBotWebPicking(e.key, false)
     const el = a.element, url = el?.url ?? at ?? ''
-    setPageContext(e.agentId, { title: el?.title || webLabel(url), url, ...(el ? { element: el } : {}), ...(a.annotation.more.length || a.annotation.regions.length || a.annotation.marks.length || a.annotation.note ? { annotation: a.annotation } : {}), note: 'Only what you marked on the page is attached.' })
+    setPageContext(e.agentId, { title: el?.title || webLabel(url), url, ...(el ? { element: el } : {}), ...(a.annotation.more.length || a.annotation.regions.length || a.annotation.marks.length || a.annotation.styles?.length || a.annotation.note ? { annotation: a.annotation } : {}), note: 'Only what you marked on the page is attached.' })
     if (a.shot) emit('composer-add-image', { agentId: e.agentId, image: a.shot })
     if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
     select(e.agentId); emit('focus-composer', { at: Date.now() })
