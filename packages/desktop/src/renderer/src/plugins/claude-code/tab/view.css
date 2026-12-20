@@ -17,7 +17,7 @@
 .fv-row[data-ignored] { opacity: 0.55; }
 .fv-row[data-selected] { background: var(--surface-hover); color: var(--text); }
 .fv-row[data-multi], .fv-row[data-multi]:hover { background: var(--accent-soft); color: var(--text); } /* rows picked with Shift or Cmd click */
-.fv-scope { min-width: 0; max-width: 100%; font-weight: 600; }
+.fv-scope { min-width: 0; max-width: 100%; font-weight: 400; }
 .fv-row:disabled { opacity: 0.5; }
 .fv-chev { flex: none; display: grid; place-items: center; width: 12px; }
 .fv-row[aria-expanded='true'] .fv-chev svg { transform: rotate(90deg); }
@@ -30,7 +30,7 @@
 .fv-note { flex: none; margin: 0; padding: var(--s-3); }
 .fv-preview > .fr-code { border-top: 0; }
 .fv-dirty { color: var(--text-3); }
-.fv-edit { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; resize: none; border: 0; outline: 0; padding: var(--s-2) var(--s-3); background: var(--bg); color: var(--text); font: 12px/1.5 var(--mono); tab-size: 2; white-space: pre; overflow: auto; }
+.fv-edit { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; resize: none; border: 0; outline: 0; padding: var(--s-2) var(--s-3); background: var(--bg); color: var(--text); font: var(--t-12)/1.5 var(--mono); tab-size: 2; white-space: pre; overflow: auto; }
 .fv-edit[data-wrap] { white-space: pre-wrap; overflow-wrap: anywhere; }
 .fv-edit:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -3px; }
 /* Narrow: one pane at a time, the tree until a file is picked, then the file with a Files button back. */
@@ -58,8 +58,8 @@
 .fd-list li[data-active] { background: var(--surface-hover); }
 .fd-where { flex: none; max-width: 40%; color: var(--text-2); }
 .fd-line { min-width: 0; white-space: pre; }
-.fd-line mark { background: transparent; color: var(--text); font-weight: 700; text-decoration: underline; }
-.fd-file mark { background: transparent; color: var(--text); font-weight: 700; text-decoration: underline; }
+.fd-line mark { background: transparent; color: var(--text); font-weight: 400; text-decoration: underline; }
+.fd-file mark { background: transparent; color: var(--text); font-weight: 400; text-decoration: underline; }
 .fd-none, .fd-foot { padding: var(--s-2); }
 
 /* File viewers: wrap, line hit, media, markdown, notebook (FileViews.tsx) */
@@ -92,8 +92,8 @@
 .fv-nb { flex: 1; min-height: 0; overflow: auto; }
 .fv-nb-cell { display: grid; grid-template-columns: 4ch 1fr; gap: var(--s-1) var(--s-2); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); }
 .fv-nb-cell > :not(.fv-nb-n) { grid-column: 2; min-width: 0; }
-.fv-nb-n { grid-column: 1; grid-row: 1; color: var(--text-3); font: 12px/1.5 var(--mono); }
-.fv-nb-src, .fv-nb-out { margin: 0; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fv-nb-n { grid-column: 1; grid-row: 1; color: var(--text-3); font: var(--t-12)/1.5 var(--mono); }
+.fv-nb-src, .fv-nb-out { margin: 0; font: var(--t-12)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .fv-nb-out { color: var(--text-2); }
 .fv-nb-img { max-width: 100%; }
 
@@ -115,7 +115,7 @@
 .tp-find input { width: 180px; font-size: var(--t-13); }
 .tp-count { font-size: var(--t-12); color: var(--text-2); min-width: 60px; text-align: right; }
 .tm-side { flex: none; width: 168px; display: flex; flex-direction: column; gap: 2px; padding: var(--s-1); border-left: 1px solid var(--border); overflow-y: auto; background: var(--bg); }
-.tm-group { font-size: var(--t-11, 11px); color: var(--text-2); padding: var(--s-1) var(--s-2) 0; }
+.tm-group { font-size: var(--t-11); color: var(--text-2); padding: var(--s-1) var(--s-2) 0; }
 .tm-row { justify-content: flex-start; gap: var(--s-2); min-width: 0; }
 .tm-row[aria-current='true'] { background: var(--hover, var(--surface)); }
 .tm-body { flex: 1; min-width: 0; min-height: 0; display: flex; }

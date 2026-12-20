@@ -8,8 +8,8 @@
 .cshell-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cshell-left { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; }
 .cshell-right { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; margin-left: auto; }
-.cshell.cshell .cshell-icon { flex: none; font-size: 13px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text-3); }
-.cshell.cshell .cshell-txt { flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 8px; gap: 6px; border: 0; border-radius: 8px; background: none; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text-3); white-space: nowrap; }
+.cshell.cshell .cshell-icon { flex: none; font-size: var(--t-13); width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text-3); }
+.cshell.cshell .cshell-txt { flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 8px; gap: 6px; border: 0; border-radius: 8px; background: none; font-size: var(--t-13); line-height: 20px; font-weight: 500; color: var(--text-3); white-space: nowrap; }
 .cshell.cshell .cshell-txt .truncate, .cshell.cshell .cshell-txt .ui-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cshell.cshell .cshell-icon:hover:not(:disabled), .cshell.cshell .cshell-txt:hover:not(:disabled), .cshell.cshell .cshell-txt[aria-expanded='true'] { background: var(--surface-hover); color: var(--text); }
 .cshell.cshell .cshell-perm.skip, .cshell.cshell .cshell-perm.skip:hover { color: var(--bad); }
@@ -21,7 +21,7 @@
 .cshell .mp-effort::before { display: none; }
 .cshell .mp-effort-word, .cshell .ct-model-eff { margin-left: 6px; color: var(--text-3); font-weight: 400; }
 .cshell .mp, .cshell .ct-modelbox { flex: 0 1 auto; min-width: 0; }
-.cshell.cshell .cshell-send:not(#x) { flex: none; font-size: 13px; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--bot); color: var(--bot-contrast); }
+.cshell.cshell .cshell-send:not(#x) { flex: none; font-size: var(--t-13); width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--bot); color: var(--bot-contrast); }
 .cshell.cshell .cshell-send:hover:not(:disabled) { background: var(--bot); filter: brightness(1.08); }
 .cshell.cshell .cshell-send:disabled { opacity: .4; }
 @container (max-width: 420px) { .cshell .mp-effort, .cshell .ct-model-eff { display: none; } .cshell .ctx { display: none; } }
@@ -38,4 +38,4 @@
 /* Rich composer (Settings > Chat): the editor sits where the textarea did. */
 .cshell .rich-field { display: block; width: 100%; min-width: 0; box-sizing: border-box; min-height: 36px; }
 .cshell .rich-field .cm-editor { background: transparent; }
-.cshell .rich-field .ml-lang-pick { min-width: 120px; height: 24px; font-size: var(--t-12, 12px); }
+.cshell .rich-field .ml-lang-pick { min-width: 120px; height: 24px; font-size: var(--t-12); }

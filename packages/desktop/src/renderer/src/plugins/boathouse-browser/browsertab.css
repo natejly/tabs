@@ -10,7 +10,7 @@
 .bt-ctl { flex: none; display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-1) 0 var(--s-2); border-radius: var(--radius-sm); background: var(--bot-tint); font-size: var(--t-13); }
 .bt-ctl.you { background: var(--surface); padding-left: var(--s-3); }
 .bt-ctl-t { font-weight: 600; white-space: nowrap; }
-.bt-btn { height: 28px; padding: 0 var(--s-3); border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); font-weight: 600; cursor: pointer; white-space: nowrap; flex: none; display: inline-flex; align-items: center; gap: var(--s-2); }
+.bt-btn { height: 28px; padding: 0 var(--s-3); border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); font-weight: 400; cursor: pointer; white-space: nowrap; flex: none; display: inline-flex; align-items: center; gap: var(--s-2); }
 .bt-btn:hover:not(:disabled) { background: var(--surface-hover); }
 .bt-btn:disabled { opacity: .5; cursor: default; }
 .bt-btn.primary { border: 0; background: var(--accent); color: var(--accent-fg); }

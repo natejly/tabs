@@ -14,7 +14,7 @@
 .dl-ico { flex: none; display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; border-radius: var(--radius-md); background: var(--surface); color: var(--text-dim, var(--text)); }
 .dl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dl-name { font-weight: 500; }
-.dl-sub { font-size: var(--t-12, 12px); }
+.dl-sub { font-size: var(--t-12); }
 .dl-act { flex: none; display: flex; align-items: center; }
 .dl-bar { display: block; height: 3px; margin-top: 2px; border-radius: var(--r-tick); background: var(--border); overflow: hidden; }
 .dl-bar > span { display: block; height: 100%; background: var(--accent, var(--info)); transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform .2s linear; }
@@ -37,9 +37,9 @@
 /* The Downloads page */
 .dl-page { display: flex; flex-direction: column; overflow: auto; padding: var(--s-4) var(--s-5); gap: var(--s-3); }
 .dl-page-head { display: flex; align-items: center; gap: var(--s-2); }
-.dl-page-title { flex: none; margin: 0 var(--s-3) 0 0; font-size: var(--t-18, 18px); font-weight: 600; }
+.dl-page-title { flex: none; margin: 0 var(--s-3) 0 0; font-size: var(--t-17); font-weight: 600; }
 .dl-search { flex: 1; max-width: 420px; margin-right: auto; }
 .dl-page-list { display: flex; flex-direction: column; gap: var(--s-4); max-width: 720px; }
-.dl-day-label { margin: 0 0 var(--s-1); font-size: var(--t-13, 13px); font-weight: 600; color: var(--text-dim, var(--text)); }
+.dl-day-label { margin: 0 0 var(--s-1); font-size: var(--t-13); font-weight: 600; color: var(--text-dim, var(--text)); }
 .dl-page .dl-list { max-height: none; overflow: visible; border: 1px solid var(--border); border-radius: var(--radius-md); }
 @media (prefers-reduced-motion: reduce) { .wtb-dl.pop .dl-glyph { animation: none; } }
