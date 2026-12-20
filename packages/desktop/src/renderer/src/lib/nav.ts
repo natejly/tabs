@@ -1,3 +1,4 @@
+import { msg } from '../../../shared/i18n'
 import { PERMISSION_STEPS, SURFACES, autonomyPatch, chatStep, stepOfAutonomy, type Autonomy, type Mode, type Surface } from '@boathouse/protocol'
 
 export const VIEWS = ['chat', 'library', 'settings'] as const
@@ -6,11 +7,11 @@ export type View = (typeof VIEWS)[number] | 'site'
 
 /** The Settings nav groups, in order and grouping, over the pages Tabs has. `heading` false: the heading is left out (space only, read by screen readers). The Dev mode group lists ADVANCED_PAGES and shows only in Dev mode. */
 export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages: readonly SettingsPage[] }[] = [
-  { label: 'Preferences', heading: false, pages: ['general', 'appearance', 'chat', 'shortcuts', 'voice', 'snapshots'] },
-  { label: 'Agents', heading: true, pages: ['models', 'tools', 'safety', 'archive'] },
-  { label: 'Connections', heading: true, pages: ['backends', 'connections'] },
-  { label: 'More', heading: false, pages: ['advanced', 'labs', 'about'] },
-  { label: 'Dev mode', heading: true, pages: ['advanced/tuning', 'advanced/engines', 'advanced/server'] },
+  { label: msg('Preferences'), heading: false, pages: ['general', 'appearance', 'chat', 'shortcuts', 'voice', 'snapshots'] },
+  { label: msg('Agents'), heading: true, pages: ['models', 'tools', 'safety', 'archive'] },
+  { label: msg('Connections'), heading: true, pages: ['backends', 'connections'] },
+  { label: msg('More'), heading: false, pages: ['advanced', 'labs', 'about'] },
+  { label: msg('Dev mode'), heading: true, pages: ['advanced/tuning', 'advanced/engines', 'advanced/server'] },
 ]
 
 /** The everyday pages (General, Appearance, Chat, Keybindings, Serving, Models, Safety, Connections), then Advanced, Labs and About, then three Dev-only pages. `shortcuts` is the Keybindings page: the id is older than the name. */

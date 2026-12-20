@@ -6,6 +6,7 @@ import { ErrorBanner, Sec } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
 import { Button, Field, Modal, Select, askConfirm } from '../../ui'
 import { reloadProviders } from './SecretSourceInput'
+import { t } from '../../../../shared/i18n'
 
 function AddDialog({ onSaved, onClose }: { onSaved(l: SecretProviderView[]): void; onClose(): void }) {
   const [mode, setMode] = useState<SecretProviderMode>('desktop')
@@ -23,14 +24,14 @@ function AddDialog({ onSaved, onClose }: { onSaved(l: SecretProviderView[]): voi
     } catch (e) { notifyError(e) } finally { setBusy(false) }
   }
   return (
-    <Modal title="Add a 1Password account" onClose={onClose} footer={<><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="button" variant="primary" disabled={!ready || busy} loading={busy} onClick={() => void save()}>Add</Button></>}>
+    <Modal title={t('Add a 1Password account')} onClose={onClose} footer={<><Button type="button" variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button type="button" variant="primary" disabled={!ready || busy} loading={busy} onClick={() => void save()}>{t('Add')}</Button></>}>
       <div className="stack gap">
-        <Field label="Name">{(id) => <input id={id} value={name} maxLength={40} placeholder="work" onChange={(e) => setName(e.target.value.toLowerCase())} />}</Field>
-        <Field label="Sign in with">{(id) => <Select id={id} label="Sign in with" value={mode} options={SECRET_PROVIDER_MODES as unknown as { value: string; label: string }[]} onChange={(v) => setMode(v as SecretProviderMode)} />}</Field>
-        {mode === 'desktop' && <Field label="Account (optional)">{(id) => <input id={id} value={account} maxLength={200} placeholder="my.1password.com" onChange={(e) => setAccount(e.target.value)} />}</Field>}
-        {mode === 'connect' && <Field label="Connect server address">{(id) => <input id={id} type="url" value={host} placeholder="http://localhost:8080" onChange={(e) => setHost(e.target.value)} />}</Field>}
-        {mode !== 'desktop' && <Field label={mode === 'connect' ? 'Connect token' : 'Service account token'}>{(id) => <input id={id} type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />}</Field>}
-        <p className="hint">{mode === 'desktop' ? 'Uses the op command signed in through the 1Password app on this Mac. An account shorthand, sign-in address or id picks one account.' : 'The token is stored sealed on this computer and handed to op only for each read.'} Reads stop after 45 seconds. Built against a test op; not checked against a real 1Password account.</p>
+        <Field label={t('Name')}>{(id) => <input id={id} value={name} maxLength={40} placeholder={t('work')} onChange={(e) => setName(e.target.value.toLowerCase())} />}</Field>
+        <Field label={t('Sign in with')}>{(id) => <Select id={id} label={t('Sign in with')} value={mode} options={SECRET_PROVIDER_MODES as unknown as { value: string; label: string }[]} onChange={(v) => setMode(v as SecretProviderMode)} />}</Field>
+        {mode === 'desktop' && <Field label={t('Account (optional)')}>{(id) => <input id={id} value={account} maxLength={200} placeholder={t('my.1password.com')} onChange={(e) => setAccount(e.target.value)} />}</Field>}
+        {mode === 'connect' && <Field label={t('Connect server address')}>{(id) => <input id={id} type="url" value={host} placeholder={t('http://localhost:8080')} onChange={(e) => setHost(e.target.value)} />}</Field>}
+        {mode !== 'desktop' && <Field label={mode === 'connect' ? t('Connect token') : t('Service account token')}>{(id) => <input id={id} type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />}</Field>}
+        <p className="hint">{t('{v0} Reads stop after 45 seconds. Built against a test op; not checked against a real 1Password account.', { v0: mode === 'desktop' ? 'Uses the op command signed in through the 1Password app on this Mac. An account shorthand, sign-in address or id picks one account.' : 'The token is stored sealed on this computer and handed to op only for each read.' })}</p>
       </div>
     </Modal>
   )
@@ -45,22 +46,22 @@ export function SecretProviders() {
   useEffect(load, [load])
   const changed = (l: SecretProviderView[]) => { setList(l); reloadProviders() }
   const remove = async (p: SecretProviderView) => {
-    if (await askConfirm({ title: `Remove ${p.name}?`, body: 'Every field that reads from it is cleared. 1Password itself is not touched.', confirmLabel: 'Remove', danger: true })) void api.secretProviderRemove(p.id).then((r) => changed(r.providers), notifyError)
+    if (await askConfirm({ title: `Remove ${p.name}?`, body: 'Every field that reads from it is cleared. 1Password itself is not touched.', confirmLabel: t('Remove'), danger: true })) void api.secretProviderRemove(p.id).then((r) => changed(r.providers), notifyError)
   }
   return (
-    <Sec title="Secret providers">
-      <SettingRow setting="safety.secret-providers" label="1Password accounts" desc="Let credential fields read from 1Password instead of holding a key. Unverified: built against a test op.">
-        <Button type="button" size="sm" onClick={() => setAdding(true)}>Add account</Button>
+    <Sec title={t('Secret providers')}>
+      <SettingRow setting="safety.secret-providers" label={t('1Password accounts')} desc={t('Let credential fields read from 1Password instead of holding a key. Unverified: built against a test op.')}>
+        <Button type="button" size="sm" onClick={() => setAdding(true)}>{t('Add account')}</Button>
       </SettingRow>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {(list ?? []).map((p) => (
         <div key={p.id} className="row gap" data-testid={`secret-provider-${p.name}`}>
           <strong>{p.name}</strong><span className="badge">{SECRET_PROVIDER_MODES.find((m) => m.value === p.mode)?.label}</span>
           <span className="muted truncate grow" title={p.host ?? p.account}>{p.host ?? p.account ?? ''}</span>
-          <Button type="button" size="sm" variant="ghost" aria-label={`Remove ${p.name}`} onClick={() => void remove(p)}>Remove</Button>
+          <Button type="button" size="sm" variant="ghost" aria-label={`Remove ${p.name}`} onClick={() => void remove(p)}>{t('Remove')}</Button>
         </div>
       ))}
-      {list?.length === 0 && <p className="hint">No accounts yet. A field then offers Value or a 1Password reference such as op://vault/item/field, with a Check button.</p>}
+      {list?.length === 0 && <p className="hint">{t('No accounts yet. A field then offers Value or a 1Password reference such as op://vault/item/field, with a Check button.')}</p>}
       {adding && <AddDialog onSaved={changed} onClose={() => setAdding(false)} />}
     </Sec>
   )
