@@ -296,3 +296,11 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .web-bubble { position: absolute; left: 0; bottom: 0; max-width: 50%; padding: 3px 8px; border: 1px solid var(--border); border-left: 0; border-bottom: 0; border-radius: 0 6px 0 0; background: var(--surface); color: var(--text-2); font-size: var(--fs-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 2; }
 .web-bubble.right { left: auto; right: 0; border: 1px solid var(--border); border-right: 0; border-bottom: 0; border-radius: 6px 0 0 0; }
 html.glass .web-bubble { background: var(--material-chrome); }
+/* Annotate (P62): marks over the page, and the tool bar. The bar uses the shared glass panel (g-panel) when Liquid Glass is on. */
+.pick-hit.set { outline-style: solid; background: color-mix(in srgb, var(--info) 8%, transparent); }
+.pick-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pick-ink rect, .pick-ink polyline { fill: none; stroke: var(--info); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.pick-ink rect { fill: color-mix(in srgb, var(--info) 10%, transparent); }
+.pick-layer[data-tool='erase'] { cursor: cell; }
+.pick-bar { position: absolute; top: var(--s-2); left: 50%; transform: translateX(-50%); z-index: 1; display: flex; align-items: center; gap: var(--s-2); max-width: calc(100% - var(--s-4)); padding: var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); cursor: default; }
+.pick-note { width: 220px; min-width: 0; }
