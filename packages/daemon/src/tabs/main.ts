@@ -9,6 +9,7 @@ import { PROJECT_USAGE, project } from './project.js'
 import { openFolder, pair, serve, SERVE_USAGE, status, up } from './serve.js'
 import { THREAD_USAGE, thread } from './thread.js'
 import { usage, USAGE_USAGE } from './usage.js'
+import { workflow, WORKFLOW_USAGE } from './workflow.js'
 
 export const USAGE = `tabs: drive Tabs from a terminal.
 
@@ -17,6 +18,7 @@ export const USAGE = `tabs: drive Tabs from a terminal.
   tabs thread ...               start, message, show and list coding sessions
   tabs project ...              list, add, rename and remove project folders
   tabs usage limits|tokens|cost   spend and quota as JSON
+  tabs workflow signal|signal-all|store ...   wake workflow waits, read and write the shared store (Labs)
   tabs doctor [--fix]           check this install; compact the database
   tabs trace summary            latency and failures of tool calls
   tabs theme list|set|show|clear  publish a theme and switch every window to it
@@ -29,7 +31,7 @@ export const USAGE = `tabs: drive Tabs from a terminal.
 Everywhere: --json  --url <server>  --data-root <dir>   (or TABS_URL, BOATHOUSE_DATA_ROOT). Run a command without arguments for its help.
 `
 
-const HELP: Record<string, string> = { serve: SERVE_USAGE, up: SERVE_USAGE, status: SERVE_USAGE, pair: SERVE_USAGE, app: SERVE_USAGE, thread: THREAD_USAGE, project: PROJECT_USAGE, usage: USAGE_USAGE, doctor: DOCTOR_USAGE }
+const HELP: Record<string, string> = { serve: SERVE_USAGE, up: SERVE_USAGE, status: SERVE_USAGE, pair: SERVE_USAGE, app: SERVE_USAGE, thread: THREAD_USAGE, project: PROJECT_USAGE, usage: USAGE_USAGE, workflow: WORKFLOW_USAGE, doctor: DOCTOR_USAGE }
 
 /** --json, --url and --data-root can sit anywhere in the line. */
 export function splitGlobal(argv: readonly string[]): { g: Global; rest: string[] } | { error: string } {
@@ -65,6 +67,7 @@ export async function main(argv: readonly string[], here = import.meta.url): Pro
       case 'thread': case 't': return await thread(a, g, c)
       case 'project': case 'projects': return await project(a, g, c)
       case 'usage': return await usage(a, g, c)
+      case 'workflow': case 'workflows': return await workflow(a, g, c)
       case 'doctor': if (a[0] === 'help') { out(DOCTOR_USAGE); return 0 } return await doctor(a, g, c, dataRoot)
       case 'trace': return await trace(a, g, c)
       case 'theme': return await theme(a, g, c)
