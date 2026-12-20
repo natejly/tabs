@@ -5,20 +5,19 @@ import { ownerOnly } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { dbStorage, reclaim } from './storage.js'
-import { clearTheme, checkVars, readTheme, writeTheme } from './theme.js'
 import { summarize, traceLines } from './trace.js'
 import { dailyByModel, validDay } from './usage.js'
 
 const startedAt = Date.now()
 
-/** What the `tabs` command line asks of a running server beyond the routes the app already has: host facts, database space, a trace summary, daily usage, the environment theme and local feedback notes. Owner only. */
+/** What the `tabs` command line asks of a running server beyond the routes the app already has: host facts, database space, a trace summary, daily usage and local feedback notes. Owner only. */
 const tabscli: PluginManifest = {
   id: 'tabscli',
   halt: () => 0, // no agent work
   name: 'Command line',
   icon: 'terminal',
   version: '1.0.0',
-  description: 'Server side of the `tabs` command (doctor, trace, usage, theme, feedback)',
+  description: 'Server side of the `tabs` command (doctor, trace, usage, feedback)',
   tools: [],
   hot: [],
   outbound: [],
@@ -43,14 +42,6 @@ const tabscli: PluginManifest = {
       if (!validDay(since) || !validDay(until)) throw new HttpError(400, 'since and until are days like 2026-12-19')
       return c.json({ since, until, ...dailyByModel(ctx.db, since, until) })
     })
-    app.get('/api/tabscli/theme', (c) => c.json({ theme: readTheme(ctx.cfg.dataRoot) }))
-    app.put('/api/tabscli/theme', async (c) => {
-      const b = z.object({ name: z.string().max(60).optional(), vars: z.record(z.string(), z.unknown()) }).parse(await c.req.json().catch(() => null))
-      const v = checkVars(b.vars)
-      if (!v.ok) throw new HttpError(400, v.error)
-      return c.json({ theme: writeTheme(ctx.cfg.dataRoot, b.name ?? 'Custom', v.vars) })
-    })
-    app.delete('/api/tabscli/theme', (c) => c.json({ cleared: clearTheme(ctx.cfg.dataRoot) }))
     // Notes for yourself or a triage agent: kept in the data folder, never sent anywhere.
     const notes = path.join(ctx.cfg.dataRoot, 'feedback.jsonl')
     app.get('/api/tabscli/feedback', (c) => {

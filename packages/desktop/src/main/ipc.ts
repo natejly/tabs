@@ -5,10 +5,12 @@ import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, r
 import { installedEditors, openInEditor, remoteEditorUrl } from './openInEditor'
 import { copyToDownloads, readTextFileCapped } from './fileOps'
 import { cliAddToPath, cliInstall, cliStatus, cliUninstall, realDeps } from './cliCommand'
+import { checkForUpdates, downloadUpdate, installUpdate, updateStatus } from './updater'
 import { officeExternal } from './officeExternal'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
+import { hostSignals } from './hostSignals'
 import { machineId } from './daemon'
 import { joinNodes, mintJoin, pairWithHome } from './pairing'
 import { enableServing, localComputers, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
@@ -148,6 +150,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:touchidAuthorize', (id, reason) => touchid.authorize(String(id), String(reason).slice(0, 200)))
   handle('desktop:getDevMode', () => getDevMode())
   handle('desktop:appVersion', () => app.getVersion())
+  handle('desktop:updateStatus', () => updateStatus())
+  handle('desktop:updateCheck', () => checkForUpdates())
+  handle('desktop:updateDownload', () => downloadUpdate())
+  handle('desktop:updateInstall', () => installUpdate())
   const cli = () => realDeps({ packaged: app.isPackaged, resources: process.resourcesPath, repoRoot: repoRoot() })
   handle('desktop:cliStatus', () => cliStatus(cli()))
   handle('desktop:cliInstall', () => cliInstall(cli()))
@@ -276,6 +282,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   handle('desktop:canvasPage', (js: string) => { try { return tsxShell(js, readFileSync(path.join(app.getAppPath(), 'out/canvas-kit/runtime.js'), 'utf8')) } catch { return null } })
   handle('desktop:saveDelivered', (key, name, data) => delivered.save(key, name, data))
+  handle('desktop:hostSignals', () => hostSignals())
   handle('desktop:revealPath', (file) => {
     if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
     shell.showItemInFolder(file)

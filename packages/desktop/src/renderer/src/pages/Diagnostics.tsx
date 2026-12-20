@@ -6,23 +6,17 @@ import { Button, Select, askConfirm } from '../ui'
 import { useViewActive } from '../components/KeepAlive'
 import type { Diagnostics } from '../lib/hostPressure'
 import { SettingRow } from './settingRow'
-import { ErrorBanner, Sec } from './common'
+import { ErrorBanner, Sec, type Save } from './common'
+import { OtlpExport } from './DiagnosticsOtlp'
+import { ResourceMonitor, Spark } from './DiagnosticsResources'
 
 const WINDOWS = [{ value: String(5 * 60_000), label: 'Last 5 minutes' }, { value: String(15 * 60_000), label: 'Last 15 minutes' }, { value: String(60 * 60_000), label: 'Last hour' }]
 const mb = (n: number): string => (n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${n} MB`)
 
-/** A line over `values`, scaled to its own max. */
-function Spark({ values, label }: { values: number[]; label: string }) {
-  if (values.length < 2) return <p className="hint">Collecting samples (one every 30 seconds)…</p>
-  const max = Math.max(...values, 1)
-  const pts = values.map((v, i) => `${(i / (values.length - 1)) * 200},${38 - (v / max) * 36}`).join(' ')
-  return <svg role="img" aria-label={`${label}, highest ${Math.round(max)}`} viewBox="0 0 200 40" width="200" height="40" preserveAspectRatio="none"><polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" /></svg>
-}
-
 const copy = (text: string) => { void navigator.clipboard?.writeText(text).catch(() => {}) }
 
 /** Dev mode, Diagnostics: the server's live child processes (stop one), their CPU and memory over time, the latest and most common failures, and the logs folder. */
-export function DiagnosticsPage() {
+export function DiagnosticsPage({ save }: { save: Save }) {
   const [d, setD] = useState<Diagnostics | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [win, setWin] = useState(String(15 * 60_000))
@@ -45,6 +39,7 @@ export function DiagnosticsPage() {
 
   return (
     <>
+      <ResourceMonitor />
       <Sec title="Child processes" setting="diagnostics.processes" actions={<Button size="sm" onClick={load}>Refresh</Button>}>
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         {d && !d.processes.length && <p className="hint">The server has no child processes right now.</p>}
@@ -101,6 +96,7 @@ export function DiagnosticsPage() {
           <Button disabled={!d || typeof window.desktop?.revealPath !== 'function'} onClick={reveal}>Open logs folder</Button>
         </SettingRow>
       </Sec>
+      <OtlpExport save={save} />
     </>
   )
 }
