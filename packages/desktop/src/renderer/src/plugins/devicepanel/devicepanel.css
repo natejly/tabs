@@ -1,0 +1,4 @@
+.dv { display: flex; flex-direction: column; height: 100%; gap: var(--s-3); padding: var(--s-3); min-height: 0; }
+.dv-bar { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.dv-screen { flex: 1; min-height: 0; display: flex; justify-content: center; }
+.dv-img { max-height: 100%; max-width: 100%; object-fit: contain; border-radius: var(--r-3, 8px); border: 1px solid var(--border); cursor: pointer; user-select: none; -webkit-user-drag: none; }
