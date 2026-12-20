@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
-import { CODE_ENGINES, projectEngineOn, resolveRow, PROJECT_SCALARS, type CodeEngineId, type CodeProjectDefaults, type CodeRepo, type ProjectRow, type ProjectScalar, type ProjectValue } from '@boathouse/protocol'
+import { CODE_ENGINES, SETTINGS_PATHS, projectEngineOn, resolveRow, PROJECT_SCALARS, type CodeEngineId, type CodeProjectDefaults, type CodeRepo, type ProjectRow, type ProjectScalar, type ProjectValue } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { getConfig as pullsConfig } from '../pulls/ghrun.js'
 import { parseRemote } from './forge/detect.js'
@@ -21,6 +21,7 @@ export const ProjectDefaultsSchema = z.object({
   commitStyle: z.enum(['repo', 'conventional']).optional(),
   commitNotes: z.string().max(500).optional(),
   submodules: z.enum(['recursive', 'top', 'skip']).optional(),
+  responseStreaming: z.enum(['full', 'paragraph']).optional(),
   engines: z.record(z.enum(CODE_ENGINES), z.boolean()).optional(),
   mcp: z.record(z.string().regex(NAME), Mcp).optional(),
   disabledSkills: z.array(z.string().regex(NAME)).max(100).optional(),
@@ -41,7 +42,7 @@ export const defaultsOf = (ctx: Ctx, repoId: string | undefined): CodeProjectDef
 /** The all-projects layer: the Coding settings and the app's fallback model. `ws` is the engine-derived workspace default (runner.defaultWorkspace). */
 export function envValues(ctx: Ctx, ws: 'new' | 'current'): Partial<Record<ProjectScalar, ProjectValue>> {
   const c = config(ctx)
-  return { model: c.model, fallbackModel: ctx.settings.get().codeFallbackModel, workspace: ws, autoPull: c.autoPull === true ? true : undefined, mergeMethod: pullsConfig(ctx).mergeMethod, commitStyle: c.commitStyle, commitNotes: c.commitNotes, submodules: c.worktreeSubmodules }
+  return { model: c.model, fallbackModel: ctx.settings.get().codeFallbackModel, workspace: ws, autoPull: c.autoPull === true ? true : undefined, mergeMethod: pullsConfig(ctx).mergeMethod, commitStyle: c.commitStyle, commitNotes: c.commitNotes, submodules: c.worktreeSubmodules, responseStreaming: ctx.settings.get().responseStreaming }
 }
 
 /** Every scalar setting with its source and chain, for one project or (undefined) for all projects. */
@@ -57,7 +58,7 @@ export function effective(ctx: Ctx, repoId: string | undefined, key: ProjectScal
 
 /** A new session on an engine this project switched off is refused (running ones finish). */
 export function engineProblem(repo: CodeRepo | undefined, engine: CodeEngineId, label: string): string | undefined {
-  return repo && !projectEngineOn(repo.defaults, engine) ? `${label} is switched off for ${repo.label}. Turn it on in Settings > Coding > Project defaults, or pick another engine.` : undefined
+  return repo && !projectEngineOn(repo.defaults, engine) ? `${label} is switched off for ${repo.label}. Turn it on in ${SETTINGS_PATHS.claudeCode} > Project defaults, or pick another engine.` : undefined
 }
 
 /** Servers without the ones a project switched off. Applies to the owner's own servers and the shared ones from Settings > Tools alike. */

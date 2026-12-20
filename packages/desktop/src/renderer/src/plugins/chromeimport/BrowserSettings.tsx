@@ -1,4 +1,4 @@
-import { isSensitiveSite, SEARCH_ENGINES, type ChromeLogin, type DownloadPrefs, type CopiedLogin, type Settings as SettingsT, type SitePermissions, type SitePermKind } from '@boathouse/protocol'
+import { isSensitiveSite, MEMORY_SAVER_MINUTES, SEARCH_ENGINES, type ChromeLogin, type DownloadPrefs, type CopiedLogin, type Settings as SettingsT, type SitePermissions, type SitePermKind } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { notifyError, useApp } from '../../context'
@@ -100,6 +100,16 @@ export function BrowserSettings() {
       <SettingRow setting="general.show-bookmarks-bar" label={t('Always show bookmarks bar')} desc={t('Keep your bookmarks bar under the address bar of every Browser tab. Off shows it on the New tab page only. Cmd+Shift+B toggles it from a Browser tab.')}>
         {(id) => <Switch id={id} checked={settings.showBookmarksBar === true} onChange={(on) => void patchSettings({ showBookmarksBar: on }).catch(notifyError)} label={t('Always show bookmarks bar')} />}
       </SettingRow>
+      <SettingRow setting="general.memory-saver" label={t('Memory Saver')} desc={t('Free up memory from Browser tabs you have not used for a while. A freed tab keeps its address, title, icon and scroll position, and reloads when you open it. Tabs that play sound, hold text you have not sent, or are shared with a Bot are kept.')}>
+        {(id) => <Switch id={id} checked={settings.memorySaver !== false} onChange={(on) => void patchSettings({ memorySaver: on }).catch(notifyError)} label={t('Memory Saver')} />}
+      </SettingRow>
+      {settings.memorySaver !== false && (
+        <SettingRow setting="general.memory-saver-minutes" label={t('Free up tabs after')} desc={t('How long a tab stays unused before it is freed.')}>
+          {(id) => (
+            <Select label={t('Free up tabs after')} value={String(settings.memorySaverMinutes ?? 120)} options={MEMORY_SAVER_MINUTES.map((m) => ({ value: String(m), label: m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours` }))} onChange={(v) => void patchSettings({ memorySaverMinutes: Number(v) }).catch(notifyError)} />
+          )}
+        </SettingRow>
+      )}
       <SettingRow setting="general.browser-zoom" label={t('Default page zoom')} desc={t('How large Browser tab pages open. Zooming a site with the keys or the address bar keeps that site\'s own level.')}>
         {(id) => (
           <select id={id} value={settings.browserZoom ?? 100} onChange={(e) => void patchSettings({ browserZoom: Number(e.target.value) }).catch(notifyError)}>

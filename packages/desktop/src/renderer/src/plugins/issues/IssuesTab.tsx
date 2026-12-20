@@ -8,6 +8,7 @@ import { Combobox } from '../../ui/index'
 import { issuesApi, type ListResult, type Summary } from './api'
 import { IssueDetailView } from './IssueDetail'
 import { DEFAULT_FILTERS, INVOLVEMENT, SORTS, STATES, TRACKER_NAME, distinct, loadViews, paramsOf, pastedIssue, sameFilters, type Filters, type SavedView } from './model'
+import { t } from '../../../../shared/i18n'
 import '../pulls/pulls.css'
 
 const VIEWS = 'tabs.issues.views'
@@ -17,8 +18,8 @@ const day = (iso: string): string => iso.slice(0, 10)
 function NameDialog({ initial, onSave, onClose }: { initial: string; onSave(name: string): void; onClose(): void }) {
   const [name, setName] = useState(initial)
   return (
-    <Dialog title="Save current view" size="sm" onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!name.trim()} onClick={() => onSave(name.trim())}>Save</Button></>}>
-      <input className="input" aria-label="View name" autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) onSave(name.trim()) }} />
+    <Dialog title={t('Save current view')} size="sm" onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button><Button disabled={!name.trim()} onClick={() => onSave(name.trim())}>{t('Save')}</Button></>}>
+      <input className="input" aria-label={t('View name')} autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) onSave(name.trim()) }} />
     </Dialog>
   )
 }
@@ -32,7 +33,7 @@ function Row({ r, open }: { r: Summary; open(): void }) {
           <span className="pr-badge" data-tone={r.state.category === 'open' ? 'ok' : undefined}>{r.state.name}</span>
           {r.labels.slice(0, 4).map((l) => <span key={l.name} className="pr-badge">{l.name}</span>)}
         </span>
-        <span className="pr-meta">{TRACKER_NAME[r.tracker]} {r.scopeTitle ?? r.scope} {r.displayKey}{r.author ? ` by ${r.author.login}` : ''}{r.assignees.length ? ` - assigned to ${r.assignees.map((a) => a.login).join(', ')}` : ''} - updated {day(r.updatedAt)}{r.commentCount ? ` - ${r.commentCount} comment${r.commentCount === 1 ? '' : 's'}` : ''}</span>
+        <span className="pr-meta">{t('{v0} {v1} {displayKey}{v3}{v4} - updated {v5}{v6}', { v0: TRACKER_NAME[r.tracker], v1: r.scopeTitle ?? r.scope, displayKey: r.displayKey, v3: r.author ? ` by ${r.author.login}` : '', v4: r.assignees.length ? ` - assigned to ${r.assignees.map((a) => a.login).join(', ')}` : '', v5: day(r.updatedAt), v6: r.commentCount ? ` - ${r.commentCount} comment${r.commentCount === 1 ? '' : 's'}` : '' })}</span>
       </button>
     </div>
   )
@@ -60,7 +61,7 @@ function IssuesTab({ tab, setTitle }: TabViewProps) {
   const viewItems: MenuEntry[] = [
     ...views.map((v) => ({ label: v.name, checked: v.id === activeView, onSelect: () => { setActiveView(v.id); setF(v.filters) } })),
     ...(views.length ? ['sep' as const] : []),
-    { label: 'Save current view...', onSelect: () => setNaming(true) },
+    { label: t('Save current view...'), onSelect: () => setNaming(true) },
     ...(cur ? [{ label: `Update "${cur.name}"`, disabled: sameFilters(cur.filters, f), onSelect: () => saveViews(views.map((v) => (v.id === cur.id ? { ...v, filters: f } : v))) }, { label: `Delete "${cur.name}"`, danger: true, onSelect: () => { saveViews(views.filter((v) => v.id !== cur.id)); setActiveView('') } }] : []),
   ]
   const onQuery = (q: string) => { const u = pastedIssue(q); if (u) { setOpen(u); return } set({ q }) }
@@ -70,25 +71,25 @@ function IssuesTab({ tab, setTitle }: TabViewProps) {
     <div className="pr" data-testid="issues-page">
       {naming && <NameDialog initial={f.q || STATES.find((s) => s.value === f.state)!.label} onClose={() => setNaming(false)} onSave={(name) => { const v = { id: `${Date.now()}`, name, filters: f }; saveViews([...views, v]); setActiveView(v.id); setNaming(false) }} />}
       <div className="pr-bar">
-        <input className="input grow" aria-label="Search issues" placeholder="Search by title, or paste an issue address" value={f.q} onChange={(e) => onQuery(e.target.value)} />
-        <Select label="Sort" value={f.sort} options={SORTS} onChange={(v) => set({ sort: v as Filters['sort'] })} />
-        <MenuTrigger label="Saved views" items={viewItems}>{(p) => <Button size="sm" variant="secondary" {...p}>{cur ? cur.name : 'Views'}</Button>}</MenuTrigger>
-        <Button size="sm" variant="secondary" onClick={load}>Refresh</Button>
+        <input className="input grow" aria-label={t('Search issues')} placeholder={t('Search by title, or paste an issue address')} value={f.q} onChange={(e) => onQuery(e.target.value)} />
+        <Select label={t('Sort')} value={f.sort} options={SORTS} onChange={(v) => set({ sort: v as Filters['sort'] })} />
+        <MenuTrigger label={t('Saved views')} items={viewItems}>{(p) => <Button size="sm" variant="secondary" {...p}>{cur ? cur.name : t('Views')}</Button>}</MenuTrigger>
+        <Button size="sm" variant="secondary" onClick={load}>{t('Refresh')}</Button>
       </div>
       <div className="pr-bar">
-        <Select label="State" value={f.state} options={STATES} onChange={(v) => set({ state: v as Filters['state'] })} />
-        <Select label="Involvement" value={f.involvement} options={INVOLVEMENT} onChange={(v) => set({ involvement: v as Filters['involvement'] })} />
-        <Select label="Tracker" value={f.tracker} options={[{ value: 'any', label: 'Any tracker' }, ...Object.entries(TRACKER_NAME).map(([value, label]) => ({ value, label }))]} onChange={(v) => set({ tracker: v as Filters['tracker'] })} />
-        <Combobox label="Project" value={f.scope} options={opt('Any project', scopes)} onChange={(v) => set({ scope: v })} />
-        <Combobox label="Label" value={f.label} options={opt('Any label', distinct(rows, (r) => r.labels.map((l) => l.name)))} onChange={(v) => set({ label: v })} />
-        <Combobox label="Assignee" value={f.assignee} options={opt('Any assignee', distinct(rows, (r) => r.assignees.map((a) => a.login)))} onChange={(v) => set({ assignee: v })} />
-        {!sameFilters(f, DEFAULT_FILTERS) && <Button size="sm" variant="ghost" onClick={() => { setF(DEFAULT_FILTERS); setActiveView('') }}>Clear</Button>}
+        <Select label={t('State')} value={f.state} options={STATES} onChange={(v) => set({ state: v as Filters['state'] })} />
+        <Select label={t('Involvement')} value={f.involvement} options={INVOLVEMENT} onChange={(v) => set({ involvement: v as Filters['involvement'] })} />
+        <Select label={t('Tracker')} value={f.tracker} options={[{ value: 'any', label: t('Any tracker') }, ...Object.entries(TRACKER_NAME).map(([value, label]) => ({ value, label }))]} onChange={(v) => set({ tracker: v as Filters['tracker'] })} />
+        <Combobox label={t('Project')} value={f.scope} options={opt('Any project', scopes)} onChange={(v) => set({ scope: v })} />
+        <Combobox label={t('Label')} value={f.label} options={opt('Any label', distinct(rows, (r) => r.labels.map((l) => l.name)))} onChange={(v) => set({ label: v })} />
+        <Combobox label={t('Assignee')} value={f.assignee} options={opt('Any assignee', distinct(rows, (r) => r.assignees.map((a) => a.login)))} onChange={(v) => set({ assignee: v })} />
+        {!sameFilters(f, DEFAULT_FILTERS) && <Button size="sm" variant="ghost" onClick={() => { setF(DEFAULT_FILTERS); setActiveView('') }}>{t('Clear')}</Button>}
       </div>
       <div className="pr-body">
         {data?.errors.map((e) => <Banner key={`${e.tracker}:${e.scope}`} kind="error">{TRACKER_NAME[e.tracker]} {e.scope}: {e.error}</Banner>)}
-        {err ? <EmptyState title="Could not read issues" desc={err} />
+        {err ? <EmptyState title={t('Could not read issues')} desc={err} />
           : !data ? <Spinner />
-          : rows.length === 0 ? <EmptyState title="No issues" desc={data.errors.length ? 'Fix the sign-in above, or connect a tracker in Settings.' : 'Nothing matches these filters. Issues of your coding projects appear here; Linear, Jira and more repositories are connected in Settings.'} />
+          : rows.length === 0 ? <EmptyState title={t('No issues')} desc={data.errors.length ? t('Fix the sign-in above, or connect a tracker in Settings.') : t('Nothing matches these filters. Issues of your coding projects appear here; Linear, Jira and more repositories are connected in Settings.')} />
           : rows.map((r) => <Row key={`${r.tracker}:${r.scope}:${r.key}`} r={r} open={() => setOpen(r.url)} />)}
       </div>
     </div>
@@ -98,10 +99,10 @@ function IssuesTab({ tab, setTitle }: TabViewProps) {
 export function IssuesLauncher({ agentId }: { agentId?: string }) {
   if (!agentId) return null
   return (
-    <section className="pane-section" aria-label="Issues" data-testid="bot-issues">
-      <h3 className="pane-title">Issues</h3>
-      <p className="hint">Issues from GitHub, GitLab, Forgejo, Azure DevOps, Linear and Jira, with edits and comments as your own presses.</p>
-      <Button size="sm" variant="secondary" onClick={() => openItem({ kind: 'issues', ref: 'all', botId: agentId, title: 'Issues' }, { beside: true })}>Open issues</Button>
+    <section className="pane-section" aria-label={t('Issues')} data-testid="bot-issues">
+      <h3 className="pane-title">{t('Issues')}</h3>
+      <p className="hint">{t('Issues from GitHub, GitLab, Forgejo, Azure DevOps, Linear and Jira, with edits and comments as your own presses.')}</p>
+      <Button size="sm" variant="secondary" onClick={() => openItem({ kind: 'issues', ref: 'all', botId: agentId, title: t('Issues') }, { beside: true })}>{t('Open issues')}</Button>
     </section>
   )
 }

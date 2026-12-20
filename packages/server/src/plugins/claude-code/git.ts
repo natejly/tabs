@@ -61,6 +61,8 @@ const SHAPES: Pat[][] = [
   ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads', 'refs/remotes'],
   ['ls-files', '--others', '--exclude-standard', '-z'],
   ['ls-files', '-o', '-i', '--exclude-standard', '-z'], // files .gitignore hides that a `!` line in `.ignore` may bring back (searchindex.ts)
+  // Content search fallback (filesearch.ts): the files that contain a fixed string, read-only. Fixed flags only: `-F` plus `i` and/or `w`, never -O / --open-files-in-pager, --textconv or an external diff (the pattern rides after -e, so it cannot be an option).
+  ['grep', '--untracked', '--no-color', '-I', '-l', '-z', (a) => /^-F(?:i|w|iw)?$/.test(a), '-e', (a) => a.length > 0 && a.length <= 500 && !a.includes('\0'), '--'],
   ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], // the @file picker: tracked and new files, never ignored ones (attach.ts)
   // diff v2: a range between two refs (checkpoints or commits), the commits list, and the hidden checkpoint refs (checkpoint.ts)
   ['diff', '--name-status', '--no-renames', '-z', ref, ref, '--'], ['diff', ref, ref, '--', pathArg], ['diff', '-w', ref, ref, '--', pathArg],
@@ -203,6 +205,14 @@ export const mergeBase = async (cwd: string, base: string): Promise<string> => (
 export type GitRun = (args: string[]) => Promise<string>
 const runner = (cwd: string | GitRun): GitRun => (typeof cwd === 'string' ? (a) => git(cwd, a) : cwd)
 const PATCH_MAX = 200 * 1024
+/** A patch cut at the cap ends on a whole line, never mid-line (a half line reads as a change that is not there). */
+export function cutAtLine(patch: string, max: number): string { const head = patch.slice(0, max), nl = head.lastIndexOf('\n'); return nl > 0 ? head.slice(0, nl + 1) : head }
+/** +/- lines of a whole patch, counted before the cut so a cut file's totals are still true. */
+export function countLines(patch: string): { add: number; del: number } {
+  let add = 0, del = 0
+  for (const l of patch.split('\n')) { if (l.startsWith('+') && !l.startsWith('+++')) add++; else if (l.startsWith('-') && !l.startsWith('---')) del++ }
+  return { add, del }
+}
 type Entry = { path: string; status: CodeDiffFile['status'] }
 /** Each entry with its capped patch; a failing file is marked, not fatal. `patchOf` throws like git does (--no-index exits 1 when the files differ). */
 async function withPatches(files: Entry[], patchOf: (f: Entry) => Promise<string>, max = PATCH_MAX): Promise<CodeDiffFile[]> {
@@ -216,7 +226,7 @@ async function withPatches(files: Entry[], patchOf: (f: Entry) => Promise<string
       if (f.status !== '?' || x.code !== 1) { out.push({ ...f, error: errMsg(e).slice(0, 200) }); continue }
       patch = String(x.stdout ?? '')
     }
-    out.push(/^Binary files .* differ$/m.test(patch) ? { ...f, binary: true } : patch.length > max ? { ...f, patch: patch.slice(0, max), cut: true } : { ...f, patch })
+    out.push(/^Binary files .* differ$/m.test(patch) ? { ...f, binary: true } : patch.length > max ? { ...f, patch: cutAtLine(patch, max), cut: true, ...countLines(patch) } : { ...f, patch })
   }
   return out
 }

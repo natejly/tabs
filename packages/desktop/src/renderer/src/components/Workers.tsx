@@ -5,6 +5,7 @@ import { notifyError, useApp } from '../context'
 import { canRetry, workerState } from '../lib/tasks'
 import { useNow, Button } from '../ui'
 import { useViewActive } from './KeepAlive'
+import { t as tl } from '../../../shared/i18n'
 
 const KIND: Record<Task['kind'], string> = { shell: 'Shell', subagent: 'Helper', cli: 'Coding', build: 'Build' }
 
@@ -38,7 +39,7 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
     if (rows.length === 0) return null
     return (
       <section className="pane-section">
-        <h3 className="pane-title">Background workers</h3>
+        <h3 className="pane-title">{tl('Background workers')}</h3>
         <div className="stack gap-3">
           {rows.map((t) => canRetry(t) ? (
             <div key={t.id} className="session-card">
@@ -47,8 +48,8 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
                 <span className="badge">{KIND[t.kind]}</span>
               </div>
               <div className="row gap">
-                <span className="hint">Failed</span>
-                <Button type="button" onClick={() => onRetry(t.id)} size="sm">Retry</Button>
+                <span className="hint">{tl('Failed')}</span>
+                <Button type="button" onClick={() => onRetry(t.id)} size="sm">{tl('Retry')}</Button>
               </div>
             </div>
           ) : (
@@ -58,7 +59,7 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
                 <span className="badge">{KIND[t.kind]}</span>
               </div>
               <div className="row gap">
-                {workerState(t) === 'running' ? <span className="spinner sm" role="img" aria-label="Running" /> : <span className="hint">{STATE_LABEL[workerState(t)]}</span>}
+                {workerState(t) === 'running' ? <span className="spinner sm" role="img" aria-label={tl('Running')} /> : <span className="hint">{STATE_LABEL[workerState(t)]}</span>}
                 <span className="hint tnum">{elapsed(t.startedAt, now)}</span>
                 {taskWhere(t) && <span className="hint">{WHERE_LABEL[taskWhere(t)!]}</span>}
               </div>
@@ -77,13 +78,13 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
         return (
           <li key={t.id} className="stack gap-1">
             <span className="truncate">{t.title}</span>
-            <span className="hint tnum">{KIND[t.kind]} · {status} · {elapsed(t.startedAt, now)} · pid {t.pid ?? '—'}</span>
+            <span className="hint tnum">{tl('{v0} · {status} · {v2} · pid {v3}', { v0: KIND[t.kind], status, v2: elapsed(t.startedAt, now), v3: t.pid ?? '—' })}</span>
             {open && <pre className="worker-log">{tails[t.id] ?? '(empty)'}</pre>}
             <span className="row gap">
-              <Button type="button" onClick={() => onLog(t.id)} size="sm">{open ? 'Hide log' : 'View log'}</Button>
+              <Button type="button" onClick={() => onLog(t.id)} size="sm">{open ? tl('Hide log') : tl('View log')}</Button>
               {canRetry(t)
-                ? <Button type="button" onClick={() => onRetry(t.id)} size="sm">Retry</Button>
-                : <Button type="button" onClick={() => onStop(t.id)} size="sm">Stop</Button>}
+                ? <Button type="button" onClick={() => onRetry(t.id)} size="sm">{tl('Retry')}</Button>
+                : <Button type="button" onClick={() => onStop(t.id)} size="sm">{tl('Stop')}</Button>}
             </span>
           </li>
         )
@@ -92,7 +93,7 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
   )
   return (
     <details className="workers-fold">
-      <summary>Background workers ({rows.length})</summary>
+      <summary>{tl('Background workers ({length})', { length: rows.length })}</summary>
       {body}
     </details>
   )

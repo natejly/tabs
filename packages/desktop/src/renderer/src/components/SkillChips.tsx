@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { errText } from '../api'
 import { Button, Dialog, Spinner } from '../ui'
 import { Icon } from './icons'
+import { t } from '../../../shared/i18n'
 
 export interface SkillChip { name: string; description: string }
 
@@ -13,12 +14,12 @@ export function SkillChips({ chips, load, variant }: { chips: SkillChip[]; load(
   const li = variant === 'code' ? 'ct-att-chip' : 'attachment doc'
   return (
     <>
-      <ul className={ul} aria-label="Skills" data-testid="skill-chips">
+      <ul className={ul} aria-label={t('Skills')} data-testid="skill-chips">
         {chips.map((c) => (
           <li key={c.name} className={li} title={c.description} data-testid="skill-chip">
             <Icon name="sparkle" size={14} />
             <span className="truncate">{`$${c.name}`}</span>
-            <Button size="sm" variant="ghost" onClick={() => setView(c.name)}>View instructions</Button>
+            <Button size="sm" variant="ghost" onClick={() => setView(c.name)}>{t('View instructions')}</Button>
           </li>
         ))}
       </ul>
@@ -36,7 +37,7 @@ function Instructions({ name, description, load, onClose }: { name: string; desc
     return () => { dead = true }
   }, [name]) // eslint-disable-line react-hooks/exhaustive-deps -- `load` is a fresh closure each render
   return (
-    <Dialog title={`$${name}`} size="lg" onClose={onClose} footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+    <Dialog title={`$${name}`} size="lg" onClose={onClose} footer={<Button variant="secondary" onClick={onClose}>{t('Close')}</Button>}>
       {description && <p className="hint">{description}</p>}
       {err ? <p className="error-text" role="alert">{err}</p> : body === null ? <Spinner /> : <pre className="mono skill-body">{body}</pre>}
     </Dialog>

@@ -9,7 +9,7 @@ export type SettingsScope = 'account' | 'bot' | 'mac' | 'device'
 export type SettingsTier = 'everyday' | 'more' | 'dev'
 export type SettingsPlatform = 'mac' | 'ios'
 /** The five everyday pages, the Advanced page, three Dev pages, and the Bot editor (`bot/<tab>`): a row that moved onto a Bot points there. */
-export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'tools' | 'labs' | 'about' | 'voice' | `advanced/${string}` | `bot/${string}`
+export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'tools' | 'labs' | 'about' | 'voice' | 'snapshots' | `advanced/${string}` | `bot/${string}`
 
 export interface SettingsEntry {
   id: string
@@ -65,6 +65,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.notifications', 'Notifications', 'connections', { key: 'budget.ntfy', ios: true, kw: ['phone notifications', 'topic', 'send test', 'phone', 'ntfy', 'push', 'alerts'], was: ['Phone notifications'] }),
   e('general.keep-awake', 'Keep this Mac awake while work runs', 'general', { scope: 'mac', key: 'keepAwake', kw: ['sleep', 'caffeinate', 'power', 'suspend', 'runs'] }),
   e('general.hold-to-quit', 'Hold ⌘Q to quit', 'general', { scope: 'mac', key: 'warnBeforeQuit', kw: ['quit', 'warn before quitting', 'confirm', 'double press', 'command q'] }),
+  e('general.quit-mode', 'Quit shortcut', 'general', { scope: 'mac', key: 'quitMode', cond: true, kw: ['quit', 'command q', 'hold', 'double press', 'press twice', 'warn before quitting'] }),
+  e('general.power-check', 'Check power state every', 'general', { scope: 'mac', key: 'powerCheckSeconds', kw: ['battery', 'low power mode', 'screen lock', 'poll', 'interval', 'seconds', 'background', 'power monitor'] }),
   e('general.power-profile', 'Power profile', 'general', { scope: 'mac', key: 'powerProfile', kw: ['battery saver', 'balanced', 'performance', 'indexing', 'battery', 'background'] }),
   e('general.pause-locked', 'Pause background work when locked', 'general', { scope: 'mac', key: 'pauseWhenLocked', kw: ['lock screen', 'indexing', 'background', 'power'] }),
   e('general.pause-low-power', 'Pause background work in Low Power Mode', 'general', { scope: 'mac', key: 'pauseWhenLowPower', kw: ['low power', 'indexing', 'background', 'power', 'battery'] }),
@@ -90,6 +92,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('appearance.theme-dark', 'Dark theme', 'appearance', { key: 'themeDark', kw: ['dark', 'system', 'pair', 'mode', 'colors'] }),
   e('appearance.liquid-glass', 'Liquid Glass', 'appearance', { key: 'liquidGlass', kw: ['glass', 'frosted', 'transparent', 'blur', 'vibrancy', 'translucent', 'messages'] }),
   e('appearance.glass-opacity', 'Glass opacity', 'appearance', { key: 'glassOpacity', cond: true, kw: ['transparency', 'opacity', 'frosted', 'glass'] }),
+  e('appearance.contrast', 'Contrast', 'appearance', { key: 'contrast', kw: ['accessibility', 'increase contrast', 'text', 'borders', 'legibility', 'low vision', 'dim'] }),
   e('appearance.panel-animation', 'Panel animations', 'appearance', { key: 'panelAnimation', kw: ['animation', 'motion', 'speed', 'duration', 'sidebar', 'slide', 'reduce motion'] }),
   e('appearance.sidebar-links', 'Sidebar links', 'appearance', { scope: 'mac', kw: ['pull requests', 'issues', 'usage', 'footer', 'hide', 'sidebar'] }),
   e('general.search-engine', 'Search engine', 'general', { key: 'searchEngine', kw: ['instant commands', 'search destination', 'google', 'duckduckgo', 'bing', 'brave', 'browser', 'address bar', 'web'], was: ['Search destination'] }),
@@ -100,6 +103,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.show-full-urls', 'Always show full URLs', 'general', { key: 'showFullUrls', kw: ['address bar', 'omnibox', 'url', 'path', 'https', 'browser'] }),
   e('general.auto-float-preview', 'Auto-show floating preview', 'general', { key: 'autoFloatPreview', kw: ['mini player', 'picture in picture', 'float', 'preview', 'browser', 'bot tab', 'over chat'] }),
   e('general.show-bookmarks-bar', 'Always show bookmarks bar', 'general', { key: 'showBookmarksBar', kw: ['bookmarks', 'favorites', 'toolbar', 'bar', 'browser', 'chrome'] }),
+  e('general.memory-saver', 'Memory Saver', 'general', { key: 'memorySaver', kw: ['memory', 'discard', 'inactive tabs', 'sleep', 'performance', 'ram', 'browser', 'chrome'] }),
+  e('general.memory-saver-minutes', 'Free up tabs after', 'general', { key: 'memorySaverMinutes', cond: true, kw: ['memory saver', 'inactive', 'discard', 'timer', 'hours', 'minutes', 'browser'] }),
   e('general.open-links-in', 'Open links in', 'general', { key: 'openLinksIn', kw: ['chat links', 'terminal links', 'system browser', 'in-app tab', 'default browser', 'link target'] }),
   e('general.default-browser', 'Default web browser', 'general', { scope: 'mac', kw: ['make default', 'http', 'https', 'links from other apps', 'html files'] }),
   e('general.passkeys', 'Passkeys', 'general', { scope: 'mac', kw: ['webauthn', 'touch id', 'security key', 'sign in', 'fido', 'browser'] }),
@@ -115,6 +120,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('voice.models', 'Speech models', 'voice', { scope: 'mac', kw: ['whisper', 'download', 'use existing', 'handy', 'hugging face', 'local model', 'language', 'filter', 'link', 'file'] }),
   e('voice.device', 'Run speech recognition on', 'voice', { key: 'voiceDevice', kw: ['gpu', 'cpu', 'auto', 'metal', 'hardware', 'recognition', 'whisper'] }),
   e('voice.idle-unload', 'Unload the speech model when idle', 'voice', { key: 'voiceIdleUnload', kw: ['memory', 'ram', 'idle', 'timeout', 'never', 'immediately', 'unload now', 'free'] }),
+  e('voice.live', 'Live call transcription (unverified)', 'voice', { key: 'voiceLive', kw: ['realtime', 'socket', 'openai', 'gpt-live-transcribe', 'call', 'talk', 'phone', 'apple', 'on-device', 'unverified'] }),
   e('voice.streaming', 'Streaming transcription', 'voice', { key: 'voiceStreaming', kw: ['live', 'partial', 'while recording', 'dictation', 'interim', 'recognition'] }),
   e('voice.apple-locale', 'Apple speech language', 'voice', { scope: 'mac', cond: true, kw: ['apple', 'on-device', 'speechanalyzer', 'language', 'locale', 'download', 'prepare', 'dictation', 'macos 26'] }),
   e('voice.restart-audio', 'Restart the audio service', 'voice', { scope: 'mac', cond: true, kw: ['microphone', 'mic', 'stuck', 'no sound', 'audio', 'chromium', 'reset', 'silent'] }),
@@ -132,7 +138,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('chat.tool-call-filter', 'Tool calls to keep', 'chat', { key: 'toolCallFilter', kw: ['tools', 'hide successful', 'failures', 'errors only', 'transcript', 'compact'] }),
   e('chat.send-shortcut', 'Send shortcut', 'chat', { key: 'sendShortcut', kw: ['enter', 'cmd enter', 'ctrl enter', 'newline', 'composer', 'multiline'] }),
   e('chat.follow-up', 'Follow-ups while a reply runs', 'chat', { key: 'followUpDefault', kw: ['steer', 'queue', 'enter', 'busy', 'running', 'composer'] }),
-  e('chat.subagent-click', 'Opening subagents', 'chat', { key: 'subagentClick', kw: ['subagent', 'agent', 'child thread', 'tab', 'right panel', 'click', 'timeline', 'coding'] }),
+  e('chat.subagent-click', 'Subagents and side chats', 'chat', { key: 'subagentClick', was: ['Opening subagents'], kw: ['side chat', 'side panel', 'main view', 'subagent', 'agent', 'child thread', 'tab', 'right panel', 'click', 'timeline', 'coding'] }),
   e('chat.resize-images', 'Resize images', 'chat', { key: 'resizeImages', kw: ['image', 'attachment', '2000 px', 'original', 'photo', 'composer'] }),
   e('chat.slash-skills', 'Skills in the slash menu', 'chat', { key: 'slashSkills', kw: ['skill', 'slash', 'command', 'composer'] }),
   e('chat.hidden-skills', 'Hidden skills', 'chat', { key: 'disabledSkills', kw: ['skill', 'hide', 'disable', 'dollar', 'picker', 'agent'] }),
@@ -159,8 +165,11 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('appearance.terminal-font-family', 'Terminal font', 'appearance', { key: 'terminalFontFamily', cond: true, kw: ['monospace', 'shell', 'font family', 'typography'] }),
   e('appearance.font-smoothing', 'Smooth text', 'appearance', { key: 'fontSmoothing', kw: ['antialiasing', 'font smoothing', 'thin', 'crisp', 'macos'] }),
   e('appearance.code-word-wrap', 'Wrap long code lines', 'appearance', { key: 'codeWordWrap', kw: ['word wrap', 'code blocks', 'diff', 'file preview', 'horizontal scroll'] }),
+  e('general.confirm-unpin', 'Confirm before unpinning', 'general', { key: 'confirmUnpin', kw: ['unpin', 'pinned', 'bot', 'site', 'session', 'ask first', 'confirmation', 'prompt'] }),
+  e('general.confirm-archive', 'Confirm before archiving', 'general', { key: 'confirmArchive', kw: ['archive', 'settle', 'session', 'put away', 'ask first', 'confirmation', 'prompt'] }),
   e('general.confirm-delete', 'Confirm before deleting', 'general', { key: 'confirmDelete', kw: ['delete', 'bot', 'crew', 'ask first', 'confirmation', 'prompt', 'remove'] }),
   e('appearance.env-badge', 'Dev and Nightly marker', 'appearance', { key: 'envBadge', kw: ['development build', 'nightly', 'version pill', 'artwork', 'icon', 'environment'] }),
+  e('appearance.composer-context', 'Keep composer context visible', 'appearance', { key: 'keepComposerContext', kw: ['branch', 'worktree', 'host', 'workspace', 'composer', 'coding', 'after the thread starts'] }),
   e('appearance.shared-panel-width', 'One panel width for all Bots', 'appearance', { key: 'sharedPanelWidth', kw: ['side panel', 'stage', 'resize', 'width', 'every bot'] }),
   e('chat.screen-reader', 'Screen reader announcements', 'chat', { key: 'screenReaderAnnouncements', kw: ['accessibility', 'voiceover', 'nvda', 'live region', 'aria', 'status', 'announce', 'steps'] }),
   e('chat.screen-reader-title', 'Screen reader window title', 'chat', { key: 'screenReaderWindowTitle', kw: ['accessibility', 'voiceover', 'window title', 'status', 'needs approval', 'taskbar'] }),
@@ -232,13 +241,13 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('shortcuts.recent-switcher', 'Ctrl+Tab switches by recent use', 'shortcuts', { g: 'shortcuts', key: 'recentSwitcher', kw: ['recent tabs', 'most recently used', 'mru', 'switcher', 'ctrl tab', 'hold', 'list', 'strip order'] }),
   e('shortcuts.keybindings', 'Customize keybindings', 'shortcuts', { g: 'shortcuts', key: 'keybindings', kw: ['rebind', 'remap', 'chord', 'key binding', 'conflict', 'reset', 'f6', 'shift f10', 'when'] }),
   e('shortcuts.quick', 'Quick entry shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', key: 'quickShortcut', kw: ['quick chat', 'global', 'hotkey', 'alt space', 'floating'], was: ['Open voice shortcut'] }),
-  e('shortcuts.snapshot', 'SnapShots', 'shortcuts', { g: 'shortcuts', scope: 'mac', kw: ['screenshot', 'capture window', 'screen grab', 'snap', 'draft', 'attach'] }),
-  e('shortcuts.snapshot-key', 'SnapShots shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['capture shortcut', 'hotkey', 'global'] }),
-  e('shortcuts.snapshot-text', 'Include app text', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['accessibility', 'window text', 'snapshot'] }),
-  e('shortcuts.snapshot-sound', 'SnapShot sound', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['shutter', 'pop', 'audio', 'snapshot'] }),
-  e('shortcuts.snapshot-flash', 'Screen flash', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['flash', 'snapshot'] }),
-  e('shortcuts.snapshot-animation', 'Fly into the composer', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['animation', 'snapshot', 'reduced motion'] }),
-  e('shortcuts.snapshot-perms', 'SnapShot permissions', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['screen recording', 'accessibility', 'privacy', 'helper'] }),
+  e('shortcuts.snapshot', 'SnapShots', 'snapshots', { scope: 'mac', kw: ['screenshot', 'capture window', 'screen grab', 'snap', 'draft', 'attach'] }),
+  e('shortcuts.snapshot-key', 'SnapShots shortcut', 'snapshots', { scope: 'mac', cond: true, kw: ['capture shortcut', 'hotkey', 'global'] }),
+  e('shortcuts.snapshot-text', 'Include app text', 'snapshots', { scope: 'mac', cond: true, kw: ['accessibility', 'window text', 'snapshot'] }),
+  e('shortcuts.snapshot-sound', 'SnapShot sound', 'snapshots', { scope: 'mac', cond: true, kw: ['shutter', 'pop', 'audio', 'snapshot'] }),
+  e('shortcuts.snapshot-flash', 'Screen flash', 'snapshots', { scope: 'mac', cond: true, kw: ['flash', 'snapshot'] }),
+  e('shortcuts.snapshot-animation', 'Fly into the composer', 'snapshots', { scope: 'mac', cond: true, kw: ['animation', 'snapshot', 'reduced motion'] }),
+  e('shortcuts.snapshot-perms', 'SnapShot permissions', 'snapshots', { scope: 'mac', cond: true, kw: ['screen recording', 'accessibility', 'privacy', 'helper'] }),
 
   // Routines
   e('routines.recovery', 'Interrupted work', 'bot/routines', { cond: true, kw: ['resume', 'crash'] }),
@@ -400,6 +409,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.default-mergeMethod', 'Pull request merge method', 'connections', { g: 'detail', cond: true, kw: ['project', 'merge', 'squash', 'rebase', 'override', 'coding'] }),
   e('coding.default-commitStyle', 'Commit and PR wording', 'connections', { g: 'detail', cond: true, kw: ['project', 'commit', 'conventional', 'override', 'coding'] }),
   e('coding.default-commitNotes', 'Extra writing instructions', 'connections', { g: 'detail', cond: true, kw: ['project', 'commit', 'pull request', 'instructions', 'override', 'coding'] }),
+  e('coding.default-responseStreaming', 'Response streaming', 'connections', { g: 'detail', cond: true, kw: ['project', 'text generation', 'stream', 'paragraph', 'wait for full', 'override', 'coding'] }),
   e('coding.default-submodules', 'Submodules in new worktrees', 'connections', { g: 'detail', cond: true, kw: ['project', 'submodule', 'recursive', 'skip', 'override', 'coding'] }),
   e('coding.project-engines', 'Engines for this project', 'connections', { g: 'detail', cond: true, kw: ['project', 'provider', 'engine', 'codex', 'claude', 'switch off', 'coding'] }),
   e('coding.project-mcp', 'MCP servers for this project', 'connections', { g: 'detail', cond: true, kw: ['project', 'mcp', 'tools', 'server', 'coding'] }),
@@ -415,6 +425,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.snooze-presets', 'Snooze presets', 'connections', { g: 'detail', cond: true, kw: ['snooze', 'hide until', 'wake', 'sessions list', 'later', 'coding'] }),
   e('archive.sessions', 'Archived sessions', 'archive', { g: 'detail', kw: ['archive', 'unarchive', 'hidden sessions', 'delete', 'coding'] }),
   e('coding.sessions-layout', 'Group sessions', 'connections', { g: 'detail', cond: true, kw: ['sidebar', 'project', 'folders', 'date', 'boring sidebar', 'sessions', 'coding'] }),
+  e('coding.project-order', 'Project order', 'connections', { g: 'detail', cond: true, kw: ['folders', 'sort', 'manual', 'created', 'last activity', 'projects', 'sessions', 'coding'] }),
+  e('coding.working-section', 'Working section', 'connections', { g: 'detail', cond: true, kw: ['working', 'live sessions', 'running', 'top', 'sidebar', 'sessions', 'coding'] }),
   e('coding.project-grouping', 'Group checkouts', 'connections', { g: 'detail', cond: true, kw: ['repository', 'checkout', 'path', 'worktree', 'machine', 'project', 'coding'] }),
   e('coding.thread-groups', 'Thread groups (beta)', 'connections', { g: 'detail', cond: true, kw: ['group', 'colour', 'color', 'labs', 'beta', 'sessions', 'coding'] }),
   e('coding.hide-tagged-threads', 'Hide tagged threads', 'connections', { g: 'detail', cond: true, kw: ['tags', 'hide', 'threads', 'sessions list', 'subagents', 'side chats', 'coding'] }),

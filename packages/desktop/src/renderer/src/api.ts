@@ -115,6 +115,8 @@ export const existingWhisperModels = async (): Promise<ExistingModel[]> => ((awa
 export const linkWhisperModel = async (model: string, path: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/transcription/local/link', jsonInit('POST', { model, path })))).json()
 export const removeWhisperModel = async (model: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch(`/api/transcription/local/models/${encodeURIComponent(model)}`, { method: 'DELETE' }))).json()
 export const unloadWhisper = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/transcription/local/unload', { method: 'POST' }))).json()
+/** Tell the server a Talk call opened or closed, so a Bot's voice_handback knows whether anyone is listening. */
+export const voiceCall = async (agentId: string, live: boolean): Promise<void> => { await rawOk(await rawFetch('/api/voice/call', jsonInit('POST', { agentId, live }))) }
 export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
 /** Dictation: one recorded clip (or, with `partial`, the clip so far) to text. */
 export async function transcribe(blob: Blob, o: { partial?: boolean; language?: string; engine?: 'local' | 'openai'; signal?: AbortSignal } = {}): Promise<string> {
@@ -327,6 +329,11 @@ export const api = {
   providerUpdates: (refresh = false) => req<ProviderUpdateState>('GET', `/api/provider-updates${refresh ? '?refresh=1' : ''}`),
   providerUpdateRun: (id: string, op: 'install' | 'update') => req<ProviderUpdateState>('POST', `/api/provider-updates/${id}/${op}`, {}),
   providerUpdateAll: () => req<ProviderUpdateState>('POST', '/api/provider-updates/update-all', {}),
+  /** Other agents found on this Mac (Gemini, OpenCode, Kiro, Pi and the rest of the Other agents presets). */
+  detectedAgents: () => req<{ agents: { id: string; name: string; command: string; path: string }[] }>('GET', '/api/provider-updates/detected'),
+  removeAgyRuntime: () => req<{ ok: true }>('DELETE', '/api/provider-updates/antigravity/runtime'),
+  importScan: () => req<{ projects: { path: string; label: string; conversations: number; lastUsedAt: number; preselected: boolean }[] }>('GET', '/api/claude-code/repos/import-scan'),
+  importProjects: (paths: string[]) => req<{ added: string[]; refused: string[] }>('POST', '/api/claude-code/repos/import', { paths }),
   providerUpdateCancel: () => req<ProviderUpdateState>('POST', '/api/provider-updates/cancel', {}),
   dbReclaim: () => req<{ reclaimedBytes: number }>('POST', '/api/tabscli/db/reclaim', {}),
   usageRange: (range: UsageRange, granularity: 'hour' | 'day' = 'day') => req<UsageRangeResponse>('GET', `/api/usage/range${q({ range, granularity })}`),
@@ -593,6 +600,8 @@ export const api = {
   settings: () => req<Settings>('GET', '/api/settings'),
   /** The server merges a partial body; send only what changed. */
   patchSettings: (patch: Partial<Settings>) => req<Settings>('PUT', '/api/settings', patch),
+  /** Settings an organization's MDM profile fixes (keys only), and the organization's name when it gave one. */
+  managedSettings: () => req<{ managed: boolean; keys: string[]; organization?: string }>('GET', '/api/settings/managed'),
   providers: () => req<ProviderInfo[]>('GET', '/api/providers'),
   /** The models offered for background work, the cheapest preselected, and what is stored. */
   backgroundModelOptions: () => req<BackgroundModelInfo>('GET', '/api/providers/background-model'),

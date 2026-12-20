@@ -91,6 +91,33 @@ test('a failed install is reported with its exit code', async () => {
   assert.equal(svc.state().job!.results.codex!.error, 'Exited with code 3')
 })
 
+test('Antigravity: when the vendor installer fails the managed runtime takes over; an install it owns updates by downloading again', async () => {
+  let downloads = 0
+  const managed: ProviderDef['managed'] = { owns: (b) => b === '/m/agy', run: async () => { downloads++ } }
+  const mk = (code: number, bin?: string) => {
+    const providers = PROVIDERS.map((p) => (p.id === 'antigravity' ? { ...p, resolve: () => bin, managed } : { ...p, resolve: () => undefined }))
+    const r = rig({ providers, exec: async () => ({ code }), version: async () => (bin ? '1.6.0' : undefined) }, {})
+    return r
+  }
+  const a = mk(1)
+  await a.svc.refresh(); await a.svc.install('antigravity')
+  assert.equal(downloads, 1)
+  assert.equal(a.svc.state().job!.results.antigravity!.ok, true)
+  assert.ok(a.svc.state().job!.log.some((l) => /managed runtime/.test(l)))
+  const ok = mk(0)
+  await ok.svc.refresh(); await ok.svc.install('antigravity')
+  assert.equal(downloads, 1, 'the vendor installer worked, nothing is downloaded')
+  const own = mk(0, '/m/agy')
+  await own.svc.refresh()
+  assert.equal(own.svc.rows().find((r) => r.id === 'antigravity')!.owner, 'managed')
+  await own.svc.update('antigravity')
+  assert.equal(downloads, 2)
+  const fails = PROVIDERS.map((p) => (p.id === 'antigravity' ? { ...p, resolve: () => undefined, managed: { owns: () => false, run: async () => { throw new Error('no space') } } } : p))
+  const f = rig({ providers: fails, exec: async () => ({ code: 1 }) }, {})
+  await f.svc.refresh(); await f.svc.install('antigravity')
+  assert.equal(f.svc.state().job!.results.antigravity!.ok, false)
+})
+
 test('auto update: waits for a release a day old, for the agents to finish, and retries a failure only a day later', async () => {
   const young = rig({ released: async () => 1_000_000_000_000 - 3600_000 })
   assert.deepEqual(await young.svc.autoUpdate(), [])

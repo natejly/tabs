@@ -5,6 +5,7 @@ import { nativePicker } from '../../lib/codeMachines'
 import { Icon } from '../../components/icons'
 import { Button, Dialog } from '../../ui'
 import { codeApi } from './api'
+import { t } from '../../../../shared/i18n'
 
 /** Folders of one computer, listed by the server (its own disk, or the paired computer's daemon). Directories only, any of them can be chosen (a git folder shows a git badge); a typed path is only a "Go to", the server validates it. */
 export function FolderBrowser({ machineId, machineName, start, onPick, onClose }: { machineId: string; machineName?: string; start?: string; onPick(path: string): void; onClose(): void }) {
@@ -18,24 +19,24 @@ export function FolderBrowser({ machineId, machineName, start, onPick, onClose }
   const crumbs = r ? r.path.split('/').filter(Boolean) : []
   const join = (i: number) => `/${crumbs.slice(0, i + 1).join('/')}`
   return (
-    <Dialog title={`Choose a folder on ${machineName ?? 'the computer'}`} size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!r} data-testid="fb-choose" onClick={() => r && onPick(r.path)}>Choose this folder</Button></>}>
+    <Dialog title={`Choose a folder on ${machineName ?? 'the computer'}`} size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" disabled={!r} data-testid="fb-choose" onClick={() => r && onPick(r.path)}>{t('Choose this folder')}</Button></>}>
       <div className="stack gap-2" data-testid="folder-browser">
         <div className="row gap">
-          <Button size="sm" variant="ghost" icon="chevronUp" aria-label="Up one folder" tip="Up one folder" disabled={!r?.parent} onClick={() => void go(r?.parent)} />
-          <nav className="row gap grow" aria-label="Folder path"><Button size="sm" variant="ghost" onClick={() => void go('/')}>/</Button>{crumbs.map((c, i) => <Button key={join(i)} size="sm" variant="ghost" onClick={() => void go(join(i))}>{c}</Button>)}</nav>
+          <Button size="sm" variant="ghost" icon="chevronUp" aria-label={t('Up one folder')} tip="Up one folder" disabled={!r?.parent} onClick={() => void go(r?.parent)} />
+          <nav className="row gap grow" aria-label={t('Folder path')}><Button size="sm" variant="ghost" onClick={() => void go('/')}>/</Button>{crumbs.map((c, i) => <Button key={join(i)} size="sm" variant="ghost" onClick={() => void go(join(i))}>{c}</Button>)}</nav>
         </div>
         <form className="row gap" onSubmit={(e) => { e.preventDefault(); if (goto.trim()) void go(goto.trim()) }}>
-          <input className="grow mono" aria-label="Go to a folder" value={goto} onChange={(e) => setGoto(e.target.value)} />
-          <Button size="sm" type="submit">Go to</Button>
+          <input className="grow mono" aria-label={t('Go to a folder')} value={goto} onChange={(e) => setGoto(e.target.value)} />
+          <Button size="sm" type="submit">{t('Go to')}</Button>
         </form>
         {err && <p className="error-text" role="alert">{err}</p>}
-        <ul className="stack" aria-label="Folders" style={{ maxHeight: 320, overflow: 'auto', listStyle: 'none', padding: 0, margin: 0 }}>
+        <ul className="stack" aria-label={t('Folders')} style={{ maxHeight: 320, overflow: 'auto', listStyle: 'none', padding: 0, margin: 0 }}>
           {r?.dirs.map((d) => (
-            <li key={d.name}><Button variant="ghost" className="grow" onClick={() => void go(`${r.path.replace(/\/$/, '')}/${d.name}`)}><Icon name="folder" size={14} /><span className="truncate">{d.name}</span>{d.repo && <span className="hint" title="A git repo" data-testid="fb-git">git</span>}</Button></li>
+            <li key={d.name}><Button variant="ghost" className="grow" onClick={() => void go(`${r.path.replace(/\/$/, '')}/${d.name}`)}><Icon name="folder" size={14} /><span className="truncate">{d.name}</span>{d.repo && <span className="hint" title={t('A git repo')} data-testid="fb-git">{t('git')}</span>}</Button></li>
           ))}
-          {r && !r.dirs.length && <li className="hint">No folders here.</li>}
+          {r && !r.dirs.length && <li className="hint">{t('No folders here.')}</li>}
         </ul>
-        {r && <p className="hint">{r.repo ? 'This folder is a git repo.' : PLAIN_NOTE}</p>}
+        {r && <p className="hint">{r.repo ? t('This folder is a git repo.') : PLAIN_NOTE}</p>}
       </div>
     </Dialog>
   )

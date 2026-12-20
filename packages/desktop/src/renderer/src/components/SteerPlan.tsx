@@ -4,6 +4,7 @@ import { useApp } from '../context'
 import { latestPlan, pendingApproval, progress, showCard, stepRows, type StepRow } from '../lib/steerPlan'
 import { Collapse } from './entries/Collapse'
 import { Icon } from './icons'
+import { t } from '../../../shared/i18n'
 import './steerplan.css'
 
 const LABEL: Record<StepRow['status'], string> = { done: 'Done', running: 'Running', needs: 'Needs you', next: 'Next', skipped: 'Cancelled', failed: 'Failed', stopped: 'Not finished' }
@@ -88,7 +89,7 @@ export function SteerDock({ agentId, entries, sessionId, busy }: { agentId: stri
   const state = fin && !live ? 'done' : stopped ? 'stopped' : approval ? 'needs' : 'work'
   const lead = state === 'done' ? 'Done' : state === 'stopped' ? 'Stopped' : expanded ? 'Plan' : cur?.text ?? 'Working' // expanded, the list shows the current step: the header just names the plan
   return (
-    <section ref={root} className={`sp-dock st-${state}${expanded ? ' open' : ''}`} aria-label="Plan" data-state={state} data-chat-dock>
+    <section ref={root} className={`sp-dock st-${state}${expanded ? ' open' : ''}`} aria-label={t('Plan')} data-state={state} data-chat-dock>
       <button type="button" className="sp-bar" aria-expanded={expanded} aria-controls={`sp-list-${plan.entryId}`} onClick={() => setOpen((v) => !v)}>
         {expanded && (state === 'work' || state === 'needs') ? <Icon name="tasks" size={16} /> : <StepIcon status={state === 'done' ? 'done' : state === 'stopped' ? 'stopped' : cur?.status ?? 'next'} />}
         <span className="sp-cur">{lead}</span>
@@ -108,7 +109,7 @@ export function PlanRecord({ todos, entry }: { todos: PlanItem[]; entry: Entry }
   const { done, total } = progress(rows)
   return (
     <details className="sp-record">
-      <summary><Icon name="tasks" size={14} /><span>Plan</span><span className="sp-count tnum">· {done} of {total} done</span><span className="sp-chev" aria-hidden="true"><Icon name="chevron" size={14} /></span></summary>
+      <summary><Icon name="tasks" size={14} /><span>{t('Plan')}</span><span className="sp-count tnum">{t('· {done} of {total} done', { done, total })}</span><span className="sp-chev" aria-hidden="true"><Icon name="chevron" size={14} /></span></summary>
       <PlanRows rows={rows} />
     </details>
   )

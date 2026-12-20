@@ -12,6 +12,7 @@ import { tabSite } from '../../../shared/siteName'
 import { Button } from '../ui'
 import { TabGlyph, useStripTabs } from './BrowserStrip'
 import { Icon } from './icons'
+import { t } from '../../../shared/i18n'
 import './panepicker.css'
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
@@ -44,7 +45,7 @@ export function PanePicker({ index, focused, active, bots, shown }: { index: num
     const have = stageGet().items.find((i) => i.kind === 'newtab' && bots.has(i.botId))
     if (have) { if (shown.has(have.id)) stageDispatch({ t: 'focus', id: have.id }); else fill(have.id); emit('newtab-focus', have.id); return }
     const ref = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-    stageDispatch({ t: 'open', item: { kind: 'newtab', ref, botId: owner, title: 'New tab' }, focus: false }) // created without taking focus, then placed in THIS pane
+    stageDispatch({ t: 'open', item: { kind: 'newtab', ref, botId: owner, title: t('New tab') }, focus: false }) // created without taking focus, then placed in THIS pane
     fill(itemId('newtab', ref))
     setTimeout(() => emit('newtab-focus', itemId('newtab', ref)), 60)
   }
@@ -83,19 +84,19 @@ export function PanePicker({ index, focused, active, bots, shown }: { index: num
   }
   const none = sections.length === 0
   return (
-    <div className="pane-picker" role="group" aria-label="Choose a tab for this pane" data-testid="pane-picker" data-focused={focused || undefined} onKeyDown={onKey}>
+    <div className="pane-picker" role="group" aria-label={t('Choose a tab for this pane')} data-testid="pane-picker" data-focused={focused || undefined} onKeyDown={onKey}>
       <div className="pp-head">
         <div className="pp-search">
           <Icon name="search" size={14} />
-          <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your tabs" aria-label="Search tabs" role="combobox" aria-expanded="true" aria-controls={`pp-list-${index}`} aria-activedescendant={sel === 0 ? id(0) : options[sel] ? id(sel) : undefined} spellCheck={false} autoComplete="off" />
+          <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search your tabs')} aria-label={t('Search tabs')} role="combobox" aria-expanded="true" aria-controls={`pp-list-${index}`} aria-activedescendant={sel === 0 ? id(0) : options[sel] ? id(sel) : undefined} spellCheck={false} autoComplete="off" />
         </div>
-        <Button variant="ghost" size="sm" icon="x" aria-label="Cancel split" tip="Cancel split" shortcut="Esc" onClick={cancel} />
+        <Button variant="ghost" size="sm" icon="x" aria-label={t('Cancel split')} tip="Cancel split" shortcut="Esc" onClick={cancel} />
       </div>
-      <div className="pp-body" ref={list} id={`pp-list-${index}`} role="listbox" aria-label="Tabs to open in this pane">
+      <div className="pp-body" ref={list} id={`pp-list-${index}`} role="listbox" aria-label={t('Tabs to open in this pane')}>
         <div id={id(0)} role="option" aria-selected={sel === 0} className="pp-new" data-testid="pane-pick-new" onClick={() => choose(0)} onMouseMove={hover(0)}>
           <span className="pp-tile sm" aria-hidden="true"><Icon name="plus" size={16} /></span>
-          <span className="pp-new-text"><span className="pp-title">New tab</span><span className="pp-kind">Search, open a file or a Bot's screen</span></span>
-          <span className="pp-new-key" aria-hidden="true">{MAC ? '⌘T' : 'Ctrl+T'}</span>
+          <span className="pp-new-text"><span className="pp-title">{t('New tab')}</span><span className="pp-kind">{t('Search, open a file or a Bot\'s screen')}</span></span>
+          <span className="pp-new-key" aria-hidden="true">{MAC ? '⌘T' : t('Ctrl+T')}</span>
         </div>
         {sections.map((s) => {
           const bot = s.botId ? agents.find((a) => a.id === s.botId) : undefined
@@ -107,7 +108,7 @@ export function PanePicker({ index, focused, active, bots, shown }: { index: num
             </div>
           )
         })}
-        {none && <p className="pp-empty" role="status">{q.trim() ? `No tabs match "${q.trim()}".` : 'No other tabs are open. Make a new one for this pane.'}</p>}
+        {none && <p className="pp-empty" role="status">{q.trim() ? `No tabs match "${q.trim()}".` : t('No other tabs are open. Make a new one for this pane.')}</p>}
       </div>
     </div>
   )

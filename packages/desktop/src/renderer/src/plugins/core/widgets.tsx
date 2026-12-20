@@ -9,6 +9,7 @@ import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../
 import { Button, Checkbox, Kbd } from '../../ui'
 import { choiceIndex, isTyping, lastShown } from '../../lib/choiceKeys'
 import { useViewActive } from '../../components/KeepAlive'
+import { t } from '../../../../shared/i18n'
 
 const Head = ({ d: raw }: { d?: { title?: string; body?: string } | null }) => {
   const d = raw ?? {}
@@ -22,7 +23,7 @@ const Head = ({ d: raw }: { d?: { title?: string; body?: string } | null }) => {
 
 /** Closes the card without answering (no turn; the Bot is told on its next one). */
 const Dismiss = ({ act }: Pick<WidgetProps, 'act'>) => (
-  <Button type="button" onClick={() => void act('dismiss')} variant="ghost" size="sm" className="wg-dismiss">Dismiss</Button>
+  <Button type="button" onClick={() => void act('dismiss')} variant="ghost" size="sm" className="wg-dismiss">{t('Dismiss')}</Button>
 )
 
 const Choice: FC<WidgetProps> = ({ data, state, act }) => {
@@ -61,7 +62,7 @@ const Choice: FC<WidgetProps> = ({ data, state, act }) => {
             </Actions>
           ) : (
             numbered ? (
-              <div className="wg-options" role="group" aria-label="Options">
+              <div className="wg-options" role="group" aria-label={t('Options')}>
                 {options.map((o, i) => (
                   <Button key={o.id} variant="secondary" size="sm" className="wg-option" aria-keyshortcuts={String(i + 1)} onClick={() => void act('answer', { option: o.id })}>
                     <Kbd>{i + 1}</Kbd><span className="wg-option-label">{String(o.label)}</span>
@@ -77,15 +78,15 @@ const Choice: FC<WidgetProps> = ({ data, state, act }) => {
           {data?.other !== false && (
             <Actions>
               <input
-                className="wg-other" type="text" aria-label="Other answer" placeholder="Other…" maxLength={500} value={other}
+                className="wg-other" type="text" aria-label={t('Other answer')} placeholder={t('Other…')} maxLength={500} value={other}
                 onChange={(e) => setOther(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); sendOther() } }}
               />
-              {!multi && <ActionButton label="Send" disabled={!other.trim()} onClick={sendOther} />}
+              {!multi && <ActionButton label={t('Send')} disabled={!other.trim()} onClick={sendOther} />}
             </Actions>
           )}
           <Actions>
-            {multi && <ActionButton primary label="Send" disabled={!picked.length && !other.trim()} onClick={sendMulti} />}
+            {multi && <ActionButton primary label={t('Send')} disabled={!picked.length && !other.trim()} onClick={sendMulti} />}
             <Dismiss act={act} />
           </Actions>
         </>
@@ -101,7 +102,7 @@ const Confirm: FC<WidgetProps> = ({ data, state, act }) => (
     {state === 'active' && (
       <Actions>
         <ActionButton primary label={String(data?.label ?? 'Yes')} onClick={() => void act('confirm')} />
-        <ActionButton label="No" onClick={() => void act('decline')} />
+        <ActionButton label={t('No')} onClick={() => void act('decline')} />
         <Dismiss act={act} />
       </Actions>
     )}
@@ -119,19 +120,19 @@ const Plan: FC<WidgetProps> = ({ data, state, note, act }) => {
     <Row><Meta>{label}</Meta><ul className="wg-plan-sec">{items.map((x, i) => <li key={i}>{x}</li>)}</ul></Row>
   ) : null
   return (
-    <Card label="Plan">
+    <Card label={t('Plan')}>
       <Head d={data} />
       {data?.summary ? <Row>{String(data.summary)}</Row> : null}
       <ol className="wg-plan-steps">{shown.map((x, i) => <li key={i}>{x}</li>)}</ol>
-      {steps.length > COLLAPSE && <Actions><Button type="button" onClick={() => setAll(!all)} variant="ghost" size="sm">{all ? 'Show fewer' : `Show ${steps.length - COLLAPSE} more`}</Button></Actions>}
+      {steps.length > COLLAPSE && <Actions><Button type="button" onClick={() => setAll(!all)} variant="ghost" size="sm">{all ? t('Show fewer') : `Show ${steps.length - COLLAPSE} more`}</Button></Actions>}
       {sec('Files', str(data?.files))}
       {sec('Risks', str(data?.risks))}
       {sec('Assumptions', str(data?.assumptions))}
-      {data?.path ? <Row><Meta>Saved to Library: {String(data.path)}</Meta></Row> : null}
+      {data?.path ? <Row><Meta>{t('Saved to Library: {v0}', { v0: String(data.path) })}</Meta></Row> : null}
       {state === 'active' ? (
         <Actions>
-          <ActionButton primary label="Build" onClick={() => void act('build')} />
-          <ActionButton label="Revise" onClick={() => emit('focus-composer')} />
+          <ActionButton primary label={t('Build')} onClick={() => void act('build')} />
+          <ActionButton label={t('Revise')} onClick={() => emit('focus-composer')} />
         </Actions>
       ) : note ? <Row><Meta>{note}</Meta></Row> : null}
     </Card>
@@ -166,7 +167,7 @@ export const Questions: FC<WidgetProps> = ({ data, state, note, act }) => {
   const card = (
     <Card>
       <Head d={data} />
-      {decided && <Row><Meta>Answered: {decided.answers.join(' / ')} — {decided.reason}</Meta></Row>}
+      {decided && <Row><Meta>{t('Answered: {v0} — {reason}', { v0: decided.answers.join(' / '), reason: decided.reason })}</Meta></Row>}
       {qs.map((q) => (
         <div key={q.id} className="wg-q">
           {q.header ? <span className="wg-q-head">{String(q.header)}</span> : null}
@@ -181,15 +182,15 @@ export const Questions: FC<WidgetProps> = ({ data, state, note, act }) => {
                   /> {String(o.label)}
                 </label>
               ))}
-              <input className="wg-other" type="text" aria-label={`Other answer for ${q.question}`} placeholder="Other…" maxLength={500} value={others[q.id] ?? ''} onChange={(e) => setOthers((p) => ({ ...p, [q.id]: e.target.value }))} />
+              <input className="wg-other" type="text" aria-label={`Other answer for ${q.question}`} placeholder={t('Other…')} maxLength={500} value={others[q.id] ?? ''} onChange={(e) => setOthers((p) => ({ ...p, [q.id]: e.target.value }))} />
             </>
           )}
         </div>
       ))}
       {state === 'active' && (
         <Actions>
-          <ActionButton primary label={decided ? 'Override' : 'Submit'} disabled={!answers || answers.length > 4000} onClick={() => answers && void act('answer', { answers })} />
-          {decided ? <ActionButton label="Keep" onClick={() => void act('dismiss')} /> : <Dismiss act={act} />}
+          <ActionButton primary label={decided ? t('Override') : t('Submit')} disabled={!answers || answers.length > 4000} onClick={() => answers && void act('answer', { answers })} />
+          {decided ? <ActionButton label={t('Keep')} onClick={() => void act('dismiss')} /> : <Dismiss act={act} />}
         </Actions>
       )}
     </Card>
@@ -255,7 +256,7 @@ export const ConnectCard: FC<WidgetProps> = ({ data, state, act }) => {
     <Card>
       <Row><strong className="wg-title">{connected ? `${name} is connected` : `Connect ${name}`}</strong></Row>
       {!connected && <Row><Meta>{String(data?.hint || `${name} needs connecting before a Bot can use it.`)}</Meta></Row>}
-      {!connected && state === 'active' && <Actions><ActionButton primary label={data?.enable ? 'Turn on and connect' : 'Connect'} onClick={() => void go()} /></Actions>}
+      {!connected && state === 'active' && <Actions><ActionButton primary label={data?.enable ? t('Turn on and connect') : t('Connect')} onClick={() => void go()} /></Actions>}
     </Card>
   )
 }

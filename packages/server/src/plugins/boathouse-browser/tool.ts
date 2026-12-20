@@ -1,3 +1,4 @@
+import { msgOf } from '@boathouse/protocol'
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { emitNotice } from '../../notices.js'
 import { isSensitiveSite, parsePreviewUrl, registrableDomain, urlPort } from '@boathouse/protocol'
@@ -476,7 +477,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
             const what = [victim.title?.trim() ? `"${victim.title.trim().slice(0, 60)}"` : '', victim.url ? siteOf(victim.url) ?? '' : ''].filter(Boolean).join(' on ')
             closed = `(Closed tab ${victim.targetId}${what ? `, ${what},` : ','} the one you used least, to stay within ${B.MAX_TABS} tabs. Open it again with navigate if you still need it.)\n`
             // The owner sees it too: a page that vanishes from the strip with no word reads as a bug.
-            try { emitNotice(c.ctx, c.t.tAgentId ?? c.t.agent.id, c.t.tSessionId ?? c.t.agent.currentSessionId, `${c.t.agent.name ?? 'The Bot'} had ${B.MAX_TABS} pages open and closed the oldest${what ? ` (${what})` : ''} to open another.`) } catch { /* info only */ }
+            try { emitNotice(c.ctx, c.t.tAgentId ?? c.t.agent.id, c.t.tSessionId ?? c.t.agent.currentSessionId, what ? msgOf('{name} had {max} pages open and closed the oldest ({what}) to open another.', { name: c.t.agent.name ?? 'The Bot', max: B.MAX_TABS, what }) : msgOf('{name} had {max} pages open and closed the oldest to open another.', { name: c.t.agent.name ?? 'The Bot', max: B.MAX_TABS })) } catch { /* info only */ }
           }
           const r = await s.cdp.send('Target.createTarget', { url: 'about:blank' }) as { targetId: string }
           const prev = s.current

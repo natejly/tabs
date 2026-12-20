@@ -1,3 +1,4 @@
+import { forgejoApi, FORGEJO_API } from './forgejoapi.js'
 import { apiRule, cliFor, createLine, errText, firstLine, isMissing, sub2 } from './cli.js'
 import type { Forge, PrLookup, RuleResult } from './types.js'
 
@@ -11,6 +12,8 @@ export const tea = cliFor('tea', [
   ['pulls', 'approve', (a) => /^\d{1,9}$/.test(a)], ['pulls', 'reject', (a) => /^\d{1,9}$/.test(a), (a) => a.length > 0 && a.length <= 20_000],
   ['pulls', 'edit', (a) => /^\d{1,9}$/.test(a), '--title', (a) => a.length > 0 && a.length <= 1000], ['pulls', 'edit', (a) => /^\d{1,9}$/.test(a), '--description', (a) => a.length <= 20_000],
   ['comment', (a) => /^\d{1,9}$/.test(a), (a) => a.length > 0 && a.length <= 20_000],
+  ['pulls', 'list', '--state', (a) => ['open', 'closed', 'all'].includes(a), '--fields', 'index,title,state,head,url,author,created,updated', '--output', 'json', '--limit', '50'],
+  ...FORGEJO_API,
 ], {})
 
 interface TeaPr { index?: string | number; state?: string; head?: string; url?: string; title?: string; mergeable?: string | boolean; comments?: string | number }
@@ -25,6 +28,8 @@ export function pickTeaPr(list: TeaPr[], ref0: string, remote?: { host: string; 
   const url = /^https?:\/\//i.test(ref0) ? undefined : ref0
   return url ? list.find((p) => p.head === url) : undefined
 }
+
+const api = forgejoApi(tea, (ref0, remote) => num(ref0, remote))
 
 export const forgejo: Forge = {
   kind: 'forgejo', label: 'Forgejo / Gitea', cli: 'tea', noun: 'pull request',
@@ -67,6 +72,8 @@ export const forgejo: Forge = {
       return { ok: true, read: { view: { url: p.url, number: n, state: st === 'merged' ? 'merged' : st === 'closed' ? 'closed' : 'open', draft: WIP.test(String(p.title ?? '')), head: p.head, checks: 'unknown' }, ...(p.title ? { title: p.title } : {}), conflict: String(p.mergeable).toLowerCase() === 'false', comments: Number(p.comments) || 0, reviews: 0, lines: [] } }
     } catch (e) { return { ok: false, why: isMissing(e) ? 'tea is not installed' : firstLine(errText(e), 'tea failed') } }
   },
+  review: api.review,
+  ci: api.ci,
   act: {
     async merge(ref0, o, cwd, remote) { await tea(['pulls', 'merge', num(ref0, remote), '--style', o.method ?? 'merge'], cwd, 60_000) },
     async review(ref0, verdict, cwd, remote) { const n = num(ref0, remote); if (verdict === 'approve') await tea(['pulls', 'approve', n], cwd, 30_000); else await tea(['pulls', 'reject', n, 'Changes requested'], cwd, 30_000) },
