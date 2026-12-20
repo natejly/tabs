@@ -206,7 +206,7 @@ export const isSecretPath = (rel: string): boolean => { const p = rel.normalize(
 
 let cache: { cwd: string; at: number; files: string[]; set: Set<string> } | undefined
 /** The worktree's tracked and new files (never ignored), minus secrets. Cached five seconds; `fresh` re-reads. */
-async function allFiles(cwd: string, fresh = false): Promise<{ files: string[]; set: Set<string> }> {
+export async function allFiles(cwd: string, fresh = false): Promise<{ files: string[]; set: Set<string> }> {
   if (fresh || !cache || cache.cwd !== cwd || Date.now() - cache.at > 5000) {
     const files = (await git(cwd, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'])).split('\0').filter((f) => f && !isSecretPath(f))
     cache = { cwd, at: Date.now(), files, set: new Set(files) }
