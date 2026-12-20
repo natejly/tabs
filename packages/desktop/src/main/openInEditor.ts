@@ -39,6 +39,9 @@ export interface EditorIo {
 
 const inside = (file: string, root: string): boolean => { const r = path.relative(root, file); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)) }
 
+/** Files the OS default app may open from the tree: documents, images, media and plain data. Scripts, apps and anything executable are not here, so nothing runs. */
+const DATA_FILE = /\.(pdf|png|jpe?g|gif|webp|svg|bmp|ico|heic|avif|mp[34]|mov|m4a|wav|webm|txt|md|csv|tsv|json|ya?ml|xml|log|docx?|xlsx?|pptx?|key|pages|numbers|rtf|html?)$/i
+
 /** The apps the details panel's "Open in" menu can name (never an arbitrary app name from the renderer). */
 export const EDITOR_APPS: Record<string, string> = { cursor: 'Cursor', vscode: 'Visual Studio Code', 'vscode-insiders': 'Visual Studio Code - Insiders', vscodium: 'VSCodium', trae: 'Trae', windsurf: 'Windsurf', zed: 'Zed', xcode: 'Xcode', finder: 'Finder', terminal: 'Terminal' }
 
@@ -49,6 +52,7 @@ export const EDITOR_APPS: Record<string, string> = { cursor: 'Cursor', vscode: '
 export async function openInEditor(file: unknown, io: EditorIo, editor?: unknown, pos?: Pos): Promise<'vscode' | 'cursor' | 'default' | false> {
   if (typeof file !== 'string' || !path.isAbsolute(file) || !io.exists(file)) return false
   if (io.roots && !io.roots.some((r) => inside(path.resolve(file), path.resolve(r)))) return false // fail closed outside the allowed roots
+  if (editor === 'default') return !io.isDir(file) && DATA_FILE.test(file) && (await io.openPath(file)) === '' ? 'default' : false // the tree's Open: data files only, never something that can run
   if (typeof editor === 'string' && Object.hasOwn(EDITOR_APPS, editor)) {
     const app = EDITOR_APPS[editor]!
     // A file at a line: the editors with a URL scheme go to it; the rest open the file without the line.
