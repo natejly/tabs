@@ -1,6 +1,7 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 import type { BadgeId, BladePattern } from './botid.js'
 import type { AccentId, ThemeSetting } from './themes.js'
+import type { CustomTheme } from './customThemes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 import type { MissionView } from './missions.js'
@@ -190,6 +191,8 @@ export interface Settings {
   /** The themes System mode uses: the light one while the OS is light, the dark one while it is dark (a theme with that base). */
   themeLight: string
   themeDark: string
+  /** Themes the owner made or imported (Settings > Appearance > Create theme). Their ids (`custom-...`) are valid theme, themeLight and themeDark values. */
+  customThemes: CustomTheme[]
   /** Liquid Glass: frosted, reflective chrome (html.glass). Off keeps the classic look untouched. */
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
@@ -251,6 +254,8 @@ export interface Settings {
   pauseWhenLocked: boolean
   /** Pause background indexing while macOS Low Power Mode is on. */
   pauseWhenLowPower: boolean
+  /** Minutes between background checks of each coding engine's CLI (sign-in, version, models). The power profile scales it. */
+  providerCheckMinutes: 1 | 2 | 5 | 10 | 30
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
   /** The address of the "Custom" search engine, with `%s` for the query (http or https). Empty until set. */
@@ -300,6 +305,8 @@ export interface Settings {
   responseStreaming: 'full' | 'paragraph'
   /** A paste of 32 KiB or more becomes a text-file attachment (⌘/Ctrl+Shift+V pastes it inline). */
   largePasteAttach: boolean
+  /** The composer shows Markdown live (styled, markers revealed at the caret, list and code-fence helpers); the agent still receives the exact Markdown. Off is the plain text box. */
+  richComposer: boolean
   /** An API key pasted into the composer becomes a chip to save to the vault instead of text (⌘/Ctrl+Shift+V skips the check). */
   secretPasteGuard: boolean
   /** Ctrl+Tab steps through tabs by last visit with a list that stays open while Ctrl is held (off: strip order, as Chrome does). Ctrl+Alt+Tab always does. */
@@ -619,6 +626,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   themeLight: 'light',
   themeDark: 'dark',
+  customThemes: [],
   liquidGlass: true,
   glassOpacity: 80,
   panelAnimation: 200,
@@ -653,6 +661,7 @@ export const DEFAULT_SETTINGS: Settings = {
   powerProfile: 'balanced',
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
+  providerCheckMinutes: 2,
   searchEngine: 'google',
   searchTemplate: '',
   searchSuggestions: false,
@@ -678,6 +687,7 @@ export const DEFAULT_SETTINGS: Settings = {
   openAtLastMessage: false,
   responseStreaming: 'full',
   largePasteAttach: true,
+  richComposer: false, // ponytail: off until QA has run the composer e2e on it; flip here
   secretPasteGuard: true,
   recentSwitcher: false,
   openLinksIn: 'tab',
@@ -2024,7 +2034,9 @@ export interface UcHelloRequest {
   /** Protocol features this daemon speaks beyond `capabilities` (e.g. `CHUNKED_TRANSFER`). Absent on an older daemon. */
   caps?: string[]
 }
-export interface UcPollRequest { ackIds: string[]; limit: number }
+/** What a computer's daemon reports about its own load with each poll (host pressure, remote-devices-23). `agents` are its running coding processes, by the pid its `started` frame gave. */
+export interface HostLoad { memFreePct: number; diskFreeGb: number; cpuLoad: number; cores: number; agents?: { pid: number; rssMb: number; cpu: number }[] }
+export interface UcPollRequest { ackIds: string[]; limit: number; load?: HostLoad }
 export interface UcPollResponse { requests: { id: string; frame: RequestFrame; enqueuedAtMs: number }[] }
 export interface UcSubmitRequest {
   frames: ResponseFrame[]
@@ -2039,6 +2051,12 @@ export type UcWatchEvent =
   | { type: 'heartbeat'; pendingCount: number; permission?: PermissionLevel | null }
   /** The level the owner chose for this computer, sent when it connects and when it changes; null = use your own setting. The daemon's own ceiling still caps it. */
   | { type: 'config'; permission: PermissionLevel | null; /** The owner's name for this computer, for the daemon's refusals. */ name?: string }
+/** A machine's trouble, as the sidebar notice and the Details row show it (GET /api/health/pressure). */
+export type PressureKind = 'memory' | 'disk' | 'cpu' | 'io'
+export interface PressureIssue { kind: PressureKind; level: 'warn' | 'critical'; label: string }
+export interface HeavyAgent { sessionId: string; title: string; pid: number; rssMb: number; cpu: number; /** Another computer's agent: it is stopped through that computer's daemon. */ machineId?: string }
+export interface MachinePressure { machineId: string; label: string; local: boolean; issues: PressureIssue[]; heaviest: HeavyAgent[]; memFreePct: number; diskFreeGb: number; cpuLoad: number; at: number }
+export interface HostPressure { machines: MachinePressure[]; /** Another computer that is online and not in trouble: where Move can send a heavy session. */ roomy: { machineId: string; label: string }[] }
 export const UC_HEARTBEAT_MS = 10_000
 export const UC_SAFETY_POLL_MS = 15_000
 export const MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -2483,9 +2501,11 @@ export interface DesktopApi {
     /** The Open box before typing: favorites (bookmarks) and recent pages. Both empty when nothing is imported. */
     home(): Promise<{ favorites: OwnerSite[]; recent: OwnerSite[] }>
     /** The most visited pages (one per site), for the address bar's first drop-down. */
-    top(): Promise<OwnerSite[]>
+    top(botId?: string): Promise<OwnerSite[]>
     /** The History page: every recorded or imported visit, newest first, narrowed by `q` (title or address words). */
-    history(q: string): Promise<OwnerSite[]>
+    history(q: string, botId?: string): Promise<OwnerSite[]>
+    /** The Bot whose tab set this owner page is in: its visits are filed under that Bot (per-project History and most visited). */
+    tabBot(guestId: number, botId: string): Promise<void>
     /** Shift+Delete on a suggestion: removes that page from history (bookmarks stay). True when a row went. */
     forget(url: string): Promise<boolean>
     /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture history and bookmarks, in memory). */
@@ -2877,6 +2897,7 @@ export function isWidgetUrl(raw: unknown): raw is string {
 export * from './botid.js'
 export * from './shortcuts.js'
 export * from './themes.js'
+export * from './customThemes.js'
 export * from './avatar.js'
 export * from './archetypes.js'
 export * from './noreply/noReply.js'
@@ -2978,6 +2999,8 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   projectScripts?: boolean
   /** SHA-256 of the exact `worktreeLayout.create` / `remove` command strings of .tabs/project.json the owner approved on this computer (wtlayout.ts). A changed string no longer matches, so it asks again. */
   layoutApproved?: { create?: string; remove?: string }
+  /** Multi-repository projects (multirepo.ts): extra folders the owner tracks for this project on this computer (up to CODE_TRACKED_FOLDERS_MAX). Each is a repository or a folder of them; removing one never deletes files. */
+  folders?: string[]
   /** Project settings (Settings > Projects): how the project looks in lists and pickers. Colour is one of PROJECT_COLORS; icon is an emoji or a name from PROJECT_ICONS; iconImage is a path inside the folder. Absent = a monogram, or the folder's own favicon. */
   color?: string; icon?: string; iconImage?: string
   /** Pinned projects sort first in pickers; archived ones leave the pickers (their sessions stay). */
@@ -2988,6 +3011,17 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   ghUser?: string
   /** Per-project overrides of the all-projects settings (projectDefaults.ts). */
   defaults?: import('./projectDefaults.js').CodeProjectDefaults }
+/** One repository a project covers: found inside the project folder, or reached through a tracked folder. `name` is unique within the project and is the folder it gets in a task folder. */
+export interface CodeProjectRepo { name: string; path: string; /** Found inside the project folder (else it came from a tracked folder). */ inside: boolean; /** The project folder's own repository. */ primary?: true; /** No commit yet: cannot get a worktree. */ empty?: true; /** Named in `ignoreRepositories` of the project file. */ ignored?: true; /** Selected for a new worktree thread unless the owner changes it. */ selected: boolean }
+export interface CodeProjectRepos { repos: CodeProjectRepo[]; folders: string[]; /** A project with this many repositories or fewer selects them all by default. */ max: number }
+/** One repository of a task folder: the source checkout and the worktree of it on the session's branch. */
+export interface CodeTaskRepo { name: string; path: string; cwd: string; branch: string; base?: string; /** Only for the project's own repository when it is a git folder. */ primary?: true; ship?: CodeShip; result?: CodeResult }
+export const CODE_TRACKED_FOLDERS_MAX = 128
+/** One repository of a session as its Git view lists it; `git` is the route that commits, pushes and opens its pull request. */
+export interface CodeSessionRepo { name: string; cwd: string; branch?: string; primary?: true; submodule?: true; git: string }
+export interface CodeSessionRepos { repos: CodeSessionRepo[]; available: CodeProjectRepo[]; taskFolder: string | null }
+export interface CodeScanCandidate { name: string; path: string; source: 'code-workspace' | 'child' | 'folder' }
+export const CODE_TASK_REPOS_DEFAULT_MAX = 8
 /** What a project file's `worktreeLayout` asks and whether the owner approved those exact strings (Settings > Projects). */
 export interface CodeLayoutView { create?: { command: string; approved: boolean }; remove?: { command: string; approved: boolean } }
 /** The 18 project colours (a name each, so the Settings page uses a select) and the icons a project may use besides an emoji. */
@@ -3154,6 +3188,10 @@ export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; 
 /** The provider list for Settings plus the GitHub owners of the owner's repos (for the per-owner account choice). */
 export interface CodeForgesInfo { forges: CodeForgeStatus[]; owners: string[] }
 export interface CodeSession {
+  /** Multi-repository worktree session (taskfolder.ts): one worktree per chosen repository, all on the session branch. The project's own git repository, when it is one, is the session's cwd and not listed here. */
+  taskRepos?: CodeTaskRepo[]
+  /** The task folder (the parent of every repository worktree) of a multi-repository session. */
+  taskFolder?: string
   /** Suspended for being stale (idle past the owner's limit): its process exited cleanly, the record and transcript stay, and the next message resumes it. */
   sleepingAt?: number
   id: string
