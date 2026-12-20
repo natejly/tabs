@@ -8,9 +8,10 @@ import { Combobox } from '../../ui'
 import { withLang } from '../../lib/mdLive'
 import { LANGUAGES, normalizeLang } from '../../plugins/docs/inplace/languages'
 import { lowlight } from '../../plugins/docs/inplace/lowlight'
+import { t } from '../../../../shared/i18n'
 
 const PLAIN = 'text'
-const LANG_OPTIONS = [{ value: PLAIN, label: 'Plain text' }, ...LANGUAGES.map((l) => ({ value: l.id, label: l.label }))]
+const LANG_OPTIONS = [{ value: PLAIN, get label() { return t('Plain text') } }, ...LANGUAGES.map((l) => ({ value: l.id, label: l.label }))]
 
 class Bullet extends WidgetType {
   eq() { return true }
@@ -38,7 +39,7 @@ class LangPick extends WidgetType {
     d.className = 'ml-lang'
     const options = LANG_OPTIONS.some((o) => o.value === this.lang) ? LANG_OPTIONS : [...LANG_OPTIONS, { value: this.lang, label: this.raw }] // an unknown language stays selectable as written
     this.root = createRoot(d)
-    this.root.render(<Combobox label="Code language" className="ml-lang-pick" value={this.lang} options={options} onChange={(v) => view.dispatch({ changes: { from: this.from, to: this.to, insert: withLang(view.state.sliceDoc(this.from, this.to), v) } })} />)
+    this.root.render(<Combobox label={t('Code language')} className="ml-lang-pick" value={this.lang} options={options} onChange={(v) => view.dispatch({ changes: { from: this.from, to: this.to, insert: withLang(view.state.sliceDoc(this.from, this.to), v) } })} />)
     return d
   }
   destroy() { const r = this.root; this.root = null; if (r) queueMicrotask(() => r.unmount()) }

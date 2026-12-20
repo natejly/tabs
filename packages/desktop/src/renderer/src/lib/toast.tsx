@@ -4,6 +4,7 @@ import { hasOpenLayer } from '../ui/hooks'
 import { sileo, Toaster, type SileoOptions } from 'sileo'
 import { createToastDedupe } from './toastDedupe'
 import { bodyClickDismisses, toastParts } from './toastText'
+import { t } from '../../../shared/i18n'
 
 // The app's one toast system. sileo keeps its own store, so notifyError works before the Toaster mounts.
 const ID_CLASS = 'bh-toast-'
@@ -36,7 +37,7 @@ function body(id: string, text: string | undefined, dismiss: boolean, extras?: {
     {text && <span className="bh-toast-body">{text}</span>}
     {/* pointerdown must not reach sileo's swipe handler: its pointer capture would turn this click into a click on the toast */}
     {extras?.map((x) => <button key={x.label} type="button" className="bh-toast-dismiss" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); take(id); x.run() }}>{x.label}</button>)}
-    {dismiss && <button type="button" className="bh-toast-dismiss" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); take(id) }}>Dismiss</button>}
+    {dismiss && <button type="button" className="bh-toast-dismiss" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); take(id) }}>{t('Dismiss')}</button>}
   </>
 }
 // sileo only auto-expands a description when the toast has a duration, and collapses it at duration - 2 s. So the description gets expand 150 ms and collapse at the end,

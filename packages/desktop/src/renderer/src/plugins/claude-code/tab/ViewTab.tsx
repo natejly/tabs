@@ -12,6 +12,7 @@ import { parseFileRef } from './fileTab'
 import { parseSubRef } from './subagentTab'
 import { appBase, parseAppRef } from './appTab'
 import { McpAppCard } from '../../mcp/McpAppCard'
+import { t } from '../../../../../shared/i18n'
 
 const SubagentTab = lazy(() => import('./SubagentTab').then((m) => ({ default: m.SubagentTab })))
 const FilePane = lazy(() => import('./Files').then((m) => ({ default: m.PreviewPane })))
@@ -27,12 +28,12 @@ export function ViewTab({ tab, setDirty }: TabViewProps) {
   const [gone, setGone] = useState(false)
   const { data: s, reload } = usePoll(async () => { try { return await codeApi.session(id) } catch (e) { if (e instanceof ApiError && e.status === 404) { setGone(true); return null } throw e } }, gone ? null : 3000, id)
   useEffect(() => on('code:update', (d) => { const x = d as { sessionId?: string } | undefined; if (!x?.sessionId || x.sessionId === id) void reload() }), [id, reload]) // the session changed (a turn ended, a rename or Bot change elsewhere): the view follows at once
-  if (file) return s ? <div className="wb-item" data-testid="code-view-file"><Suspense fallback={<Spinner label="Loading…" />}><FilePane session={s} path={file.path} onDirty={(d) => setDirty?.(d)} /></Suspense></div> : gone ? <div className="stage-panel"><EmptyState title="This session no longer exists" /></div> : <div className="stage-panel"><Spinner label="Loading…" /></div>
-  if (sub) return s ? <div className="wb-item" data-testid="code-view-sub"><Suspense fallback={<Spinner label="Loading…" />}><SubagentTab session={s} toolId={sub.toolId} /></Suspense></div> : gone ? <div className="stage-panel"><EmptyState title="This session no longer exists" /></div> : <div className="stage-panel"><Spinner label="Loading…" /></div>
+  if (file) return s ? <div className="wb-item" data-testid="code-view-file"><Suspense fallback={<Spinner label={t('Loading…')} />}><FilePane session={s} path={file.path} onDirty={(d) => setDirty?.(d)} /></Suspense></div> : gone ? <div className="stage-panel"><EmptyState title={t('This session no longer exists')} /></div> : <div className="stage-panel"><Spinner label={t('Loading…')} /></div>
+  if (sub) return s ? <div className="wb-item" data-testid="code-view-sub"><Suspense fallback={<Spinner label={t('Loading…')} />}><SubagentTab session={s} toolId={sub.toolId} /></Suspense></div> : gone ? <div className="stage-panel"><EmptyState title={t('This session no longer exists')} /></div> : <div className="stage-panel"><Spinner label={t('Loading…')} /></div>
   if (appv) return <div className="wb-item" data-testid="code-view-app"><McpAppCard data={{ ref: appv.ref, title: tab.title, base: appBase(appv.sessionId) }} state="done" createdAt={0} act={async () => false} /></div>
   const v = secondaryViews.find((x) => x.id === view)
-  if (gone) return <div className="stage-panel"><EmptyState title="This session no longer exists" /></div>
-  if (!v || (s && !viewAllowed(v, devMode, s)) || (!s && v.devOnly && !devMode && v.id !== 'terminal')) return <div className="stage-panel"><EmptyState title="This view isn't available" /></div>
-  if (!s) return <div className="stage-panel"><Spinner label="Loading…" /></div>
+  if (gone) return <div className="stage-panel"><EmptyState title={t('This session no longer exists')} /></div>
+  if (!v || (s && !viewAllowed(v, devMode, s)) || (!s && v.devOnly && !devMode && v.id !== 'terminal')) return <div className="stage-panel"><EmptyState title={t('This view isn\'t available')} /></div>
+  if (!s) return <div className="stage-panel"><Spinner label={t('Loading…')} /></div>
   return <div className="wb-item" data-testid={`code-view-${view}`}><v.Component session={s} setDirty={setDirty} /></div>
 }

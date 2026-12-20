@@ -9,6 +9,7 @@ import { Icon } from '../../components/icons'
 import { PopOutButton } from '../../components/PopOutButton'
 import { ResizableEmbed } from '../../components/ResizableEmbed'
 import { Button } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 function CanvasFrame({ id, title, version, zoom, onHeight }: { id: string; title: string; version: number; zoom: number; onHeight(h: number): void }) {
   const frame = useRef<HTMLIFrameElement>(null)
@@ -43,13 +44,13 @@ export function CanvasCard({ id, title, version, onOpen, history }: { id: string
         {version && <span className="tnum">v{version}</span>}
         {history}
         {version && <>
-          <Button aria-label="Zoom out" tip="Zoom out" onClick={() => setZoom(zoomOut(zoom))} variant="ghost" size="sm" className="icon"><Icon name="minus" size={13} /></Button>
-          {zoom !== ZOOM_FIT && <Button aria-label="Reset zoom" tip="Reset zoom" onClick={() => setZoom(ZOOM_FIT)} variant="ghost" size="sm" className="tnum">{zoomPct(zoom)}</Button>}
-          <Button aria-label="Zoom in" tip="Zoom in" onClick={() => setZoom(zoomIn(zoom))} variant="ghost" size="sm" className="icon"><Icon name="plus" size={13} /></Button>
-          <Button aria-label="Full screen" tip="Full screen" onClick={() => { void Promise.resolve(root.current?.requestFullscreen?.()).catch(() => { /* the card stays as it is */ }) }} variant="ghost" size="sm" className="icon"><Icon name="expand" size={13} /></Button>
+          <Button aria-label={t('Zoom out')} tip="Zoom out" onClick={() => setZoom(zoomOut(zoom))} variant="ghost" size="sm" className="icon"><Icon name="minus" size={13} /></Button>
+          {zoom !== ZOOM_FIT && <Button aria-label={t('Reset zoom')} tip="Reset zoom" onClick={() => setZoom(ZOOM_FIT)} variant="ghost" size="sm" className="tnum">{zoomPct(zoom)}</Button>}
+          <Button aria-label={t('Zoom in')} tip="Zoom in" onClick={() => setZoom(zoomIn(zoom))} variant="ghost" size="sm" className="icon"><Icon name="plus" size={13} /></Button>
+          <Button aria-label={t('Full screen')} tip="Full screen" onClick={() => { void Promise.resolve(root.current?.requestFullscreen?.()).catch(() => { /* the card stays as it is */ }) }} variant="ghost" size="sm" className="icon"><Icon name="expand" size={13} /></Button>
         </>}
         <PopOutButton item={{ type: 'canvas', id, title, version }} />
-        <Button aria-label="Open in new tab" tip="Open in new tab" onClick={(e) => onOpen(backgroundClick(e))} variant="ghost" size="sm" className="icon"><Icon name="panel" size={13} /></Button>
+        <Button aria-label={t('Open in new tab')} tip="Open in new tab" onClick={(e) => onOpen(backgroundClick(e))} variant="ghost" size="sm" className="icon"><Icon name="panel" size={13} /></Button>
       </div>
       {version && <CanvasBody id={id} title={title} version={version} zoom={zoom} />}
     </div>

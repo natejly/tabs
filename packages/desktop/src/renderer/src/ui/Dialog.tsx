@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom'
 import { Button } from './Button'
 import { useDismiss, useFocusTrap, useInertOutside, useScrollLock } from './hooks'
 import { cx } from './util'
+import { t } from '../../../shared/i18n'
 
 export type DialogProps = {
   /** Visible title (17/24 600); labels the dialog. Without it pass `label`. */
@@ -57,7 +58,7 @@ export function Dialog({ title, label, size = 'md', onClose, dismissable = true,
         {title && (
           <div className="ui-dialog-head">
             <h2 id={titleId}>{title}</h2>
-            {dismissable && <Button variant="ghost" size="sm" icon="x" aria-label="Close" data-skip-initial onClick={onClose} />}
+            {dismissable && <Button variant="ghost" size="sm" icon="x" aria-label={t('Close')} data-skip-initial onClick={onClose} />}
           </div>
         )}
         <div className="ui-dialog-body">{children}</div>

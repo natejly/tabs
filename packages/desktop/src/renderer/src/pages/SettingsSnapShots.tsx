@@ -68,5 +68,5 @@ export function SnapShotRows() {
 
 /** The SnapShots page: the rows above on a page of their own, as T3 has it. Needs the Mac helper, so other systems get one line saying so. */
 export function SnapShotsPage() {
-  return <Sec title="SnapShots">{window.desktop?.snapShot ? <SnapShotRows /> : <SettingRow label="SnapShots" desc="SnapShots capture another app's window on macOS. They are not available on this system." />}</Sec>
+  return <Sec title={t('SnapShots')}>{window.desktop?.snapShot ? <SnapShotRows /> : <SettingRow label={t('SnapShots')} desc={t('SnapShots capture another app\'s window on macOS. They are not available on this system.')} />}</Sec>
 }

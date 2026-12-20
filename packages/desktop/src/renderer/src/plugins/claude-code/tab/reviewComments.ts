@@ -1,7 +1,9 @@
 import { createContext, useContext, useSyncExternalStore } from 'react'
 
+export const REVIEW_KINDS = ['comment', 'quote', 'reply', 'terminal', 'element', 'annotation', 'capture'] as const
+export type ReviewKind = (typeof REVIEW_KINDS)[number]
 /** A line range, reply or terminal excerpt the owner quoted or commented on, waiting in the session composer. `path` is absent for a quote from a reply and for terminal output. `reply` carries only the response (`msg`) and its opening. */
-export interface ReviewItem { id: string; kind: 'comment' | 'quote' | 'reply' | 'terminal'; path?: string; start?: number; end?: number; /** Removed lines are numbered in the old file. */ old?: boolean; /** The transcript row (its seq) a quote or reply came from: the chip jumps back to it. */ msg?: string; excerpt: string; comment?: string; /** A side chat's quote: the session it branched from (its record rides the first message) and that session's title. */ from?: string; fromTitle?: string }
+export interface ReviewItem { id: string; kind: ReviewKind; /** The page a browser chip came from (element, markup, screenshot). */ page?: string; path?: string; start?: number; end?: number; /** Removed lines are numbered in the old file. */ old?: boolean; /** The transcript row (its seq) a quote or reply came from: the chip jumps back to it. */ msg?: string; excerpt: string; comment?: string; /** A side chat's quote: the session it branched from (its record rides the first message) and that session's title. */ from?: string; fromTitle?: string }
 
 export const REVIEW_MAX = 200 // records per message
 export const REVIEW_TEXT_MAX = 8000 // excerpt and comment, each
@@ -80,15 +82,18 @@ export function copyReview(e: { clipboardData: DataTransfer | null }, i: ReviewI
 export function pastedReview(e: { clipboardData: DataTransfer | null }): Omit<ReviewItem, 'id'> | null {
   try {
     const v = JSON.parse(e.clipboardData?.getData(MIME) || 'null') as ReviewItem | null
-    if (!v || typeof v.excerpt !== 'string' || !['comment', 'quote', 'reply', 'terminal'].includes(v.kind)) return null
+    if (!v || typeof v.excerpt !== 'string' || !(REVIEW_KINDS as readonly string[]).includes(v.kind)) return null
     const { id: _id, ...rest } = v
     return rest
   } catch { return null }
 }
 
+const BROWSER_NAME = { element: 'page element', annotation: 'page markup', capture: 'page screenshot' } as const
+const hostOf = (u: string): string => { try { return new URL(u).host || u } catch { return u } }
 /** "src/a.ts:12-15", "src/a.ts:12", "src/a.ts:12-15 (before the change)". */
 export function refOf(i: ReviewItem): string {
   if (i.kind === 'terminal') return 'the terminal'
+  if (i.kind === 'element' || i.kind === 'annotation' || i.kind === 'capture') return `${BROWSER_NAME[i.kind]}${i.page ? ` on ${hostOf(i.page)}` : ''}`
   if (!i.path) return i.kind === 'reply' ? 'your earlier response' : 'a reply'
   const r = i.start === undefined ? '' : i.end !== undefined && i.end !== i.start ? `:${i.start}-${i.end}` : `:${i.start}`
   return `${i.path}${r}${i.old ? ' (before the change)' : ''}`
@@ -101,7 +106,7 @@ export function withReviews(text: string, items: ReviewItem[]): string {
     if (i.kind === 'reply') return `Replying to your earlier response, which began:\n> ${i.excerpt.replace(/\s+/g, ' ').slice(0, REPLY_OPENING)}${i.comment ? `\n${i.comment}` : ''}`
     const side = i.from ? `Side chat: this branches off the session "${i.fromTitle ?? i.from}" (its record is attached). Answer from it and do not change files unless asked.\n` : ''
     const fence = '`'.repeat(Math.max(3, ...[...i.excerpt.matchAll(/`+/g)].map((m) => m[0].length + 1)))
-    return `${side}${i.kind === 'comment' ? 'Comment' : i.kind === 'terminal' ? 'Terminal output' : 'Quote'}${i.kind === 'terminal' ? '' : ` on ${refOf(i)}`}:\n${fence}\n${i.excerpt}\n${fence}${i.comment ? `\n${i.comment}` : ''}`
+    return `${side}${i.kind === 'comment' ? 'Comment' : i.kind === 'terminal' ? 'Terminal output' : i.kind === 'quote' ? 'Quote' : BROWSER_NAME[i.kind as keyof typeof BROWSER_NAME].replace(/^./, (c) => c.toUpperCase())}${i.kind === 'terminal' ? '' : ` on ${i.page ?? refOf(i)}`}:\n${fence}\n${i.excerpt}\n${fence}${i.comment ? `\n${i.comment}` : ''}`
   }).join('\n\n')
   return text ? `${body}\n\n${text}` : body
 }
@@ -112,3 +117,8 @@ export const lineAt = (text: string, offset: number): number => { let n = 1; for
 /** The terminal's "Add to chat": selected output becomes a chip of this session. */
 export const quoteTerm = (sid: string) => (text: string): void => { addReview(sid, { kind: 'terminal', excerpt: text.replace(/\s+$/, '') }) }
 
+
+/** What a browser tab hands to a coding session's composer: the element the owner pointed at, their markup, or a screenshot (the image itself attaches as a file). Page text is untrusted data and says so (pickedText, annotationText). */
+export function addPageChip(sid: string, kind: 'element' | 'annotation' | 'capture', page: string, excerpt: string): boolean {
+  return addReview(sid, { kind, page: page.slice(0, 500), excerpt })
+}
