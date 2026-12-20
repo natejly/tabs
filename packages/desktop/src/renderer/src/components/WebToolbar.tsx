@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Agent } from '@boathouse/protocol'
-import { useApp } from '../context'
+import { notifyError, useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { webTarget } from '../../../shared/webUrl'
 import { Avatar, Button, Menu, MenuTrigger, type MenuEntry } from '../ui'
@@ -8,6 +8,8 @@ import { Icon } from './icons'
 import { DownloadsButton } from './DownloadsButton'
 import { AddressBar, addressPlaceholder } from './AddressBar'
 import { useAddressSuggest } from './AddressSuggest'
+import { openFromOmnibox } from '../lib/webTab'
+import type { OmniOpen } from '../lib/omniSuggest'
 import './addressbar.css'
 
 /**
@@ -51,14 +53,14 @@ export function WebToolbar({ slim, zoom, onFind, more, blocked, file, botId, tab
   onHand(): void
   onTakeBack(): void
 }) {
-  const { settings } = useApp()
+  const { settings, patchSettings } = useApp()
   const input = useRef<HTMLInputElement>(null)
   const [text, setText] = useState(url)
   useEffect(() => { if (document.activeElement !== input.current) setText(url) }, [url]) // a page that navigates on its own updates the field, never what is being typed
   useEffect(() => { if (focusToken) input.current?.focus() }, [focusToken])
   // Typed text or a chosen row: webTarget says whether it is an address or a search.
-  const go = (v: string) => { const t = webTarget(v, settings.searchEngine); if (t) act.go(t.url) }
-  const sug = useAddressSuggest({ enabled: !driver, text, setText, url, tabId, ...(settings.searchEngine ? { engine: settings.searchEngine } : {}), input, go })
+  const go = (v: string, open: OmniOpen = 'same') => { const t = webTarget(v, settings.searchEngine); if (t) (open === 'same' || open === 'com' ? act.go(t.url) : openFromOmnibox(botId, t.url, open, tabId)) }
+  const sug = useAddressSuggest({ enabled: !driver, text, setText, url, tabId, ...(settings.searchEngine ? { engine: settings.searchEngine } : {}), suggest: settings.searchSuggestions === true, input, go })
   // Long-press (or right-click) Back / Forward: the pages behind or ahead, nearest first.
   const [past, setPast] = useState<{ dir: 'back' | 'fwd'; el: HTMLElement; rows: MenuEntry[] } | null>(null)
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -88,7 +90,7 @@ export function WebToolbar({ slim, zoom, onFind, more, blocked, file, botId, tab
       <Button key={loading ? 'stop' : 'reload'} variant="ghost" className="wtb-reload" icon={loading ? 'x' : 'routines'} aria-label={loading ? 'Stop loading' : 'Reload'} tip={loading ? 'Stop loading' : 'Reload'} disabled={!url} onClick={loading ? act.stop : act.reload} />
       {file
         ? <div className="wtb-file" role="group" aria-label="File page" title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />File</span><span className="wtb-file-name truncate">{file.name}</span></div>
-        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} page={url || undefined} siteInfo inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
+        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
       {zoom && (
         <MenuTrigger label="Page zoom" side="bottom" align="end" items={[
           { label: 'Zoom in', icon: 'plus', onSelect: () => zoom.by('in') },

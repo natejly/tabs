@@ -210,6 +210,12 @@ export interface Settings {
   pauseWhenLowPower: boolean
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
+  /** The address of the "Custom" search engine, with `%s` for the query (http or https). Empty until set. */
+  searchTemplate: string
+  /** The address bar asks the search engine for suggestions as you type (sends the typed text to that engine). */
+  searchSuggestions: boolean
+  /** Always show full URLs: the address bar keeps the scheme, host and path when idle (Chrome's option of that name). */
+  showFullUrls: boolean
   /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
   browserZoom: number
   /** Chat message bubbles: auto = on unless Dev mode. */
@@ -554,6 +560,9 @@ export const DEFAULT_SETTINGS: Settings = {
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
   searchEngine: 'google',
+  searchTemplate: '',
+  searchSuggestions: false,
+  showFullUrls: false,
   browserZoom: 100,
   messageBubbles: 'on',
   showBotToolCalls: true,
@@ -1977,8 +1986,14 @@ export const SEARCH_ENGINES = [
   { id: 'google', label: 'Google', host: 'www.google.com', url: 'https://www.google.com/search?q=' },
   { id: 'bing', label: 'Bing', host: 'www.bing.com', url: 'https://www.bing.com/search?q=' },
   { id: 'brave', label: 'Brave Search', host: 'search.brave.com', url: 'https://search.brave.com/search?q=' },
+  { id: 'kagi', label: 'Kagi', host: 'kagi.com', url: 'https://kagi.com/search?q=' },
+  { id: 'ecosia', label: 'Ecosia', host: 'www.ecosia.org', url: 'https://www.ecosia.org/search?q=' },
+  /** The owner's own address (Settings > searchTemplate): `%s` stands for the encoded query. `url` is empty; webUrl.searchUrl reads the template. */
+  { id: 'custom', label: 'Custom', host: '', url: '' },
 ] as const
 export type SearchEngineId = (typeof SEARCH_ENGINES)[number]['id']
+/** A custom search address: http(s), a host, and `%s` where the query goes. */
+export const validSearchTemplate = (t: string): boolean => { try { const u = new URL(t.replace('%s', 'x')); return /^https?:$/.test(u.protocol) && !!u.hostname && t.includes('%s') } catch { return false } }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message' | 'read-desktop' | 'act-desktop'
 /** `standalone`: a headless daemon (no desktop app supervising it) that reads daemon-servers.json. The desktop never runs a second daemon beside a live one. */
@@ -2215,6 +2230,11 @@ export interface DesktopApi {
   botLogins?: {
     candidates(): Promise<LoginCandidate[]>
     copy(req: CopyLoginsRequest): Promise<CopyLoginsResult>
+  }
+  /** The address bar's helpers (main/omnibox.ts): suggestions from the search engine's own endpoint (only asked when Settings > Search suggestions is on) and the clipboard text for Paste and go. */
+  omnibox?: {
+    suggest(engine: SearchEngineId, query: string): Promise<string[]>
+    clipboardText(): Promise<string>
   }
   /** The owner's own Chrome import for the Browser tab (main/chromeOwner.ts). Saved passwords stay in main: the lists below carry site and username only. */
   chromeOwner?: {
