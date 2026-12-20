@@ -611,7 +611,7 @@ export function describeApiError(e: unknown): { message: string; code?: string }
   if (e instanceof HaltedError) return { message: e.message, code: 'halted' }
   if (e instanceof PlanStop) return { message: e.message, code: e.code }
   if (e instanceof ProviderError) {
-    if (e.status === 401 || e.status === 403) return { message: `The ${e.provider} API key was rejected`, code: 'auth' }
+    if (e.status === 401 || e.status === 403) return { message: e.provider === 'OpenAI' ? 'ChatGPT rejected the sign-in. Sign in again in Settings → Models.' : `The ${e.provider} API key was rejected`, code: 'auth' }
     if (e.status === 429) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' }
     if (e.status === 503 || e.status === 529 || (e.status ?? 0) >= 500) return { message: 'Model provider is overloaded', code: 'overloaded' }
     if (isProviderRateLimit(e)) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' } // in-stream failures carry the org id in their text

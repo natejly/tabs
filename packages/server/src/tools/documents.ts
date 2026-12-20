@@ -19,7 +19,7 @@ export const documentTools: ToolDef[] = [
     properties: {
       title: S('Document title'),
       format: { type: 'string', enum: ['markdown', 'tsx'], description: 'markdown, or a TSX canvas module (see the canvas guide)' },
-      content: S('Full document content. In markdown, size images with ![[img.png|300]] or ![alt|300x200](img.png); embed live HTML with a ```html preview fence or ![[page.html]]; a safe subset of raw HTML renders (details/summary, kbd, sub/sup, br, img width/height, div/span); styles, scripts and event handlers are stripped.'),
+      content: S('Full content. Markdown: size images ![[img.png|300]]; embed HTML with a ```html fence or ![[page.html]]; safe raw HTML only (details, kbd, sub/sup, br, img, div/span); no styles or scripts.'),
       documentId: S('Id of an existing file or canvas to replace'),
     },
     required: ['title', 'format', 'content'],
@@ -43,6 +43,7 @@ export const documentTools: ToolDef[] = [
       if (i.format === 'tsx') {
         compileCanvas(content)
         const prev = prevId ? canvases(c.ctx).get(prevId) : undefined
+        if (prevId && prev?.agentId !== agentId) throw new Error(`write_document failed because there is no document ${prevId} you can replace. Leave out documentId to create a new one.`)
         const now = Date.now()
         const src = source ?? prev?.source
         const cv = writeVersion(c.ctx, { ...(prev?.agentId === agentId ? prev : { id: uid(), agentId, version: 0, createdAt: now }), title, html: content, format: 'tsx', updatedAt: now, ...(src ? { source: src } : {}) }, 'agent')
@@ -51,6 +52,7 @@ export const documentTools: ToolDef[] = [
       }
       const found = prevId ? files(c.ctx).get(prevId) : undefined
       const prev = found && !found.ownerKind && !found.blobId && found.kind === 'md' ? found : undefined // never overwrite a crew file, an upload or a non-markdown file
+      if (prevId && prev?.agentId !== agentId) throw new Error(`write_document failed because there is no markdown document ${prevId} you can replace. Leave out documentId to create a new one.`)
       const f = prev?.agentId === agentId
         ? writeFile(c.ctx, { ...prev, name: fileName(title), text: content, ...((source ?? prev.source) ? { source: source ?? prev.source } : {}) }, 'agent')
         : createFile(c.ctx, agentId, freePath(c.ctx, agentId, fileName(title)), content, 'agent', source)
