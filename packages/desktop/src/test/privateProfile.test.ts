@@ -28,3 +28,9 @@ test('popup and app-link allow lists are chosen by the Private flag, and Private
   assert.match(dialogs, /externalAllowed\(list\(\), scheme, origin\)/); assert.doesNotMatch(dialogs, /externalAllowed\(allowed\(\)/)
   assert.match(dialogs, /if \(priv\) privateAllow = next\s+else \{ allow = next; try \{ writeFileAtomic/)
 })
+
+// sec-2-02 (round 3): a Private tab's favicons are not cached or persisted (favicons.json).
+test('faviconUpdated does not remember or read the cache for a Private tab', () => {
+  assert.match(web, /if \(data && !priv\) favRemember\(origin, data\)/)
+  assert.match(web, /data \?\? \(priv \? undefined : favCache\(\)\.get\(origin\)\)/)
+})
