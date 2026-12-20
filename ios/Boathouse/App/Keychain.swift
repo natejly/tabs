@@ -46,27 +46,53 @@ enum Keychain {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
     }
 
-    private static func read<T: Decodable>(_ account: String, _ type: T.Type) -> T? {
+    /// Set when the saved list could not be read (locked phone, denied). `save` refuses to write until a read succeeds, so an unread list is never replaced.
+    private(set) static var unreadable = false
+
+    private static func read<T: Decodable>(_ account: String, _ type: T.Type) -> StoredRead<T> {
         var q = query(account)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return try? JSONDecoder().decode(T.self, from: d)
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        return StoredRead.classify(status: status, data: out as? Data) { try? JSONDecoder().decode(T.self, from: $0) }
     }
 
-    /// Reads the list; the pre-multi-server single `device` item is migrated into it once.
+    /// Reads the list; the pre-multi-server single `device` item is migrated into it once. Addresses the URL rule no longer allows are dropped.
     static func load() -> SavedServers {
-        if let l = read("servers", SavedServers.self) { return l }
-        guard let old = read("device", Credentials.self) else { return SavedServers() }
-        let l = SavedServers(active: old.url, servers: [old])
-        if save(l) { SecItemDelete(query("device") as CFDictionary) }
+        switch read("servers", SavedServers.self) {
+        case .value(let l): unreadable = false; return sanitized(l)
+        case .unreadable(let corrupt, let raw):
+            if corrupt, let raw {
+                // Undecodable bytes: keep them under another account, then start empty (the next save replaces the item, not the copy).
+                var q = query("servers.unreadable"); q[kSecValueData as String] = raw
+                q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+                SecItemDelete(query("servers.unreadable") as CFDictionary)
+                if SecItemAdd(q as CFDictionary, nil) == errSecSuccess { unreadable = false; return SavedServers() }
+            }
+            unreadable = true
+            return SavedServers()
+        case .missing:
+            unreadable = false
+            guard case .value(let old) = read("device", Credentials.self) else { return SavedServers() }
+            let l = sanitized(SavedServers(active: old.url, servers: [old]))
+            if save(l) { SecItemDelete(query("device") as CFDictionary) }
+            return l
+        }
+    }
+
+    /// Drops stored addresses the pairing rule refuses (an older build may have saved one) and anything that pointed at them.
+    static func sanitized(_ l: SavedServers) -> SavedServers {
+        var l = l
+        l.servers = l.servers.filter { ServerBook.usable([$0.url]).count == 1 }.map { var c = $0; c.alternates = c.alternates.map(ServerBook.usable); return c }
+        if let a = l.active, !l.servers.contains(where: { $0.url == a }) { l.active = nil }
+        if let d = l.defaultURL, !l.servers.contains(where: { $0.url == d }) { l.defaultURL = nil }
         return l
     }
 
     @discardableResult
     static func save(_ l: SavedServers) -> Bool {
-        guard let d = try? JSONEncoder().encode(l) else { return false }
+        guard !unreadable, let d = try? JSONEncoder().encode(l) else { return false }
         // Update in place: delete-then-add would lose every paired server if the add failed.
         let u = SecItemUpdate(query("servers") as CFDictionary, [kSecValueData as String: d] as CFDictionary)
         if u == errSecSuccess { return true }
