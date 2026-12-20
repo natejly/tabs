@@ -49,7 +49,7 @@ import { resumeAtOptions } from './rewind.js'
 import { placeholderTitle, nameSession } from './autotitle.js'
 import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { phaseOf } from './phase.js'
-import { addEvent, codeBus, config, env as clock, staleMs, events, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
+import { addEvent, codeBus, config, env as clock, staleMs, events, originOf, reactivate, refuseArchived, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, CLI_MODE, claudeArgs, continuesFolder } from './interactive.js'
 import { hookTools, missingToolNote } from './hooktools.js'
@@ -1736,6 +1736,8 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   assertRunning(ctx)
   undoGuard(id)
   const s = need(ctx, id)
+  refuseArchived(s)
+  if (text.trim()) reactivate(s)
   stale(s, expectedTurnId)
   const l = livesOf(ctx).get(id)
   const held = startBuf.get(id)
@@ -1833,6 +1835,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
 /** The owner types into a session (POST /sessions/:id/send), any time: the starting Bot may be sending too. `steer` interrupts the running turn; otherwise it queues behind it, after whatever either side already queued. A session whose process closed is resumed with the text. */
 export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: boolean, extra?: Extra): Promise<{ queued: boolean }> {
   const s = need(ctx, id)
+  refuseArchived(s)
   if (!text.trim()) throw new HttpError(400, 'Nothing to send')
   s.ownerInputAt = clock.now()
   if (!livesOf(ctx).has(id) && !startBuf.has(id)) {
@@ -1961,6 +1964,8 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   assertRunning(ctx)
   undoGuard(id)
   const s = need(ctx, id)
+  refuseArchived(s)
+  if (prompt?.trim()) reactivate(s)
   if (!prompt?.trim() && !s.prompt && !s.sdkSessionId && !livesOf(ctx).has(id)) return // opened with no brief and never spoken to: reopen idle, the first message starts it
   if (livesOf(ctx).has(id) || startBuf.has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   if (by?.from === 'bot' && prompt?.trim() && planOpen(ctx, s)) throw new HttpError(409, 'The owner must answer the plan first.')

@@ -80,3 +80,6 @@
 .ss-main .item-title.ss-wrap { white-space: normal; overflow-wrap: anywhere; }
 .ss-card { display: flex; flex-direction: column; gap: 2px; max-width: 280px; text-align: left; font-size: var(--t-12); }
 .ss-card-k { color: var(--text-3); }
+.ss-tile[data-sweep] { background: var(--surface-2); } /* rows a settle drag is sweeping over */
+.ss-tile:hover .ss-main, .ss-tile:focus-within .ss-main { padding-right: 130px; } /* snooze and more join the hover buttons */
+.ss-more { align-self: flex-start; }

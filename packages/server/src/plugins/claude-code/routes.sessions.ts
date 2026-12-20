@@ -159,9 +159,12 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   }
   // `?all=1` is accepted for the panel; there is no per-Bot filter to lift, so the list is always everything.
   app.get('/api/claude-code/sessions', async (c) => {
-    const mine = sessions(ctx).list().map((s) => pub(s, machineView(ctx)))
+    // Archived sessions are out of the list (`?archived=1` is the Archive page's list, archived only); `?settled=0` leaves Settled to its own paged route.
+    const archived = c.req.query('archived') === '1'
+    const noSettled = c.req.query('settled') === '0'
+    const mine = sessions(ctx).list().filter((s) => !!s.archivedAt === archived && !(noSettled && s.settledAt)).map((s) => pub(s, machineView(ctx)))
     // Linked servers' sessions ride along (owner only), each tagged `peer`; this server's own are untouched when none are linked or one is unreachable.
-    const theirs = (c.get('principal' as never) as { kind?: string } | undefined)?.kind === 'owner' ? await peerSessions(ctx).catch(() => []) : []
+    const theirs = !archived && (c.get('principal' as never) as { kind?: string } | undefined)?.kind === 'owner' ? await peerSessions(ctx).catch(() => []) : []
     return c.json([...mine, ...theirs].sort((a, b) => b.createdAt - a.createdAt))
   })
   app.get('/api/claude-code/sessions/:id', async (c) => {

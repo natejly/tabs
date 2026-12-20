@@ -9,7 +9,7 @@ export type SettingsScope = 'account' | 'bot' | 'mac' | 'device'
 export type SettingsTier = 'everyday' | 'more' | 'dev'
 export type SettingsPlatform = 'mac' | 'ios'
 /** The five everyday pages, the Advanced page, three Dev pages, and the Bot editor (`bot/<tab>`): a row that moved onto a Bot points there. */
-export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'labs' | 'about' | `advanced/${string}` | `bot/${string}`
+export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'labs' | 'about' | `advanced/${string}` | `bot/${string}`
 
 export interface SettingsEntry {
   id: string
@@ -245,6 +245,12 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.notify-how', 'How to tell me about coding sessions', 'connections', { g: 'detail', cond: true, kw: ['sound only', 'banner', 'notification sound', 'alert', 'coding'] }),
   e('coding.notify-toast', 'Toast instead of a banner while Tabs is in front', 'connections', { g: 'detail', cond: true, kw: ['in-app', 'toast', 'banner', 'focus', 'coding'] }),
   e('coding.row-layout', 'Session rows', 'connections', { g: 'detail', cond: true, kw: ['sidebar', 'row', 'layout', 'branch', 'pull request', 'provider', 'project', 'coding'] }),
+  e('coding.session-sort', 'Sort sessions by', 'connections', { g: 'detail', cond: true, kw: ['order', 'created', 'last activity', 'newest', 'sessions list', 'coding'] }),
+  e('coding.auto-settle-days', 'Settle idle sessions after', 'connections', { g: 'detail', cond: true, kw: ['auto settle', 'inactive', 'days', 'idle', 'sessions list', 'coding'] }),
+  e('coding.auto-settle-merge', 'Settle when its pull request merges or closes', 'connections', { g: 'detail', cond: true, kw: ['auto settle', 'merged', 'closed', 'pull request', 'pr', 'coding'] }),
+  e('coding.auto-settle-keep-prs', 'Keep sessions that have a pull request', 'connections', { g: 'detail', cond: true, kw: ['auto settle', 'pull request', 'keep', 'coding'] }),
+  e('coding.snooze-presets', 'Snooze presets', 'connections', { g: 'detail', cond: true, kw: ['snooze', 'hide until', 'wake', 'sessions list', 'later', 'coding'] }),
+  e('archive.sessions', 'Archived sessions', 'archive', { g: 'detail', kw: ['archive', 'unarchive', 'hidden sessions', 'delete', 'coding'] }),
   e('coding.report-to', 'When a coding session you started finishes', 'connections', { g: 'detail', cond: true, kw: ['report', 'tell the bot', 'finished', 'chat', 'notice', 'coding'] }),
   e('coding.global-setup', 'Use my global Claude Code setup', 'connections', { g: 'detail', cond: true, kw: ['claude', 'mcp', 'hooks', 'plugins', 'claude.md', 'user settings', 'serena', 'coding'] }),
 ]

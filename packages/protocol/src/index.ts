@@ -2820,6 +2820,14 @@ export interface CodeSession {
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
   pinnedAt?: number
   settledAt?: number
+  /** Hidden from the lists until then (SNOOZE_FOREVER: until woken by hand). It keeps working; it wakes early when it asks for the owner, fails or gets a message. */
+  snoozedUntil?: number
+  /** Set when a snooze ended: the row shows a Woke pill until the owner opens it. */
+  wokeAt?: number
+  /** Out of the lists and search; refuses new messages (from anyone) until unarchived. */
+  archivedAt?: number
+  /** 'never': automatic settling skips this session. */
+  autoSettle?: 'never'
   /** Unread: set when a turn finishes, fails or asks for the owner (or by Mark as unread); cleared when the owner opens the session or marks it read. Kept on the server so every device agrees. */
   unreadAt?: number
   /** The browser pages this live session has open. Only the session route's owner answer carries it; never the list, never a paired device. */
@@ -3008,6 +3016,7 @@ export * from './codeCommands.js'
 export * from './codeScratch.js'
 export * from './codeNote.js'
 export * from './codeRowLayout.js'
+export * from './codeSnooze.js'
 export * from './noticeClass.js'
 export * from './engineProfiles.js'
 
