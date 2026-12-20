@@ -21,6 +21,8 @@ import { clipTabHits } from '../lib/stripHit'
 import { flipDeltas, holdWidths, playFlip, releaseWidths, tabLefts } from '../lib/stripMotion'
 import { tabTip, tabTitle, useTabMeta } from '../lib/tabKinds'
 import { tabBadge } from '../lib/library'
+import { DEFAULT_PROFILE, PRIVATE_PROFILE } from '../../../shared/webProfiles'
+import { profileOfTab, tabProfileLabel, useWebProfiles } from '../lib/webProfiles'
 import { isHanded, newWebTab, openWebTab, webUrlOf } from '../lib/webTab'
 import { useTabLive } from '../lib/tabLive'
 import { isPinned, pinItemId, usePinnedSites } from '../lib/pinnedSites'
@@ -98,6 +100,8 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   const host = (() => { try { return new URL(url ?? '').host } catch { return '' } })()
   const liveNote = lv.crashed ? 'Page crashed' : lv.loading ? 'Loading' : lv.muted ? 'Muted' : lv.audible ? 'Playing audio' : ''
   const card = <><div className="ui-card-title">{title}</div>{(host || tabTip(item)) && <div className="ui-card-sub">{host || tabTip(item)}</div>}{[liveNote, owner].filter(Boolean).map((t) => <div key={t} className="ui-card-sub">{t}</div>)}</>
+  useWebProfiles() // a renamed profile updates its badge
+  const prof = item.kind === 'web' || item.kind === 'newtab' ? profileOfTab(item.ref) : DEFAULT_PROFILE // a tab not on Default wears its profile's name
   const label = grouped && item.kind === 'codeview' ? title.split(' \u00b7 ')[0]! : title
   const labelEl = useRef<HTMLSpanElement>(null)
   const [fade, setFade] = useState(false) // the label's text does not fit: its tail fades (Chrome's FADE_TAIL); a name that fits is whole
@@ -123,6 +127,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
       <Tooltip card side="bottom" label={card}><button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onMouseDown={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !on) stageDispatch({ t: 'focus', id: item.id }) }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
         <span className="bs-ico">{lv.crashed ? <span className="bs-sad" role="img" aria-label="Page crashed"><Icon name="warn" size={14} /></span> : lv.loading ? <span className="bs-spin" role="img" aria-label="Loading" /> : <TabGlyph item={item} bot={bot} size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span ref={labelEl} className="bs-title" data-fade={fade || undefined} data-preview={item.preview || undefined}>{label}</span>
+        {prof !== DEFAULT_PROFILE && <span className="bs-prof" data-private={prof === PRIVATE_PROFILE || undefined} data-testid="profile-badge">{tabProfileLabel(prof)}</span>}
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button></Tooltip>
       {(lv.audible || lv.muted) && lv.mute && <button type="button" className="bs-aud" data-muted={lv.muted || undefined} aria-pressed={lv.muted} aria-label={lv.muted ? `Unmute ${title}` : `Mute ${title}`} title={lv.muted ? 'Unmute tab' : 'Mute tab'} onClick={lv.mute}><Icon name="speaker" size={12} /></button>}
@@ -332,7 +337,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onCloseMany, groups, 
         </>}
         {mode && bots.some((b) => b.id !== tab.botId) && entry({ label: 'Send to…', run: () => setSub('send') })}
         {tab.kind === 'web' && !isFileRef(tab.ref) && entry({ label: isPinnedTab(tab.id) ? 'Unpin tab' : 'Pin tab', run: () => { onClose(); setPinnedTab(tab.id, !isPinnedTab(tab.id)) } })}
-        {tab.kind === 'web' && !isFileRef(tab.ref) && webUrlOf(tab.ref) && !isPinned(tab.ref) && entry({ label: 'Pin to sidebar', run: () => { onClose(); if (!pinTab(tab)) toast('Could not pin this page') } })}
+        {tab.kind === 'web' && !isFileRef(tab.ref) && webUrlOf(tab.ref) && !isPinned(tab.ref) && profileOfTab(tab.ref) === DEFAULT_PROFILE && entry({ label: 'Pin to sidebar', run: () => { onClose(); if (!pinTab(tab)) toast('Could not pin this page') } })}
         {window.desktop?.popOut && ((tab.kind === 'web' && !isFileRef(tab.ref)) || tab.kind === 'code') && entry({ label: 'Open in new window', run: () => { onClose(); popOutApp({ type: tab.kind as 'web' | 'code', id: tab.ref, kind: tab.botId, title: tab.title }, { onOpen: onCloseTab }) } })}
         {tab.preview && entry({ label: 'Keep open', run: () => { onClose(); stageDispatch({ t: 'pin', id: tab.id }) } })}
         {tab.kind === 'web' && <>

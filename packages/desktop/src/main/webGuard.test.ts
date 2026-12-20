@@ -31,6 +31,19 @@ test('attach: JavaScript is pinned on (owner and Bot tabs) beside the hardening,
   }
 })
 
+test('profiles: Private and a named profile attach with their own partition; a malformed one is pinned to Default', () => {
+  for (const partition of ['boathouse-web-private', 'persist:boathouse-web-p-abc12345']) {
+    const params = { src: 'about:blank', partition }
+    assert.equal(isWebPartition(partition), true)
+    assert.equal(guardWebAttach({}, params), true)
+    assert.equal(params.partition, partition)
+  }
+  const evil = { src: 'about:blank', partition: 'persist:boathouse-web-p-../x' }
+  assert.equal(isWebPartition(evil.partition), false)
+  assert.equal(guardWebAttach({}, evil), true)
+  assert.equal(evil.partition, WEB_PARTITION)
+})
+
 test('popups: a web address opens as a tab, anything else is dropped (permissions: sitePerms.test.ts)', () => {
   assert.deepEqual(webPopup('https://example.com/a'), { open: true, url: 'https://example.com/a' })
   for (const u of ['javascript:void(0)', 'file:///x', 'data:text/html,x', 'chrome://gpu', '']) assert.deepEqual(webPopup(u), { open: false }, u)
