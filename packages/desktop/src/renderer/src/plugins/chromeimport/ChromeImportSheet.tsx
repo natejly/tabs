@@ -2,6 +2,7 @@ import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { BrowserSourceId, OwnerCounts, OwnerProfile, OwnerSource, OwnerWant } from '@boathouse/protocol'
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Icon } from '../../components/icons'
+import { useWebProfiles } from '../../lib/webProfiles'
 import { Banner, Modal, Button, Checkbox } from '../../ui'
 import { COOKIES_ONLY, DEFAULT_WANT, doneLine, profileOption, sourceNote, stepsOf, STAYS_LOCAL, tiles, WANTS } from './ownerLib'
 import './chromeimport.css'
@@ -21,6 +22,8 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
   const [at, setAt] = useState<keyof OwnerWant | null>(null)
   const [res, setRes] = useState<{ counts: OwnerCounts; skipped: number; want: OwnerWant } | null>(null)
   const [err, setErr] = useState('')
+  const web = useWebProfiles()
+  const [into, setInto] = useState('default') // the Browser profile the cookies go to; a named profile gets cookies only
   useEffect(() => {
     if (!api) return
     void api.sources().then((l) => { setSources(l); if (l.length && !l.some((x) => x.id === 'chrome')) setSource(l[0]!.id) }).catch(() => {})
@@ -35,12 +38,13 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
   if (!api) return null
   const cur = sources.find((x) => x.id === source)
   const name = cur?.name ?? 'Chrome'
-  const cookiesOnly = !!cur && cur.engine !== 'chromium'
+  const named = web.list.some((x) => x.id === into)
+  const cookiesOnly = (!!cur && cur.engine !== 'chromium') || named
   const eff: OwnerWant = cookiesOnly ? { ...want, ...COOKIES_ONLY } : want // Firefox, Zen and Safari bring cookies only
   const steps = stepsOf(eff)
   const go = async () => {
     setPhase('run'); setErr(''); setAt(steps[0]?.key ?? null)
-    const r = await api.run(profile, eff, source).catch((e) => ({ ok: false as const, error: String(e?.message ?? e) }))
+    const r = await api.run(profile, eff, source, named ? into : undefined).catch((e) => ({ ok: false as const, error: String(e?.message ?? e) }))
     if (!r.ok) { setErr(r.error); setPhase('pick'); return }
     setRes({ counts: r.counts, skipped: r.skipped, want: { ...eff } })
     setPhase('done'); onImported?.(r.counts)
@@ -67,6 +71,14 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
                 {!profiles.length && <option value="Default">Default</option>}
               </select>
             </label>
+            {web.list.length > 0 && (
+              <label className="cis-field">Bring into Tabs profile
+                <select aria-label="Tabs profile" value={into} onChange={(e) => setInto(e.target.value)}>
+                  <option value="default">Default</option>
+                  {web.list.map((x) => <option key={x.id} value={x.id}>{x.name} (sign-ins only)</option>)}
+                </select>
+              </label>
+            )}
             <div className="cis-wants">
               {WANTS.filter((w) => !cookiesOnly || w.key === 'cookies').map((w) => (
                 <Checkbox key={w.key} className="cis-want" checked={want[w.key]} onChange={(v) => setWant({ ...want, [w.key]: v })} label={<><span><strong>{w.title}</strong><span className="cis-s">{w.sub}</span></span></>} />

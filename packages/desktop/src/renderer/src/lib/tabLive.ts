@@ -8,6 +8,7 @@ const subs = new Set<() => void>()
 export const liveTabs = (): [string, TabLive][] => [...live.entries()]
 const NONE: TabLive = { loading: false, audible: false, muted: false, crashed: false }
 export function setTabLive(id: string, s: TabLive | null): void { if (s) live.set(id, s); else live.delete(id); subs.forEach((f) => f()) }
+export const tabLiveOf = (id: string): TabLive => live.get(id) ?? NONE
 export const useTabLive = (id: string): TabLive => useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => live.get(id) ?? NONE)
 
 /** After a page's renderer died: reload it (0.5 s, then 1 s, then 2 s) up to 3 times in 30 s, then leave the crash card for the owner. `recent` = times of the earlier crashes. */
