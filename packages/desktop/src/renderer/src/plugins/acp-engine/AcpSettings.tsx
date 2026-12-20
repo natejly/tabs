@@ -104,7 +104,7 @@ export function AcpSettings() {
           )}
           <Field label={t('Add an agent')}>{(id) => <Select id={id} label={t('Add an agent')} value={pick} options={options} onChange={setPick} />}</Field>
           {pick === CUSTOM && <Field label={t('Command')}>{(id) => <input id={id} className="input mono" placeholder={t('/path/to/agent --acp')} value={cmd} onChange={(e) => setCmd(e.target.value)} />}</Field>}
-          {picked && <p className="hint">{t('Unverified: built against a fake agent, never run against the real one. {note}{v1}', { note: picked.note, v1: picked.modes.length > 0 && ` Modes: ${picked.modes.join(', ')}.` })}</p>}
+          {picked && <p className="hint">{t('Unverified: built against a fake agent, never run against the real one. {note}{v1}', { note: picked.note, v1: picked.modes.length > 0 ? ` Modes: ${picked.modes.join(', ')}.` : '' })}</p>}
           {pick === 'antigravity' && picked?.signInMethods && (
             <>
               <Field label={t('Sign-in method')}>{(id) => <Select id={id} label={t('Sign-in method')} value={signIn} options={picked.signInMethods!.map((m) => ({ value: m.id, label: m.label }))} onChange={setSignIn} />}</Field>
