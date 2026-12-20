@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { deleteBotsItCreates, expect, openBotChat, test } from '../fixtures'
+import { deleteBotsItCreates, expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 // Real turns on the scripted model and the real insight plugin: mark a reply wrong (card button and /wrong, with undo and the local case file),
@@ -52,7 +52,7 @@ test('mark a reply wrong with /wrong and undo it with a second /wrong', async ({
   const bot = await freshBot(env, 'IX mark')
   await open(page, bot.name)
   await say(page, 'ix plain hello')
-  await expect(page.locator('.assistant .md').last()).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .assistant .md`).last()).toBeVisible()
   await replied(env, bot.id, 'ix plain hello')
   await say(page, '/wrong')
   await toast(page, 'Marked as wrong')

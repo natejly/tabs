@@ -9,7 +9,7 @@ import { codeApi } from '../api'
 import { secondaryViews } from './index'
 import { viewAllowed } from './claude'
 import { parseFileRef } from './fileTab'
-import { parseSubRef } from './subagentTab'
+import { parseSubRef } from './subagentTabLogic'
 import { appBase, parseAppRef } from './appTab'
 import { McpAppCard } from '../../mcp/McpAppCard'
 
