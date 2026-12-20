@@ -26,12 +26,13 @@ function NameDialog({ initial, onSave, onClose }: { initial: string; onSave(name
   )
 }
 
+const HOST_LABEL = { gitlab: 'GitLab', azure: 'Azure DevOps', forgejo: 'Forgejo' } as const
 function PrRow({ r, picked, busy, run, open, onShiftDown, onEnter }: { r: Row; picked: boolean; busy: boolean; run(r: Row, a: 'merge' | 'ready' | 'close' | 'reopen'): void; open(): void; onShiftDown(): void; onEnter(): void }) {
   return (
     <div className="pr-row" data-picked={picked || undefined} onPointerDown={(e) => { if (e.shiftKey && r.state === 'open') { e.preventDefault(); onShiftDown() } }} onPointerEnter={onEnter}>
       <button className="pr-main" onClick={open}>
         <span className="pr-title"><span>{r.title}</span><Badges r={r} /></span>
-        <span className="pr-meta">{t('{v0}{repo} #{number} by {author}{v4}', { v0: r.host === 'gitlab' ? 'GitLab ' : '', repo: r.repo, number: r.number, author: r.author, v4: r.labels.length ? ` - ${r.labels.join(', ')}` : '' })}</span>
+        <span className="pr-meta">{t('{v0}{repo} #{number} by {author}{v4}', { v0: r.host ? `${HOST_LABEL[r.host]} (unverified) ` : '', repo: r.repo, number: r.number, author: r.author, v4: r.labels.length ? ` - ${r.labels.join(', ')}` : '' })}</span>
       </button>
       <div className="pr-acts">
         {!r.host && r.state === 'open' && !r.draft && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(r, 'merge')}>{t('Merge')}</Button>}

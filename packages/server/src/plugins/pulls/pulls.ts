@@ -5,6 +5,7 @@ import { removeAgentCredits } from './credits.js'
 import { config } from '../claude-code/store.js'
 import { checksOf } from '../claude-code/gh.js'
 import { glabList } from './glab.js'
+import { azureLists, forgejoLists } from './hosts.js'
 import { DETAIL_FIELDS, getConfig, MERGE_MSG_Q, PR_URL, PREVIEW_FIELDS, Q, run, SEARCH_Q } from './ghrun.js'
 
 export { PR_URL }
@@ -15,7 +16,7 @@ export interface PrRow {
   url: string; number: number; title: string; repo: string; author: string; draft: boolean; state: 'open' | 'merged' | 'closed'
   updatedAt: string; createdAt: string; labels: string[]; decision: string; checks: Checks; additions: number; deletions: number; reviewers: string[]; mergeable: string
   /** Set on a merge request from another host: listed, opened in the browser, not acted on here. */
-  host?: 'gitlab'
+  host?: 'gitlab' | 'azure' | 'forgejo'
 }
 export interface TimelineItem { at: string; who: string; kind: 'commit' | 'review' | 'comment'; text: string; id?: string; url?: string; bot?: boolean; minimized?: boolean; dismissed?: boolean; stale?: boolean; reactions: { content: string; count: number; mine: boolean }[] }
 export interface Breakdown { code: number; tests: number; mocks: number; generated: number; docs: number }
@@ -85,9 +86,9 @@ export async function listPrs(ctx: Ctx, state: StateFilter = 'open'): Promise<Pr
     const j = JSON.parse(await run(ctx, ['api', 'graphql', '-f', `query=${SEARCH_Q}`, '-f', `q=is:pr${st} archived:false ${who} sort:updated-desc`])) as J
     return { me: login(j.data?.viewer), rows: arr(j.data?.search?.nodes).map(rowOf).filter((x): x is PrRow => !!x) }
   }
-  const [r, a, o, gr, ga, go] = await Promise.all([one('review-requested:@me'), one('author:@me'), one('involves:@me'), glabList('review', state), glabList('authored', state), glabList('others', state)])
+  const [r, a, o, gr, ga, go, az, fj] = await Promise.all([one('review-requested:@me'), one('author:@me'), one('involves:@me'), glabList('review', state), glabList('authored', state), glabList('others', state), azureLists(ctx, state), forgejoLists(ctx, state)])
   const seen = new Set([...r.rows, ...a.rows].map((x) => x.url))
-  return { me: r.me || a.me || o.me, review: [...r.rows, ...gr], authored: [...a.rows, ...ga], others: [...o.rows.filter((x) => !seen.has(x.url)), ...go.filter((x) => !new Set([...gr, ...ga].map((y) => y.url)).has(x.url))] }
+  return { me: r.me || a.me || o.me, review: [...r.rows, ...gr, ...az.review, ...fj.review], authored: [...a.rows, ...ga, ...az.authored, ...fj.authored], others: [...o.rows.filter((x) => !seen.has(x.url)), ...go.filter((x) => !new Set([...gr, ...ga].map((y) => y.url)).has(x.url)), ...az.others, ...fj.others] }
 }
 export const viewPr = async (ctx: Ctx, url: string): Promise<PrDetail | undefined> => detailOf(JSON.parse(await run(ctx, ['pr', 'view', url, '--json', DETAIL_FIELDS])))
 export const previewPr = async (ctx: Ctx, url: string): Promise<PrRow | undefined> => rowOf(JSON.parse(await run(ctx, ['pr', 'view', url, '--json', PREVIEW_FIELDS])))

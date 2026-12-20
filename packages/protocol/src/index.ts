@@ -265,6 +265,8 @@ export interface Settings {
   envBadge: 'pill' | 'artwork' | 'none'
   /** One side-panel width for every Bot, instead of one per Bot. */
   sharedPanelWidth: boolean
+  /** T3's Composer context: keep the coding composer's host, workspace and branch controls after the session has started (before its first message they always show). */
+  keepComposerContext: boolean
   /** Which side of the chat the ⌘I Stage sits on (the Bot rail stays at the window's left). */
   stageSide: 'right' | 'left'
   /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
@@ -708,6 +710,7 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmDelete: true,
   envBadge: 'pill',
   sharedPanelWidth: false,
+  keepComposerContext: false,
   stageSide: 'right',
   keepAwake: true,
   updateChannel: 'stable',
@@ -3427,7 +3430,7 @@ export interface CodeLinkedPr { url: string; watch?: boolean; /** Last read of t
 /** An issue (GitHub, GitLab, Forgejo, Azure DevOps, Linear or Jira) tracked by a coding session (T3 "Linked items"). `title` and `state` are the last read. */
 export interface CodeLinkedIssue { url: string; tracker: 'github' | 'gitlab' | 'forgejo' | 'azure' | 'linear' | 'jira'; scope: string; key: string; displayKey: string; title?: string; state?: 'open' | 'closed' }
 /** One source-control provider for Settings: its CLI and whether it can open and read change requests from here. `problem` absent = ready. */
-export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub, GitLab, Azure DevOps and Forgejo; Bitbucket has no CLI). */ watch: boolean; /** CI logs and re-run through the Bot's code_pr tool (GitHub and GitLab). */ ci: boolean; /** Off = this provider is not offered when a PR is opened or a repo's host is picked. Default on. */ offer: boolean; /** GitHub only: the signed-in gh logins, to choose one per repository owner. */ accounts?: string[] }
+export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub, GitLab, Azure DevOps and Forgejo; Bitbucket has no CLI). */ watch: boolean; /** CI logs and re-run through the Bot's code_pr tool (GitHub, GitLab, Azure DevOps and Forgejo). */ ci: boolean; /** Review threads, line comments and the diff through the Bot's code_pr tool (every provider but Bitbucket; unverified on GitLab, Azure DevOps and Forgejo). */ review?: boolean; /** Off = this provider is not offered when a PR is opened or a repo's host is picked. Default on. */ offer: boolean; /** GitHub only: the signed-in gh logins, to choose one per repository owner. */ accounts?: string[] }
 /** The provider list for Settings plus the GitHub owners of the owner's repos (for the per-owner account choice). */
 export interface CodeForgesInfo { forges: CodeForgeStatus[]; owners: string[] }
 export interface CodeSession {
@@ -3537,6 +3540,8 @@ export interface CodeSession {
   pinnedAt?: number
   /** Where a pinned session sits among the pinned ones (0 first), set by dragging; absent = newest pin first. */
   pinOrder?: number
+  /** Where an unpinned session sits in the "Custom order" sort (0 first), set by dragging; absent = newest first, ahead of dragged ones. */
+  manualOrder?: number
   /** The thread group it belongs to (CodeGroup.id). */
   groupId?: string
   settledAt?: number
@@ -3655,7 +3660,7 @@ export interface CodeCardData {
   discarded?: boolean
   mergedLocally?: boolean
 }
-export interface CodeDiffFile { path: string; /** A multi-repository session's turn diff: the repository the file sits in. */ repo?: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; /** A turn diff: this file came in with a pull, merge or rebase, not from the turn's own edits. */ brought?: boolean; error?: string }
+export interface CodeDiffFile { path: string; /** A multi-repository session's turn diff: the repository the file sits in. */ repo?: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; /** Lines added and removed in the whole patch, set only when it was cut (the shown part under-counts). */ add?: number; del?: number; /** A turn diff: this file came in with a pull, merge or rebase, not from the turn's own edits. */ brought?: boolean; error?: string }
 /** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
 export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
 export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number }
@@ -3729,6 +3734,7 @@ export * from './settings-registry.js'
 export * from './settingsNames.js'
 export * from './botRelay.js'
 export * from './codeSession.js'
+export * from './chatgptLimit.js'
 export * from './codeClaude.js'
 export * from './codeStart.js'
 export * from './projectDefaults.js'

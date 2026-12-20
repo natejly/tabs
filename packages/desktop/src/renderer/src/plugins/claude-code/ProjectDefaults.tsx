@@ -17,6 +17,7 @@ const OPTS: Partial<Record<ProjectScalar, { value: string; label: string }[]>> =
   autoPull: [{ value: 'true', get label() { return t('On') } }, { value: 'false', get label() { return t('Off') } }],
   mergeMethod: [{ value: 'merge', get label() { return t('Merge commit') } }, { value: 'squash', get label() { return t('Squash') } }, { value: 'rebase', get label() { return t('Rebase') } }],
   submodules: [{ value: 'recursive', get label() { return t('Initialise recursively') } }, { value: 'top', get label() { return t('Top level only') } }, { value: 'skip', get label() { return t('Skip') } }],
+  responseStreaming: [{ value: 'full', get label() { return t('Wait for the full reply') } }, { value: 'paragraph', get label() { return t('Show finished paragraphs') } }],
   commitStyle: [{ value: 'repo', get label() { return t('Follow the repository\'s recent commits') } }, { value: 'conventional', get label() { return t('Conventional Commits') } }],
 }
 /** A value as the owner reads it. */
@@ -70,7 +71,7 @@ function ScalarRow({ row, project, models, data, onSet }: { row: ProjectRow; pro
   const k = row.key
   const own = row.source === 'project'
   const inh = inherited(row)
-  const fromEnvOnly = !project && ['autoPull', 'mergeMethod', 'commitStyle', 'commitNotes', 'submodules'].includes(k) // these have their own rows below; here they are read-only
+  const fromEnvOnly = !project && ['autoPull', 'mergeMethod', 'commitStyle', 'commitNotes', 'submodules', 'responseStreaming'].includes(k) // these have their own rows below; here they are read-only
   const [notes, setNotes] = useState(String(row.value))
   useEffect(() => setNotes(String(row.value)), [row.value])
   const hint = project ? (own ? `Set for ${data.repo!.label}.` : `Following ${PROJECT_LAYER_LABELS[row.source].toLowerCase()}: ${showValue(k, row.value)}.`) : `Now: ${showValue(k, row.value)}.`

@@ -108,3 +108,15 @@ test('snoozed sessions leave the list until they wake; created sort and sweep ra
   assert.deepEqual(sweepRange(order, 'z', 'x', true), ['x', 'z']) // a running session is not swept
   assert.deepEqual(sweepRange(order, 'x', 'w', false), ['w'])
 })
+
+test('custom order: dragged places win over time, new rows come first, no date headings, pinned stay on top', async () => {
+  const { moveBefore, byDate, recent } = await import('../renderer/src/plugins/claude-code/sessions/model')
+  const row = (id: string, o: Record<string, unknown>) => ({ id, repoId: 'r', title: id, cwd: '/x', phase: 'done', createdAt: 1, ...o }) as never as import('@boathouse/protocol').CodeSession
+  const list = [row('a', { manualOrder: 1, createdAt: 10 }), row('b', { manualOrder: 0, createdAt: 5 }), row('new', { createdAt: 99 }), row('pin', { pinnedAt: 3, createdAt: 1 })]
+  const g = recent(list, (x) => x, '', 'manual', 1000)
+  assert.deepEqual(g.rows.map((r) => r.id), ['pin', 'new', 'b', 'a'])
+  const buckets = byDate(g.rows, 1000, 'manual')
+  assert.equal(buckets.length, 1); assert.equal(buckets[0]!.label, null)
+  assert.deepEqual(moveBefore(['x', 'y', 'z'], 'z', 'x'), ['z', 'x', 'y'])
+  assert.deepEqual(moveBefore(['x', 'y', 'z'], 'x', 'nope'), ['y', 'z', 'x'])
+})
