@@ -4,7 +4,7 @@ import { dropAll } from './attach.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
 import { pollWatches } from './prwatch.js'
 import { discard, pollPrs, refresh, sharedWorktree } from './finish.js'
-import { syncRemotes } from './pull.js'
+import { syncRemotes, watchGit } from './pull.js'
 import { ownWorktree } from './ship.js'
 import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
@@ -131,6 +131,7 @@ const plugin: PluginManifest = {
       if (!recovering) void pollPrs(ctx).catch(() => {}) // about every 2 min per session, never overlapping; not while boot facts are being written to the same records
       if (!recovering) void pollWatches(ctx).catch(() => {}) // watched pull requests, about every 2 min each
       if (!recovering) void syncRemotes(ctx).catch(() => {}) // fresh ahead/behind, and the optional fast-forward
+      if (!recovering) void watchGit(ctx).catch(() => {}) // a `codegit` event when a session's branch state changes, so Details need not poll
       if (sweeping) return
       sweeping = true
       void watch(ctx).catch(() => {}).finally(() => { sweeping = false })
