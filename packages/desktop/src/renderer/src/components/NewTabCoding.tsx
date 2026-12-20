@@ -173,6 +173,8 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const [prefs, setPrefs] = useState<Prefs>(load)
   const [picked, setPicked] = useState<CodeMode | undefined>() // this box's own pick; a repo change drops it so a trusted project can default to Act
   const [pickedWs, setWorkspace] = useState<'new' | 'current' | undefined>(undefined) // undefined = the engine's own default
+  const [pickedWt, setPickedWt] = useState<string | undefined>(undefined) // an existing worktree's path: start there instead of making one
+  const [wts, setWts] = useState<{ path: string; branch?: string }[]>([])
   const [withBot, setWithBot] = useState('none') // "With: <Bot>": nobody unless the owner picks one; not remembered
   const [text, setText] = useState('')
   const [caret, setCaret] = useState(0)
@@ -220,6 +222,14 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const focusBox = useCallback(() => { want.current = true; if (box.current) { box.current.focus(); want.current = false } }, [])
   useEffect(() => { if (consumeComposerFocus()) want.current = true; return on('code-compose', () => { setPrefs(load()); consumeComposerFocus(); focusBox() }) }, [focusBox])
   useEffect(() => { if (repos && engines && want.current) focusBox() }, [repos, engines, focusBox])
+  const repoIdNow = prefs.repoId === SCRATCH ? undefined : (repos?.find((r) => r.id === prefs.repoId) ?? repos?.[0])?.id
+  useEffect(() => { // the repo's other worktrees (the first row is the checkout itself): offered under Workspace
+    setPickedWt(undefined); setWts([])
+    if (!repoIdNow) return
+    let live = true
+    void codeApi.worktrees(repoIdNow).then((l) => { if (live) setWts(l.slice(1)) }).catch(() => undefined)
+    return () => { live = false }
+  }, [repoIdNow])
   const ready = useMemo(() => (engines ?? []).filter((e) => e.ready), [engines])
   const scratch = prefs.repoId === SCRATCH && (!machine || machine.server) // a scratch folder is made on the server's computer
   const repo: CodeRepo | undefined = scratch ? undefined : repos?.find((r) => r.id === prefs.repoId) ?? repos?.[0]
@@ -230,6 +240,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const ccBad = Object.keys(ccErrs).length > 0
   const continuing = ccOn && cc.continueLatest && !scratch // the latest conversation lives in the checkout itself (the server refuses a new worktree)
   const workspace = away ? 'current' : effectiveWorkspace(repo, continuing ? 'current' : pickedWs ?? engine?.defaultWorkspace ?? 'current')
+  const existingWt = away || continuing ? undefined : wts.find((w) => w.path === pickedWt)
   const lastModel = engine ? prefs.models?.[engine.id] : undefined
   const model = engine ? (engine.models.find((m) => m.id === lastModel) ?? engine.models.find((m) => m.isDefault) ?? engine.models[0])?.id : undefined
   const effortPref = engine ? prefs.efforts?.[engine.id] : undefined
@@ -290,7 +301,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     const ccOpts = ccOn ? toCcOptions(cc) : undefined
     setBusy(true); setErr(null)
     try {
-      const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(ccOpts ? { cc: ccOpts } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : { workspace }), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(att.ids.length ? { stage: stage.current, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
+      const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(ccOpts ? { cc: ccOpts } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : existingWt ? { workspace: 'current' as const, worktreePath: existingWt.path } : { workspace }), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(att.ids.length ? { stage: stage.current, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
       set({ repoId: repo?.id ?? SCRATCH, engine: engine.id, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
       onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
       setText(''); setPlan(false); setBusy(false); att.clear(); att.setNotice(null); stage.current = newStage() // the files went with the session
@@ -353,7 +364,8 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     : away ? [{ label: 'Current folder', desc: `Runs in the folder itself on ${machine.label}: a worktree is made on the server only`, checked: true, onSelect: () => undefined }]
     : plain ? [{ label: 'Current folder', desc: PLAIN_NOTE, checked: true, onSelect: () => undefined }] // a plain folder has no worktree option
     : continuing ? [{ label: 'Current checkout', desc: 'Continuing the most recent conversation runs where it was', checked: true, onSelect: () => undefined }]
-    : WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Start in the repo folder; Claude Code makes its own worktree to edit', checked: w.value === workspace, onSelect: () => setWorkspace(w.value as 'new' | 'current') }))
+    : [...WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Start in the repo folder; Claude Code makes its own worktree to edit', checked: !existingWt && w.value === workspace, onSelect: () => { setPickedWt(undefined); setWorkspace(w.value as 'new' | 'current') } })),
+      ...(wts.length ? ['sep' as const, ...wts.map((w): MenuEntry => ({ label: w.branch ? `On ${w.branch}` : `In ${w.path.split('/').pop()}`, desc: `The existing worktree ${w.path}`, checked: existingWt?.path === w.path, onSelect: () => setPickedWt(w.path) }))] : [])]
   const plusItems: MenuEntry[] = [
     { label: 'Attach files…', desc: 'Pictures, PDFs and text files', icon: 'attach', onSelect: () => pickFile.current?.click() },
     { label: 'Mention a file or project', shortcut: '@', onSelect: () => insertAt('@') },
@@ -367,7 +379,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     <div className="ncs" data-testid="ncs" onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey) e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); (e.target as HTMLElement).blur() } }}>
       <div className="ncs-context">
         <CtxChip name={`Project: ${scratch ? 'No Repo' : repo?.label ?? 'No Repo'}`} text={scratch || !repo ? 'No Repo' : repo.label} items={repoItems} />
-        <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : plain ? 'Current folder' : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
+        <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : plain ? 'Current folder' : existingWt ? (existingWt.branch ? `On ${existingWt.branch}` : 'Existing worktree') : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
         {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label="Plan first is on. Turn off" tip="Plan first, then wait for your approval. Click to turn off" onClick={() => setPlan(false)}>Plan first<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">With {bots.find((a) => a.id === withBot)?.name ?? 'a Bot'}</span>}
         <span className="grow" />
