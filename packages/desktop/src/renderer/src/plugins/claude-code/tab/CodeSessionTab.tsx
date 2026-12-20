@@ -41,7 +41,7 @@ import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { AgentsRunning } from './AgentsRunning'
 import { PanelPlus } from './PanelPlus'
-import { openSubagentTab } from './subagentTab'
+import { openSubagentTab } from './subagentRef'
 import { ProactiveAgents } from '../sessions/ProactiveAgents'
 import { subagentModel } from './subagentModel'
 import { Todos } from './Todos'
@@ -62,7 +62,8 @@ import './tab.css'
 import './view.css'
 import { registerPeerApproval } from '../../../lib/peerApprovals'
 import { useStreamActive, useViewActive } from '../../../components/KeepAlive'
-import { t, t as tl } from '../../../../../shared/i18n'
+import { t } from '../../../../../shared/i18n'
+import { t as tr } from '../../../../../shared/i18n'
 
 /** Frame width (px) under which Details does not sit beside the transcript (transcript 420 + panel 292, less a little). */
 /** The request this tab is waiting on (approval, plan or question): what ⌘⇧A focuses. */
@@ -85,7 +86,7 @@ function InlineApproval({ s }: { s: CodeSession }) {
 function LivePlan({ s, askId, text, onDone }: { s: CodeSession; askId: string; text?: string; onDone(): void }) {
   const { data } = usePoll(() => (text ? Promise.resolve(null) : tabApi.approval(s.id)), 2000, askId)
   const t = text ?? data?.command ?? data?.detail
-  if (t === undefined) return <p className="hint">{tl('Loading the plan…')}</p>
+  if (t === undefined) return <p className="hint">{tr('Loading the plan…')}</p>
   return <PlanCard key={askId} s={s} text={t} askId={askId} onDone={onDone} />
 }
 
@@ -351,6 +352,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     if (tab.title === 'Coding session' || (prev !== undefined && prev !== title && tab.title !== title)) stageDispatch({ t: 'patch', id: tab.id, patch: { title } })
   }, [title, id, tab.id, tab.title])
 
+  useEffect(() => on('code:open-view', (d) => { const e = d as { sessionId?: string; view?: string } | undefined; if (e?.sessionId === id && (e.view === 'terminal' || e.view === 'diff' || e.view === 'files')) keyAct.current(e.view) }), [id]) // a card in the transcript opens one of this session's views // above the early returns: a hook after them throws React error 310 on the render that finds the session
   if (gone) return <div className="ct"><div className="ct-body"><EmptyState title={t('This session no longer exists')} /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
   const todos = todosOf(events)
@@ -421,7 +423,6 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     else if (k === 'next' || k === 'prev') { const to = stepSession(stageGet().items, tab.id, k === 'next' ? 1 : -1); if (to) stageDispatch({ t: 'focus', id: to }) }
     else if (k === 'diff' || k === 'terminal' || k === 'files') { const v = secondaryViews.find((x) => x.id === k && hasView(k)); if (v) openView(s, v.id, v.label); }
   }
-  useEffect(() => on('code:open-view', (d) => { const e = d as { sessionId?: string; view?: string } | undefined; if (e?.sessionId === id && (e.view === 'terminal' || e.view === 'diff' || e.view === 'files')) keyAct.current(e.view) }), [id]) // a card in the transcript opens one of this session's views
   const w = s.waiting
   const planAsk = planAskId(s)
   const inlineAsk = !!(planAsk || (w?.kind === 'approval' && w.approvalId) || ((w?.kind === 'question' || w?.kind === 'resume') && w.entryId))
@@ -429,6 +430,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const filesView = secondaryViews.find((v) => v.id === 'files')
   const linkEnv: FileLinkEnv | undefined = s.cwd ? {
     cwd: s.cwd,
+    local: filesHere,
     openFile: (rel, line) => { requestOpenFile(id, rel, line); if (filesView) openView(s, filesView.id, filesView.label) },
     openTab: (rel) => openItem({ kind: 'codeview', ref: fileRef(id, rel), botId: stageGet().items.find((i) => i.kind === 'code' && i.ref === id)?.botId ?? s.agentId, title: `${rel.split('/').pop() ?? rel} · ${s.title}` }),
     openDiff: s.vcs !== 'none' && secondaryViews.some((v) => v.id === 'diff') ? (rel) => { const v = secondaryViews.find((x) => x.id === 'diff')!; requestDiffNav(id, { mode: 'branch', path: rel }); openView(s, v.id, v.label) } : undefined,

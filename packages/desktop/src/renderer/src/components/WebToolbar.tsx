@@ -72,19 +72,19 @@ export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, f
   const sug = useAddressSuggest({ enabled: !driver, text, setText, url, tabId, ...(settings.searchEngine ? { engine: settings.searchEngine } : {}), suggest: settings.searchSuggestions === true, input, go })
   // Long-press (or right-click) Back / Forward: the pages behind or ahead, nearest first.
   // Chrome keeps Stop up to 1350 ms after a load ends under the pointer, so a double click does not stop and then reload.
-  const [hold, setHold] = useState(false)
+  const [stopHeld, setStopHeld] = useState(false)
   const over = useRef(false), was = useRef(loading)
   useEffect(() => {
     const before = was.current; was.current = loading
-    if (loading) { setHold(false); return }
-    if (before && over.current) { setHold(true); const t = setTimeout(() => setHold(false), 1350); return () => clearTimeout(t) }
+    if (loading) { setStopHeld(false); return }
+    if (before && over.current) { setStopHeld(true); const t = setTimeout(() => setStopHeld(false), 1350); return () => clearTimeout(t) }
   }, [loading])
-  const stopShown = loading || hold
+  const stopShown = loading || stopHeld
   const upd = useDesktopUpdate()
   const pending = !!upd && (upd.phase === 'available' || upd.phase === 'downloading' || upd.phase === 'ready')
   const [reloadMenu, setReloadMenu] = useState<HTMLElement | null>(null) // right-click Reload
   const [past, setPast] = useState<{ dir: 'back' | 'fwd'; el: HTMLElement; rows: MenuEntry[] } | null>(null)
-  const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const holdT = useRef<ReturnType<typeof setTimeout> | null>(null)
   const held = useRef(false)
   const openPast = (dir: 'back' | 'fwd', el: HTMLElement) => {
     void hist?.list().then(({ entries, index }) => {
@@ -93,9 +93,9 @@ export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, f
     }).catch(() => {})
   }
   const press = (dir: 'back' | 'fwd') => ({
-    onPointerDown: (e: React.PointerEvent<HTMLElement>) => { if (e.button !== 0) return; held.current = false; const el = e.currentTarget; hold.current = setTimeout(() => { held.current = true; openPast(dir, el) }, 500) },
-    onPointerUp: () => { if (hold.current) clearTimeout(hold.current) },
-    onPointerLeave: () => { if (hold.current) clearTimeout(hold.current) },
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => { if (e.button !== 0) return; held.current = false; const el = e.currentTarget; holdT.current = setTimeout(() => { held.current = true; openPast(dir, el) }, 500) },
+    onPointerUp: () => { if (holdT.current) clearTimeout(holdT.current) },
+    onPointerLeave: () => { if (holdT.current) clearTimeout(holdT.current) },
     onContextMenu: (e: React.MouseEvent<HTMLElement>) => { e.preventDefault(); openPast(dir, e.currentTarget) },
     onClickCapture: (e: React.MouseEvent) => { if (held.current) { held.current = false; e.stopPropagation() } }, // the release after a long press is not a click
   })
@@ -126,7 +126,7 @@ export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, f
       <Button variant="ghost" icon="arrowLeft" className="wtb-back" aria-label={t('Back')} tip="Back" disabled={!nav.back} onClick={act.back} {...(hist ? press('back') : {})} />
       <Button variant="ghost" icon="arrowRight" className="wtb-fwd" aria-label={t('Forward')} tip="Forward" disabled={!nav.fwd} onClick={act.forward} {...(hist ? press('fwd') : {})} />
       {past && <Menu anchor={{ current: past.el } as RefObject<HTMLElement>} label={past.dir === 'back' ? t('Back history') : t('Forward history')} items={past.rows} onClose={() => setPast(null)} />}
-      <Button key={stopShown ? 'stop' : 'reload'} variant="ghost" className="wtb-reload" icon={stopShown ? 'x' : 'routines'} aria-label={stopShown ? t('Stop loading') : t('Reload')} tip={stopShown ? 'Stop loading' : 'Reload'} disabled={!url} onPointerEnter={() => { over.current = true }} onPointerLeave={() => { over.current = false; setHold(false) }} onClick={(e) => (loading ? act.stop() : hold ? undefined : e.shiftKey ? act.hardReload() : act.reload())} onContextMenu={(e) => { e.preventDefault(); setReloadMenu(e.currentTarget) }} />
+      <Button key={stopShown ? 'stop' : 'reload'} variant="ghost" className="wtb-reload" icon={stopShown ? 'x' : 'routines'} aria-label={stopShown ? t('Stop loading') : t('Reload')} tip={stopShown ? 'Stop loading' : 'Reload'} disabled={!url} onPointerEnter={() => { over.current = true }} onPointerLeave={() => { over.current = false; setStopHeld(false) }} onClick={(e) => (loading ? act.stop() : held.current ? undefined : e.shiftKey ? act.hardReload() : act.reload())} onContextMenu={(e) => { e.preventDefault(); setReloadMenu(e.currentTarget) }} />
       {reloadMenu && <Menu anchor={{ current: reloadMenu } as RefObject<HTMLElement>} label={t('Reload')} items={[{ label: t('Reload'), onSelect: act.reload }, { label: t('Hard reload'), onSelect: act.hardReload }, { label: t('Empty cache and hard reload'), onSelect: () => { act.clearCache(); act.hardReload() } }]} onClose={() => setReloadMenu(null)} />}
       {!slim && settings.showHomeButton === true && <Button variant="ghost" icon="home" className="wtb-home" aria-label={t('Home')} tip={settings.homepage ? 'Home' : 'Home (New tab)'} shortcut={`${typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}⇧H`} onClick={() => (settings.homepage ? act.go(settings.homepage) : act.home())} />}
       {file

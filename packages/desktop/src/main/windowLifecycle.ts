@@ -50,8 +50,8 @@ export async function confirmQuitRunning(win: BrowserWindow | null, running: num
 export const quitNow = (): void => app.quit()
 
 /** Turns the Quit menu item into Chrome's hold-to-quit: Cmd+Q alone shows a hint; the menu click, the tray and the Dock still quit at once. */
-export function holdToQuit(item: MenuItemConstructorOptions, deps: { enabled(): boolean; hint(): void; quit(): void }): MenuItemConstructorOptions {
-  const gate = makeQuitGate()
+export function holdToQuit(item: MenuItemConstructorOptions, deps: { enabled(): boolean; hint(): void; quit(): void; mode?(): 'hold' | 'double' }): MenuItemConstructorOptions {
+  const gate = makeQuitGate(deps.mode)
   const { role: _role, ...rest } = item
   return { ...rest, click: (_i, _w, ev) => { if (!ev.triggeredByAccelerator || !deps.enabled() || gate(Date.now()) === 'quit') deps.quit(); else deps.hint() } }
 }

@@ -122,13 +122,14 @@ export function ContextMenu({ x, y, items, onClose, label }: { x: number; y: num
  * @example
  * <MenuTrigger label="More" items={items}><Button variant="ghost" icon="plus" aria-label="More" /></MenuTrigger>
  */
-export function MenuTrigger({ items, label, side, align, children }: { items: MenuEntry[]; label: string; side?: Side; align?: Align; children: (p: { ref: RefObject<HTMLButtonElement>; 'aria-haspopup': 'menu'; 'aria-expanded': boolean; 'aria-controls'?: string; onClick: () => void; onKeyDown: (e: KeyboardEvent) => void }) => ReactNode }) {
+export function MenuTrigger({ items, label, side, align, onOpen, children }: { items: MenuEntry[]; label: string; side?: Side; align?: Align; /** Called each time the menu opens (to load the rows it shows). */ onOpen?: () => void; children: (p: { ref: RefObject<HTMLButtonElement>; 'aria-haspopup': 'menu'; 'aria-expanded': boolean; 'aria-controls'?: string; onClick: () => void; onKeyDown: (e: KeyboardEvent) => void }) => ReactNode }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLButtonElement>(null)
   const id = useId()
+  const show = (v: boolean): void => { if (v && !open) onOpen?.(); setOpen(v) }
   return (
     <>
-      {children({ ref, 'aria-haspopup': 'menu', 'aria-expanded': open, 'aria-controls': open ? id : undefined, onClick: () => setOpen((o) => !o), onKeyDown: (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true) } } })}
+      {children({ ref, 'aria-haspopup': 'menu', 'aria-expanded': open, 'aria-controls': open ? id : undefined, onClick: () => show(!open), onKeyDown: (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); show(true) } } })}
       {open && <Menu anchor={ref} items={items} label={label} side={side} align={align} onClose={() => setOpen(false)} />}
     </>
   )

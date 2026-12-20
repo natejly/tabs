@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
 type Env = { url: string; token: string; app: ElectronApplication; fakeScript: string }
 
@@ -14,10 +14,10 @@ const REPLIES: Record<string, string> = {
 }
 
 async function ask(page: Page, key: string): Promise<Locator> {
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(`sef-${key}`)
   for (let i = 0; i < 20; i++) { await box.press('Enter'); await page.waitForTimeout(400); if ((await box.inputValue()) === '') break }
-  const a = page.locator('.assistant').filter({ hasText: key.toUpperCase() }).last()
+  const a = page.locator(`${SHOWN_CHAT} .assistant`).filter({ hasText: key.toUpperCase() }).last()
   await expect(a).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.md.streaming')).toHaveCount(0, { timeout: 15_000 })
   return a
@@ -39,7 +39,7 @@ test('overflowing tables and code blocks fade the side with more content; fittin
     await page.keyboard.press('ControlOrMeta+k')
     await page.locator('.palette input').fill('Bot 15')
     await page.keyboard.press('Enter')
-    await expect(page.locator('.composer textarea')).toBeVisible()
+    await expect(shownChat(page).box).toBeVisible()
 
     for (const [key, sel] of [['widetable', '.md-table'], ['widecode', '.codeblock pre']] as const) {
       const el = (await ask(page, key)).locator(sel)

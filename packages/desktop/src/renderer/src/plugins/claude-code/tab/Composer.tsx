@@ -1,3 +1,4 @@
+import { treeMentions } from './filesTree'
 import { askSide } from './SideChat'
 import { engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeMentionMachine, type CodeMentionModel, type CodeMentionPr, type CodeMentionProject, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
@@ -36,10 +37,11 @@ import { enforcesAsk } from './model'
 import { useEngineCommands } from './useCommands'
 import { SkillChips } from '../../../components/SkillChips'
 import { codeApi } from '../api'
+import { usageLimitsText } from '../../../lib/usageLimitsText'
 import { useComposerStash } from '../../../components/ComposerStash'
 import { compactChipShows, compactLabel } from './compactChip'
 import { ComposerContext, useEngineFast, useSessionContext, useWidth } from './ComposerContext'
-import { compactComposer, contextStripShows, workspaceLabel } from './composerContext'
+import { compactComposer, contextStripShows, workspaceLabel } from './composerLayout'
 import { t } from '../../../../../shared/i18n'
 
 /** The permission step of a session: its own mode when the owner started it with one (then Skip permissions is offered too), else the owning Bot's three steps (the gate reads the Bot's autonomy). The chip and the narrow More menu share it. */
@@ -86,6 +88,7 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
  */
 /** A Files-tree row dragged onto the composer carries its worktree path under this type (Files.tsx). */
 const TREE_FILE = 'application/x-tabs-file'
+const TREE_FILES = 'application/x-tabs-files' // several rows at once: a JSON array of worktree paths
 const SESSION_DRAG = 'text/x-session', SESSION_TITLE = 'text/x-session-title' // set by the Sessions list row
 export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopping, onView, busy, queued, onSendQueued }: {
   s: CodeSession
@@ -240,6 +243,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     if (c.action === 'project') { if (!s.scratch) return false; setScratchDlg({ kind: 'project', ...(arg ? { name: arg } : {}) }); return true }
     if (c.action === 'discard') { if (!s.scratch) return false; setScratchDlg({ kind: 'discard' }); return true }
     if (c.action === 'diff' || c.action === 'files') { onView?.(c.action); return true }
+    if (c.action === 'usageLimits') { try { setGit({ text: usageLimitsText(await api.usageLimits(), settings.usageShows === 'remaining') }); return true } catch (e) { setGit({ text: errText(e), error: true }); return false } } // the pooled plan limits as the line above the box: no model turn
     if (c.action === 'gitCommit' || c.action === 'gitPr') { // Boathouse does the git (Codex's sandbox cannot): the result is the status line above the box
       if (gitBusy) return false
       setGitBusy(true); setGit({ text: c.action === 'gitCommit' ? 'Committing…' : 'Pushing and opening the pull request…' })
@@ -253,7 +257,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     return onSend(typed, false) // the engine's own command or a skill: `/<name> args` as the message
   }
   /** ⌘⌥↵ (or ⌘↵ while idle): after the message is accepted, open the start box on this session's project, engine and model for the next one. */
-  const openNext = () => { primeStartBox({ repoId: s.repoId, engine: s.engine, botId: s.agentId, ...(s.model ? { model: s.model } : {}) }); requestCodeComposer(s.agentId) }
+  const openNext = () => { primeStartBox({ repoId: s.repoId, engine: s.engine ?? 'claude-code', botId: s.agentId, ...(s.model ? { model: s.model } : {}) }); requestCodeComposer(s.agentId) }
   const go = async (steer0: boolean, next = false) => {
     setEditing(null)
     const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues
@@ -314,13 +318,13 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     ...(enforcesAsk(s) ? [{ label: `Permission \u00b7 ${perm.label}`, sub: perm.items } satisfies MenuEntry] : []),
     ...(fastOk && s.live ? [{ label: `Speed \u00b7 ${s.fast ? 'Fast' : 'Standard'}`, sub: [{ label: t('Standard'), checked: !s.fast, onSelect: () => void tabApi.setModel(s.id, { fast: false }).catch((e) => setGit({ text: errText(e), error: true })) }, { label: t('Fast'), checked: !!s.fast, onSelect: () => void tabApi.setModel(s.id, { fast: true }).catch((e) => setGit({ text: errText(e), error: true })) }] } satisfies MenuEntry] : []),
     ...(compactChip ? [{ label: compactLabel(s.context?.tokens ?? 0), checked: compactFirst, desc: t('Compact the conversation before the next send'), onSelect: () => setCompactFirst((v) => !v) } satisfies MenuEntry] : []),
-    ...(stripOn && sctx.d ? ['sep' as const, { label: `Host \u00b7 ${s.machineLabel ?? sctx.d.machine}`, disabled: true } satisfies MenuEntry, { label: `Workspace \u00b7 ${workspaceLabel(s, sctx.d.worktree)}`, disabled: true } satisfies MenuEntry] : []),
+    ...(stripOn && sctx.d ? ['sep' as const, { label: `Host \u00b7 ${s.machineLabel ?? sctx.d.machine}`, disabled: true, onSelect: () => undefined } satisfies MenuEntry, { label: `Workspace \u00b7 ${workspaceLabel(s, sctx.d.worktree)}`, disabled: true, onSelect: () => undefined } satisfies MenuEntry] : []),
   ]
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
     <>
     <ComposerShell
-      ref={shell} className="ct-composer" barClass="ct-bar" dragging={dragging} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(TREE_FILE) || e.dataTransfer.types.includes(SESSION_DRAG)) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); const sid = e.dataTransfer.getData(SESSION_DRAG); if (sid) { e.preventDefault(); mentionSession(sid, e.dataTransfer.getData(SESSION_TITLE) || 'session'); return } const tree = e.dataTransfer.getData(TREE_FILE); if (tree) { e.preventDefault(); setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}@${tree} `); area.current?.focus(); return } if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}
+      ref={shell} className="ct-composer" barClass="ct-bar" dragging={dragging} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(TREE_FILE) || e.dataTransfer.types.includes(SESSION_DRAG)) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); const sid = e.dataTransfer.getData(SESSION_DRAG); if (sid) { e.preventDefault(); mentionSession(sid, e.dataTransfer.getData(SESSION_TITLE) || 'session'); return } const tree = treeMentions(e.dataTransfer.getData(TREE_FILES), e.dataTransfer.getData(TREE_FILE)); if (tree) { e.preventDefault(); setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${tree} `); area.current?.focus(); return } if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}
       top={<>
       {open && <Picker rows={rows} active={pick} onPick={choose} label={dollar || expand ? t('Skills') : hash ? t('Pull requests') : at ? t('Files, sessions and models') : t('Commands')} testid={at || hash ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}

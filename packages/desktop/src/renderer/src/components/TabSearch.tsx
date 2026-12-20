@@ -6,7 +6,8 @@ import { webUrlOf } from '../lib/webTab'
 import { Dialog } from '../ui'
 import { Icon } from './icons'
 import { TabIcon } from './TabIcon'
-import { t, t as tl } from '../../../shared/i18n'
+import { t } from '../../../shared/i18n'
+import { t as tr } from '../../../shared/i18n'
 import './stage.css'
 
 /** Tab search (Chrome's ⌘⇧A, in a web tab): type to filter this Bot's open tabs by title or address, Enter or a click switches to one. The ⌘K box and the omnibox's "Switch to tab" rows are the other ways in. */
@@ -40,7 +41,7 @@ export function TabSearch() {
             <li key={t.id} id={`${listId}-${i}`} role="option" aria-selected={i === idx} className={`ob-row${i === idx ? ' sel' : ''}`} onMouseMove={() => setIdx(i)} onClick={() => pick(t.id)}>
               <span className="ob-ico"><TabIcon tab={t} size={16} /></span>
               <span className="ob-text"><span className="truncate">{t.title}</span></span>
-              {t.id === st.current && <span className="ob-hint">{tl('Current')}</span>}
+              {t.id === st.current && <span className="ob-hint">{tr('Current')}</span>}
             </li>
           ))}
           {!rows.length && <li className="ob-head">{t('No open tab matches')}</li>}

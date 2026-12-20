@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -22,7 +22,7 @@ test('model and effort picks reach the request, persist across reload, reset to 
     await page.keyboard.press('ControlOrMeta+k')
     await page.locator('.palette input').fill('Bot 01')
     await page.keyboard.press('Enter')
-    const meta = page.locator('.composer-meta')
+    const meta = page.locator(`${SHOWN_CHAT} .composer-meta`)
     await expect(meta).toBeVisible()
     const modelChip = meta.getByRole('button', { name: /^Model:/ })
 
@@ -30,7 +30,7 @@ test('model and effort picks reach the request, persist across reload, reset to 
     const start = await prefs()
     expect(start.model).toBeUndefined(); expect(start.effort).toBeUndefined()
     await expect(modelChip).toHaveAttribute('data-effort', start.botEffort) // effort rides inside the model chip
-    expect(await page.locator('.composer').locator('.composer-meta').count()).toBe(1) // the chips live inside the composer card, not under it
+    expect(await page.locator(`${SHOWN_CHAT} .composer`).locator('.composer-meta').count()).toBe(1) // the chips live inside the composer card, not under it
     expect(await modelChip.evaluate((el) => el.getBoundingClientRect().height)).toBe(28)
 
     // Pick a model: searchable, grouped by route, the Bot's model carries the default mark.
@@ -55,8 +55,8 @@ test('model and effort picks reach the request, persist across reload, reset to 
 
     // Send: the exact request the server built carries both.
     const text = `chip check ${Date.now()}`
-    await page.getByLabel('Message', { exact: true }).fill(text)
-    await page.getByLabel('Message', { exact: true }).press('Enter')
+    await shownChat(page).box.fill(text)
+    await shownChat(page).box.press('Enter')
     const req = await lastRequest(text)
     expect(req.model).toBe('anthropic:claude-haiku-5-5')
     expect(req.effort).toBe(next.toLowerCase())
@@ -65,26 +65,26 @@ test('model and effort picks reach the request, persist across reload, reset to 
     // Reload: both picks are still there.
     await page.reload()
     await page.locator('.rail').waitFor()
-    await expect(page.locator('.composer-meta').getByRole('button', { name: /^Model:.*Haiku/ })).toBeVisible()
-    await expect(page.locator('.composer-meta').getByRole('button', { name: /^Model:/ })).toHaveAttribute('data-effort', next.toLowerCase())
+    await expect(page.locator(`${SHOWN_CHAT} .composer-meta`).getByRole('button', { name: /^Model:.*Haiku/ })).toBeVisible()
+    await expect(page.locator(`${SHOWN_CHAT} .composer-meta`).getByRole('button', { name: /^Model:/ })).toHaveAttribute('data-effort', next.toLowerCase())
 
     // A model without reasoning effort hides the chip.
-    await page.locator('.composer-meta').getByRole('button', { name: /^Model:/ }).click()
+    await page.locator(`${SHOWN_CHAT} .composer-meta`).getByRole('button', { name: /^Model:/ }).click()
     await pop.getByRole('combobox', { name: 'Search models' }).fill('openai fake model 1,')
     await pop.getByRole('option').first().click()
     await expect.poll(async () => (await prefs()).model).toBe('openai:fake-model-01')
-    await expect(page.locator('.composer-meta').getByRole('button', { name: /^Model:/ })).not.toHaveAttribute('data-effort', /.+/)
-    await page.locator('.composer-meta').getByRole('button', { name: /^Model:/ }).click()
+    await expect(page.locator(`${SHOWN_CHAT} .composer-meta`).getByRole('button', { name: /^Model:/ })).not.toHaveAttribute('data-effort', /.+/)
+    await page.locator(`${SHOWN_CHAT} .composer-meta`).getByRole('button', { name: /^Model:/ }).click()
     await expect(pop.getByRole('radiogroup', { name: 'Thinking effort' })).toHaveCount(0) // no effort column for this model
     await page.keyboard.press('Escape')
 
     // Back to a model with effort, then look at it.
-    await page.locator('.composer-meta').getByRole('button', { name: /^Model:/ }).click()
+    await page.locator(`${SHOWN_CHAT} .composer-meta`).getByRole('button', { name: /^Model:/ }).click()
     await pop.getByRole('combobox', { name: 'Search models' }).fill('sonnet')
     await pop.getByRole('option', { name: /Sonnet/ }).first().click()
-    await expect(page.locator('.composer-meta').getByRole('button', { name: /^Model:/ })).toHaveAttribute('data-effort', /.+/)
+    await expect(page.locator(`${SHOWN_CHAT} .composer-meta`).getByRole('button', { name: /^Model:/ })).toHaveAttribute('data-effort', /.+/)
     mkdirSync(SHOTS, { recursive: true })
-    await page.locator('.composer-meta').getByRole('button', { name: /^Model:/ }).click()
+    await page.locator(`${SHOWN_CHAT} .composer-meta`).getByRole('button', { name: /^Model:/ }).click()
     await expect(pop).toBeVisible()
     await pop.getByRole('button', { name: /Add to favorites: Haiku/ }).click({ force: true })
     await expect(pop.getByRole('group', { name: 'Favorites' })).toBeVisible()
@@ -94,16 +94,16 @@ test('model and effort picks reach the request, persist across reload, reset to 
     expect(foot!.x).toBeLessThanOrEqual(card!.x + 1)
     await page.screenshot({ path: join(SHOTS, `${testInfo.project.name}-picker.png`) })
     await page.keyboard.press('Escape')
-    await page.locator('.composer').screenshot({ path: join(SHOTS, `${testInfo.project.name}-chips.png`) })
+    await page.locator(`${SHOWN_CHAT} .composer`).screenshot({ path: join(SHOTS, `${testInfo.project.name}-chips.png`) })
 
     // Reset to Bot default clears both.
-    await page.locator('.composer-meta').getByRole('button', { name: /^Model:/ }).click()
+    await page.locator(`${SHOWN_CHAT} .composer-meta`).getByRole('button', { name: /^Model:/ }).click()
     await pop.getByRole('button', { name: 'Reset to Bot default' }).click()
     await expect(pop).toHaveCount(0)
     await expect.poll(async () => { const p = await prefs(); return [p.model, p.effort] }).toEqual([undefined, undefined])
     const again = `after reset ${Date.now()}`
-    await page.getByLabel('Message', { exact: true }).fill(again)
-    await page.getByLabel('Message', { exact: true }).press('Enter')
+    await shownChat(page).box.fill(again)
+    await shownChat(page).box.press('Enter')
     const back = await lastRequest(again)
     expect(back.model).not.toContain('haiku')
     expect(back.effort).toBe(start.botEffort)
@@ -114,7 +114,7 @@ test('narrow composer: the effort word hides, the permissions text stays and ope
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
-  const meta = page.locator('.composer-meta')
+  const meta = page.locator(`${SHOWN_CHAT} .composer-meta`)
   await expect(meta).toBeVisible()
   const wide = await meta.getByRole('button', { name: /^Mode:/ }).locator('.mode-text').isVisible()
   expect(wide).toBe(true)
@@ -123,7 +123,7 @@ test('narrow composer: the effort word hides, the permissions text stays and ope
   await expect(meta.locator('.mp-effort')).toBeHidden() // the effort word gives way first
   await expect(meta.getByRole('button', { name: /^Mode:/ })).toBeVisible() // the permissions text stays (it truncates, it does not fold)
   mkdirSync(SHOTS, { recursive: true })
-  await page.locator('.composer').screenshot({ path: join(SHOTS, `${testInfo.project.name}-narrow.png`) })
+  await page.locator(`${SHOWN_CHAT} .composer`).screenshot({ path: join(SHOTS, `${testInfo.project.name}-narrow.png`) })
   await meta.getByRole('button', { name: /^Mode:/ }).click()
   await expect(page.getByRole('menu', { name: 'Permission mode' })).toBeVisible()
   await page.keyboard.press('Escape')

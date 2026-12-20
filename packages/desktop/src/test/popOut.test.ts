@@ -26,7 +26,7 @@ test('every surface wires Pop out: cards, library menu and tiles, and every view
   const r = (p: string) => src(`renderer/src/${p}`)
   assert.match(r('plugins/canvas/CanvasCard.tsx'), /<PopOutButton /)
   assert.match(r('components/entries/EntryView.tsx'), /<FileMenu [^>]*\n?[^]*hide=\{history \? \[\] : \['open'\]\}/) // file cards: Pop out lives in the ⋯ menu
-  assert.match(r('components/viewer/ViewerHeader.tsx'), /aria-label="Pop out"/)
+  assert.match(r('components/viewer/ViewerHeader.tsx'), /aria-label=\{t\('Pop out'\)\}/)
   for (const f of ['plugins/docs/DocCanvasView.tsx', 'plugins/docs/FileViewer.tsx', 'plugins/genui/UiView.tsx']) assert.match(r(f), /<ViewerHeader /, f)
   assert.match(r('components/FileMenu.tsx'), /label: t\('Pop out'\)/) // Library, Files and Bot Files tiles get it from the right-click / ⋯ menu
 })
@@ -136,7 +136,7 @@ test('re-dock: closes the pop-out, then the main window is shown and told to ope
   assert.match(idx, /wc\.send\('desktop:dock', item\)/)
   assert.match(src('preload/index.ts'), /onDock: \(cb\) => sub\('desktop:dock'/)
   assert.match(src('renderer/src/context.tsx'), /window\.desktop\.onDock\?\.\(\(item\) => \(isAppPop\(item\) \? openApp\(item\) : besideRef\.current\(item as PanelItem\)\)\)/)
-  assert.match(src('renderer/src/components/PopOut.tsx'), />Dock<\/Button>/)
+  assert.match(src('renderer/src/components/PopOut.tsx'), />\{t\('Dock'\)\}<\/Button>/)
 })
 
 test('pop-out channel set covers every desktop method the viewer tree calls and no privileged ones', async () => {

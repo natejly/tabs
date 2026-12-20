@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { openNewTab, openSessions, setLayout } from '../stage'
 
 // Coding tab polish: ⌘T has no Bookmarks and ends with Start coding session; no floating Pinned card on canvases; the Sessions panel reads "Coding";
@@ -33,7 +33,7 @@ test('New tab: no Bookmarks, Favorites only with items, Start coding session las
   const box = page.locator('.composer textarea[placeholder^="Message Kite"]')
   await box.fill('make the polish canvas')
   await box.press('Enter')
-  const card = page.locator('.transcript .canvas-card:has(iframe)').first()
+  const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
   await expect(card).toBeVisible({ timeout: 30_000 })
 
   // ⌘T before anything is starred: no Favorites group at all, no Bookmarks, Library, then Start coding session at the bottom

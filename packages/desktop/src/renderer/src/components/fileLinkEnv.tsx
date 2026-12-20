@@ -13,6 +13,8 @@ export interface FileLinkEnv {
   openTab(rel: string): void
   /** Show a path in the Diff view; absent when the session has none. */
   openDiff?(rel: string): void
+  /** False when the session's folder is on another computer: its files cannot be dragged out as files from here. Absent = on this computer. */
+  local?: boolean
 }
 export const FileLinkCtx = createContext<FileLinkEnv | undefined>(undefined)
 

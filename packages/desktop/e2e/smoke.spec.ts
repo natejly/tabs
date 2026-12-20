@@ -1,7 +1,7 @@
 import { openLibraryFile } from './library'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, openBotChat, test } from './fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from './fixtures'
 
 /**
  * Smoke test before merges (`pnpm smoke`): chat, files and handoffs, one short independent test each.
@@ -16,7 +16,7 @@ function script(file: string, extra: Record<string, Entry>) {
 }
 const openBot = openBotChat // waits for this Bot's own composer: a Main chat is already open, so any composer proves nothing
 const send = async (page: Page, text: string) => {
-  const box = page.locator('.composer:visible textarea')
+  const box = page.locator(`${SHOWN_CHAT} .composer:visible textarea`)
   await box.fill(text)
   await box.press('Enter')
 }
@@ -29,12 +29,12 @@ test('smoke chat: a message streams a reply and both persist after reload', asyn
   await openBot(page, 'Bot 02')
   await send(page, 'smoke hello')
   // the fake model echoes the owner's text, so it shows up twice once the reply is done
-  await expect.poll(() => page.locator('.transcript:visible').innerText().then((t) => t.split('smoke hello').length - 1), { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
+  await expect.poll(() => page.locator(`${SHOWN_CHAT} .transcript:visible`).innerText().then((t) => t.split('smoke hello').length - 1), { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
   await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0)
   await boot()
   await openBot(page, 'Bot 02')
-  await expect(page.locator('.transcript:visible')).toContainText('Mock reply:')
-  await expect(page.locator('.transcript:visible')).toContainText('smoke hello')
+  await expect(page.locator(`${SHOWN_CHAT} .transcript:visible`)).toContainText('Mock reply:')
+  await expect(page.locator(`${SHOWN_CHAT} .transcript:visible`)).toContainText('smoke hello')
 })
 
 test('smoke files: open a file in the Library, edit, save, and the server has the new text', async ({ page, env }) => {
@@ -65,19 +65,19 @@ test('smoke handoffs: request_handoff shows the card, cancel and hand back both 
   try {
     const id = await botId(env, 'Bot 05')
     await openBot(page, 'Bot 05')
-    const card = page.locator('.transcript:visible').getByText('Sign in to the portal for me')
+    const card = page.locator(`${SHOWN_CHAT} .transcript:visible`).getByText('Sign in to the portal for me')
     await send(page, 'smoke handoff cancel')
     await expect(card).toBeVisible({ timeout: 20_000 })
     await expect(page.getByRole('button', { name: 'Take control', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Cancel', exact: true }).click()
-    await expect(page.locator('.transcript:visible')).toContainText('Done.', { timeout: 20_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .transcript:visible`)).toContainText('Done.', { timeout: 20_000 })
     await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0)
 
     await send(page, 'smoke handoff back')
-    await expect(page.locator('.transcript:visible').getByText('Type the code from your phone')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .transcript:visible`).getByText('Type the code from your phone')).toBeVisible({ timeout: 20_000 })
     const r = await fetch(`${env.url}/api/agents/${id}/display/control`, { method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ on: false, note: 'code entered' }) })
     expect(r.ok).toBe(true)
     await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0, { timeout: 20_000 })
-    await expect(page.locator('.transcript:visible')).toContainText('Done.')
+    await expect(page.locator(`${SHOWN_CHAT} .transcript:visible`)).toContainText('Done.')
   } finally { restore(); await fetch(sUrl, { method: 'PUT', headers: sHdr, body: JSON.stringify(cur) }) }
 })

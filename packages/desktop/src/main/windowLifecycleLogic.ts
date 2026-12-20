@@ -30,17 +30,17 @@ export function quitPrompt(running: number): { message: string; detail: string }
 
 /**
  * Chrome's hold-to-quit, for menu accelerator presses (the menu gives no key-up, so a hold shows as key repeat).
- * 'show' = first press, show the hint; 'quit' = double press within 320 ms, or a repeat stream (gaps <= 200 ms) held for 1 s.
+ * 'show' = first press, show the hint; 'quit' = double press within 320 ms, or (mode `hold`) a repeat stream (gaps <= 200 ms) held for 1 s.
  * ponytail: the repeat stream is inferred from timing; a real key-up tap would need a native event tap.
  */
-export function makeQuitGate(): (now: number) => 'show' | 'quit' {
+export function makeQuitGate(mode: () => 'hold' | 'double' = () => 'hold'): (now: number) => 'show' | 'quit' {
   let first = 0, last = 0, presses = 0
   return (now) => {
     if (!first || now - first >= 1500) { first = last = now; presses = 1; return 'show' }
     const gap = now - last
     last = now
     presses++
-    return (presses === 2 && gap <= 320) || (gap <= 200 && now - first >= 1000) ? 'quit' : 'show'
+    return (presses === 2 && gap <= 320) || (mode() === 'hold' && gap <= 200 && now - first >= 1000) ? 'quit' : 'show' // Settings > General > Quit shortcut: `double` ignores the held repeat stream
   }
 }
 

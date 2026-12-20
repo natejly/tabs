@@ -110,7 +110,7 @@ test('wiring: SDK gets only the boathouse server next to strictMcpConfig; one to
     assert.ok(!('allowedTools' in o))
     const c = await x.client(0)
     const tools = (await c.listTools()).tools
-    assert.deepEqual(tools.map((t) => t.name), ['boathouse_browser', 'list_engines', 'delegate_task', 'task_status', 'task_send', 'task_cancel', 'send_to_owner', 'rename_session', 'request_secret']) // the browser first, then the session's orchestration tools (delegate.ts)
+    assert.deepEqual(tools.map((t) => t.name), ['boathouse_browser', 'list_engines', 'delegate_task', 'task_status', 'task_send', 'task_cancel', 'list_projects', 'html_render', 'device_list', 'device_open', 'device_screenshot', 'device_tap', 'device_type', 'device_swipe', 'device_home', 'device_inspect', 'device_close', 'send_to_owner', 'rename_session', 'worktree_list', 'worktree_status', 'request_secret']) // the browser first, then the session's orchestration tools (delegate.ts)
     const en = (tools[0]!.inputSchema.properties as { action: { enum: string[] } }).action.enum
     assert.deepEqual(en, [...ALLOWED])
     for (const bad of ['handoff', 'take_owner_tab', 'give_tab']) assert.ok(!(en as string[]).includes(bad))
@@ -129,7 +129,7 @@ test('a session whose Bot has the browser tool off gets the host with the orches
   const x = await rig(1, { plugins: false })
   try {
     assert.equal(x.fake.fakes[0]!.options.strictMcpConfig, true)
-    assert.deepEqual((await (await x.client(0)).listTools()).tools.map((t) => t.name), ['list_engines', 'delegate_task', 'task_status', 'task_send', 'task_cancel', 'send_to_owner', 'rename_session', 'request_secret'])
+    assert.deepEqual((await (await x.client(0)).listTools()).tools.map((t) => t.name), ['list_engines', 'delegate_task', 'task_status', 'task_send', 'task_cancel', 'list_projects', 'html_render', 'device_list', 'device_open', 'device_screenshot', 'device_tap', 'device_type', 'device_swipe', 'device_home', 'device_inspect', 'device_close', 'send_to_owner', 'rename_session', 'worktree_list', 'worktree_status', 'request_secret'])
     const v = x.fake.fakes[0]!.options.canUseTool!(MCP_TOOL, { action: 'navigate', url: NEW }, { signal: new AbortController().signal, toolUseID: 'x' } as never)
     await waitFor(() => x.pending().length === 1) // a card, not an early allow: the browser tool is not served here
     x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); assert.equal((await v)?.behavior, 'deny')
