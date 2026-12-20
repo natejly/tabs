@@ -35,6 +35,8 @@ export const label = (i: Record<string, unknown>): string => {
     case 'dialog': return i.accept === true ? `Accept a page dialog${at}` : 'Dismiss a page dialog'
     case 'console': return 'Read the page console'
     case 'status': return 'Check the tab'
+    case 'recording_start': return 'Start recording the tab'
+    case 'recording_stop': return 'Stop recording the tab'
     case 'resize': return `Resize the page to ${short(i.text)}`
     case 'appearance': return `Show the page in ${short(i.text)} colours`
     default: return String(i.action)

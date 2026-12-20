@@ -41,10 +41,11 @@ struct ThisPhoneSettingsView: View {
 
             Section {
                 Toggle("Live Activity", isOn: $liveActivity).onChange(of: liveActivity) { _, _ in state.publishActivity() }
-            } header: { Text("Lock screen") } footer: { Text("Unverified. Shows running Bots on the lock screen while Tabs is open. Widgets and the share sheet need a signed build with an App Group. This phone only.") }
+            } header: { Text("Lock screen") } footer: { Text("Unverified. One card per running Bot on the lock screen; it stays 15 minutes after the run ends. Updates while Tabs is open, or in the background if the server has Live Activity push set up. Widgets and the share sheet need a signed build with an App Group. This phone only.") }
 
             Section {
                 NavigationLink { HomeWidgetsView() } label: { Text("Home Screen widgets") }
+                NavigationLink { DiagnosticsView() } label: { Text("Diagnostics") }
             }
 
             Section {

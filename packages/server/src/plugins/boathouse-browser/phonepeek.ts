@@ -1,5 +1,7 @@
 import type { Hono } from 'hono'
-import { ownerOrWatchPhone } from './phonegate.js'
+import { mayDrive, ownerOrWatchPhone } from './phonegate.js'
+import { feedFor } from './view.js'
+import { CHOOSER_MAX_BYTES } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -40,4 +42,16 @@ export function phonePeekRoutes(app: Hono, ctx: Ctx): void {
     m.set(id, { at: Date.now(), body })
     return c.json(body)
   }))
+  // A file for the file chooser a streamed tab opened (P77): the owner, or a phone that may take control. One file a request, the last one (`last=1`) hands them to the page.
+  app.post('/api/boathouse-browser/:id/chooser', async (c: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const no = ownerOrWatchPhone(ctx, c); if (no) return no
+    if (ctx.settings.get().halted) return c.json({ error: 'Stopped' }, 403)
+    const owner = (c.get('principal') as { kind: string } | undefined)?.kind === 'owner'
+    if (!mayDrive(ctx, owner ? 'owner' : 'phone')) return c.json({ error: 'Turn on "Let a paired phone take control of Bot browsers" in Browser settings to send files' }, 403)
+    const id = c.req.param('id')
+    if (ctx.agents.get(id)?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+    if (Number(c.req.header('content-length') ?? 0) > CHOOSER_MAX_BYTES) throw new HttpError(413, 'That file is larger than 100 MB')
+    const bytes = Buffer.from(await c.req.arrayBuffer())
+    try { return c.json({ staged: await feedFor(ctx, id).stage(c.req.query('name') ?? 'file', bytes, c.req.query('last') === '1') }) } catch (e) { throw new HttpError(409, (e as Error).message) }
+  })
 }
