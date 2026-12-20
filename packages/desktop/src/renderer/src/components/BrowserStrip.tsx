@@ -23,7 +23,7 @@ import { cardDelay } from '../lib/hoverCard'
 import { tabTip, tabTitle, useTabMeta } from '../lib/tabKinds'
 import { tabBadge } from '../lib/library'
 import { isHanded, newWebTab, openWebTab, webUrlOf } from '../lib/webTab'
-import { useTabLive } from '../lib/tabLive'
+import { liveTabs, useAlert, useTabLive } from '../lib/tabLive'
 import { isPinned, pinItemId, usePinnedSites } from '../lib/pinnedSites'
 import { pinTab } from '../lib/pinnedActions'
 import { Avatar, Tooltip } from '../ui'
@@ -102,6 +102,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   const yours = !!bot && (entry ? !!held[entry.key] : !!state?.held) // you took this tab: the Bot waits
   const { done, unread } = useBrowserStates()
   const lv = useTabLive(item.id)
+  const audio = useAlert(lv.audible || lv.muted), rec = useAlert(!!lv.capture) // Chrome's alert indicators: fade in 200 ms, held 5 s after the alert ends, fade out 1 s
   const isNew = useUnseenTabs().has(item.id) // opened in the background and not looked at yet
   const pending = usePendingApprovals()
   const needs = !!bot && !!pendingForTab(pending, item.botId, entry?.wc !== undefined ? `t${entry.wc}` : undefined, acted) // the Bot is waiting on you in this tab
@@ -139,7 +140,10 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
         <span ref={labelEl} className="bs-title" data-fade={fade || undefined} data-preview={item.preview || undefined}>{label}</span>
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button></Tooltip>
-      {(lv.audible || lv.muted) && lv.mute && <button type="button" className="bs-aud" data-muted={lv.muted || undefined} aria-pressed={lv.muted} aria-label={lv.muted ? `Unmute ${title}` : `Mute ${title}`} title={lv.muted ? 'Unmute tab' : 'Mute tab'} onClick={lv.mute}><Icon name="speaker" size={12} /></button>}
+      {(audio !== 'off' || rec !== 'off') && <span className="bs-alerts">
+        {rec !== 'off' && <span className="bs-rec" data-phase={rec} role="img" aria-label="This page may be using your camera, microphone or screen" title="Camera, microphone or screen allowed" />}
+        {audio !== 'off' && lv.mute && <button type="button" className="bs-aud" data-phase={audio} data-muted={lv.muted || undefined} aria-pressed={lv.muted} aria-label={lv.muted ? `Unmute ${title}` : `Mute ${title}`} title={lv.muted ? 'Unmute tab' : 'Mute tab'} onClick={lv.mute}><Icon name="speaker" size={12} /></button>}
+      </span>}
       {!isPinnedTab(item.id) && <button type="button" className="bs-x" aria-label={`Close tab ${title}`} tabIndex={on ? 0 : -1} onClick={(e) => onClose(e.detail > 0)}><Icon name="x" size={10} /></button>}
       <span className="bs-hit" aria-hidden="true" />
       {unread[item.id] && <span className="bs-ud" role="img" aria-label="Unread" />}
@@ -319,6 +323,9 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onCloseMany, groups, 
       } catch (e) { toast(e instanceof Error ? e.message : 'Could not send') }
     })()
   }
+  const mineLive = liveTabs().find(([id]) => id === tab.id)?.[1]
+  const siblings = mineLive?.host ? liveTabs().filter(([, l]) => l.host === mineLive.host && l.setMute) : [] // Mute site: every open tab on this host
+  const siteMuted = siblings.length > 0 && siblings.every(([, l]) => l.muted)
   const myGroups = (groups ?? []).filter((g) => g.botId === tab.botId), inGroup = (groups ?? []).some((g) => g.tabs.includes(tab.id))
   const hand = (botId: string) => { onClose(); stageDispatch({ t: 'focus', id: tab.id }); setTimeout(() => emit('hand-page', { botId, itemId: tab.id }), 150) } // the page's own view takes it from there once it is in front
   return (
@@ -350,6 +357,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onCloseMany, groups, 
         {window.desktop?.popOut && ((tab.kind === 'web' && !isFileRef(tab.ref)) || tab.kind === 'code') && entry({ label: 'Open in new window', run: () => { onClose(); popOutApp({ type: tab.kind as 'web' | 'code', id: tab.ref, kind: tab.botId, title: tab.title }, { onOpen: onCloseTab }) } })}
         {tab.preview && entry({ label: 'Keep open', run: () => { onClose(); stageDispatch({ t: 'pin', id: tab.id }) } })}
         {tab.kind === 'web' && <>
+          {siblings.length > 0 && entry({ label: siteMuted ? 'Unmute site' : 'Mute site', run: () => { onClose(); siblings.forEach(([, l]) => l.setMute!(!siteMuted)) } })}
           {entry({ label: 'Reload', run: () => { onClose(); emit('web-reload', { id: tab.id, hard: false }) } })}
           {entry({ label: 'Hard reload', run: () => { onClose(); emit('web-reload', { id: tab.id, hard: true }) } })}
           {webUrlOf(tab.ref) && !isFileRef(tab.ref) && entry({ label: 'Duplicate', run: () => { onClose(); openWebTab(tab.botId, webUrlOf(tab.ref)!, { from: tab.id }) } })}
