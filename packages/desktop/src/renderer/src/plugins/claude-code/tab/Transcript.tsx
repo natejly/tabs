@@ -17,6 +17,9 @@ import { collectImages, Lightbox, type LbItem } from './Lightbox'
 import { SentFile } from './ComposerExtras'
 import { ReviewSelection } from './ReviewSelection'
 import { ReplyButton } from './ReviewChips'
+import { fmtClock } from '../../../lib/mdActions'
+import { msgTime } from '../../../lib/msgTime'
+import { useReadAloud } from '../../../lib/readAloud'
 import { MediaRow } from './MediaRow'
 import { McpAppCard } from '../../mcp/McpAppCard'
 import { PlainMarkdown } from './PlainMarkdown'
@@ -56,6 +59,34 @@ function LongText({ text, max = 20_000, onCommit }: { text: string; max?: number
   if (all || text.length <= max) return <PlainMarkdown text={visible(text)} onCommit={onCommit} />
   return <><PlainMarkdown text={visible(text.slice(0, max))} onCommit={onCommit} /><Button size="sm" variant="ghost" className="ct-showmore" data-testid="ct-showmore" onClick={() => setAll(true)}>Show all ({(text.length - max).toLocaleString('en-US')} more characters)</Button></>
 }
+/** Under a reply, on hover: Copy message, Fork from this response, Read aloud, Reply, and when it was said. */
+function TextActions({ sid, row, rw }: { sid: string; row: Extract<Row, { kind: 'text' }>; rw: RowsProps['rw'] }) {
+  const { settings } = useApp()
+  const [copied, setCopied] = useState(false)
+  const aloud = useReadAloud(`ct-${sid}-${row.seq}`)
+  const pt = rw?.onFork ? pointFor(row.seq, rw.points.filter((p) => p.files !== false)) : undefined
+  const copy = () => { void navigator.clipboard?.writeText(row.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {}) }
+  return (
+    <div className="ct-msg-actions" role="toolbar" aria-label="Message actions">
+      {row.at ? <time className="hint ct-time" dateTime={new Date(row.at).toISOString()} title={msgTime(row.at)}>{fmtClock(row.at, settings.timestampFormat)}</time> : null}
+      <Button size="sm" variant="ghost" icon={copied ? 'check' : 'copy'} data-testid="copy-message" aria-label={copied ? 'Copied' : 'Copy message'} tip={copied ? 'Copied' : 'Copy message'} onClick={copy} />
+      {pt && <Button size="sm" variant="ghost" icon="branch" data-testid="fork-from-response" aria-label="Fork from this response" tip="Fork from this response" onClick={() => rw!.onFork!(pt.turn)} />}
+      {aloud.supported && <Button size="sm" variant="ghost" icon={aloud.on ? 'stop' : 'speaker'} aria-label={aloud.on ? 'Stop reading' : 'Read aloud'} aria-pressed={aloud.on} tip={aloud.on ? 'Stop reading' : 'Read aloud'} onClick={() => aloud.toggle(row.text)} />}
+      <ReplyButton sid={sid} seq={row.seq} text={row.text} />
+    </div>
+  )
+}
+/** Under the owner's own message: Copy prompt, and when it was sent. */
+function CopyPrompt({ text, at }: { text: string; at?: number }) {
+  const { settings } = useApp()
+  const [copied, setCopied] = useState(false)
+  return (
+    <span className="ct-copyprompt">
+      {at ? <time className="hint ct-time" title={msgTime(at)}>{fmtClock(at, settings.timestampFormat)}</time> : null}
+      <Button size="sm" variant="ghost" icon={copied ? 'check' : 'copy'} data-testid="copy-prompt" aria-label={copied ? 'Copied' : 'Copy prompt'} tip={copied ? 'Copied' : 'Copy prompt'} onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {}) }} />
+    </span>
+  )
+}
 /** A held message the session ended before it could deliver: one click sends it again (a closed session wakes with it). */
 function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
@@ -84,11 +115,11 @@ export function Rows(p: RowsProps) {
       case 'approval': return p.cardBelow ? null : <ApprovalRow key="approval" a={it.a} />
       case 'row': {
         const b = it.row
-        return b.kind === 'text' ? <div key={b.seq} className="ct-text" data-seq={b.seq}><LongText text={b.text} onCommit={p.onDiff ? (sha) => p.onDiff!({ mode: 'commits', sha }) : undefined} />{sessionId && <ReplyButton sid={sessionId} seq={b.seq} text={b.text} />}</div>
-          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner" data-seq={b.seq}>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className={`ct-bubble${b.queued ? ' queued' : ''}${b.cmd ? ' cmd' : ''}`} {...(b.cmd ? { 'data-command': '' } : {})} {...(b.queued ? { title: 'Waiting to send', 'aria-label': 'Waiting to send' } : {})}><Clipped text={b.text} /></div><span className="ct-owner-meta">{b.queued ? (onQueued ? <span className="ct-queued-actions" role="group" aria-label="Waiting to send">{p.wait ? <span className="ct-queued-why">Waiting on {agentCount(p.wait)}</span> : null}<button type="button" className="ct-queued-act" aria-label="Edit queued message" onClick={() => onQueued(b.seq, 'edit')}>Edit</button><button type="button" className="ct-queued-act" aria-label="Remove queued message" onClick={() => onQueued(b.seq, 'remove')}>Remove</button></span> : '') : b.undelivered ? (sessionId ? <SendAgain sessionId={sessionId} text={b.text} /> : 'Not delivered') : (() => { const pt = !b.cmd && p.rw?.onEdit ? pointBefore(b.seq, p.rw.points) : undefined; return pt ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="edit-from-here" aria-label="Edit from here" title="Edit from here: rewind to before this message and edit it" onClick={() => p.rw!.onEdit!(pt.turn, b.text)} /> : '' })()}</span></div>
+        return b.kind === 'text' ? <div key={b.seq} className="ct-text" data-seq={b.seq}><LongText text={b.text} onCommit={p.onDiff ? (sha) => p.onDiff!({ mode: 'commits', sha }) : undefined} />{sessionId && <TextActions sid={sessionId} row={b} rw={p.rw} />}</div>
+          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner" data-seq={b.seq}>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className={`ct-bubble${b.queued ? ' queued' : ''}${b.cmd ? ' cmd' : ''}`} {...(b.cmd ? { 'data-command': '' } : {})} {...(b.queued ? { title: 'Waiting to send', 'aria-label': 'Waiting to send' } : {})}><Clipped text={b.text} /></div><span className="ct-owner-meta">{b.steer && !b.queued && !b.cmd ? <span className="ct-steer-label" data-testid="steer-label">{b.after || b.cut ? 'Steer' : 'Steer \u00b7 waiting to be read'}</span> : null}{!b.cmd && !b.queued ? <CopyPrompt text={b.text} at={b.at} /> : null}{b.queued ? (onQueued ? <span className="ct-queued-actions" role="group" aria-label="Waiting to send">{p.wait ? <span className="ct-queued-why">Waiting on {agentCount(p.wait)}</span> : null}<button type="button" className="ct-queued-act" aria-label="Edit queued message" onClick={() => onQueued(b.seq, 'edit')}>Edit</button><button type="button" className="ct-queued-act" aria-label="Remove queued message" onClick={() => onQueued(b.seq, 'remove')}>Remove</button></span> : '') : b.undelivered ? (sessionId ? <SendAgain sessionId={sessionId} text={b.text} /> : 'Not delivered') : (() => { const pt = !b.cmd && p.rw?.onEdit ? pointBefore(b.seq, p.rw.points) : undefined; return pt ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="edit-from-here" aria-label="Edit from here" title="Edit from here: rewind to before this message and edit it" onClick={() => p.rw!.onEdit!(pt.turn, b.text)} /> : '' })()}</span></div>
           : b.kind === 'typed' ? <p key={b.seq} className="ct-typed" data-seq={b.seq}><span className="ct-typed-meta">Typed in terminal</span> <Clipped text={b.text} /></p>
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported" data-seq={b.seq}><div className="ct-bubble"><Clipped text={b.text} /></div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
-          : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent" data-seq={b.seq}><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> <Clipped text={b.text} /></p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
+          : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent" data-seq={b.seq}><p><span className="badge" data-testid="sender-label">Agent</span> <strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> <Clipped text={b.text} /></p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
           : b.kind === 'plan' ? (!devMode && (b.status === 'accepted' || b.status === 'rejected' || b.status === 'answered') ? null /* answered: the card leaves, like a chat card (lib/visibility isSettledCard) */ : <div key={b.seq} data-seq={b.seq} style={{ display: 'contents' }}><PlanCard s={session} row={b} text={b.text} onDone={onPlanDone} /></div>)
           : b.kind === 'turn' ? <TurnEnd key={b.seq} row={b} rw={p.rw} sessionId={sessionId} />
           : b.kind === 'divider' ? <div key={b.seq} className="ct-divider" role="separator" data-testid="ct-divider" data-seq={b.seq}><span>{b.text}</span>{b.detail && <span className="ct-divider-detail">{b.detail}</span>}</div>

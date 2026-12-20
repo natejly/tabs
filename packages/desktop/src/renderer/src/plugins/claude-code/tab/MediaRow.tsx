@@ -10,14 +10,14 @@ const AUTO_BYTES = 25 * 1024 * 1024
 const size = (n: number): string => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
 /** A fetched file as an object URL (the session's sign-in is a header, so a plain src cannot load it). Only while `on`. */
-function useBlobUrl(sessionId: string, id: string, on: boolean): { url?: string; err?: string } {
+function useBlobUrl(sessionId: string, id: string, on: boolean, tries = 0): { url?: string; err?: string } {
   const [st, setSt] = useState<{ url?: string; err?: string }>({})
   useEffect(() => {
     if (!on) return
     let url: string | undefined, dead = false
     void tabApi.media(sessionId, id).then((b) => { if (dead) return; url = URL.createObjectURL(b); setSt({ url }) }).catch((e) => { if (!dead) setSt({ err: errText(e) }) })
     return () => { dead = true; if (url) URL.revokeObjectURL(url); setSt({}) }
-  }, [sessionId, id, on])
+  }, [sessionId, id, on, tries])
   return st
 }
 
@@ -48,12 +48,15 @@ function Image({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
 /** Video and audio load at once when small; a big one waits for a click so a 200 MB recording is not pulled just because the chat scrolled past it. */
 function Player({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
   const [go, setGo] = useState(m.size <= AUTO_BYTES)
-  const { url, err } = useBlobUrl(sessionId, m.id, go)
+  const [n, setN] = useState(0) // Retry: fetch again, or give the element a fresh start
+  const { url, err } = useBlobUrl(sessionId, m.id, go, n)
+  const [bad, setBad] = useState(false) // the element could not play what was fetched
   return (
     <div className="cm-player" data-testid={`cm-${m.kind}`}>
-      {url ? (m.kind === 'video' ? <video className="cm-video" src={url} controls preload="metadata" aria-label={m.name} /> : <audio className="cm-audio" src={url} controls preload="metadata" aria-label={m.name} />)
+      {url ? (m.kind === 'video' ? <video key={n} className="cm-video" src={url} controls preload="metadata" aria-label={m.name} onError={() => setBad(true)} /> : <audio key={n} className="cm-audio" src={url} controls preload="metadata" aria-label={m.name} onError={() => setBad(true)} />)
         : <Button size="sm" variant="ghost" icon="play" loading={go && !err} disabled={go && !err} onClick={() => setGo(true)}>{`Load ${m.kind} (${size(m.size)})`}</Button>}
-      {err && <span className="hint" role="alert">{err}</span>}
+      {err && <span className="hint" role="alert">{err} <Button size="sm" variant="ghost" data-testid="cm-retry" onClick={() => setN((v) => v + 1)}>Retry</Button></span>}
+      {bad && <span className="hint" role="alert">Could not play this {m.kind} <Button size="sm" variant="ghost" data-testid="cm-retry" onClick={() => { setBad(false); setN((v) => v + 1) }}>Retry</Button></span>}
       <span className="cm-meta"><span className="truncate" title={m.name}>{m.name}</span> <Download sessionId={sessionId} m={m} /></span>
     </div>
   )

@@ -84,6 +84,8 @@ const patchSchema = z
     followUpDefault: z.enum(['steer', 'queue']),
     subagentClick: z.enum(['tab', 'main']),
     resizeImages: z.boolean(),
+    wordWrap: z.boolean(),
+    timestampFormat: z.enum(['locale', '12h', '24h']),
     slashSkills: z.boolean(),
     disabledSkills: z.array(z.string().regex(/^[A-Za-z0-9][\w:.-]{0,63}$/)).max(200).transform((a) => [...new Set(a)]),
     openAtLastMessage: z.boolean(),
