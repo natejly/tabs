@@ -1,8 +1,4 @@
-<<<<<<< HEAD
-import type { CodeLinkedPr, CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes } from '@boathouse/protocol'
-=======
-import type { CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes, CodePrsRes } from '@boathouse/protocol'
->>>>>>> origin/build
+import type { CodeLinkedPr, CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes, CodePrsRes } from '@boathouse/protocol'
 import { rawFetch, rawOk, req } from '../../../api'
 import { LONG_TIMEOUT_MS } from '../../../lib/net'
 
