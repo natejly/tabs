@@ -21,7 +21,7 @@ export const pullsApi = {
   edit: (url: string, b: { title?: string; body?: string; addLabels?: string[]; removeLabels?: string[]; addReviewers?: string[]; removeReviewers?: string[] }) => req('POST', '/api/pulls/edit', { url, ...b }),
   react: (id: string, content: string, on: boolean) => req('POST', '/api/pulls/react', { id, content, on }),
   editComment: (id: string, body: string) => req('POST', '/api/pulls/comment', { id, body }),
-  config: () => req<{ config: PullsConfig; machines: { id: string; label: string }[] }>('GET', '/api/pulls/config'),
+  config: () => req<{ config: PullsConfig; projectMethods?: Record<string, Method>; machines: { id: string; label: string }[] }>('GET', '/api/pulls/config'),
   putConfig: (c: PullsConfig) => req<{ config: PullsConfig }>('PUT', '/api/pulls/config', c),
 }
 export const pullsLinkApi = {
