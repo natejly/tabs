@@ -7,7 +7,7 @@ import { Icon } from '../../../components/icons'
 import { NewTabCoding as CodingComposer, pickStartRepo } from '../../../components/NewTabCoding'
 import { formatRelative } from '../../../lib/format'
 import { itemFor, itemId, openItem, replaceItem, stageDispatch, stageGet } from '../../../lib/stage'
-import { Banner, Button, Checkbox, Dialog, EmptyState, Select, Skeleton, Tooltip, useNow } from '../../../ui'
+import { askConfirm, Banner, Button, Checkbox, Dialog, EmptyState, Select, Skeleton, Tooltip, useNow } from '../../../ui'
 import { ContextMenu, MenuTrigger, type MenuEntry } from '../../../ui/Menu'
 import { scoped } from '../../../lib/workspace'
 import { codeApi } from '../api'
@@ -22,12 +22,13 @@ import { ImportPane } from './ImportPane'
 import { UnsentDrafts } from './UnsentDrafts'
 import { isUnread } from './pills'
 import { RowCard, RowLines } from './RowLines'
-import { byDate, byProject, inScope, rangeIds, recent, scopeOptions, snippetParts, stateLabel, stateOf, sweepRange, type RepoInfo, type SortBy } from './model'
+import { byDate, byProject, inScope, moveFolder, rangeIds, recent, scopeOptions, snippetParts, stateLabel, stateOf, sweepRange, type RepoInfo, type SortBy } from './model'
 import { copyText, copyPr, groupMany, markUnread, pinMany, regenTitles, settleMany, currentSessionId } from './actions'
 import { Capped, groupMark, ProjectMark, SectionHead } from './Folders'
 import { GroupDialog, NameDialog } from './Dialogs'
 import { TagsDialog } from '../../../components/TagsDialog'
-import { useListPrefs } from './listPrefs'
+import { loadProjectOrder, saveProjectOrder, useListPrefs } from './listPrefs'
+import { uiPrefs } from '../../../lib/uiPrefs'
 import { pushUndo } from '../../../lib/undoStack'
 import './sessions.css'
 import { useViewActive } from '../../../components/KeepAlive'
@@ -174,9 +175,10 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     { label: 'Custom…', onSelect: () => setCustom([...ss]) },
     { label: 'Indefinitely', onSelect: () => void snooze(ss, SNOOZE_FOREVER) },
   ]
-  const archive = (ss: readonly CodeSession[], on: boolean) => {
+  const archive = async (ss: readonly CodeSession[], on: boolean) => {
     const todo = ss.filter((s) => !s.live && !s.peer)
     if (!todo.length) return
+    if (on && uiPrefs().confirmArchive && !(await askConfirm({ title: todo.length === 1 ? 'Archive this session?' : `Archive ${todo.length} sessions?`, body: 'It leaves the list. Unarchive it from the archive. Settings > General > Confirmations turns this question off.', confirmLabel: 'Archive' }))) return
     void Promise.all(todo.map((s) => codeApi.archive(s.id, on))).then(() => { void load(); pushUndo(`${on ? 'Archived' : 'Unarchived'} ${todo.length === 1 ? `"${todo[0]!.title}"` : `${todo.length} sessions`}`, async () => { await Promise.all(todo.map((s) => codeApi.archive(s.id, !on).catch(() => undefined))); await load() }, { kind: 'archive' }) }).catch(fail)
   }
   const neverSettle = (ss: readonly CodeSession[]) => { const never = !ss.every((s) => s.autoSettle === 'never'); void Promise.all(ss.map((s) => codeApi.autoSettle(s.id, never))).then(load).catch(fail) }
@@ -324,14 +326,19 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     )
   }
   // "Group by project": pinned rows lead, then one collapsible folder per project (checkouts of one repository share a folder).
-  const folders = useMemo(() => (prefs.sessionsLayout === 'project' ? byProject(history.filter((s) => !s.pinnedAt), repoInfo, identity, prefs.projectGrouping) : []), [history, prefs.sessionsLayout, prefs.projectGrouping, repoInfo, identity])
+  const [manual, setManual] = useState<string[]>(loadProjectOrder) // Project order = Manual: this computer's folder order
+  const folders = useMemo(() => (prefs.sessionsLayout === 'project' ? byProject(history.filter((s) => !s.pinnedAt), repoInfo, identity, prefs.projectGrouping, prefs.projectOrder, manual) : []), [history, prefs.sessionsLayout, prefs.projectGrouping, prefs.projectOrder, manual, repoInfo, identity])
+  const moveProject = (key: string, by: -1 | 1) => { const next = moveFolder(folders.map((f) => f.key), key, by); setManual(next); saveProjectOrder(next) }
   const folderSection = (f: ReturnType<typeof byProject>[number]) => {
     const key = `p:${f.key}`, open = !collapsed.has(key)
     const repo = repoById.get(f.repoId)
     return (
       <section key={f.key} className="pane-section ss-group" aria-label={`Project ${f.label}`} data-testid="sessions-folder">
         <SectionHead open={open} onToggle={() => toggleCollapsed(key)} mark={<ProjectMark repo={repo} label={f.label} />} name={f.label} count={f.rows.length} rows={f.rows} testid="sessions-folder-toggle"
-          actions={repo && !repo.machineId ? <Button variant="ghost" size="sm" className="icon" icon="plus" aria-label={`New session in ${f.label}`} tip="New session here" onClick={() => { pickStartRepo(f.repoId); emit('code-compose') }} /> : undefined} />
+          actions={<>
+            {prefs.projectOrder === 'manual' && <MenuTrigger label={`Order of ${f.label}`} items={[{ label: 'Move up', icon: 'chevron', disabled: folders[0]?.key === f.key, onSelect: () => moveProject(f.key, -1) }, { label: 'Move down', icon: 'chevron', disabled: folders[folders.length - 1]?.key === f.key, onSelect: () => moveProject(f.key, 1) }]}>{(p) => <Button {...p} variant="ghost" size="sm" className="icon" icon="moreH" aria-label={`Order of ${f.label}`} />}</MenuTrigger>}
+            {repo && !repo.machineId ? <Button variant="ghost" size="sm" className="icon" icon="plus" aria-label={`New session in ${f.label}`} tip="New session here" onClick={() => { pickStartRepo(f.repoId); emit('code-compose') }} /> : undefined}
+          </>} />
         {open && <Capped rows={f.rows} open={more.has(key)} onMore={() => setMore((m) => flip(m, key))} render={row} />}
       </section>
     )
@@ -348,7 +355,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       {pendingGroup && <div className="ss-pending" data-testid="sessions-pending-group"><span className="grow">The next session joins "{pendingGroup.name}"</span><Button variant="ghost" size="sm" onClick={() => setPendingGroup(null)}>Cancel</Button></div>}
       {sel.size > 0 && <div className="ss-pending" data-testid="sessions-selection"><span className="grow">{sel.size} selected · right-click for actions</span><Button variant="ghost" size="sm" onClick={() => setSel(new Set())}>Clear</Button></div>}
       {!hits && <UnsentDrafts byId={byId} onOpen={(s) => openCode(s, agent.id)} />}
-      {!hits && <ActiveSessions sessions={active} repo={label} now={now} onOpen={(s, beside) => openCode(s, agent.id, beside)} onChanged={() => void load()} />}
+      {!hits && prefs.workingSection && <ActiveSessions sessions={active} repo={label} now={now} onOpen={(s, beside) => openCode(s, agent.id, beside)} onChanged={() => void load()} />}
       {!quiet && (
         <div className="ss-recent">
           <h3 className="ss-recent-h">Recent</h3>

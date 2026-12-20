@@ -57,11 +57,12 @@ export async function checkoutPr(ctx: Ctx, s: Rec, input: string): Promise<{ bra
   return { branch: name, line: `Checked out #${ref.n} as ${name}.` }
 }
 
-/** Minutes between background fetches per folder: the setting, default 5; 0 = never. */
-export const fetchEveryMs = (ctx: Ctx): number => { const m = config(ctx).fetchMinutes; return m === 0 ? Infinity : (m ?? 5) * 60_000 }
+/** Seconds between background fetches per folder (T3's Git fetch interval): the setting, default 30; 0 = never. An older build's `fetchMinutes` still counts until the owner picks again. */
+export const fetchSecondsOf = (c: { fetchSeconds?: number; fetchMinutes?: number }): number => c.fetchSeconds ?? (c.fetchMinutes !== undefined ? c.fetchMinutes * 60 : 30)
+export const fetchEveryMs = (ctx: Ctx): number => { const sec = fetchSecondsOf(config(ctx)); return sec === 0 ? Infinity : sec * 1000 }
 const last = new Map<string, number>() // ponytail: per-folder memory, a restart just fetches once more
 /**
- * On the plugin's tick: keep each open session's "behind" count fresh (a fetch per folder every `fetchMinutes`, at most 6 folders a sweep), and with `autoPull` on, fast-forward a clean,
+ * On the plugin's tick: keep each open session's "behind" count fresh (a fetch per folder every `fetchSeconds`, at most 6 folders a sweep), and with `autoPull` on, fast-forward a clean,
  * idle, unshared checkout that has no commits of its own. Best effort: offline or a refusal just keeps the last state.
  */
 export async function syncRemotes(ctx: Ctx, now = Date.now()): Promise<void> {
@@ -79,6 +80,7 @@ export async function syncRemotes(ctx: Ctx, now = Date.now()): Promise<void> {
     last.set(r.cwd, now); n++
     try {
       if (!BRANCH_NAME.test(r.branch)) continue
+      await git(r.cwd, ['remote', 'get-url', 'origin'], { timeout: 5_000 }) // no remote: nothing to fetch (throws, caught below)
       await git(r.cwd, ['fetch', 'origin', r.branch], { timeout: 20_000 })
       if (effective(ctx, r.repoId, 'autoPull') !== true || sharedWorktree(ctx, r) || (await git(r.cwd, ['status', '--porcelain'])).trim()) continue
       if (Number((await git(r.cwd, ['rev-list', '--count', `origin/${r.branch}..HEAD`, '--'])).trim()) !== 0) continue

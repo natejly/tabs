@@ -1463,6 +1463,8 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .set-crumb [aria-current] { color: var(--text); font-weight: 500; }
 .set-row-title { display: flex; align-items: center; gap: var(--s-1); min-height: 20px; }
 .set-reset { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-3); cursor: pointer; }
+.set-lock { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--text-3); }
+.set-row-control[data-managed] { opacity: 0.55; }
 .set-reset:hover { background: var(--ui-hv); color: var(--text); }
 .settings-body { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-6) var(--s-12); }
 .settings-page { max-width: var(--set-content-w); margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-8); container-type: inline-size; container-name: settings; }
