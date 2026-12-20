@@ -10,6 +10,8 @@ import { langOf } from '../../../lib/fileReview'
 import { askConfirm, Banner, Button, Checkbox, EmptyState, Skeleton, Tip } from '../../../ui'
 import type { TabCtx } from './index'
 import { useFilesHere } from '../useCodeMachines'
+import { on } from '../../../lib/bus'
+import { takeOpenFile } from './openFile'
 import { viewApi, type FileEntry, type Listing, type Preview } from './viewApi'
 import './view.css'
 
@@ -24,18 +26,23 @@ function useHighlighted(name: string, text: string): ReactNode {
   return useMemo(() => (hl && lang && text.length < 20_000 ? hl.highlightCode(lang, text) : null) ?? text, [hl, lang, text])
 }
 
-function Code({ name, text }: { name: string; text: string }) {
+function Code({ name, text, line }: { name: string; text: string; line?: number }) {
   const body = useHighlighted(name, text)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { // a Search in files pick scrolls to its line
+    const el = box.current
+    if (el && line) el.scrollTop = Math.max(0, (line - 3) * (parseFloat(getComputedStyle(el.querySelector('pre')!).lineHeight) || 18))
+  }, [line])
   const lines = Math.max(1, text.replace(/\n$/, '').split('\n').length)
   return (
-    <div className="fr-code" data-testid="files-code">
+    <div className="fr-code" data-testid="files-code" ref={box}>
       <pre className="fr-gutter" aria-hidden="true">{Array.from({ length: lines }, (_, i) => i + 1).join('\n')}</pre>
       <pre className="fr-src"><code>{body}</code></pre>
     </div>
   )
 }
 
-function PreviewPane({ session, path, onBack, onDirty }: { session: TabCtx['session']; path: string; onBack: () => void; onDirty(d: boolean): void }) {
+function PreviewPane({ session, path, line, onBack, onDirty }: { session: TabCtx['session']; path: string; line?: number; onBack: () => void; onDirty(d: boolean): void }) {
   const [p, setP] = useState<Preview | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [draft, setDraft] = useState<string | null>(null) // the owner's text while editing; null = viewing
@@ -87,7 +94,7 @@ function PreviewPane({ session, path, onBack, onDirty }: { session: TabCtx['sess
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save() } }} />
         : <>
           {p.truncated && <p className="hint fv-note">Showing the first {kb(p.text.length)} of {kb(p.size)}. Too large to edit here.</p>}
-          {p.text === '' ? <p className="hint fv-note">Empty file.</p> : <Code name={name} text={p.text} />}
+          {p.text === '' ? <p className="hint fv-note">Empty file.</p> : <Code name={name} text={p.text} line={line} />}
         </>}
     </div>
   )
@@ -103,6 +110,7 @@ export default function FilesView({ session, setDirty }: TabCtx) {
   const [nodes, setNodes] = useState<Record<string, Node>>({})
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [sel, setSel] = useState<string | null>(null)
+  const [line, setLine] = useState<number | undefined>()
   const load = useCallback(async (dir: string) => {
     setNodes((n) => ({ ...n, [dir]: n[dir] && typeof n[dir] === 'object' && 'entries' in (n[dir] as object) ? n[dir]! : 'loading' }))
     try { const l = await viewApi.files(id, dir, ignored); setNodes((n) => ({ ...n, [dir]: l })) } catch (e) { setNodes((n) => ({ ...n, [dir]: { err: errText(e) } })) }
@@ -110,8 +118,13 @@ export default function FilesView({ session, setDirty }: TabCtx) {
   const reloadAll = useCallback(() => { setNodes({}); void load(''); for (const d of open) void load(d) }, [load, open])
   useEffect(() => { setNodes({}); setSel(null); setOpen(new Set()) }, [id])
   useEffect(() => { reloadAll() }, [id, ignored]) // eslint-disable-line react-hooks/exhaustive-deps -- a new session or the toggle re-reads what is open
+  useEffect(() => { // Go to file / Search in files (Finder.tsx) hand a path over, possibly before this view mounted
+    const take = () => { const f = takeOpenFile(id); if (f) void leave().then((ok) => { if (ok) { setSel(f.path); setLine(f.line) } }) }
+    take()
+    return on('code:open-file', (d) => { if ((d as { sessionId?: string } | undefined)?.sessionId === id) take() })
+  }, [id, leave])
   const toggle = async (e: FileEntry) => {
-    if (e.kind !== 'dir') { if (e.path !== sel && !(await leave())) return; return setSel(e.path) }
+    if (e.kind !== 'dir') { if (e.path !== sel && !(await leave())) return; setLine(undefined); return setSel(e.path) }
     const next = new Set(open)
     if (next.has(e.path)) next.delete(e.path)
     else { next.add(e.path); if (!nodes[e.path]) void load(e.path) }
@@ -149,7 +162,7 @@ export default function FilesView({ session, setDirty }: TabCtx) {
         </div>
         <ul className="fv-list fv-root" aria-label="Worktree files">{rows('', 0)}</ul>
       </div>
-      {sel ? <PreviewPane session={session} path={sel} onDirty={onDirty} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} /> : <div className="fv-preview fv-empty"><EmptyState title="Pick a file" desc="Open a file, then Edit to change it. Saved into the session's folder." /></div>}
+      {sel ? <PreviewPane session={session} path={sel} line={line} onDirty={onDirty} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} /> : <div className="fv-preview fv-empty"><EmptyState title="Pick a file" desc="Open a file, then Edit to change it. Saved into the session's folder." /></div>}
     </div>
   )
 }
