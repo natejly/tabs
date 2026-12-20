@@ -12,7 +12,7 @@ export const CHEAT_SHEET: { group: string; rows: ShortcutRow[] }[] = [
     ['Mod T / Mod N', 'New tab: type a web address or a search, or pick a Library file, a Bot screen, a coding session or a favorite; type > for commands, or / for shortcuts (/c coding session, /t terminal, /l Library, /comp the Bot\'s computer)', 'New tab: a web address, search, file or Bot screen'], ['Mod Shift T', 'Reopen the last closed tab (this Bot, up to 10)'],
     ['Mod W', 'Close the current tab (a file with unsaved changes asks). With no tabs left, the right pane hides: Chat only. First closes an open menu, dialog, Quick Look or expanded viewer', 'Close the current tab'],
     ['Ctrl Tab / Ctrl Shift Tab', 'Next / previous tab, in strip order'], ['Mod Left / Mod Right', 'Previous / next tab (same as Ctrl Tab); in a text field with text it moves the caret'], ['Mod Shift ] / Mod Shift [', 'Next / previous tab (same as Ctrl Tab)'], ['Mod [ / Mod ]', 'Back / forward in a web tab (nothing in other tabs)'],
-    ['Mod Shift \\', 'Split the current tab with the previous one, or unsplit'], ['Mod Opt \\', 'Split right: add an empty pane beside the current one (up to four panes)'], ['Mod Opt Shift \\', 'Split below: add an empty pane under the current one'], ['Mod Opt [ / Mod Opt ]', 'Focus the previous / next pane of a split'], ['Mod F', 'Find in page (web tabs only)'], ['Mod G / Mod Shift G', 'Web tab: next / previous find match'], ['Mod E', 'Web tab: search for the page selection'], ['Mod L', 'Web tab: focus the address. Anywhere else: focus or leave the message box'], ['Mod Shift C', 'Start a coding session', 'Start a coding session'],
+    ['Mod Shift \\', 'Split the current tab with the previous one, or unsplit'], ['Mod Opt \\', 'Split right: add an empty pane beside the current one (up to four panes)'], ['Mod Opt Shift \\', 'Split below: add an empty pane under the current one'], ['Mod Opt [ / Mod Opt ]', 'Focus the previous / next pane of a split'], ['Mod F', 'Find in page (web tabs), or in the whole thread (chat)'], ['Mod G / Mod Shift G', 'Web tab: next / previous find match'], ['Mod E', 'Web tab: search for the page selection'], ['Mod L', 'Web tab: focus the address. Anywhere else: focus or leave the message box'], ['Mod Shift C', 'Start a coding session', 'Start a coding session'],
   ] },
   { group: 'Layout', rows: [
     ['Mod U / Mod Opt 1', 'Switch to Chat only: just the chat. Your tabs stay open, out of sight'], ['Mod I / Mod Opt 2', 'Switch to Split: chat on one side, tabs on the other. Pressing it again does nothing'], ['Mod O / Mod Opt 3', 'Switch to Full: tabs fill the window. Hover the Bot tab or the Bot name (or Mod L) to bring the chat out. Pressing it again does nothing'],
@@ -35,6 +35,7 @@ export const CHEAT_SHEET: { group: string; rows: ShortcutRow[] }[] = [
   { group: 'Regions (sidebar, chat)', rows: [
     ['Left / Right', 'Move to the region on the left / right (not in text)'],
     ['Up / Down', 'Previous / next Bot, chat or item in the sidebar'], ['Home / End', 'First / last item'],
+    ['F6 / Shift F6', 'Move focus to the next / previous area: sidebar, chat, tabs (also from a web page)'], ['F2', 'Rename the focused Bot, crew or pinned site'], ['Shift F10', 'Open the context menu of the focused item'], ['Mod Shift Enter', 'Send the message in the box and go to the next Bot'],
   ] },
 ]
 
