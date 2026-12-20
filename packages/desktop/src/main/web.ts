@@ -337,10 +337,9 @@ export async function webHoverInfo(guestId: number): Promise<{ memoryMb?: number
   }
   return { memoryMb, preview: hit.url ?? undefined }
 }
-/** Saved captures older than this are deleted on the next capture (a fixed retention). */
-const CAPTURE_DAYS = 30
-/** The camera button: the whole page as a PNG in <data>/browser-artifacts, the path back (null when the page cannot be captured). */
-export async function webCapture(guestId: number): Promise<string | null> {
+/** Saved captures older than the Settings retention (browserArtifactsAfterDays, default 30) are deleted on the next capture. */
+/** The camera button: the whole page as a PNG in <data>/browser-artifacts, the path and the picture back (null when the page cannot be captured). */
+export async function webCapture(guestId: number, keepDays?: number): Promise<{ file: string; png: string } | null> {
   const wc = ownerGuest(guestId)
   if (!wc) return null
   try {
@@ -348,10 +347,11 @@ export async function webCapture(guestId: number): Promise<string | null> {
     if (!png.length) return null
     const dir = dataFile('browser-artifacts')
     mkdirSync(dir, { recursive: true })
-    for (const f of readdirSync(dir)) { try { const p = join(dir, f); if (f.endsWith('.png') && Date.now() - statSync(p).mtimeMs > CAPTURE_DAYS * 864e5) unlinkSync(p) } catch { /* gone already */ } }
+    const days = Number.isFinite(keepDays) && keepDays! >= 1 ? Math.min(365, keepDays!) : 30
+    for (const f of readdirSync(dir)) { try { const p = join(dir, f); if (f.endsWith('.png') && Date.now() - statSync(p).mtimeMs > days * 864e5) unlinkSync(p) } catch { /* gone already */ } }
     const file = join(dir, `tab-${new Date().toISOString().replace(/[:.]/g, '-')}.png`)
     writeFileSync(file, png)
-    return file
+    return { file, png: png.toString('base64') }
   } catch { return null }
 }
 /** The tab's prefers-color-scheme: light or dark, or system to go back to following the Mac. */

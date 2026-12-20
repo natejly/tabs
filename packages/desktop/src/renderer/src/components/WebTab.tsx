@@ -26,7 +26,7 @@ import { useOwnerDriving } from '../lib/ownerDriving'
 import { takeBack } from '../lib/handOff'
 import { showToast } from '../lib/toast'
 import { Button, Combobox, ContextMenu, Tip } from '../ui'
-import { DEVICES, clampSize, rotate, type Appearance, type DeviceSize } from '../../../shared/devices'
+import { DEVICES, clampSize, deviceByName, lockedSize, nudge, rotate, type Appearance, type DeviceSize } from '../../../shared/devices'
 import { useLinkBubble, useWebToast } from '../lib/linkBubble'
 import { InfoBar } from './InfoBar'
 import { siteOfUrl, webLabel } from '../../../shared/webUrl'
@@ -312,7 +312,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     const el = wv.current
     if (!el) return
     const on: [string, (e: Event) => void][] = [
-      ['dom-ready', () => { ready.current = true; if (pending.current) { const u = pending.current; pending.current = null; el.loadURL(u).catch(() => {}) } sync() }],
+      ['dom-ready', () => { ready.current = true; if (defAppearance.current !== 'system') { const m = defAppearance.current as Appearance; defAppearance.current = 'system'; const g = el.getWebContentsId(); void window.desktop.web?.appearance(g, m).then((ok) => { if (ok) setAppearanceState(m) }).catch(() => {}) } if (pending.current) { const u = pending.current; pending.current = null; el.loadURL(u).catch(() => {}) } sync() }],
       ['did-start-loading', () => { setLoading(true); setCrashed(false) }],
       ['update-target-url', (e) => setTarget((e as Event & { url?: string }).url ?? '')], ['did-start-navigation', () => setTarget('')],
       ['media-started-playing', () => setAudible(true)], ['media-paused', () => setAudible(false)],
@@ -499,13 +499,18 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   // The toolbar is the top rail's one row: this page publishes its address, state and actions for it (lib/webBar.ts).
   const act = useRef<WebBar['act'] | null>(null)
   // Device toolbar (CSS size only) and the per-tab colour scheme; the Bot's resize and appearance actions use the same ideas on its own tabs.
-  const [deviceBar, setDeviceBar] = useState(false)
-  const [device, setDevice] = useState<DeviceSize | null>(null)
+  const [dflt] = useState(() => deviceByName(settings.browserDevice)) // Settings > Browser: what a new tab's device toolbar starts as
+  const [deviceBar, setDeviceBar] = useState(!!dflt)
+  const [device, setDevice] = useState<DeviceSize | null>(dflt)
+  const [lock, setLock] = useState(false) // aspect-ratio lock: typed and dragged sizes keep w/h
+  const ratio = useRef(1)
+  const size = (w: number, h: number, changed?: 'w' | 'h') => setDevice(lock && changed ? lockedSize(ratio.current, w, h, changed) : clampSize(w, h))
   const [appearance, setAppearanceState] = useState<Appearance>('system')
+  const defAppearance = useRef(settings.browserAppearance ?? 'system') // Settings > Browser: the colour scheme a new tab starts with
   const drag = (e: React.PointerEvent) => {
     if (!device) return
     const from = { x: e.clientX, y: e.clientY, ...device }
-    const move = (m: PointerEvent) => setDevice(clampSize(from.w + m.clientX - from.x, from.h + m.clientY - from.y))
+    const move = (m: PointerEvent) => size(from.w + m.clientX - from.x, from.h + m.clientY - from.y, 'w')
     const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
   }
@@ -535,10 +540,13 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     toggleDevice: () => setDeviceBar((o) => { if (o) setDevice(null); return !o }),
     capture: () => {
       const g = guestId()
-      void (g === null ? Promise.resolve(null) : window.desktop.web!.capture(g)).then((f) => {
-        if (!f) return toast('Could not capture this page')
-        showToast('Screenshot saved', { ms: 8000, action: { label: 'Reveal', run: () => void window.desktop.revealPath(f).catch(() => {}) } })
-        void navigator.clipboard?.writeText(f).catch(() => {}) // the path, ready to paste
+      void (g === null ? Promise.resolve(null) : window.desktop.web!.capture(g, settings.browserArtifactsAfterDays)).then((r) => {
+        if (!r) return toast('Could not capture this page')
+        const f = r.file
+        showToast('Screenshot saved', { ms: 10000, action: { label: 'Reveal', run: () => void window.desktop.revealPath(f).catch(() => {}) }, extras: [
+          { label: 'Copy path', run: () => void navigator.clipboard?.writeText(f).catch(() => {}) },
+          ...(bot ? [{ label: 'Attach to chat', run: () => { emit('composer-add-image', { agentId: bot.id, image: { mediaType: 'image/png', dataBase64: r.png } }); select(bot.id); emit('focus-composer', { at: Date.now() }) } }] : []),
+        ] })
       })
     },
     setAppearance: (m) => { const g = guestId(); if (g !== null) void window.desktop.web!.appearance(g, m).then((ok) => { if (ok) setAppearanceState(m); else toast('Could not change the page appearance') }) },
@@ -613,15 +621,22 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       {deviceBar && !fsrc && (
         <div className="web-device" role="toolbar" aria-label="Device toolbar">
           <Combobox label="Device" value={device ? (DEVICES.find((d) => d.w === device.w && d.h === device.h || d.h === device.w && d.w === device.h)?.name ?? 'Custom') : 'Fill'} options={['Fill', 'Custom', ...DEVICES.map((d) => d.name)]}
-            onChange={(v) => { const d = DEVICES.find((x) => x.name === v); setDevice(d ? { w: d.w, h: d.h } : v === 'Custom' ? { w: 600, h: 800 } : null) }} />
-          <span className="hint">{device ? `${device.w} × ${device.h}` : 'Fills the tab'}</span>
-          <Button size="sm" variant="ghost" disabled={!device} onClick={() => device && setDevice(rotate(device))}>Rotate</Button>
+            onChange={(v) => { const d = DEVICES.find((x) => x.name === v); const n = d ? { w: d.w, h: d.h } : v === 'Custom' ? { w: 600, h: 800 } : null; if (n) ratio.current = n.w / n.h; setDevice(n) }} />
+          {device ? (
+            <>
+              <input className="web-device-n" type="number" aria-label="Width in CSS pixels" min={240} max={3840} value={device.w} onChange={(e) => size(Number(e.target.value), device.h, 'w')} />
+              <span className="hint">×</span>
+              <input className="web-device-n" type="number" aria-label="Height in CSS pixels" min={240} max={2160} value={device.h} onChange={(e) => size(device.w, Number(e.target.value), 'h')} />
+              <label className="web-device-lock"><input type="checkbox" checked={lock} onChange={(e) => { ratio.current = device.w / device.h; setLock(e.target.checked) }} /> Lock ratio</label>
+            </>
+          ) : <span className="hint">Fills the tab</span>}
+          <Button size="sm" variant="ghost" disabled={!device} onClick={() => { if (device) { ratio.current = device.h / device.w; setDevice(rotate(device)) } }}>Rotate</Button>
           <Button size="sm" variant="ghost" onClick={() => act.current?.toggleDevice()}>Close</Button>
         </div>
       )}
       <div className={device && deviceBar ? 'web-stage web-stage-device' : 'web-stage'}>
         {(!fsrc || fileUrl) && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : partitionOfProfile(profile), allowpopups: 'true', src: start || 'about:blank', className: 'web-view', ...(device && deviceBar ? { style: { width: device.w, height: device.h } } : {}) })}
-        {device && deviceBar && <div className="web-device-grip" role="separator" aria-label="Resize the page" style={{ left: `calc(50% + ${device.w / 2 - 12}px)`, top: device.h - 12 }} onPointerDown={drag} />}
+        {device && deviceBar && <div className="web-device-grip" role="separator" aria-label="Resize the page (arrow keys nudge, Shift for bigger steps)" tabIndex={0} onKeyDown={(e) => { const n = device && nudge(device, e.key, e.shiftKey); if (n) { e.preventDefault(); size(n.w, n.h, e.key === 'ArrowLeft' || e.key === 'ArrowRight' ? 'w' : 'h') } }} style={{ left: `calc(50% + ${device.w / 2 - 12}px)`, top: device.h - 12 }} onPointerDown={drag} />}
         {toastMsg && <div className="web-toast" role="status">{toastMsg}</div>}
         {bubble && <div className={`web-bubble${dodge ? ' right' : ''}${wide ? ' wide' : ''}`} role="status" onMouseEnter={() => setDodge((d) => !d)}>{bubble}</div>}
         {source !== null && <pre className="viewer-source web-source" aria-label="Source" tabIndex={0}>{source}</pre>}
