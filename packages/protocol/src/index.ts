@@ -2122,6 +2122,8 @@ export interface DesktopApi {
   }
   /** Native folder picker; the absolute path, or null when cancelled. */
   pickFolder(): Promise<string | null>
+  /** The real path of a File from a drop (Electron no longer exposes File.path); '' when it has none. */
+  pathForFile(file: File): string
   /** Native picker for a plugin package (folder or .zip); contents are read here so a remote server can stage them. */
   pickPackage(): Promise<PickedPackage | null>
   /** Start a one-shot loopback listener on this machine; returns the redirect URI to give the server. */

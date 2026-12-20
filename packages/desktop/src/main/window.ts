@@ -1,5 +1,6 @@
 import { BrowserWindow, nativeTheme, session, shell, systemPreferences } from 'electron'
 import { join } from 'node:path'
+import { installAppTextMenu } from './webMenu'
 import { isOpenableExternally } from './external'
 import { parseCanvasUrl, parseFileUrl } from './canvas'
 import type { PermDetails } from './permissions'
@@ -7,6 +8,7 @@ import { pageCsp } from './remote'
 import { remoteServer } from './server'
 import { darwinFrame, vibrancyMaterial } from './frame'
 import { mediaAllowed } from './shortcuts'
+import { reloadOnCrash, savedBounds, trackWindowState } from './windowLifecycle'
 
 export function openExternalSafe(raw: string): boolean {
   if (!isOpenableExternally(raw)) return false
@@ -86,9 +88,11 @@ const wantVibrancy = (platform = process.platform) => platform === 'darwin' && !
 
 export function createWindow(): BrowserWindow {
   const vibrant = wantVibrancy()
+  const saved = savedBounds()
   const win = new BrowserWindow({
-    width: 1280,
-    height: 840,
+    width: saved?.width ?? 1280,
+    height: saved?.height ?? 840,
+    ...(saved && { x: saved.x, y: saved.y }),
     minWidth: 760,
     minHeight: 480,
     backgroundColor: vibrant ? '#00000000' : windowBg(),
@@ -98,6 +102,9 @@ export function createWindow(): BrowserWindow {
     ...darwinFrame(process.platform),
     webPreferences: { ...webPreferences(), ...(vibrant && { additionalArguments: ['--boathouse-vibrancy'] }) },
   })
+  if (saved?.maximized) win.maximize()
+  trackWindowState(win)
+  reloadOnCrash(win)
   if (process.platform !== 'darwin') win.setMenuBarVisibility(false) // Linux/Windows: no File/Edit bar; the app menu (and its accelerators) stays installed
   const sync = () => { win.setBackgroundColor(vibrant ? '#00000000' : windowBg()); if (vibrant) win.setVibrancy(vibrancyMaterial(nativeTheme.shouldUseDarkColors)) } // themeSource follows the app theme (ipc setTheme), so the material follows it too
   nativeTheme.on('updated', sync)
@@ -112,5 +119,6 @@ export function createWindow(): BrowserWindow {
   win.on('swipe', (_e, d) => { if (d === 'left') step('back'); else if (d === 'right') step('forward') })
   win.on('app-command', (_e, c) => { if (c === 'browser-backward') step('back'); else if (c === 'browser-forward') step('forward') })
   secureWindow(win)
+  installAppTextMenu(win.webContents)
   return win
 }
