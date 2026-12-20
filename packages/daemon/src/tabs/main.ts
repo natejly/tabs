@@ -22,6 +22,7 @@ export const USAGE = `tabs: drive Tabs from a terminal.
   tabs theme set|clear|show     publish colours for every client of this server
   tabs feedback send|list       notes for yourself or a triage agent (local only)
   tabs browser open <url>       open a page in a Bot's browser
+  tabs browser setup            download Chromium on the server computer
   tabs triage                   hand the checks above to Claude Code or Codex
   tabs install | uninstall      put this command on your PATH
 

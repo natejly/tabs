@@ -8,6 +8,7 @@ import { BRANCH_NAME, git, removeWorktree } from './git.js'
 import { runAutomatic, stopActions } from './projectactions.js'
 import { ownWorktree } from './ship.js'
 import { prune } from './checkpoint.js'
+import { removeTaskRepos } from './taskfolder.js'
 import { liveRec, note, save, settled, stop } from './runner.js'
 import { config, env as clock, repoOf, sessions, type Rec } from './store.js'
 
@@ -30,6 +31,7 @@ export async function cleanupWorktree(ctx: Ctx, id: string): Promise<void> {
   const repo = repoOf(ctx, s.repoId)
   if (!repo || !s.branch || !BRANCH_NAME.test(s.branch) || s.cwd === repo.path || !ownWorktree(s, repo.path)) return keep('it is not a task worktree Tabs made')
   if (sharedWorktree(ctx, s)) return keep('another session is using it')
+  if (s.taskRepos?.length) { const k = await removeTaskRepos(s); if (k.length) return keep(`${k.length} repository worktree${k.length === 1 ? '' : 's'} could not be removed (changes or unpushed work)`) } // the other repositories of a task folder go first: they sit inside this folder
   const f = await gather({ cwd: s.cwd, branch: s.branch, ship: s.ship, prev: s.result, now: clock.now(), fallbackBase: repo.base, noPr: true })
   if (f.dirty === undefined || f.commitsAhead === undefined) return keep('git could not be read to check it')
   if (f.dirty) return keep('uncommitted changes')

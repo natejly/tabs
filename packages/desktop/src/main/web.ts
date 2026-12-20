@@ -23,6 +23,7 @@ import { shareRefusal } from './remote'
 import { botOfPartition, registrableDomain, type ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { devKey, installWebMenu } from './webMenu'
+import { type WebDev } from './webMenuLogic'
 import { isReserved, trackDownload } from './downloads'
 import { confirmExternal, installJsDialogs, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
@@ -404,7 +405,7 @@ export async function webPageIcon(guestId: number): Promise<string | null> {
 }
 
 /** Developer > View Source / JavaScript Console from the app menu, for one owner tab. */
-export function webDev(guestId: number, k: 'console' | 'source'): void {
+export function webDev(guestId: number, k: WebDev): void {
   const wc = ownerGuest(guestId)
   if (wc) devKey(wc, k)
 }
