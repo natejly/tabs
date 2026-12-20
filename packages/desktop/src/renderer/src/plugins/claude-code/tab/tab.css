@@ -273,3 +273,5 @@
 .ct-rail-card span { color: var(--text-3); }
 .ct-divider-act.ui-btn { flex: none; }
 .ct-text { content-visibility: auto; contain-intrinsic-size: auto 80px; } /* long replies far off screen are not laid out */
+.ct-mcpapp { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-1); }
+.ct-mcpapp > .ui-btn { align-self: flex-start; }
