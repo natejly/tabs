@@ -4,15 +4,17 @@ import { errText } from '../../api'
 import { Icon } from '../../components/icons'
 import { loadHighlight } from '../../components/Markdown'
 import { langOf } from '../../lib/fileReview'
-import { Banner, Button, Dialog, Segmented, Select, Skeleton } from '../../ui'
+import { Banner, Button, Checkbox, Dialog, Segmented, Select, Skeleton } from '../../ui'
 import { Combobox, SegmentedControl } from '../../ui/index'
 import { useApp } from '../../context'
 import { emit } from '../../lib/bus'
 import { usePoll } from '../coding/hooks'
+import { FindBar } from '../docs/FindBar'
 import { CommitSheet } from './tab/CommitSheet'
+import { ReviewSelection } from './tab/ReviewSelection'
 import { codeApi, type UndoPlan } from './api'
 import './diff.css'
-import { buildTree, diffSummary, parsePatch, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
+import { buildTree, diffSummary, isTestFile, matchLines, parsePatch, patchHash, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
 
 type Parsed = ReturnType<typeof parsePatch>
 type Layout = 'stacked' | 'split'
@@ -35,7 +37,7 @@ export const SPLIT_MIN = 640
 const LINE_MAX = 600 // a minified line would stall the tokenizer
 const mark = (k: DiffLine['kind']) => (k === 'add' ? '+' : k === 'del' ? '−' : ' ')
 
-function Body({ f, p, layout, hl }: { f: CodeDiffFile; p: Parsed; layout: Layout; hl: typeof import('../../lib/highlight') | null }) {
+function Body({ f, p, layout, hl, hits, cur }: { f: CodeDiffFile; p: Parsed; layout: Layout; hl: typeof import('../../lib/highlight') | null; hits: Set<number>; cur: number }) {
   const lang = langOf(f.path)
   // ponytail: each line is tokenised alone, so a comment or template string that spans lines loses its colour after line one; highlight whole sides if that matters.
   const code = (l: DiffLine): ReactNode => (hl && lang && l.text.length < LINE_MAX ? hl.highlightCode(lang, l.text) : null) ?? l.text
@@ -43,34 +45,40 @@ function Body({ f, p, layout, hl }: { f: CodeDiffFile; p: Parsed; layout: Layout
   const oneSide = f.status === 'A' || f.status === '?' || f.status === 'D'
   const rows = useMemo(() => (layout === 'split' && !oneSide ? toSplit(p.lines) : []), [layout, oneSide, p.lines])
   if (layout === 'stacked' || oneSide) {
-    return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <div key={i} className={`cd-line ${l.kind}`}><span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>)}{p.cut && <div className="cd-line meta">… more lines not shown</div>}</pre>
+    return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <div key={i} data-l={i} data-no={l.no} data-k={l.kind} className={`cd-line ${l.kind}${hits.has(i) ? ' hit' : ''}${cur === i ? ' cur' : ''}`}><span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>)}{(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}</pre>
   }
-  const cell = (l: DiffLine | undefined) => <div className={`cd-cell ${l?.kind ?? 'empty'}`}><span className="cd-no" aria-hidden="true">{l?.no ?? ''}</span><span className="cd-code">{l ? code(l) : ''}</span></div>
+  const cell = (l: DiffLine | undefined) => <div className={`cd-cell ${l?.kind ?? 'empty'}`} data-no={l?.no} data-k={l?.kind}><span className="cd-no" aria-hidden="true">{l?.no ?? ''}</span><span className="cd-code">{l ? code(l) : ''}</span></div>
   return (
     <div className="cd-patch cd-split" tabIndex={0}>
       <div className="cd-split-in">
         {rows.map((r, i) => r.span ? <div key={i} className={`cd-line ${r.span.kind}`}>{r.span.text}</div> : <div key={i} className="cd-srow">{cell(r.left)}{cell(r.right)}</div>)}
-        {p.cut && <div className="cd-line meta">… more lines not shown</div>}
+        {(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}
       </div>
     </div>
   )
 }
 
-function FileDiff({ f, p, open, onToggle, layout, hl }: { f: CodeDiffFile; p: Parsed; open: boolean; onToggle: () => void; layout: Layout; hl: typeof import('../../lib/highlight') | null }) {
+function FileDiff({ f, p, open, onToggle, layout, hl, viewed, onViewed, hits, cur }: { f: CodeDiffFile; p: Parsed; open: boolean; onToggle: () => void; layout: Layout; hl: typeof import('../../lib/highlight') | null; viewed: boolean; onViewed: (v: boolean) => void; hits: Set<number>; cur: number }) {
+  const [copied, setCopied] = useState(false)
   return (
     <section className="cd-file" data-path={f.path} data-open={open}>
+      <div className="cd-headrow">
       <Button variant="ghost" className="cd-head" aria-expanded={open} onClick={onToggle}>
-        <Icon name="chevron" size={12} /><span className="truncate cd-path" title={f.path}>{f.path}</span><span className={`cd-status ${f.status}`}>{statusWord(f.status)}</span>{!f.binary && !f.error && <span className="cd-count"><span className="cd-a">+{p.add}</span><span className="cd-d">−{p.del}</span></span>}
+        <Icon name="chevron" size={12} /><span className="truncate cd-path" title={f.path}>{f.path}</span><span className={`cd-status ${f.status}`}>{statusWord(f.status)}</span>{!f.binary && !f.error && <span className="cd-count"><span className="cd-a">+{p.add}</span><span className="cd-d">−{p.del}</span></span>}{f.cut && <span className="cd-status">partial</span>}
       </Button>
+      <Button size="sm" variant="ghost" icon={copied ? 'check' : 'copy'} aria-label={`Copy path ${f.path}`} tip="Copy path" onClick={() => void navigator.clipboard?.writeText(f.path).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})} />
+      <Checkbox label="Viewed" checked={viewed} onChange={onViewed} />
+      </div>
       {open && (f.error ? <p className="error-text">{f.error}</p>
         : f.binary ? <p className="hint pad">Binary file.</p>
         : p.lines.length === 0 ? <p className="hint pad">No textual changes.</p>
-        : <Body f={f} p={p} layout={layout} hl={hl} />)}
+        : <Body f={f} p={p} layout={layout} hl={hl} hits={hits} cur={cur} />)}
     </section>
   )
 }
 
-type Mode = 'branch' | 'turn' | 'commits'
+type Mode = 'branch' | 'worktree' | 'turn' | 'commits'
+type HT = { hideTests: boolean; setHideTests: (v: boolean) => void }
 type Loaded = { base: string; files: CodeDiffFile[] }
 
 function TreeRows({ nodes, depth, stats, shut, toggleDir, pick, active }: { nodes: TreeNode[]; depth: number; stats: Map<string, { f: CodeDiffFile; p: Parsed }>; shut: Set<string>; toggleDir: (p: string) => void; pick: (p: string) => void; active: string | null }) {
@@ -99,19 +107,35 @@ function TreeRows({ nodes, depth, stats, shut, toggleDir, pick, active }: { node
   )
 }
 
-function Files({ data, empty }: { data: Loaded; empty?: string }) {
+type Viewed = Record<string, string>
+const dirsOf = (nodes: TreeNode[]): string[] => nodes.flatMap((n) => (n.dir ? [n.path, ...dirsOf(n.children)] : []))
+
+function Files({ sid, data, empty, hideTests, setHideTests }: { sid: string; data: Loaded; empty?: string; hideTests: boolean; setHideTests: (v: boolean) => void }) {
   const [layout, setLayout] = usePref<Layout>('boathouse.diff.layout', 'stacked', ['stacked', 'split'])
   const [treeOn, setTreeOn] = usePref<'on' | 'off'>('boathouse.diff.tree', 'on', ['on', 'off'])
+  const [treeW, setTreeW] = useState<number>(() => { try { return Math.max(140, Math.min(480, Number(localStorage.getItem('boathouse.diff.treeW')) || 200)) } catch { return 200 } })
   const hl = useHl()
-  const n = data.files.length
-  const parsed = useMemo(() => data.files.map((f) => parsePatch(f.patch)), [data.files])
-  const stats = useMemo(() => new Map(data.files.map((f, i) => [f.path, { f, p: parsed[i]! }])), [data.files, parsed])
-  const tree = useMemo(() => buildTree(data.files.map((f) => f.path)), [data.files])
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(n > 3 ? data.files.slice(1).map((f) => f.path) : []))
+  const files = useMemo(() => (hideTests ? data.files.filter((f) => !isTestFile(f.path)) : data.files), [data.files, hideTests])
+  const hidden = data.files.length - files.length
+  const n = files.length
+  const parsed = useMemo(() => files.map((f) => parsePatch(f.patch)), [files])
+  const stats = useMemo(() => new Map(files.map((f, i) => [f.path, { f, p: parsed[i]! }])), [files, parsed])
+  const tree = useMemo(() => buildTree(files.map((f) => f.path)), [files])
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(n > 3 ? files.slice(1).map((f) => f.path) : []))
   const [shut, setShut] = useState<Set<string>>(() => new Set())
   const [active, setActive] = useState<string | null>(null)
+  const viewKey = `boathouse.diff.viewed:${sid}`
+  const [viewed, setViewedMap] = useState<Viewed>(() => { try { return JSON.parse(localStorage.getItem(viewKey) ?? '{}') as Viewed } catch { return {} } })
+  const setViewed = (path: string, patch: string | undefined, on: boolean) => {
+    setViewedMap((m) => { const x = { ...m }; if (on) x[path] = patchHash(patch); else delete x[path]; try { localStorage.setItem(viewKey, JSON.stringify(x)) } catch { /* not remembered */ } return x })
+    if (on) setCollapsed((c) => new Set(c).add(path))
+  }
   const body = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLDivElement>(null)
   const filesEl = useRef<HTMLDivElement>(null)
+  const findIn = useRef<HTMLInputElement>(null)
+  const [find, setFind] = useState<string | null>(null) // null = bar closed
+  const [fi, setFi] = useState(0)
   const [narrow, setNarrow] = useState(false) // two side-by-side columns need room: below SPLIT_MIN the diff is shown stacked, whatever was picked. Measured on the whole pane (tree + files): Split hides the tree, so the files get all of it
   useEffect(() => {
     const el = body.current
@@ -120,6 +144,18 @@ function Files({ data, empty }: { data: Loaded; empty?: string }) {
     ro.observe(el)
     return () => ro.disconnect()
   }, [n])
+  // Find in diff: every changed line holding the text, in file order. Cmd/Ctrl+F inside the diff opens the bar.
+  const matches = useMemo(() => (find ? files.flatMap((f, i) => matchLines(parsed[i]!.lines, find).map((l) => ({ path: f.path, l }))) : []), [find, files, parsed])
+  const cur = matches.length ? matches[Math.min(fi, matches.length - 1)]! : null
+  const hitsOf = (path: string) => new Set(matches.filter((m) => m.path === path).map((m) => m.l))
+  useEffect(() => {
+    if (!cur) return
+    setCollapsed((c) => { if (!c.has(cur.path)) return c; const s = new Set(c); s.delete(cur.path); return s })
+    requestAnimationFrame(() => body.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(cur.path)}"] [data-l="${cur.l}"]`)?.scrollIntoView({ block: 'center' }))
+  }, [cur?.path, cur?.l]) // eslint-disable-line react-hooks/exhaustive-deps
+  const onKey = (e: React.KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && e.code === 'KeyF') { e.preventDefault(); setFind((q) => q ?? ''); requestAnimationFrame(() => findIn.current?.select()) }
+  }
   const shown: Layout = narrow ? 'stacked' : layout
   const flip = (set: Set<string>, k: string) => { const s = new Set(set); if (!s.delete(k)) s.add(k); return s }
   const total = parsed.reduce((t, p) => ({ add: t.add + p.add, del: t.del + p.del }), { add: 0, del: 0 })
@@ -128,30 +164,48 @@ function Files({ data, empty }: { data: Loaded; empty?: string }) {
     setCollapsed((c) => { const s = new Set(c); s.delete(path); return s })
     requestAnimationFrame(() => body.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
   }
-  if (n === 0) return <p className="hint">{empty ?? `No changes against ${data.base}.`}</p>
+  const dragTree = (e: React.PointerEvent) => {
+    const x0 = e.clientX, w0 = treeW
+    const at = (x: number) => Math.max(140, Math.min(480, w0 + x - x0))
+    const move = (m: PointerEvent) => setTreeW(at(m.clientX))
+    const up = (u: PointerEvent) => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); try { localStorage.setItem('boathouse.diff.treeW', String(at(u.clientX))) } catch { /* not remembered */ } }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
+  if (data.files.length === 0) return <p className="hint">{empty ?? `No changes against ${data.base}.`}</p>
   const allShut = collapsed.size >= n
+  const allDirsShut = shut.size > 0
   return (
-    <>
+    <div ref={root} onKeyDown={onKey} style={{ '--cd-tree-w': `${treeW}px` } as React.CSSProperties}>
       <div className="cd-bar cd-sum">
         <Button size="sm" variant="ghost" icon="panel" aria-pressed={treeOn === 'on'} aria-label={treeOn === 'on' ? 'Hide file tree' : 'Show file tree'} tip={treeOn === 'on' ? 'Hide file tree' : 'Show file tree'} onClick={() => setTreeOn(treeOn === 'on' ? 'off' : 'on')} />
         <span className="hint cd-hint" data-testid="cd-summary" title={`${diffSummary(n, total.add, total.del)} against ${data.base}`}><span className="truncate">{n} {n === 1 ? 'file' : 'files'} ·</span><span className="cd-count"><span className="cd-a">+{total.add}</span><span className="cd-d">−{total.del}</span></span></span>
-        <Button size="sm" variant="ghost" onClick={() => setCollapsed(allShut ? new Set() : new Set(data.files.map((f) => f.path)))}>{allShut ? 'Expand all' : 'Collapse all'}</Button>
+        <Button size="sm" variant="ghost" icon="search" aria-label="Find in diff" tip="Find in diff" aria-pressed={find !== null} onClick={() => { setFind((q) => (q === null ? '' : null)); requestAnimationFrame(() => findIn.current?.focus()) }} />
+        <Button size="sm" variant="ghost" onClick={() => setCollapsed(allShut ? new Set() : new Set(files.map((f) => f.path)))}>{allShut ? 'Expand all' : 'Collapse all'}</Button>
         <SegmentedControl label="Layout" value={shown} options={[{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split', ...(narrow ? { disabled: true, tip: "Not enough room for side-by-side. Widen this pane or go full screen." } : {}) }]} onChange={(v) => setLayout(v as Layout)} />
       </div>
+      {find !== null && <FindBar q={find} onQ={(v) => { setFind(v); setFi(0) }} count={matches.length} idx={Math.min(fi, Math.max(0, matches.length - 1))} onStep={(d) => setFi((i) => (matches.length ? (i + d + matches.length) % matches.length : 0))} onClose={() => setFind(null)} input={findIn} />}
+      {hidden > 0 && <p className="hint cd-hidden">{n === 0 ? `Only test files changed: ${hidden} hidden.` : `${hidden} test ${hidden === 1 ? 'file' : 'files'} hidden.`} <Button size="sm" variant="ghost" onClick={() => setHideTests(false)}>Show</Button></p>}
+      <ReviewSelection root={body} sid={sid} mode="diff" />
       <div className="cd-main" ref={body}>
-        {treeOn === 'on' && shown !== 'split' && <nav className="cd-tree" aria-label="Changed files"><TreeRows nodes={tree} depth={0} stats={stats} shut={shut} toggleDir={(p) => setShut((s) => flip(s, p))} pick={pick} active={active} /></nav>}
-        <div className="cd-files" ref={filesEl}>{data.files.map((f, i) => <FileDiff key={f.path} f={f} p={parsed[i]!} open={!collapsed.has(f.path)} onToggle={() => setCollapsed((c) => flip(c, f.path))} layout={shown} hl={hl} />)}</div>
+        {treeOn === 'on' && shown !== 'split' && n > 0 && (
+          <nav className="cd-tree" aria-label="Changed files">
+            <div className="cd-treebar"><Button size="sm" variant="ghost" onClick={() => setShut(allDirsShut ? new Set() : new Set(dirsOf(tree)))}>{allDirsShut ? 'Expand folders' : 'Collapse folders'}</Button></div>
+            <TreeRows nodes={tree} depth={0} stats={stats} shut={shut} toggleDir={(p) => setShut((s) => flip(s, p))} pick={pick} active={active} />
+            <div className="cd-grip" role="separator" aria-orientation="vertical" aria-label="Resize file tree" onPointerDown={dragTree} />
+          </nav>
+        )}
+        <div className="cd-files" ref={filesEl}>{files.map((f, i) => <FileDiff key={f.path} f={f} p={parsed[i]!} open={!collapsed.has(f.path)} onToggle={() => setCollapsed((c) => flip(c, f.path))} layout={shown} hl={hl} viewed={viewed[f.path] === patchHash(f.patch)} onViewed={(v) => setViewed(f.path, f.patch, v)} hits={hitsOf(f.path)} cur={cur?.path === f.path ? cur.l : -1} />)}</div>
       </div>
-    </>
+    </div>
   )
 }
 
 /** One diff view: loads `load` again when `k` changes. */
-function View({ load, k, empty }: { load: () => Promise<Loaded>; k: string; empty?: string }) {
+function View({ sid, load, k, empty, hideTests, setHideTests }: { sid: string; load: () => Promise<Loaded>; k: string; empty?: string; hideTests: boolean; setHideTests: (v: boolean) => void }) {
   const { data, err, reload } = usePoll(load, null, k)
   if (err) return <Banner kind="error" onRetry={() => void reload()}>{err}</Banner>
   if (!data) return <Skeleton lines={4} />
-  return <Files data={data} empty={empty} />
+  return <Files sid={sid} data={data} empty={empty} hideTests={hideTests} setHideTests={setHideTests} />
 }
 
 const when = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -199,7 +253,7 @@ function UndoDialog({ id, kind, turn, onClose, onDone }: { id: string; kind: 'un
 }
 
 /** Turn mode: loaded only when opened, so Branch alone makes the same one request as before. */
-function TurnPane({ id, turn, setTurn }: { id: string; turn: number | null; setTurn: (n: number | null) => void }) {
+function TurnPane({ id, turn, setTurn, ht }: { id: string; turn: number | null; setTurn: (n: number | null) => void; ht: HT }) {
   const [dlg, setDlg] = useState<'undo' | 'redo' | null>(null)
   const [rev, setRev] = useState(0) // bumped after an undo or redo so the list and the diff reload
   const cps = usePoll(() => codeApi.checkpoints(id), null, `${id}:${rev}`)
@@ -221,13 +275,13 @@ function TurnPane({ id, turn, setTurn }: { id: string; turn: number | null; setT
         : !cps.data ? <Skeleton lines={4} />
         : sel === null ? <p className="hint">{cps.data.none ?? 'No turns recorded yet. A turn is recorded each time the session finishes one.'}</p>
         : undone ? <Banner kind="info">Turn {sel} is undone: its changes are not in the files now. Redo puts them back.</Banner>
-        : <View k={`t:${id}:${sel}:${rev}`} load={() => codeApi.turnDiff(id, sel)} empty={`Turn ${sel} changed no files.`} />}
+        : <View sid={id} {...ht} k={`t:${id}:${sel}:${rev}`} load={() => codeApi.turnDiff(id, sel)} empty={`Turn ${sel} changed no files.`} />}
       {dlg && (sel !== null || dlg === 'redo') && <UndoDialog id={id} kind={dlg} turn={dlg === 'undo' ? sel! : redo?.turn ?? 0} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setTurn(null); setRev((r) => r + 1) }} />}
     </>
   )
 }
 
-function CommitsPane({ id, commit, setCommit }: { id: string; commit: string | null; setCommit: (s: string) => void }) {
+function CommitsPane({ id, commit, setCommit, ht }: { id: string; commit: string | null; setCommit: (s: string) => void; ht: HT }) {
   const cms = usePoll(() => codeApi.commits(id), null, id)
   const commits = cms.data?.commits ?? []
   const sel = commit && commits.some((c) => c.sha === commit) ? commit : commits[0]?.sha ?? null
@@ -237,29 +291,51 @@ function CommitsPane({ id, commit, setCommit }: { id: string; commit: string | n
       {cms.err ? <Banner kind="error" onRetry={() => void cms.reload()}>{cms.err}</Banner>
         : !cms.data ? <Skeleton lines={4} />
         : sel === null ? <p className="hint">No commits on this branch yet.</p>
-        : <View k={`c:${id}:${sel}`} load={() => codeApi.commitDiff(id, sel)} empty="This commit changed no files." />}
+        : <View sid={id} {...ht} k={`c:${id}:${sel}`} load={() => codeApi.commitDiff(id, sel)} empty="This commit changed no files." />}
     </>
   )
 }
 
-/** A task's diff, read-only, in the side viewer: the whole branch against its base (default), one turn (checkpoint to checkpoint, with Undo turn), or one commit. */
+/** A task's diff, read-only, in the side viewer: the whole branch against a base (default: where it started; any local or remote branch can be picked), only the uncommitted work, one turn (checkpoint to checkpoint, with Undo turn), or one commit. */
 export function CodeDiff({ id, title }: { id: string; title?: string }) {
   const { toast } = useApp()
   const [mode, setMode] = useState<Mode>('branch')
   const [sheet, setSheet] = useState(false)
-  const [rev, setRev] = useState(0) // bumped after a commit so the branch diff is read again
+  const [rev, setRev] = useState(0) // bumped after a commit or Refresh so the branch diff is read again
   const [turn, setTurn] = useState<number | null>(null)
   const [commit, setCommit] = useState<string | null>(null)
+  const [base, setBase] = useState('') // '' = the base the task started from
+  const [refs, setRefs] = useState<string[]>([])
+  const [wrap, setWrap] = usePref<'on' | 'off'>('boathouse.diff.wrap', 'off', ['on', 'off'])
+  const [ws, setWs] = usePref<'on' | 'off'>('boathouse.diff.ignoreWs', 'off', ['on', 'off'])
+  const [ctxN, setCtxN] = usePref<'3' | '10' | '25' | '100'>('boathouse.diff.context', '3', ['3', '10', '25', '100'])
+  const [cb, setCb] = usePref<'on' | 'off'>('boathouse.diff.colorblind', 'off', ['on', 'off'])
+  const [hideT, setHideT] = usePref<'on' | 'off'>('boathouse.diff.hideTests', 'off', ['on', 'off'])
+  const ht: HT = { hideTests: hideT === 'on', setHideTests: (v) => setHideT(v ? 'on' : 'off') }
+  useEffect(() => { if (mode === 'branch' && refs.length === 0) void codeApi.refs(id).then((r) => setRefs(r.refs), () => {}) }, [mode, id, refs.length])
+  const opts = { ws: ws === 'on', ctx: ctxN === '3' ? undefined : Number(ctxN) }
+  const git = mode === 'branch' || mode === 'worktree'
   return (
-    <div className="code-page cd" aria-label="Diff">
+    <div className={`code-page cd${wrap === 'on' ? ' cd-wrap' : ''}${cb === 'on' ? ' cd-cb' : ''}`} aria-label="Diff">
       <div className="cd-bar">
-        <Segmented label="Show" value={mode} options={[{ value: 'branch', label: 'Branch' }, { value: 'turn', label: 'Turn' }, { value: 'commits', label: 'Commits' }]} onChange={(m) => setMode(m as Mode)} />
-        {title !== undefined && <><span className="grow" /><Button size="sm" variant="secondary" icon="branch" data-testid="cd-commit" onClick={() => setSheet(true)}>Commit…</Button></>}
+        <Segmented label="Show" value={mode} options={[{ value: 'branch', label: 'Branch' }, { value: 'worktree', label: 'Uncommitted' }, { value: 'turn', label: 'Turn' }, { value: 'commits', label: 'Commits' }]} onChange={(m) => setMode(m as Mode)} />
+        {mode === 'branch' && refs.length > 0 && <Pick label="Compare against" value={base} options={[{ value: '', label: 'Task base' }, ...refs.map((r) => ({ value: r, label: r }))]} onChange={setBase} />}
+        <span className="grow" />
+        {git && <Button size="sm" variant="ghost" icon="redo" aria-label="Refresh diff" tip="Refresh" onClick={() => setRev((r) => r + 1)} />}
+        {title !== undefined && <Button size="sm" variant="secondary" icon="branch" data-testid="cd-commit" onClick={() => setSheet(true)}>Commit…</Button>}
+      </div>
+      <div className="cd-bar cd-opts" role="group" aria-label="Diff options">
+        <Checkbox label="Wrap lines" checked={wrap === 'on'} onChange={(v) => setWrap(v ? 'on' : 'off')} />
+        <Checkbox label="Hide whitespace" checked={ws === 'on'} onChange={(v) => setWs(v ? 'on' : 'off')} />
+        <Checkbox label="Hide test files" checked={ht.hideTests} onChange={ht.setHideTests} />
+        <Checkbox label="Colour-blind colours" checked={cb === 'on'} onChange={(v) => setCb(v ? 'on' : 'off')} />
+        {git && <Select label="Context lines" value={ctxN} options={[{ value: '3', label: '3 lines' }, { value: '10', label: '10 lines' }, { value: '25', label: '25 lines' }, { value: '100', label: '100 lines' }]} onChange={(v) => setCtxN(v as typeof ctxN)} />}
       </div>
       {sheet && title !== undefined && <CommitSheet id={id} title={title} onClose={() => setSheet(false)} onDone={(text) => { toast(text); setRev((r) => r + 1); emit('code:update', { sessionId: id }) }} />}
-      {mode === 'branch' && <View k={`b:${id}:${rev}`} load={() => codeApi.diff(id)} />}
-      {mode === 'turn' && <TurnPane id={id} turn={turn} setTurn={setTurn} />}
-      {mode === 'commits' && <CommitsPane id={id} commit={commit} setCommit={setCommit} />}
+      {mode === 'branch' && <View sid={id} {...ht} k={`b:${id}:${rev}:${base}:${ws}:${ctxN}`} load={() => codeApi.diff(id, { ...(base ? { base } : {}), ...opts })} />}
+      {mode === 'worktree' && <View sid={id} {...ht} k={`w:${id}:${rev}:${ws}:${ctxN}`} load={() => codeApi.diff(id, { scope: 'worktree', ...opts })} empty="No uncommitted changes." />}
+      {mode === 'turn' && <TurnPane id={id} turn={turn} setTurn={setTurn} ht={ht} />}
+      {mode === 'commits' && <CommitsPane id={id} commit={commit} setCommit={setCommit} ht={ht} />}
     </div>
   )
 }
