@@ -1,3 +1,4 @@
+import { createSocket } from 'node:dgram'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -140,4 +141,23 @@ test('an HTML file opens as a styled page; point at sends the element and its fi
   await shot('source')
   await page.getByRole('button', { name: 'View page' }).click()
   await expect(page.locator('.web-source')).toHaveCount(0)
+})
+
+test('a file page with no internet cannot send UDP through WebRTC (STUN/TURN bypass the CSP and webRequest)', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  const call = api(env)
+  await page.locator('.rail').waitFor()
+  const bot = ((await call('GET', '/api/agents')) as { id: string; name: string }[])[0]!
+  await call('POST', '/api/files', { agentId: bot.id, name: 'rtc-page.html', text: '<!doctype html><title>rtc</title><p>x</p>' })
+  let got = 0
+  const udp = createSocket('udp4'); udp.on('message', () => { got++ }); await new Promise<void>((r) => udp.bind(0, '127.0.0.1', r))
+  const port = udp.address().port
+  const lib = await openLibraryTab(page, bot.name)
+  await lib.locator('.lib-card', { has: page.locator('.lib-card-name', { hasText: /^rtc-page\.html$/ }) }).getByRole('button').first().dblclick()
+  await expect.poll(() => guestOf(env, 'tabspage://'), { timeout: 20_000 }).not.toBeNull()
+  const g = (await guestOf(env, 'tabspage://'))!
+  await inGuest(env, g, `(()=>{const c=new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:${port}',username:'u',credential:'c'}]});c.createDataChannel('d');c.createOffer().then((o)=>c.setLocalDescription(o))})()`).catch(() => {})
+  await page.waitForTimeout(4000)
+  udp.close()
+  expect(got, 'no datagram left the page').toBe(0)
 })

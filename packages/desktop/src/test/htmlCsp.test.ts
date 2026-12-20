@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FILE_LINK_MAX, NET_ALLOW_MAX, fileLinkPrompt, isPageHash, mayServe, pageRequestVerdict, stillNet, pageCsp, typeOf, withNetAllowed } from '../shared/htmlPage'
+import { readFileSync } from 'node:fs'
+import { LINK_COOLDOWN_MS, linkCooledDown, pageWebRtcPolicy, FILE_LINK_MAX, NET_ALLOW_MAX, fileLinkPrompt, isPageHash, mayServe, pageRequestVerdict, stillNet, pageCsp, typeOf, withNetAllowed } from '../shared/htmlPage'
 import { SNIPPET_CSP, MAX_SNIPPET, MAX_SNIPPET_TOTAL, parseSnippetUrl, registerSnippet, snippetHtml } from '../main/canvas'
 
 const directives = (csp: string): Map<string, string[]> => new Map(csp.split(';').map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map((d) => [d[0]!, d.slice(1)] as const))
@@ -96,4 +97,23 @@ test('previews kept in main are capped in total bytes, newest kept', () => {
   const urls = Array.from({ length: n }, (_, i) => registerSnippet(`${i}${each}`)!)
   assert.equal(snippetHtml(parseSnippetUrl(urls[0]!)!), undefined)
   assert.ok(snippetHtml(parseSnippetUrl(urls[n - 1]!)!))
+})
+
+test('webrtc policy: a file page gets no UDP unless the owner gave it the internet', () => {
+  assert.equal(pageWebRtcPolicy(false), 'disable_non_proxied_udp')
+  assert.equal(pageWebRtcPolicy(true), 'default_public_interface_only')
+})
+test('after a cancel a file page may not re-prompt until the cooldown ends', () => {
+  assert.equal(linkCooledDown(undefined, 5), true)
+  assert.equal(linkCooledDown(1000, 1000 + LINK_COOLDOWN_MS - 1), false)
+  assert.equal(linkCooledDown(1000, 1000 + LINK_COOLDOWN_MS), true)
+})
+test('wiring: the page code actually calls the guards (removing a call fails here)', () => {
+  const src = (f: string) => readFileSync(new URL(`../main/${f}`, import.meta.url), 'utf8')
+  const pages = src('htmlPages.ts'), web = src('web.ts'), dlg = src('pageDialogs.ts')
+  for (const fn of ['pageRequestVerdict(', 'mayServe(', 'stillNet(', 'pageWebRtcPolicy(']) assert.ok(pages.includes(fn), `htmlPages.ts calls ${fn}`)
+  assert.match(pages, /onBeforeRequest/)
+  assert.match(web, /file \? pageWebRtcPolicy\(false\)/)
+  assert.match(dlg, /linkCooledDown\(cancelled\.get/)
+  assert.match(dlg, /cancelled\.set/)
 })
