@@ -9,7 +9,7 @@
     "build:sck": "node scripts/build-sck.mjs",
     "build": "node scripts/build-sck.mjs && node scripts/build-canvas-kit.mjs && electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "tsx --tsconfig tsconfig.web.json --test src/test/*.test.ts src/main/*.test.ts src/renderer/src/lib/talk/*.test.ts",
+    "test": "tsx --tsconfig tsconfig.web.json --experimental-test-module-mocks --test src/test/*.test.ts src/main/*.test.ts src/renderer/src/lib/talk/*.test.ts",
     "e2e": "node scripts/build-canvas-kit.mjs && electron-vite build && playwright test -c e2e/playwright.config.ts",
     "test:quarantine": "node scripts/build-canvas-kit.mjs && electron-vite build && QUARANTINE=1 playwright test -c e2e/playwright.config.ts",
     "e2e:smoke": "node scripts/build-canvas-kit.mjs && electron-vite build && playwright test -c e2e/playwright.config.ts --project smoke",

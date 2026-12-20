@@ -424,7 +424,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
         }
         case 'take_owner_tab': {
           if (!s.l.desktop) return "The owner's tabs are in the app, and this browser is not running there."
-          const r = await relayOf(ctx).call(id, 'Boathouse.takeTab', { ownerTab: tabId }) as { targetId: string; site: string; title: string; url: string }
+          const r = await relayOf(ctx).call(id, 'Boathouse.takeTab', { ownerTab: tabId, site }) as { targetId: string; site: string; title: string; url: string }
           s.current = r.targetId; s.snap = undefined; B.touch(s, r.targetId)
           claim(ctx, id, r.targetId)
           ctx.audit.log('browser_takeover', id, { agentId: id, event: 'taken', site: r.site })
