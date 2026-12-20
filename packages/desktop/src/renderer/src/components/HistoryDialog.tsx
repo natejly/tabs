@@ -1,10 +1,11 @@
+import { dateClock } from '../lib/timeFormat'
 import { useEffect, useState } from 'react'
 import type { OwnerSite } from '@boathouse/protocol'
 import { Button, Modal } from '../ui'
 import { openWebTab } from '../lib/webTab'
 import { on } from '../lib/bus'
 
-const when = (at: number): string => (at ? new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
+const when = (at: number): string => (at ? dateClock(at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 
 /** The History page (⌘Y, History > Show Full History): every page the owner visited here, newest first, with search, delete and Clear. A row opens as a new Browser tab for `botId`. */
 export function HistoryDialog({ botId }: { botId?: string }) {
