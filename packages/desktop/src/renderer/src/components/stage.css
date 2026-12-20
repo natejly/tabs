@@ -115,10 +115,13 @@
 .web-load.on { background: linear-gradient(90deg, transparent, var(--bot-strong, var(--text-2)), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: web-load 1.1s linear infinite; }
 @keyframes web-load { from { background-position: -40% 0; } to { background-position: 140% 0; } }
 @media (prefers-reduced-motion: reduce) { .web-load.on { animation: none; background: var(--bot-strong, var(--text-2)); opacity: .5; } }
-.web-offer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: var(--fs-2); }
-.web-offer-copy { display: flex; flex-direction: column; min-width: 0; }
-.web-offer-act { flex: none; display: flex; gap: var(--s-2); }
+.infobar { flex: none; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 12px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: var(--fs-2); } /* Chrome: 56 tall, 20 px icon, 12 px gaps */
+.infobar-icon { flex: none; display: flex; color: var(--text-3); }
+.infobar-copy { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.infobar-act { flex: none; display: flex; gap: var(--s-2); }
 .web-find { position: absolute; top: 44px; right: 12px; z-index: 5; display: flex; align-items: center; gap: var(--s-1); padding: 4px 6px 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--material-overlay, var(--surface-2)); backdrop-filter: blur(var(--material-overlay-blur, 0px)) saturate(var(--material-overlay-saturate, 1)); box-shadow: var(--shadow-2); animation: web-find-in 120ms ease-out; }
+/* Dodge: the bar hops to the other side when it would cover the current match. */
+.web-find.left { right: auto; left: 12px; }
 @keyframes web-find-in { from { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .web-find { animation: none; } }
 .web-find .hint { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
@@ -302,8 +305,10 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .web-stage-device .web-view { flex: none; }
 .web-device-grip { position: absolute; width: 12px; height: 12px; cursor: nwse-resize; background: var(--border); border-radius: 3px; }
 /* Link status bubble (Chrome): bottom-left of the page, hops right when the pointer reaches it. */
-.web-bubble { position: absolute; left: 0; bottom: 0; max-width: 50%; padding: 3px 8px; border: 1px solid var(--border); border-left: 0; border-bottom: 0; border-radius: 0 6px 0 0; background: var(--surface); color: var(--text-2); font-size: var(--fs-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 2; }
+.web-bubble { position: absolute; left: 0; bottom: 0; max-width: 33%; transition: max-width 120ms ease-out; padding: 3px 8px; border: 1px solid var(--border); border-left: 0; border-bottom: 0; border-radius: 0 6px 0 0; background: var(--surface); color: var(--text-2); font-size: var(--fs-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 2; }
+.web-bubble.wide { max-width: 100%; }
 .web-bubble.right { left: auto; right: 0; border: 1px solid var(--border); border-right: 0; border-bottom: 0; border-radius: 6px 0 0 0; }
+.web-toast { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); max-width: 80%; padding: 8px 16px; border-radius: 999px; background: var(--text); color: var(--bg); font-size: var(--fs-2); box-shadow: var(--shadow-2, 0 2px 8px rgb(0 0 0 / .25)); z-index: 3; pointer-events: none; } /* Chrome's inverse pill under the toolbar */
 html.glass .web-bubble { background: var(--material-chrome); }
 /* Annotate (P62): marks over the page, and the tool bar. The bar uses the shared glass panel (g-panel) when Liquid Glass is on. */
 .pick-hit.set { outline-style: solid; background: color-mix(in srgb, var(--info) 8%, transparent); }
@@ -317,3 +322,6 @@ html.glass .web-bubble { background: var(--material-chrome); }
 .secret-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-2); }
 .secret-chips .page-chip { gap: var(--s-1); padding: 0 var(--s-1); }
 .secret-chips input { min-width: 0; width: 12ch; background: transparent; border: 0; color: inherit; font: inherit; }
+
+/* A file outside the session folder, read-only (Markdown file link menu). */
+.outside-file { max-height: 60vh; overflow: auto; margin: 0; padding: var(--space-3, 12px); font: var(--font-mono-size, 12px)/1.5 var(--font-mono, ui-monospace, monospace); white-space: pre; background: var(--surface-sunken, var(--surface)); border-radius: var(--radius-md, 8px); }
