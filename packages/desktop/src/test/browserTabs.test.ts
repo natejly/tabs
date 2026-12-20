@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ownerLine, isHeldTab, groupTabs, activeOf, foldSteps, lit, moveTab, nudgeTab, planTabDrop, pickActive, presentTense, wantsFromStep, rememberActive, rememberSplit, splitOf, rememberLayout, layoutFor, resetBrowserTabs, sortByOrder, stepTab, stripTabs, visibleFor } from '../renderer/src/lib/browserTabs'
+import { ownerLine, isHeldTab, groupTabs, activeOf, foldSteps, lit, moveTab, nudgeTab, planTabDrop, pickActive, presentTense, wantsFromStep, rememberActive, rememberSplit, splitOf, rememberLayout, layoutFor, resetBrowserTabs, sortByOrder, stepTab, stripTabs, tabsToClose, visibleFor } from '../renderer/src/lib/browserTabs'
 import type { StageItem } from '../renderer/src/lib/stage'
 
 const it = (id: string, kind: string, botId: string): StageItem => ({ id, kind, botId, ref: id, title: id })
@@ -118,4 +118,11 @@ test('owner tabs are per Bot: switching swaps them; owner first, hover line says
   assert.equal(ownerLine(it('w1', 'web', 'a')), 'In your browser')
   assert.equal(ownerLine(it('p1', 'botweb', 'a'), 'Schoolwork'), "In Schoolwork's browser")
   assert.equal(ownerLine(it('d', 'pane', 'a'), 'Schoolwork'), undefined)
+})
+
+test('tabsToClose picks the others or the tabs to the right', () => {
+  const ids = ['a', 'b', 'c', 'd']
+  assert.deepEqual(tabsToClose(ids, 'b', 'others'), ['a', 'c', 'd'])
+  assert.deepEqual(tabsToClose(ids, 'b', 'right'), ['c', 'd'])
+  assert.deepEqual(tabsToClose(ids, 'z', 'right'), [])
 })
