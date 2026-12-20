@@ -90,3 +90,10 @@ test('per-tool cap counts rounds, not parallel calls: 12 rounds of 5 distinct re
   for (let r = 0; r < STUCK.capHalt && !halted; r++) halted = u.plan([c(`file_read:${r}`)]).halt
   assert.deepEqual(halted, { kind: 'per_tool_cap', tool: 'file_read' })
 })
+
+test('per-tool cap scales with the round limit: one tool used every round of a 200-round run is not halted at 60', () => {
+  const t = new StuckTracker()
+  let haltAt = 0
+  for (let i = 1; i <= 199 && !haltAt; i++) if (t.plan([c(`browser:${i}`)], 200).halt) haltAt = i
+  assert.equal(haltAt, 0)
+})
