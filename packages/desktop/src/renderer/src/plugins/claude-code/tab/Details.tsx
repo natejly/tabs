@@ -24,6 +24,7 @@ import { isActive } from '../sessions/active'
 import { useEndSessions } from '../sessions/EndSessions'
 import { isClaude, taskLive } from './claude'
 import { Tasks } from './Tasks'
+import { PullRequests } from './PullRequests'
 import { GoalSection } from './GoalSection'
 import { AutomationsSection } from './AutomationsSection'
 import './details.css'
@@ -179,6 +180,8 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
             {note && <p className={`dp-note${note.ok ? '' : ' bad'}`} role="status" data-testid="dp-note">{note.text}</p>}
           </Section>
         )}
+
+        {showVc && <Section label="pull-requests" title="Pull requests"><PullRequests s={s} /></Section>}
 
         {isClaude(s) && <CcUsage s={s} />}
         {s.engine === 'codex' && <CodexUsage s={s} />}

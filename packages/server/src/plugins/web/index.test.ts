@@ -103,7 +103,7 @@ test('fetchPage reads text from an allowed address and strips html', async () =>
   await new Promise((r) => srv.once('listening', r))
   const port = (srv.address() as { port: number }).port
   try {
-    assert.equal(await fetchPage(`http://good.test:${port}/`, { resolve: async () => [{ address: '127.0.0.1', family: 4 }], allowPrivateForTest: true }), 'Hello World & co')
+    assert.equal(await fetchPage(`http://good.test:${port}/`, { resolve: async () => [{ address: '127.0.0.1', family: 4 }], allowPrivateForTest: true }), 'Hello\n\nWorld & co')
   } finally { srv.close() }
 })
 
@@ -236,3 +236,26 @@ test('fetchPage: a literal "--- page N ---" line ending a PDF page does not shif
   assert.match(await fetchPage(u, { ...local, pages: [4, 4] }), /--- page 4 ---\n\nfour/)
   assert.match(await fetchPage(u, local), /--- page 4 ---\n\nfour/)
 }))
+
+test('htmlToText keeps links, block lines and numeric entities', () => {
+  assert.equal(htmlToText('<p>Read <a href="https://x.test/a">the docs</a></p><pre>a\nb</pre><p>it&#8217;s &#x41; &mdash; ok</p>'), 'Read the docs (https://x.test/a)\n\na\nb\n\nit’s A — ok')
+})
+
+test('fetchPage: a page cut at 1 MB drops the unclosed script and says so; the charset is honoured', async () => {
+  const o = { resolve: async () => [{ address: '127.0.0.1', family: 4 }], allowPrivateForTest: true }
+  await serve('text/html', '<p>hello</p><script>' + 'x'.repeat(1_100_000), async (u) => {
+    const t = await fetchPage(u, o)
+    assert.match(t, /^hello\n\[The page was cut at 1 MB/)
+    assert.ok(!t.includes('xxxx'))
+  })
+  await serve('text/html; charset=iso-8859-1', Buffer.from('caf\xe9', 'latin1'), async (u) => assert.equal(await fetchPage(u, o), 'café'))
+})
+
+test('braveSearch gives up after its own timeout, not only the turn signal', async () => {
+  let sig: AbortSignal | undefined
+  await braveSearch('q', 'k', (async (_u: string, init: any) => { sig = init.signal; return new Response('{}') }) as unknown as typeof fetch, new AbortController().signal)
+  assert.ok(sig && !sig.aborted)
+  const ac = new AbortController(); ac.abort()
+  await braveSearch('q', 'k', (async (_u: string, init: any) => { sig = init.signal; return new Response('{}') }) as unknown as typeof fetch, ac.signal)
+  assert.ok(sig!.aborted)
+})

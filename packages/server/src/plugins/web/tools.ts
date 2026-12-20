@@ -89,14 +89,32 @@ export function privateDnsBlocked(host: string, addrs: { address: string }[], al
   return true
 }
 
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', mdash: '\u2014', ndash: '\u2013', hellip: '\u2026', rsquo: '\u2019', lsquo: '\u2018', rdquo: '\u201d', ldquo: '\u201c', copy: '\u00a9', middot: '\u00b7' }
+const codePoint = (n: number, raw: string): string => { try { return String.fromCodePoint(n) } catch { return raw } }
+/** Page text with its structure kept: links as "text (url)", one line per block, `&#8217;` and the common named entities decoded. */
 export function htmlToText(h: string): string {
-  const ent: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' }
   return h
     .replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (e) => ent[e]!)
+    .replace(/<a\s[^>]*?href\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi, (_m, d: string | undefined, sq: string | undefined, t: string) => {
+      const href = (d ?? sq ?? '').trim(), label = t.replace(/<[^>]+>/g, '').trim()
+      return href && !/^(#|javascript:|mailto:)/i.test(href) && href !== label ? `${label} (${href})` : label
+    })
+    .replace(/<pre\b[^>]*>[\s\S]*?<\/pre>/gi, (m) => m.replace(/\n/g, '\u0001')) // a code block keeps its lines
     .replace(/\s+/g, ' ')
+    .replace(/<\/?(?:p|div|br|li|ul|ol|tr|table|pre|blockquote|h[1-6]|section|article|header|footer|nav|hr)\b[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (m, d: string, x: string, n: string) => d ? codePoint(+d, m) : x ? codePoint(parseInt(x, 16), m) : NAMED[n!.toLowerCase()] ?? m)
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/\u0001/g, '\n')
     .trim()
+}
+
+/** Text of a response body: the Content-Type charset, else an HTML `<meta charset>`, else UTF-8 (an unknown label also falls back). */
+export function decodeBody(body: Buffer, type: string): string {
+  const label = /charset\s*=\s*"?([\w.:-]+)/i.exec(type)?.[1] ?? (/html/i.test(type) ? /<meta[^>]+charset\s*=\s*["']?([\w.:-]+)/i.exec(body.subarray(0, 2048).toString('latin1'))?.[1] : undefined)
+  try { return new TextDecoder(label ?? 'utf-8').decode(body) } catch { return body.toString('utf8') }
 }
 
 interface FetchOpts {
@@ -163,8 +181,9 @@ export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string>
       return pdfText(res.body, sig, stopped, o.pages)
     }
     if (!/^(text\/|application\/(json|xml|xhtml))/i.test(type)) throw new Error(`Can't read this kind of content (${type.split(';')[0]})`)
-    const text = res.body.toString('utf8')
-    const all = /html/i.test(type) ? htmlToText(text) : text
+    let text = decodeBody(res.body, type)
+    if (res.cut) text = text.replace(/<(script|style|noscript)\b(?![\s\S]*<\/\1>)[\s\S]*$/i, '').replace(/<[^>]*$/, '') // an unclosed script/style or half a tag at the cut is not text
+    const all = (/html/i.test(type) ? htmlToText(text) : text) + (res.cut ? '\n[The page was cut at 1 MB; the rest was not read.]' : '')
     const from = o.offset ?? 0, to = from + MAX_CHARS
     if (from > 0 && from >= all.length) return `[offset ${from} is past the end of the page (${all.length} characters).]`
     return all.slice(from, to) + (all.length > to ? `\n[truncated: showing characters ${from}-${to} of ${all.length}. Call again with offset=${to} for more.]` : '') + (o.pages ? '\n\n[page and pages only apply to PDFs; this is not a PDF.]' : '')
@@ -198,8 +217,9 @@ async function pdfText(body: Buffer, sig: AbortSignal, stopped: () => Error, wan
   } finally { sig.removeEventListener('abort', onAbort); abort.catch(() => {}) }
 }
 
+const SEARCH_TIMEOUT_MS = 20_000
 export async function braveSearch(query: string, key: string, f: typeof fetch = fetch, signal?: AbortSignal): Promise<string> {
-  const res = await f(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=8`, { signal, headers: { 'X-Subscription-Token': key, accept: 'application/json' } })
+  const res = await f(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=8`, { signal: AbortSignal.any([AbortSignal.timeout(SEARCH_TIMEOUT_MS), ...(signal ? [signal] : [])]), headers: { 'X-Subscription-Token': key, accept: 'application/json' } })
   if (!res.ok) throw new Error(`Search failed (error ${res.status})`)
   const j = (await res.json()) as { web?: { results?: { title: string; url: string; description?: string }[] } }
   const rs = j.web?.results ?? []
