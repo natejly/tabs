@@ -5,10 +5,13 @@ import { z } from 'zod'
 import { denyNonApp } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { askCard, askHandlers, denyTool, makeHost, onTurnDone, ownsThread, workflowTools } from './agent.js'
 import { Engine } from './engine.js'
 import { Loader } from './loader.js'
+import { rowsOf, makeStore } from './store.js'
+import { botTools, hooks } from './tools.js'
 
 interface State { engine: Engine; loader: Loader }
 const states = new CtxWeakMap<State>()
@@ -19,6 +22,10 @@ export const folderOf = (ctx: Ctx): string => process.env.BOATHOUSE_WORKFLOWS ||
 
 const startIn = z.object({ workflow: z.string().min(1).max(64), version: z.string().max(64).optional(), input: z.unknown().optional() })
 const signalIn = z.object({ name: z.string().min(1).max(100), value: z.unknown().optional() })
+const addressIn = z.union([z.object({ runId: z.string().min(1), wait: z.string().min(1).max(100) }), z.object({ workflow: z.string().min(1).max(64), channel: z.string().min(1).max(64) })])
+const sendIn = z.object({ address: addressIn, value: z.unknown().optional(), ttl: z.union([z.number(), z.string()]).optional() })
+const signalAllIn = z.object({ channel: z.string().min(1).max(64), workflow: z.string().max(64).optional(), value: z.unknown().optional() })
+const storeIn = z.object({ key: z.string().min(1).max(200), value: z.unknown() })
 const answerIn = z.object({ name: z.string().min(1).max(100), choice: z.string().max(500).nullable() })
 
 /** Full app clients only: a Bot has no route to these, so only the owner starts, answers or cancels runs. */
@@ -44,14 +51,14 @@ const plugin: PluginManifest = {
   icon: 'list',
   version: '1.0.0',
   description: 'Durable TypeScript workflows (Labs): journaled steps that replay after a restart',
-  tools: workflowTools,
+  tools: [...workflowTools, ...botTools],
   hot: workflowTools.map((t) => t.name), // offered only in a workflow step's own thread (`when`)
   outbound: [],
   hidden: true,
   suggestable: false,
   defaultEnabled: false,
   alwaysOn: true,
-  collections: ['workflow_runs', 'workflow_journal'],
+  collections: ['workflow_runs', 'workflow_journal', 'workflow_store', 'workflow_signals'],
   widgets: { 'workflows.ask': askCard },
   ownsSession: (ctx, sid) => ownsThread(ctx, sid),
   denyTool: (ctx, t, def) => denyTool(ctx, t.mSessionId, def, t.agent.id),
@@ -61,6 +68,7 @@ const plugin: PluginManifest = {
     const loader = new Loader(folderOf(ctx))
     const engine = new Engine(ctx, makeHost(ctx), loader, () => on(ctx))
     states.set(ctx, { engine, loader })
+    hooks.engine = (c) => st(c).engine
     askHandlers.answer = (c, d, choice) => { st(c).engine.answer(d.runId, d.name, choice); return choice === null ? 'You withdrew the question' : `You answered: ${choice}` }
     loader.onChange = () => { void engine.tick() }
     void sync(ctx)
@@ -81,6 +89,16 @@ const plugin: PluginManifest = {
     app.post('/api/workflows/runs/:id/cancel', own((c) => st(ctx).engine.cancel(id(c), 'You cancelled the run')))
     app.post('/api/workflows/runs/:id/resume', own((c) => st(ctx).engine.resume(id(c))))
     app.post('/api/workflows/runs/:id/signal', own(async (c) => { const b = signalIn.parse(await body(c)); return st(ctx).engine.signal(id(c), b.name, b.value) }))
+    app.post('/api/workflows/signal', own(async (c) => { const b = sendIn.parse(await body(c)); return { result: st(ctx).engine.send(b.address, b.value, { ttl: b.ttl }) } }))
+    app.post('/api/workflows/signal-all', own(async (c) => { const b = signalAllIn.parse(await body(c)); return { woke: st(ctx).engine.signalAll({ channel: b.channel, ...(b.workflow ? { workflow: b.workflow } : {}) }, b.value) } }))
+    app.get('/api/workflows/signals', own(() => st(ctx).engine.buffered()))
+    app.get('/api/workflows/store', own((c) => {
+      const key = c.req.query('key')
+      if (key !== undefined) { const r = makeStore(ctx).get(key); if (r._tag === 'None') throw new HttpError(404, 'No such key'); return { key, value: r.value } }
+      return rowsOf(ctx, c.req.query('prefix') ?? '')
+    }))
+    app.post('/api/workflows/store', own(async (c) => { const b = storeIn.parse(await body(c)); makeStore(ctx).set(b.key, b.value); return { ok: true } }))
+    app.delete('/api/workflows/store', own((c) => ({ deleted: makeStore(ctx).delete(c.req.query('key') ?? '') })))
     app.post('/api/workflows/runs/:id/answer', own(async (c) => { const b = answerIn.parse(await body(c)); return st(ctx).engine.answer(id(c), b.name, b.choice) }))
   },
 }
