@@ -116,6 +116,8 @@ public struct CodeSessionRow: Codable, Equatable, Identifiable, Sendable {
     public var createdAt: Double?
     public var branch: String?
     public var model: String?
+    /// Set on a session another linked Tabs server owns: this server relays to it (`id` = that server's id).
+    public var peer: CodePeerRef?
     /// Something to stop or answer: it has a process or is queued.
     public var isActive: Bool { live || state == "queued" || state == "running" || state == "waiting" }
     public var stateLabel: String {
@@ -131,6 +133,7 @@ public struct CodeSessionRow: Codable, Equatable, Identifiable, Sendable {
     }
     public var canSend: Bool { live }
 }
+public struct CodePeerRef: Codable, Equatable, Sendable { public var id: String; public var label: String?; public var online: Bool? }
 public struct CodeSendBody: Codable, Equatable, Sendable { public var text: String; public init(text: String) { self.text = text } }
 
 /// A crew mission (GET /api/missions). Owner only on the server.
