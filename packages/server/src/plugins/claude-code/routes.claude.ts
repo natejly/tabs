@@ -21,6 +21,7 @@ import { addEvent, repoOf, sessions, type Rec } from './store.js'
 import { childEnv } from './term.js'
 import { readImage } from './toolimages.js'
 import { readMedia } from './sendmedia.js'
+import { workflowScript } from './workflowscript.js'
 
 /**
  * Claude Code's own session surfaces (codeClaude.ts): mid-session controls, discovery, MCP elicitation answers, the setup view (memory, hooks, rules, agents),
@@ -99,6 +100,13 @@ export function claudeRoutes(app: Hono, ctx: Ctx): void {
     let text = ''
     try { const st = fs.statSync(f); const fd = fs.openSync(f, 'r'); try { const n = Math.min(st.size, 200_000); const b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, st.size - n); text = b.toString() } finally { fs.closeSync(fd) } } catch { /* no log */ }
     return c.json({ text, on: !!s.cc?.debug })
+  })
+  // A workflow's script (the Workflow call's own, or the file Claude Code kept): the transcript block's "Script".
+  app.get('/api/claude-code/sessions/:id/workflow-script', (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const r = workflowScript(ctx, get(c.req.param('id')), c.req.query('task') ?? '')
+    if (!r) throw new HttpError(404, 'No script for this workflow')
+    return c.json(r)
   })
   app.get('/api/claude-code/sessions/:id/tool-images/:name', (c) => {
     const no = ownerOrPhone(ctx, c); if (no) return no

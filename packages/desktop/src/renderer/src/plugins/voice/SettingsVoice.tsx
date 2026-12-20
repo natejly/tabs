@@ -1,9 +1,11 @@
-import { VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, type ExistingModel, type LocalWhisperStatus, type TranscriptionInfo, type VoiceDevice, type VoiceIdleUnload } from '@boathouse/protocol'
+import { NATURAL_WPM, TALK_SILENCE_MAX, TALK_SILENCE_MIN, TALK_WPM_MAX, TALK_WPM_MIN, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, type AppleSpeechPrefs, type ExistingModel, type LocalWhisperStatus, type TalkListen, type TranscriptionInfo, type VoiceDevice, type VoiceIdleUnload } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, existingWhisperModels, linkWhisperModel, removeWhisperModel, setWhisperModel, transcriptionInfo, transcriptionLocal, unloadWhisper } from '../../api'
+import { Placed } from '../../components/PluginSurfaces'
 import { TranscriberFields } from '../../components/TranscriberFields'
 import { useApp } from '../../context'
 import { dictateLabel } from '../../lib/dictation'
+import { showToast } from '../../lib/toast'
 import { Sec, type Save } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
 import { Button, Select, Switch } from '../../ui'
@@ -11,6 +13,8 @@ import { Button, Select, Switch } from '../../ui'
 const IDLE_LABELS: Record<VoiceIdleUnload, string> = { never: 'Never', now: 'Immediately', '2m': 'After 2 minutes', '5m': 'After 5 minutes', '10m': 'After 10 minutes', '15m': 'After 15 minutes', '1h': 'After 1 hour' }
 const DEVICE_LABELS: Record<VoiceDevice, string> = { auto: 'Auto (GPU, then CPU)', gpu: 'GPU', cpu: 'CPU' }
 type Filter = 'all' | 'en' | 'multi'
+const WPMS = [120, 140, NATURAL_WPM, 180, 200, TALK_WPM_MAX].filter((w) => w >= TALK_WPM_MIN)
+const PAUSES = [400, 500, 700, 1000, 1500, TALK_SILENCE_MAX].filter((w) => w >= TALK_SILENCE_MIN)
 
 /** Settings > Voice: dictation language and streaming, the local speech models (download, use, link a file already on disk, remove), and how recognition runs (GPU or CPU, idle unload). */
 export function VoicePage({ save }: { save: Save }) {
@@ -21,6 +25,18 @@ export function VoicePage({ save }: { save: Save }) {
   const [filter, setFilter] = useState<Filter>(settings.voiceLanguage === 'auto' || settings.voiceLanguage === 'en' ? 'all' : 'multi')
   const [linkId, setLinkId] = useState('base')
   const [linkPath, setLinkPath] = useState('')
+  // Apple's on-device recogniser (macOS 26+): only offered when the helper lists locales.
+  const apple = window.desktop?.appleSpeech
+  const [aPrefs, setAPrefs] = useState<AppleSpeechPrefs | null>(null)
+  const [aLocales, setALocales] = useState<string[]>([])
+  const [aBusy, setABusy] = useState(false)
+  useEffect(() => { if (!apple) return; void apple.getSettings().then(setAPrefs).catch(() => {}); void apple.available().then(setALocales).catch(() => {}) }, [apple])
+  const appleOn = !!aPrefs?.on && aLocales.length > 0
+  const pickEngine = (v: string) => {
+    const on = v === 'apple'
+    void apple?.setSettings({ on }).then(setAPrefs)
+    if (!on) void api.setCapability('transcriber', v).then(refresh).catch((e) => setErr(errText(e)))
+  }
   const refresh = useCallback(() => { transcriptionInfo().then(setInfo).catch((e) => setErr(errText(e))); existingWhisperModels().then(setExisting).catch(() => setExisting([])) }, [])
   useEffect(() => { refresh(); window.addEventListener('focus', refresh); return () => window.removeEventListener('focus', refresh) }, [refresh])
   const local = info?.local
@@ -33,15 +49,24 @@ export function VoicePage({ save }: { save: Save }) {
   }, [local?.download, refresh])
   const act = async (fn: () => Promise<LocalWhisperStatus | unknown>) => { setErr(null); try { const r = await fn(); if (r && typeof r === 'object' && 'models' in r) setLocal(r as LocalWhisperStatus) } catch (e) { setErr(errText(e)) } refresh() }
   const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
+  const talk = window.desktop?.talk
+  const [voices, setVoices] = useState<{ name: string; lang: string }[]>([])
+  useEffect(() => { void talk?.listVoices().then(setVoices).catch(() => {}) }, [talk])
   const models = (local?.models ?? []).filter((m) => filter === 'all' || m.lang === filter)
 
   return (
     <>
       <Sec title="Dictation">
         <SettingRow setting="voice.transcribe-with" label="Transcribe with" desc={`Where your voice becomes text. Use the microphone in a message box or press ${dictateLabel(mac)}. Nothing is sent until you send it yourself.`}>
-          <Select label="Transcribe with" value={info?.transcriber.chosen ?? 'openai'} onChange={(v) => void api.setCapability('transcriber', v).then(refresh).catch((e) => setErr(errText(e)))}
-            options={[{ value: 'local', label: `This computer (whisper.cpp)${local?.ready ? '' : ' - not set up'}`, disabled: !local?.ready && info?.transcriber.chosen !== 'local' }, { value: 'openai', label: `OpenAI${info?.transcriber.openaiReady ? '' : ' - needs an OpenAI key'}`, disabled: !info?.transcriber.openaiReady && info?.transcriber.chosen !== 'openai' }]} />
+          <Select label="Transcribe with" value={appleOn ? 'apple' : (info?.transcriber.chosen ?? 'openai')} onChange={pickEngine}
+            options={[...(aLocales.length ? [{ value: 'apple', label: 'This Mac (Apple speech)' }] : []), { value: 'local', label: `This computer (whisper.cpp)${local?.ready ? '' : ' - not set up'}`, disabled: !local?.ready && info?.transcriber.chosen !== 'local' }, { value: 'openai', label: `OpenAI${info?.transcriber.openaiReady ? '' : ' - needs an OpenAI key'}`, disabled: !info?.transcriber.openaiReady && info?.transcriber.chosen !== 'openai' }]} />
         </SettingRow>
+        {appleOn && aPrefs && (
+          <SettingRow setting="voice.apple-locale" label="Apple speech language" desc="Follows the Language row below unless you pick one. The first use of a language downloads Apple's model.">
+            <Select label="Apple speech language" value={aPrefs.locale} onChange={(v) => void apple?.setSettings({ locale: v }).then(setAPrefs)} options={[{ value: '', label: 'Follow Language' }, ...aLocales.map((l) => ({ value: l, label: l }))]} />
+            <Button size="sm" disabled={aBusy} onClick={() => { setABusy(true); void apple!.prepare(aPrefs.locale || navigator.language).then((r) => showToast(r.ok ? `Apple speech is ready for ${r.value}.` : 'That language is not available. Pick another.', { id: 'apple-prepare' })).finally(() => setABusy(false)) }}>{aBusy ? 'Preparing' : 'Prepare'}</Button>
+          </SettingRow>
+        )}
         <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect hideModel />
         <SettingRow setting="voice.language" label="Language" desc="English-only models always use English. Pick a multilingual model for anything else.">
           <Select label="Language" value={settings.voiceLanguage} onChange={(v) => void save({ voiceLanguage: v })} options={VOICE_LANGUAGES.map(([value, label]) => ({ value, label }))} />
@@ -50,6 +75,26 @@ export function VoicePage({ save }: { save: Save }) {
           <Switch checked={settings.voiceStreaming} label="Streaming transcription" onChange={(v) => void save({ voiceStreaming: v })} />
         </SettingRow>
       </Sec>
+      {talk && (
+        <Sec title="Talk mode">
+          <SettingRow setting="voice.talk-listen" label="Talk mode listening" desc="Start a call with /talk or the command palette (Hands-free voice). Hands-free listens the whole call; push to talk opens the microphone only while you hold fn (or Control+Option+Space if Tabs cannot see fn).">
+            <Select label="Talk mode listening" value={settings.talkListen} onChange={(v) => void save({ talkListen: v as TalkListen })} options={[{ value: 'always', label: 'Hands-free' }, { value: 'ptt', label: 'Push to talk' }]} />
+            {settings.talkListen === 'ptt' && <Button size="sm" onClick={() => void talk.openInputSettings()}>Allow fn key</Button>}
+          </SettingRow>
+          <SettingRow setting="voice.talk-voice" label="Spoken reply voice" desc="The voice that reads replies on this Mac. Automatic picks the most natural one installed.">
+            <Select label="Spoken reply voice" value={settings.talkVoice} onChange={(v) => void save({ talkVoice: v })} options={[{ value: '', label: 'Automatic' }, ...(settings.talkVoice && !voices.some((v) => v.name === settings.talkVoice) ? [{ value: settings.talkVoice, label: `${settings.talkVoice} (not installed)` }] : []), ...voices.map((v) => ({ value: v.name, label: `${v.name} (${v.lang})` }))]} />
+          </SettingRow>
+          <SettingRow setting="voice.talk-wpm" label="Speaking speed" desc="Words per minute. 160 is a conversational pace.">
+            <Select label="Speaking speed" value={String(settings.talkWpm)} onChange={(v) => void save({ talkWpm: Number(v) })} options={[...(WPMS.includes(settings.talkWpm) ? [] : [settings.talkWpm]), ...WPMS].sort((a, b) => a - b).map((w) => ({ value: String(w), label: `${w} words per minute${w === NATURAL_WPM ? ' (default)' : ''}` }))} />
+          </SettingRow>
+          <SettingRow setting="voice.talk-silence" label="Pause that ends your turn" desc="The longest pause Tabs waits through before it answers. A finished sentence is answered sooner; a line that trails off waits this long.">
+            <Select label="Pause that ends your turn" value={String(settings.talkSilenceMs)} onChange={(v) => void save({ talkSilenceMs: Number(v) })} options={[...(PAUSES.includes(settings.talkSilenceMs) ? [] : [settings.talkSilenceMs]), ...PAUSES].sort((a, b) => a - b).map((w) => ({ value: String(w), label: `${w / 1000} seconds` }))} />
+          </SettingRow>
+          <SettingRow setting="voice.talk-wake" label='Wake phrase "Hey Tabby"' desc="Say it to start a call with the Bot you are looking at. It listens on this Mac only, with on-device recognition, and sends no audio anywhere. Needs the microphone and speech recognition permissions. Unverified on a real Mac.">
+            <Switch checked={settings.talkWake} label="Wake phrase Hey Tabby" onChange={(v) => void save({ talkWake: v })} />
+          </SettingRow>
+        </Sec>
+      )}
       <Sec title="Speech models">
         <SettingRow setting="voice.models" label="Speech models" desc="Models that run on this Mac. Download one, or link a file you already have.">
           <Select label="Show models for" value={filter} onChange={(v) => setFilter(v as Filter)} options={[{ value: 'all', label: 'All languages' }, { value: 'en', label: 'English only' }, { value: 'multi', label: 'Multilingual' }]} />
@@ -76,6 +121,14 @@ export function VoicePage({ save }: { save: Save }) {
         </SettingRow>
         {err && <div className="error-text" role="alert">{err}</div>}
       </Sec>
+      {window.desktop?.restartAudioService && (
+        <Sec title="Microphone">
+          <SettingRow setting="voice.restart-audio" label="Restart the audio service" desc="If the microphone records silence after a sleep or a device change, restart the part of Tabs that talks to the audio hardware.">
+            <Button size="sm" onClick={() => void window.desktop.restartAudioService!().then((ok) => showToast(ok ? 'Audio service restarted. Try the microphone again.' : 'Nothing to restart.', { id: 'audio-restart' }))}>Restart</Button>
+          </SettingRow>
+        </Sec>
+      )}
+      <Placed title="Voice" place="voice" split />
       <Sec title="Recognition">
         <SettingRow setting="voice.device" label="Run speech recognition on" desc="Auto uses the GPU and switches to the CPU for good once the GPU fails.">
           <Select label="Run speech recognition on" value={settings.voiceDevice} onChange={(v) => void save({ voiceDevice: v as VoiceDevice })} options={VOICE_DEVICES.map((v) => ({ value: v, label: DEVICE_LABELS[v] }))} />

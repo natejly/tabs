@@ -8,6 +8,7 @@ import { pullsApi, type ActBody, type Detail, type Method, type PullsConfig, typ
 import { mergeRisk } from './model'
 import { PrCheckoutDialog, HandoffMenu } from './PrCheckout'
 import { PrArtifacts } from './PrArtifacts'
+import { PrStack } from './PrStack'
 import { PrFiles, headMoved, prRef, quickApprove } from './PrReview'
 import { fixChecks, resolveConflicts } from './handoff'
 
@@ -59,7 +60,7 @@ function Item({ it, pr, onReact, onEdit }: { it: TimelineItem; pr: ReturnType<ty
 }
 
 /** One pull request: summary (description, labels, reviewers, checks, change breakdown, comments), timeline, and owner-press actions. */
-export function PrDetailView({ url, back, toast }: { url: string; back(): void; toast(m: string): void }) {
+export function PrDetailView({ url, back, toast, go }: { url: string; back(): void; toast(m: string): void; go?(url: string): void }) {
   const [d, setD] = useState<Detail | null>(null)
   const [cfg, setCfg] = useState<PullsConfig | null>(null)
   const [method, setMethod] = useState<Method>('squash')
@@ -150,6 +151,7 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
         <MenuTrigger label="More actions" items={menu}>{(p) => <Button size="sm" variant="secondary" {...p}>More</Button>}</MenuTrigger>
       </div>
       <div className="pr-meta">{d.repo}: {d.head} into {d.base} by {d.author}{d.autoMerge ? ' - auto-merge is on' : ''}{d.mergeState && d.mergeState !== 'clean' ? ` - ${d.mergeState}` : ''}</div>
+      {!d.host && <PrStack d={d} method={method} go={go} toast={toast} onDone={() => void load()} />}
       {open && (
         <div className="pr-bar">
           <Select label="Merge method" value={method} options={METHODS} onChange={(v) => setMethod(v as Method)} />
