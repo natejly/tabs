@@ -284,6 +284,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.submodules', 'Submodules in new worktrees', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'submodule', 'recursive', 'skip', 'git', 'coding'] }),
   e('coding.pr-templates', 'Follow pull request templates', 'connections', { g: 'detail', cond: true, kw: ['pull request', 'template', 'description', 'writer', 'git', 'coding'] }),
   e('coding.agent-credits', 'Remove agent credits when merging', 'connections', { g: 'detail', cond: true, kw: ['co-authored-by', 'generated with', 'trailer', 'squash', 'merge message', 'claude', 'codex', 'coding'] }),
+  e('coding.review-guide', 'Review guide model and instructions', 'connections', { g: 'detail', cond: true, kw: ['review', 'guide', 'model', 'instructions', 'pull request', 'diff', 'coding'] }),
   e('coding.scope', 'Applying settings for', 'connections', { g: 'detail', cond: true, kw: ['project', 'scope', 'inherit', 'override', 'all projects', 'environment', 'coding'] }),
   e('coding.default-model', 'Default model', 'connections', { g: 'detail', cond: true, kw: ['project', 'model', 'new sessions', 'override', 'coding'] }),
   e('coding.default-fallbackModel', 'Fallback model', 'connections', { g: 'detail', cond: true, kw: ['project', 'fallback', 'out of usage', 'override', 'coding'] }),
