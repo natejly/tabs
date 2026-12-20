@@ -18,7 +18,7 @@ import { LOCAL_URL } from './remote'
 import { relaunchInto, removeBackendAndSwitch, retryHomeNow, switchBackend, tryHomeAgain } from './workspaceMain'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
-import { state } from './state'
+import { emitState, state } from './state'
 import { writeFileAtomic } from './jsonFile'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -74,7 +74,7 @@ async function htmlToPdf(html: string): Promise<Buffer> {
 
 export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
 /** A chat, session or tab window runs the app, so it may call what the main window may, except what describes the main window itself (its visible chat, its coding tabs) or changes where the app runs. */
-export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode'])
+export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode'])
 
 export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
 
@@ -104,6 +104,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:workLocally', () => relaunchInto('local'))
   handle('desktop:setVisibleChat', (id) => { state.visibleChat = typeof id === 'string' ? id : null })
   handle('desktop:setViewingCode', (ids) => { state.viewingCode = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string').slice(0, 8) : [] })
+  handle('desktop:setCodeUnread', (n) => { state.unreadCode = typeof n === 'number' && n > 0 ? Math.min(Math.floor(n), 999) : 0; emitState() })
   handle('desktop:getLocalToolPermission', () => getLocalToolPermission())
   handle('desktop:setLocalToolPermission', (p) => {
     if (!isPermission(p)) throw new Error('Invalid permission')

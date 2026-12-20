@@ -1995,6 +1995,8 @@ export interface DesktopApi {
   setVisibleChat?(agentId: string | null): Promise<void>
   /** The coding sessions whose tab is on screen right now (ids), so a note about one the owner is looking at stays quiet. */
   setViewingCode?(sessionIds: string[]): Promise<void>
+  /** How many coding sessions are unread: the dock badge (when no approval is pending) and the window title mirror it. */
+  setCodeUnread?(count: number): Promise<void>
   /** The remote server the next launch uses (url only, never its token); null when the local one is active. */
   getRemoteServer(): Promise<{ url: string } | null>
   openExternal(url: string): Promise<void>
@@ -2770,6 +2772,8 @@ export interface CodeSession {
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
   pinnedAt?: number
   settledAt?: number
+  /** Unread: set when a turn finishes, fails or asks for the owner (or by Mark as unread); cleared when the owner opens the session or marks it read. Kept on the server so every device agrees. */
+  unreadAt?: number
   /** The browser pages this live session has open. Only the session route's owner answer carries it; never the list, never a paired device. */
   pages?: CodePage[]
   /** What Claude Code reported it offers (models, commands, agents, MCP servers, tools): codeClaude.ts. */
