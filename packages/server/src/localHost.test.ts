@@ -21,6 +21,22 @@ test('sshenv relay refuses a request whose Host is a rebound name, and still for
   relay.close(); up.close()
 })
 
+test('sshenv relay WebSocket upgrade: a rebound Host is dropped, loopback is forwarded', async () => {
+  const seen: string[] = []
+  const up = http.createServer(); up.on('upgrade', (req, sock) => { seen.push(String(req.headers.host)); sock.end('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n') })
+  await new Promise<void>((r) => up.listen(0, '127.0.0.1', r))
+  const relay = await startRelay((up.address() as { port: number }).port)
+  const upgrade = (host: string) => new Promise<string>((ok, bad) => {
+    const q = http.request({ host: '127.0.0.1', port: relay.port, headers: { host, Connection: 'Upgrade', Upgrade: 'websocket' } })
+    q.on('upgrade', (_r, sock) => { sock.destroy(); ok('upgraded') }); q.on('response', () => ok('response')); q.on('error', () => ok('dropped')); q.end()
+  })
+  assert.equal(await upgrade('evil.test:47001'), 'dropped')
+  assert.deepEqual(seen, [], 'the rebound upgrade never reached the server')
+  assert.equal(await upgrade('127.0.0.1:47001'), 'upgraded')
+  assert.equal(seen.length, 1)
+  relay.close(); up.close()
+})
+
 test('the canvas PDF server carries the same Host guard', () => {
   assert.match(fs.readFileSync(new URL('./plugins/canvas/pdf.ts', import.meta.url), 'utf8'), /hostIsLoopback\(req\.headers\.host/)
 })

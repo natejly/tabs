@@ -303,8 +303,9 @@ async function faviconUpdated(wc: WebContents, icons: unknown): Promise<void> {
   const origin = faviconOrigin(wc.getURL()), src = firstFavicon(icons)
   if (!origin || !src) return
   const data = await fetchFavicon(favFetch, src)
-  if (data) favRemember(origin, data)
-  const dataUrl = data ?? favCache().get(origin)
+  const priv = isPrivateSession(wc.session) // a Private tab's icons are shown, never cached or written to favicons.json
+  if (data && !priv) favRemember(origin, data)
+  const dataUrl = data ?? (priv ? undefined : favCache().get(origin))
   const host = wc.isDestroyed() ? null : wc.hostWebContents
   if (dataUrl && host && !host.isDestroyed()) host.send('web:favicon', { origin, dataUrl })
 }
