@@ -141,6 +141,14 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const r = refuse(() => readRaw(confine(s.cwd), c.req.query('path') ?? ''))
     return c.body(new Uint8Array(r.bytes), 200, { 'content-type': r.mime, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
   })
+  // The tree's Download: any file the tree may read (same containment), always as an attachment and never rendered.
+  app.get(`${base}/file/download`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'), true)
+    if (onOtherComputer(ctx, s)) throw new HttpError(409, 'Downloads work only on the computer the session runs on')
+    const r = refuse(() => readRaw(confine(s.cwd), c.req.query('path') ?? '', true))
+    return c.body(new Uint8Array(r.bytes), 200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
+  })
   app.put(`${base}/file`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const p = Save.safeParse(await c.req.json().catch(() => ({})))
