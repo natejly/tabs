@@ -27,6 +27,18 @@ test('a run left "running" by a dead server is closed at boot', () => {
   } finally { cleanup() }
 })
 
+test('a cron routine cut off by quit leaves a notice in its chat', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([[text('ok')]]))
+  try {
+    const main = ctx.agents.ensureMain().id
+    const r = ctx.scheduler.create(main, { name: 'Digest', prompt: 'Go', trigger: { kind: 'cron', cron: '0 9 * * *' } } as never)
+    putRun(ctx, r.id, main, { id: 'a', startedAt: 1, status: 'running' })
+    closeStaleRuns(ctx)
+    const sid = ctx.agents.get(main)!.currentSessionId
+    assert.ok(ctx.tx.page(main, undefined, 100, sid).some((e) => JSON.stringify(e).includes('Digest') && JSON.stringify(e).includes('partly run')))
+  } finally { cleanup() }
+})
+
 test('Run now on a reminder records an ok run linked to the chat entry; deleting the routine drops the log', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([[text('ok')]]))
   try {
