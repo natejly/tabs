@@ -55,20 +55,20 @@ export const needCard: WidgetType = {
 }
 
 // ---- a step's multiple-choice question (P71) ----
-export interface AskCard { missionId: string; stepId: string; title: string; text: string; options: string[]; expiresAt: number }
+export interface AskCard { missionId: string; stepId: string; title: string; text: string; options: string[]; details?: Record<string, string>; reasonFor?: string[]; kind?: string; expiresAt: number }
 export function postAsk(ctx: Ctx, m: Mission, s: MissionStep): string {
   const crew = crewOf(ctx, m), q = s.question
   if (!crew || !q) return ''
-  const data: AskCard = { missionId: m.id, stepId: s.id, title: m.title, text: q.text, options: q.options, expiresAt: q.expiresAt }
+  const data: AskCard = { missionId: m.id, stepId: s.id, title: m.title, text: q.text, options: q.options, ...(q.details ? { details: q.details } : {}), ...(q.reasonFor ? { reasonFor: q.reasonFor } : {}), ...(q.kind ? { kind: q.kind } : {}), expiresAt: q.expiresAt }
   return ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'widget', pluginId: 'missions', type: 'missions.ask', data, fallback: `Mission "${m.title}" asks: ${q.text} (${q.options.join(' / ')})`.slice(0, 600), state: 'active' }, s.assigneeId).entryId
 }
-export const askHandlers: { answer?: (ctx: Ctx, d: AskCard, choice: string | null) => string } = {}
+export const askHandlers: { answer?: (ctx: Ctx, d: AskCard, choice: string | null, reason?: string) => string } = {}
 const askAction = (withdraw: boolean): WidgetAction => ({
-  ...(withdraw ? {} : { input: { choice: { type: 'string' as const, max: 200 } } }),
+  ...(withdraw ? {} : { input: { choice: { type: 'string' as const, max: 200 }, reason: { type: 'string' as const, max: 500 } } }),
   ownerOnly: true,
   async run(ctx, w, input) {
     if (!askHandlers.answer) throw new HttpError(409, 'Missions are not ready')
-    return { state: 'done', note: askHandlers.answer(ctx, w.body.data as AskCard, withdraw ? null : String(input.choice ?? '')) }
+    return { state: 'done', note: askHandlers.answer(ctx, w.body.data as AskCard, withdraw ? null : String(input.choice ?? ''), typeof input.reason === 'string' ? input.reason : undefined) }
   },
 })
 export const askCard: WidgetType = {
