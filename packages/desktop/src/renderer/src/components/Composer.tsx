@@ -1,4 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { enterSends, LARGE_PASTE_CHARS } from '../lib/composerPrefs'
 import type { AttachmentRef, Entry, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
@@ -90,6 +91,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   const [docs, setDocs] = useState<Doc[]>([])
   const [attachErr, setAttachErr] = useState<string | null>(null)
   const dropped = useRef(new Set<string>()) // chips removed while still uploading
+  const pasteInline = useRef(false)
   const inflight = useRef(0) // sends in flight; a steered send waits on the server's triage, and Enter must not be swallowed meanwhile
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -546,9 +548,14 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
             onFocus={warm}
             onPaste={(e) => {
               const files = [...e.clipboardData.files]
+              const inline = pasteInline.current
+              pasteInline.current = false
+              const pasted = e.clipboardData.getData('text/plain')
+              if (!files.length && !inline && settings.largePasteAttach !== false && pasted.length >= LARGE_PASTE_CHARS) { e.preventDefault(); void addFiles([new File([pasted], `pasted-text-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}.txt`, { type: 'text/plain' })]); return }
               if (files.length) { e.preventDefault(); void addFiles(files) }
             }}
             onKeyDown={(e) => {
+              if ((e.key === 'v' || e.key === 'V') && e.shiftKey && (mac ? e.metaKey : e.ctrlKey)) pasteInline.current = true // ⌘/Ctrl+Shift+V pastes a long text inline
               if (isModeCycleKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); cycleMode(); return }
               if (isPlanKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); togglePlan(); return }
               if (popup) {
@@ -557,6 +564,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
                 if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
               }
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if (!enterSends(settings.sendShortcut, isApproveKey(e, mac), text)) return // the owner's send shortcut: this Enter is a newline
                 if (isApproveKey(e, mac) && !hasContent && waiting) return // ⌘↵ in an empty box approves the waiting card (ApprovalCardView listens on the window): send-now must not eat it
                 e.preventDefault()
                 const mode = enterSend(e, mac, devMode), now = mode === 'now' || mode === 'parallel'

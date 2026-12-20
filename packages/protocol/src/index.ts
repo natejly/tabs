@@ -200,6 +200,14 @@ export interface Settings {
   showBotToolCalls: boolean
   /** Work rows (commands, edits, subagents) in a Claude Code / Codex coding tab. Off hides them; messages, media, errors and approvals always show. */
   showCodeToolCalls: boolean
+  /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running (T3 "Hide successful"). */
+  toolCallFilter: 'all' | 'failures'
+  /** Composer send key: Enter; ⌘/Ctrl+Enter only once the text has a second line; or always ⌘/Ctrl+Enter. Shift+Enter is always a newline. */
+  sendShortcut: 'enter' | 'modMultiline' | 'mod'
+  /** Bot replies while they stream: wait for the whole reply, or show each finished paragraph or code block as it completes. */
+  responseStreaming: 'full' | 'paragraph'
+  /** A paste of 32 KiB or more becomes a text-file attachment (⌘/Ctrl+Shift+V pastes it inline). */
+  largePasteAttach: boolean
   /** Pre-split name of the two above (one switch for both surfaces); read as their fallback only. */
   showToolCalls?: boolean
   /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
@@ -490,6 +498,10 @@ export const DEFAULT_SETTINGS: Settings = {
   messageBubbles: 'on',
   showBotToolCalls: true,
   showCodeToolCalls: true,
+  toolCallFilter: 'all',
+  sendShortcut: 'enter',
+  responseStreaming: 'full',
+  largePasteAttach: true,
   showBotNames: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
@@ -2875,7 +2887,7 @@ export interface CodeCardData {
   discarded?: boolean
   mergedLocally?: boolean
 }
-export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }
+export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; error?: string }
 /** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
 export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
 export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number }
