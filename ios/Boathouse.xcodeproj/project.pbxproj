@@ -716,6 +716,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				BOATHOUSE_APS_ENVIRONMENT = development;
 				BOATHOUSE_BUNDLE_ID = com.natejly.boathouse;
 				BOATHOUSE_ENTITLEMENTS = "";
 				BOATHOUSE_LIVE_ACTIVITY_PUSH = "";
@@ -843,6 +844,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				BOATHOUSE_APS_ENVIRONMENT = production;
 				BOATHOUSE_BUNDLE_ID = com.natejly.boathouse;
 				BOATHOUSE_ENTITLEMENTS = "";
 				BOATHOUSE_LIVE_ACTIVITY_PUSH = "";

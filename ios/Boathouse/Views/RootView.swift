@@ -61,9 +61,9 @@ struct RootView: View {
             }
             .sheet(isPresented: $s.showPairing) { PairingView() }
             .sheet(isPresented: $s.showQueue) { PendingQueueSheet() }
-            .alert("Pair this phone?", isPresented: Binding(get: { state.pendingLink != nil && !state.locked }, set: { if !$0 { state.pendingLink = nil } })) {
+            .alert("Pair this phone?", isPresented: Binding(get: { state.pendingLink != nil && !state.locked && !state.showPairing }, set: { if !$0 { state.cancelPendingLink() } })) {
                 Button("Pair") { state.confirmPendingLink() }
-                Button("Cancel", role: .cancel) { state.pendingLink = nil }
+                Button("Cancel", role: .cancel) { state.cancelPendingLink() }
             } message: { Text(Self.pairMessage(state.pendingLink)) }
             FloatingWindow(shown: state.talk != nil && !state.locked, full: !state.talkMinimized) {
                 if let t = state.talk {

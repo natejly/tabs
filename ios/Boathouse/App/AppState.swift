@@ -753,7 +753,7 @@ final class AppState {
     }
 
     func handle(_ url: URL) {
-        guard let link = DeepLink.parse(url) else { return }
+        guard let parsed = DeepLink.parse(url), let link = linkGate.receive(parsed) else { return } // pair and join links wait for the owner's yes
         switch link {
         case .chat(let id, let entry): open(agentId: id, entry: entry)
         case .screen(let id):
@@ -769,16 +769,15 @@ final class AppState {
         case .code(let agentId, _): open(.coding(agentId))
         case .mainChat:
             if let main = agents.first(where: { $0.isMain == true }) ?? agents.first { open(agentId: main.id) }
-        case .pair, .join:
-            // A link anyone can send or show: nothing is stored or sent until the owner says yes.
-            pendingLink = link
+        case .pair, .join: break // held by the gate
         }
     }
-    /// A pair or join link waiting for the owner's yes (RootView asks, naming the server and host).
-    var pendingLink: DeepLink?
+    /// A pair or join link anyone can send or show: nothing is stored or sent until the owner says yes (the alert in RootView and PairingView names the server and host).
+    var linkGate = LinkGate()
+    var pendingLink: DeepLink? { linkGate.pending }
+    func cancelPendingLink() { linkGate.cancel() }
     func confirmPendingLink() {
-        defer { pendingLink = nil }
-        switch pendingLink {
+        switch linkGate.confirm() {
         case .pair(let u, let code)?: pendingPair = (u, code); showPairing = true
         case .join(let nodes)?: pendingJoin = nodes; showPairing = true
         default: break
@@ -1158,6 +1157,8 @@ final class AppState {
 
     func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async {
         guard let api, let h = a.actionHash else { return }
+        // Every grant path ends here: a card with part of the action hidden can only be declined.
+        if r != .deny, !ApprovalDetail.canApprove(a) { show(ApprovalDetail.cutNote); return }
         do { try await resolveWithRetry(api, a.approvalId, r, h); Haptics.nudge() }
         catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
@@ -1189,7 +1190,7 @@ final class AppState {
     }
 
     func makeRule(_ a: ApprovalBody, agentId: String) async {
-        guard let api, let h = a.actionHash else { return }
+        guard let api, let h = a.actionHash, ApprovalDetail.canApprove(a) else { return }
         do { _ = try await api.makeRule(approvalId: a.approvalId, actionHash: h); show("Rule saved."); await loadTranscript(agentId) }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
         catch APIError.server(409, _) { show("This card is out of date. Reopen it to see what will run."); await loadTranscript(agentId) }

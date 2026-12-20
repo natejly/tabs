@@ -87,9 +87,9 @@ Check it from the phone: open that URL in Safari over Tailscale and add `/health
 
 Apple push for Live Activities needs the `aps-environment` entitlement, which a free Apple ID cannot sign. Build with
 `BOATHOUSE_ENTITLEMENTS=Boathouse/Resources/Boathouse.entitlements BOATHOUSE_LIVE_ACTIVITY_PUSH=YES`. Without the second setting the app starts
-Live Activities that update only while it runs, and never asks Apple for a push token.
+Live Activities that update only while it runs, and never asks Apple for a push token. The entitlement's environment is `BOATHOUSE_APS_ENVIRONMENT`: `development` in Debug, `production` in Release (App Store and TestFlight need production). The signed path is unverified.
 
 ## Network rules
 
 App Transport Security allows local networking and plain http to `*.ts.net`. The app enforces one URL rule everywhere (`PairingInput.isAllowed`).
-Plain http to a raw Tailscale IP (100.64.0.0/10) passes that rule, but ATS cannot except an IP range, so reach the server by its `.ts.net` name.
+Plain http to a raw Tailscale IP (100.64.0.0/10) passes that rule, but ATS cannot except an IP range, so reach the server by its `.ts.net` name. The server lists its https `tailscale serve` name first, and the pairing screen warns when a raw tailnet IP is typed. Owner call open: keep this trade-off, or add the IP exception back with `NSAllowsArbitraryLoads` (weaker).

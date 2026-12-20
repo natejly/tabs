@@ -32,7 +32,7 @@ struct ThisPhoneSettingsView: View {
 
             Section {
                 Toggle("Require Face ID", isOn: $lock).onChange(of: lock) { _, v in state.lockEnabled = v }
-                Toggle("Hide notification details while locked", isOn: $hideDetails)
+                Toggle("Hide notification details while locked", isOn: $hideDetails).onChange(of: hideDetails) { _, _ in Notify.registerCategories() }
             } footer: { Text("Face ID or your passcode is asked each time Tabs opens. While the phone is locked, notifications say only that something is waiting.") }
 
             Section {

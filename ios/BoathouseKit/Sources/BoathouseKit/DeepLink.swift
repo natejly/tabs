@@ -28,17 +28,17 @@ public enum DeepLink: Equatable, Sendable {
             return .chat(agentId: agent, entryId: q["entry"].flatMap { $0.isEmpty ? nil : $0 })
         }
         guard comps.scheme == "boathouse" else { return nil }
-        switch comps.host {
+        switch comps.host?.lowercased() {
         case "chat":
-            let id = comps.path.split(separator: "/").first.map(String.init) ?? ""
+            let id = Self.segments(comps).first ?? ""
             guard !id.isEmpty else { return nil }
             return .chat(agentId: id, entryId: q["entry"].flatMap { $0.isEmpty ? nil : $0 })
         case "screen":
-            let id = comps.path.split(separator: "/").first.map(String.init) ?? ""
+            let id = Self.segments(comps).first ?? ""
             guard !id.isEmpty else { return nil }
             return .screen(agentId: id)
         case "talk":
-            let id = comps.path.split(separator: "/").first.map(String.init) ?? ""
+            let id = Self.segments(comps).first ?? ""
             return .talk(agentId: id.isEmpty ? nil : id)
         case "inbox":
             return .mainChat
@@ -64,15 +64,20 @@ public enum DeepLink: Equatable, Sendable {
     }
 
     /// The non-empty path segments, percent-decoded (`mcp%3Aacme/` is `["mcp:acme"]`).
-    private static func segments(_ c: URLComponents) -> [String] { c.path.split(separator: "/").map(String.init) }
+    /// Split before decoding, so `a%2Fb` stays one segment.
+    private static func segments(_ c: URLComponents) -> [String] { c.percentEncodedPath.split(separator: "/").compactMap { String($0).removingPercentEncoding } }
 
     /// What the owner is asked before a link pairs this phone: the servers it would pair with, as host names. Nil for every other link.
     public var pairingTargets: [(name: String?, host: String)]? {
         switch self {
         case .pair(let u, _): return [(nil, Self.hostLabel(u))]
-        case .join(let nodes): return nodes.map { ($0.name, Self.hostLabel($0.url)) }
+        case .join(let nodes): return nodes.map { n in let p = Self.plain(n.name); return (p.isEmpty ? nil : p, Self.hostLabel(n.url)) }
         default: return nil
         }
+    }
+    /// Attacker text shown first in the alert: no line breaks, no bidi or other control characters.
+    static func plain(_ s: String) -> String {
+        String(String.UnicodeScalarView(s.unicodeScalars.filter { ![.control, .format, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory) }))
     }
     private static func hostLabel(_ u: URL) -> String { (u.host ?? u.absoluteString) + (u.port.map { ":\($0)" } ?? "") }
 

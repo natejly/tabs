@@ -33,7 +33,8 @@ public enum PairingInput {
     static func isLoopback(_ host: String) -> Bool { host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" }
 
     /// The pairing rule (same as the desktop's `isPairableUrl`): https anywhere, plain http only to this device, a Tailscale address or a `*.ts.net` name.
-    /// iOS App Transport Security is off for the app (it cannot except an IP range), so this is the real guard.
+    /// App Transport Security stays on except local networking and `ts.net` (it cannot except an IP range), so plain http to a raw tailnet IP passes this
+    /// rule but the system still refuses it; `problem` says so.
     public static func isAllowed(_ u: URL) -> Bool {
         guard let h = u.host?.lowercased(), !h.isEmpty else { return false }
         let scheme = u.scheme?.lowercased()
@@ -55,6 +56,14 @@ public enum PairingInput {
         }
         guard let u = URL(string: s), u.scheme == "https" || u.scheme == "http", let h = u.host, !h.isEmpty, isAllowed(u) else { return nil }
         return u
+    }
+
+    public static let rawIPNote = "iOS blocks plain http to a raw Tailscale IP. Use the https .ts.net name (run `tailscale serve` on the computer)."
+
+    /// A usable address that the system will still refuse: plain http to a raw tailnet IP (nil = no warning).
+    public static func warning(_ raw: String) -> String? {
+        guard let u = normalizeURL(raw), u.scheme == "http", let h = u.host, isTailnetIPv4(h) else { return nil }
+        return rawIPNote
     }
 
     /// Why an address can't be used, in plain words (nil = fine).
