@@ -205,7 +205,37 @@ export interface Settings {
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | AccentId
   radius: 'default' | 'sharp' | 'round'
-  chatWidth: 'narrow' | 'default' | 'wide'
+  chatWidth: 'narrow' | 'default' | 'wide' | 'full'
+  /** Width of an HTML preview card: the chat column, wider, or the full pane. */
+  htmlPreviewWidth: 'chat' | 'wide' | 'full'
+  /** Clock style of message times: the system's, 12-hour or 24-hour. */
+  timestampFormat: 'system' | '12h' | '24h'
+  /** Plan-usage bars show what is left or what is used. */
+  usageShows: 'used' | 'remaining'
+  /** What a screen reader hears from the open chat: status only, status and finished messages, or every step too. */
+  screenReaderAnnouncements: 'status' | 'messages' | 'everything'
+  /** Start the window title with the open chat's status ("Needs approval") and name. */
+  screenReaderWindowTitle: boolean
+  /** Off: code and the terminal share the code font and the prompt follows the interface font. On: three separate fonts. */
+  separateFonts: boolean
+  /** Prompt box text size in px, 12..20 (15 is the look from before this setting). */
+  promptFontSize: number
+  /** Code text size in px, 10..18 (code blocks, diffs, file previews). */
+  codeFontSize: number
+  /** CSS family names; '' = the default. */
+  promptFontFamily: string
+  codeFontFamily: string
+  terminalFontFamily: string
+  /** Smooth (antialiased) text on macOS; off uses the system's default rendering. */
+  fontSmoothing: boolean
+  /** Wrap long lines in code blocks, diffs and file previews by default. */
+  codeWordWrap: boolean
+  /** Ask before deleting a Bot or a crew from the sidebar menu. */
+  confirmDelete: boolean
+  /** Mark a development or nightly build: the window artwork, a version pill, or nothing. */
+  envBadge: 'pill' | 'artwork' | 'none'
+  /** One side-panel width for every Bot, instead of one per Bot. */
+  sharedPanelWidth: boolean
   /** Which side of the chat the ⌘I Stage sits on (the Bot rail stays at the window's left). */
   stageSide: 'right' | 'left'
   /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
@@ -228,6 +258,8 @@ export interface Settings {
   searchSuggestions: boolean
   /** Always show full URLs: the address bar keeps the scheme, host and path when idle (Chrome's option of that name). */
   showFullUrls: boolean
+  /** Always show the bookmarks bar under the toolbar of Browser tabs (Chrome's Cmd+Shift+B). Off: the bar shows on the New tab page only. */
+  showBookmarksBar: boolean
   /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
   browserZoom: number
   /** Chat message bubbles: auto = on unless Dev mode. */
@@ -585,6 +617,22 @@ export const DEFAULT_SETTINGS: Settings = {
   accent: 'default',
   radius: 'default',
   chatWidth: 'default',
+  htmlPreviewWidth: 'chat',
+  timestampFormat: 'system',
+  usageShows: 'used',
+  screenReaderAnnouncements: 'status',
+  screenReaderWindowTitle: false,
+  separateFonts: false,
+  promptFontSize: 15,
+  codeFontSize: 13,
+  promptFontFamily: '',
+  codeFontFamily: '',
+  terminalFontFamily: '',
+  fontSmoothing: true,
+  codeWordWrap: false,
+  confirmDelete: true,
+  envBadge: 'pill',
+  sharedPanelWidth: false,
   stageSide: 'right',
   keepAwake: true,
   warnBeforeQuit: true,
@@ -596,6 +644,7 @@ export const DEFAULT_SETTINGS: Settings = {
   searchTemplate: '',
   searchSuggestions: false,
   showFullUrls: false,
+  showBookmarksBar: false,
   browserZoom: 100,
   messageBubbles: 'on',
   showBotToolCalls: true,
@@ -1216,6 +1265,8 @@ export interface TailscaleStatus { installed: boolean; connected: boolean; selfD
   /** Serve must be enabled on the tailnet at this URL (set by `tailscaleServe` only). */
   enableUrl?: string }
 /** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. */
+/** What Settings > About shows about the `tabs` launcher. */
+export interface CliCommandStatus { /** This build has the command inside it. */ available: boolean; /** The launcher runs on the system's Node, and none is on PATH. */ needsNode: boolean; installed: boolean; current: boolean; path: string; onPath: boolean; shadowedBy?: string; foreign?: boolean }
 export interface BindStatus { hosts: string[]; tailnetIp?: string; restartRequired?: boolean }
 
 /** IPv4 inside 100.64.0.0/10. A leading `::ffff:` (the socket form of a mapped address) counts. */
@@ -1908,9 +1959,11 @@ export interface OwnerProfile { dir: string; name: string; email?: string }
 /** A browser the owner can import from; only cookies come from the Firefox and Safari engines. */
 export interface OwnerSource { id: BrowserSourceId; name: string; engine: BrowserSource['engine'] }
 export interface OwnerLoginInfo { id: string; site: string; host: string; username: string }
-export interface OwnerSite { kind: 'bookmark' | 'visited'; title: string; url: string; /** ms since epoch; 0 = unknown */ at: number; /** Visit count (history rows). */ visits?: number; /** A bookmark Chrome shows on its bookmarks bar (a direct child of the bar, not of a folder): the Open box's favorites. */ bar?: boolean }
+export interface OwnerSite { kind: 'bookmark' | 'visited'; title: string; url: string; /** ms since epoch; 0 = unknown */ at: number; /** Visit count (history rows). */ visits?: number; /** A bookmark Chrome shows on its bookmarks bar (a direct child of the bar, not of a folder): the Open box's favorites. */ bar?: boolean; /** Where Chrome kept a bookmark that sits in a folder: "bar/Dev/Tools" or "other/News" (the one-time copy into the owner's own bookmarks). */ path?: string }
 /** What the address bar gets for typed text: at most a few rows, and the completed text for inline completion (absent = nothing to complete). */
 export interface OwnerSuggest { rows: OwnerSite[]; inline?: string }
+/** One of the owner's own bookmarks (plugin bookmarks; owner-only routes). `parent` is 'bar', 'other' or a folder's id. */
+export interface Bookmark { id: string; kind: 'url' | 'folder'; parent: string; title: string; url?: string; /** Order inside the parent. */ pos: number; at: number }
 export interface OwnerCounts { cookies: number; sites: number; passwords: number; bookmarks: number; history: number }
 export interface OwnerWant { cookies: boolean; passwords: boolean; bookmarks: boolean; history: boolean }
 export type ChromeExpiry = '1d' | '7d' | '30d' | 'cookies'
@@ -2130,6 +2183,17 @@ export interface DownloadRow {
   openable: boolean
   viewable: boolean
   retryable: boolean
+  /** A running download the owner paused (it can be resumed). */
+  paused: boolean
+  /** Files of this type open by themselves when they finish ("Always open files of this type"). */
+  alwaysOpen: boolean
+}
+/** The owner's download choices, kept on this computer (main/downloads.ts). */
+export interface DownloadPrefs {
+  /** Ask where to save each file (a native Save panel) instead of saving into Downloads. */
+  ask: boolean
+  /** Extensions that open when they finish. Only types the open allowlist accepts. */
+  alwaysOpen: string[]
 }
 
 /** Why the home server could not be reached (desktop main probe). */
@@ -2200,6 +2264,8 @@ export interface DesktopApi {
   getDevMode(): Promise<boolean>
   /** The app's version (app.getVersion()). */
   appVersion?(): Promise<string>
+  /** The `tabs` command line launcher (Settings > About). Missing outside the desktop app. */
+  cliCommand?: { status(): Promise<CliCommandStatus>; install(): Promise<{ ok: boolean; error?: string; path?: string }>; uninstall(): Promise<{ ok: boolean; path: string }>; addToPath(): Promise<{ ok: boolean; error?: string; file?: string; changed?: boolean }> }
   setDevMode(on: boolean): Promise<void>
   /** Thin-client mode: with a remote active, never start or fall back to the local server. */
   getRemoteOnly?(): Promise<boolean>
@@ -2274,15 +2340,23 @@ export interface DesktopApi {
     shot(guestId: number, x: number, y: number, w: number, h: number): Promise<{ ok: true; png: string; width: number; height: number } | { ok: false }>
     /** The wheel over the pick overlay, passed to the page under it. */
     pickWheel(guestId: number, x: number, y: number, dx: number, dy: number): void
+    /** Live style tweak on the page under annotation (P91): `read` the computed values, `set` one checked property inline, `revert` all. Values are computed strings, never trusted. */
+    style(guestId: number, mode: 'read' | 'set' | 'revert', selector?: string, property?: string, value?: string): Promise<{ ok: true; values: Record<string, string>; previous?: string } | { ok: false }>
     /** A page asked for camera, microphone, location, notifications or the clipboard: the host shows the prompt. `onPermissionEnd` = the request is over (tab left, timed out). */
     onPermission(cb: (e: { reqId: string; guestId: number; origin: string; kinds: SitePermKind[] }) => void): () => void
     onPermissionEnd(cb: (e: { reqId: string }) => void): () => void
     /** An owner page was granted pointer lock (no end signal exists for a webview): the host shows a timed "Press Esc to exit". */
     onPointerLock(cb: (e: { guestId: number }) => void): () => void
+    /** A page was allowed the camera, microphone or screen: its tab shows the recording dot until it navigates. */
+    onCapture(cb: (e: { guestId: number; kinds: string[] }) => void): () => void
     /** true/false = the owner chose (remembered); 'once' = allowed this time only (Allow this time); null = closed without choosing (denied once, not remembered). */
     permissionAnswer(reqId: string, allow: boolean | 'once' | null): Promise<void>
     /** Clears the cookies, storage and cache the owner's browser holds for one site (site-info bubble). */
     clearSiteData(origin: string, profile?: string): Promise<void>
+    /** Empties a profile's HTTP cache (all sites: Chromium keeps one cache per profile). */
+    clearCache(profile?: string): Promise<void>
+    /** Asks an open Browser tab whether Chromium offers a passkey platform authenticator (Touch ID needs a signed build). 'no-tab' when no https tab is open to ask. */
+    passkeyStatus(): Promise<'available' | 'unavailable' | 'unsupported' | 'no-tab'>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
   }
   /** Browser profiles (main/webProfiles.ts): the named ones and which one new tabs open in. Default and Private are built in and not in `list`. */
@@ -2301,6 +2375,13 @@ export interface DesktopApi {
     list(): Promise<DownloadRow[]>
     onChange(cb: (rows: DownloadRow[]) => void): () => void
     cancel(id: string): Promise<void>
+    pause(id: string): Promise<boolean>
+    resume(id: string): Promise<boolean>
+    /** Turn "Always open files of this type" on or off for the type of this download. */
+    alwaysOpen(id: string, on: boolean): Promise<boolean>
+    prefs(): Promise<DownloadPrefs>
+    setAsk(on: boolean): Promise<DownloadPrefs>
+    forgetType(ext: string): Promise<DownloadPrefs>
     remove(id: string): Promise<void>
     clear(): Promise<void>
     retry(id: string): Promise<boolean>
@@ -2375,6 +2456,8 @@ export interface DesktopApi {
     sites(query: string): Promise<OwnerSite[]>
     /** The bookmarks-bar items only, in Chrome's order (the Open box's favorites). Empty until a Bookmarks import that carries the bar flag. */
     favorites(): Promise<OwnerSite[]>
+    /** Every imported bookmark with its folder path, for the one-time copy into the owner's own bookmarks. */
+    bookmarkRows?(): Promise<OwnerSite[]>
     /** The Open box before typing: favorites (bookmarks) and recent pages. Both empty when nothing is imported. */
     home(): Promise<{ favorites: OwnerSite[]; recent: OwnerSite[] }>
     /** The most visited pages (one per site), for the address bar's first drop-down. */
@@ -2446,6 +2529,8 @@ export interface DesktopApi {
   stopAll?(): Promise<void>
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
+  /** The owner's bookmarks and whether the bar is always shown, for the menu bar's Bookmarks menu (main rebuilds it). */
+  bookmarksMenu?(items: Bookmark[], bar: boolean): void
   /** Focus moved into or out of an <iframe> of this window (canvas, html preview): main then forwards the app's shortcuts a frame would swallow (main/appKeys.ts). */
   /** The effective keybindings (id -> chord): main forwards these from pages and shows them in the menu. */
   setChords?(chords: Record<string, string>): void
@@ -2869,6 +2954,8 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   sparsePaths?: string[]
   /** Run the project file's (.tabs/project.json) setup and settle actions by themselves for sessions the owner starts. Default off: the file is repo content. */
   projectScripts?: boolean
+  /** SHA-256 of the exact `worktreeLayout.create` / `remove` command strings of .tabs/project.json the owner approved on this computer (wtlayout.ts). A changed string no longer matches, so it asks again. */
+  layoutApproved?: { create?: string; remove?: string }
   /** Project settings (Settings > Projects): how the project looks in lists and pickers. Colour is one of PROJECT_COLORS; icon is an emoji or a name from PROJECT_ICONS; iconImage is a path inside the folder. Absent = a monogram, or the folder's own favicon. */
   color?: string; icon?: string; iconImage?: string
   /** Pinned projects sort first in pickers; archived ones leave the pickers (their sessions stay). */
@@ -2879,6 +2966,8 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   ghUser?: string
   /** Per-project overrides of the all-projects settings (projectDefaults.ts). */
   defaults?: import('./projectDefaults.js').CodeProjectDefaults }
+/** What a project file's `worktreeLayout` asks and whether the owner approved those exact strings (Settings > Projects). */
+export interface CodeLayoutView { create?: { command: string; approved: boolean }; remove?: { command: string; approved: boolean } }
 /** The 18 project colours (a name each, so the Settings page uses a select) and the icons a project may use besides an emoji. */
 export const PROJECT_COLORS = ['red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose', 'slate'] as const
 export const PROJECT_ICONS = ['folder', 'code', 'globe', 'cube', 'branch', 'bell', 'check', 'pin'] as const
@@ -2966,6 +3055,8 @@ export interface CodeConfig {
   removeAgentCredits?: boolean
   /** What `git submodule update --init` does in a new task worktree: 'recursive' (default), 'top' level only, or 'skip'. */
   worktreeSubmodules?: 'recursive' | 'top' | 'skip'
+  /** Labs, default off. macOS only: a new task worktree is filled by an APFS copy-on-write copy of a cached checkout of the base commit instead of a full checkout. Falls back to the normal checkout across drives, for sparse checkouts, submodules and LFS repos. */
+  fastWorktree?: boolean
   /** The model that writes commit messages and PR text, `<provider>:<id>`. Default: the background model. */
   writerModel?: string
   /** The model that writes the review guide narrative, `<provider>:<id>`. Default: the background model. */

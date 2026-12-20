@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync
 import { dataFile } from './paths'
 import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails } from './webGuard'
 import { installWebZoom } from './webZoom'
@@ -15,6 +15,7 @@ import { parsePageUrl } from '../shared/htmlPage'
 import { isHtmlSession } from './htmlPages'
 import { isPreviewOrigin } from '../shared/previewUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
+import { cleanStyleValue, STYLE_MAX, styleJs } from '../shared/styleTweak'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { boundComponent, boundHover, boundPick, pickJs, reactJs, type PickBox, type PickedElement } from '../shared/pickElement'
 import { remoteServer, serverToken, serverUrl } from './server'
@@ -23,7 +24,7 @@ import { botOfPartition, registrableDomain, type ChromeCookie } from '@boathouse
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { devKey, installWebMenu } from './webMenu'
 import { isReserved, trackDownload } from './downloads'
-import { confirmExternal, installLeavePrompt } from './pageDialogs'
+import { confirmExternal, installJsDialogs, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
 import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
@@ -75,9 +76,8 @@ export function installWebGuard(appUrls: () => string[]): void {
       if (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL())) return item.cancel()
       const dir = app.getPath('downloads')
       const name = downloadName(item.getFilename(), (n) => existsSync(join(dir, n)) || isReserved(join(dir, n)))
-      item.setSavePath(join(dir, name))
-      trackDownload(item, join(dir, name))
-      item.once('done', (_ev, state) => { if (host && !host.isDestroyed()) host.send('web:download', { name, ok: state === 'completed' }) }) // never opened
+      trackDownload(item, join(dir, name)) // sets the save path itself, or asks the owner where (main/downloads.ts)
+      item.once('done', (_ev, state) => { if (state === 'cancelled' && !item.getSavePath()) return; if (host && !host.isDestroyed()) host.send('web:download', { name: basename(item.getSavePath() || name), ok: state === 'completed' }) }) // never opened
     })
   }
   app.on('web-contents-created', (_e, wc) => {
@@ -115,6 +115,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     // no 'certificate-error' listener on purpose: an unhandled error is denied by default, and calling the callback synchronously inside a listener
     // frees Chromium's SSLErrorHandler before Electron's app-level emit reads its URL (use-after-free, electron/electron#55799, open in 45.6.0)
     installLeavePrompt(wc, isBotSession(wc.session))
+    installJsDialogs(wc, isBotSession(wc.session)) // alert/confirm/prompt as "<origin> says" with prevent-more (owner tabs); a Bot tab's sign-in ask for its status
     installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
     installWebZoom(wc, isBotSession(wc.session)) // ⌘= ⌘+ ⌘- ⌘0, Ctrl+wheel, pinch, per-site levels (a popup too)
     if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
@@ -126,7 +127,8 @@ export function installWebGuard(appUrls: () => string[]): void {
       wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
     }
     wc.on('before-input-event', (e, input) => {
-      if (!forwardsKey(input, process.platform === 'darwin', !isBotSession(wc.session))) return
+      const stopKey = input.type === 'keyDown' && input.key === 'Escape' && !input.shift && !input.alt && !input.control && !input.meta && !isBotSession(wc.session) && wc.isLoading() // Esc stops a load, as Chrome (only while one runs, so a page keeps Esc otherwise)
+      if (!stopKey && !forwardsKey(input, process.platform === 'darwin', !isBotSession(wc.session))) return
       if (editing.has(wc.id) && !input.shift && !input.alt && /^([iuk]|Arrow(Left|Right))$/i.test(input.key)) return // ⌘I/U/K are italic, underline and link in a rich-text field, ⌘←/→ move the caret: the page keeps them while a field has focus
       const host: WebContents | null = wc.hostWebContents
       if (!host || host.isDestroyed()) return
@@ -250,6 +252,27 @@ export async function webShot(guestId: number, x: number, y: number, w: number, 
     const img = await wc.capturePage({ x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) })
     const s = img.getSize()
     return s.width && s.height ? { ok: true, png: img.toPNG().toString('base64'), width: s.width, height: s.height } : { ok: false }
+  } catch { return { ok: false } }
+}
+
+/**
+ * Live style tweaks while the owner annotates (P91). Same guard as the pick: an app-window sender and a page the owner is looking at. Only an allowed property with a value that fits its kind is applied (shared/styleTweak.ts);
+ * the page is told nothing but a style change, and the strings that come back are bounded plain text. `revert` puts every inline value back (Cancel).
+ */
+export async function webStyle(guestId: number, mode: 'read' | 'set' | 'revert', selector?: unknown, property?: unknown, value?: unknown): Promise<{ ok: true; values: Record<string, string>; previous?: string } | { ok: false }> {
+  const wc = pickGuest(guestId, 0, 0)
+  if (!wc) return { ok: false }
+  const sel = typeof selector === 'string' && selector.length <= STYLE_MAX.selector ? selector : ''
+  if (mode !== 'revert' && !sel) return { ok: false }
+  const prop = typeof property === 'string' ? property : '', val = mode === 'set' ? cleanStyleValue(prop, value) : ''
+  if (mode === 'set' && val === null) return { ok: false }
+  try {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const raw = await Promise.race([wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: styleJs(mode, sel, prop, val ?? '') }]), new Promise<null>((r) => { timer = setTimeout(() => r(null), 2000) })]).finally(() => clearTimeout(timer)) as { values?: unknown; previous?: unknown } | null
+    if (!raw || typeof raw.values !== 'object' || !raw.values) return { ok: false }
+    const values: Record<string, string> = {}
+    for (const [k, v] of Object.entries(raw.values as Record<string, unknown>)) if (typeof v === 'string' && k.length < 32) values[k] = v.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, STYLE_MAX.value)
+    return { ok: true, values, ...(typeof raw.previous === 'string' ? { previous: raw.previous.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, STYLE_MAX.value) } : {}) }
   } catch { return { ok: false } }
 }
 

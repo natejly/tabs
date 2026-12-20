@@ -14,10 +14,11 @@ import { RowSession, ToolThumb, ToolThumbs } from './ToolThumbs'
 import { buildGroups, duration, mid, toolTitle, type Approval, type Changes, type Item, type Tone, type Work } from './timeline'
 import { Collapse } from '../../../components/entries/Collapse'
 import './timeline.css'
+import { clock } from '../../../lib/timeFormat'
 
 const ICON: Record<Tone, IconName> = { command: 'terminal', edit: 'edit', read: 'file', search: 'search', web: 'globe', tool: 'tool', agent: 'asterisk', thought: 'brain' }
 const MAX_STRIP = 6
-const time = (at: number): string => (at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '')
+const time = (at: number): string => (at ? clock(at, { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '')
 
 /** The shared line: 20px icon cell, one truncated label, trailing slot. A failure tints the icon and adds a small x. */
 function Line({ icon, failed, shimmer, label, verb, target, range, trailing, at, took, tip }: { icon: IconName; failed?: boolean; /** The running step of the main agent: the Bot chat's shimmer. */ shimmer?: boolean; label: ReactNode; /** Verb and target drawn apart: the target in monospace. */ verb?: string; target?: string; range?: string; trailing?: ReactNode; at?: number; /** How long the call took, always shown at the right; the clock time shows on hover. */ took?: string; tip?: string }) {

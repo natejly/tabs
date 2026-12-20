@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { errText } from '../../../api'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
 import { isHtmlFileName } from '../../../../../shared/htmlPage'
 import { newFileTab } from '../../../lib/htmlPage'
@@ -8,6 +8,7 @@ import { EDITORS } from '../../../lib/editorPref'
 import { Icon } from '../../../components/icons'
 import { loadHighlight } from '../../../components/Markdown'
 import { langOf } from '../../../lib/fileReview'
+import { normalizeLf, restoreEndings, shebangLang } from '../../../lib/fileText'
 import { askConfirm, Banner, Button, Checkbox, ContextMenu, EmptyState, Skeleton, Tip, type MenuEntry } from '../../../ui'
 import { emit } from '../../../lib/bus'
 import { clampTreeW, fileIcon, flattenChain } from './filesTree'
@@ -23,6 +24,7 @@ import { OpenInEditor } from '../../../components/OpenInEditor'
 import { viewApi, type FileEntry, type Listing, type Preview } from './viewApi'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
 import './view.css'
+import { codeWrapDefault } from '../../../lib/codeWrap'
 
 /** A viewer preference kept across files and restarts. */
 const usePref = (key: string, init: boolean): [boolean, (v: boolean) => void] => {
@@ -37,35 +39,75 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024)
 function useHighlighted(name: string, text: string): ReactNode {
   const [hl, setHl] = useState<typeof import('../../../lib/highlight') | null>(null)
   useEffect(() => { void loadHighlight().then(setHl).catch(() => {}) }, [])
-  const lang = langOf(name)
+  const lang = langOf(name) || shebangLang(text)
   return useMemo(() => (hl && lang && text.length < 20_000 ? hl.highlightCode(lang, text) : null) ?? text, [hl, lang, text])
 }
 
-function Code({ name, text, line, wrap, review }: { name: string; text: string; line?: number; wrap?: boolean; review?: { sid: string; path: string } }) {
+/** The visual rows each logical line of a wrapped `<pre>` takes, so the gutter can number a wrapped line once and leave its other rows blank. */
+export function wrapRows(pre: HTMLElement): number[] {
+  const lh = parseFloat(getComputedStyle(pre).lineHeight) || 18
+  const rowsOf = (r: Range) => Math.max(1, Math.round(r.getBoundingClientRect().height / lh))
+  const w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT)
+  const out: number[] = []
+  let r: Range | null = null, last: Text | null = null
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const t = n as Text, d = t.data
+    let from = 0
+    if (!r) { r = document.createRange(); r.setStart(t, 0) }
+    for (let i = d.indexOf('\n'); i !== -1; i = d.indexOf('\n', from)) {
+      r.setEnd(t, i); out.push(rowsOf(r))
+      from = i + 1; r = document.createRange(); r.setStart(t, from)
+    }
+    last = t
+  }
+  if (r && last) { r.setEnd(last, last.data.length); out.push(rowsOf(r)) }
+  return out
+}
+
+function Code({ name, text, line, wrap, review, startLine = 1 }: { name: string; text: string; line?: number; wrap?: boolean; review?: { sid: string; path: string }; startLine?: number }) {
   const body = useHighlighted(name, text)
   const box = useRef<HTMLDivElement>(null)
   const [hit, setHit] = useState<number | null>(null)
-  useEffect(() => { // a Search in files pick or a path:line link scrolls to its line and marks it (line numbers only line up without wrapping)
-    const el = box.current
-    if (!el || !line || wrap) return setHit(null)
-    const lh = parseFloat(getComputedStyle(el.querySelector('pre')!).lineHeight) || 18
-    el.scrollTop = Math.max(0, (line - 3) * lh)
-    setHit(parseFloat(getComputedStyle(el.querySelector('pre')!).paddingTop) + (line - 1) * lh)
-  }, [line, wrap])
   const lines = Math.max(1, text.replace(/\n$/, '').split('\n').length)
-  const kept = useReviews(review?.sid ?? '') // comments and quotes waiting in the composer show a bar beside their lines (line numbers only line up without wrapping)
+  const [rows, setRows] = useState<number[] | null>(null) // wrapped only: visual rows per line
+  useLayoutEffect(() => {
+    const pre = box.current?.querySelector<HTMLElement>('.fr-src')
+    if (!wrap || !pre) return setRows(null)
+    const measure = () => setRows(wrapRows(pre).slice(0, lines))
+    measure()
+    const ro = new ResizeObserver(measure); ro.observe(pre)
+    return () => ro.disconnect()
+  }, [wrap, text, body, lines])
   const [metric, setMetric] = useState<{ lh: number; pad: number } | null>(null)
   useEffect(() => { const pre = box.current?.querySelector('pre'); if (pre) { const cs = getComputedStyle(pre); setMetric({ lh: parseFloat(cs.lineHeight) || 18, pad: parseFloat(cs.paddingTop) || 0 }) } }, [wrap, text])
-  const marks = review && !wrap && metric ? kept.filter((i) => i.path === review.path && i.start !== undefined && !i.old) : []
+  /** Rows above line n (1-based): wrapped lines take several. */
+  const above = (n: number): number => (rows ? rows.slice(0, n - 1).reduce((a, b) => a + b, 0) : n - 1)
+  useEffect(() => { // a Search in files pick or a path:line link scrolls to its line and marks it
+    const el = box.current
+    if (!el || !line || !metric || (wrap && !rows)) return setHit(null)
+    el.scrollTop = Math.max(0, above(Math.max(1, line - 2)) * metric.lh)
+    setHit(metric.pad + above(line) * metric.lh)
+  }, [line, wrap, rows, metric]) // eslint-disable-line react-hooks/exhaustive-deps -- `above` reads rows
+  const kept = useReviews(review?.sid ?? '') // comments and quotes waiting in the composer show a bar beside their lines
+  const marks = review && metric && (!wrap || rows) ? kept.filter((i) => i.path === review.path && i.start !== undefined && !i.old) : []
+  const gutter = Array.from({ length: lines }, (_, i) => `${startLine + i}${rows ? '\n'.repeat((rows[i] ?? 1) - 1) : ''}`).join('\n')
   return (
     <div className="fr-code" data-testid="files-code" data-wrap={wrap || undefined} ref={box}>
       {review && <ReviewSelection root={box} sid={review.sid} mode="file" path={review.path} />}
-      {marks.map((i) => <div key={i.id} className="fr-mark" style={{ top: metric!.pad + (i.start! - 1) * metric!.lh, height: ((i.end ?? i.start!) - i.start! + 1) * metric!.lh }} aria-hidden="true" />)}
-      {hit !== null && <div className="fr-hit" style={{ top: hit }} aria-hidden="true" />}
-      <pre className="fr-gutter" aria-hidden="true">{Array.from({ length: lines }, (_, i) => i + 1).join('\n')}</pre>
+      {marks.map((i) => <div key={i.id} className="fr-mark" style={{ top: metric!.pad + above(i.start!) * metric!.lh, height: (above((i.end ?? i.start!) + 1) - above(i.start!)) * metric!.lh }} aria-hidden="true" />)}
+      {hit !== null && <div className="fr-hit" style={{ top: hit, height: ((rows?.[line! - 1] ?? 1) * (metric?.lh ?? 18)) }} aria-hidden="true" />}
+      <pre className="fr-gutter" aria-hidden="true">{gutter}</pre>
       <pre className="fr-src"><code>{body}</code></pre>
     </div>
   )
+}
+
+/** A failed save: a 409 is a stale version; no answer (offline) or a 403 (no write access for now) keep the edit and try again. */
+const saveFailure = (e: unknown): { text: string; stale: boolean; retry?: boolean } => {
+  const status = (e as { status?: number }).status
+  if (status === 403) return { text: `${errText(e)} Your edits are kept here and saved when write access returns.`, stale: false, retry: true }
+  if (status === undefined) return { text: 'No connection. Your edits are kept here and saved when it returns.', stale: false, retry: true }
+  return { text: errText(e), stale: status === 409 }
 }
 
 /** A file's viewer and editor. In the Files view it has a Back and clickable crumbs; as a tab of its own (`FilePane`) it has neither. */
@@ -79,11 +121,12 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   const [err, setErr] = useState<string | null>(null)
   const [draft, setDraft] = useState<string | null>(null) // the owner's text while editing; null = viewing
   const [saving, setSaving] = useState(false)
-  const [saveErr, setSaveErr] = useState<{ text: string; stale: boolean } | null>(null)
+  const [saveErr, setSaveErr] = useState<{ text: string; stale: boolean; retry?: boolean } | null>(null)
+  const [gone, setGone] = useState(false) // the file was renamed or deleted: it does not come back
   const [saved, setSaved] = useState(false)
   const load = useCallback(() => { setP(null); setErr(null); setDraft(null); setSaveErr(null); let live = true; viewApi.file(session.id, path).then((x) => live && setP(x), (e) => live && setErr(errText(e))); return () => { live = false } }, [session.id, path])
   useEffect(() => load(), [load])
-  const dirty = draft !== null && p !== null && draft !== p.text
+  const dirty = draft !== null && p !== null && draft !== normalizeLf(p.text)
   useEffect(() => { // an edit not saved yet must not vanish on reload or quit without a warning
     if (!dirty) return
     const g = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
@@ -93,7 +136,11 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   useEffect(() => { onDirty(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps -- onDirty is the shell's stable setter
   useEffect(() => () => onDirty(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [autosave, setAutosave] = usePref('fv.autosave', true)
-  const [wrap, setWrap] = usePref('fv.wrap', false)
+  const [wrapDef, setWrapDef] = useState(true) // Settings > coding > Word wrap in the file viewer; the Wrap button below overrides it for good once pressed
+  useEffect(() => { void api.settings().then((x) => setWrapDef((x.plugins?.['claude-code'] as Record<string, unknown> | undefined)?.fileWrap !== false)).catch(() => {}) }, [])
+  const [wrapSet, setWrapSet] = useState<boolean | null>(() => { try { const x = localStorage.getItem('fv.wrap'); return x === null ? null : x === '1' } catch { return null } })
+  const wrap = wrapSet ?? (wrapDef || codeWrapDefault()) // Display > wrap code lines turns it on too
+  const setWrap = (v: boolean) => { setWrapSet(v); try { localStorage.setItem('fv.wrap', v ? '1' : '0') } catch { /* private mode */ } }
   const [rendered, setRendered] = usePref('fv.rendered', false) // Markdown / Mermaid: source or rendered
   const [copied, setCopied] = useState(false)
   const inflight = useRef(false)
@@ -101,27 +148,34 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   /** `auto` keeps the editor open (autosave); the Save button leaves it. */
   const save = async (auto = false) => {
     if (!p?.version || draft === null || inflight.current || !dirty) return
-    inflight.current = true; if (!auto) setSaving(true); setSaveErr(null)
-    const sent = draft
+    inflight.current = true; if (!auto) setSaving(true); setSaveErr((e) => (e?.retry ? e : null))
+    const sent = restoreEndings(p.text, draft) // the textarea holds LF only; the file keeps its own line endings
     try {
       const r = await viewApi.saveFile(session.id, path, sent, p.version)
       setP((x) => (x ? { ...x, text: sent, size: r.size, version: r.version } : x)); if (!auto) setDraft(null); setSaved(true); setTimeout(() => setSaved(false), 2500)
-    } catch (e) { setSaveErr({ text: errText(e), stale: (e as { status?: number }).status === 409 }) } finally { inflight.current = false; setSaving(false); setTick((t) => t + 1) }
+    } catch (e) { setSaveErr(saveFailure(e)) } finally { inflight.current = false; setSaving(false); setTick((t) => t + 1) }
   }
   useEffect(() => { // autosave 500 ms after the last keystroke (a failed save waits for the next edit)
-    if (!autosave || draft === null || !dirty || saveErr) return
+    if (!autosave || draft === null || !dirty || (saveErr && !saveErr.retry)) return
     const t = setTimeout(() => void save(true), 500)
     return () => clearTimeout(t)
   }, [draft, autosave, tick]) // eslint-disable-line react-hooks/exhaustive-deps -- save reads the latest state through this render
+  useEffect(() => { // no connection, or no write access for now: the edit stays in the editor and is saved again when it returns
+    if (!saveErr?.retry || draft === null) return
+    const again = () => void save(true)
+    const t = setInterval(again, 5000)
+    window.addEventListener('online', again)
+    return () => { clearInterval(t); window.removeEventListener('online', again) }
+  }, [saveErr?.retry, draft, p]) // eslint-disable-line react-hooks/exhaustive-deps -- save reads the latest state through this render
   useEffect(() => { // the agent or another editor changed the file: show it unless the owner has unsaved edits
     if (!p) return
     const t = setInterval(() => {
       if (document.hidden || inflight.current) return
       viewApi.file(session.id, path).then((x) => {
-        if (x.version === p.version && x.size === p.size) return
-        if (draft !== null && draft !== p.text) return // the save will be refused with the usual message
-        setP(x); if (draft !== null) setDraft(x.text)
-      }, () => {})
+        if (x.version === p.version && x.size === p.size && x.mtimeMs === p.mtimeMs) return
+        if (draft !== null && draft !== normalizeLf(p.text)) return // the save will be refused with the usual message
+        setP(x); if (draft !== null) setDraft(normalizeLf(x.text))
+      }, (e) => { if ((e as { status?: number }).status === 404) setGone(true) })
     }, 3000)
     return () => clearInterval(t)
   }, [p, draft, session.id, path])
@@ -131,9 +185,11 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   const { select } = useApp()
   const asPage = filesHere && isHtmlFileName(name) && typeof window.desktop?.htmlPage?.open === 'function' // an HTML file of a session on this computer opens as a web page; a pick on it goes to this session
   const working = session.live && session.state === 'running'
-  const media = mediaKind(name)
+  const [svgSrc, setSvgSrc] = useState(false) // an SVG shows as an image; this shows and edits its source
+  const media = svgSrc ? null : mediaKind(name)
   const mdFile = isMarkdownName(name), mmdFile = isMermaidName(name), nbFile = isNotebookName(name)
-  const toggleBox = (next: string) => { if (!p?.version) return; setSaveErr(null); void viewApi.saveFile(session.id, path, next, p.version).then((r) => setP((x) => (x ? { ...x, text: next, size: r.size, version: r.version } : x)), (e) => setSaveErr({ text: errText(e), stale: (e as { status?: number }).status === 409 })) }
+  const toggleBox = (next: string) => { if (!p?.version) return; setSaveErr(null); void viewApi.saveFile(session.id, path, next, p.version).then((r) => setP((x) => (x ? { ...x, text: next, size: r.size, version: r.version } : x)), (e) => setSaveErr(saveFailure(e))) }
+  const saveAs = () => void viewApi.download(session.id, path).then((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) }).catch((x) => setErr(errText(x)))
   const ta = useRef<HTMLTextAreaElement>(null)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => { // back on a file: the scroll position it had (the first scrolling child, once its text is in)
@@ -142,7 +198,7 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
     const f = requestAnimationFrame(() => { const el = Array.from(box.current?.querySelectorAll<HTMLElement>('*') ?? []).find((x) => x.scrollHeight > x.clientHeight && /auto|scroll/.test(getComputedStyle(x).overflowY)); if (el) el.scrollTop = top })
     return () => cancelAnimationFrame(f)
   }, [p === null, session.id, path]) // eslint-disable-line react-hooks/exhaustive-deps -- once per file load
-  useEffect(() => { if (draft !== null && p && draft === p.text) ta.current?.focus() }, [draft === null]) // eslint-disable-line react-hooks/exhaustive-deps -- focus once when editing starts
+  useEffect(() => { if (draft !== null && p && draft === normalizeLf(p.text)) ta.current?.focus() }, [draft === null]) // eslint-disable-line react-hooks/exhaustive-deps -- focus once when editing starts
   return (
     <div className="fv-preview" data-testid="files-preview" ref={box} onScrollCapture={(e) => { if (e.target instanceof HTMLElement && e.target.scrollHeight > e.target.clientHeight) rememberScroll(session.id, path, e.target.scrollTop) }}>
       <div className="fv-head">
@@ -155,9 +211,10 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
         {p && <span className="hint tnum">{kb(p.size)}</span>}
         {saved && <span className="hint" role="status" data-testid="files-saved">Saved</span>}
         {p && !p.binary && !media && !p.truncated && <Button size="sm" variant="ghost" data-testid="files-copy" onClick={() => void navigator.clipboard.writeText(draft ?? p.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? 'Copied' : 'Copy'}</Button>}
+        {name.toLowerCase().endsWith('.svg') && draft === null && <Button size="sm" variant="ghost" aria-pressed={svgSrc} data-testid="files-svg-src" onClick={() => setSvgSrc(!svgSrc)}>{svgSrc ? 'Image' : 'Source'}</Button>}
         {p && !p.binary && !media && !nbFile && draft === null && !(rendered && (mdFile || mmdFile)) && <Button size="sm" variant="ghost" aria-pressed={wrap} data-testid="files-wrap" onClick={() => setWrap(!wrap)}>Wrap</Button>}
         {(mdFile || mmdFile) && draft === null && p && !p.binary && <Button size="sm" variant="ghost" aria-pressed={rendered} data-testid="files-render" onClick={() => setRendered(!rendered)}>{rendered ? 'Source' : 'Preview'}</Button>}
-        {p?.version && !media && !(rendered && (mdFile || mmdFile)) && draft === null && <Button size="sm" variant="ghost" icon="edit" data-testid="files-edit" onClick={() => { setSaveErr(null); setDraft(p.text) }}>Edit</Button>}
+        {p?.version && !gone && !media && !(rendered && (mdFile || mmdFile)) && draft === null && <Button size="sm" variant="ghost" icon="edit" data-testid="files-edit" onClick={() => { setSaveErr(null); setDraft(normalizeLf(p.text)) }}>Edit</Button>}
         {draft !== null && <>
           <Button size="sm" variant="ghost" data-testid="files-cancel" disabled={saving} onClick={() => { if (!dirty) { setDraft(null); setSaveErr(null); return } void askConfirm({ title: 'Discard your changes?', body: `${name} has unsaved edits.`, confirmLabel: 'Discard', danger: true }).then((ok) => { if (ok) { setDraft(null); setSaveErr(null) } }) }}>Cancel</Button>
           <Checkbox checked={autosave} onChange={setAutosave} label="Autosave" />
@@ -167,19 +224,21 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
         {editor && draft === null && <OpenInEditor file={`${session.cwd.replace(/\/$/, '')}/${path}`} />}
       </div>
       {crumbMenu && <ContextMenu x={crumbMenu.x} y={crumbMenu.y} items={crumbMenu.items} onClose={() => setCrumbMenu(null)} label={crumbMenu.label} />}
+      {gone && <div className="fv-note" data-testid="files-gone"><Banner kind="error">This file was renamed or deleted. It is shown as it was.</Banner></div>}
+      {p?.encoding && <p className="hint fv-note" data-testid="files-encoding">Not UTF-8: decoded as {p.encoding.toUpperCase()}. Read only.</p>}
       {saveErr && <div className="fv-note" data-testid="files-save-err"><Banner kind="error">{saveErr.text}</Banner>{saveErr.stale && <Button size="sm" variant="ghost" data-testid="files-reload" onClick={() => { load() }}>Load the file as it is now (drops your edit)</Button>}</div>}
       {draft !== null && working && !saveErr && <p className="hint fv-note" data-testid="files-working-hint">The session is working. If it changes this file first, your save is refused and nothing is overwritten.</p>}
       {err ? <div className="fv-note"><Banner kind="error">{err}</Banner></div>
         : !p ? <div className="fv-note"><Skeleton lines={4} /></div>
-        : media ? <MediaPreview sessionId={session.id} path={path} size={p.size} />
-        : p.binary ? <p className="hint fv-note">No preview for this file. Binary, {kb(p.size)}.</p>
+        : media ? <MediaPreview sessionId={session.id} path={path} stamp={`${p.size}:${p.mtimeMs ?? 0}`} cwd={filesHere ? session.cwd.replace(/\/$/, '') : undefined} onSave={saveAs} />
+        : p.binary ? <p className="hint fv-note" data-testid="files-binary">No preview for this file. Binary, {kb(p.size)}. <Button size="sm" variant="ghost" onClick={saveAs}>Save</Button></p>
         : draft !== null ? <textarea ref={ta} className="fv-edit" data-testid="files-editor" aria-label={`Edit ${name}`} spellCheck={false} autoCapitalize="off" autoCorrect="off" value={draft} readOnly={saving} data-wrap={wrap || undefined} onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save() } }} />
         : <>
-          {p.truncated ? <LargeText sessionId={session.id} path={path} size={p.size} render={(t) => <Code name={name} text={t} line={line} wrap={wrap} review={{ sid: session.id, path }} />} />
+          {p.truncated ? <LargeText sessionId={session.id} path={path} size={p.size} lang={langOf(name) || shebangLang(p.text)} onSave={saveAs} remote={!filesHere} />
             : p.text === '' ? <p className="hint fv-note">Empty file.</p>
             : nbFile ? <NotebookPreview text={p.text} />
-            : rendered && mdFile ? <MarkdownPreview text={p.text} onToggle={p.version ? toggleBox : undefined} />
+            : rendered && mdFile ? <MarkdownPreview text={p.text} onToggle={p.version ? toggleBox : undefined} sessionId={session.id} path={path} />
             : rendered && mmdFile ? <MermaidFile text={p.text} source={<Code name={name} text={p.text} />} />
             : <Code name={name} text={p.text} line={line} wrap={wrap} review={{ sid: session.id, path }} />}
         </>}

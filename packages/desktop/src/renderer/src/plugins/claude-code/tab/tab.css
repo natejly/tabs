@@ -264,3 +264,12 @@
 .ct-text:hover .rc-reply, .ct-text:focus-within .rc-reply { opacity: 1; }
 /* A comment waiting for its send: a bar in the gutter beside the line. */
 .cd-line.rc-mark .cd-no, .cd-cell.rc-mark .cd-no { box-shadow: inset 3px 0 0 var(--accent); }
+.ct-rail { position: absolute; top: 72px; bottom: var(--s-3); right: 0; width: 16px; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: var(--s-1) 0; z-index: 1; cursor: pointer; touch-action: none; outline: none; }
+.ct-rail:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-sm); }
+.ct-rail-mark { flex: none; width: 8px; height: 3px; border-radius: 2px; background: var(--border); }
+.ct-rail-mark.on { width: 12px; background: var(--text-2); }
+.ct-rail:hover .ct-rail-mark:not(.on) { background: var(--text-3); }
+.ct-rail-card { display: flex; flex-direction: column; gap: var(--s-1); max-width: 280px; }
+.ct-rail-card span { color: var(--text-3); }
+.ct-divider-act.ui-btn { flex: none; }
+.ct-text { content-visibility: auto; contain-intrinsic-size: auto 80px; } /* long replies far off screen are not laid out */
