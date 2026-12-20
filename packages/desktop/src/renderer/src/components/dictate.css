@@ -1,0 +1,5 @@
+/* The mic button and the "Listening" line of a message box (see DictateButton.tsx). Tokens only. */
+.dictate-mic.on { color: var(--bad); }
+.dictate-bar { display: flex; align-items: baseline; gap: var(--s-2); padding: var(--s-1) var(--s-3); font-size: var(--fs-1); color: var(--text-2); }
+.dictate-bar .dictate-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); align-self: center; }
+.dictate-bar .dictate-partial { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }

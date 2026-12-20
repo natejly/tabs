@@ -41,8 +41,8 @@ export function TermPane({ label, sessionId, cwd, load, open, onData, onResize, 
   }, [mac])
   const link = useCallback((hit: TermHit, system: boolean) => {
     if (hit.kind === 'url') {
-      const d = { href: hit.text, beside: false, handled: false }
-      if (!system) emit('open-link', d) // the app's own browser, the way a link in chat opens
+      const d = { href: hit.text, beside: false, handled: false, alt: system }
+      emit('open-link', d) // the app's own browser, the way a link in chat opens (the modifier flips Settings > Browser > Open links in)
       if (!d.handled) void window.desktop.openExternal(hit.text).catch(() => {})
       return
     }

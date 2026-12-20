@@ -43,6 +43,8 @@ import { addPending, dropPending, onPendingActions, outbox } from '../lib/pendin
 import { scoped } from '../lib/workspace'
 import type { OutboxEntry } from '../lib/outbox'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
+import { DictateButton, DictateStatus, useDictateInsert, useDictationOn } from './DictateButton'
+import { dictateShortcut, getDictation } from '../lib/dictation'
 import { useViewActive } from './KeepAlive'
 import { useGlass } from '../lib/glass'
 import { showToast } from '../lib/toast'
@@ -143,6 +145,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const [chips, setChips] = useState<MentionChip[]>([])
   const [caret, setCaret] = useState(0)
   const pendingCaret = useRef<number | null>(null)
+  const dictOn = useDictationOn() && !isCrew
+  useDictateInsert(agentId, area, (v, c) => { pendingCaret.current = c; setText(v) })
   const last = useRef<(Payload & { queue: boolean }) | null>(null)
   const recall = useRef({ at: -1, draft: '' }) // ArrowUp history: where the walk is, and the draft typed before it began
   const walk = (dir: 'up' | 'down'): boolean => {
@@ -166,7 +170,11 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const [resend, setResend] = useState(0)
   useEffect(() => on('edit-queued', (d) => { const r = d as { agentId: string; text: string; images: ImageInput[] }; if (r.agentId !== agentId) return; setEditing({ text: r.text, images: r.images }); setText(r.text); setImages(r.images); area.current?.focus() }), [agentId])
   const editUp = (): boolean => { if (!queuedTail) return false; void editQueued(queuedTail).then((err) => { if (err) setError(err) }); return true }
-  useEffect(() => on('prefill', (t) => { if (active.current && typeof t === 'string') { setText(t); area.current?.focus() } }), [])
+  useEffect(() => on('prefill', (t) => {
+    if (!active.current) return
+    if (typeof t === 'string') { setText(t); area.current?.focus() }
+    else if (t && typeof (t as { text?: unknown }).text === 'string') { const n = (t as { text: string }).text; setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, '')}\n\n${n}` : n)); area.current?.focus() } // from a link: kept after what is already typed
+  }), [])
   useEffect(() => on('quote-text', (d) => {
     const r = d as { agentId: string; text: string }
     if (r.agentId !== agentId) return
@@ -556,6 +564,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   return (
     <div className="composer-wrap" ref={wrap}>
       {above}
+      {dictOn && <DictateStatus target={agentId} />}
       {error && (
         <Banner
           kind={stoppedMsg ? 'warn' : 'error'}
@@ -640,6 +649,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
           <ComposerModel agentId={agentId} />
         </> : undefined}
         send={<>
+          {dictOn && <DictateButton target={agentId} className={`cshell-icon${glass ? ' g-round' : ''}`} disabled={halted} />}
           {stopShows ? (
             <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className={`send stop cshell-send${glass ? ' g-round accent' : ''}`} aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
           ) : (
@@ -669,7 +679,10 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
               if (files.length) { e.preventDefault(); void addFiles(files); return }
               pasted.paste(e, inline)
             }}
+            data-dictate
             onKeyDown={(e) => {
+              const dk = dictOn ? dictateShortcut(e, mac, getDictation().target === agentId) : null
+              if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', agentId); return }
               if ((e.key === 'v' || e.key === 'V') && e.shiftKey && (mac ? e.metaKey : e.ctrlKey)) pasteInline.current = true // ⌘/Ctrl+Shift+V pastes a long text inline
               if (isModeCycleKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); cycleMode(); return }
               if (stash.onKeyDown(e)) return
