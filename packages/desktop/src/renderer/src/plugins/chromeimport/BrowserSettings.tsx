@@ -80,6 +80,9 @@ export function BrowserSettings() {
       <SettingRow setting="general.show-full-urls" label="Always show full URLs" desc="Keep the whole address, with https:// and the path, in the address bar. Off shows the site name only until you click it.">
         {(id) => <Switch id={id} checked={settings.showFullUrls === true} onChange={(on) => void patchSettings({ showFullUrls: on }).catch(notifyError)} label="Always show full URLs" />}
       </SettingRow>
+      <SettingRow setting="general.auto-float-preview" label="Auto-show floating preview" desc="A page a Bot opens floats over the chat as a small player you can drag and resize, and hiding the Stage floats its front browser tab. Off keeps pages in the Stage.">
+        {(id) => <Switch id={id} checked={settings.autoFloatPreview === true} onChange={(on) => void patchSettings({ autoFloatPreview: on }).catch(notifyError)} label="Auto-show floating preview" />}
+      </SettingRow>
       <SettingRow setting="general.browser-zoom" label="Default page zoom" desc="How large Browser tab pages open. Zooming a site with the keys or the address bar keeps that site's own level.">
         {(id) => (
           <select id={id} value={settings.browserZoom ?? 100} onChange={(e) => void patchSettings({ browserZoom: Number(e.target.value) }).catch(notifyError)}>
