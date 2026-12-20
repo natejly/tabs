@@ -31,3 +31,33 @@ test('pseudo-locale keeps placeholders and lengthens text', () => {
   assert.match(tn(2, '{n} file', '{n} files'), /^\[2 /)
   setLocale('en')
 })
+
+test('Spanish: system language picks es, plural forms and dates and numbers follow it', async () => {
+  const { fmtDate, fmtList, fmtNumber, localeTag } = await import('../shared/i18n')
+  assert.equal(resolveLocale('system', ['es-MX', 'en-US']), 'es')
+  setLocale('es')
+  assert.equal(t('Cancel'), 'Cancelar')
+  assert.equal(t('Open link as {name}', { name: 'Safari' }), 'Abrir enlace como Safari')
+  assert.equal(tn(1, '{n} item', '{n} items'), '1 elemento')
+  assert.equal(tn(3, '{n} item', '{n} items'), '3 elementos')
+  assert.equal(tn(1_000_000, '{n} item', '{n} items'), '1.000.000 elementos') // Intl.PluralRules('es') says "many" here; the catalog has the form
+  assert.equal(tn(1, 'A download is in progress', '{n} downloads are in progress'), 'Hay una descarga en curso')
+  assert.equal(localeTag(), 'es')
+  assert.equal(fmtNumber(1234.5), '1234,5')
+  assert.match(fmtDate(Date.UTC(2026, 11, 20, 12), { month: 'long', timeZone: 'UTC' }), /diciembre/)
+  assert.equal(fmtList(['a', 'b', 'c']), 'a, b y c')
+  setLocale('en')
+  assert.equal(localeTag(), undefined)
+  assert.equal(t('Cancel'), 'Cancel')
+})
+
+test('Spanish catalog: every key is a real message and keeps its {placeholders}', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { ES } = await import('../shared/i18n-es')
+  const en = JSON.parse(readFileSync((await import('node:path')).join(process.cwd(), 'i18n/en.json'), 'utf8')) as Record<string, unknown>
+  const ph = (s: string) => new Set(s.match(/\{[A-Za-z0-9_]+\}/g) ?? [])
+  for (const [k, v] of Object.entries(ES)) {
+    assert.ok(k in en, `not in en.json: ${k}`)
+    for (const form of typeof v === 'string' ? [v] : Object.values(v)) for (const p of ph(form)) assert.ok(ph(k).has(p), `placeholder ${p} is not in the source: ${k}`)
+  }
+})

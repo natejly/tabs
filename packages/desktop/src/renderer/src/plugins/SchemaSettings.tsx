@@ -1,10 +1,11 @@
-import type { PluginInfo, Settings } from '@boathouse/protocol'
+import { SECRET_REF, type PluginInfo, type Settings } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { NumberInput, type Save } from '../pages/common'
 import { SettingRow } from '../pages/settingRow'
 import { Switch } from '../ui'
+import { SecretSourceInput } from './secrets/SecretSourceInput'
 import { fieldValue } from './schemaValue'
 import { t } from '../../../shared/i18n'
 
@@ -30,7 +31,8 @@ function TextField({ f, value, htmlId, set }: { f: Extract<Field, { kind: 'text'
 function SecretField({ saved, htmlId, set }: { saved: boolean; htmlId: string; set: (v: string) => void }) {
   const [draft, setDraft] = useState('')
   const commit = () => { if (draft) { set(draft); setDraft('') } }
-  return <input id={htmlId} type="password" autoComplete="off" placeholder={saved ? t('Saved') : ''} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} />
+  // A reference (`{{secret:...}}`) saves as soon as it is complete: its source picker has no blur to wait for.
+  return <SecretSourceInput id={htmlId} label={t('secret')} value={draft} onChange={(v) => { if (SECRET_REF.test(v)) { set(v); setDraft('') } else setDraft(v) }} input={(p) => <input id={htmlId} type="password" autoComplete="off" placeholder={saved ? t('Saved') : ''} value={p.value} onChange={(e) => p.onChange(e.target.value)} onBlur={commit} />} />
 }
 
 /** Props-only renderer of a plugin's settings schema as rows (testable without the app context). */

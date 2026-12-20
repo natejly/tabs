@@ -1,4 +1,5 @@
 import type { Settings } from '@boathouse/protocol'
+import { localeTag } from '../../../shared/i18n'
 
 /** A paste this long (bytes of UTF-16 code units is close enough) becomes a text-file attachment instead of filling the box. */
 export const LARGE_PASTE_CHARS = 32 * 1024
@@ -30,7 +31,7 @@ export function pasteBecomesFile(pasted: string, current: string, largePasteOn: 
 
 /** Inline validation under the box: null while the message fits. */
 export const promptLengthError = (text: string): string | null =>
-  text.length > MAX_PROMPT_CHARS ? `Messages are limited to ${MAX_PROMPT_CHARS.toLocaleString('en-US')} characters (${(text.length - MAX_PROMPT_CHARS).toLocaleString('en-US')} too many). Attach the rest as a file.` : null
+  text.length > MAX_PROMPT_CHARS ? `Messages are limited to ${MAX_PROMPT_CHARS.toLocaleString(localeTag())} characters (${(text.length - MAX_PROMPT_CHARS).toLocaleString(localeTag())} too many). Attach the rest as a file.` : null
 
 /**
  * ArrowUp / ArrowDown through the owner's earlier prompts, newest first. `at` is the position in `history` (-1 = the draft, not recalling).
