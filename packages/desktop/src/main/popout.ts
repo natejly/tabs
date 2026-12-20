@@ -4,14 +4,15 @@ import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { clampBounds, POP_MIN, savedBounds, withBounds } from './popoutLogic'
 import { secureWindow, webPreferences } from './window'
-import { parsePopItem, popHash, popKey, type PopItem } from '../renderer/src/lib/popout'
+import { isAppPop, parsePopItem, popHash, popKey, type PopItem } from '../renderer/src/lib/popout'
 
 const SAVE_MS = 400
 export const POPOUT_FILE = 'popout-windows.json'
 
-/** Pop-out windows: one per doc/canvas/file, same sandbox and session as the main window, bounds remembered per item. */
+/** Pop-out windows: one per doc/canvas/file/chat/session/tab, same sandbox and session as the main window, bounds remembered per item. */
 export function createPopOuts(deps: { onDock(item: PopItem): void }) {
   const wins = new Map<string, BrowserWindow>()
+  const apps = new Set<number>() // webContents ids of chat, session and tab windows: they run the whole app
 
   function save(key: string, w: BrowserWindow): void {
     try {
@@ -44,7 +45,9 @@ export function createPopOuts(deps: { onDock(item: PopItem): void }) {
     w.on('move', later); w.on('resize', later)
     w.on('close', () => { clearTimeout(t); save(key, w) })
     w.on('closed', () => { if (wins.get(key) === w) wins.delete(key) })
-    secureWindow(w, popHash(item), false) // no microphone for a viewer
+    const app = isAppPop(item)
+    if (app) { const id = w.webContents.id; apps.add(id); w.on('closed', () => apps.delete(id)) }
+    secureWindow(w, popHash(item), app) // no microphone for a viewer; a chat window has the composer's
     wins.set(key, w)
     return true
   }
@@ -60,6 +63,8 @@ export function createPopOuts(deps: { onDock(item: PopItem): void }) {
       deps.onDock(item)
       return true
     },
+    /** A window that runs the whole app (chat, session, tab), not one viewer. */
+    isApp: (wc: WebContents) => apps.has(wc.id),
     owns: (wc: WebContents) => [...wins.values()].some((w) => !w.isDestroyed() && w.webContents === wc),
   }
 }
