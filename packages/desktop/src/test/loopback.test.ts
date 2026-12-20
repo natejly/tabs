@@ -19,6 +19,15 @@ test('an error response rejects; other paths 404 and keep waiting', async () => 
   assert.match(await p, /access_denied/)
 })
 
+test('iss is passed on; an error response that carries a state resolves so its iss can be checked', async () => {
+  const a = await startLoopback()
+  await fetch(`${a.redirectUri}?code=c&state=s&iss=https%3A%2F%2Fas.example`)
+  assert.deepEqual(await a.result, { code: 'c', state: 's', iss: 'https://as.example' })
+  const b = await startLoopback()
+  await fetch(`${b.redirectUri}?error=access_denied&state=s&iss=https%3A%2F%2Fevil.example`)
+  assert.deepEqual(await b.result, { code: '', state: 's', error: 'access_denied', iss: 'https://evil.example' })
+})
+
 test('times out and closes', async () => {
   const l = await startLoopback(30)
   await assert.rejects(l.result, /timed out/)
