@@ -32,3 +32,9 @@ test('PowerWatch polls only after start() and stops cleanly', async () => {
   assert.equal(n, after)
   new PowerWatch(read, 5).stop() // never started
 })
+
+test('battery saver pauses indexing on battery only', () => {
+  assert.equal(policy({ ac: false, pct: 90 }, 0, true), 'paused')
+  assert.equal(policy({ ac: false, pct: 90 }, 0, false), 'trickle')
+  assert.equal(policy({ ac: true }, 0, true), 'full')
+})

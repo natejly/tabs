@@ -188,6 +188,10 @@ export interface Settings {
   chatWidth: 'narrow' | 'default' | 'wide'
   /** Which side of the chat the ⌘I Stage sits on (the Bot rail stays at the window's left). */
   stageSide: 'right' | 'left'
+  /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
+  keepAwake: boolean
+  /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery. */
+  powerProfile: 'balanced' | 'battery'
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
   /** Chat message bubbles: auto = on unless Dev mode. */
@@ -196,6 +200,14 @@ export interface Settings {
   showBotToolCalls: boolean
   /** Work rows (commands, edits, subagents) in a Claude Code / Codex coding tab. Off hides them; messages, media, errors and approvals always show. */
   showCodeToolCalls: boolean
+  /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running. */
+  toolCallFilter: 'all' | 'failures'
+  /** Composer send key: Enter; ⌘/Ctrl+Enter only once the text has a second line; or always ⌘/Ctrl+Enter. Shift+Enter is always a newline. */
+  sendShortcut: 'enter' | 'modMultiline' | 'mod'
+  /** Bot replies while they stream: wait for the whole reply, or show each finished paragraph or code block as it completes. */
+  responseStreaming: 'full' | 'paragraph'
+  /** A paste of 32 KiB or more becomes a text-file attachment (⌘/Ctrl+Shift+V pastes it inline). */
+  largePasteAttach: boolean
   /** Pre-split name of the two above (one switch for both surfaces); read as their fallback only. */
   showToolCalls?: boolean
   /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
@@ -480,10 +492,16 @@ export const DEFAULT_SETTINGS: Settings = {
   radius: 'default',
   chatWidth: 'default',
   stageSide: 'right',
+  keepAwake: true,
+  powerProfile: 'balanced',
   searchEngine: 'google',
   messageBubbles: 'on',
   showBotToolCalls: true,
   showCodeToolCalls: true,
+  toolCallFilter: 'all',
+  sendShortcut: 'enter',
+  responseStreaming: 'full',
+  largePasteAttach: true,
   showBotNames: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
@@ -2624,6 +2642,10 @@ export interface CodeConfig {
   autoCleanup?: boolean
   /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
   autoPull?: boolean
+  /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */
+  commitStyle?: 'repo' | 'conventional'
+  /** Extra writing instructions for those messages (max 500 characters). */
+  commitNotes?: string
   /** More Claude Code deny rules (rule syntax, e.g. `Bash(rm -rf *)`), added to Tabs's fixed list on every session. */
   denyRules?: string[]
 }
@@ -2682,6 +2704,10 @@ import type { CodeCaps, CodeCcMode, CodeCcOptions, CodeElicit, CodeTask } from '
 export interface CodePage { id: string; kind: 'web' | 'preview'; title: string; url: string }
 export const CODE_NOTICE_KINDS = ['offline', 'restarting', 'crashed', 'failed', 'info'] as const
 export interface CodeNotice { kind: (typeof CODE_NOTICE_KINDS)[number]; /** Plain words, already cleaned of secrets. */ text: string; /** The computer it is about (its label). */ machine?: string; at: number }
+/** A pull request linked to a coding session by hand (the one Tabs opened rides `result.pr`). `watch`: poll it and wake the session's Bots on a failed check, a new comment or review, or a conflict (Settings-free, off until switched on). */
+export interface CodeLinkedPr { url: string; watch?: boolean }
+/** One source-control provider for Settings: its CLI and whether it can open and read change requests from here. `problem` absent = ready. */
+export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub only so far). */ watch: boolean }
 export interface CodeSession {
   /** Suspended for being stale (idle past the owner's limit): its process exited cleanly, the record and transcript stay, and the next message resumes it. */
   sleepingAt?: number
@@ -2698,6 +2724,8 @@ export interface CodeSession {
   /** Owned by another paired Tabs server (listed through it): every action goes to that server. */
   peer?: { id: string; label: string; online: boolean }
   branch?: string
+  /** Pull requests linked by hand, with their watch switch. */
+  linkedPrs?: CodeLinkedPr[]
   title: string
   prompt: string
   model?: string
@@ -2871,7 +2899,7 @@ export interface CodeCardData {
   discarded?: boolean
   mergedLocally?: boolean
 }
-export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }
+export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; error?: string }
 /** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
 export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
 export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number }
