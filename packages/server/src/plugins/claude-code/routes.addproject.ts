@@ -6,6 +6,7 @@ import { HttpError } from '../../util.js'
 import { beginClone, createProject, githubRepos, initProject, publishProject } from './addproject.js'
 import { cancelClone, cloneParent, getClone, listClones } from './clonejobs.js'
 import { safeDir } from './routes.sessions.js'
+import { importRecent } from './importconv.js'
 import { scanImport } from './importscan.js'
 import { addRepo } from './repos.js'
 import { config } from './store.js'
@@ -57,13 +58,15 @@ export function addProjectRoutes(app: Hono, ctx: Ctx): void {
   // Adds the picked folders. A path must be one the scan itself offers (a git repository with conversations), so this cannot be used to add an arbitrary folder.
   app.post('/api/claude-code/repos/import', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const b = await body(c, z.object({ paths: z.array(z.string().min(1).max(1000)).min(1).max(50) }))
+    const b = await body(c, z.object({ paths: z.array(z.string().min(1).max(1000)).min(1).max(50), /** Also adopt each added project's recent conversations (importconv.ts). */ conversations: z.boolean().optional() }))
     const offered = new Set((await scanImport(known())).map((r) => r.path))
     const added: string[] = [], refused: string[] = []
     for (const p of [...new Set(b.paths)]) {
       if (!offered.has(p)) { refused.push(p); continue }
       try { await addRepo(ctx, p); added.push(p) } catch { refused.push(p) }
     }
-    return c.json({ added, refused, cfg: config(ctx) })
+    let imported = 0, skipped = 0
+    if (b.conversations) for (const p of added) { const r = await importRecent(ctx, p, ctx.agents.ensureMain().id).catch(() => ({ imported: 0, skipped: 0 })); imported += r.imported; skipped += r.skipped }
+    return c.json({ added, refused, cfg: config(ctx), ...(b.conversations ? { conversations: { imported, skipped } } : {}) })
   })
 }
