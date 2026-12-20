@@ -165,7 +165,11 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const [resend, setResend] = useState(0)
   useEffect(() => on('edit-queued', (d) => { const r = d as { agentId: string; text: string; images: ImageInput[] }; if (r.agentId !== agentId) return; setEditing({ text: r.text, images: r.images }); setText(r.text); setImages(r.images); area.current?.focus() }), [agentId])
   const editUp = (): boolean => { if (!queuedTail) return false; void editQueued(queuedTail).then((err) => { if (err) setError(err) }); return true }
-  useEffect(() => on('prefill', (t) => { if (active.current && typeof t === 'string') { setText(t); area.current?.focus() } }), [])
+  useEffect(() => on('prefill', (t) => {
+    if (!active.current) return
+    if (typeof t === 'string') { setText(t); area.current?.focus() }
+    else if (t && typeof (t as { text?: unknown }).text === 'string') { const n = (t as { text: string }).text; setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, '')}\n\n${n}` : n)); area.current?.focus() } // from a link: kept after what is already typed
+  }), [])
   useEffect(() => on('quote-text', (d) => {
     const r = d as { agentId: string; text: string }
     if (r.agentId !== agentId) return

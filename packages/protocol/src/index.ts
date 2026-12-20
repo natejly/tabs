@@ -248,6 +248,8 @@ export interface Settings {
   secretPasteGuard: boolean
   /** Ctrl+Tab steps through tabs by last visit with a list that stays open while Ctrl is held (off: strip order, as Chrome does). Ctrl+Alt+Tab always does. */
   recentSwitcher: boolean
+  /** Where a link clicked in chat or a terminal opens: a Browser tab beside the chat (default) or the system browser. Alt-click and middle-click use the other one. */
+  openLinksIn: 'tab' | 'system'
   /** Pre-split name of the two above (one switch for both surfaces); read as their fallback only. */
   showToolCalls?: boolean
   /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
@@ -579,6 +581,7 @@ export const DEFAULT_SETTINGS: Settings = {
   largePasteAttach: true,
   secretPasteGuard: true,
   recentSwitcher: false,
+  openLinksIn: 'tab',
   showBotNames: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
@@ -2141,6 +2144,8 @@ export interface DesktopApi {
   /** The remote server the next launch uses (url only, never its token); null when the local one is active. */
   getRemoteServer(): Promise<{ url: string } | null>
   openExternal(url: string): Promise<void>
+  /** Whether Tabs is the macOS default web browser, and (on a click in Settings) asks macOS to make it so. Absent off macOS. */
+  defaultBrowser?: { isDefault(): Promise<boolean>; setDefault(): Promise<boolean> }
   /** Owner tabs only: opens the page in Chrome (the default browser when Chrome is missing). */
   openInChrome?(url: string): Promise<'chrome' | 'default' | 'bad-url'>
   /** HTML files as web pages (main/htmlPages.ts): `open` registers a file or Library file and answers the address its webview loads; `served` lists the Library file ids a page has read (for live reload); `source` is a folder page's own html text (View source). */
@@ -2331,7 +2336,15 @@ export interface DesktopApi {
   /** Start an OS drag of a file (Finder, another app); false when it is not an existing absolute file. Desktop only. */
   startFileDrag(file: string): Promise<boolean>
   /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
-  openInEditor(file: string, editor?: 'cursor' | 'vscode' | 'vscode-insiders' | 'vscodium' | 'trae' | 'windsurf' | 'zed' | 'xcode' | 'finder' | 'terminal' | 'default', pos?: { line: number; column?: number }): Promise<'vscode' | 'cursor' | 'default' | false>
+  /** Open a folder or file on another computer in a local editor over SSH (a deep link built in main from `host`). false = the editor has no remote link or the host is not valid. */
+  openRemoteEditor(editor: string, host: string, file: string, pos?: { line: number; column?: number }): Promise<boolean>
+  /** Editor ids whose app is installed on this computer (see EDITOR_APPS in main/openInEditor.ts). */
+  installedEditors(): Promise<string[]>
+  /** Copy a file into the Downloads folder (never overwriting) and show it in Finder. Returns the new path, or false for a missing or out-of-bounds path. */
+  downloadFile(file: string): Promise<string | false>
+  /** A text file under the home or temp folder, read-only, capped at 1 MB. `truncated` when cut. false = not a readable text file. */
+  readTextFile(file: string): Promise<{ text: string; truncated: boolean } | false>
+  openInEditor(file: string, editor?: string, pos?: { line: number; column?: number }): Promise<'vscode' | 'cursor' | 'default' | false>
   /** Open a file with the operating system's default app. Desktop only. */
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane | 'screen' | 'accessibility'): Promise<void>
