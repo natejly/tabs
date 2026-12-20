@@ -101,12 +101,8 @@ registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'newtab', icon: 'globe', title: () => 'New tab', component: NewTabTab })
 registerTabKind({ kind: 'preview', icon: (t) => (t.item?.kind === 'file' ? 'file' : 'globe'), title: (t) => t.title || (t.item?.kind === 'file' ? 'Preview' : previewLabel(t.ref)), component: Preview })
 registerTabKind({ kind: 'dlview', icon: (t) => fileIconOf(t.title || ''), title: (t) => t.title || 'Download', component: Download })
-<<<<<<< HEAD
 registerTabKind({ kind: 'downloads', icon: 'download', title: () => 'Downloads', component: DownloadsKind })
-registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New page', component: Web, onClose: (t) => { forgetWeb(t.ref); forgetFileSource(t.ref) } })
-=======
 registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New page', component: Web, onClose: (t) => { if (!stageGet().closed.some((c) => c.id === t.id)) { forgetWeb(t.ref); forgetFileSource(t.ref) } } }) // a page in Recently closed keeps its address, so reopening (even after a restart) loads it
->>>>>>> origin/build
 /** Closing the page a Bot is working in stops that run: ask first ("Stop Kite?"). Any other Bot tab closes plainly. */
 async function confirmDriven(t: StageItem, env: TabCloseEnv): Promise<boolean> {
   const bot = env.agents.find((a) => a.id === t.botId), st = feedStateOf(t.botId), e = botWebEntry(t.ref)
