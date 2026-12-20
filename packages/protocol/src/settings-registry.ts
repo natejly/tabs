@@ -283,6 +283,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('usage.model-aliases', 'Model aliases', 'models', { cond: true, key: 'usageConfig.aliases', kw: ['alias', 'map', 'merge', 'rename model'] }),
   e('usage.model-filter', 'Model filter', 'models', { cond: true, key: 'usageConfig.filter', kw: ['include', 'exclude', 'hide model', 'filter'] }),
   e('usage.retention', 'Usage history kept', 'models', { cond: true, key: 'usageConfig.retentionDays', kw: ['retention', 'days', 'history', 'forever', 'unlimited'] }),
+  e('usage.sources', 'Outside quota sources', 'models', { key: 'usageSources.enabled', kw: ['quota', 'http', 'hub', 'cliproxyapi', 'cliproxy', 'limits', 'accounts', 'bearer', 'source', 'unverified'] }),
+  e('usage.reset-credits', 'Reset credits', 'models', { key: 'usageSources.resetCredits', kw: ['reset', 'credit', 'use reset', 'claude', 'codex', 'banked', 'redeem', 'limits', 'unverified'] }),
   e('usage.hard-stop', 'Stop at the limit', 'models', { key: 'budget.hardStop', kw: ['hard stop'], was: ['Stop calls at the limit'] }),
 
   // Health (System)

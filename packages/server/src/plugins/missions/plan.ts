@@ -13,6 +13,7 @@ export function assignee(ctx: Ctx, crew: Crew, who: string): string {
 }
 
 const RETURN_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/
+const REF_OK = /^(?!-)[\w./-]{1,120}$/
 const PR_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/
 
 /** The lead writes returns as "name:type" strings (a strict tool takes no free-form objects). */
@@ -57,6 +58,8 @@ export function checkSteps(steps: MissionStep[], members: string[], max = MISSIO
     }
     if (s.mode && !MISSION_STEP_MODES.includes(s.mode)) throw new Error(`"${s.title}" has an unknown mode.`)
     if (s.workspace && (s.workspace.length > 300 || !/^(\/|~\/)/.test(s.workspace))) throw new Error(`The workspace of "${s.title}" must be an absolute path.`)
+    if (s.baseRef && (!s.workspace || !REF_OK.test(s.baseRef))) throw new Error(`"${s.title}" needs a workspace and a plain git ref (a branch name) to make a worktree.`)
+    if (s.timeoutMin !== undefined && !(s.timeoutMin >= 1 && s.timeoutMin <= 1440)) throw new Error(`The time limit of "${s.title}" must be 1 to 1440 minutes.`)
     if (s.waitMerged && !PR_URL.test(s.waitMerged.url)) throw new Error(`"${s.title}" waits for something that is not a GitHub pull request URL.`)
   }
   for (const s of steps) for (const d of s.dependsOn) if (!ids.has(d) || d === s.id) throw new Error(`"${s.title}" depends on a step that does not exist.`)
@@ -70,8 +73,13 @@ export function checkSteps(steps: MissionStep[], members: string[], max = MISSIO
 }
 
 const extras = (r: Record<string, unknown>): Partial<MissionStep> => {
-  const returns = parseReturns(r.returns), workspace = clip(r.workspace, 300), url = clip(r.waitForPr, 300)
-  return { ...(returns.length ? { returns } : {}), ...(workspace ? { workspace } : {}), ...(r.mode === 'read_only' ? { mode: 'read_only' as StepMode } : {}), ...(url ? { waitMerged: { url } } : {}) }
+  const returns = parseReturns(r.returns), workspace = clip(r.workspace, 300), url = clip(r.waitForPr, 300), baseRef = clip(r.baseRef, 120), model = clip(r.model, 100)
+  const mins = typeof r.timeoutMinutes === 'number' && r.timeoutMinutes >= 1 ? Math.min(1440, Math.round(r.timeoutMinutes)) : 0
+  return {
+    ...(returns.length ? { returns } : {}), ...(workspace ? { workspace } : {}), ...(r.mode === 'read_only' ? { mode: 'read_only' as StepMode } : {}),
+    ...(url ? { waitMerged: { url, ...(r.waitUntil === 'checks' ? { until: 'checks' as const } : {}) } } : {}),
+    ...(workspace && baseRef ? { baseRef } : {}), ...(model ? { model } : {}), ...(mins ? { timeoutMin: mins } : {}),
+  }
 }
 
 /** A step the lead asked for: ids continue after `keep`, dependsOn takes ids or titles, review defaults on for effects and for final steps. */
