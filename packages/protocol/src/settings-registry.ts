@@ -193,6 +193,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('apps.skills', 'Skills', 'connections', { kw: ['add skill', 'prompts', 'instructions'], was: ['Add skill'] }),
   e('apps.engines', 'Engines', 'advanced', { kw: ['capabilities', 'providers', 'implementation'] }),
   e('apps.catalog', 'Get more plugins', 'advanced/engines', { tier: 'dev', kw: ['install', 'catalog', 'url'] }),
+  e('labs.workflows', 'Workflows', 'labs', { key: 'workflowsEnabled', kw: ['durable', 'typescript', 'automation', 'journal', 'steps', 'agents', 'labs', 'runs', 'replay', 'hot reload', 'sleep'] }),
   e('apps.unsigned', 'Allow unsigned plugins', 'labs', { tier: 'dev', key: 'allowUnsignedPlugins', kw: ['signature', 'signed', 'third-party', 'install'] }),
   // Tools (MCP servers for coding sessions)
   e('tools.share', 'Share MCP servers with coding sessions', 'tools', { scope: 'mac', kw: ['mcp', 'coding', 'claude', 'codex', 'servers', 'tools', 'share'] }),

@@ -5,6 +5,7 @@ import type { CustomTheme } from './customThemes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 import type { MissionView } from './missions.js'
+import type { WorkflowRun } from './workflows.js'
 import type { BrowserSource, BrowserSourceId } from './browsersources.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
@@ -380,6 +381,8 @@ export interface Settings {
   pluginCatalog: string
   /** Install plugins that Boathouse did not sign. Off by default; a bad signature is refused either way. */
   allowUnsignedPlugins: boolean
+  /** Durable workflows (Labs): TypeScript files in the workflows folder run as journaled runs. Off by default; runs pause while off. */
+  workflowsEnabled: boolean
   /** Keybinding file: owner rules over the default chords (desktop/src/shared/keybindings.ts). One rule per command, last wins; a command written "-id" unbinds it. `when` is a context like "!typing && !terminal". */
   keybindings: KeyRule[]
   /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
@@ -748,6 +751,7 @@ export const DEFAULT_SETTINGS: Settings = {
   disabledPlugins: [],
   pluginCatalog: '',
   allowUnsignedPlugins: false,
+  workflowsEnabled: false,
   keybindings: [],
   allowWebhooks: true,
   routineGateScripts: false,
@@ -1904,6 +1908,8 @@ export interface SseChannelMap {
   crews: CrewsState
   /** A crew mission changed (any field, event or spend): the whole view, replaces the client's copy. */
   missions: MissionView
+  /** A durable workflow run changed (P82). */
+  workflows: WorkflowRun
   /** Server-internal (never sent to clients): a notice or approval push went stale. */
   inbox: { type: 'remove'; id: string }
   /** A crew thread's floor: who is thinking, whether it is running, and why it paused. */
@@ -1929,7 +1935,7 @@ export interface SseChannelMap {
   notice: NoticeEvent
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'codegit', 'notice']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'workflows', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'codegit', 'notice']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -3706,3 +3712,4 @@ export interface CodePeer { id: string; name: string; url: string; online: boole
 export * from './sseDelta.js'
 export * from './browsersources.js'
 export * from './voice/prose.js'
+export * from './workflows.js'
