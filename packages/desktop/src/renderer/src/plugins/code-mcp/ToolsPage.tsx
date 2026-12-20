@@ -9,6 +9,7 @@ import { codeApi } from '../claude-code/api'
 import { useCodeConfig } from '../coding/hooks'
 import { schemaPatch } from '../SchemaSettings'
 import { codeMcpApi, formOf, type AgentSignIn, type Found, type McpForm, type McpRow, type Vars } from './api'
+import { t } from '../../../../shared/i18n'
 
 type Data = Awaited<ReturnType<typeof codeMcpApi.list>>
 const sub = (r: McpRow): string => (r.type === 'stdio' ? [r.command, ...(r.args ?? [])].join(' ') : r.url ?? '')
@@ -21,13 +22,13 @@ function VarRows({ rows, onChange, what }: { rows: { name: string; value: string
     <div className="stack gap">
       {rows.map((r, i) => (
         <div key={i} className="row gap">
-          <input aria-label={`${what} name`} placeholder="NAME" value={r.name} onChange={(e) => set(i, { name: e.target.value })} />
-          <input aria-label={`${what} value`} type={r.secret ? 'password' : 'text'} placeholder={r.kept ? 'Saved' : 'value or ${VAR}'} value={r.value} onChange={(e) => set(i, { value: e.target.value, kept: false })} />
-          <Checkbox checked={r.secret} label="Secret" onChange={(v) => set(i, { secret: v })} />
+          <input aria-label={`${what} name`} placeholder={t('NAME')} value={r.name} onChange={(e) => set(i, { name: e.target.value })} />
+          <input aria-label={`${what} value`} type={r.secret ? 'password' : 'text'} placeholder={r.kept ? t('Saved') : t('value or ${VAR}')} value={r.value} onChange={(e) => set(i, { value: e.target.value, kept: false })} />
+          <Checkbox checked={r.secret} label={t('Secret')} onChange={(v) => set(i, { secret: v })} />
           <Button size="sm" variant="ghost" icon="x" aria-label={`Remove ${what.toLowerCase()}`} onClick={() => onChange(rows.filter((_, j) => j !== i))} />
         </div>
       ))}
-      <div><Button size="sm" icon="plus" onClick={() => onChange([...rows, { name: '', value: '', secret: false, kept: false }])}>Add {what.toLowerCase()}</Button></div>
+      <div><Button size="sm" icon="plus" onClick={() => onChange([...rows, { name: '', value: '', secret: false, kept: false }])}>{t('Add {v0}', { v0: what.toLowerCase() })}</Button></div>
     </div>
   )
 }
@@ -60,33 +61,33 @@ function ServerDialog({ row, seed, onClose, onSaved }: { row?: McpRow; seed?: Mc
   }
   const repos = config?.repos ?? []
   return (
-    <Modal title={row ? `Edit ${row.name}` : 'Add an MCP server'} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={!name.trim()} onClick={() => void save()}>{row ? 'Save' : 'Add'}</Button></>}>
+    <Modal title={row ? `Edit ${row.name}` : t('Add an MCP server')} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" loading={busy} disabled={!name.trim()} onClick={() => void save()}>{row ? t('Save') : t('Add')}</Button></>}>
       <div className="stack gap">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-        {!row && <Segmented label="Kind" value={type} options={[{ value: 'stdio', label: 'Command' }, { value: 'http', label: 'URL' }]} onChange={setType} />}
-        <Field label="Name">{(id) => <input id={id} value={name} disabled={!!row} placeholder="docs" onChange={(e) => setName(e.target.value)} />}</Field>
+        {!row && <Segmented label={t('Kind')} value={type} options={[{ value: 'stdio', label: t('Command') }, { value: 'http', label: t('URL') }]} onChange={setType} />}
+        <Field label={t('Name')}>{(id) => <input id={id} value={name} disabled={!!row} placeholder={t('docs')} onChange={(e) => setName(e.target.value)} />}</Field>
         {type === 'stdio' ? (
           <>
-            <Field label="Command">{(id) => <input id={id} value={command} placeholder="npx" onChange={(e) => setCommand(e.target.value)} />}</Field>
-            <Field label="Arguments, one per line">{(id) => <textarea id={id} rows={3} value={args} onChange={(e) => setArgs(e.target.value)} />}</Field>
-            <Field label="Environment variables"><VarRows rows={env} onChange={setEnv} what="Variable" /></Field>
+            <Field label={t('Command')}>{(id) => <input id={id} value={command} placeholder={t('npx')} onChange={(e) => setCommand(e.target.value)} />}</Field>
+            <Field label={t('Arguments, one per line')}>{(id) => <textarea id={id} rows={3} value={args} onChange={(e) => setArgs(e.target.value)} />}</Field>
+            <Field label={t('Environment variables')}><VarRows rows={env} onChange={setEnv} what="Variable" /></Field>
           </>
         ) : (
           <>
-            <Field label="URL">{(id) => <input id={id} value={url} placeholder="https://example.com/mcp" onChange={(e) => setUrl(e.target.value)} />}</Field>
-            <Field label="Headers"><VarRows rows={headers} onChange={setHeaders} what="Header" /></Field>
-            <Field label="OAuth client ID (only if the server needs one registered)">{(id) => <input id={id} value={clientId} onChange={(e) => setClientId(e.target.value)} />}</Field>
-            {clientId && <Field label="OAuth client secret">{(id) => <input id={id} type="password" value={clientSecret} placeholder={row?.hasClientSecret ? 'Saved' : ''} onChange={(e) => setClientSecret(e.target.value)} />}</Field>}
+            <Field label={t('URL')}>{(id) => <input id={id} value={url} placeholder={t('https://example.com/mcp')} onChange={(e) => setUrl(e.target.value)} />}</Field>
+            <Field label={t('Headers')}><VarRows rows={headers} onChange={setHeaders} what="Header" /></Field>
+            <Field label={t('OAuth client ID (only if the server needs one registered)')}>{(id) => <input id={id} value={clientId} onChange={(e) => setClientId(e.target.value)} />}</Field>
+            {clientId && <Field label={t('OAuth client secret')}>{(id) => <input id={id} type="password" value={clientSecret} placeholder={row?.hasClientSecret ? t('Saved') : ''} onChange={(e) => setClientSecret(e.target.value)} />}</Field>}
           </>
         )}
-        <p className="hint">Write {'${NAME}'}, {'${NAME:-default}'} or {'${env:NAME}'} to read a value from your environment when a session starts. A server naming an unset variable is left out.</p>
-        <Field label="Projects">
+        <p className="hint">{t('Write ${NAME}, ${NAME:-default} or ${env:NAME} to read a value from your environment when a session starts. A server naming an unset variable is left out.')}</p>
+        <Field label={t('Projects')}>
           <div className="stack">
-            <Checkbox checked={projects.length === 0} label="Every project" onChange={() => setProjects([])} />
+            <Checkbox checked={projects.length === 0} label={t('Every project')} onChange={() => setProjects([])} />
             {repos.map((r) => <Checkbox key={r.id} checked={projects.includes(r.id)} label={r.label || r.path} onChange={(v) => setProjects(v ? [...projects, r.id] : projects.filter((p) => p !== r.id))} />)}
           </div>
         </Field>
-        {type === 'http' && <Checkbox checked={!muted} label="Tell the session when this server needs a sign-in" onChange={(v) => setMuted(!v)} />}
+        {type === 'http' && <Checkbox checked={!muted} label={t('Tell the session when this server needs a sign-in')} onChange={(v) => setMuted(!v)} />}
       </div>
     </Modal>
   )
@@ -99,13 +100,13 @@ function ApproveDialog({ row, onClose, onDone }: { row: McpRow; onClose(): void;
   useEffect(() => { void codeMcpApi.tools(row.id).then((r) => setTools(r.tools), () => setTools(null)) }, [row.id])
   const go = async () => { try { const { signature } = await codeMcpApi.signature(row.id); await codeMcpApi.approve(row.id, signature); onDone(); onClose() } catch (e) { setErr(errText(e)) } }
   return (
-    <Modal title={`Let coding sessions use ${row.name}?`} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => void go()}>Approve {row.name}</Button></>}>
+    <Modal title={`Let coding sessions use ${row.name}?`} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" onClick={() => void go()}>{t('Approve {name}', { name: row.name })}</Button></>}>
       <div className="stack gap">
         {err && <Banner kind="error">{err}</Banner>}
-        <p>{row.type === 'stdio' ? 'Sessions will start this program on this Mac, outside Tabs\'s sandbox:' : 'Sessions will connect to this address:'}</p>
+        <p>{row.type === 'stdio' ? t('Sessions will start this program on this Mac, outside Tabs\'s sandbox:') : t('Sessions will connect to this address:')}</p>
         <p className="mono">{sub(row)}</p>
-        {tools === undefined ? <Skeleton lines={2} /> : tools ? <><p>It offers {tools.length} tool{tools.length === 1 ? '' : 's'}:</p><p className="mono">{tools.join(', ') || 'none'}</p></> : <p className="hint">Tabs does not start a program just to list its tools. Each call still asks you while a session is in Normal mode, and a session that read untrusted content asks every time.</p>}
-        <p className="hint">If you change what it runs, you approve it again.</p>
+        {tools === undefined ? <Skeleton lines={2} /> : tools ? <><p>{t('It offers {length} tool{v1}:', { length: tools.length, v1: tools.length === 1 ? '' : 's' })}</p><p className="mono">{tools.join(', ') || 'none'}</p></> : <p className="hint">{t('Tabs does not start a program just to list its tools. Each call still asks you while a session is in Normal mode, and a session that read untrusted content asks every time.')}</p>}
+        <p className="hint">{t('If you change what it runs, you approve it again.')}</p>
       </div>
     </Modal>
   )
@@ -128,13 +129,13 @@ function ThreadSwitches() {
   return (
     <div className="stack gap">
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <Select label="Coding session" value={sid} placeholder="Choose a session" options={list.map((s) => ({ value: s.id, label: s.label }))} onChange={setSid} />
+      <Select label={t('Coding session')} value={sid} placeholder={t('Choose a session')} options={list.map((s) => ({ value: s.id, label: s.label }))} onChange={setSid} />
       {t && t.servers.map((s) => (
-        <SettingRow key={s.id} label={s.name} desc={s.approved ? (s.own ? 'On for this project' : 'Off unless switched on here') : 'Not approved yet'}>
-          <Select label={`${s.name} in this session`} value={s.on === null ? 'follow' : s.on ? 'on' : 'off'} options={[{ value: 'follow', label: 'Follow its setting' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]} disabled={!s.approved} onChange={(v) => void patch({ servers: { [s.id]: v === 'follow' ? null : v === 'on' } })} />
+        <SettingRow key={s.id} label={s.name} desc={s.approved ? (s.own ? t('On for this project') : t('Off unless switched on here')) : t('Not approved yet')}>
+          <Select label={`${s.name} in this session`} value={s.on === null ? 'follow' : s.on ? 'on' : 'off'} options={[{ value: 'follow', label: t('Follow its setting') }, { value: 'on', label: t('On') }, { value: 'off', label: t('Off') }]} disabled={!s.approved} onChange={(v) => void patch({ servers: { [s.id]: v === 'follow' ? null : v === 'on' } })} />
         </SettingRow>
       ))}
-      {t && skills.length > 0 && <Field label="Skills this session can use">
+      {t && skills.length > 0 && <Field label={t('Skills this session can use')}>
         <div className="stack">{skills.map((k) => <Checkbox key={k} checked={t.skills[k] !== false} label={k} onChange={(v) => void patch({ skills: { [k]: v ? null : false } })} />)}</div>
       </Field>}
     </div>
@@ -151,13 +152,13 @@ function AgentSignIns({ items }: { items: { agent: 'claude' | 'codex'; s: AgentS
   return (
     <>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {items.map(({ agent, s }) => <SettingRow key={`${agent}:${s.name}`} label={s.name} desc={`${agent === 'claude' ? 'Claude' : 'Codex'}: ${s.status}`}><Button size="sm" onClick={() => void login(agent, s.name)}>Sign in</Button></SettingRow>)}
+      {items.map(({ agent, s }) => <SettingRow key={`${agent}:${s.name}`} label={s.name} desc={`${agent === 'claude' ? 'Claude' : 'Codex'}: ${s.status}`}><Button size="sm" onClick={() => void login(agent, s.name)}>{t('Sign in')}</Button></SettingRow>)}
       {run && (
         <Banner kind="info" onDismiss={() => setRun(null)}>
           <div className="stack gap">
-            <span>{run.url ? <>Approve the sign-in for {run.name} in your browser: <a href={run.url} target="_blank" rel="noreferrer">open the sign-in page</a>.</> : run.out || 'Starting the sign-in...'}</span>
-            <span className="hint">On another computer, paste the address the browser ended on (or the code it shows), then Finish sign-in.</span>
-            <div className="row gap"><input aria-label="Redirect URL or code" value={paste} onChange={(e) => setPaste(e.target.value)} /><Button size="sm" disabled={!paste.trim()} onClick={() => void finish()}>Finish sign-in</Button></div>
+            <span>{run.url ? <>{t('Approve the sign-in for {name} in your browser:', { name: run.name })} <a href={run.url} target="_blank" rel="noreferrer">{t('open the sign-in page')}</a>.</> : run.out || t('Starting the sign-in...')}</span>
+            <span className="hint">{t('On another computer, paste the address the browser ended on (or the code it shows), then Finish sign-in.')}</span>
+            <div className="row gap"><input aria-label={t('Redirect URL or code')} value={paste} onChange={(e) => setPaste(e.target.value)} /><Button size="sm" disabled={!paste.trim()} onClick={() => void finish()}>{t('Finish sign-in')}</Button></div>
           </div>
         </Banner>
       )}
@@ -183,7 +184,7 @@ export function ToolsPage() {
     open: (u) => window.desktop.oauthResult(u),
     finish: (code, state, x) => { if (x.error) throw new Error(`Sign-in failed: ${x.error}`); return codeMcpApi.signIn(r.id, { step: 'finish', code, state, ...x }) },
   }))
-  const remove = async (r: McpRow) => { if (await askConfirm({ title: `Remove ${r.name}?`, body: 'Sessions stop getting it. A sign-in is revoked.', confirmLabel: 'Remove', danger: true })) act(() => codeMcpApi.remove(r.id)) }
+  const remove = async (r: McpRow) => { if (await askConfirm({ title: `Remove ${r.name}?`, body: 'Sessions stop getting it. A sign-in is revoked.', confirmLabel: t('Remove'), danger: true })) act(() => codeMcpApi.remove(r.id)) }
   const attention = (data?.servers ?? []).filter((r) => r.signIn && r.signIn.state !== 'signed-in')
   const claudeNeeds = (agentSign?.claude ?? []).filter((s) => s.needsSignIn).map((s) => ({ agent: 'claude' as const, s }))
   const codexNeeds = (agentSign?.codex ?? []).filter((s) => s.needsSignIn).map((s) => ({ agent: 'codex' as const, s }))
@@ -191,42 +192,42 @@ export function ToolsPage() {
   return (
     <>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <Sec title="Coding sessions" setting="tools.share">
-        <SettingRow label="Share MCP servers with coding sessions" desc="Off by default. When on, sessions get the servers you approve below, next to the Tabs one. Each call still asks while a session is in Normal mode.">
-          <Switch checked={share} label="Share MCP servers with coding sessions" onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'share', v) as never).catch((e) => setErr(errText(e)))} />
+      <Sec title={t('Coding sessions')} setting="tools.share">
+        <SettingRow label={t('Share MCP servers with coding sessions')} desc={t('Off by default. When on, sessions get the servers you approve below, next to the Tabs one. Each call still asks while a session is in Normal mode.')}>
+          <Switch checked={share} label={t('Share MCP servers with coding sessions')} onChange={(v) => void patchSettings(schemaPatch('code-mcp', 'share', v) as never).catch((e) => setErr(errText(e)))} />
         </SettingRow>
       </Sec>
-      <Sec title="Servers" setting="tools.servers" actions={<Button size="sm" icon="plus" onClick={() => setDlg({})}>Add server</Button>}>
-        {!data ? <Skeleton lines={2} /> : data.servers.length === 0 ? <p className="hint">No servers yet. Add one, or take one from the list of what your agents already use.</p> : data.servers.map((r) => (
+      <Sec title={t('Servers')} setting="tools.servers" actions={<Button size="sm" icon="plus" onClick={() => setDlg({})}>{t('Add server')}</Button>}>
+        {!data ? <Skeleton lines={2} /> : data.servers.length === 0 ? <p className="hint">{t('No servers yet. Add one, or take one from the list of what your agents already use.')}</p> : data.servers.map((r) => (
           <SettingRow key={r.id} label={r.name} desc={`${sub(r)}${r.projects.length ? ` | ${r.projects.map(repoName).join(', ')}` : ''}${r.signIn ? ` | ${STATE[r.signIn.state]}` : ''}`}>
             <div className="row gap">
-              {!r.approved ? <Button size="sm" variant="primary" onClick={() => setApprove(r)}>Approve</Button> : <Switch checked={r.enabled} label={`${r.name} on`} onChange={(v) => act(() => codeMcpApi.edit(r.id, { enabled: v }))} />}
-              {r.type === 'http' && (r.signIn && r.signIn.state === 'signed-in' ? <Button size="sm" variant="ghost" onClick={() => act(() => codeMcpApi.signOut(r.id))}>Sign out</Button> : <Button size="sm" variant="ghost" onClick={() => signIn(r)}>Sign in</Button>)}
-              {r.type === 'http' && <Button size="sm" variant="ghost" onClick={() => act(() => codeMcpApi.check(r.id))}>Check again</Button>}
-              <Button size="sm" variant="ghost" onClick={() => setDlg({ row: r })}>Edit</Button>
+              {!r.approved ? <Button size="sm" variant="primary" onClick={() => setApprove(r)}>{t('Approve')}</Button> : <Switch checked={r.enabled} label={`${r.name} on`} onChange={(v) => act(() => codeMcpApi.edit(r.id, { enabled: v }))} />}
+              {r.type === 'http' && (r.signIn && r.signIn.state === 'signed-in' ? <Button size="sm" variant="ghost" onClick={() => act(() => codeMcpApi.signOut(r.id))}>{t('Sign out')}</Button> : <Button size="sm" variant="ghost" onClick={() => signIn(r)}>{t('Sign in')}</Button>)}
+              {r.type === 'http' && <Button size="sm" variant="ghost" onClick={() => act(() => codeMcpApi.check(r.id))}>{t('Check again')}</Button>}
+              <Button size="sm" variant="ghost" onClick={() => setDlg({ row: r })}>{t('Edit')}</Button>
               <Button size="sm" variant="ghost" icon="trash" aria-label={`Remove ${r.name}`} onClick={() => void remove(r)} />
             </div>
           </SettingRow>
         ))}
       </Sec>
-      <Sec title="Found in your agents" setting="tools.found">
-        {!data ? <Skeleton lines={2} /> : data.found.length === 0 ? <p className="hint">Nothing new in Claude, Codex, Cursor, Kiro or Antigravity config.</p> : data.found.map((f: Found) => (
+      <Sec title={t('Found in your agents')} setting="tools.found">
+        {!data ? <Skeleton lines={2} /> : data.found.length === 0 ? <p className="hint">{t('Nothing new in Claude, Codex, Cursor, Kiro or Antigravity config.')}</p> : data.found.map((f: Found) => (
           <SettingRow key={f.key} label={f.name} desc={`${f.sources.map((s) => s.agent).join(', ')}${f.unsupported ? ' | SSE servers cannot be shared' : ''}${f.valuesToEnter.length ? ` | enter again: ${f.valuesToEnter.join(', ')}` : ''}${f.disabled ? ' | off in its agent' : ''}`}>
             <div className="row gap">
-              {!f.unsupported && <Button size="sm" onClick={() => setDlg({ seed: formOf(f) })}>Add</Button>}
-              {f.sources.some((s) => s.agent === 'Claude') && <Checkbox checked={data.agentOff.includes(f.name)} label="Leave out of my sessions" onChange={(v) => act(() => codeMcpApi.agentOff(f.name, v))} />}
+              {!f.unsupported && <Button size="sm" onClick={() => setDlg({ seed: formOf(f) })}>{t('Add')}</Button>}
+              {f.sources.some((s) => s.agent === 'Claude') && <Checkbox checked={data.agentOff.includes(f.name)} label={t('Leave out of my sessions')} onChange={(v) => act(() => codeMcpApi.agentOff(f.name, v))} />}
             </div>
           </SettingRow>
         ))}
       </Sec>
       {(attention.length > 0 || claudeNeeds.length > 0 || codexNeeds.length > 0) && (
-        <Sec title="Needs attention" setting="tools.signins">
-          {attention.map((r) => <SettingRow key={r.id} label={r.name} desc={STATE[r.signIn!.state]}><Button size="sm" onClick={() => signIn(r)}>Sign in</Button></SettingRow>)}
+        <Sec title={t('Needs attention')} setting="tools.signins">
+          {attention.map((r) => <SettingRow key={r.id} label={r.name} desc={STATE[r.signIn!.state]}><Button size="sm" onClick={() => signIn(r)}>{t('Sign in')}</Button></SettingRow>)}
           <AgentSignIns items={[...claudeNeeds, ...codexNeeds]} />
         </Sec>
       )}
-      <Sec title="One session" setting="tools.thread">
-        <p className="hint">Switch a server or a skill on or off for a single coding session. This changes only that session.</p>
+      <Sec title={t('One session')} setting="tools.thread">
+        <p className="hint">{t('Switch a server or a skill on or off for a single coding session. This changes only that session.')}</p>
         <ThreadSwitches />
       </Sec>
       {dlg && <ServerDialog {...dlg} onClose={() => setDlg(null)} onSaved={load} />}

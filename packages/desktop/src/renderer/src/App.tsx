@@ -33,6 +33,7 @@ import { BotWebHost } from './components/BotWebHost'
 import { titleWithStatus, useThreadStatus } from './lib/screenReader'
 import { EnvBadge } from './components/EnvBadge'
 import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, Button } from './ui'
+import { t } from '../../shared/i18n'
 
 function HelpNote() {
   const text = useHelpLine()
@@ -68,7 +69,7 @@ function RailReveal({ hidden }: { hidden: boolean }) {
 /** A chat, session or tab window: one way back to the main window, where the sidebar's toggle sits in the main one. */
 function PopDock() {
   if (!POP_APP) return null
-  return <Button type="button" variant="ghost" size="sm" className="pop-dock" onClick={() => void window.desktop.dock?.(POP_APP as never).catch(() => {})}>Return to main window</Button>
+  return <Button type="button" variant="ghost" size="sm" className="pop-dock" onClick={() => void window.desktop.dock?.(POP_APP as never).catch(() => {})}>{t('Return to main window')}</Button>
 }
 
 function Shell() {
@@ -99,13 +100,13 @@ function Shell() {
   useEffect(() => {
     const down = offline && !authExpired // an expired sign-in has its own banner
     const step = connectionStep(wasDown.current, down)
-    if (step === 'down') showToast('Reconnecting…', { id: 'connection', ms: 2_147_000_000 })
-    else if (step === 'up') { dismissToast('connection'); showToast('Reconnected', { id: 'connection-ok', ms: 2500 }) }
+    if (step === 'down') showToast(t('Reconnecting…'), { id: 'connection', ms: 2_147_000_000 })
+    else if (step === 'up') { dismissToast('connection'); showToast(t('Reconnected'), { id: 'connection-ok', ms: 2500 }) }
     wasDown.current = down
   }, [offline, authExpired])
   return (
     <div className="app" data-site={view === 'site' || undefined} data-offline={offline || undefined} style={botVars}>
-      <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); emit('focus-composer') }}>Skip to chat</a>
+      <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); emit('focus-composer') }}>{t('Skip to chat')}</a>
       {!POP_APP && <EnvBadge />}
       <div id="a11y-live" className="sr-only" role="status" aria-live="polite" />
       <div className="window-row"><div id="top-rail-slot" />{POP_APP ? <PopDock /> : <RailReveal hidden={railOff} />}</div> {/* the toggle follows the rail in the DOM: Chromium resolves overlapping app regions in tree order, and the rail (drag) spans under the toggle, so before it the toggle was a dead zone to a real mouse (CDP clicks ignore app regions) */}
@@ -115,7 +116,7 @@ function Shell() {
       {!POP_APP && <RailEdge />}
       <main className="main">
         <div className="main-drag" />
-        {authExpired && <Banner kind="error" className="auth-expired-banner" retryLabel="Pair again" onRetry={() => navigate('settings:backends')}>Sign-in expired. This computer was signed out of the server; pair it again to reconnect.</Banner>}
+        {authExpired && <Banner kind="error" className="auth-expired-banner" retryLabel="Pair again" onRetry={() => navigate('settings:backends')}>{t('Sign-in expired. This computer was signed out of the server; pair it again to reconnect.')}</Banner>}
         <WorkspaceBanner />
         <ReconnectBanner />
         <HaltedBanner />
@@ -129,8 +130,8 @@ function Shell() {
             : (
               <EmptyState
                 icon={<MarkOnWater size={72} />}
-                title="No Bots"
-                action={<Button onClick={() => setEditor({})} variant="primary">Create a Bot</Button>}
+                title={t('No Bots')}
+                action={<Button onClick={() => setEditor({})} variant="primary">{t('Create a Bot')}</Button>}
               />
             ))
           : null} />
