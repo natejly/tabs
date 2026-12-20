@@ -4,6 +4,7 @@ import { notifyError, useAppOptional } from '../context'
 import { Icon } from '../components/icons'
 import { Tip } from '../ui'
 import { isManaged, useManaged } from '../lib/managed'
+import { t } from '../../../shared/i18n'
 
 /** One settings row: label and at most one sentence on the left, control on the right. */
 export function SettingRow({ label, desc, block, setting, children }: {
@@ -29,8 +30,8 @@ export function SettingRow({ label, desc, block, setting, children }: {
       <div className="set-row-copy">
         <span className="set-row-title">
           {fn ? <label className="set-row-label" htmlFor={id}>{label}</label> : <span className="set-row-label">{label}</span>}
-          {locked && <Tip label="Managed by your organization"><span className="set-lock" role="img" aria-label="Managed by your organization"><Icon name="lock" size={12} /></span></Tip>}
-          {changed && !locked && <Tip label="Reset to default"><button type="button" className="set-reset" aria-label={`Reset ${label} to default`} onClick={() => void reset()}><Icon name="undo" size={12} /></button></Tip>}
+          {locked && <Tip label={t('Managed by your organization')}><span className="set-lock" role="img" aria-label={t('Managed by your organization')}><Icon name="lock" size={12} /></span></Tip>}
+          {changed && !locked && <Tip label={t('Reset to default')}><button type="button" className="set-reset" aria-label={`Reset ${label} to default`} onClick={() => void reset()}><Icon name="undo" size={12} /></button></Tip>}
         </span>
         {desc ? <span className="set-row-desc" id={descId}>{desc}</span> : null}
       </div>

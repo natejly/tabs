@@ -3,6 +3,7 @@ import { currentItem, stageGet } from '../../../lib/stage'
 import { showToast } from '../../../lib/toast'
 import { pushUndo } from '../../../lib/undoStack'
 import { uiPrefs } from '../../../lib/uiPrefs'
+import { t } from '../../../../../shared/i18n'
 import { askConfirm } from '../../../ui'
 import { codeApi } from '../api'
 import { enqueue, isOffline } from './offlineQueue'
@@ -18,7 +19,7 @@ export const currentSessionId = (): string | null => { const it = currentItem(st
 export async function pinMany(list: readonly CodeSession[], on: boolean, load: Load): Promise<void> {
   const todo = list.filter((s) => !!s.pinnedAt !== on && !(on && s.settledAt))
   if (!todo.length) return
-  if (!on && uiPrefs().confirmUnpin && !(await askConfirm({ title: todo.length === 1 ? 'Unpin this session?' : `Unpin ${todo.length} sessions?`, body: `${names(todo)} leaves the pinned rows. Settings > General > Confirmations turns this question off.`, confirmLabel: 'Unpin' }))) return // Settings > General > Confirm before unpinning
+  if (!on && uiPrefs().confirmUnpin && !(await askConfirm({ title: todo.length === 1 ? t('Unpin this session?') : t('Unpin {v0} sessions?', { v0: todo.length }), body: t('{v0} leaves the pinned rows. Settings > General > Confirmations turns this question off.', { v0: names(todo) }), confirmLabel: t('Unpin') }))) return // Settings > General > Confirm before unpinning
   await Promise.all(todo.map((s) => codeApi.pin(s.id, on)))
   await load()
   pushUndo(`${on ? 'Pinned' : 'Unpinned'} ${names(todo)}`, async () => { await Promise.all(todo.map((s) => codeApi.pin(s.id, !on).catch(() => undefined))); await load() }, { kind: 'pin' })
@@ -28,7 +29,7 @@ export async function pinMany(list: readonly CodeSession[], on: boolean, load: L
 export async function settleMany(list: readonly CodeSession[], on: boolean, load: Load, order?: readonly CodeSession[]): Promise<void> {
   const todo = list.filter((s) => !!s.settledAt !== on && !(on && s.live))
   if (!todo.length) return
-  if (on && uiPrefs().confirmArchive && !(await askConfirm({ title: todo.length === 1 ? 'Settle this session?' : `Settle ${todo.length} sessions?`, body: `${names(todo)} moves to Settled (archived). Bring it back from there. Settings > General > Confirmations turns this question off.`, confirmLabel: 'Settle' }))) return // Settings > General > Confirm before archiving
+  if (on && uiPrefs().confirmArchive && !(await askConfirm({ title: todo.length === 1 ? t('Settle this session?') : t('Settle {v0} sessions?', { v0: todo.length }), body: t('{v0} moves to Settled (archived). Bring it back from there. Settings > General > Confirmations turns this question off.', { v0: names(todo) }), confirmLabel: t('Settle') }))) return // Settings > General > Confirm before archiving
   const done: CodeSession[] = []
   let queued = 0
   for (const s of todo) {
