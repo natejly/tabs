@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { CODE_ENGINE_LABELS, DEFAULT_PROFILE_ID, isProfileEngine, PROFILE_ENGINES, PROFILE_ID, PROFILE_NAME_MAX, PROFILES_PER_ENGINE, type EngineProfile, type ProfileEngine, type ProfilesRes } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, DEFAULT_PROFILE_ID, isProfileColor, isProfileEngine, PROFILE_BADGE_MAX, PROFILE_ENGINES, PROFILE_ID, PROFILE_NAME_MAX, PROFILES_PER_ENGINE, type EngineProfile, type ProfileEngine, type ProfilesRes } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { engineChanged } from './clistate.js'
@@ -13,7 +13,7 @@ import { sessions, type Rec } from './store.js'
  * Boathouse only ever creates, lists and deletes the folder; it never opens a file in it. The folder is under the data root, so the secret-folder policy already refuses a worker's
  * read of it (policy.ts secretRoots). The Default profile is the CLI's normal location and is never stored.
  */
-export interface StoredProfile { id: string; engine: ProfileEngine; name: string; createdAt: number }
+export interface StoredProfile { id: string; engine: ProfileEngine; name: string; createdAt: number; color?: EngineProfile['color']; badge?: string }
 const coll = (ctx: Ctx) => ctx.store<StoredProfile>('claude_code_profiles')
 
 export const profilesRoot = (ctx: Ctx): string => path.join(ctx.cfg.dataRoot, 'engine-profiles')
@@ -34,7 +34,7 @@ export function ensureDir(ctx: Ctx, p: StoredProfile): string {
 }
 
 const DEFAULT = (engine: ProfileEngine): EngineProfile => ({ id: DEFAULT_PROFILE_ID, engine, name: 'Default', default: true })
-const view = (s: StoredProfile): EngineProfile => ({ id: s.id, engine: s.engine, name: s.name, createdAt: s.createdAt })
+const view = (s: StoredProfile): EngineProfile => ({ id: s.id, engine: s.engine, name: s.name, createdAt: s.createdAt, ...(s.color ? { color: s.color } : {}), ...(s.badge ? { badge: s.badge } : {}) })
 const norm = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
 
 /** The profiles of an engine, Default first. For an engine without profiles (other agents) there is only the Default. This is the API the session composer and "Continue on..." call. */
@@ -102,6 +102,20 @@ const stored = (ctx: Ctx, id: string): StoredProfile => {
   return s
 }
 
+/** Accent colour and initials badge for pickers: a named colour (or none) and up to PROFILE_BADGE_MAX letters or digits (or none = initials of the name). */
+export function styleProfile(ctx: Ctx, id: string, o: { color?: unknown; badge?: unknown }): EngineProfile {
+  const s = stored(ctx, id)
+  const next: StoredProfile = { ...s }
+  if (o.color !== undefined) { if (o.color === '' || o.color === null) delete next.color; else if (isProfileColor(o.color)) next.color = o.color; else throw new HttpError(400, 'Pick one of the listed colours') }
+  if (o.badge !== undefined) {
+    const b = typeof o.badge === 'string' ? o.badge.normalize('NFKC').trim() : ''
+    if (b.length > PROFILE_BADGE_MAX || !/^[\p{L}\p{N}]*$/u.test(b)) throw new HttpError(400, `A badge is up to ${PROFILE_BADGE_MAX} letters or digits`)
+    if (b) next.badge = b.toUpperCase(); else delete next.badge
+  }
+  coll(ctx).put(next)
+  return view(next)
+}
+
 export function renameProfile(ctx: Ctx, id: string, nameRaw: unknown): EngineProfile {
   const s = stored(ctx, id)
   const name = cleanName(nameRaw)
@@ -131,6 +145,7 @@ export function removeProfile(ctx: Ctx, id: string): { removed: EngineProfile } 
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
   } catch (e) { if (e instanceof HttpError) throw e; if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new HttpError(500, 'The account folder could not be deleted') }
   coll(ctx).del(id)
+  ctx.store('engine_launch').del(`${s.engine}/${id}`) // its environment and sealed values go with it
   engineChanged()
   return { removed: view(s) }
 }
