@@ -137,12 +137,17 @@ const GUARDS: { id: string; what: string; hint: string; measure: () => Counts }[
     add(c, 'dev-roles', (m.match(/role:\s*['"](reload|forceReload|toggleDevTools)['"]/g) ?? []).length)
     add(c, 'help-role-missing', /role:\s*['"]help['"]/.test(m) ? 0 : 1)
     return c } },
-  { id: 'G-23', what: 'raw toLocaleTimeString, toLocaleDateString, DateTimeFormat outside the helpers', hint: 'NM-059: one helper that reads hour12', measure: () => {
+  { id: 'G-23', what: 'raw toLocaleTimeString, toLocaleDateString, DateTimeFormat outside the helpers', hint: 'NM-059: lib/timeFormat.ts (clock, dayText, localZone) reads the system hour12; a line that is a parser or a lookup says nm-time-ok', measure: () => {
     const c: Counts = {}
-    for (const f of TS.filter((x) => x !== 'lib/msgTime.ts' && x !== 'lib/format.ts')) add(c, f, read(f).split('\n').filter((l) => /toLocaleTimeString|toLocaleDateString|DateTimeFormat/.test(l)).length)
+    for (const f of TS.filter((x) => x !== 'lib/msgTime.ts' && x !== 'lib/format.ts' && x !== 'lib/timeFormat.ts')) add(c, f, read(f).split('\n').filter((l) => /toLocaleTimeString|toLocaleDateString|DateTimeFormat/.test(l) && !l.includes('nm-time-ok')).length)
     return c } },
-  { id: 'G-24', what: 'backdrop-filter declarations', hint: 'NM-060: one prefers-reduced-transparency block in ui/glass.css', measure: () =>
-    countBy(decls((p, v) => p === 'backdrop-filter' && v !== 'none')) },
+  { id: 'G-24', what: 'backdrop-filter declarations whose selector the one prefers-reduced-transparency block in ui/glass.css does not list', hint: 'NM-060: add the selector to that block (and to its html.glass-solid mirror)', measure: () => {
+    const inRT = (r: Rule) => r.at.some((a) => a.includes('prefers-reduced-transparency'))
+    const norm = (x: string) => x.replace(/\s+/g, ' ').trim()
+    const covered = new Set(RULES.filter((r) => r.f === 'ui/glass.css' && inRT(r) && r.decls.some((d) => d.p === 'backdrop-filter' && d.v === 'none')).flatMap((r) => sels(r).map(norm)))
+    const bad = decls((p, v) => p === 'backdrop-filter' && v !== 'none', (r) => inRT(r) || sels(r).every((x) => covered.has(norm(x))))
+    if (process.env.NM_DEBUG) for (const { r } of bad) console.log('G-24 uncovered', r.f, r.line, r.sel)
+    return countBy(bad) } },
   { id: 'G-25', what: 'kbd selectors with a border or background', hint: 'NM-055: Shortcut text', measure: () =>
     countBy(RULES.filter((r) => /\bkbd\b/.test(r.sel) && r.decls.some((d) => /^(border|background)/.test(d.p))).map((r) => ({ r }))) },
 ]

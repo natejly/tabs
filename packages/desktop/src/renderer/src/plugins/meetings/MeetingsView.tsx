@@ -12,6 +12,7 @@ import { LiveStatus } from './LiveStatus'
 import { useRecorder } from './hooks'
 import { MeetingsSettings } from './MeetingsSettings'
 import { t, localeTag } from '../../../../shared/i18n'
+import { dayText } from '../../lib/timeFormat'
 
 const STATE: Record<Meeting['state'], string> = { recording: 'Recording', processing: 'Writing notes…', ended: 'Ended', failed: 'Failed' }
 
@@ -40,7 +41,7 @@ export function MeetingsView({ plugin }: { plugin: AppRow }) {
             <li key={m.id}>
               <button type="button" className="li-btn" onClick={() => (m.fileId ? openBeside({ type: 'file', id: m.fileId, title: `${m.title}.md`, kind: 'md' }, m.agentId) : openBeside({ type: 'meeting', id: m.id, title: m.title }, m.agentId))}>
                 <strong className="grow truncate">{m.title}</strong>
-                <span className="hint">{new Date(m.startedAt).toLocaleDateString(localeTag())}</span>
+                <span className="hint">{dayText(m.startedAt)}</span>
                 <span className="badge">{STATE[m.state]}</span>
               </button>
             </li>

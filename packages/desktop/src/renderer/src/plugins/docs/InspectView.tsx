@@ -5,6 +5,7 @@ import { fmtSize } from '../../lib/uploads'
 import { Button, Select, Skeleton } from '../../ui'
 import { PasswordPrompt } from './PasswordPrompt'
 import { t, localeTag } from '../../../../shared/i18n'
+import { dayText } from '../../lib/timeFormat'
 
 type Cell = string | number | null
 interface Listing { volume?: string; entries: { name: string; size: number; dir: boolean; modified?: number }[]; truncated: boolean }
@@ -65,7 +66,7 @@ function Archive({ base }: { base: string }) {
           <tr key={e.name}>
             <td>{e.dir ? <span>{e.name}/</span> : <button type="button" className="link" onClick={() => setOpen(e.name)}>{e.name}</button>}</td>
             <td>{e.dir ? '' : fmtSize(e.size)}</td>
-            <td>{e.modified ? new Date(e.modified).toLocaleDateString(localeTag()) : ''}</td>
+            <td>{e.modified ? dayText(e.modified) : ''}</td>
           </tr>))}</tbody>
       </table>
       {list.data.truncated && <p className="hint pad">{t('Showing the first 5,000 entries.')}</p>}
