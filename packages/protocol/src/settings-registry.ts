@@ -100,6 +100,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.default-browser', 'Default web browser', 'general', { scope: 'mac', kw: ['make default', 'http', 'https', 'links from other apps', 'html files'] }),
   e('general.passkeys', 'Passkeys', 'general', { scope: 'mac', kw: ['webauthn', 'touch id', 'security key', 'sign in', 'fido', 'browser'] }),
   e('general.browser-zoom', 'Default page zoom', 'general', { key: 'browserZoom', kw: ['zoom', 'magnify', 'page size', 'text size', 'percent', 'browser', '125%', '150%'] }),
+  e('general.browser-recording-fps', 'Screen recording frame rate', 'general', { key: 'browserRecordingFps', kw: ['record', 'recording', 'video', 'mp4', 'webm', 'fps', 'screen', 'browser'] }),
+  e('general.browser-recording-overlays', 'Show keys and clicks in recordings', 'general', { key: 'browserRecordingOverlays', kw: ['record', 'recording', 'video', 'overlay', 'keys', 'mouse', 'clicks', 'password', 'browser'] }),
   e('general.browser-device', 'Default device size', 'general', { key: 'browserDevice', kw: ['device toolbar', 'viewport', 'responsive', 'phone', 'tablet', 'iphone', 'ipad', 'size', 'browser'] }),
   e('general.browser-appearance', 'Default page appearance', 'general', { key: 'browserAppearance', kw: ['dark', 'light', 'prefers-color-scheme', 'color scheme', 'page theme', 'browser'] }),
   e('general.browser-artifacts-days', 'Keep page captures for', 'general', { key: 'browserArtifactsAfterDays', kw: ['screenshot', 'capture', 'retention', 'days', 'browser-artifacts', 'storage', 'cleanup', 'browser'] }),
