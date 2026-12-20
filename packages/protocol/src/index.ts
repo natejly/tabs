@@ -1010,8 +1010,10 @@ export interface JoinBundle { link: string; expiresAt: number; included: Array<{
 /** Result of redeeming a join link here, one row per node. */
 /** The local server as other computers see it. `on`: listening on the tailnet at `address`. */
 export interface LocalServing { state: 'no-tailscale' | 'no-address' | 'server-down' | 'off' | 'restart' | 'on'; ip?: string; address?: string; reachable?: boolean }
-/** A one-time code for another computer's daemon (`pnpm daemon-join`); `command` is ready to paste. */
-export interface ComputerCode { address: string; code: string; expiresAt: number; command: string }
+/** A one-time code for another computer's daemon (`boathouse-daemon join`); `command` is ready to paste. */
+export interface ComputerCode { address: string; code: string; expiresAt: number; command: string; /** boathouse://join link for the Tabs app on the other computer (click it, or paste it in Settings > Serving > Pair a new server). */ link: string }
+/** A computer paired with the local server, as the Add a computer dialog watches for it to appear and connect. */
+export interface LocalComputer { id: string; label: string; online: boolean }
 export interface JoinResult { name: string; url: string; ok: boolean; error?: string }
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
 /** What a paired device's token may reach: `code` = coding sessions, their approvals and folder pickers only (plugins declare the paths). */
@@ -1921,6 +1923,8 @@ export interface DesktopApi {
   localServing?(): Promise<LocalServing>
   localServe?(): Promise<LocalServing>
   mintComputerCode?(): Promise<ComputerCode>
+  /** The computers paired with the local server (not phones, not this one), to show a new one pairing and connecting. */
+  localComputers?(): Promise<LocalComputer[]>
   joinNodes?(link: string): Promise<{ ok: boolean; error?: string; results?: JoinResult[] }>
   listBackends?(): Promise<BackendView[]>
   /** Health of every backend, probed in main with a short timeout. */

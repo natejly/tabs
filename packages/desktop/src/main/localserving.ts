@@ -1,4 +1,6 @@
-import { isTailnetBindHost, type BindStatus, type ComputerCode, type LocalServing, type PairStartResponse } from '@boathouse/protocol'
+import { isTailnetBindHost, type BindStatus, type ComputerCode, type Device, type LocalComputer, type LocalServing, type PairStartResponse } from '@boathouse/protocol'
+import { hostname } from 'node:os'
+import { encodeJoin } from '@boathouse/protocol/joinlink'
 // "Let other computers use this server": the LOCAL server's Tailscale listener and a pairing code for another computer's daemon. Always the local server and its owner token,
 // whichever backend is active, so the Mac can offer its own server to sliger while it works on sliger's. Pure (fetch and tailscale injected) so it can be unit-tested.
 
@@ -39,11 +41,17 @@ export async function enableServing(d: ServingDeps): Promise<LocalServing> {
   return servingStatus(d)
 }
 
-const CODE_LABEL = 'Computer'
 /** A one-time owner-grant code (never secrets) for another computer's daemon, with the command to run there. Refuses unless the server is reachable on the tailnet. */
 export async function mintComputerCode(d: ServingDeps): Promise<ComputerCode> {
   const s = await servingStatus(d)
   if (s.state !== 'on' || !s.address) throw new Error('Turn on "Let other computers use this server" first.')
-  const c = await call<PairStartResponse>(d, 'POST', '/api/devices/pair/start', { url: s.address, grant: 'owner', secrets: false, label: CODE_LABEL })
-  return { address: s.address, code: c.code, expiresAt: c.expiresAt, command: `pnpm daemon-join ${s.address} ${c.code}` }
+  // No label: the computer names itself (its host name, or join --label), not "Computer" for every one.
+  const c = await call<PairStartResponse>(d, 'POST', '/api/devices/pair/start', { url: s.address, grant: 'owner', secrets: false })
+  return { address: s.address, code: c.code, expiresAt: c.expiresAt, command: `boathouse-daemon join ${s.address} ${c.code}`, link: encodeJoin([{ name: hostname().replace(/\.local$/, ''), url: s.address, code: c.code }]) }
+}
+
+/** Computers paired with the local server (no phones, not the home computer): the Add a computer dialog polls this to show the new one pair and connect. */
+export async function localComputers(d: ServingDeps): Promise<LocalComputer[]> {
+  const all = await call<Device[]>(d, 'GET', '/api/devices')
+  return all.filter((x) => x.kind === 'computer').map((x) => ({ id: x.id, label: x.label, online: x.online }))
 }

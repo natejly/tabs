@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { dataRootId } from '../packages/protocol/src/dataroot.js'
+import { parseJoin } from '../packages/protocol/src/joinlink.js'
 import { ask, Fail, grantText, mint, parseArgs, preflight, tailscaleIp, type Deps, type Opts } from './pair.js'
 
 const ENV = { BOATHOUSE_DATA_ROOT: '/data/x' }
@@ -65,6 +66,9 @@ test('mint: sets the bind when none is set, mints with the chosen grant, prints 
   assert.match(out, /Code:\s+123456/)
   assert.match(out, /Full control of this server.*can use saved secrets/)
   assert.match(out, /expires in 5 minutes/)
+  assert.match(out, /boathouse-daemon join http:\/\/100\.64\.1\.2:4000 123456/)
+  const link = /boathouse:\/\/join\?\S+/.exec(out)?.[0]
+  assert.deepEqual(parseJoin(link ?? '')?.map((n) => [n.url, n.code]), [['http://100.64.1.2:4000', '123456']])
   assert.ok(!out.includes(TOKEN)) // the token is only ever sent, never printed
 })
 

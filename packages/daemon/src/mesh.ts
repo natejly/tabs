@@ -1,12 +1,14 @@
 import type { DaemonServer, RequestFrame, UcHelloRequest } from '@boathouse/protocol'
 import type { AuditFn } from './audit.js'
+import { describeError } from './errors.js'
 import { createExecutor, type DaemonSettings } from './executor.js'
 import { applyRemote, type Remote } from './permission.js'
 import { urlKey } from './servers.js'
 import { createTransport, type TransportOpts } from './transport.js'
 
 /** A server to serve. `credential` is used as given; `mint` fetches (and, on a 401, re-fetches) one from a token this process holds. With neither, `needCredential` is asked. */
-export interface ServerSpec { url: string; credential?: string; mint?: () => Promise<string> }
+/** `key`: what the mint is made from (a token fingerprint); a different key for the same address reconnects (a re-join swapped the device token). */
+export interface ServerSpec { url: string; credential?: string; mint?: () => Promise<string>; key?: string }
 
 export interface MeshOpts {
   machineId: string
@@ -27,6 +29,8 @@ export interface MeshOpts {
   ownerLeaseMs?: number
   /** How often the lease is checked (tests). */
   leaseCheckMs?: number
+  /** Each server's connection state as it changes (null: the server was removed). Feeds daemon-status.json. */
+  onStatus?: (url: string, s: { state: 'connecting' | 'connected' | 'error'; error?: string } | null) => void
 }
 
 interface Conn { spec: ServerSpec; ac: AbortController; executor?: ReturnType<typeof createExecutor>; nudge?: () => void; lastContact: number; waiting?: (c: string) => void; done: Promise<void> }
@@ -66,6 +70,8 @@ export function createMesh(o: MeshOpts) {
   async function serve(c: Conn): Promise<void> {
     const { spec } = c, sig = c.ac.signal
     const tag = (m: string) => o.log(`[${spec.url}] ${m}`)
+    const status = (st: 'connecting' | 'connected' | 'error', error?: string) => { if (!sig.aborted) o.onStatus?.(spec.url, { state: st, ...(error ? { error } : {}) }) }
+    status('connecting')
     let credential = spec.credential
     let lastMint = 0
     const mint = async (): Promise<string> => {
@@ -73,7 +79,7 @@ export function createMesh(o: MeshOpts) {
       return spec.mint!()
     }
     for (let backoff = 1000; !credential && !sig.aborted; backoff = Math.min(backoff * 2, 30_000)) {
-      try { credential = await mint() } catch (e) { tag(`credential: ${(e as Error).message}; retry in ~${backoff} ms`); await sleep(jitter(backoff), sig) }
+      try { credential = await mint() } catch (e) { const why = describeError(e); status('error', why); tag(`credential: ${why}; retry in ~${backoff} ms`); await sleep(jitter(backoff), sig) }
     }
     if (!credential || sig.aborted) return
     let remote: Remote | undefined // what THIS server's owner chose for this computer; the local ceiling still caps it
@@ -100,6 +106,7 @@ export function createMesh(o: MeshOpts) {
       serverUrl: spec.url, credential, machineId: o.machineId, signal: sig, onConfig, onUnauthorized,
       hello: () => ({ ...o.hello(), liveSpawns: c.executor?.liveSpawns() ?? [] }), // per server: its own spawns, so it can reconcile
       onContact: () => { c.lastContact = Date.now(); c.executor?.setLink(true) },
+      onStatus: (st) => (st.connected ? status('connected') : status('error', st.error)),
       log: tag, debug: (m) => o.debug?.(`[${spec.url}] ${m}`), ...o.transport,
     })
     c.executor = createExecutor({ getSettings: () => applyRemote(o.getSettings(), remote), send: t.send, ...(o.audit ? { audit: o.audit } : {}), ...o.executor, serverKey: urlKey(spec.url) })
@@ -121,7 +128,8 @@ export function createMesh(o: MeshOpts) {
       const want = new Map(specs.map((s) => [urlKey(s.url), s]))
       for (const [k, c] of conns) {
         const w = want.get(k)
-        if (!w) { o.log(`left ${c.spec.url}`); stop(c); conns.delete(k) }
+        if (!w) { o.log(`left ${c.spec.url}`); stop(c); conns.delete(k); o.onStatus?.(c.spec.url, null) }
+        else if (w.key !== undefined && w.key !== c.spec.key) { o.log(`[${w.url}] new device token; reconnecting`); stop(c); conns.set(k, start(w)) }
         else if (w.credential && w.credential !== c.spec.credential) {
           if (c.waiting) { c.spec = { ...c.spec, credential: w.credential }; c.waiting(w.credential) }
           else { stop(c); conns.set(k, start(w)) }
