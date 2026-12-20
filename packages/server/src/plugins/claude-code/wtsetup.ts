@@ -13,7 +13,7 @@ import { git } from './git.js'
  * In memory only: a restart forgets a run, and a finished one is dropped after a minute.
  */
 export const SETUP_ID = /^[\w-]{8,64}$/
-const LABELS: Record<CodeSetupStage['id'], string> = { check: 'Checking the project', fetch: 'Fetching the base branch', checkout: 'Checking out files', submodules: 'Setting up submodules', sparse: 'Narrowing the checkout', start: 'Starting the agent' }
+const LABELS: Record<CodeSetupStage['id'], string> = { check: 'Checking the project', fetch: 'Fetching the base branch', checkout: 'Checking out files', submodules: 'Setting up submodules', sparse: 'Narrowing the checkout', script: 'Queueing setup actions', start: 'Starting the agent' }
 const ORDER = Object.keys(LABELS) as CodeSetupStage['id'][]
 
 export interface Setup { signal: AbortSignal; /** Mark a stage running (and the earlier ones done); `tail` says what git is doing. Throws 'Cancelled' once cancelled. */ stage(id: CodeSetupStage['id'], tail?: string): void; skip(id: CodeSetupStage['id']): void; done(): void }
@@ -35,6 +35,8 @@ export function beginSetup(ctx: Ctx, id: string | undefined): Setup {
     done() { for (const s of ORDER) if (run.stages.get(s) !== 'skipped') run.stages.set(s, 'done'); run.finished = true; if (id) setTimeout(() => all(ctx).delete(id), 60_000).unref() },
   }
 }
+
+export const setupView = (ctx: Ctx, id: string): CodeSetupView | undefined => { const r = all(ctx).get(id); return r ? viewOf(r) : undefined }
 
 export function viewOf(run: Run): CodeSetupView {
   const stages = ORDER.map((id): CodeSetupStage => ({ id, label: LABELS[id], state: run.stages.get(id)! }))
@@ -66,6 +68,12 @@ export async function nestedRefusal(dir: string): Promise<string | undefined> {
     if ((await git(dir, ['ls-files', '--', '.'])).trim()) return undefined // some of it is committed: a worktree has that part
     return `This folder sits inside the git repository at ${top}, but none of it is committed there, so a worktree would be empty. Commit it, or open the repository root.`
   } catch { return undefined }
+}
+
+/** The project file's on-create actions run once the agent is up (their output lands in the session), so this stage only says which are queued; skipped when none are. */
+export function queueSetupActions(names: string[], setup: Setup): void {
+  if (names.length) setup.stage('script', `${names.join(', ')}: runs right after the agent starts, output in the session`)
+  else setup.skip('script')
 }
 
 /** Submodules and sparse checkout for a worktree just made at `dir`. Each is a stage the New tab shows; both are skipped when the repo has neither. */

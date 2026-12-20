@@ -2782,8 +2782,8 @@ export interface CodeCleanupRules {
   onMerged?: boolean
   /** When the branch has no commits of its own and the folder is clean. */
   noCommits?: boolean
-  /** What stops a removal: 'uncommitted' (default) = any change or new file git sees; 'files' = also ignored files such as node_modules. */
-  keep?: 'uncommitted' | 'files'
+  /** What stops a removal: 'uncommitted' (default) = any change or new file git sees; 'files' = also ignored files such as node_modules; 'tracked' = only edited tracked files, so new untracked files are deleted with the folder. */
+  keep?: 'uncommitted' | 'files' | 'tracked'
 }
 /** One run of the cleanup (also GET /api/claude-code/cleanup/report): what went, what stayed and why, what no session owns. */
 export interface CodeCleanupReport { at: number; dryRun: boolean; removed: { id: string; title: string; path: string; rule: string; bytes?: number }[]; kept: { id: string; title: string; path: string; why: string }[]; orphaned: { path: string; branch?: string }[]; failed: { id?: string; path: string; why: string }[]; files: { captures: number; logs: number }; bytes: number }

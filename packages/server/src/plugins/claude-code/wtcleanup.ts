@@ -30,6 +30,25 @@ export function matchRule(s: Pick<Rec, 'endedAt' | 'startedAt' | 'createdAt' | '
   return undefined
 }
 
+/** The untracked (not ignored) files of a worktree when they are all that git sees changed; undefined when a tracked file is edited or git cannot say. */
+export async function untrackedOnly(cwd: string): Promise<string[] | undefined> {
+  try {
+    const lines = (await git(cwd, ['status', '--porcelain'])).split('\n').filter(Boolean)
+    if (!lines.length || lines.some((l) => !l.startsWith('?? '))) return undefined
+    return (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').filter(Boolean)
+  } catch { return undefined }
+}
+
+/** Delete listed files under `cwd`; a path that would leave it (.. or a link) is skipped. Only called for the 'tracked' keep level, whose point is that new files do not keep a worktree. */
+export function dropFiles(cwd: string, rel: string[]): void {
+  const root = fs.realpathSync(cwd)
+  for (const r of rel) {
+    const p = path.resolve(root, r)
+    if (!p.startsWith(root + path.sep)) continue
+    try { if (!fs.lstatSync(p).isDirectory()) fs.rmSync(p) } catch { /* gone already */ }
+  }
+}
+
 /** Bytes under a folder, capped at 100k entries (a size to report, not an audit). */
 export function dirBytes(dir: string): number {
   let total = 0, seen = 0
@@ -89,10 +108,12 @@ export async function runCleanup(ctx: Ctx, { dryRun = false, now = clock.now() }
     if (!f || f.dirty === undefined || f.commitsAhead === undefined) { rep.kept.push({ ...row, why: 'git could not be read to check it' }); continue }
     const rule = matchRule(s, rules, f, now)
     if (!rule) continue
-    if (f.dirty) { rep.kept.push({ ...row, why: 'uncommitted changes' }); continue }
+    const loose = f.dirty && rules.keep === 'tracked' ? await untrackedOnly(s.cwd) : undefined // 'tracked' level: new files alone do not keep it
+    if (f.dirty && !loose) { rep.kept.push({ ...row, why: rules.keep === 'tracked' ? 'edited tracked files' : 'uncommitted changes' }); continue }
     if (f.commitsAhead > 0 && !f.pushed) { rep.kept.push({ ...row, why: `${f.commitsAhead} commit${f.commitsAhead === 1 ? '' : 's'} not pushed` }); continue }
     if (rules.keep === 'files' && (await git(s.cwd, ['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z']).catch(() => 'x')).trim()) { rep.kept.push({ ...row, why: 'it holds ignored local files' }); continue }
     const bytes = dirBytes(s.cwd)
+    if (loose && !dryRun) dropFiles(s.cwd, loose)
     if (dryRun) { rep.removed.push({ ...row, rule, bytes }); rep.bytes += bytes; continue }
     await cleanupWorktree(ctx, s.id).catch((e) => { rep.failed.push({ id: s.id, path: s.cwd, why: String((e as Error).message).slice(0, 160) }) })
     const after = sessions(ctx).get(s.id)
