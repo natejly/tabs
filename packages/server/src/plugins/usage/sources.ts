@@ -1,3 +1,5 @@
+import { parseSecretRef } from '@boathouse/protocol'
+import { derefSecret, onProviderRemoved } from '../secrets/providers.js'
 import { z } from 'zod'
 import type { UsageLimitAccount, UsageSourceKind, UsageSourceView } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
@@ -26,12 +28,12 @@ export const sourceBody = z.object({
   kind: z.enum(['http', 'cliproxy']),
   label: z.string().trim().max(80).default(''),
   url: z.string().trim().max(500).url().regex(/^https?:\/\//i, 'The address must start with http:// or https://'),
-  key: z.string().max(500).optional(),
+  key: z.string().max(700).optional(),
   profile: z.string().regex(PROFILE).nullable().optional(),
 })
 export type SourceBody = z.infer<typeof sourceBody>
 
-function key(ctx: Ctx, s: Stored): string | undefined { return s.sealed ? open(ctx.cfg.dataRoot, s.sealed) : undefined }
+async function key(ctx: Ctx, s: Stored): Promise<string | undefined> { return s.sealed ? derefSecret(ctx, open(ctx.cfg.dataRoot, s.sealed)) : undefined } // a secret-provider reference is read now
 
 async function read(f: Fetch, s: { id: string; kind: UsageSourceKind; label: string; url: string; profile?: string }, secret: string | undefined, now: number): Promise<{ accounts: UsageLimitAccount[]; unread: string[] }> {
   const label = labelOf(s)
@@ -59,7 +61,7 @@ async function cached(ctx: Ctx, s: Stored, fresh: boolean): Promise<Reading> {
   const have = cache.get(s.id)
   if (have && !fresh && now - have.at < TTL[s.kind]) return have
   try {
-    const r = await read(deps.fetch, s, key(ctx, s), now)
+    const r = await read(deps.fetch, s, await key(ctx, s), now)
     const next = { at: now, checkedAt: now, ...r }
     cache.set(s.id, next)
     return next
@@ -113,16 +115,29 @@ export function removeSource(ctx: Ctx, id: string): UsageSourceView[] {
 }
 
 /** Reads a source that is not saved yet (the dialog's Test button): how many accounts it reports, or why not. Nothing is kept. */
-export async function testSource(b: SourceBody): Promise<{ ok: boolean; accounts?: number; unreadProviders?: string[]; error?: string }> {
-  try { const r = await read(deps.fetch, { id: 'test', kind: b.kind, url: b.url, label: b.label }, b.key, Date.now()); return { ok: true, accounts: r.accounts.length, ...(r.unread.length ? { unreadProviders: r.unread } : {}) } }
+export async function testSource(ctx: Ctx, b: SourceBody): Promise<{ ok: boolean; accounts?: number; unreadProviders?: string[]; error?: string }> {
+  try { const r = await read(deps.fetch, { id: 'test', kind: b.kind, url: b.url, label: b.label }, b.key ? await derefSecret(ctx, b.key) : b.key, Date.now()); return { ok: true, accounts: r.accounts.length, ...(r.unread.length ? { unreadProviders: r.unread } : {}) } }
   catch (e) { return { ok: false, error: e instanceof SourceError ? e.message : 'The source could not be read.' } }
 }
 
 /** The hub behind a source, for redeeming one of its credits. */
-export function hubOf(ctx: Ctx, id: string): { url: string; key: string } {
+export async function hubOf(ctx: Ctx, id: string): Promise<{ url: string; key: string }> {
   const s = coll(ctx).get(id)
   if (!s || s.kind !== 'cliproxy') throw new HttpError(404, 'No such hub')
-  const k = key(ctx, s)
+  const k = await key(ctx, s)
   if (!k) throw new HttpError(409, 'The hub has no management key')
   return { url: s.url, key: k }
 }
+
+/** Removing a secret provider drops the keys that read from it (a hub then shows as failed until it gets a new key). */
+onProviderRemoved((ctx, provider) => {
+  for (const s of coll(ctx).list()) {
+    if (!s.sealed) continue
+    let v = ''
+    try { v = open(ctx.cfg.dataRoot, s.sealed) } catch { continue }
+    if (parseSecretRef(v)?.provider !== provider) continue
+    const { sealed: _s, ...rest } = s
+    coll(ctx).put(rest)
+    cache.delete(s.id)
+  }
+})

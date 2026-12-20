@@ -12,7 +12,7 @@ import { requests, VAULT_GUIDE, vaultToolDefs, vaultTools } from './tools.js'
 
 const body = z.object({
   name: z.string().optional(), kind: z.enum(KINDS).optional(), value: z.string().optional(),
-  fields: z.record(z.string().max(5000)).optional(), source: z.enum(['local', 'op']).optional(), ref: z.string().max(1000).optional(),
+  fields: z.record(z.string().max(5000)).optional(), source: z.enum(['local', 'op']).optional(), ref: z.string().max(1000).optional(), provider: z.string().max(40).optional(),
   tools: z.array(z.string()).optional(), sites: z.array(z.string()).optional(), note: z.string().optional(),
   useWithoutAsking: z.boolean().optional(), touchid: z.boolean().optional(), agents: z.array(z.string()).optional(),
 })

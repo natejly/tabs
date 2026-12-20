@@ -69,7 +69,7 @@ export function profileStatus(ctx: Ctx, p: EngineProfile): Promise<ProfileStatus
   let dir: string | undefined
   try { dir = folder(ctx, p) } catch (e) { return Promise.resolve({ state: 'error', hint: e instanceof Error ? e.message.slice(0, 200) : 'The account folder is not usable' }) }
   let ln: Record<string, string> = {}
-  try { ln = launchOf(ctx, { engine: p.engine, ...(p.default ? {} : { profile: { id: p.id, name: p.name } }) }).env } catch { /* an unreadable secret: status runs without it */ }
+  try { ln = launchOf(ctx, { engine: p.engine, ...(p.default ? {} : { profile: { id: p.id, name: p.name } }) }, false).env } catch { /* an unreadable secret: status runs without it */ }
   return p.engine === 'claude-code' ? claudeStatus(ctx, dir, ln) : codexStatus(dir, ln)
 }
 

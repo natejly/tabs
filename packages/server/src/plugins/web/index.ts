@@ -1,3 +1,4 @@
+import { derefSecret } from '../secrets/providers.js'
 import { open } from '../../secrets.js'
 import type { Ctx } from '../../ctx.js'
 import { providerOf } from '../../providers/models.js'
@@ -17,10 +18,11 @@ const braveKey = (): string | undefined => {
   if (typeof v === 'string' && v) { try { return open(live!.cfg.dataRoot, v) } catch { /* unreadable: fall back to the env */ } }
   return process.env.BRAVE_API_KEY || undefined
 }
-const brave = (query: string, o: { signal?: AbortSignal }): Promise<string> => {
-  if (!query.trim()) return Promise.reject(new Error('Search query is empty'))
-  if (o.signal?.aborted) return Promise.reject(new Error('Search was cancelled'))
-  return braveSearch(query, braveKey() ?? '', fetch, o.signal)
+const brave = async (query: string, o: { signal?: AbortSignal }): Promise<string> => {
+  if (!query.trim()) throw new Error('Search query is empty')
+  if (o.signal?.aborted) throw new Error('Search was cancelled')
+  const k = braveKey() ?? ''
+  return braveSearch(query, live && k ? await derefSecret(live, k) : k, fetch, o.signal) // a secret-provider reference is read now
 }
 // `search` is a getter so the key is read per call: no key, no local search.
 const braveOnly: SearchProvider = { host: BRAVE_HOST, get search() { return braveKey() ? brave : undefined } }
