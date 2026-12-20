@@ -2224,7 +2224,7 @@ export interface DownloadPrefs {
 export type ProbeReason = 'refused' | 'timeout' | 'dns' | 'tls' | 'unauthorized' | 'other'
 
 export interface DesktopApi {
-  environment: { platform: string; isDesktop: true; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean }
+  environment: { platform: string; isDesktop: true; /** Right-click menus may be shown as real OS menus (never in e2e runs, where a native menu cannot be driven). */ nativeMenus?: boolean; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean }
   getServerConnection(): Promise<ServerConnection & { workspace: WorkspaceInfo }>
   /** Relaunch into the home workspace if home answers now; otherwise stay and say so. */
   tryHome?(): Promise<{ ok: boolean; error?: string }>
@@ -2324,9 +2324,9 @@ export interface DesktopApi {
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
     /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
-    onNav(cb: (dir: 'back' | 'forward' | 'stop' | 'hard-reload' | 'print' | 'open-location' | 'console' | 'source' | 'zoom-in' | 'zoom-out' | 'zoom-reset') => void): () => void
+    onNav(cb: (dir: string) => void): () => void
     /** Developer menu: JavaScript console or view source for one owner tab (main/webMenu.ts). */
-    dev(guestId: number, k: 'console' | 'source'): Promise<void>
+    dev(guestId: number, k: 'console' | 'source' | 'inspect' | 'save-page' | 'save-pdf'): Promise<void>
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
     /** Save the whole page as a PNG under browser-artifacts; its path, or null. */
     /** Saves the page as a PNG in browser-artifacts (older ones past `keepDays` are deleted first); the file and the picture back, null when the page cannot be captured. */
@@ -2572,6 +2572,12 @@ export interface DesktopApi {
   onWindowHidden?(cb: () => void): () => void
   /** macOS native full screen entered or left (the window's traffic lights go away). Fires once on load if already full screen. Returns an unsubscribe. */
   onFullScreen?(cb: (on: boolean) => void): () => void
+  /** Shows a menu as a real OS menu; resolves the index path of the chosen item, or null when it was dismissed. */
+  showMenu?(items: unknown[], pos?: { x: number; y: number }): Promise<number[] | null>
+  /** File > Open File…: pick an HTML file from disk and open it as a page tab. */
+  openFile?(): Promise<void>
+  /** Window > Task Manager: the processes behind the app (pages by tab title), and ending a page's process. */
+  taskManager?: { list(): Promise<{ pid: number; name: string; kind: 'page' | 'app' | 'process'; memoryMB: number; cpu: number; canEnd: boolean }[]>; end(pid: number): Promise<boolean> }
   /** Cmd+Q was pressed once: show the 'Hold ⌘Q to quit' hint. */
   onQuitHint?(cb: () => void): () => void
   /** A coding note delivered as an in-app toast (Settings > Coding): the target to open and the words. */

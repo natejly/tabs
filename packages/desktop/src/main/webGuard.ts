@@ -15,7 +15,7 @@ export function guardWebAttach(prefs: Record<string, unknown>, params: { src?: s
   if (!isWebNav(params.src || 'about:blank')) return false
   delete prefs['preload']
   delete prefs['preloadURL']
-  Object.assign(prefs, { javascript: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, enableRemoteModule: false })
+  Object.assign(prefs, { javascript: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, enableRemoteModule: false, plugins: true }) // plugins: Chromium's built-in PDF viewer renders a PDF page in the tab (Electron loads it only with this; no other plugin ships, so nothing else becomes available). Unverified live.
   params.allowpopups = 'true' // the guest asks main (main/popups.ts), which gates every window.open: a user gesture, the right session, a Bot's page only ever opens Bot-session popups
   if (!botOfPartition(params.partition) && !isOwnerPartition(params.partition)) params.partition = WEB_PARTITION // a Bot's tab keeps its own `persist:bot-<id>` session and an owner's tab its profile's (both validated shapes); anything else is the Default session
   return true
