@@ -13,7 +13,7 @@ import { HAND_MIME, attachPage, registerWebView } from '../lib/pageAttach'
 import { pageContextOf } from '../lib/pageContext'
 import { type TabViewProps } from '../lib/tabKinds'
 import { formatRelative } from '../lib/format'
-import { browserWho, clearOffer, dismissOffer, offersOff, lastWebBot, openWebTab, registerWebNav, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
+import { browserWho, clearOffer, dismissOffer, offersOff, lastWebBot, openFromOmnibox, openWebTab, registerWebNav, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
 import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { emit, on } from '../lib/bus'
@@ -351,6 +351,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       if (!e.background) select(to)
       return
     }
+    if (e.window) { openFromOmnibox(tab.botId, e.url, 'window'); return }
     openWebTab(tab.botId, e.url, { from: tab.id, background: e.background })
   }), [tab.botId, tab.id, tab.ref, bots, select, go])
   // A popup the page opened with no click behind it was blocked (main/popups.ts): the toolbar says so, with Allow and Always allow for this site.
