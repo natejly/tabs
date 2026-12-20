@@ -20,6 +20,14 @@ const compile = (name, bin) => {
 compile('sck', 'boathouse-sck')
 compile('render', 'boathouse-render')
 compile('snap', 'boathouse-snap')
+compile('ptt', 'boathouse-ptt') // Talk mode: global fn hold
+
+// "Hey Tabby" listener: an app bundle, so TCC reads its microphone and speech usage strings.
+const wakeApp = join(dest, 'boathouse-wake.app')
+mkdirSync(join(wakeApp, 'Contents/MacOS'), { recursive: true })
+execFileSync('swiftc', ['-O', '-swift-version', '5', join(root, 'native/wake/main.swift'), '-o', join(wakeApp, 'Contents/MacOS/boathouse-wake')], { stdio: 'inherit' })
+cpSync(join(root, 'native/wake/Info.plist'), join(wakeApp, 'Contents/Info.plist'))
+execFileSync('codesign', ['-s', '-', '--force', wakeApp], { stdio: 'inherit' })
 
 // Computer Use helper: its own app so Accessibility / Screen Recording are granted to it, not to Boathouse. Bundles agent-desktop (arm64 only).
 const cuaApp = join(dest, 'Boathouse Computer Use.app')

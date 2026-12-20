@@ -207,6 +207,16 @@ export interface Settings {
   voiceIdleUnload: VoiceIdleUnload
   /** Voice page: the dictation language, `auto` to detect it (the English-only models always use English). */
   voiceLanguage: string
+  /** Voice page, Talk mode: listen all the time (hands-free) or only while the push-to-talk key is held. */
+  talkListen: TalkListen
+  /** Voice page, Talk mode: the macOS voice that reads replies; '' picks the most natural installed one. */
+  talkVoice: string
+  /** Voice page, Talk mode: spoken words per minute (TALK_WPM_MIN..TALK_WPM_MAX). */
+  talkWpm: number
+  /** Voice page, Talk mode: the longest pause (ms) that still counts as part of one turn. */
+  talkSilenceMs: number
+  /** Voice page, Talk mode: start a call when you say "Hey Tabby" (on-device recognition, macOS only). */
+  talkWake: boolean
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | AccentId
@@ -631,6 +641,11 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceDevice: 'auto',
   voiceIdleUnload: '10m',
   voiceLanguage: 'auto',
+  talkListen: 'always',
+  talkVoice: '',
+  talkWpm: 160,
+  talkSilenceMs: 700,
+  talkWake: false,
   fontFamily: 'system',
   density: 'default',
   accent: 'default',
@@ -2097,6 +2112,27 @@ export const VOICE_IDLE_UNLOADS = ['never', 'now', '2m', '5m', '10m', '15m', '1h
 export type VoiceIdleUnload = (typeof VOICE_IDLE_UNLOADS)[number]
 /** Dictation languages the Voice page offers (whisper's ISO codes; `auto` detects). */
 export const VOICE_LANGUAGES = [['auto', 'Auto-detect'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['nl', 'Dutch'], ['pl', 'Polish'], ['ru', 'Russian'], ['uk', 'Ukrainian'], ['tr', 'Turkish'], ['ar', 'Arabic'], ['hi', 'Hindi'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese'], ['sv', 'Swedish'], ['da', 'Danish'], ['fi', 'Finnish'], ['no', 'Norwegian'], ['cs', 'Czech'], ['el', 'Greek'], ['he', 'Hebrew'], ['id', 'Indonesian'], ['vi', 'Vietnamese']] as const
+export const TALK_LISTENS = ['always', 'ptt'] as const
+export type TalkListen = (typeof TALK_LISTENS)[number]
+/** Spoken speed of Talk mode, in words per minute (macOS `say -r`). 160 is conversational. */
+export const NATURAL_WPM = 160
+export const TALK_WPM_MIN = 120
+export const TALK_WPM_MAX = 220
+export const TALK_SILENCE_MIN = 300
+export const TALK_SILENCE_MAX = 2000
+/** OpenAI `speed` that matches a words-per-minute rate (1.0 is slower than conversation). */
+export const speechSpeed = (wpm: number): number => Math.round(Math.min(4, Math.max(0.25, wpm / 120)) * 100) / 100
+/** What the Talk card shows: the call's phase, the mic, and the last few lines. */
+export interface VoiceOverlayState {
+  active: boolean
+  agentId: string | null
+  listen: TalkListen
+  muted: boolean
+  phase: 'listening' | 'thinking' | 'speaking'
+  /** The sentence being spoken now. */
+  caption?: string
+  lines: { id: number; who: 'user' | 'assistant' | 'status'; text: string }[]
+}
 /** `GET /api/voice`: can the composer dictate, and how. */
 export interface VoiceInfo {
   dictation: { available: boolean; reason?: 'no_key' | 'not_installed' }
@@ -2104,6 +2140,8 @@ export interface VoiceInfo {
   local: LocalWhisperStatus
   streaming: boolean
   language: string
+  /** Spoken replies: OpenAI speech when a key exists (`POST /api/voice/speak`), else this Mac's voice. */
+  tts?: { engine: 'openai' | 'local'; voices: string[] }
 }
 /** A model file already on this Mac that "Use existing" can link. */
 export interface ExistingModel { id: string; path: string; mb: number; source: string }
@@ -2591,6 +2629,28 @@ export interface DesktopApi {
     reveal(secretId: string, reason: string): Promise<string>
     /** Prompt, then return a one-shot {nonce, proof} for loosening a Touch ID secret (no value is fetched). */
     authorize(secretId: string, reason: string): Promise<{ nonce: string; proof: string }>
+  }
+  /** Talk mode (macOS): the microphone permission, this Mac's voice, and the fn push-to-talk and "Hey Tabby" helpers. Absent where the desktop build has no voice. */
+  talk?: {
+    micStatus(): Promise<string>
+    askMic(): Promise<boolean>
+    openMicSettings(): Promise<void>
+    openInputSettings(): Promise<void>
+    /** Speak on this Mac's speakers (the fallback when the page cannot play the audio itself). Resolves when done or stopped. */
+    say(text: string, o?: { voice?: string; wpm?: number }): Promise<void>
+    /** The same speech as 16-bit WAV bytes, so the page plays it and the echo canceller can subtract it from the mic. Null when unavailable. */
+    sayAudio(text: string, o?: { voice?: string; wpm?: number }): Promise<Uint8Array | null>
+    stopSaying(): Promise<void>
+    listVoices(): Promise<{ name: string; lang: string }[]>
+    /** `fn` when the helper sees the fn (Globe) key, else the fallback shortcut toggles. */
+    pttMode(): Promise<'fn' | 'shortcut'>
+    /** Open or close the fn push-to-talk helper (it asks for Input Monitoring, so only while a push-to-talk call is open). */
+    setPtt(on: boolean): Promise<void>
+    /** Arm or stop the on-device "Hey Tabby" listener. */
+    setWake(on: boolean): Promise<void>
+    onPtt(cb: (phase: 'down' | 'up') => void): () => void
+    onWake(cb: () => void): () => void
+    onWakeState(cb: (s: { armed: boolean; reason?: string }) => void): () => void
   }
   meetings?: MeetingsDesktopApi
   /** Ask the main process to re-read which plugins are enabled. */
@@ -3517,3 +3577,4 @@ export interface CodeBrowseRes { path: string; parent?: string; home: string; di
 export interface CodePeer { id: string; name: string; url: string; online: boolean; pairedAt: number; lastOkAt?: number; error?: string; /** The computer that server runs on. */ machineId?: string; machineLabel?: string; sessions?: number }
 export * from './sseDelta.js'
 export * from './browsersources.js'
+export * from './voice/prose.js'
