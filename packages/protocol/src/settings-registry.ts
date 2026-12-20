@@ -162,6 +162,13 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('shortcuts.recent-switcher', 'Ctrl+Tab switches by recent use', 'shortcuts', { g: 'shortcuts', key: 'recentSwitcher', kw: ['recent tabs', 'most recently used', 'mru', 'switcher', 'ctrl tab', 'hold', 'list', 'strip order'] }),
   e('shortcuts.keybindings', 'Customize keybindings', 'shortcuts', { g: 'shortcuts', key: 'keybindings', kw: ['rebind', 'remap', 'chord', 'key binding', 'conflict', 'reset', 'f6', 'shift f10', 'when'] }),
   e('shortcuts.quick', 'Quick entry shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', key: 'quickShortcut', kw: ['quick chat', 'global', 'hotkey', 'alt space', 'floating'], was: ['Open voice shortcut'] }),
+  e('shortcuts.snapshot', 'SnapShots', 'shortcuts', { g: 'shortcuts', scope: 'mac', kw: ['screenshot', 'capture window', 'screen grab', 'snap', 'draft', 'attach'] }),
+  e('shortcuts.snapshot-key', 'SnapShots shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['capture shortcut', 'hotkey', 'global'] }),
+  e('shortcuts.snapshot-text', 'Include app text', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['accessibility', 'window text', 'snapshot'] }),
+  e('shortcuts.snapshot-sound', 'SnapShot sound', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['shutter', 'pop', 'audio', 'snapshot'] }),
+  e('shortcuts.snapshot-flash', 'Screen flash', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['flash', 'snapshot'] }),
+  e('shortcuts.snapshot-animation', 'Fly into the composer', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['animation', 'snapshot', 'reduced motion'] }),
+  e('shortcuts.snapshot-perms', 'SnapShot permissions', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['screen recording', 'accessibility', 'privacy', 'helper'] }),
 
   // Routines
   e('routines.recovery', 'Interrupted work', 'bot/routines', { cond: true, kw: ['resume', 'crash'] }),
