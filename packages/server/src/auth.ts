@@ -14,6 +14,20 @@ const LOOPBACK = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
 const socketAddr = (c: { env?: unknown }): string | undefined =>
   (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress
 
+/** The TCP peer is this machine (any header ignored). A browser page on the owner's Mac reaches the server this way too, so this alone proves nothing about who is asking. */
+export const loopbackSocket = (c: { env?: unknown }): boolean => LOOPBACK.includes(socketAddr(c) ?? '')
+
+/** Browser guard for loopback peers: a Host that is not this machine's own (DNS rebinding) or a foreign Origin on a state-changing request that carries no bearer (blind cross-site POST) is refused. Undefined = go on. */
+const SAFE_HOST = /^(127\.0\.0\.1|localhost|\[::1\]|[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net)(:\d+)?$/i // *.ts.net: `tailscale serve` proxies from loopback with the tailnet name as Host
+export function browserGuard(c: { req: { method: string; path: string; header(n: string): string | undefined }; env?: unknown }, allowedOrigins: ReadonlySet<string>): { error: string } | undefined {
+  if (!loopbackSocket(c)) return undefined
+  const host = c.req.header('host')
+  if (host !== undefined && !c.req.path.startsWith('/hooks/') && !SAFE_HOST.test(host)) return { error: 'Unexpected Host' } // /hooks/ can sit behind a tunnel; it is secret-gated and never answers with data
+  const origin = c.req.header('origin')
+  if (origin !== undefined && !allowedOrigins.has(origin) && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !c.req.header('authorization')) return { error: 'Unexpected Origin' }
+  return undefined
+}
+
 /** Only the owner's own Mac, directly: not through a proxy (Tailscale serve and friends add forwarding headers). */
 export function isLoopback(c: { req: { header(n: string): string | undefined }; env?: unknown }): boolean {
   const addr = socketAddr(c)
