@@ -44,7 +44,13 @@ function sendNext(mac: boolean) {
   emit('send-next')
   setTimeout(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', altKey: true, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true })), 0)
 }
-const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac) })
+/** Quote the selection of a reply into the session's message box (the transcript's selection bar listens); false when nothing is selected, so the key reaches the page. */
+function citeSelection(): boolean {
+  const d = { done: false }
+  emit('cite-selection', d)
+  return d.done
+}
+const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac), citeselection: citeSelection })
 
 /** Capture-phase listener for the owner's keybinding rules (Settings > Keybindings): a rebound key replays as the command's default chord, the default of a rebound or unbound command goes quiet, and the extra keys (F6, Shift+F10) run here. Returns the remover. */
 export function installKeyRules(rules: () => readonly KeyRule[], mac: boolean): () => void {

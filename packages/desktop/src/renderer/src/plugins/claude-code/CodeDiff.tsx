@@ -12,7 +12,8 @@ import { emit, on } from '../../lib/bus'
 import { usePoll } from '../coding/hooks'
 import { FindBar } from '../docs/FindBar'
 import { CommitSheet } from './tab/CommitSheet'
-import { ReviewSelection } from './tab/ReviewSelection'
+import { Marks, ReviewSelection } from './tab/ReviewSelection'
+import { covers, useMarks } from './tab/reviewComments'
 import { codeApi, type UndoPlan } from './api'
 import './diff.css'
 import { buildTree, diffSummary, firstChangedLine, isTestFile, matchLines, parsePatch, patchHash, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
@@ -41,15 +42,17 @@ const mark = (k: DiffLine['kind']) => (k === 'add' ? '+' : k === 'del' ? '−' :
 
 function Body({ f, p, layout, hl, hits, cur }: { f: CodeDiffFile; p: Parsed; layout: Layout; hl: typeof import('../../lib/highlight') | null; hits: Set<number>; cur: number }) {
   const lang = langOf(f.path)
+  const marks = useMarks()
+  const marked = (l: DiffLine | undefined) => (l?.no !== undefined && covers(marks, f.path, l.no, l.kind === 'del') ? ' rc-mark' : '')
   // ponytail: each line is tokenised alone, so a comment or template string that spans lines loses its colour after line one; highlight whole sides if that matters.
   const code = (l: DiffLine): ReactNode => (hl && lang && l.text.length < LINE_MAX ? hl.highlightCode(lang, l.text) : null) ?? l.text
   // A new or deleted file has one side only: split would leave half of it blank, so it reads as the plain patch.
   const oneSide = f.status === 'A' || f.status === '?' || f.status === 'D'
   const rows = useMemo(() => (layout === 'split' && !oneSide ? toSplit(p.lines) : []), [layout, oneSide, p.lines])
   if (layout === 'stacked' || oneSide) {
-    return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <div key={i} data-l={i} data-no={l.no} data-k={l.kind} className={`cd-line ${l.kind}${hits.has(i) ? ' hit' : ''}${cur === i ? ' cur' : ''}`}><span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>)}{(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}</pre>
+    return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <div key={i} data-l={i} data-no={l.no} data-k={l.kind} className={`cd-line ${l.kind}${marked(l)}${hits.has(i) ? ' hit' : ''}${cur === i ? ' cur' : ''}`}><span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>)}{(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}</pre>
   }
-  const cell = (l: DiffLine | undefined) => <div className={`cd-cell ${l?.kind ?? 'empty'}`} data-no={l?.no} data-k={l?.kind}><span className="cd-no" aria-hidden="true">{l?.no ?? ''}</span><span className="cd-code">{l ? code(l) : ''}</span></div>
+  const cell = (l: DiffLine | undefined) => <div className={`cd-cell ${l?.kind ?? 'empty'}${marked(l)}`} data-no={l?.no} data-k={l?.kind}><span className="cd-no" aria-hidden="true">{l?.no ?? ''}</span><span className="cd-code">{l ? code(l) : ''}</span></div>
   return (
     <div className="cd-patch cd-split" tabIndex={0}>
       <div className="cd-split-in">
@@ -218,7 +221,7 @@ function View({ sid, load, k, live, empty, hideTests, setHideTests }: { sid: str
   useEffect(() => { if (seen.current !== live) { seen.current = live; void reload() } }, [live, reload]) // the session changed: read again in place, so scroll and open files stay
   if (err) return <Banner kind="error" onRetry={() => void reload()}>{err}</Banner>
   if (!data) return <Skeleton lines={4} />
-  return <Files sid={sid} data={data} empty={empty} hideTests={hideTests} setHideTests={setHideTests} />
+  return <Marks sid={sid}><Files sid={sid} data={data} empty={empty} hideTests={hideTests} setHideTests={setHideTests} /></Marks>
 }
 
 const when = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
