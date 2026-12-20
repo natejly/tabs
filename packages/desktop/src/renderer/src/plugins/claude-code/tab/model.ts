@@ -62,15 +62,36 @@ export type Row =
   | { kind: 'task'; seq: number; text: string; key: string; running?: true; detail?: string }
   | { kind: 'turn'; seq: number; text: string; failed?: boolean; /** A stopped turn: the owner message it was answering, for Retry. */ retry?: string }
   /** A system divider: context compacted, a fresh session after /clear, a handoff (timeline dividers). */
-  | { kind: 'divider'; seq: number; text: string; detail?: string }
+  | ({ kind: 'divider'; seq: number } & Divider)
 
 const tokens = (v: string): string => { const n = Number(v); return Number.isFinite(n) && n >= 1000 ? `${Math.round(n / 1000)}k` : v }
-/** A server note that marks a break in the conversation, as a divider (the same texts clearctx.ts, sdkmsgs.ts and handoff.ts write). */
-export function dividerOf(text: string): { text: string; detail?: string } | undefined {
-  const c = /^Conversation compacted \(([^)]*)\): (\S+) \u2192 (\S+) tokens/.exec(text)
-  if (c) return { text: 'Context compacted', detail: `${tokens(c[2]!)} \u2192 ${tokens(c[3]!)} tokens${c[1] === 'auto' || c[1] === 'manual' ? '' : ` (${c[1]})`}` }
+/** A break or lifecycle event in the conversation drawn as a divider: `open` = a session to Open chat, `limit` = a usage-limit wait (Resume now while it holds), `pending` = still going (folds into the result that follows). */
+export type Divider = { text: string; detail?: string; open?: string; openParent?: true; limit?: true; pending?: true }
+/** A server note that marks a break in the conversation, as a divider (the same texts clearctx.ts, sdkmsgs.ts, handoff.ts, delegate.ts and runner.ts write). */
+export function dividerOf(text: string): Divider | undefined {
+  let m = /^Conversation compacted \(([^)]*)\): (\S+) \u2192 (\S+) tokens/.exec(text)
+  if (m) return { text: 'Context compacted', detail: `${tokens(m[2]!)} \u2192 ${tokens(m[3]!)} tokens${m[1] === 'auto' || m[1] === 'manual' ? '' : ` (${m[1]})`}` }
   if (/^Context cleared\./.test(text)) return { text: 'New session' }
   if (/^Continued from .* with a handoff digest/.test(text)) return { text: 'Context handoff', detail: text.replace(/^Continued from /, 'From ').replace(/ with a handoff digest.*$/, '') }
+  if (text === 'Compacting the conversation') return { text: 'Compacting\u2026', pending: true }
+  if ((m = /^Compacting the context (before its cache expires|after .+ idle)$/.exec(text))) return { text: 'Compacting\u2026', detail: m[1]!, pending: true }
+  if ((m = /^Compaction failed(?:: ([\s\S]*))?$/.exec(text))) return { text: 'Compaction failed', ...(m[1] ? { detail: short(m[1], 120) } : {}) }
+  if ((m = /^Usage limit reached\. (Retry after|Snoozed until) (.+)$/.exec(text))) return { text: 'Usage limit reached', detail: `${m[1]} ${m[2]}`, limit: true }
+  if ((m = /^Forked from "([\s\S]*)" \(session (\S+)\)/.exec(text))) return { text: 'Forked from conversation', detail: m[1]!, open: m[2]! }
+  if ((m = /^Forked into session (\S+) \((.*)\)\.$/.exec(text))) return { text: 'Conversation fork', detail: m[2]!, open: m[1]! }
+  if ((m = /^Started by session "([\s\S]*)"$/.exec(text))) return { text: 'Created thread', detail: m[1]!, openParent: true } // a helper's first row: the session that started it
+  if ((m = /^Worktree ready: (\S+) in (.+)$/.exec(text))) return { text: 'Worktree created', detail: m[1]! }
+  if ((m = /^Worktree setup \u00b7 ([^\n]*)/.exec(text))) return { text: 'Worktree setup', detail: m[1]! }
+}
+/** A result divider takes the "Compacting" one right before it (and its reason): one row says what happened. */
+export function pushDivider(rows: Row[], seq: number, d: Divider): void {
+  const prev = rows.at(-1)
+  if (prev?.kind === 'divider' && prev.pending) {
+    rows.pop()
+    d = { ...d, ...(d.pending ? { detail: d.detail ?? prev.detail } : { detail: [d.detail, prev.detail].filter(Boolean).join(' \u00b7 ') || undefined }) }
+    if (!d.detail) delete d.detail
+  }
+  rows.push({ kind: 'divider', seq, ...d })
 }
 const short = (s: string, n = 140): string => { const one = s.replace(/\s+/g, ' ').trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one }
 const target = (i: Record<string, unknown>): string | undefined => str(i.file_path) ?? str(i.path) ?? str(i.pattern) ?? str(i.query) ?? str(i.url) ?? str(i.description)
@@ -194,7 +215,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         else if (e.from === 'terminal' && m) rows.push({ kind: 'typed', seq: e.seq, text: m[2]! }) // reached the TUI some way Tabs did not send it: not claimed as the owner's
         else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}), ...(e.name ? { name: e.name } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
         else if (!e.from && TASK_NOTE.test(e.text)) taskRow(rows, e.seq, e.text) // the server logs the whole command or result; the tab shows a line
-        else { const d = e.from === 'owner' || e.from === 'bot' ? undefined : dividerOf(e.text); rows.push(d ? { kind: 'divider', seq: e.seq, ...d } : { kind: 'note', seq: e.seq, text: e.text }) }
+        else { const d = e.from === 'owner' || e.from === 'bot' ? undefined : dividerOf(e.text); if (d) pushDivider(rows, e.seq, d); else rows.push({ kind: 'note', seq: e.seq, text: e.text }) }
         break
       }
       case 'mcp_app': rows.push({ kind: 'mcpapp', seq: e.seq, ref: e.ref, title: e.title }); break

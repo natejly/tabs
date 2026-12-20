@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { siteInfo } from '../shared/siteInfo'
+import { blockedKinds, siteInfo } from '../shared/siteInfo'
 
 test('site info: https secure, plain http labelled, localhost not, other schemes none', () => {
   assert.equal(siteInfo('https://www.example.com/a')?.kind, 'secure')
@@ -11,4 +11,10 @@ test('site info: https secure, plain http labelled, localhost not, other schemes
   assert.equal(siteInfo('http://app.localhost')?.kind, 'local')
   assert.equal(siteInfo('file:///a'), null)
   assert.equal(siteInfo('nonsense'), null)
+})
+
+test('blocked kinds: only this origin\'s Block answers', () => {
+  const perms = { 'https://a.com': { camera: 'block', microphone: 'allow', geolocation: 'block' }, 'https://b.com': { camera: 'block' } }
+  assert.deepEqual(blockedKinds(perms, 'https://a.com'), ['camera', 'geolocation'])
+  assert.deepEqual(blockedKinds(perms, 'https://c.com'), [])
 })

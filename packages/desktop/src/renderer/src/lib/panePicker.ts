@@ -4,7 +4,7 @@ import type { StageItem } from './stage'
 export interface PickerSection { key: string; /** Null: your own tabs (no heading beyond "Your tabs"). */ botId: string | null; items: StageItem[] }
 
 const KIND_LABEL: Record<string, string> = {
-  web: 'Web page', botweb: 'Bot browser', browser: 'Bot browser', file: 'File', canvas: 'Canvas', viewer: 'Viewer', preview: 'Preview', dlview: 'Download', history: 'History',
+  web: 'Web page', botweb: 'Bot browser', browser: 'Bot browser', file: 'File', canvas: 'Canvas', viewer: 'Viewer', preview: 'Preview', dlview: 'Download', downloads: 'Downloads', history: 'History',
   code: 'Coding session', codeview: 'Code view', terminal: 'Terminal', computer: 'Computer', subagent: 'Subagent', newtab: 'New tab', pane: 'Panel',
 }
 /** The small type label on a card. */

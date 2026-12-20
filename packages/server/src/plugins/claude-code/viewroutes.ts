@@ -14,7 +14,7 @@ import { ownerOrPhone, ownerOrReviewPhone } from './ownerphone.js'
 import { HttpError } from '../../util.js'
 import { safeDir } from './routes.sessions.js'
 import { machineLabel } from './machines.js'
-import { onOtherComputer, remoteListDir, remoteReadFile } from './remotefiles.js'
+import { onOtherComputer, remoteListDir, remoteReadFile, remoteReadRange } from './remotefiles.js'
 import { repoOf, sessions } from './store.js'
 import { readProjectFile } from './projectfile.js'
 import { liveActions, runProjectAction, stopAction } from './projectactions.js'
@@ -131,7 +131,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
   app.get(`${base}/file/range`, async (c) => {
     const no = ownerOrPhone(ctx, c); if (no) return no
     const s = wt(c.req.param('id'), true)
-    if (onOtherComputer(ctx, s)) throw new HttpError(409, 'Large files open only on the computer the session runs on')
+    if (onOtherComputer(ctx, s)) { try { return c.json(await remoteReadRange(ctx, s, c.req.query('path') ?? '', Number(c.req.query('offset') ?? 0))) } catch (e) { return refuse(() => { throw e }) } } // "Load anyway"
     return c.json(refuse(() => readRange(confine(s.cwd), c.req.query('path') ?? '', Number(c.req.query('offset') ?? 0))))
   })
   app.get(`${base}/file/raw`, async (c) => {
