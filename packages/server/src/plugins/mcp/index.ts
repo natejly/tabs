@@ -4,7 +4,7 @@ import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
 import { checkUrl, closeAll, closeSession, diffTools, hashTools, liveIds, manifestFor, peek, peekStdio, pluginId, sealToken, servers, session, shown, slug, where, type McpServer } from './servers.js'
 import { appRoutes } from './approutes.js'
-import { finishSignIn, parked, parkSignIn, signOut, startSignIn, wantsSignIn } from './oauth.js'
+import { cimdClientId, cimdDocument, finishSignIn, parked, parkSignIn, signOut, startSignIn, wantsSignIn } from './oauth.js'
 import { commandLine, idleFor, parseStdio, readLog, removeScratch, resetSup, stdioLimits, stdioStatus, type StdioConfig } from './stdio.js'
 
 const name = (v: unknown): string => {
@@ -42,7 +42,11 @@ const mcp: PluginManifest = {
   suggestable: false,
   defaultEnabled: false,
   collections: ['mcp_servers', 'mcp_apps'],
-  capabilities: ['gate'], // a view's tool call asks the owner like a model call
+  capabilities: ['gate', 'settings:own'], // a view's tool call asks the owner like a model call
+  // Owner-only (no `device`): a URL here becomes Tabs's client_id at sign-in servers that fetch client metadata documents.
+  settings: { fields: [
+    { key: 'clientMetadataUrl', kind: 'text', label: 'OAuth client metadata URL (unverified)', desc: "An https URL you host that serves Tabs's client metadata JSON (copy it from the sign-in step of Add MCP server). Used only with sign-in servers that support client ID metadata documents; others use dynamic registration. Leave empty if unsure.", default: '' },
+  ] },
   routes(app, ctx) {
     appRoutes(app, ctx)
     // Owner-only detail for the Apps page: never includes the token.
@@ -50,6 +54,13 @@ const mcp: PluginManifest = {
       const r = servers(ctx).get(c.req.param('id'))
       if (!r) throw new HttpError(404, 'No such MCP server')
       return c.json({ url: r.stdio ? '' : shown(r.url), ...(r.stdio ? { stdio: stdioView(ctx, r) } : {}), ...(r.lastConnectedAt ? { lastConnectedAt: r.lastConnectedAt } : {}), ...(r.skipped?.length ? { skipped: r.skipped } : {}), ...(r.pending ? { diff: diffTools(r.tools, r.pending.tools) } : {}) })
+    })
+    // The JSON the owner publishes at the metadata URL (owner only; empty when the setting is empty).
+    app.get('/api/apps/mcp/client-metadata', (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      let id: string | undefined
+      try { id = cimdClientId(ctx.settings.pluginSetting('mcp', 'clientMetadataUrl')) } catch (e) { throw new HttpError(400, errMsg(e)) }
+      return c.json(id ? { url: id, document: cimdDocument(id), unverified: true } : { url: null })
     })
     // Local commands: owner token only (not a paired device), never a Bot tool, package, link or capture endpoint.
     app.post('/api/apps/mcp/local', async (c) => {

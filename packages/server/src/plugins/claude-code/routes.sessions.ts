@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { CodeBotsRes, CodeRenameRes, CodeEvent, CodeOwnerSendRes, CodeSummary, Principal } from '@boathouse/protocol'
+import { PROJECT_COLORS } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
@@ -56,12 +57,13 @@ const absDir = z.string().max(1000) // safeDir is checked in the route, only for
 const Rules = z.object({ enabled: z.boolean(), inactiveDays: z.number().int().min(1).max(3650).optional(), settledDays: z.number().int().min(1).max(3650).optional(), onMerged: z.boolean().optional(), noCommits: z.boolean().optional(), keep: z.enum(['uncommitted', 'files']).optional() })
 const Repo = z.object({
   id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string(), // isRepo is checked in the route, only for paths that changed
-  base: z.string().max(200), vcs: z.enum(['git', 'none']).optional(), machineId: z.string().max(100).optional(), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), projectScripts: z.boolean().optional(), trusted: z.boolean().optional(),
+  base: z.string().max(200), vcs: z.enum(['git', 'none']).optional(), machineId: z.string().max(100).optional(), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), projectScripts: z.boolean().optional(), trusted: z.boolean().optional(), ghUser: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/).optional(), color: z.enum(PROJECT_COLORS).optional(), icon: z.string().max(16).optional(), iconImage: z.string().max(300).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), grouping: z.enum(['repository', 'path', 'separate']).optional(),
   cleanup: z.union([z.literal('off'), Rules]).optional(), sparsePaths: z.array(z.string().regex(SPARSE_PATH)).max(50).optional(),
 })
 const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
   ...SCALAR,
+  ghOwners: z.record(z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,38})$/), z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/)).optional(), forgesOff: z.array(z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo'])).max(5).optional(),
   interactive: z.boolean().optional(),
   denyRules: z.array(z.string().trim().min(1).max(200).regex(/^[^\n\r\0]+$/)).max(50).optional(), // added to Tabs's fixed deny list on every session
   scratchRoot: absDir.optional(), // owner-only with the rest of this route; refused below when it is inside the data root or a secret folder
@@ -171,7 +173,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/sessions', async (c) => {
     const mine = sessions(ctx).list().map((s) => pub(s, machineView(ctx)))
     // Linked servers' sessions ride along (owner only), each tagged `peer`; this server's own are untouched when none are linked or one is unreachable.
-    const theirs = (c.get('principal' as never) as { kind?: string } | undefined)?.kind === 'owner' ? await peerSessions(ctx).catch(() => []) : []
+    const theirs = !ownerOrPhone(c) ? await peerSessions(ctx).catch(() => []) : [] // the home device or a paired phone (the phone is the owner away from the Mac)
     return c.json([...mine, ...theirs].sort((a, b) => b.createdAt - a.createdAt))
   })
   app.get('/api/claude-code/sessions/:id', async (c) => {
@@ -193,7 +195,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ title: s.title } satisfies CodeRenameRes)
   })
   app.post('/api/claude-code/sessions/:id/steer', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const b = await body(c, Steer)
     get(c.req.param('id'))
     await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined, b.expectedTurnId)
@@ -209,9 +211,9 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const r = await ownerSendWith(ctx, s, b)
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })
-  // Mid-session model/effort switch (modelswitch.ts): the owner's own session, so owner only. `applied`: now (the SDK took it) or next-turn.
+  // Mid-session model/effort switch (modelswitch.ts): the owner's own session, so the home device or a paired phone. `applied`: now (the SDK took it) or next-turn.
   app.post('/api/claude-code/sessions/:id/model', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const b = await body(c, ModelBody)
     return c.json(await switchModel(ctx, get(c.req.param('id')), b))
   })
@@ -236,7 +238,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // Stop the current turn, keep the session (queued messages go out next). Unconfirmed after 10 s: the step says "Not responding" and `stop` below is the force stop.
   app.post('/api/claude-code/sessions/:id/interrupt', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const s = get(c.req.param('id'))
     if (s.live && (s.state === 'running' || s.state === 'waiting')) await interrupt(ctx, s.id)
     return c.json({ ok: true })
@@ -248,12 +250,12 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // "Send now" on the queued chip: held messages, and ones already in the CLI's queue, go in now (the step in flight is cut).
   app.post('/api/claude-code/sessions/:id/send-held', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     return c.json({ ok: true, ...(await sendHeldNow(ctx, get(c.req.param('id')).id)) })
   })
   // Edit or Remove one waiting message (named by the log position of its "(queued)" row). 409 "Already sent" when the session read it meanwhile.
   app.post('/api/claude-code/sessions/:id/queued/:seq', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const seq = Number(c.req.param('seq'))
     if (!Number.isInteger(seq) || seq < 1) throw new HttpError(400, 'Bad message position')
     return c.json({ ok: true, ...(await withdrawQueued(ctx, get(c.req.param('id')).id, seq)) })
@@ -297,7 +299,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     // No recorded base: the working tree against HEAD still reads, so the view is never a dead 409.
     const use = scope === 'branch' && !base ? 'worktree' : scope
     const ctxN = q.u !== undefined && /^\d{1,4}$/.test(q.u) ? Number(q.u) : undefined
-    try { return c.json({ base: use === 'worktree' ? 'HEAD' : q.base ?? s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(other ? gitOf(ctx, s) : s.cwd, base ?? 'HEAD', { scope: use, ignoreWs: q.w === '1', context: ctxN }) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
+    try { return c.json({ base: use === 'worktree' ? 'HEAD' : q.base ?? s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(other ? gitOf(ctx, s) : s.cwd, base ?? 'HEAD', { scope: use, ignoreWs: q.w === '1', context: ctxN, only: q.file }) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
   })
   // Branches the Diff view can compare against (local and remote), newest first.
   app.get('/api/claude-code/sessions/:id/refs', async (c) => {
@@ -357,7 +359,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // Live transcript: replay after `after`, then push. A `snapshot` frame means the gap is too big to replay; the client pages through GET /events.
   app.get('/api/claude-code/sessions/:id/events/stream', (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const s = get(c.req.param('id'))
     const q = Number(c.req.query('after'))
     const after = Number.isFinite(q) && q > 0 ? Math.floor(q) : 0

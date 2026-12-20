@@ -1,13 +1,14 @@
-import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, type CodeConfig, type CodeForge, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
+import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, PROJECT_COLORS, PROJECT_ICONS, type CodeConfig, type CodeForge, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
-import { useApp } from '../../context'
+import { notifyError, useApp } from '../../context'
 import { codeApi } from './api'
 import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
-import { Banner, Field, Spinner, Button } from '../../ui'
+import { askConfirm, Banner, Field, Spinner, Button, Select } from '../../ui'
+import { deleteSession } from './sessions/deleteSession'
 import { useCodeConfig } from '../coding/hooks'
 import { keepWorktree } from './WorktreeSettings'
-import { ForgeStatus } from './ForgeStatus'
+import { ForgeStatus, useForges } from './ForgeStatus'
 import { EnvPicker } from './EnvPicker'
 import { useFolderPicker } from './FolderBrowser'
 import { useCodeMachines } from './useCodeMachines'
@@ -46,6 +47,8 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
   const [err, setErr] = useState<string | null>(null)
   const [ok, setOk] = useState(false)
   const bots = agents.filter((a) => a.kind === 'bot')
+  const forges = useForges()
+  const logins = forges.data?.forges.find((f) => f.kind === 'github')?.accounts ?? []
   const patch = (id: string, p: Partial<CodeRepo>) => { setOk(false); setDraft({ ...draft, repos: draft.repos.map((r) => (r.id === id ? { ...r, ...p } : r)) }) }
   const save = async () => {
     setBusy(true); setErr(null); setOk(false)
@@ -59,10 +62,10 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
       <section className="stack gap-3">
         <h3 className="code-group">Repos</h3>
         {draft.repos.length === 0 && <p className="hint">No folders yet. Add any folder to start sessions in it; a git repo also gets branches and pull requests.</p>}
-        {draft.repos.map((r) => <RepoCard key={r.id} r={r} saved={saved} patch={(p) => patch(r.id, p)} remove={() => { setOk(false); setDraft({ ...draft, repos: draft.repos.filter((x) => x.id !== r.id) }) }} />)}
+        {draft.repos.map((r) => <RepoCard key={r.id} r={r} saved={saved} logins={logins} patch={(p) => patch(r.id, p)} remove={() => { setOk(false); setDraft({ ...draft, repos: draft.repos.filter((x) => x.id !== r.id) }) }} />)}
         <div><Button type="button" onClick={() => { setOk(false); setDraft({ ...draft, repos: [...draft.repos, newRepo()] }) }} size="sm">Add repo</Button></div>
       </section>
-      <ForgeStatus />
+      <ForgeStatus info={forges.data} err={forges.err} reload={forges.reload} config={draft} onChange={(p) => { setOk(false); setDraft({ ...draft, ...p }) }} />
       <section className="stack gap-3">
         <h3 className="code-group">Session</h3>
         <Field label="Sign in with">
@@ -94,7 +97,7 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
   )
 }
 
-function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; patch(p: Partial<CodeRepo>): void; remove(): void }) {
+function RepoCard({ r, saved, logins, patch, remove }: { r: CodeRepo; saved: number; logins: string[]; patch(p: Partial<CodeRepo>): void; remove(): void }) {
   const [branches, setBranches] = useState<string[] | null>(null)
   const plain = isPlainFolder(r) // no base branch, git host, hooks or worktree edits to configure
   useEffect(() => {
@@ -108,6 +111,15 @@ function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; pat
   const pick = async () => {
     const p = await folder.pick()
     if (p) patch({ path: p, machineId: mid === serverMachineId(machines) ? undefined : mid, ...(r.label ? {} : { label: base(p) }) })
+  }
+  const removeAll = async () => {
+    try {
+      const mine = (await codeApi.sessions()).filter((x) => x.repoId === r.id)
+      if (mine.some((x) => x.live)) throw new Error('Stop its running sessions first')
+      if (!(await askConfirm({ title: `Remove "${r.label || base(r.path)}" and its ${mine.length} session${mine.length === 1 ? '' : 's'}?`, body: 'The sessions and their transcripts are deleted everywhere. The folder and its files are not touched. This cannot be undone.', confirmLabel: 'Remove', danger: true }))) return
+      for (const x of mine) await deleteSession(x.id)
+      remove()
+    } catch (e) { notifyError(e) }
   }
   return (
     <div className="card code-repo">
@@ -128,6 +140,9 @@ function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; pat
       {!plain && <Field label="Git host">
         {(id) => <><select id={id} value={r.forge ?? ''} onChange={(e) => patch({ forge: (e.target.value || undefined) as CodeForge | undefined })}><option value="">Detect from the remote (default)</option>{(Object.keys(CODE_FORGE_LABELS) as CodeForge[]).map((k) => <option key={k} value={k}>{CODE_FORGE_LABELS[k]}</option>)}</select><span className="hint">Pick this only for a self-hosted server the remote's name does not give away. Pull requests open through that host's own command-line tool (gh, glab, az, tea) signed in on this Mac; Bitbucket has none, so its tasks end on the branch.</span></>}
       </Field>}
+      {!plain && logins.length > 0 && <Field label="GitHub account">
+        {(id) => <><Select id={id} label="GitHub account" value={r.ghUser ?? ''} options={[{ value: '', label: 'The owner\'s account from Source control, else the active gh login' }, ...logins.map((l) => ({ value: l, label: l }))]} onChange={(v) => patch({ ghUser: v || undefined })} /><span className="hint">Pull request work and this repo's sessions run `gh` as this login. Its token is read from gh when needed and never stored.</span></>}
+      </Field>}
       {!plain && <Field label="File edits">
         {(id) => <><select id={id} value={r.permissionMode ?? 'ask'} onChange={(e) => patch({ permissionMode: e.target.value as NonNullable<CodeRepo['permissionMode']> })}><option value="ask">Ask for each edit (default)</option><option value="edits">Auto-approve in the task worktree (off by default)</option></select><span className="hint">Shell commands, pushes, web and edits outside the worktree or to sensitive files (.git*, .claude, .env*, package.json, lockfiles, scripts/, Makefile) still ask.</span></>}
       </Field>}
@@ -140,7 +155,30 @@ function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; pat
       <Field label="Trust this project">
         {(id) => <><select id={id} value={r.trusted ? 'on' : 'off'} onChange={(e) => patch({ trusted: e.target.value === 'on' })}><option value="off">Not trusted (default)</option><option value="on">Trusted: new sessions start at Act on its own</option></select><span className="hint">Sessions you start here run without asking, except sending as you, payments, force pushes and saved secrets. You can still pick another mode per session.</span></>}
       </Field>
-      <div className="row"><span className="spacer" /><Button type="button" onClick={remove} variant="danger" size="sm">Remove</Button></div>
+      <Field label="Colour">
+        {(id) => <select id={id} value={r.color ?? ''} onChange={(e) => patch({ color: (e.target.value || undefined) as CodeRepo['color'] })}><option value="">Automatic</option>{PROJECT_COLORS.map((c) => <option key={c} value={c}>{c[0]!.toUpperCase() + c.slice(1)}</option>)}</select>}
+      </Field>
+      <Field label="Icon">
+        {(id) => (
+          <div className="row gap">
+            <select id={id} value={!r.icon ? '' : (PROJECT_ICONS as readonly string[]).includes(r.icon) ? r.icon : '__emoji'} onChange={(e) => patch({ icon: e.target.value === '__emoji' ? '🙂' : e.target.value || undefined })}><option value="">Automatic (favicon, else a monogram)</option>{PROJECT_ICONS.map((n) => <option key={n} value={n}>{n[0]!.toUpperCase() + n.slice(1)}</option>)}<option value="__emoji">Emoji</option></select>
+            {r.icon && !(PROJECT_ICONS as readonly string[]).includes(r.icon) && <input aria-label="Emoji" className="mono" size={4} maxLength={8} value={r.icon} onChange={(e) => patch({ icon: e.target.value.trim() || undefined })} />}
+          </div>
+        )}
+      </Field>
+      {!r.machineId && <Field label="Image file">
+        {(id) => <><input id={id} className="mono" value={r.iconImage ?? ''} placeholder="assets/logo.png (inside the folder; empty uses its favicon)" onChange={(e) => patch({ iconImage: e.target.value.trim() || undefined })} /><span className="hint">A small image inside the project folder. It replaces the icon.</span></>}
+      </Field>}
+      <Field label="Pinned">
+        {(id) => <select id={id} value={r.pinned ? 'on' : 'off'} onChange={(e) => patch({ pinned: e.target.value === 'on' || undefined })}><option value="off">No</option><option value="on">Yes: first in project pickers</option></select>}
+      </Field>
+      <Field label="Archived">
+        {(id) => <><select id={id} value={r.archived ? 'on' : 'off'} onChange={(e) => patch({ archived: e.target.value === 'on' || undefined })}><option value="off">No</option><option value="on">Yes: hidden from project pickers</option></select><span className="hint">Its sessions stay in the list.</span></>}
+      </Field>
+      <Field label="Group checkouts">
+        {(id) => <select id={id} value={r.grouping ?? ''} onChange={(e) => patch({ grouping: (e.target.value || undefined) as CodeRepo['grouping'] })}><option value="">Follow the Sessions list setting</option><option value="repository">By repository</option><option value="path">By repository path</option><option value="separate">Keep separate</option></select>}
+      </Field>
+      <div className="row gap"><span className="spacer" /><Button type="button" onClick={() => void removeAll()} variant="danger" size="sm" tip="Delete this project and all its sessions. The folder's files stay.">Remove with its sessions</Button><Button type="button" onClick={remove} variant="danger" size="sm" tip="Remove the project; its sessions stay">Remove</Button></div>
     </div>
   )
 }
