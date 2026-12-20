@@ -155,6 +155,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.per-bot', 'Model', 'bot/model', { scope: 'bot', kw: ['bot models', 'override', 'model per bot'], was: ['Per Bot'] }),
   e('models.chatgpt-plan', 'ChatGPT plan', 'models', { kw: ['subscription', 'sign in', 'openai'] }),
   e('models.plan-fallback', 'If my ChatGPT plan runs out', 'models', { key: 'planFallback', cond: true, kw: ['api key', 'chatgpt', 'plan fallback'], was: ['When my ChatGPT plan runs out, use my API key', 'Never use my API key while signed in', 'Plan fallback', 'ChatGPT plan only'] }),
+  e('models.coding-models', 'Coding model picker', 'models', { kw: ['favorite', 'hide', 'custom model', 'model id', 'coding', 'picker', 'claude code', 'codex'] }),
   e('models.coding-engine', 'Coding engine', 'models', { kw: ['codex', 'cursor', 'grok', 'claude code', 'coding', 'default engine', 'sessions'] }),
   e('models.codex', 'Codex', 'models', { kw: ['codex', 'openai', 'cli', 'sign in', 'login', 'version', 'coding', 'chatgpt'] }),
   e('models.grok', 'Grok', 'models', { kw: ['grok', 'grok cli', 'xai', 'cli', 'sign in', 'login', 'version', 'coding', 'models'] }),

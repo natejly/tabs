@@ -219,6 +219,10 @@ export interface Settings {
   dashboardStylePrompt: string
   /** Sites web_fetch, web_search and Chrome skip approval on, even after untrusted content was read. `github.com` covers every subdomain. */
   trustedDomains: string[]
+  /** Coding model picker: model ids shown first (favorites), left out of the menu (hidden), and extra ids typed in (custom). */
+  codeModelFavorites: string[]
+  codeModelHidden: string[]
+  codeCustomModels: string[]
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
   /** One-knob preset for approvalModes + assistant.decide. PUTting a different level applies it (see `autonomyPatch`); the same level is a no-op. */
@@ -507,6 +511,9 @@ export const DEFAULT_SETTINGS: Settings = {
   dashboardStyle: 'apple-hig',
   dashboardStylePrompt: '',
   trustedDomains: [],
+  codeModelFavorites: [],
+  codeModelHidden: [],
+  codeCustomModels: [],
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   autonomy: 'high',

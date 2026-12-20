@@ -101,6 +101,13 @@ export function modelChoices(engine: string, caps: CodeCaps | null | undefined, 
   const list = caps?.models?.length ? caps.models.map((m) => ({ id: m.id, label: m.label || m.id, ...(m.efforts?.length ? { efforts: m.efforts } : {}) })) : fallback
   return engine === 'claude-code' && !list.some((m) => m.id === 'default') ? [{ id: 'default', label: 'Default' }, ...list] : list
 }
+/** The picker's list after the owner's choices: custom ids added, hidden ones dropped (never the session's own model or Default), favorites first. */
+export function arrangeModels<T extends { id: string; label: string }>(list: T[], p: { favorites?: string[]; hidden?: string[]; custom?: string[] }, current?: string): (T | { id: string; label: string })[] {
+  const all: { id: string; label: string }[] = [...list, ...(p.custom ?? []).filter((c, i, a) => a.indexOf(c) === i && !list.some((m) => m.id === c)).map((c) => ({ id: c, label: c }))]
+  const shown = all.filter((m) => !p.hidden?.includes(m.id) || m.id === current || m.id === 'default')
+  const fav = (m: { id: string }) => (p.favorites?.includes(m.id) ? 0 : 1)
+  return shown.map((m, i) => ({ m, i })).sort((a, b) => fav(a.m) - fav(b.m) || a.i - b.i).map((x) => x.m)
+}
 /** The efforts the current model lists, or every effort when it lists none. */
 export function effortChoices<T extends { value: string }>(all: T[], model: string | undefined, models: { id: string; efforts?: string[] }[]): T[] {
   const own = models.find((m) => m.id === (model || 'default'))?.efforts

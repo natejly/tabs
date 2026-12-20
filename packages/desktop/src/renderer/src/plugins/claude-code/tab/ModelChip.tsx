@@ -6,7 +6,8 @@ import { ProviderLogo } from '../../../components/ProviderLogo'
 import { Button, Menu, type MenuEntry } from '../../../ui'
 import { tabApi } from './api'
 import { modelLabel } from './labels'
-import { effortChoices, modelChoices, useCaps } from './claude'
+import { useApp } from '../../../context'
+import { arrangeModels, effortChoices, modelChoices, useCaps } from './claude'
 
 // lazy: PluginSurfaces globs every plugin's surfaces, which node tests importing this file cannot do
 const RouteMeter = lazy(async () => ({ default: (await import('../../../components/PluginSurfaces')).RouteMeter }))
@@ -33,7 +34,10 @@ export function ModelChip({ s }: { s: CodeSession }) {
   const btn = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (CAN_SWITCH.has(eng)) void tabApi.engines().then((r) => setModels(r.engines.find((e) => e.id === eng)?.models ?? [])).catch(() => undefined) }, [eng])
   const caps = useCaps(s, open) // Claude Code's own model list (with each model's efforts) when it reported one; the engines list otherwise
-  const list = modelChoices(eng, eng === 'claude-code' ? caps : null, models)
+  const { settings, patchSettings } = useApp()
+  const all = modelChoices(eng, eng === 'claude-code' ? caps : null, models) // every model there is: effort lookups and the Favorites and Hide lists use it
+  const fav = settings.codeModelFavorites ?? [], hid = settings.codeModelHidden ?? []
+  const list = arrangeModels(all, { favorites: fav, hidden: hid, custom: settings.codeCustomModels }, model)
   const switchable = CAN_SWITCH.has(eng) && !!s.live
   const modelText = modelLabel(model, list) || engineLabel(s) // the header no longer names the engine, so the chip does when no model is set
   const effortText = EFFORTS.find((e) => e.value === effort)?.label
@@ -51,10 +55,13 @@ export function ModelChip({ s }: { s: CodeSession }) {
     }
   }
   // Two sections, each showing its current value, so neither list has to be read to know where it stands. An unset effort says so (nothing checked) instead of guessing.
-  const modelItems: MenuEntry[] = list.map((m) => ({ label: m.label, checked: m.id === model, onSelect: () => void set({ model: m.id }) }))
+  const modelItems: MenuEntry[] = list.map((m) => ({ label: m.label, checked: m.id === model, ...(fav.includes(m.id) ? { desc: 'Favorite' } : {}), onSelect: () => void set({ model: m.id }) }))
+  const pool = arrangeModels(all, { custom: settings.codeCustomModels }).filter((m) => m.id !== 'default')
+  const toggle = (key: 'codeModelFavorites' | 'codeModelHidden', cur: string[], id: string) => void patchSettings({ [key]: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] })
+  const prefItems: MenuEntry[] = pool.length < 2 ? [] : ['sep', { label: 'Favorites', sub: pool.map((m) => ({ label: m.label, checked: fav.includes(m.id), onSelect: () => toggle('codeModelFavorites', fav, m.id) })) }, { label: 'Hide models', sub: pool.map((m) => ({ label: m.label, checked: hid.includes(m.id), onSelect: () => toggle('codeModelHidden', hid, m.id) })) }]
   const effortLabel = EFFORTS.find((e) => e.value === effort)?.label
   const items: MenuEntry[] = [
-    { label: `Model \u00b7 ${modelLabel(model, list) || 'Default'}`, sub: modelItems },
+    { label: `Model \u00b7 ${modelLabel(model, list) || 'Default'}`, sub: [...modelItems, ...prefItems] },
     { label: `Effort \u00b7 ${effortLabel ?? 'Default'}`, sub: effortChoices(EFFORTS, model, list).map((e) => ({ label: e.label, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } })) },
     ...(eng === 'claude-code' || eng === 'codex' ? ['sep' as const, { label: 'Plan usage', node: <Suspense fallback={null}><RouteMeter route={eng === 'codex' ? 'chatgpt' : 'claude-cli'} /></Suspense> }] : []),
   ]
