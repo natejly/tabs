@@ -54,6 +54,7 @@ import { PlanRecord } from '../SteerPlan'
 import { MessageThumbs } from './MessageThumbs'
 import { clock } from '../../lib/timeFormat'
 import { t } from '../../../../shared/i18n'
+import { t as tr } from '../../../../shared/i18n'
 
 const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
 
@@ -88,7 +89,7 @@ function RetryTask({ id }: { id: string }) {
   const { tasks } = useApp()
   const t = tasks.find((x) => x.id === id)
   if (!t || !canRetry(t)) return null
-  return <Button type="button" onClick={() => { api.retryTask(id).catch(notifyError) }} size="sm">{t('Retry')}</Button>
+  return <Button type="button" onClick={() => { api.retryTask(id).catch(notifyError) }} size="sm">{tr('Retry')}</Button>
 }
 
 export function Thinking({ summary, streaming, ms }: { summary: string; streaming: boolean; ms?: number }) {
@@ -174,15 +175,15 @@ const SKIPPED_PLAN: Partial<Record<PayReason, string>> = {
 function TurnFooter({ t }: { t: TurnStats }) {
   const model = t.model.slice(t.model.indexOf(':') + 1)
   return (
-    <div className="turn-foot hint tnum" aria-label={t('Turn details')}>
+    <div className="turn-foot hint tnum" aria-label={tr('Turn details')}>
       <span className="row gap"><ProviderLogo model={t.model} size={12} />{model}</span>
       <span>{tokenParts(t).join(' · ')}</span>
       <span>{costLabel(t.usd, t.priced ? 1 : 0, t.priced ? 0 : 1)}</span>
       <span>{formatMs(t.ms)}</span>
-      {t.billing === 'subscription' && <span>{t('ChatGPT plan')}</span>}
-      {t.billing === 'api_key' && <span>{t('Your key')}</span>}
-      {t.billing === 'local' && <span>{t('On this Mac')}</span>}
-      {t.toolCalls > 0 && <span>{t('{toolCalls} tool call{v1}', { toolCalls: t.toolCalls, v1: t.toolCalls === 1 ? '' : 's' })}</span>}
+      {t.billing === 'subscription' && <span>{tr('ChatGPT plan')}</span>}
+      {t.billing === 'api_key' && <span>{tr('Your key')}</span>}
+      {t.billing === 'local' && <span>{tr('On this Mac')}</span>}
+      {t.toolCalls > 0 && <span>{tr('{toolCalls} tool call{v1}', { toolCalls: t.toolCalls, v1: t.toolCalls === 1 ? '' : 's' })}</span>}
     </div>
   )
 }

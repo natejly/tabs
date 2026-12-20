@@ -5,6 +5,7 @@ import { recentList, stepRecent, visit } from '../lib/recentTabs'
 import { stageDispatch, stageGet, stageSubscribe, useStage } from '../lib/stage'
 import { TabIcon } from './TabIcon'
 import { t } from '../../../shared/i18n'
+import { t as tr } from '../../../shared/i18n'
 import './stage.css'
 
 let visits: string[] = [] // tab ids, last shown first; lives for the window so a remount keeps it
@@ -59,7 +60,7 @@ export function RecentSwitcher() {
               <li key={id} role="option" aria-selected={i === sel} className={`ob-row${i === sel ? ' sel' : ''}`} onMouseMove={() => setSel(i)} onClick={() => { setSel(null); stageDispatch({ t: 'focus', id }) }}>
                 <span className="ob-ico"><TabIcon tab={t} size={16} /></span>
                 <span className="ob-text"><span className="truncate">{t.title}</span></span>
-                {i === 0 && <span className="ob-hint">{t('Current')}</span>}
+                {i === 0 && <span className="ob-hint">{tr('Current')}</span>}
               </li>
             )
           })}
