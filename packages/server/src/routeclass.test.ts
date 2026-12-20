@@ -68,7 +68,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/sessions/:id/git/message': 'owner',
   'POST /api/claude-code/sessions/:id/git/pr': 'owner',
   'POST /api/claude-code/sessions/:id/git/push': 'owner',
-  'POST /api/claude-code/sessions/:id/review/guide': 'owner', // the only model call of the review guide, on the owner's press
+  'POST /api/claude-code/sessions/:id/review/guide': 'mixed', // the only model call of the review guide, on the owner's press; a paired iPhone only while "Let a paired phone review code" is on (ownerOrReviewPhone)
   'POST /api/claude-code/scratch': 'owner',
   'POST /api/claude-code/start-attachments': 'owner', // the start page's + (denyNonOwner)
   'DELETE /api/claude-code/start-attachments/:aid': 'owner',
@@ -155,6 +155,10 @@ const CLASS: Record<string, Class> = {
   'PUT /api/claude-code/sessions/:id/file': 'owner', // the owner saves an edit of a worktree file (viewroutes.ts): contained, capped, refused if the file changed since it was opened
   'POST /api/claude-code/sessions/:id/shells': 'owner', // the owner's own terminal in the worktree (viewroutes.ts)
   'DELETE /api/claude-code/sessions/:id/shells/:sid': 'owner',
+  'POST /api/claude-code/sessions/:id/shells/:sid/respawn': 'owner', // the owner opened a restored terminal: a fresh login shell, history kept (viewroutes.ts)
+  'DELETE /api/claude-code/sessions/:id/grep/:job': 'owner', // ends a content search
+  'POST /api/claude-code/host-folders': 'owner', // approves a folder outside the workspace for the Files view, read only (hostfolders.ts)
+  'DELETE /api/claude-code/host-folders/:rid': 'owner',
   'PUT /api/claude-plan/config': 'owner',
   'DELETE /api/claude-plan/signin': 'owner',
   'POST /api/claude-plan/signin': 'owner',
@@ -817,6 +821,7 @@ const MIXED_PROOF: Record<string, string> = {
   'POST /api/claude-code/sessions/:id/send': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'POST /api/claude-code/sessions/:id/interrupt': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/send-held': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/model': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/steer': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/queued/:seq': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/bots': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'DELETE /api/claude-code/sessions/:id/bots/:botId': 'plugins/claude-code ownerOrPhone: a non-phone device is refused',
   'POST /api/claude-code/sessions/:id/attachments': 'plugins/claude-code/attachroutes.test.ts (phone: same caps; side-panel device 403)', 'DELETE /api/claude-code/sessions/:id/attachments/:aid': 'plugins/claude-code/attachroutes.test.ts', 'PUT /api/claude-code/sessions/:id/goal': 'plugins/claude-code/attachroutes.test.ts (side-panel device 403)',
   'POST /api/boathouse-browser/:id/chooser': 'plugins/boathouse-browser/stream.test.ts (phone: watch and drive switches; other devices refused)',
+  'POST /api/claude-code/sessions/:id/review/guide': 'plugins/claude-code/reviewguide.test.ts (a paired iPhone only with the phone-review switch on; other devices refused)',
   'POST /api/widgets/:entryId/action': 'ownergate.test.ts (widget action ownerOnly)', 'DELETE /api/devices/:id': 'plugins/devices (notPhone, home machine refused)',
 }
 test('every mixed route names its proof', () => {
