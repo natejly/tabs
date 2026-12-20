@@ -1,4 +1,4 @@
-import { CODE_ENGINE_LABELS, engineLabel, isProfileEngine, profileInitials, type CodeEngineOption, type CodeSession, type ProfilesRes } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, engineLabel, isProfileEngine, profileInitials, type CodeEngineOption, type CodeMachine, type CodeSession, type ProfilesRes } from '@boathouse/protocol'
 import { AccountBadge } from '../AccountBadge'
 import { useEffect, useState } from 'react'
 import { errText } from '../../../api'
@@ -27,22 +27,41 @@ export function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose
   const [profile, setProfile] = useState('default')
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [where, setWhere] = useState<'engine' | 'machine'>('engine')
+  const [machines, setMachines] = useState<CodeMachine[]>([])
+  const [target, setTarget] = useState('')
+  const [clone, setClone] = useState(false)
+  useEffect(() => { void codeApi.machines().then((r) => { const m = r.machines.filter((x) => !x.server && x.peerId && x.canRun); setMachines(m); setTarget((cur) => cur || m[0]?.peerId || '') }).catch(() => setMachines([])) }, [])
   useEffect(() => { void tabApi.engines().then((r) => { setEngines(r.engines); setEngine((cur) => cur || r.engines.find((e) => e.id !== (s.engine ?? 'claude-code'))?.id || r.engines[0]?.id || '') }).catch((e) => setErr(errText(e))) }, [s.engine])
   const cur = engines?.find((e) => e.id === engine)
   useEffect(() => { void profilesApi.list().then(setAccounts).catch(() => setAccounts(null)) }, [])
   const accts = accounts && isProfileEngine(engine) ? accounts[engine] : []
   useEffect(() => { setModel(''); setProfile(engine === (s.engine ?? 'claude-code') && s.profile ? s.profile.id : 'default') }, [engine, s.engine, s.profile]) // the same account when the engine stays, else that engine's Default
   const go = async () => {
+    if (where === 'machine') {
+      if (!target) return
+      setBusy(true); setErr(null)
+      try { const r = await tabApi.continueOnMachine(s.id, target, clone); onDone(null, r.id) } catch (e) { setErr(errText(e)); setBusy(false) }
+      return
+    }
     if (!cur) return
     setBusy(true); setErr(null)
     try { const r = await tabApi.continueOn(s.id, cur.id, model || undefined, prompt.trim() || undefined, profile); onDone(null, r.sessionId) } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
-    <Dialog title="Continue on…" size="sm" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!cur || busy} onClick={() => void go()}>Continue</Button></>}>
+    <Dialog title="Continue on…" size="sm" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={(where === 'machine' ? !target : !cur) || busy} onClick={() => void go()}>Continue</Button></>}>
       <div className="ct-ho" data-testid="ct-continue">
-        <p className="hint">This session ends and a new one picks up in the same worktree and branch, with a summary of what happened. Nothing is deleted.</p>
-        {engines && !engines.length && <Banner kind="info">No other coding engine is set up yet.</Banner>}
-        {!!engines?.length && (
+        {machines.length > 0 && <label className="ct-ho-row"><span>Where</span><Select label="Where" value={where} options={[{ value: 'engine', label: 'Another engine, on this computer' }, { value: 'machine', label: 'Another computer, with its code' }]} onChange={(v) => setWhere(v as 'engine' | 'machine')} /></label>}
+        {where === 'machine' && (
+          <>
+            <p className="hint" data-testid="ct-move-machine">Its conversation summary, unpushed commits, uncommitted edits and new files move to the other computer's Tabs, into a new worktree there. This copy stays here, read-only, with a link. Up to 10,000 files and 44 MiB.</p>
+            <label className="ct-ho-row"><span>Computer</span><Select label="Computer" value={target} options={machines.map((m) => ({ value: m.peerId!, label: m.label }))} onChange={setTarget} /></label>
+            <label className="ct-ho-row"><input type="checkbox" checked={clone} onChange={(e) => setClone(e.target.checked)} /><span>Clone the project there if it has no copy</span></label>
+          </>
+        )}
+        {where === 'engine' && <p className="hint">This session ends and a new one picks up in the same worktree and branch, with a summary of what happened. Nothing is deleted.</p>}
+        {where === 'engine' && engines && !engines.length && <Banner kind="info">No other coding engine is set up yet.</Banner>}
+        {where === 'engine' && !!engines?.length && (
           <>
             <label className="ct-ho-row"><span>Engine</span><Select label="Engine" value={engine} options={engines.map((e) => ({ value: e.id, label: e.label }))} onChange={setEngine} /></label>
             {!!cur?.models.length && <label className="ct-ho-row"><span>Model</span><Select label="Model" value={model} options={[{ value: '', label: 'Engine default' }, ...cur.models.map((m) => ({ value: m.id, label: m.label }))]} onChange={setModel} /></label>}
@@ -72,7 +91,7 @@ export function HandoffLinks({ s }: { s: CodeSession }) {
   return (
     <>
       {s.delegatedBy && <HelperOf s={s} parent={s.delegatedBy} />}
-      {s.continuedOn && <L link={s.continuedOn} text={`Continued on ${name(s.continuedOn)} →`} />}
+      {s.continuedOn && <L link={s.continuedOn} text={s.continuedOn.machine ? `Continued on ${s.continuedOn.machine.label} →` : `Continued on ${name(s.continuedOn)} →`} />}
       {s.continuedFrom && <L link={s.continuedFrom} text={`← Continued from ${name(s.continuedFrom)}`} />}
       {s.forkedFrom && <L link={s.forkedFrom} text={`← Forked from ${s.forkedFrom.title ?? engineLabel({ engine: s.forkedFrom.engine })}${s.forkedFrom.turn ? `, turn ${s.forkedFrom.turn}` : ''}`} />}
     </>

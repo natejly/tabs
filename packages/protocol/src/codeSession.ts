@@ -88,7 +88,7 @@ export function outsideSnippet(client: OutsideClient, url: string, token: string
 // ---- switch engine and fork (docs/coding-orchestration.md rows 7 and 15) ----
 
 /** A link between two sessions: the one a session was continued on, came from, or forked from. Stored on the record, so it survives a restart. */
-export interface CodeLink { sessionId: string; engine?: CodeEngineId; title?: string; at: number }
+export interface CodeLink { sessionId: string; engine?: CodeEngineId; title?: string; at: number; /** Continued on another computer's Tabs server: where it lives now (the session is read-only here). */ machine?: { label: string; peerId: string } }
 
 /** One engine as the "Continue on..." menu lists it: only engines that are installed, turned on and signed in. `models` is the engine's own list (empty = it picks its own). */
 export interface CodeEngineOption { id: CodeEngineId; label: string; models: { id: string; label: string }[]; /** The agent decides what it asks (no enforced Ask first): the tab says so. */ enforcesAsk: boolean }

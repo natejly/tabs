@@ -1,4 +1,4 @@
-import { PAIR_SCOPE_LABELS, type CommandsSetting, type Device, type PairStartResponse, type TailscaleStatus } from '@boathouse/protocol'
+import { LOAD_WEIGHT_LABELS, LOAD_WEIGHTS, PAIR_SCOPE_LABELS, type CommandsSetting, type Device, type PairStartResponse, type TailscaleStatus } from '@boathouse/protocol'
 import QRCode from 'qrcode'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../../api'
@@ -40,6 +40,17 @@ export function DevicesPage() {
           </select>
           <span className="hint desc">Where Bots run commands and files when they don't pick a computer. Auto uses the cloud computer, and the local one only when a task needs it. A Bot can choose its own in its settings.</span>
         </>)}</Field>
+      </Sec>
+      <Sec title="Load balancing (unverified)" setting="devices.load-balancing">
+        <Switch checked={settings.loadBalancing} label="Spread new coding sessions across computers" showLabel onChange={(on) => void act(() => patchSettings({ loadBalancing: on }))} />
+        <span className="hint desc">Off by default. With two or more connected computers that have the same project, a new session you start without choosing a computer goes to the one with the most free processor and memory. A computer that is nearly out of memory or busy, or whose load report is old, is skipped.</span>
+        {settings.loadBalancing && devices?.filter((d) => d.canRunAgents && d.kind !== 'phone').map((d) => (
+          <Field key={d.id} label={d.label}>{(id) => (
+            <select id={id} value={settings.loadWeights[d.id] ?? 'normal'} onChange={(e) => void act(() => patchSettings({ loadWeights: { ...settings.loadWeights, [d.id]: e.target.value as (typeof LOAD_WEIGHTS)[number] } }))}>
+              {LOAD_WEIGHTS.map((w) => <option key={w} value={w}>{LOAD_WEIGHT_LABELS[w]}</option>)}
+            </select>
+          )}</Field>
+        ))}
       </Sec>
       <Sec title="Paired devices" setting="devices.paired">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
