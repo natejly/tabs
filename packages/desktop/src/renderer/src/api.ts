@@ -622,7 +622,7 @@ export const api = {
   modelCaps: (model: string) => req<ModelCapsInfo>('GET', `/api/providers/caps?model=${encodeURIComponent(model)}`),
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),
   devices: async () => list<Device>(await req('GET', '/api/devices'), 'devices'),
-  pairStart: (url: string, scope?: PairScope) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url, ...(scope ? { scope } : {}) }),
+  pairStart: (url: string, scope?: PairScope) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url, phone: true, ...(scope ? { scope } : {}) }), // the Settings > Devices code is the one a phone scans: only a code minted with `phone` may pair as one
   instance: () => req<InstanceInfo>('GET', '/api/instance'),
   renameDevice: (id: string, name: string | null) => req<{ id: string; label: string }>('PUT', `/api/devices/${id}/name`, { name }),
   setDeviceCommands: (id: string, setting: CommandsSetting | null) => req<{ id: string; commands: DeviceCommands | null }>('PUT', `/api/devices/${id}/commands`, { setting }),

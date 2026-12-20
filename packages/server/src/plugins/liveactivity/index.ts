@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
-import { denyNonOwner } from '../../auth.js'
+import { denyNonApp, denyNonOwner } from '../../auth.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
@@ -15,6 +15,7 @@ const HEADLINE: Record<Phase, string> = { starting: 'Starting', running: 'Workin
 /** Test hook: swaps the APNs transport. */
 export const apns: { transport?: Transport } = {}
 
+const MAX_TOKENS = 200 // one per Bot with a running activity; the owner has a handful
 const phases = new Map<string, Phase>()
 const failed = new Set<string>()
 
@@ -30,7 +31,7 @@ export async function onAgent(ctx: Ctx, a: { id: string; name: string; status: s
   if (!isBusy(next)) { phases.delete(a.id); failed.delete(a.id) }
   if (!c || !t) return
   try {
-    const st = await sendActivity(c, open(ctx.cfg.dataRoot, c.keySealed), t.token, activityBody({ name: a.name, phase: next, headline: HEADLINE[next] }), apns.transport)
+    const st = await sendActivity(c, open(ctx.cfg.dataRoot, c.keySealed), t.token, activityBody({ name: a.name, phase: next, headline: HEADLINE[next], hide: ctx.settings.pluginSetting('liveactivity', 'hideDetails') !== false }), apns.transport)
     if (st === 410 || !isBusy(next)) toks(ctx).del(a.id) // gone, or ended: the next run registers a new activity
     if (st !== 200 && st !== 410) ctx.audit.log('liveactivity_push_failed', a.id, { status: st })
   } catch (e) { ctx.audit.log('liveactivity_push_failed', a.id, { error: e instanceof Error ? e.name : 'error' }) }
@@ -49,6 +50,7 @@ const liveactivity: PluginManifest = {
   outbound: [], // a push to the owner's own phone
   defaultEnabled: false, // off until the owner turns it on and saves a key
   collections: ['liveactivity_config', 'liveactivity_tokens'],
+  settings: { fields: [{ key: 'hideDetails', kind: 'toggle', label: 'Hide Bot names and status on the lock screen', desc: 'On (default): the push sent through Apple carries no Bot name and no detail beyond working or done. Off: it carries the Bot\'s name and its status (needs approval, failed, and so on).', default: true }] },
   status: (ctx) => (cfgs(ctx).get('main') ? { state: 'ready' } : { state: 'needs_connection', hint: 'Save an APNs key to turn on background updates.' }),
   start: (ctx) => ctx.hub.subscribe((ch, p) => {
     if (ch === 'agent') { const a = p as { id: string; name: string; status: string }; void onAgent(ctx, a) }
@@ -59,12 +61,15 @@ const liveactivity: PluginManifest = {
   routes: (app, ctx) => {
     // The phone hands over the push token of the activity it started for a Bot (any paired device; it can only affect its own lock screen).
     app.put('/api/live-activity/token/:agentId', async (c) => {
+      const no = denyNonApp(c); if (no) return no
+      if (!ctx.agents.get(c.req.param('agentId'))) throw new HttpError(404, 'No such Bot')
+      if (toks(ctx).list().length >= MAX_TOKENS && !toks(ctx).get(c.req.param('agentId'))) throw new HttpError(429, 'Too many Live Activity tokens')
       const b = z.object({ token: z.string().regex(/^[0-9a-f]{20,400}$/i) }).parse(await c.req.json())
       toks(ctx).put({ id: c.req.param('agentId'), token: b.token, updatedAt: Date.now() })
       return c.json({ ok: true })
     })
-    app.delete('/api/live-activity/token/:agentId', (c) => (toks(ctx).del(c.req.param('agentId')), c.json({ ok: true })))
-    app.get('/api/live-activity/config', (c) => { const g = cfgs(ctx).get('main'); return c.json(g ? { configured: true, teamId: g.teamId, keyId: g.keyId, bundleId: g.bundleId, sandbox: g.sandbox } : { configured: false }) })
+    app.delete('/api/live-activity/token/:agentId', (c) => denyNonApp(c) ?? (toks(ctx).del(c.req.param('agentId')), c.json({ ok: true })))
+    app.get('/api/live-activity/config', (c) => { const no = denyNonApp(c); if (no) return no; const g = cfgs(ctx).get('main'); return c.json(g ? { configured: true, teamId: g.teamId, keyId: g.keyId, bundleId: g.bundleId, sandbox: g.sandbox } : { configured: false }) })
     app.put('/api/live-activity/config', async (c) => {
       const no = denyNonOwner(c); if (no) return no // the key signs pushes as the owner's app
       const p = setup.safeParse(await c.req.json().catch(() => ({})))
