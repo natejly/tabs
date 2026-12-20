@@ -80,3 +80,12 @@ test('glassVars: on by default at 80, clamped, off emits nothing, and appearance
   assert.equal(glassVars({ accent: 'green' }).vars['--glass-accent'], ACCENTS.green.l[0])
   assert.ok(!Object.keys(appearanceVars({}, dark)).some((k) => k.startsWith('--glass-p')))
 })
+
+test('panel animation: the default emits nothing, others set --panel-ms clamped', async () => {
+  const { appearanceVars } = await import('../renderer/src/lib/appearance')
+  const { themeById } = await import('@boathouse/protocol')
+  const def = themeById('dark')
+  assert.equal(appearanceVars({ panelAnimation: 200 }, def)['--panel-ms'], undefined)
+  assert.equal(appearanceVars({ panelAnimation: 0 }, def)['--panel-ms'], '0ms')
+  assert.equal(appearanceVars({ panelAnimation: 900 }, def)['--panel-ms'], '400ms')
+})

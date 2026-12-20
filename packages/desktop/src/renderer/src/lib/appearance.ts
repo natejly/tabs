@@ -1,6 +1,6 @@
 import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, themeById, type Settings, type ThemeDef } from '@boathouse/protocol'
 
-type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'htmlPreviewWidth' | 'separateFonts' | 'promptFontSize' | 'codeFontSize' | 'promptFontFamily' | 'codeFontFamily' | 'terminalFontFamily' | 'fontSmoothing' | 'codeWordWrap' | 'panelAnimationMs'>
+type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'htmlPreviewWidth' | 'separateFonts' | 'promptFontSize' | 'codeFontSize' | 'promptFontFamily' | 'codeFontFamily' | 'terminalFontFamily' | 'fontSmoothing' | 'codeWordWrap' | 'panelAnimation'>
 
 const SYS = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif"
 const INTER = `'Inter', ${SYS}` // the stylesheet's default --font (bundled variable woff2)
@@ -55,6 +55,7 @@ export function appearanceVars(s: Partial<Look>, def: ThemeDef): Record<string, 
   if (w) v['--col-w'] = w
   const pw = PREVIEW_WIDTHS[s.htmlPreviewWidth ?? 'chat']
   if (pw) v['--preview-w'] = pw
+  if (s.panelAnimation !== undefined && Number(s.panelAnimation) !== 200) v['--panel-ms'] = `${Math.min(400, Math.max(0, Math.round(Number(s.panelAnimation)) || 0))}ms` // motion.css derives --dur-panel and --dur-exit from it
   Object.assign(v, typographyVars(s))
   return v
 }
@@ -70,11 +71,6 @@ export function typographyVars(s: Partial<Look>): Record<string, string> {
   if (sep && s.promptFontFamily) v['--prompt-font'] = familyCss(s.promptFontFamily, 'sans-serif')
   if (s.promptFontSize && s.promptFontSize !== 15) v['--prompt-fs'] = `${s.promptFontSize}px`
   if (s.codeFontSize && s.codeFontSize !== 13) v['--code-fs'] = `${s.codeFontSize}px`
-  const ms = s.panelAnimationMs
-  if (typeof ms === 'number' && ms !== 200 && !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
-    v['--dur-panel'] = `${Math.max(0.01, ms)}ms`; v['--dur-exit'] = `${Math.max(0.01, Math.round(ms * 0.75))}ms` // exit is a quarter quicker, as the stylesheet's 200/150
-    if (ms === 0) v['--shift-panel'] = '0px'
-  }
   return v
 }
 

@@ -29,9 +29,6 @@ export function DisplaySections({ save }: { save: Save }) {
       <SettingRow setting="appearance.html-preview-width" label="HTML preview width" desc="Pages a Bot shows in the chat: as wide as the chat, wider, or the full pane.">
         <Segmented<string> label="HTML preview width" value={s.htmlPreviewWidth ?? 'chat'} options={[{ value: 'chat', label: 'Match chat' }, { value: 'wide', label: 'Wide' }, { value: 'full', label: 'Full' }]} onChange={(v) => void save({ htmlPreviewWidth: v as SettingsT['htmlPreviewWidth'] })} />
       </SettingRow>
-      <SettingRow setting="appearance.panel-animation" label="Panel animation" desc="How long the side panel takes to open and close. 0 shows it at once; the system's reduced-motion setting always does.">
-        <span className="g-opacity"><input type="range" min={0} max={400} step={25} value={s.panelAnimationMs ?? 200} aria-label="Panel animation" onChange={(e) => void save({ panelAnimationMs: Number(e.target.value) })} /><span aria-hidden>{s.panelAnimationMs ?? 200} ms</span></span>
-      </SettingRow>
       <SettingRow setting="appearance.shared-panel-width" label="One panel width for all Bots" desc="Keep the side panel the same width when you switch Bots, instead of bringing back each Bot's own.">
         <Switch checked={s.sharedPanelWidth === true} label="One panel width for all Bots" onChange={(v) => void save({ sharedPanelWidth: v })} />
       </SettingRow>
