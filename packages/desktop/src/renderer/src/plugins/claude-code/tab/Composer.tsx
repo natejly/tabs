@@ -2,7 +2,9 @@ import { engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillFor
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
-import { emit, on } from '../../../lib/bus'
+import { emit, on, requestCodeComposer } from '../../../lib/bus'
+import { sessionVariant } from '../../../lib/sendVariants'
+import { primeStartBox } from '../../../components/NewTabCoding'
 import { confirmCodeMode } from '../../../lib/codeMode'
 import { getDraft, setDraft } from '../../../lib/composerDrafts'
 import { sessionDraftKey } from './draftKey'
@@ -18,7 +20,8 @@ import { showSuggestion, SuggestionChip } from './CcParts'
 import { bashCommand, bashLine, isClaude } from './claude'
 import { composerActions } from './index'
 import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerExtras'
-import { addReview, refOf, removeReview, useReviews, withReviews } from './reviewComments'
+import { addReview, clearSent, pastedReview, undoReview, useReviews, withReviews } from './reviewComments'
+import { ReviewChips } from './ReviewChips'
 import { tabApi } from './api'
 import { gitCommit, gitPr } from './gitCommands'
 import { ContinueDialog, openSession } from './Handoff'
@@ -218,7 +221,9 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     if (c.action === 'goal') { if (!arg) { att.setNotice('Say what done looks like, like "/goal all tests pass". "/goal clear" removes it.'); return false } return sendGoal(/^(clear|off|none)$/i.test(arg) ? null : arg) }
     return onSend(typed, false) // the engine's own command or a skill: `/<name> args` as the message
   }
-  const go = async (steer0: boolean) => {
+  /** ⌘⌥↵ (or ⌘↵ while idle): after the message is accepted, open the start box on this session's project, engine and model for the next one. */
+  const openNext = () => { primeStartBox({ repoId: s.repoId, engine: s.engine, botId: s.agentId, ...(s.model ? { model: s.model } : {}) }); requestCodeComposer(s.agentId) }
+  const go = async (steer0: boolean, next = false) => {
     setEditing(null)
     const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues
     const t = text.trim()
@@ -239,14 +244,14 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     if (compactChip && compactFirst) { if (!(await onSend('/compact', false))) return; setCompactFirst(false) } // Compact and send: the summary first, the message queues behind it
     const msg = withReviews(skillForEngine(t, s.engine, skillNames), reviews), sentReviews = reviews.length
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
-    const others = keptSessions(t, picked)
+    const others = [...new Set([...keptSessions(t, picked), ...reviews.flatMap((r) => (r.from ? [r.from] : []))])]
     const models = keptModels(t, pickedModels), prNums = keptPrs(t, pickedPrs)
     // Words alone clear at once so the next message can be typed and sent while this one is in flight; a refusal puts them back unless something new was typed. Attachments keep the old order: cleared only once accepted.
     const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}), ...(models.length ? { models } : {}), ...(prNums.length ? { prs: prNums } : {}) }
-    if (att.ids.length) { if (await onSend(msg, steer, extras)) { removeReview(s.id); setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.clear(); att.setNotice(null) }; return }
+    if (att.ids.length) { if (await onSend(msg, steer, extras)) { if (next) openNext(); clearSent(s.id); setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.clear(); att.setNotice(null) }; return }
     const [r0, p0] = [refs, picked]
-    setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.setNotice(null); if (sentReviews) removeReview(s.id)
-    if (!(await onSend(msg, steer, extras))) { for (const { id: _id, ...r } of reviews) addReview(s.id, r); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } // the words stay in the transcript as a failed send with Retry
+    setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.setNotice(null); if (sentReviews) clearSent(s.id)
+    if (!(await onSend(msg, steer, extras))) { for (const { id: _id, ...r } of reviews) addReview(s.id, r); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } else if (next) openNext() // the words stay in the transcript as a failed send with Retry
   }
   const stash = useComposerStash({
     mac,
@@ -275,10 +280,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       {pasted.chips}
       <SkillChips variant="code" chips={chipSkills} load={async (n) => (await codeApi.skillBody(n, s.scratch ? undefined : s.repoId, s.engine)).body} />
       <AttachStrip items={att.items} onRemove={att.remove} />
-      {reviews.length > 0 && <ul className="ct-att" aria-label="Review comments" data-testid="ct-reviews">
-        {reviews.map((r) => <li key={r.id} className="ct-att-chip rc-chip" title={r.comment ? `${r.comment}\n\n${r.excerpt}` : r.excerpt}><span className="ct-att-name truncate"><span className="rc-ref">{refOf(r)}</span>{r.comment ? `: ${r.comment}` : ''}</span><Button size="sm" variant="ghost" icon="x" className="ct-att-x" aria-label={`Remove ${refOf(r)}`} onClick={() => removeReview(s.id, r.id)} /></li>)}
-        <li className="ct-att-chip rc-chip"><Button size="sm" variant="secondary" disabled={att.busy} onClick={() => void go(false)}>Send {reviews.length} {reviews.length === 1 ? 'comment' : 'comments'}</Button></li>
-      </ul>}
+      <ReviewChips s={s} items={reviews} busy={att.busy} onSend={() => void go(false)} />
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       </>}
       left={<>
@@ -300,7 +302,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
         placeholder={limit ? 'Queue a message for when the limit lifts' : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-        onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } else pasted.paste(e, pasteInline.current) }}
+        onPaste={(e) => { const rv = pastedReview(e); if (rv) { e.preventDefault(); addReview(s.id, rv); return } const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } else pasted.paste(e, pasteInline.current) }}
         onKeyDown={(e) => {
           if (stash.onKeyDown(e)) return
           pasteInline.current = (e.key === 'v' || e.key === 'V') && e.shiftKey && (mac ? e.metaKey : e.ctrlKey)
@@ -308,6 +310,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length); return }
             if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); choose(pick); return }
           }
+          if (e.key.toLowerCase() === 'z' && !e.shiftKey && (mac ? e.metaKey : e.ctrlKey) && !text && undoReview(s.id)) { e.preventDefault(); return } // Undo in the empty box brings back the chip you just removed
           if (open && e.key === 'Escape') { e.preventDefault(); setHush(true); return }
           if (e.key === 'ArrowUp' && !text && !att.ids.length && editLast && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing) { e.preventDefault(); editLast(); return } // like Claude Code: pull the newest waiting message back
           if (e.key === 'Escape' && editing !== null && !e.nativeEvent.isComposing) { e.preventDefault(); const orig = editing; setEditing(null); setText(''); void onSend(orig, false); return } // cancel the edit: the original goes back in line
@@ -316,7 +319,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
             e.preventDefault()
             const now = e.metaKey || e.ctrlKey
             if (now && !text.trim() && !att.ids.length) { if (running && (queued ?? 0) > 0) onSendQueued?.(); return } // Claude Code's chat:sendNow with nothing typed: flush what is queued; nothing to do while idle
-            void go(now)
+            void go(now, !!sessionVariant(e, mac, !!running))
           } }}
       />
       {scratchDlg?.kind === 'project' && <TurnIntoProjectDialog s={s} name={scratchDlg.name} onClose={() => setScratchDlg(null)} onDone={(line) => { setGit({ text: line }); emit('code:update', { sessionId: s.id }) }} />}

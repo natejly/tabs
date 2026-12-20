@@ -109,7 +109,9 @@ export const codeApi = {
   refs: (id: string) => req<{ refs: string[] }>('GET', `${B}/sessions/${id}/refs`),
   /** Diff v2 (owner only). The recorded turns of a session worktree; 409 when it is not one Boathouse made. */
   checkpoints: (id: string) => req<{ turns: { turn: number; at: number }[]; latest: number | null; redo: { at: number; turn: number } | null; /** Why the list is empty for good (no worktree of its own). */ none?: string }>('GET', `${B}/sessions/${id}/checkpoints`),
-  turnDiff: (id: string, turn: number, file?: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/turn/${turn}${file ? `?file=${encodeURIComponent(file)}` : ''}`),
+  turnDiff: (id: string, turn: number, file?: string, ws = false) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/turn/${turn}${file ? `?file=${encodeURIComponent(file)}${ws ? '&ws=1' : ''}` : ws ? '?ws=1' : ''}`),
+  /** A run of turns: the start of `from` to the end of `to`. */
+  turnsDiff: (id: string, from: number, to: number, file?: string, ws = false) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/turns?from=${from}&to=${to}${file ? `&file=${encodeURIComponent(file)}` : ''}${ws ? '&ws=1' : ''}`),
   commits: (id: string) => req<{ commits: { sha: string; at: string; subject: string }[] }>('GET', `${B}/sessions/${id}/commits`),
   commitDiff: (id: string, sha: string, file?: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/commit/${sha}${file ? `?file=${encodeURIComponent(file)}` : ''}`),
   /** Dry run of Undo (or Redo): exactly which files would change. Writes nothing. */
@@ -117,7 +119,7 @@ export const codeApi = {
   /** Put back what `turn` changed (only that turn's files). Refuses whole when anything changed since. */
   undoTurn: (id: string, turn: number) => req<UndoPlan>('POST', `${B}/sessions/${id}/undo-turn`, { turn }),
   /** Rewind to the end of a turn: the turns that can be rewound to, and where each ended in the event log. */
-  rewindPoints: (id: string) => req<{ points: { turn: number; seq: number; conversation: boolean }[]; /** Why there can be none (no worktree of its own). */ none?: string }>('GET', `${B}/sessions/${id}/rewind-points`),
+  rewindPoints: (id: string) => req<{ points: { turn: number; seq: number; conversation: boolean; /** False: nothing is recorded for the files, only the conversation can go back. */ files?: boolean }[]; /** Why there can be none (no worktree of its own). */ none?: string }>('GET', `${B}/sessions/${id}/rewind-points`),
   rewindPlan: (id: string, turn: number) => req<RewindPlan>('GET', `${B}/sessions/${id}/rewind-plan?turn=${turn}`),
   rewind: (id: string, turn: number, files = true) => req<UndoPlan & { conversation: boolean; conversationNote: string | null }>('POST', `${B}/sessions/${id}/rewind`, { turn, ...(files ? {} : { files: false }) }),
   redoTurn: (id: string) => req<UndoPlan>('POST', `${B}/sessions/${id}/redo-turn`, {}),
@@ -155,7 +157,7 @@ export const codeApi = {
   allSessions: () => req<(TerminalRow & { adopted?: string; messages: number })[]>('GET', `${B}/import/all`),
   adopt: (engine: NativeEngine, id: string, repo: string, botId: string) => req<{ session: CodeSession; already: boolean; warning?: string }>('POST', `${B}/import/adopt`, { engine, id, repo, botId }),
 }
-export type RewindPlan = UndoPlan & { /** Why only the files are rewound (null: the conversation is cut too). */ conversationNote: string | null }
+export type RewindPlan = UndoPlan & { /** Why only the files are rewound (null: the conversation is cut too). */ conversationNote: string | null; /** No file checkpoints for this session: only the conversation goes back. */ filesOff?: boolean }
 export interface UndoPlan { restore: string[]; remove: string[]; skipped: { path: string; reason: string }[]; conflicts?: { path: string; reason: string }[]; notes: string[] }
 
 /** Other computers' Tabs servers this one is linked to. They own the sessions started on them; this app lists and drives those through its own server (owner only). */
