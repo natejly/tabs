@@ -6,7 +6,7 @@ import { t } from '../shared/i18n'
 import { searchUrl, setSearchTemplate } from '../shared/webUrl'
 import { serverToken, serverUrl } from './server'
 import { fetchMedia, isFetchableMedia } from './mediaFetch'
-import { appTextItems, transformText, devKeyAction, fileNameOf, highlightUrl, isPrintKey, webMenuItems, type MenuItem, type WebDev } from './webMenuLogic'
+import { appTextItems, transformText, devKeyAction, fileNameOf, highlightUrl, isPrintKey, mailOf, safeDecode, webMenuItems, type MenuItem, type WebDev } from './webMenuLogic'
 import { hostOf, tabOf } from './popups'
 import { DEFAULT_PROFILE, PRIVATE_PROFILE, isNamedProfileId } from '../shared/webProfiles'
 import { getProfiles, profileKnown, profileOfSession } from './webProfiles'
@@ -74,7 +74,7 @@ async function saveImage(wc: WebContents, win: BrowserWindow, url: string): Prom
   const m = await fetchMedia(wc.session, url)
   if (!m) return
   const ext = /image\/(\w+)/.exec(m.mimeType)?.[1] ?? 'png'
-  const r = await dialog.showSaveDialog(win, { defaultPath: `${decodeURIComponent(new URL(url).pathname.split('/').pop() || 'image').replace(/[\\/:*?"<>|]/g, '_')}${/\.\w{2,5}$/.test(url.split('?')[0]!) ? '' : '.' + ext}` })
+  const r = await dialog.showSaveDialog(win, { defaultPath: `${safeDecode(new URL(url).pathname.split('/').pop() || 'image').replace(/[\\/:*?"<>|]/g, '_')}${/\.\w{2,5}$/.test(url.split('?')[0]!) ? '' : '.' + ext}` })
   if (!r.canceled && r.filePath) writeFileSync(r.filePath, m.data)
 }
 
@@ -95,7 +95,7 @@ export function installAppTextMenu(wc: WebContents): void {
     if (!win || (!p.isEditable && !p.selectionText.trim() && !p.linkURL && !img)) return
     const items = appTextItems(p, { spellEnabled: wc.session.spellCheckerEnabled })
     if (img && isFetchableMedia(p.srcURL)) { const at = items.findIndex((i) => i.id === 'copy-image'); items.splice(at + 1, 0, { id: 'save-image', label: t('Save image as…') }) }
-    const act: Record<string, () => void> = { copy: () => wc.copy(), cut: () => wc.cut(), paste: () => wc.paste(), 'paste-plain': () => wc.pasteAndMatchStyle(), 'select-all': () => wc.selectAll(), 'tx:upper': () => { void wc.insertText(transformText('upper', p.selectionText)) }, 'tx:lower': () => { void wc.insertText(transformText('lower', p.selectionText)) }, 'tx:capitalize': () => { void wc.insertText(transformText('capitalize', p.selectionText)) }, 'add-dict': () => { wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, 'spell-toggle': () => { wc.session.spellCheckerEnabled = !wc.session.spellCheckerEnabled }, lookup: () => wc.showDefinitionForSelection(), 'copy-link': () => clipboard.writeText(p.linkURL), 'copy-email': () => clipboard.writeText(decodeURIComponent(p.linkURL.slice(7).split('?')[0]!)), 'copy-image': () => { void copyImage(wc, p) }, 'save-image': () => { void saveImage(wc, win, p.srcURL) }, 'copy-image-url': () => clipboard.writeText(p.srcURL) }
+    const act: Record<string, () => void> = { copy: () => wc.copy(), cut: () => wc.cut(), paste: () => wc.paste(), 'paste-plain': () => wc.pasteAndMatchStyle(), 'select-all': () => wc.selectAll(), 'tx:upper': () => { void wc.insertText(transformText('upper', p.selectionText)) }, 'tx:lower': () => { void wc.insertText(transformText('lower', p.selectionText)) }, 'tx:capitalize': () => { void wc.insertText(transformText('capitalize', p.selectionText)) }, 'add-dict': () => { wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, 'spell-toggle': () => { wc.session.spellCheckerEnabled = !wc.session.spellCheckerEnabled }, lookup: () => wc.showDefinitionForSelection(), 'copy-link': () => clipboard.writeText(p.linkURL), 'copy-email': () => clipboard.writeText(mailOf(p.linkURL) ?? ''), 'copy-image': () => { void copyImage(wc, p) }, 'save-image': () => { void saveImage(wc, win, p.srcURL) }, 'copy-image-url': () => clipboard.writeText(p.srcURL) }
     Menu.buildFromTemplate(toTemplate(items, (i) => (i.id.startsWith('spell:') ? wc.replaceMisspelling(p.dictionarySuggestions[Number(i.id.slice(6))]!) : act[i.id]?.()))).popup({ window: win, frame: p.frame ?? undefined })
   })
 }
@@ -118,7 +118,7 @@ export function installWebMenu(wc: WebContents, bot: boolean): void {
       'copy-media-url': () => clipboard.writeText(p.srcURL), 'open-media': () => open(p.srcURL, true), 'go-url': () => open(p.selectionText.trim()), 'add-dict': () => { wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) },
       loop: () => media(wc, p, 'e.loop=!e.loop'), controls: () => media(wc, p, 'e.controls=!e.controls'), pip: () => media(wc, p, 'document.pictureInPictureElement?document.exitPictureInPicture():e.requestPictureInPicture()'),
       'save-page': () => { void savePage(wc, 'html') },
-      'open-link-window': () => open(p.linkURL, false, true), 'open-link-private': () => open(p.linkURL, false, true, PRIVATE_PROFILE), 'copy-email': () => clipboard.writeText(decodeURIComponent(p.linkURL.slice(7).split('?')[0]!)),
+      'open-link-window': () => open(p.linkURL, false, true), 'open-link-private': () => open(p.linkURL, false, true, PRIVATE_PROFILE), 'copy-email': () => clipboard.writeText(mailOf(p.linkURL) ?? ''),
       'copy-highlight': () => { const u = highlightUrl(wc.getURL(), p.selectionText); if (u) clipboard.writeText(u) },
       lens: () => open(`https://lens.google.com/uploadbyurl?url=${encodeURIComponent(p.srcURL)}`), translate: () => open(`https://translate.google.com/translate?sl=auto&u=${encodeURIComponent(wc.getURL())}`), 'translate-sel': () => open(`https://translate.google.com/?op=translate&text=${encodeURIComponent(p.selectionText.trim().slice(0, 5000))}`),
       'view-source': () => { void viewSource(wc) }, 'spell-toggle': () => { wc.session.spellCheckerEnabled = !wc.session.spellCheckerEnabled }, emoji: () => app.showEmojiPanel(),

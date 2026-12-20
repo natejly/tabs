@@ -1,7 +1,7 @@
 // Cursor Origin (origin.cursor.com) through its REST API (T3 source-control-cursor-origin). The token is the one `origin auth token` prints, or one the owner saved or set in the server environment.
 // Unverified: no account here; tested against a fake server.
 import { forgeCall, forgeJson } from '../../sourcecontrol/gateway.js'
-import { refOf, repoOf, tokenProblem, why, type J } from './tokenforge.js'
+import { refOf, repoOf, tail, tokenProblem, why, type J } from './tokenforge.js'
 import type { Forge, PrLookup, Remote } from './types.js'
 
 const GIT_HOST = 'origin.cursor.com'
@@ -26,6 +26,30 @@ async function find(ref0: string, remote?: Remote): Promise<{ r: string; j: J } 
     return hit ? { r, j: hit } : { why: 'not found among the newest 100 pull requests', missing: true }
   } catch (e) { return { why: why(e, 'Cursor Origin failed'), missing: (e as { status?: number }).status === 404 } }
 }
+
+const headOf = (j: J): string | undefined => j.head?.sha ?? j.version?.headSha
+const who = (a: J | undefined | null): string => String(a?.user?.handle ?? a?.user?.email ?? a?.user?.displayName ?? a?.name ?? '?').slice(0, 60)
+const oneLine = (x: unknown): string => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 400)
+const BAD = /fail|error|cancel|timed|action_required/i
+/** Every page of a list (Origin pages with nextPageToken), capped so a huge pull request cannot hold the call. */
+async function pages(path: string, key: string, max = 5): Promise<J[]> {
+  const out: J[] = []
+  let token: string | undefined
+  for (let i = 0; i < max; i++) {
+    const j = await forgeJson<J>('origin', { path, query: { pageSize: 100, ...(token ? { pageToken: token } : {}) } })
+    out.push(...((j?.[key] as J[] | undefined) ?? []))
+    token = typeof j?.nextPageToken === 'string' && j.nextPageToken ? j.nextPageToken : undefined
+    if (!token) break
+  }
+  return out
+}
+const quote = (p: string): string => (/[\s"\\]/.test(p) ? JSON.stringify(p) : p)
+/** Origin sends each file's hunks as `patch`; a file too large to show has none. */
+const patchOf = (files: J[]): string => files.map((f) => {
+  const name = String(f.filename ?? '?'), old = String(f.previousFilename || name), added = f.status === 'added', gone = f.status === 'removed' || f.status === 'deleted'
+  const head = [`diff --git ${quote(`a/${old}`)} ${quote(`b/${name}`)}`, ...(added ? ['new file mode 100644'] : gone ? ['deleted file mode 100644'] : []), ...(old !== name ? [`rename from ${quote(old)}`, `rename to ${quote(name)}`] : [])]
+  return f.patch ? [...head, `--- ${added ? '/dev/null' : quote(`a/${old}`)}`, `+++ ${gone ? '/dev/null' : quote(`b/${name}`)}`, String(f.patch).replace(/\n+$/, '')].join('\n') : `${head.join('\n')}\n(too large to show: read it from the checkout)`
+}).join('\n')
 const need = <T extends object>(f: T): Exclude<T, { why: string }> => { if ('why' in f) throw new Error(String((f as { why: string }).why)); return f as Exclude<T, { why: string }> }
 
 export const origin: Forge = {
@@ -66,6 +90,48 @@ export const origin: Forge = {
     },
     async review(ref0, verdict, _cwd, remote) { const f = need(await find(ref0, remote)); await forgeCall('origin', { method: 'POST', path: `${pp(f.r, f.j.number)}/reviews`, body: { verdict: verdict === 'approve' ? 'approve' : 'request_changes' } }) },
     async update(ref0, o, _cwd, remote) { const f = need(await find(ref0, remote)); await forgeCall('origin', { method: 'PATCH', path: pp(f.r, f.j.number), body: { ...(o.title ? { title: o.title } : {}), ...(o.body !== undefined ? { body: o.body } : {}) } }) },
+  },
+  // CI: Origin's check runs carry a title and a details link, not a log (T3 shows the same). Re-running is not offered by Origin.
+  ci: {
+    async logs(ref0, lines, _cwd, remote) {
+      const f = need(await find(ref0, remote))
+      const sha = headOf(f.j)
+      if (!sha) return 'Cursor Origin has not reported the pull request\'s head yet.'
+      const runs = await pages(`${rp(f.r)}/commits/${sha}/check-runs`, 'checkRuns', 2)
+      const bad = runs.filter((c) => BAD.test(String(c.conclusion))).slice(0, 5)
+      if (!bad.length) return runs.length ? 'No failed checks for the current head.' : 'No checks reported for the current head.'
+      return tail(bad.map((c) => [`--- ${oneLine(c.name).slice(0, 80)} (${String(c.conclusion).toLowerCase()}) ---`, oneLine(c.output?.title) || '(no summary)', typeof c.detailsUrl === 'string' && /^https:\/\//.test(c.detailsUrl) ? `Log: ${c.detailsUrl.slice(0, 300)} (Cursor Origin sends no log text; open the link)` : '(no link to the log)'].join('\n')).join('\n'), lines)
+    },
+    async rerun() { return 'Cursor Origin has no endpoint to re-run checks: push a commit, or re-run them on cursor.com.' },
+  },
+  // Review: files with their hunks, threads (comments carry a thread with path and lines), replies, resolve, and inline comments sent as a review.
+  review: {
+    async diff(ref0, _cwd, remote) { const f = need(await find(ref0, remote)); return patchOf(await pages(`${pp(f.r, f.j.number)}/files`, 'files')) || 'No changes.' },
+    async threads(ref0, _cwd, remote) {
+      const f = need(await find(ref0, remote))
+      const head = headOf(f.j)
+      const by = new Map<string, { id: string; path: string; line: number | string; done: boolean; old: boolean; cs: string[] }>()
+      for (const c of await pages(`${pp(f.r, f.j.number)}/comments`, 'comments')) {
+        const t = c.thread as J | undefined
+        if (!t?.path || typeof t.id !== 'string') continue
+        const e: { id: string; path: string; line: number | string; done: boolean; old: boolean; cs: string[] } = by.get(t.id) ?? { id: t.id, path: String(t.path), line: t.endLine ?? t.startLine ?? '?', done: !!t.resolvedAt, old: !!(head && t.version?.headSha && t.version.headSha !== head), cs: [] }
+        e.cs.push(`  ${who(c.author)}: ${oneLine(c.body)}`)
+        by.set(t.id, e)
+      }
+      return [...by.values()].map((e) => [`${e.id} · ${e.path}:${e.line} · ${e.done ? 'resolved' : 'open'}${e.old ? ' (outdated)' : ''}`, ...e.cs].join('\n')).join('\n') || 'No threads.'
+    },
+    async reply(ref0, thread, body, _cwd, remote) {
+      if (!/^[\w.-]{1,100}$/.test(thread)) throw new Error('"thread" must be an id from threads')
+      const f = need(await find(ref0, remote)); await forgeCall('origin', { method: 'POST', path: `${pp(f.r, f.j.number)}/comments`, body: { body, threadId: thread } })
+    },
+    async resolve(ref0, thread, on, _cwd, remote) {
+      if (!/^[\w.-]{1,100}$/.test(thread)) throw new Error('"thread" must be an id from threads')
+      const f = need(await find(ref0, remote)); await forgeCall('origin', { method: 'PATCH', path: `${rp(f.r)}/pulls/threads/${thread}`, body: { resolved: on } })
+    },
+    async lineComment(ref0, c, _cwd, remote) {
+      const f = need(await find(ref0, remote))
+      await forgeCall('origin', { method: 'POST', path: `${pp(f.r, f.j.number)}/reviews`, body: { verdict: 'comment', body: '', comments: [{ body: c.body, inline: { path: c.path, side: 'right', startLine: c.line, endLine: c.line } }] } })
+    },
   },
   claim: /https:\/\/cursor\.com\/codebase\/[\w.-]+\/[\w.-]+\/pull\/\d+/g,
   contract: () => 'stop there: no command opens a pull request on Cursor Origin, and you never need a token. Tabs opens it from the Git tab with the owner\'s own sign-in',
