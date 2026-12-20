@@ -23,6 +23,8 @@ import { flipDeltas, holdWidths, playFlip, releaseWidths, tabLefts } from '../li
 import { cardDelay } from '../lib/hoverCard'
 import { tabTip, tabTitle, useTabMeta } from '../lib/tabKinds'
 import { tabBadge } from '../lib/library'
+import { DEFAULT_PROFILE, PRIVATE_PROFILE } from '../../../shared/webProfiles'
+import { profileOfTab, tabProfileLabel, useWebProfiles } from '../lib/webProfiles'
 import { isHanded, newWebTab, openWebTab, webUrlOf } from '../lib/webTab'
 import { tabLiveOf, useTabLive } from '../lib/tabLive'
 import { isPinned, pinItemId, usePinnedSites } from '../lib/pinnedSites'
@@ -113,6 +115,8 @@ function Tab({ item, on, peer, grouped, selected, onSelect, onDropTab, onNudge, 
   const host = (() => { try { return new URL(url ?? '').host } catch { return '' } })()
   const liveNote = lv.crashed ? 'Page crashed' : lv.loading ? 'Loading' : lv.muted ? 'Muted' : lv.audible ? 'Playing audio' : ''
   const card = <TabCard guest={lv.guest} title={title} sub={host || tabTip(item)} notes={[liveNote, owner]} />
+  useWebProfiles() // a renamed profile updates its badge
+  const prof = item.kind === 'web' || item.kind === 'newtab' ? profileOfTab(item.ref) : DEFAULT_PROFILE // a tab not on Default wears its profile's name
   const label = grouped && item.kind === 'codeview' ? title.split(' \u00b7 ')[0]! : title
   const labelEl = useRef<HTMLSpanElement>(null)
   const [fade, setFade] = useState(false) // the label's text does not fit: its tail fades (Chrome's FADE_TAIL); a name that fits is whole
@@ -138,6 +142,7 @@ function Tab({ item, on, peer, grouped, selected, onSelect, onDropTab, onNudge, 
       <Tooltip card side="bottom" delay={(el) => cardDelay((el.closest('.bs-tab') ?? el).getBoundingClientRect().width)} label={card}><button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onMouseDown={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !on) stageDispatch({ t: 'focus', id: item.id }) }} onClick={(e) => { if (e.shiftKey) onSelect('range'); else if (e.metaKey || e.ctrlKey) onSelect('toggle'); else if (e.altKey) openItem(item, { beside: true }); else { onSelect('clear'); stageDispatch({ t: 'focus', id: item.id }) } }}>
         <span className="bs-ico">{lv.crashed ? <span className="bs-sad" role="img" aria-label="Page crashed"><Icon name="warn" size={14} /></span> : lv.loading ? <span className="bs-spin" role="img" aria-label="Loading" /> : <TabGlyph item={item} bot={bot} size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span ref={labelEl} className="bs-title" data-fade={fade || undefined} data-preview={item.preview || undefined}>{label}</span>
+        {prof !== DEFAULT_PROFILE && <span className="bs-prof" data-private={prof === PRIVATE_PROFILE || undefined} data-testid="profile-badge">{tabProfileLabel(prof)}</span>}
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button></Tooltip>
       {(lv.audible || lv.muted) && lv.mute && <button type="button" className="bs-aud" data-muted={lv.muted || undefined} aria-pressed={lv.muted} aria-label={lv.muted ? `Unmute ${title}` : `Mute ${title}`} title={lv.muted ? 'Unmute tab' : 'Mute tab'} onClick={lv.mute}><Icon name="speaker" size={12} /></button>}
@@ -238,7 +243,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
       case 'reopen': stageDispatch({ t: 'reopen', own: (i) => bots.has(i.botId) }); break
       case 'reload': case 'hard-reload': web.forEach((t) => emit('web-reload', { id: t.id, hard: a === 'hard-reload' })); break
       case 'duplicate': web.forEach((t) => { const u = urlOf(t); if (u) openWebTab(t.botId, u, { from: t.id }) }); break
-      case 'split-copy': { if (tab?.kind !== 'web' || !urlOf(tab)) break; const it = newWebTab(tab.botId, urlOf(tab)), nid = itemId(it.kind, it.ref, it.botId); withMotion(() => { openItem(it); stageDispatch({ t: 'split', id: nid, with: tab.id, side: 'right' }) }); break }
+      case 'split-copy': { if (tab?.kind !== 'web' || !urlOf(tab)) break; const it = newWebTab(tab.botId, urlOf(tab), profileOfTab(tab.ref)), nid = itemId(it.kind, it.ref, it.botId); withMotion(() => { openItem(it); stageDispatch({ t: 'split', id: nid, with: tab.id, side: 'right' }) }); break }
       case 'mute': { const on1 = web.some((t) => !tabLiveOf(t.id).muted); web.forEach((t) => { const l = tabLiveOf(t.id); if (l.mute && l.muted !== on1) l.mute() }); break }
       case 'pin': { const to = !isPinnedTab(targets[0] ?? ''); targets.forEach((x) => { const t = tabs.find((y) => y.id === x); if (t?.kind === 'web' && !isFileRef(t.ref)) setPinnedTab(x, to) }); break }
       case 'close': targets.forEach(close); break
@@ -246,8 +251,8 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
       case 'close-right': if (cur) tabsToClose(ids, targets[targets.length - 1] ?? cur, 'right', pinnedTabSet()).forEach(close); break
       case 'move-left': case 'move-right': if (cur) nudge(cur, a === 'move-left' ? -1 : 1); break
       case 'prev': case 'next': { const to = stepTab(ids, active, a === 'prev' ? -1 : 1); if (to) stageDispatch({ t: 'focus', id: to }); break }
-      case 'clear-cookies': { const o = web.map(origin).find(Boolean); if (o) void window.desktop.web?.clearSiteData(o).then(() => toast('Cleared cookies and site data')).catch(() => toast('Could not clear the site data')); break }
-      case 'clear-cache': void window.desktop.web?.clearCache().then(() => toast('Cleared the cache')).catch(() => toast('Could not clear the cache')); break
+      case 'clear-cookies': { const o = web.map(origin).find(Boolean); if (o) void window.desktop.web?.clearSiteData(o, tab ? profileOfTab(tab.ref) : undefined).then(() => toast('Cleared cookies and site data')).catch(() => toast('Could not clear the site data')); break }
+      case 'clear-cache': void window.desktop.web?.clearCache(tab ? profileOfTab(tab.ref) : undefined).then(() => toast('Cleared the cache')).catch(() => toast('Could not clear the cache')); break
     }
   }
   const actRef = useRef(act); actRef.current = act
@@ -389,7 +394,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onAct, count, groups,
         </>}
         {mode && bots.some((b) => b.id !== tab.botId) && entry({ label: 'Send to…', run: () => setSub('send') })}
         {tab.kind === 'web' && !isFileRef(tab.ref) && entry({ label: `${isPinnedTab(tab.id) ? 'Unpin' : 'Pin'} ${count > 1 ? `${count} tabs` : 'tab'}`, run: () => { onClose(); onAct('pin') } })}
-        {tab.kind === 'web' && !isFileRef(tab.ref) && webUrlOf(tab.ref) && !isPinned(tab.ref) && entry({ label: 'Pin to sidebar', run: () => { onClose(); if (!pinTab(tab)) toast('Could not pin this page') } })}
+        {tab.kind === 'web' && !isFileRef(tab.ref) && webUrlOf(tab.ref) && !isPinned(tab.ref) && profileOfTab(tab.ref) === DEFAULT_PROFILE && entry({ label: 'Pin to sidebar', run: () => { onClose(); if (!pinTab(tab)) toast('Could not pin this page') } })}
         {window.desktop?.popOut && ((tab.kind === 'web' && !isFileRef(tab.ref)) || tab.kind === 'code') && entry({ label: 'Open in new window', run: () => { onClose(); popOutApp({ type: tab.kind as 'web' | 'code', id: tab.ref, kind: tab.botId, title: tab.title }, { onOpen: onCloseTab }) } })}
         {tab.preview && entry({ label: 'Keep open', run: () => { onClose(); stageDispatch({ t: 'pin', id: tab.id }) } })}
         {entry({ label: 'New tab to the right', run: () => { onClose(); onAct('new-right') } })}

@@ -6,7 +6,8 @@ import { useBotWeb } from '../lib/botWeb'
 import { layoutOf, openPanel, setLayout, stageDispatch, useStage, type Layout } from '../lib/stage'
 import { api } from '../api'
 import { emit } from '../lib/bus'
-import { Button } from '../ui'
+import { Button, ContextMenu, type MenuItem } from '../ui'
+import { useWebProfiles } from '../lib/webProfiles'
 import { BotPillMenu } from './BotPillMenu'
 import { BrowserStrip, useStripTabs } from './BrowserStrip'
 import { Icon, type IconName } from './icons'
@@ -47,7 +48,15 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
   const pillClick = full ? onChat : showDetails // Full has no chat on screen: its name is the way to it; Details stays in the menu
   const webItem = st.shown ? st.items.find((i) => i.id === st.current && i.kind === 'web') : undefined
   const bar = useWebBar(webItem?.id)
-  const openBtn = <Button variant="ghost" icon="plus" className="stage-open" aria-label="New tab" tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" data-testid="new-tab-btn" onClick={() => emit('new-tab')} /> // the one new-tab control: in the strip right after the last chip, or in the rail in Chat only (no strip)
+  const profiles = useWebProfiles()
+  const [plus, setPlus] = useState<{ x: number; y: number } | null>(null)
+  const plusItems: MenuItem[] = [ // right-click the +: a tab in a chosen profile, or a window of its own
+    { label: 'New tab', icon: 'plus', onSelect: () => emit('new-tab', { profile: 'default' }) },
+    ...profiles.list.map((p): MenuItem => ({ label: `New tab in ${p.name}`, icon: 'plus', onSelect: () => emit('new-tab', { profile: p.id }) })),
+    { label: 'New private tab', icon: 'plus', onSelect: () => emit('new-tab', { profile: 'private' }) },
+    ...(window.desktop?.popOut ? ['sep' as const, { label: 'New window', icon: 'panel' as IconName, onSelect: () => emit('new-window', { private: false }) }, { label: 'New private window', icon: 'panel' as IconName, onSelect: () => emit('new-window', { private: true }) }] : []),
+  ]
+  const openBtn = <><Button variant="ghost" icon="plus" className="stage-open" aria-label="New tab" tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" data-testid="new-tab-btn" onClick={() => emit('new-tab')} onContextMenu={(e: React.MouseEvent) => { e.preventDefault(); setPlus({ x: e.clientX, y: e.clientY }) }} />{plus && <ContextMenu x={plus.x} y={plus.y} onClose={() => setPlus(null)} items={plusItems} />}</> // the one new-tab control: in the strip right after the last chip, or in the rail in Chat only (no strip)
   const lay: Layout = narrow && layout !== 'hidden' ? 'full' : layout // a narrow window has no split: the Stage has the window
   const others = (['hidden', 'split', 'full'] as const).filter((l) => l !== lay && !(narrow && l === 'split')) // the layouts you are not in: a narrow window has no Split
   const pill = (
