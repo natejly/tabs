@@ -128,6 +128,7 @@ const patchSchema = z
     openAtLastMessage: z.boolean(),
     responseStreaming: z.enum(['full', 'paragraph']),
     largePasteAttach: z.boolean(),
+    richComposer: z.boolean(),
     secretPasteGuard: z.boolean(),
     recentSwitcher: z.boolean(),
     openLinksIn: z.enum(['tab', 'system']),
