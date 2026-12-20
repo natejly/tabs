@@ -24,6 +24,7 @@ import { pluginDesktops } from './plugins/registry'
 import { botColorOf, botStyle } from './lib/botColor'
 import { POP_APP } from './lib/popScope'
 import { clearHelp, useHelpLine } from './lib/helpme'
+import { RailEdge, RailSheet } from './components/RailResizer'
 import { initRail, toggleRail, useRailHidden } from './lib/railHidden'
 import { useForwardedKeys } from './lib/forwardedKeys'
 import { Icon } from './components/icons'
@@ -104,6 +105,8 @@ function Shell() {
       <div className="window-row"><div id="top-rail-slot" />{POP_APP ? <PopDock /> : <RailReveal hidden={railOff} />}</div> {/* the toggle follows the rail in the DOM: Chromium resolves overlapping app regions in tree order, and the rail (drag) spans under the toggle, so before it the toggle was a dead zone to a real mouse (CDP clicks ignore app regions) */}
       <div className="app-body">
       {!POP_APP && <Sidebar />}
+      {!POP_APP && <RailSheet />}
+      {!POP_APP && <RailEdge />}
       <main className="main">
         <div className="main-drag" />
         {authExpired && <Banner kind="error" className="auth-expired-banner" retryLabel="Pair again" onRetry={() => navigate('settings:backends')}>Sign-in expired. This computer was signed out of the server; pair it again to reconnect.</Banner>}

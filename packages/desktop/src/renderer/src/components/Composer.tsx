@@ -21,6 +21,7 @@ import { ComposerShell } from './ComposerShell'
 import { PluginPanels } from './PluginSurfaces'
 import { pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
 import { useStage } from '../lib/stage'
+import { takeDrop } from '../lib/railDrop'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
@@ -356,6 +357,11 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     const take = () => { const id = consumeAttach(agentId); if (!id) return; void attachRef.current(id).catch((err) => setAttachErr(errText(err))); area.current?.focus() }
     take()
     return on('attach-library', (d) => { if ((d as { agentId?: string } | undefined)?.agentId === agentId) take() })
+  }, [agentId])
+  useEffect(() => { // files dropped on this chat's sidebar row
+    const take = () => { const f = takeDrop(agentId); if (f) void add.current(f) }
+    take()
+    return on('attach-files', (d) => { if (d === agentId) take() })
   }, [agentId])
   useEffect(() => {
     const inChat = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.chat, .composer, .cs-chat')
