@@ -9,6 +9,7 @@ import { sessionTabName, sessionTabTip, type SessionNameInfo } from './tabName'
 import { Spinner } from '../../../ui'
 import './views'
 import { closeHomeShell } from './homeShell'
+import { codeviewSession } from '../../../lib/codeNote'
 
 const SessionTab = lazy(() => import('./CodeSessionTab').then((m) => ({ default: m.CodeSessionTab })))
 const TerminalTab = lazy(() => import('./TerminalTab').then((m) => ({ default: m.TerminalTab })))
@@ -29,7 +30,7 @@ function SessionIcon({ tab, size }: { tab: StageItem; size: number }) {
 function viewTitle(t: StageItem): string {
   const [label, ...rest] = (t.title || 'Session view').split(' \u00b7 ')
   if (!rest.length) return label!
-  const id = t.ref.slice(t.ref.indexOf(':') + 1)
+  const id = codeviewSession(t.ref)
   return `${label} \u00b7 ${sessionTabName(infoOf({ ...t, ref: id, title: rest.join(' \u00b7 ') }))}`
 }
 const termRef = (t: StageItem): boolean => t.ref.startsWith('term:')
