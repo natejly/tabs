@@ -73,3 +73,9 @@
 [data-ui-layer].site-perm-prompt .web-perm-act { flex-wrap: wrap; }
 .wtb-blocked { position: relative; color: var(--text-2); }
 .wtb-blocked::after { content: ''; position: absolute; left: 50%; top: 50%; width: 18px; height: 1.5px; background: var(--bad); transform: translate(-50%, -50%) rotate(-45deg); pointer-events: none; }
+/* macOS full screen: the browser toolbar leaves the page alone and slides in from the top edge (hover the edge, focus the address, or open its menu), as Chrome's does. */
+.web-fs-hot { display: none; }
+.native-fs .wb-item.web > .wtb { position: absolute; top: 0; left: 0; right: 0; z-index: 30; transform: translateY(-100%); opacity: 0; pointer-events: none; box-shadow: 0 1px 6px rgba(0, 0, 0, .14); transition: transform var(--dur-hover) var(--ease), opacity var(--dur-hover) var(--ease); }
+.native-fs .wb-item.web > .web-fs-hot { display: block; position: absolute; top: 0; left: 0; right: 0; height: 10px; z-index: 29; }
+.native-fs .wb-item.web > .web-fs-hot:hover + .wtb, .native-fs .wb-item.web > .wtb:hover, .native-fs .wb-item.web > .wtb:focus-within, .native-fs .wb-item.web > .wtb:has([aria-expanded='true']) { transform: none; opacity: 1; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { .native-fs .wb-item.web > .wtb { transition: none; } }
