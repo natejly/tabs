@@ -41,8 +41,8 @@ const usage: PluginManifest = {
     const gate = (c: Parameters<typeof denyNonOwner>[0], what: 'enabled' | 'resetCredits') => denyNonOwner(c) ?? (ctx.settings.get().usageSources[what] ? undefined : (c as unknown as { json(b: unknown, s: 409): Response }).json({ error: what === 'enabled' ? 'Outside quota sources are off in Settings' : 'Reset credits are off in Settings' }, 409))
     app.get('/api/usage/sources', (c) => gate(c, 'enabled') ?? c.json({ sources: listSources(ctx) }))
     app.post('/api/usage/sources', async (c) => gate(c, 'enabled') ?? c.json({ sources: addSource(ctx, sourceBody.parse(await c.req.json())) }))
-    app.post('/api/usage/sources/test', async (c) => gate(c, 'enabled') ?? c.json(await testSource(sourceBody.parse(await c.req.json()))))
-    app.patch('/api/usage/sources/:id', async (c) => gate(c, 'enabled') ?? c.json({ sources: editSource(ctx, c.req.param('id'), z.object({ label: z.string().trim().max(80), profile: sourceBody.shape.profile, key: z.string().max(500).nullable() }).partial().parse(await c.req.json())) }))
+    app.post('/api/usage/sources/test', async (c) => gate(c, 'enabled') ?? c.json(await testSource(ctx, sourceBody.parse(await c.req.json()))))
+    app.patch('/api/usage/sources/:id', async (c) => gate(c, 'enabled') ?? c.json({ sources: editSource(ctx, c.req.param('id'), z.object({ label: z.string().trim().max(80), profile: sourceBody.shape.profile, key: z.string().max(700).nullable() }).partial().parse(await c.req.json())) }))
     app.delete('/api/usage/sources/:id', (c) => gate(c, 'enabled') ?? c.json({ sources: removeSource(ctx, c.req.param('id')) }))
     // "Use reset": spends one banked credit. The owner confirms in the page first; the key makes a retry after a timeout safe.
     app.post('/api/usage/reset', async (c) => {
@@ -52,7 +52,7 @@ const usage: PluginManifest = {
         const done = async () => {
           if (b.sourceId) {
             if (b.provider !== 'codex' || !b.accountId || !b.creditId) throw new HttpError(400, 'Only Codex credits of a hub account can be redeemed here')
-            const hub = hubOf(ctx, b.sourceId)
+            const hub = await hubOf(ctx, b.sourceId)
             const id = creditRequestId(b.accountId, b.creditId)
             return redeem(`hub:${b.sourceId}:${b.accountId}`, () => consumeHubCredit(deps.fetch, hub, b.accountId!, b.creditId!, id), () => true, id)
           }
