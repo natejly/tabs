@@ -108,7 +108,7 @@ function NamePop({ anchor, label, initial, saveOnBlur, onSubmit, onDone }: {
   return (
     <Popover anchor={tile.current ? tile : { x: 80, y: 120 }} onClose={dismiss} side="right" align="center" offset={10} role="dialog" label={label} className="rail-rename-card">
       <form onSubmit={(e) => { e.preventDefault(); finish(true) }}>
-        <input ref={input} data-autofocus value={name} maxLength={60} aria-label={label} placeholder="Crew name" onChange={(e) => setName(e.target.value)}
+        <input ref={input} data-autofocus value={name} maxLength={60} aria-label={label} placeholder={label} onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); finish(false) } }} onBlur={() => finish(saveOnBlur)} />
       </form>
     </Popover>
@@ -145,6 +145,7 @@ export function Sidebar() {
   const [pinOver, setPinOver] = useState<{ id: string; zone: 'before' | 'after' } | null>(null)
   const [tabDrag, setTabDrag] = useState(false) // a tab chip is being dragged: the pinned section opens as a drop target
   const [renamingSite, setRenamingSite] = useState<string | null>(null)
+  const [renamingBot, setRenamingBot] = useState<string | null>(null)
   useEffect(() => {
     const start = (e: globalThis.DragEvent) => { if (e.dataTransfer?.types.includes(BS_MIME)) setTabDrag(true) }
     const end = () => setTabDrag(false)
@@ -431,6 +432,13 @@ export function Sidebar() {
     ]
   }
 
+  // F2 on a focused row (lib/keyRules.ts): a crew, a pinned site or a Bot opens its rename box.
+  useEffect(() => on('rename-item', (d) => {
+    const id = String(d)
+    if (st.crews.some((c) => c.id === id)) setRenaming(id)
+    else if (pins.some((p) => p.id === id)) setRenamingSite(id)
+    else if (agents.some((a) => a.id === id && a.kind === 'bot' && !a.isMain)) setRenamingBot(id)
+  }), [st.crews, pins, agents])
   const renamingCrew = st.crews.find((s) => s.id === renaming)
   const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
   const unlisted = unlistedBots(railAgents, view === 'chat' ? selectedId : null, !devMode)
@@ -521,6 +529,10 @@ export function Sidebar() {
       {renamingCrew && (
         <NamePop anchor={renamingCrew.id} label="Crew name" initial={renamingCrew.name} saveOnBlur onDone={() => setRenaming(null)}
           onSubmit={(n) => { void api.updateCrew(renamingCrew.id, { name: n }).catch(notifyError) }} />
+      )}
+      {renamingBot && agents.some((a) => a.id === renamingBot) && (
+        <NamePop anchor={renamingBot} label="Bot name" initial={agents.find((a) => a.id === renamingBot)!.name} saveOnBlur onDone={() => setRenamingBot(null)}
+          onSubmit={(n) => { api.updateAgent(renamingBot, { name: n }).catch(notifyError) }} />
       )}
       {renamingSite && pins.some((p) => p.id === renamingSite) && (
         <NamePop anchor={renamingSite} label="Site name" initial={pinLabel(pins.find((p) => p.id === renamingSite)!)} saveOnBlur onDone={() => setRenamingSite(null)} onSubmit={(n) => renamePin(renamingSite, n)} />

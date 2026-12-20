@@ -32,7 +32,19 @@ function openMenu() {
   const r = el.getBoundingClientRect()
   el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 8, clientY: r.bottom - 4 }))
 }
-const ACTIONS: Record<string, () => void> = { areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu }
+/** F2: rename the focused sidebar item (the Sidebar listens); false when focus is not on one. */
+function renameFocused(): boolean {
+  const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.rail [data-id]')?.dataset.id
+  if (!id) return false
+  emit('rename-item', id)
+  return true
+}
+/** Send the message in the box (the Composer listens), then go to the next Bot, as Alt+Down does. */
+function sendNext(mac: boolean) {
+  emit('send-next')
+  setTimeout(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', altKey: true, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true })), 0)
+}
+const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac) })
 
 /** Capture-phase listener for the owner's keybinding rules (Settings > Keybindings): a rebound key replays as the command's default chord, the default of a rebound or unbound command goes quiet, and the extra keys (F6, Shift+F10) run here. Returns the remover. */
 export function installKeyRules(rules: () => readonly KeyRule[], mac: boolean): () => void {
@@ -41,12 +53,15 @@ export function installKeyRules(rules: () => readonly KeyRule[], mac: boolean): 
     const k = chordOf(e, mac)
     if (!k) return
     const eff = effective(rules())
-    const ctx = { typing: isTypingTarget(e.target), terminal: !!(e.target as Element | null)?.closest?.('.xterm'), editor: !!(e.target as Element | null)?.closest?.('.cm-editor, [data-md-editor]'), web: !!(e.target as Element | null)?.closest?.('.screen-frame'), modal: !!document.querySelector('[aria-modal="true"]:not(.fullview), [role="menu"]') }
+    const at = (e.target as Element | null)?.closest?.bind(e.target) as ((s: string) => Element | null) | undefined
+    const ctx = { typing: isTypingTarget(e.target), terminal: !!at?.('.xterm'), editor: !!at?.('.cm-editor, [data-md-editor]'), web: !!at?.('.screen-frame'), modal: !!document.querySelector('[aria-modal="true"]:not(.fullview), [role="menu"]'),
+      composer: !!at?.('textarea[aria-label="Message"]'), sidebar: !!at?.('.rail'), chat: !!at?.('.cs-chat'), stage: !!at?.('.stage') }
     const stop = () => { e.preventDefault(); e.stopImmediatePropagation() }
     const hit = Object.entries(eff).find(([id, b]) => b.key === k && (b.custom || id in EXTRA_CHORDS) && whenOk(b.when, ctx))
     if (hit) {
       const [id] = hit
-      if (ACTIONS[id]) { if (!ctx.modal) { stop(); ACTIONS[id]!() } return }
+      const act = actions(mac)[id]
+      if (act) { if (!ctx.modal && act() !== false) stop(); return }
       const def = DEFAULT_CHORDS[id]
       if (def && def !== k) { stop(); const ev = new KeyboardEvent('keydown', initOf(def, mac)); (ev as unknown as Record<string, unknown>)[SYNTH] = true; ;(e.target ?? document).dispatchEvent(ev) }
       return

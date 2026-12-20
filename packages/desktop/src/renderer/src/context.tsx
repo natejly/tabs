@@ -13,6 +13,7 @@ import { api, errText, getConnection } from './api'
 import { setModelsHost } from './components/ModelSelect'
 import { emit, noteSelected, on } from './lib/bus'
 import { installKeyRules } from './lib/keyRules'
+import { chordsForMain } from '../../shared/keybindings'
 import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
@@ -466,6 +467,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const rulesRef = useRef(settings.keybindings)
   rulesRef.current = settings.keybindings ?? []
+  const rulesKey = JSON.stringify(settings.keybindings ?? [])
+  useEffect(() => { if (ready) window.desktop?.setChords?.(chordsForMain(JSON.parse(rulesKey))) }, [ready, rulesKey])
   useEffect(() => ready ? installKeyRules(() => rulesRef.current, window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)) : undefined, [ready])
 
   // A chat's passing status and failures are toasts, not grey rows (lib/chatToasts.ts). Only the chat on screen toasts; the rail dot and notifications cover the rest.
