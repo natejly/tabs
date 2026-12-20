@@ -24,7 +24,7 @@ test('no two chords are the same, and every cheat-sheet chord says what the regi
   for (const [id, c] of Object.entries(APP_CHORDS)) { assert.equal(seen.get(c), undefined, `${id} and ${seen.get(c)} share ${c}`); seen.set(c, id) }
   const sheet = CHEAT_SHEET.flatMap((g) => g.rows.map(([k]) => k)).join(' | ')
   for (const k of ['Mod Opt 1', 'Mod Opt 2', 'Mod Opt 3', 'Mod [ / Mod ]', 'Mod Shift B', 'Mod Shift T', 'Mod Shift I', 'Mod Shift C', 'Mod Shift E', 'Mod Opt Shift D', 'Ctrl Tab / Ctrl Shift Tab', 'Mod Shift ] / Mod Shift [', 'Mod J', 'Mod B / Mod \\', 'Mod Opt \\', 'Mod Opt Shift \\', 'Mod Opt [ / Mod Opt ]']) assert.ok(sheet.includes(k), k)
-  for (const gone of ['Mod Opt B', 'Mod F / Mod K', 'Recent Bots']) assert.ok(!sheet.includes(gone) && !CHEAT_SHEET.some((g) => g.rows.some(([, d]) => d.includes(gone))), gone)
+  for (const gone of ['Mod F / Mod K', 'Recent Bots']) assert.ok(!sheet.includes(gone) && !CHEAT_SHEET.some((g) => g.rows.some(([, d]) => d.includes(gone))), gone)
 })
 
 test('every app chord has a description in the one registry the sheet, Settings, setup and the Bot skill read', async () => {

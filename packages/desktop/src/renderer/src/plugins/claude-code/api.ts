@@ -1,4 +1,4 @@
-import type { CodeCleanupReport, CodeLayoutView, CodeProjectRepos, CodeScanCandidate, CodeSessionRepo, CodeSessionRepos, CodeSetupView } from '@boathouse/protocol'
+import type { CodeCleanupReport, CodeLayoutView, CodeProjectRepos, CodeScanCandidate, CodeSessionRepo, CodeSessionRepos, CodeSetupView, EngineLaunch, LaunchEngine } from '@boathouse/protocol'
 import type { CodeEngineId, CodeProjectDefaults, ProjectRow, CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
@@ -16,6 +16,9 @@ export const profilesApi = {
   list: () => req<ProfilesRes>('GET', `${B}/profiles`),
   add: (engine: ProfileEngine, name: string) => req<EngineProfile>('POST', `${B}/profiles`, { engine, name }),
   rename: (id: string, name: string) => req<EngineProfile>('PATCH', `${B}/profiles/${id}`, { name }),
+  style: (id: string, o: { color?: string; badge?: string }) => req<EngineProfile>('PATCH', `${B}/profiles/${id}`, o),
+  launch: (engine: LaunchEngine, profile: string) => req<EngineLaunch>('GET', `${B}/engine-launch?engine=${engine}&profile=${profile}`),
+  saveLaunch: (l: Pick<EngineLaunch, 'engine' | 'profile' | 'env' | 'args' | 'binary'>) => req<EngineLaunch>('PUT', `${B}/engine-launch`, l),
   remove: (id: string) => req<{ removed: EngineProfile }>('DELETE', `${B}/profiles/${id}?confirm=1`),
   status: (engine: ProfileEngine, profile: string) => req<ProfileStatus>('GET', `${B}/profile-status?engine=${engine}&profile=${profile}`),
   login: (engine: ProfileEngine, profile: string) => req<ProfileLogin>('GET', `${B}/profile-login?engine=${engine}&profile=${profile}`),
