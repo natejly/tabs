@@ -187,6 +187,9 @@ export interface Settings {
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: ThemeSetting
+  /** The themes System mode uses: the light one while the OS is light, the dark one while it is dark (a theme with that base). */
+  themeLight: string
+  themeDark: string
   /** Liquid Glass: frosted, reflective chrome (html.glass). Off keeps the classic look untouched. */
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
@@ -258,10 +261,18 @@ export interface Settings {
   searchSuggestions: boolean
   /** Always show full URLs: the address bar keeps the scheme, host and path when idle (Chrome's option of that name). */
   showFullUrls: boolean
+  /** Floating preview (T3's Auto-show floating preview): a page a Bot opens floats over the chat as a mini player, and hiding the Stage floats its front browser tab. Off by default. */
+  autoFloatPreview: boolean
   /** Always show the bookmarks bar under the toolbar of Browser tabs (Chrome's Cmd+Shift+B). Off: the bar shows on the New tab page only. */
   showBookmarksBar: boolean
   /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
   browserZoom: number
+  /** What a new Browser tab's device toolbar starts as: 'fill' (no toolbar) or a preset's name (shared/devices.ts in the desktop app). */
+  browserDevice: string
+  /** The colour scheme a Browser tab's pages see until the tab menu says otherwise. */
+  browserAppearance: 'system' | 'light' | 'dark'
+  /** Saved page captures (browser-artifacts) older than this many days are deleted on the next capture. */
+  browserArtifactsAfterDays: number
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   /** Tool-call rows in Bot and Crew chats. Off hides them; messages, media, errors and approvals always show. */
@@ -605,6 +616,8 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: 'medium',
   timezone: '',
   theme: 'dark',
+  themeLight: 'light',
+  themeDark: 'dark',
   liquidGlass: true,
   glassOpacity: 80,
   panelAnimation: 200,
@@ -644,8 +657,12 @@ export const DEFAULT_SETTINGS: Settings = {
   searchTemplate: '',
   searchSuggestions: false,
   showFullUrls: false,
+  autoFloatPreview: false,
   showBookmarksBar: false,
   browserZoom: 100,
+  browserDevice: 'fill',
+  browserAppearance: 'system',
+  browserArtifactsAfterDays: 30,
   messageBubbles: 'on',
   showBotToolCalls: true,
   showCodeToolCalls: true,
@@ -2305,7 +2322,8 @@ export interface DesktopApi {
     dev(guestId: number, k: 'console' | 'source'): Promise<void>
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
     /** Save the whole page as a PNG under browser-artifacts; its path, or null. */
-    capture(guestId: number): Promise<string | null>
+    /** Saves the page as a PNG in browser-artifacts (older ones past `keepDays` are deleted first); the file and the picture back, null when the page cannot be captured. */
+    capture(guestId: number, keepDays?: number): Promise<{ file: string; png: string } | null>
     /** Set the page's prefers-color-scheme (system clears it). */
     appearance(guestId: number, mode: 'system' | 'light' | 'dark'): Promise<boolean>
     /** Page zoom of an owner's tab: one Chrome step in or out, or back to the default. */

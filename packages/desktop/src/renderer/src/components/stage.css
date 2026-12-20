@@ -335,3 +335,6 @@ html.glass .web-bubble { background: var(--material-chrome); }
 
 /* A file outside the session folder, read-only (Markdown file link menu). */
 .outside-file { max-height: 60vh; overflow: auto; margin: 0; padding: var(--space-3, 12px); font: var(--font-mono-size, 12px)/1.5 var(--font-mono, ui-monospace, monospace); white-space: pre; background: var(--surface-sunken, var(--surface)); border-radius: var(--radius-md, 8px); }
+.web-device-n { width: 64px; font-size: var(--fs-2); }
+.web-device-lock { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
+.web-device-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

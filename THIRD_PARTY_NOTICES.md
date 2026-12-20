@@ -64,7 +64,8 @@ The "Preview" markdown editor (`packages/desktop/src/renderer/src/plugins/docs/i
 ## T3 Code (T3 Tools Inc.)
 
 `packages/server/src/plugins/pulls/credits.ts` follows the agent-credit patterns of T3 Code's `mergeMessage.ts`
-(recognised agent co-author emails and the generated-by pattern); the rest is written for Tabs.
+(recognised agent co-author emails and the generated-by pattern). The colours of the T3 Chat, Grove, Ocean, Ember and Iris themes in
+`packages/protocol/src/themes.ts` are converted from T3 Code's `themePalettes.ts` (oklch to sRGB, then nudged for contrast); the rest is written for Tabs.
 
 ```
 MIT License
