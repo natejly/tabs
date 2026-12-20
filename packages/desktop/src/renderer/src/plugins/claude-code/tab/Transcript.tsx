@@ -1,13 +1,14 @@
 import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
 import { nextFollow, touchUp, wheelUp } from '../../../lib/followScroll'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../../ui'
 import { JumpToLatest, useJumpToLatest } from '../../../components/JumpToLatest'
 import { useApp } from '../../../context'
 import { capped, isEngineNote, visible } from './clean'
 import { agentCount, buildRows, foregroundWait, needsYou, reportedModels, type Row } from './model'
 import { buildTimeline, withoutWork, type Item } from './timeline'
-import { AgentCard, AgentGroup, ApprovalRow, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
+import { AgentCard, AgentGroup, ApprovalRow, ChangesCard, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
+import { freshSeqs } from './fresh'
 import { RowSession } from './ToolThumbs'
 import { PartialRow } from './CcParts'
 import { collectImages, Lightbox, type LbItem } from './Lightbox'
@@ -23,7 +24,7 @@ import { pointFor, rewoundRanges, runsOf, type Point } from './rewind'
 
 const WINDOW = 300
 
-type RowsProps = { /** Full model ids this session has seen (subagents' reported ones): pins a subagent's alias to a version. */ known?: string[]; onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Foreground agents a queued message waits behind. */ wait?: number; items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; none?: string; lastSeq?: number } }
+type RowsProps = { /** Items that arrived live: they rise in (fresh.ts). */ fresh?: ReadonlySet<number>; /** Opens the session's Diff view (the Changes card's Open diff). */ onDiff?(): void; /** Full model ids this session has seen (subagents' reported ones): pins a subagent's alias to a version. */ known?: string[]; onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Foreground agents a queued message waits behind. */ wait?: number; items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; none?: string; lastSeq?: number } }
 /** What closes a turn: a quiet note only when it did not finish normally, and a hover-only Rewind icon. Nothing at all when neither applies. */
 function TurnEnd({ row, rw }: { row: Extract<Row, { kind: 'turn' }>; rw: RowsProps['rw'] }) {
   const pt = rw && pointFor(row.seq, rw.points)
@@ -52,12 +53,17 @@ function Rows(p: RowsProps) {
   const { settings, devMode } = useApp()
   const showTools = settings.showCodeToolCalls !== false
   return <>{p.items.map((it) => {
+    const el = row(it)
+    return el && p.fresh?.has(it.seq) ? <div key={`in${it.seq}`} className="tl-in">{el}</div> : el
+  })}</>
+  function row(it: Item): ReactNode {
     switch (it.kind) {
-      case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} children={(kids) => <Rows {...p} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
-      case 'agents': return <AgentGroup key={it.seq} g={it} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} children={(kids) => <Rows {...p} items={kids} />} />
-      case 'group': return <GroupRow key={it.seq} label={it.label} works={it.works} failed={it.failed} tone={it.tone} />
-      case 'live': return <LiveRow key={it.seq} latest={it.latest} works={it.works} thought={it.thought} still={!showTools} paused={!!session.waiting} />
-      case 'fold': return <FoldRow key={it.seq} label={it.label}><Rows {...p} items={it.items} /></FoldRow>
+      case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} children={(kids) => <Rows {...p} fresh={undefined} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
+      case 'agents': return <AgentGroup key={it.seq} g={it} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} children={(kids) => <Rows {...p} fresh={undefined} items={kids} />} />
+      case 'group': return <GroupRow key={it.seq} label={it.label} works={it.works} failed={it.failed} tone={it.tone} add={it.add} del={it.del} />
+      case 'live': return <LiveRow key={it.seq} latest={it.latest} works={it.works} thought={it.thought} still={!showTools} paused={!!session.waiting} since={it.since} />
+      case 'fold': return <FoldRow key={it.seq} label={it.label} calls={showTools ? it.calls : undefined}><Rows {...p} fresh={undefined} items={it.items} /></FoldRow>
+      case 'changes': return <ChangesCard key={`ch${it.seq}`} c={it.c} root={session.cwd} onDiff={p.onDiff} />
       case 'approval': return p.cardBelow ? null : <ApprovalRow key="approval" a={it.a} />
       case 'row': {
         const b = it.row
@@ -74,11 +80,11 @@ function Rows(p: RowsProps) {
           : null
       }
     }
-  })}</>
+  }
 }
 
 /** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, a quiet note after a stopped or failed turn. Only the latest rows are drawn; "Show earlier" adds more. */
-export function Transcript({ onQueued, events, botName, session, waitingPlan, onPlanDone, onFork, sessionId, partial, sendNow }: { /** Edit or Remove under a waiting message (by its log position). */ onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Held messages while a turn runs: a Send now button under them delivers them as a steer. */ sendNow?: { busy: boolean; run(): void }; events: CodeEvent[]; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** "Fork from here" on a finished turn; absent = no button. */ onFork?(turn: number): void; /** For the thumbnails of files sent with a message. */ sessionId?: string; /** The turn's text streaming in. */ partial?: string | null }) {
+export function Transcript({ onQueued, events, botName, session, waitingPlan, onPlanDone, onFork, onDiff, sessionId, partial, sendNow }: { /** Opens the Diff view from a turn's Changes card; absent = no button. */ onDiff?(): void; /** Edit or Remove under a waiting message (by its log position). */ onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Held messages while a turn runs: a Send now button under them delivers them as a steer. */ sendNow?: { busy: boolean; run(): void }; events: CodeEvent[]; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** "Fork from here" on a finished turn; absent = no button. */ onFork?(turn: number): void; /** For the thumbnails of files sent with a message. */ sessionId?: string; /** The turn's text streaming in. */ partial?: string | null }) {
   const { devMode, settings } = useApp()
   const showTools = settings.showCodeToolCalls !== false
   const shown = useMemo(() => (devMode ? events : events.filter((e) => !isEngineNote(e))), [events, devMode]) // engine plumbing notes are Dev mode only
@@ -115,7 +121,19 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const approval = w?.kind === 'approval' && !waitingPlan && w.toolName !== 'ExitPlanMode' ? { title: w.title.split('\n')[0]!, ...((w.command ?? w.detail) ? { command: w.command ?? w.detail } : {}) } : undefined
   const built = useMemo(() => buildTimeline(shown, { engine: session.engine, live, open: session.live, waitingPlan, ...(approval ? { approval } : {}) }), [shown, session.engine, live, session.live, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
   const all = useMemo(() => (showTools ? built : withoutWork(built)), [built, showTools])
-  const list = all.slice(-limit)
+  const list = useMemo(() => all.slice(-limit), [all, limit])
+  // Items that arrive while the tab is open rise in; what was there when it opened, or pages in from "Show earlier", just appears.
+  const top = useRef<number | null>(null)
+  const born = useRef(new Set<number>())
+  const fresh = useMemo(() => { const f = freshSeqs(top.current, all); top.current = f.top; for (const q of f.fresh) born.current.add(q); return new Set(born.current) }, [all])
+  // The parent re-renders per streamed token with new callbacks: read them through refs so the drawn rows (memoized below) stay put.
+  const cb = useRef({ onPlanDone, onQueued, onFork, botName, onDiff })
+  cb.current = { onPlanDone, onQueued, onFork, botName, onDiff }
+  const planDone = useCallback(() => cb.current.onPlanDone(), [])
+  const queuedAct = useCallback((seq: number, action: 'edit' | 'remove') => cb.current.onQueued?.(seq, action), [])
+  const fork = useCallback((turn: number) => cb.current.onFork?.(turn), [])
+  const name = useCallback((id: string) => cb.current.botName?.(id) ?? 'A Bot', [])
+  const diff = useCallback(() => cb.current.onDiff?.(), [])
   const ranges = useMemo(() => rewoundRanges(events), [events])
   const settledNow = session.state !== 'running' && session.state !== 'waiting' && session.state !== 'queued' // a live session between turns can be rewound too (the server closes its process first)
   const fg = foregroundWait(shown, { queued: rows.some((r) => r.kind === 'owner' && r.queued && !r.undelivered), live, open: session.live }) // foreground agents hold a queued message until they return
@@ -132,7 +150,15 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
     const t = setTimeout(() => void load(), 1500)
     return () => { on = false; clearTimeout(t) }
   }, [sessionId, settledNow, turnRows, ranges.length])
-  const rw = settledNow && (points.length || none) ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: setRewindTurn, onFork, ...(none ? { none } : {}), lastSeq: rows.filter((r) => r.kind === 'turn').pop()?.seq } : undefined
+  const hasFork = !!onFork
+  const lastTurn = useMemo(() => rows.filter((r) => r.kind === 'turn').pop()?.seq, [rows])
+  const rw = useMemo(() => (settledNow && (points.length || none) ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: setRewindTurn, ...(hasFork ? { onFork: fork } : {}), ...(none ? { none } : {}), lastSeq: lastTurn } : undefined), [settledNow, points, none, ranges, hasFork, fork, lastTurn])
+  const cardBelow = needsYou(session) && !!approval && !!w?.approvalId
+  const hasQueued = !!onQueued, hasBot = !!botName, hasDiff = !!onDiff
+  const drawn = useMemo(() => runsOf(list, ranges).map((run, i) => run.rewound
+    ? <div key={`rw${i}`} className="ct-rewound" data-testid="rewound-run"><p className="ct-rewound-label">Rewound</p><Rows items={run.items} session={session} sessionId={sessionId} botName={hasBot ? name : undefined} onPlanDone={planDone} live={false} /></div>
+    : <Rows key={`ok${i}`} fresh={fresh} onDiff={hasDiff ? diff : undefined} known={known} onQueued={hasQueued ? queuedAct : undefined} wait={fg} items={run.items} session={session} sessionId={sessionId} botName={hasBot ? name : undefined} onPlanDone={planDone} live={live} rw={rw} cardBelow={cardBelow} />),
+  [list, ranges, session, sessionId, hasBot, name, planDone, fresh, hasDiff, diff, known, hasQueued, queuedAct, fg, live, rw, cardBelow])
   return (
     <div className="ct-scroll-wrap">
     <div className="ct-scroll" data-own-scroll ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40 }); lastTop.current = b.scrollTop; if (sessionId) keepScroll(sessionId, b.scrollTop, stick.current) }}>
@@ -140,9 +166,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
       <div className="ct-lane" ref={lane} onClick={(e) => { const c = lane.current && collectImages(lane.current, e.target); if (c) setLb(c) }} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
         {rows.length === 0 && <p className="hint ct-empty">Nothing yet. It starts writing here.</p>}
         {all.length > list.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>Show {Math.min(WINDOW, all.length - list.length)} earlier ({(all.length - list.length).toLocaleString('en-US')} not shown)</Button></div>}
-        {runsOf(list, ranges).map((run, i) => run.rewound
-          ? <div key={`rw${i}`} className="ct-rewound" data-testid="rewound-run"><p className="ct-rewound-label">Rewound</p><Rows items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={false} /></div>
-          : <Rows key={`ok${i}`} known={known} onQueued={onQueued} wait={fg} items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={live} rw={rw} cardBelow={needsYou(session) && !!approval && !!w?.approvalId} />)}
+        {drawn}
         {partial ? <PartialRow text={partial} /> : null}
         {sendNow && <div className="ct-owner ct-queue-row" data-testid="ct-queue"><Button size="sm" className="ct-queue-now" data-testid="ct-send-now" tip={fg ? 'Send it now: it stops the agents running and interrupts the step' : 'Send it now: it interrupts the step that is running'} aria-label={fg ? `Send now (stops ${agentCount(fg)})` : undefined} disabled={sendNow.busy} onClick={sendNow.run}>{fg ? `Send now (stops ${agentCount(fg)})` : 'Send now'}</Button></div>}
         {lb && sessionId && <Lightbox sessionId={sessionId} items={lb.items} index={lb.index} opener={lb.opener} onIndex={(i) => setLb({ ...lb, index: i })} onClose={() => setLb(null)} />}

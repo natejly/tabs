@@ -87,3 +87,12 @@ test('classifyAs: the newer actions are judged as the older ones they resemble; 
   for (const a of ['console', 'status', 'wait_for']) assert.ok(READ_ONLY.has(a), a)
   for (const a of ['hover', 'select', 'drag', 'upload', 'dialog', 'resize', 'appearance']) assert.ok(!READ_ONLY.has(a), a)
 })
+
+test('policy: destructive and consent words, and unnamed icon buttons, ask on an allowed site (audit A04 browser-agent-09)', () => {
+  const on = { url: 'https://github.com/a', sites: ['github.com'] }
+  for (const text of ['Delete repository', 'Remove', 'Revoke access', 'Authorize app', 'Deactivate account']) assert.equal(classify('click', { ...on, target: { text } }).sensitive, 'send', text)
+  assert.equal(classify('click', { ...on, target: { text: '', unnamed: true } }).sensitive, 'send')
+  assert.equal(classify('click', { ...on, target: { text: 'Star' } }).sensitive, undefined)
+  assert.equal(classify('click', { ...on, target: { text: 'Delete' } }).allowed, true)
+  assert.equal(classify('type', { ...on, target: { text: 'Delete', unnamed: true } }).sensitive, undefined, 'typing is not a click')
+})
