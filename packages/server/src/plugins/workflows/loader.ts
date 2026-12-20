@@ -97,7 +97,8 @@ export class Loader implements Resolver {
     const version = d.version === undefined ? '1' : String(d.version)
     if (!NAME.test(version)) throw new Error(`${label}: "version" must be short text or a number.`)
     if (typeof d.run !== 'function') throw new Error(`${label}: export default { name, version, run(w, input) { ... } }.`)
-    return { name: d.name, version, ...(typeof d.description === 'string' ? { description: d.description.slice(0, 300) } : {}), run: d.run as WorkflowDef['run'] }
+    if (d.concurrency !== undefined && (!Number.isInteger(d.concurrency) || (d.concurrency as number) < 1 || (d.concurrency as number) > 1000)) throw new Error(`${label}: "concurrency" must be a whole number from 1 to 1000.`)
+    return { name: d.name, version, ...(d.concurrency !== undefined ? { concurrency: d.concurrency as number } : {}), ...(typeof d.description === 'string' ? { description: d.description.slice(0, 300) } : {}), run: d.run as WorkflowDef['run'] }
   }
   private add(def: WorkflowDef, file: string): void {
     const vs = this.defs.get(def.name) ?? new Map<string, Loaded>()
