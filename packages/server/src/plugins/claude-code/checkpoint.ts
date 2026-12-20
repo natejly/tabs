@@ -196,10 +196,10 @@ async function broughtIn(cwd: string, fromHead: string, toHead: string): Promise
   return out
 }
 /** What turns `from` to `to` changed: the start of `from` to the end of `to`. `ignoreWs` is `-w`. A file a pull, merge or rebase brought in during that span, and that the turns did not edit on top, is marked `brought`. */
-export async function diffTurns(cwd: string, sid: string, from: number, to: number, o: { ignoreWs?: boolean } = {}) {
+export async function diffTurns(cwd: string, sid: string, from: number, to: number, o: { ignoreWs?: boolean; /** Only this file, its patch read in full. */ only?: string } = {}) {
   const ts = turnsOf(await refs(cwd, sid)), a = ts.find((x) => x.turn === from), b = ts.find((x) => x.turn === to)
   if (!a?.pre || !b?.end || from > to) throw new Error(`No checkpoints for turns ${from} to ${to}`)
-  const files = await diffRange(runIn(cwd), a.pre.sha, b.end.sha, o)
+  const files = await diffRange(runIn(cwd), a.pre.sha, b.end.sha, o.only, o)
   const brought = await broughtIn(cwd, a.pre.head, b.end.head).catch(() => new Set<string>())
   if (!brought.size) return files
   const headNow = b.end.head === 'none' ? undefined : b.end.head
@@ -207,7 +207,7 @@ export async function diffTurns(cwd: string, sid: string, from: number, to: numb
   return files.map((f) => (brought.has(f.path) && !differs.has(f.path) ? { ...f, brought: true } : f))
 }
 /** What turn `n` changed: its pre to its end. */
-export const diffTurn = (cwd: string, sid: string, n: number, o: { ignoreWs?: boolean } = {}) => diffTurns(cwd, sid, n, n, o)
+export const diffTurn = (cwd: string, sid: string, n: number, only?: string) => diffTurns(cwd, sid, n, n, { only })
 
 // ---- undo / redo ----
 interface Raw { path: string; oldMode: string; newMode: string; oldSha: string; newSha: string }

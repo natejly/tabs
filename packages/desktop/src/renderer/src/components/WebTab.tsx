@@ -245,6 +245,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       if (d === 'back') el?.goBack(); else if (d === 'forward') el?.goForward()
       else if (d === 'stop') el?.stop(); else if (d === 'hard-reload') el?.reloadIgnoringCache(); else if (d === 'print') el?.print()
       else if (d === 'open-location') openAddr()
+      else if (d === 'zoom-in' || d === 'zoom-out' || d === 'zoom-reset') { const g = el?.getWebContentsId(); if (g !== undefined) void window.desktop.web?.zoom(g, d === 'zoom-in' ? 'in' : d === 'zoom-out' ? 'out' : 'reset') }
       else if (d === 'find') openFind()
       else if (d === 'find-next' || d === 'find-prev' || d === 'find-sel') findAct.current(d === 'find-next' ? 'next' : d === 'find-prev' ? 'prev' : 'sel')
       else if ((d === 'console' || d === 'source') && el) void window.desktop.web?.dev(el.getWebContentsId(), d)
@@ -346,6 +347,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     openWebTab(tab.botId, e.url, { from: tab.id, background: e.background })
   }), [tab.botId, tab.id, tab.ref, bots, select, go])
   // A popup the page opened with no click behind it was blocked (main/popups.ts): the toolbar says so, with Allow and Always allow for this site.
+  // The page's zoom (main/webZoom.ts): the address bar shows a chip when it is not the default.
+  const [zoom, setZoom] = useState<{ percent: number; def: number } | null>(null)
+  useEffect(() => window.desktop.web?.onZoom((e) => { if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setZoom(e.percent === e.def ? null : { percent: e.percent, def: e.def }) }), [])
+  const zoomBy = useCallback((op: 'in' | 'out' | 'reset') => { const g = guestId(); if (g !== null) void window.desktop.web?.zoom(g, op) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [popupBlocked, setPopupBlocked] = useState<{ site: string; count: number } | null>(null)
   useEffect(() => window.desktop.web?.onPopupBlocked((e) => {
     if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setPopupBlocked(e.count > 0 ? { site: e.site, count: e.count } : null)
@@ -504,6 +509,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     fill: (id) => { const l = saved.find((x) => x.id === id); if (l) void fillLogin(l) },
     stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
     ask: () => void askBot(), hand: openHand,
+    zoom: (op) => zoomBy(op),
     toggleDevice: () => setDeviceBar((o) => { if (o) setDevice(null); return !o }),
     capture: () => {
       const g = guestId()
@@ -518,9 +524,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const proxy = useMemo<WebBar['act']>(() => ({
     back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
     copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), viewSource: () => act.current!.viewSource(), importLogins: () => act.current!.importLogins(),
-    fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), capture: () => act.current!.capture(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
+    fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), zoom: (op) => act.current!.zoom(op), capture: () => act.current!.capture(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
   }), [])
-  const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, appearance, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, appearance])
+  const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, appearance, zoom: zoom?.percent ?? 100, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, appearance, zoom])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
   const toggleMute = useCallback(() => { try { const m = !wv.current!.isAudioMuted(); wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
   useEffect(() => { setTabLive(tab.id, { loading, audible, muted, crashed, mute: toggleMute }) }, [tab.id, loading, audible, muted, crashed, toggleMute])
@@ -555,7 +561,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           </span>
         </div>
       )}
-      <WebToolbar slim={!!pin} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
+      <WebToolbar slim={!!pin} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />

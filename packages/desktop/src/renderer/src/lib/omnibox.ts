@@ -8,18 +8,21 @@ import type { PanelItem } from './panel'
  * The ⌘K box: what typed text means and how candidates rank. Pure (the UI is components/Omnibox.tsx).
  * Prefixes force a meaning: `@name` Bot, `?` ask, `/` or `~` file path, `#` thread, `>` commands (the old ⌘K palette). Otherwise the first match wins: a URL, then a Bot name, then fuzzy text.
  */
-export type Filter = 'all' | 'thread' | 'file' | 'canvas' | 'bot' | 'command' | 'search'
-export const FILTERS: { id: Filter; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'thread', label: 'Old threads' }, { id: 'file', label: 'Files' }, { id: 'canvas', label: 'Canvases' }, { id: 'bot', label: 'Bots' }, { id: 'command', label: 'Commands' }, { id: 'search', label: 'Search' }]
+export type Filter = 'all' | 'session' | 'thread' | 'file' | 'canvas' | 'bot' | 'command' | 'search'
+export const FILTERS: { id: Filter; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'session', label: 'Sessions' }, { id: 'thread', label: 'Old threads' }, { id: 'file', label: 'Files' }, { id: 'canvas', label: 'Canvases' }, { id: 'bot', label: 'Bots' }, { id: 'command', label: 'Commands' }, { id: 'search', label: 'Search' }]
 
 export interface OBot { id: string; name: string; status: AgentStatus; role?: string; currentSessionId?: string }
 export interface OThread { id: string; botId: string; title: string; lastActivityAt: number; lastMessage?: string; /** Running or waiting on the owner: ranks first. */ hot?: boolean }
 /** A command (⌘K's old Actions, Apps, Settings jumps, Crews, plugin actions, creating things). `run` is what the box does; `create` ones rank high on "new". */
-export interface OCommand { id: string; label: string; run: string; detail?: string; shortcut?: string; keywords?: string; create?: boolean; strict?: boolean; always?: boolean }
+export interface OCommand { id: string; label: string; run: string; /** A submenu: choosing it refills the box with `> <drill>` instead of running. */ drill?: string; detail?: string; shortcut?: string; keywords?: string; create?: boolean; strict?: boolean; always?: boolean }
+/** A coding session (any project) the box opens as a tab. `snippet` is the full-text match, with the server's \u0001 \u0002 marks. */
+export interface OSession { id: string; botId: string; title: string; repo: string; state: string; at: number; pinned?: boolean; snippet?: string }
 export interface OItem { kind: 'file' | 'canvas'; item: PanelItem; botId: string; updatedAt: number }
 
 export type Row =
   | { k: 'bot'; bot: OBot; message: string }
   | { k: 'thread'; t: OThread }
+  | { k: 'session'; s: OSession }
   | { k: 'item'; i: OItem }
   | { k: 'preview'; url: string; botId: string }
   | { k: 'web'; url: string; botId: string }
@@ -30,7 +33,7 @@ export type Row =
   | { k: 'ask'; botId: string; text: string }
   | { k: 'cmd'; c: OCommand }
   | { k: 'hit'; h: SearchHit }
-export type Group = 'command' | 'bot' | 'thread' | 'file' | 'canvas' | 'link' | 'ask' | 'search'
+export type Group = 'command' | 'bot' | 'session' | 'thread' | 'file' | 'canvas' | 'link' | 'ask' | 'search'
 export const groupOf = (r: Row): Group => (r.k === 'item' ? r.i.kind : r.k === 'preview' || r.k === 'web' || r.k === 'site' || r.k === 'browser' || r.k === 'external' ? 'link' : r.k === 'cmd' ? 'command' : r.k === 'hit' ? 'search' : r.k)
 
 export type Parsed =
@@ -76,9 +79,10 @@ export function textScore(q: string, text: string): number {
 /** Up to 10, halving every day. */
 export const recency = (at: number, now: number): number => (at > 0 ? 10 * Math.pow(0.5, Math.max(0, now - at) / 86_400_000) : 0)
 
-export interface Source { bots: OBot[]; threads: OThread[]; items: OItem[]; focusBot?: OBot; now: number; localOk?: boolean; /** The in-app Browser tab kind exists. */ web?: boolean; browser?: boolean; commands?: OCommand[]; hits?: SearchHit[]; /** Empty box: the newest coding sessions, offered as recent things. */ recent?: SearchHit[]; /** Imported Chrome bookmarks and visited pages already matched to the typed text. */ sites?: OwnerSite[] }
+export interface Source { /** Coding sessions, newest first (settled ones last): the empty box lists 12, typing matches them by title and project. */ sessions?: OSession[]; /** Full-text matches over what sessions said (the server's search). */ sessionHits?: OSession[]; bots: OBot[]; threads: OThread[]; items: OItem[]; focusBot?: OBot; now: number; localOk?: boolean; /** The in-app Browser tab kind exists. */ web?: boolean; browser?: boolean; commands?: OCommand[]; hits?: SearchHit[]; /** Empty box: the newest coding sessions, offered as recent things. */ recent?: SearchHit[]; /** Imported Chrome bookmarks and visited pages already matched to the typed text. */ sites?: OwnerSite[] }
 
-const TIE: Group[] = ['thread', 'file', 'canvas', 'bot', 'command']
+const TIE: Group[] = ['session', 'thread', 'file', 'canvas', 'bot', 'command']
+export const EMPTY_SESSIONS = 12
 const PER_GROUP = 3, PER_FILTER = 8, PER_COMMANDS = 40, CREATE_BOOST = 25
 
 /** Same matcher as the rest of the box (exact, prefix, substring), then fuzzy and keyword hits at a low score. Create commands get a boost so "new" lists them first. */
@@ -103,10 +107,11 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
     const pool: { r: Row; at: number }[] = [
       ...src.items.map((i) => ({ r: { k: 'item', i } as Row, at: i.updatedAt })),
     ].filter((x) => filter === 'all' || filter === groupOf(x.r))
-    const recent = pool.sort((a, b) => b.at - a.at).slice(0, 6).map((x) => x.r)
+    const recent = pool.sort((a, b) => b.at - a.at).slice(0, src.sessions?.length ? 3 : 6).map((x) => x.r)
+    const mine: Row[] = filter === 'all' || filter === 'session' ? (src.sessions ?? []).slice(0, EMPTY_SESSIONS).map((s) => ({ k: 'session', s })) : []
     const create = filter === 'all' || filter === 'command' ? (src.commands ?? []).filter((c) => c.create && !c.keywords?.includes('template')).slice(0, 3).map((c): Row => ({ k: 'cmd', c })) : []
-    const sessions: Row[] = filter === 'all' || filter === 'search' ? (src.recent ?? []).slice(0, 3).map((h) => ({ k: 'hit', h })) : []
-    return [...recent, ...sessions, ...create]
+    const sessions: Row[] = !mine.length && (filter === 'all' || filter === 'search') ? (src.recent ?? []).slice(0, 3).map((h) => ({ k: 'hit', h })) : []
+    return filter === 'session' ? mine : [...create, ...mine, ...recent, ...sessions] // actions first, then the 12 newest sessions (T3's empty palette)
   }
   if (p.mode === 'ask') return p.text ? ask : []
   if (p.mode === 'cmd') {
@@ -124,6 +129,7 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
     // A Bot's name also surfaces its threads and canvases, at 60%.
     const via = (id: string) => (p.mode === 'auto' ? textScore(text, botName(id)) * 0.6 : 0)
     if (p.mode !== 'path' && p.mode !== 'bot' && show('thread')) for (const t of src.threads) { const b = blank ? 1 : Math.max(textScore(text, t.title || 'Old thread'), via(t.botId)); add({ k: 'thread', t }, b ? b + recency(t.lastActivityAt, now) + (t.hot ? 15 : 0) : 0) }
+    if (p.mode === 'auto' && show('session')) for (const s of src.sessions ?? []) { const b = Math.max(textScore(text, s.title), textScore(text, s.repo) * 0.6, via(s.botId)); add({ k: 'session', s }, b ? b + recency(s.at, now) + (s.pinned ? 5 : 0) : 0) }
     for (const i of src.items) {
       if (p.mode === 'thread' || p.mode === 'bot' || !show(i.kind)) continue
       const b = blank ? 1 : Math.max(textScore(text, i.item.title), via(i.botId))
@@ -139,9 +145,11 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
   const webBot = fb?.id ?? src.bots[0]?.id
   const linkRow: Row[] = !link ? [] : link.kind === 'local' ? [{ k: 'preview', url: link.url, botId: fb?.id ?? src.bots[0]?.id ?? '' }] : [...(src.web && webBot ? [{ k: 'web', botId: webBot, url: link.url } as Row] : []), ...(src.browser && fb ? [{ k: 'browser', botId: fb.id, url: link.url } as Row] : []), { k: 'external', url: link.url }]
   // Search hits (the old ⌘K typed search over chats, files, Library, memory, tasks, routines): after the ranked rows, before Ask.
+  const known = new Set(found.flatMap((r) => (r.k === 'session' ? [r.s.id] : [])))
+  const sessionRows: Row[] = p.mode === 'auto' && (filter === 'all' || filter === 'session') ? (src.sessionHits ?? []).filter((s) => !known.has(s.id)).slice(0, filter === 'all' ? PER_GROUP : 20).map((s) => ({ k: 'session', s })) : [] // what a session said, matched by the server
   const hitRows: Row[] = p.mode === 'auto' && (filter === 'all' || filter === 'search') ? (src.hits ?? []).slice(0, filter === 'all' ? PER_GROUP : 20).map((h) => ({ k: 'hit', h })) : []
   const siteRows: Row[] = p.mode === 'auto' && src.web && webBot && (filter === 'all' || filter === 'search') ? (src.sites ?? []).slice(0, 4).map((x) => ({ k: 'site', s: x, botId: webBot })) : []
-  return [...linkRow, ...found, ...siteRows, ...hitRows, ...ask]
+  return [...linkRow, ...found, ...sessionRows, ...siteRows, ...hitRows, ...ask]
 }
 
 export const statusWord = (s: AgentStatus): string => CALLS[s] ?? CALLS.idle
@@ -150,6 +158,7 @@ export const rowLabel = (r: Row, bots: OBot[]): string => {
   switch (r.k) {
     case 'bot': return r.bot.name
     case 'thread': return r.t.title || 'Old thread'
+    case 'session': return r.s.title
     case 'item': return r.i.item.title
     case 'preview': return `Open preview: ${previewLabel(r.url)}`
     case 'web': return 'Open in Browser tab'

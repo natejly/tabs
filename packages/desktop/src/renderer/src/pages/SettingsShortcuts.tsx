@@ -5,13 +5,14 @@ import { sidebarKeyLabel } from '../lib/shortcuts'
 import { isMac, ShortcutGroups } from '../components/ShortcutList'
 import { useApp } from '../context'
 import { bindable, chordOf, conflicts, effective, LABELS, REBINDABLE, rebind, WHEN_FLAGS, whenError } from '../../../shared/keybindings'
-import { Button } from '../ui'
+import { Button, Switch } from '../ui'
 import { Sec } from './common'
 import { SettingRow } from './settingRow'
 import { ShortcutField } from './ShortcutField'
 
 /** Settings > Shortcuts: the global quick-entry shortcut and the full list. */
 export function ShortcutsPage() {
+  const { settings, patchSettings } = useApp()
   const [quick, setQuick] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => { window.desktop?.shortcuts?.getQuick().then(setQuick).catch(() => {}) }, [])
@@ -28,6 +29,9 @@ export function ShortcutsPage() {
       </SettingRow>
       {err && <div className="error-text" role="alert">{err}</div>}
       <SettingRow setting="shortcuts.sidebar-key" label="Hide the sidebar" desc={sidebarKeyLabel(isMac())} />
+      <SettingRow setting="shortcuts.recent-switcher" label="Ctrl+Tab switches by recent use" desc="Ctrl+Tab lists your tabs by last visit and stays open while Ctrl is held. Off steps through them in strip order, as Chrome does. Ctrl+Alt+Tab always shows the list.">
+        <Switch checked={settings.recentSwitcher === true} label="Ctrl+Tab switches by recent use" onChange={(v) => void patchSettings({ recentSwitcher: v })} />
+      </SettingRow>
       <RuleEditor />
       <h3 className="cheat-head" style={{ marginTop: 'var(--s-4)' }}>All shortcuts</h3>
       <ShortcutGroups />
