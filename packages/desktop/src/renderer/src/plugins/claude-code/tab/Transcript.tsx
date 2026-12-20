@@ -7,7 +7,8 @@ import { useApp } from '../../../context'
 import { capped, isEngineNote, visible } from './clean'
 import { agentCount, buildRows, foregroundWait, needsYou, reportedModels, type Row } from './model'
 import { buildTimeline, withoutWork, zenItems, type Item } from './timeline'
-import { AgentCard, AgentGroup, ApprovalRow, ChangesCard, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
+import { DiffOpen, type DiffNav } from './diffNav'
+import { AgentCard, AgentGroup, ApprovalRow, ChangesCard, relPath, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
 import { freshSeqs } from './fresh'
 import { RowSession } from './ToolThumbs'
 import { PartialRow } from './CcParts'
@@ -27,7 +28,7 @@ import { pointBefore, pointFor, rewoundRanges, runsOf, type Point } from './rewi
 
 const WINDOW = 300
 
-type RowsProps = { /** Items that arrived live: they rise in (fresh.ts). */ fresh?: ReadonlySet<number>; /** Opens the session's Diff view (the Changes card's Open diff). */ onDiff?(): void; /** Full model ids this session has seen (subagents' reported ones): pins a subagent's alias to a version. */ known?: string[]; onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Foreground agents a queued message waits behind. */ wait?: number; items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; /** "Edit from here": rewind to before an owner message and put its words back in the composer. */ onEdit?(turn: number, text: string): void; none?: string; lastSeq?: number } }
+type RowsProps = { /** Items that arrived live: they rise in (fresh.ts). */ fresh?: ReadonlySet<number>; /** Opens the session's Diff view (the Changes card's Open diff), or on a commit, turn or file. */ onDiff?(nav?: DiffNav): void; /** Full model ids this session has seen (subagents' reported ones): pins a subagent's alias to a version. */ known?: string[]; onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Foreground agents a queued message waits behind. */ wait?: number; items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; /** "Edit from here": rewind to before an owner message and put its words back in the composer. */ onEdit?(turn: number, text: string): void; none?: string; lastSeq?: number } }
 /** What closes a turn: a quiet note only when it did not finish normally, and a hover-only Rewind icon. Nothing at all when neither applies. */
 function TurnEnd({ row, rw, sessionId }: { row: Extract<Row, { kind: 'turn' }>; rw: RowsProps['rw']; sessionId?: string }) {
   const pt = rw && pointFor(row.seq, rw.points)
@@ -46,10 +47,10 @@ export function Clipped({ text, max = 4000 }: { text: string; max?: number }) {
   return <>{visible(text.slice(0, max))}{'\u2026 '}<Button size="sm" variant="ghost" className="ct-showmore" data-testid="ct-showmore" onClick={() => setAll(true)}>Show more</Button></>
 }
 /** Assistant text past the display cap: the first part as markdown, and Show all for the rest (never cut with no way to read it). */
-function LongText({ text, max = 20_000 }: { text: string; max?: number }) {
+function LongText({ text, max = 20_000, onCommit }: { text: string; max?: number; onCommit?(sha: string): void }) {
   const [all, setAll] = useState(false)
-  if (all || text.length <= max) return <PlainMarkdown text={visible(text)} />
-  return <><PlainMarkdown text={visible(text.slice(0, max))} /><Button size="sm" variant="ghost" className="ct-showmore" data-testid="ct-showmore" onClick={() => setAll(true)}>Show all ({(text.length - max).toLocaleString('en-US')} more characters)</Button></>
+  if (all || text.length <= max) return <PlainMarkdown text={visible(text)} onCommit={onCommit} />
+  return <><PlainMarkdown text={visible(text.slice(0, max))} onCommit={onCommit} /><Button size="sm" variant="ghost" className="ct-showmore" data-testid="ct-showmore" onClick={() => setAll(true)}>Show all ({(text.length - max).toLocaleString('en-US')} more characters)</Button></>
 }
 /** A held message the session ended before it could deliver: one click sends it again (a closed session wakes with it). */
 function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
@@ -73,11 +74,11 @@ function Rows(p: RowsProps) {
       case 'group': return <GroupRow key={it.seq} label={it.label} works={it.works} failed={it.failed} tone={it.tone} add={it.add} del={it.del} />
       case 'live': return <LiveRow key={it.seq} latest={it.latest} works={it.works} thought={it.thought} still={!showTools} paused={!!session.waiting} since={it.since} />
       case 'fold': return <FoldRow key={it.seq} label={it.label} calls={showTools ? it.calls : undefined}><Rows {...p} fresh={undefined} items={it.items} /></FoldRow>
-      case 'changes': return <ChangesCard key={`ch${it.seq}`} c={it.c} root={session.cwd} onDiff={p.onDiff} />
+      case 'changes': return <ChangesCard key={`ch${it.seq}`} c={it.c} seq={it.seq} root={session.cwd} onDiff={p.onDiff ? () => p.onDiff!() : undefined} />
       case 'approval': return p.cardBelow ? null : <ApprovalRow key="approval" a={it.a} />
       case 'row': {
         const b = it.row
-        return b.kind === 'text' ? <div key={b.seq} className="ct-text" data-seq={b.seq}><LongText text={b.text} />{sessionId && <ReplyButton sid={sessionId} seq={b.seq} text={b.text} />}</div>
+        return b.kind === 'text' ? <div key={b.seq} className="ct-text" data-seq={b.seq}><LongText text={b.text} onCommit={p.onDiff ? (sha) => p.onDiff!({ mode: 'commits', sha }) : undefined} />{sessionId && <ReplyButton sid={sessionId} seq={b.seq} text={b.text} />}</div>
           : b.kind === 'owner' ? <div key={b.seq} className="ct-owner">{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className={`ct-bubble${b.queued ? ' queued' : ''}${b.cmd ? ' cmd' : ''}`} {...(b.cmd ? { 'data-command': '' } : {})} {...(b.queued ? { title: 'Waiting to send', 'aria-label': 'Waiting to send' } : {})}><Clipped text={b.text} /></div><span className="ct-owner-meta">{b.queued ? (onQueued ? <span className="ct-queued-actions" role="group" aria-label="Waiting to send">{p.wait ? <span className="ct-queued-why">Waiting on {agentCount(p.wait)}</span> : null}<button type="button" className="ct-queued-act" aria-label="Edit queued message" onClick={() => onQueued(b.seq, 'edit')}>Edit</button><button type="button" className="ct-queued-act" aria-label="Remove queued message" onClick={() => onQueued(b.seq, 'remove')}>Remove</button></span> : '') : b.undelivered ? (sessionId ? <SendAgain sessionId={sessionId} text={b.text} /> : 'Not delivered') : (() => { const pt = !b.cmd && p.rw?.onEdit ? pointBefore(b.seq, p.rw.points) : undefined; return pt ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="edit-from-here" aria-label="Edit from here" title="Edit from here: rewind to before this message and edit it" onClick={() => p.rw!.onEdit!(pt.turn, b.text)} /> : '' })()}</span></div>
           : b.kind === 'typed' ? <p key={b.seq} className="ct-typed"><span className="ct-typed-meta">Typed in terminal</span> <Clipped text={b.text} /></p>
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble"><Clipped text={b.text} /></div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
@@ -96,7 +97,7 @@ function Rows(p: RowsProps) {
 }
 
 /** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, a quiet note after a stopped or failed turn. Only the latest rows are drawn; "Show earlier" adds more. */
-export function Transcript({ onQueued, events, botName, session, waitingPlan, onPlanDone, onFork, onDiff, sessionId, partial, sendNow }: { /** Opens the Diff view from a turn's Changes card; absent = no button. */ onDiff?(): void; /** Edit or Remove under a waiting message (by its log position). */ onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Held messages while a turn runs: a Send now button under them delivers them as a steer. */ sendNow?: { busy: boolean; run(): void }; events: CodeEvent[]; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** "Fork from here" on a finished turn; absent = no button. */ onFork?(turn: number): void; /** For the thumbnails of files sent with a message. */ sessionId?: string; /** The turn's text streaming in. */ partial?: string | null }) {
+export function Transcript({ onQueued, events, botName, session, waitingPlan, onPlanDone, onFork, onDiff, sessionId, partial, sendNow }: { /** Opens the Diff view from a turn's Changes card, an edit row or a commit sha; absent = no button. */ onDiff?(nav?: DiffNav): void; /** Edit or Remove under a waiting message (by its log position). */ onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Held messages while a turn runs: a Send now button under them delivers them as a steer. */ sendNow?: { busy: boolean; run(): void }; events: CodeEvent[]; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** "Fork from here" on a finished turn; absent = no button. */ onFork?(turn: number): void; /** For the thumbnails of files sent with a message. */ sessionId?: string; /** The turn's text streaming in. */ partial?: string | null }) {
   const { devMode, settings } = useApp()
   const showTools = settings.showCodeToolCalls !== false
   const shown = useMemo(() => (devMode ? events : events.filter((e) => !isEngineNote(e))), [events, devMode]) // engine plumbing notes are Dev mode only
@@ -146,7 +147,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const queuedAct = useCallback((seq: number, action: 'edit' | 'remove') => cb.current.onQueued?.(seq, action), [])
   const fork = useCallback((turn: number) => cb.current.onFork?.(turn), [])
   const name = useCallback((id: string) => cb.current.botName?.(id) ?? 'A Bot', [])
-  const diff = useCallback(() => cb.current.onDiff?.(), [])
+  const diff = useCallback((nav?: DiffNav) => cb.current.onDiff?.(nav), [])
   const ranges = useMemo(() => rewoundRanges(events), [events])
   const settledNow = session.state !== 'running' && session.state !== 'waiting' && session.state !== 'queued' // a live session between turns can be rewound too (the server closes its process first)
   const fg = foregroundWait(shown, { queued: rows.some((r) => r.kind === 'owner' && r.queued && !r.undelivered), live, open: session.live }) // foreground agents hold a queued message until they return
@@ -177,6 +178,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const hasFork = !!onFork
   const lastTurn = useMemo(() => rows.filter((r) => r.kind === 'turn').pop()?.seq, [rows])
   const rw = useMemo(() => (settledNow && (points.length || none) ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: (turn: number) => setRewindTurn({ turn }), onEdit: (turn: number, text: string) => setRewindTurn({ turn, edit: text }), ...(hasFork ? { onFork: fork } : {}), ...(none ? { none } : {}), lastSeq: lastTurn } : undefined), [settledNow, points, none, ranges, hasFork, fork, lastTurn])
+  const diffOpen = useMemo(() => (onDiff ? (path: string, seq: number) => diff({ mode: 'turn', turn: pointFor(seq, rw?.points ?? [])?.turn, path: relPath(path, session.cwd) }) : undefined), [onDiff, diff, rw, session.cwd]) // the turn is known once its rewind point is
   const cardBelow = needsYou(session) && !!approval && !!w?.approvalId
   const hasQueued = !!onQueued, hasBot = !!botName, hasDiff = !!onDiff
   const drawn = useMemo(() => runsOf(list, ranges).map((run, i) => run.rewound
@@ -188,6 +190,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
     {sessionId && <ReviewSelection root={box} sid={sessionId} mode="reply" session={session} />}
     <div className="ct-scroll" data-own-scroll ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40 }); lastTop.current = b.scrollTop; if (sessionId) keepScroll(sessionId, b.scrollTop, stick.current) }}>
       <RowSession.Provider value={sessionId}>
+      <DiffOpen.Provider value={diffOpen}>
       <div className="ct-lane" ref={lane} onClick={(e) => { const c = lane.current && collectImages(lane.current, e.target); if (c) setLb(c) }} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
         {rows.length === 0 && <p className="hint ct-empty">Nothing yet. It starts writing here.</p>}
         {all.length > list.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>Show {Math.min(WINDOW, all.length - list.length)} earlier ({(all.length - list.length).toLocaleString('en-US')} not shown)</Button></div>}
@@ -198,6 +201,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
         {rewindTurn !== null && sessionId && <RewindDialog id={sessionId} turn={rewindTurn.turn} edit={rewindTurn.edit} onClose={() => setRewindTurn(null)} onDone={() => { setRewindTurn(null); onPlanDone() }} />}
         <div ref={end} />
       </div>
+      </DiffOpen.Provider>
       </RowSession.Provider>
     </div>
     {turnRows >= 2 && <div className="ct-turnnav" role="group" aria-label="Turn navigation">
