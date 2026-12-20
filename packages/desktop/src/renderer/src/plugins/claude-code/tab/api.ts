@@ -29,7 +29,7 @@ export const tabApi = {
   question: (id: string) => req<CodeQuestionCard | null>('GET', `${B}/${encodeURIComponent(id)}/question`),
   answerQuestion: (id: string, b: CodeQuestionAnswerReq) => req<{ ok: true }>('POST', `${B}/${encodeURIComponent(id)}/question`, b),
   /** Owner only: switch the session's model and/or effort. `now` = the engine took it at once, `next-turn` = from the next turn. A 409 says the engine cannot. */
-  setModel: (id: string, b: { model?: string; effort?: string }) => req<{ applied: 'now' | 'next-turn'; model?: string; effort?: string }>('POST', `${B}/${encodeURIComponent(id)}/model`, b),
+  setModel: (id: string, b: { model?: string; effort?: string; fast?: boolean; ultrathink?: boolean }) => req<{ applied: 'now' | 'next-turn'; model?: string; effort?: string; fast?: boolean; ultrathink?: boolean }>('POST', `${B}/${encodeURIComponent(id)}/model`, b),
   /** Owner only: change the mode an owner-started session runs at (its `startMode`). */
   setMode: (id: string, mode: CodeMode) => req<{ startMode: CodeMode }>('PATCH', `${B}/${encodeURIComponent(id)}/mode`, { mode }),
   send: (id: string, text: string, steer: boolean, extras?: CodeSendExtras) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { text, ...(steer ? { steer } : {}), ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}), ...(extras?.files?.length ? { files: extras.files } : {}), ...(extras?.sessions?.length ? { sessions: extras.sessions } : {}), ...(extras?.models?.length ? { models: extras.models } : {}), ...(extras?.prs?.length ? { prs: extras.prs } : {}) }),
