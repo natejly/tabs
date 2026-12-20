@@ -6,13 +6,13 @@ export interface EngineCommand { name: string; desc: string; source: 'skill' | '
 export interface CodeCommandsRes { commands: EngineCommand[] }
 
 /** What choosing a command does. `send` hands `/<name> args` to the engine as the message, as typed. */
-export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send' | 'stop' | 'end' | 'diff' | 'files' | 'prompt' | 'gitCommit' | 'gitPr' | 'help' | 'project' | 'discard'
+export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send' | 'stop' | 'end' | 'diff' | 'files' | 'prompt' | 'gitCommit' | 'gitPr' | 'help' | 'project' | 'discard' | 'side'
 export interface CodeCommand { name: string; desc: string; arg?: string; action: CommandAction; /** For `prompt`: the natural-language instruction sent to the agent. */ prompt?: string; kind: 'boathouse' | 'engine' | 'skill' | 'command' }
 /** Where the box is: the start page (no session yet) or a running session's tab. */
 export type CommandWhere = 'start' | 'session'
 
 /** Typed words that mean another command. */
-const ALIASES: Record<string, string> = { permissions: 'mode', permission: 'mode' }
+const ALIASES: Record<string, string> = { permissions: 'mode', permission: 'mode', btw: 'side' }
 
 export const REVIEW_PROMPT = 'Review the current changes (the uncommitted diff, and this branch against its base). List bugs, risky changes and missing tests, most serious first, with file and line. Do not edit anything.'
 export const PLAN_PROMPT = 'Plan first: write a short plan and wait for my approval before you change anything.'
@@ -39,6 +39,7 @@ export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhe
     for (const c of slashFor(id)) own.push({ ...c, action: c.name === 'goal' ? 'goal' : 'send', kind: c.name === 'goal' ? 'boathouse' : 'engine' })
     own.push(
       { name: 'clear', desc: 'Clear this session\'s context and rename it; stays in this session', action: 'clear', kind: 'boathouse' },
+      { name: 'side', arg: '<question>', desc: 'Ask in a side chat that starts with this session\'s context (also /btw)', action: 'side', kind: 'boathouse' },
       { name: 'stop', desc: 'Stop the current turn', action: 'stop', kind: 'boathouse' },
       { name: 'end', desc: 'End the session (closes it; a message wakes it again)', action: 'end', kind: 'boathouse' },
       { name: 'diff', desc: 'Open the changes', action: 'diff', kind: 'boathouse' },
