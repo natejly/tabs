@@ -5,6 +5,7 @@ import { useCodeMachines } from '../useCodeMachines'
 import { CODE_ENGINE_ATTACH, CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeGoal, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { errText } from '../../../api'
+import { RunCtx } from '../../../components/Markdown'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { useApp } from '../../../context'
 import { emit, on } from '../../../lib/bus'
@@ -240,6 +241,18 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     if (dockFirst.current) { dockFirst.current = false; return }
     if (!dock) root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus() // not in a frame callback: a window that is not painting (background, occluded) holds those back and the focus lands seconds late
   }, [dock, id])
+  // "Run" on a shell block in a reply: open the dock and paste the command into its terminal (the owner's click is the go-ahead; the shell is the owner's own)
+  const runIn = useCallback((command: string) => {
+    setDock(true)
+    const paste = (tries: number) => {
+      const ta = root.current?.querySelector<HTMLTextAreaElement>('[data-testid="ct-dock-term"] .xterm-helper-textarea')
+      if (!ta) return void (tries > 0 && setTimeout(() => paste(tries - 1), 250))
+      ta.focus()
+      const dt = new DataTransfer(); dt.setData('text/plain', `${command.replace(/\n+$/, '')}\n`)
+      ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    }
+    paste(20)
+  }, [])
   const botName = useCallback((bid: string) => agents.find((a) => a.id === bid)?.name ?? 'Your Bot', [agents])
   const [partial, setPartial] = useState<string | null>(null) // the turn's text streaming in (never stored); the finished text event replaces it
   useEffect(() => {
@@ -404,6 +417,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const views = secondaryViews.filter((v) => (v.id === 'diff' && s.vcs !== 'none') || v.id === 'files' || v.id === 'terminal') // a session in the live terminal shows that terminal too // a plain folder has no diff to show // the only header buttons: everything else is said in words or with a / command
   const diffView = views.find((v) => v.id === 'diff') // a turn's Changes card opens it
   return (
+    <RunCtx.Provider value={runIn}>
     <div className="ct-frame">
       {finder && <Finder id={id} mode={finder} fromPalette={finderFromPalette} onClose={() => setFinder(null)} onPick={(path, line) => { setFinder(null); requestOpenFile(id, path, line); const v = secondaryViews.find((x) => x.id === 'files'); if (v) openView(s, v.id, v.label) }} />}
     <div className="ct" ref={root} data-esc-turn={(s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) || undefined} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
@@ -458,5 +472,6 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     {details && narrow && <div className="dp-scrim" data-esc-owner aria-hidden="true" onClick={() => setDetails(false)} />}
     {details && <DetailsPanel s={s} devMode={devMode} goal={goal} onGoal={setGoal} goalBusy={busy} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
     </div>
+    </RunCtx.Provider>
   )
 }

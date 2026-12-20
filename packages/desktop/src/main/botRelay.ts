@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
 import { app, session, webContents, type BrowserWindow } from 'electron'
 import WebSocket from 'ws'
-import { botDownloadsOf, botNotes } from './botDownloads'
+import { botActiveOf, botDownloadsOf, botNotes, cancelBotDownload } from './botDownloads'
 import { onPopupWindow } from './popups'
 import { BOT_SAFE_ID, botPartition, previewKey, type RelayReply, type RelayRequest } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
@@ -112,6 +112,9 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     revoked: (agentId, targetId, reason) => sendEv?.({ ev: 'revoked', agentId, targetId, reason }),
     sessionOf: ses,
     downloadsOf: botDownloadsOf,
+    activeDownloads: botActiveOf,
+    cancelDownload: cancelBotDownload,
+    downloadsDir: (agentId) => join(app.getPath('userData'), 'bot-downloads', agentId),
     notesOf: (agentId) => botNotes.drain(agentId),
     previewSessionOf: previewSes,
     isAppUrl: (url) => isAppPort(url, appOrigins(serverUrl())), // the relay is on the server's port, so that one covers it; in dev the renderer's dev server too

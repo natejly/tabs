@@ -1,0 +1,39 @@
+/* The bookmarks bar (BookmarksBar.tsx): Chrome's metrics, chrome-visual-091..095: 34 tall, same ground as the toolbar, no line between, 28px buttons 4px apart, 6 lead and 8 trail, pill hover of radius 14. */
+.bmbar { flex: none; height: 34px; display: flex; align-items: center; padding: 0 8px 0 6px; box-sizing: border-box; background: var(--bg); -webkit-app-region: no-drag; }
+.bmbar-items { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; }
+.bmbar-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 150px; padding: 0 6px; border: 0; border-radius: 14px; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; box-sizing: border-box; position: relative; }
+.bmbar-btn:hover, .bmbar-btn[aria-expanded="true"] { background: var(--surface-hover); }
+.bmbar-btn:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.bmbar-btn[hidden] { display: none; }
+.bmbar-ico { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; }
+.bmbar-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bmbar-more { width: 28px; padding: 0; justify-content: center; margin-left: 4px; }
+.bmbar-sep { flex: none; width: 2px; height: 16px; margin: 0 8px; border-radius: 1px; background: var(--border); }
+.bmbar-hint { padding: 0 6px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.bmbar-btn[data-drop="before"]::before { content: ''; position: absolute; left: -3px; top: 2px; bottom: 2px; width: 2px; border-radius: 1px; background: var(--info); }
+.bmbar-btn[data-drop="into"] { background: var(--glass-fill-hover); outline: 2px solid var(--info); outline-offset: -2px; }
+.bmbar-drop { flex: none; width: 2px; height: 20px; border-radius: 1px; background: var(--info); }
+.ntp { position: relative; }
+.ntp > .bmbar { position: absolute; top: 0; left: 0; right: 0; }
+
+/* The star at the right end of the address pill and its bubble (BookmarkStar.tsx). */
+.ab-star { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: -4px; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-3); cursor: pointer; }
+.ab-star:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
+.ab-star:disabled { opacity: .35; cursor: default; }
+.ab-star:focus-visible { outline: 2px solid var(--info); outline-offset: -1px; }
+.ab-star[data-on] { color: var(--info); }
+.ab-star[data-on] svg path { fill: currentColor; }
+[data-ui-layer].bm-bubble { width: 320px; padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); }
+.bm-bubble-h { margin: 0; font-size: var(--t-14, 14px); font-weight: 600; }
+.bm-bubble-f { display: flex; flex-direction: column; gap: var(--s-1); font-size: var(--t-13); color: var(--text-2); }
+.bm-bubble-act { display: flex; justify-content: flex-end; gap: var(--s-2); }
+
+/* The manager (BookmarkManager.tsx). */
+.bm-list { list-style: none; margin: var(--s-3) 0 0; padding: 0; max-height: 50vh; overflow: auto; }
+.bm-row { display: flex; align-items: center; gap: var(--s-2); min-height: 36px; padding: 0 var(--s-1); border-radius: var(--radius-sm); }
+.bm-row:hover { background: var(--glass-fill-hover); }
+.bm-row-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bm-row-sub { font-size: var(--t-13); color: var(--text-3); }
+.bm-tools { display: flex; gap: var(--s-2); align-items: center; }
+.bm-tools > :first-child { flex: 1; }
+.bm-edit { display: flex; flex-direction: column; gap: var(--s-3); }

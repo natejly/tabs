@@ -1,5 +1,5 @@
 import {
-  ACCENTS, DEFAULT_SETTINGS, SETTINGS_PAGE_LABELS, defaultsDiff, resetPatch, themeById, type Settings as SettingsT,
+  ACCENTS, DEFAULT_SETTINGS, SETTINGS_PAGE_LABELS, THEMES, defaultsDiff, modePatch, pickThemePatch, resetPatch, resolveTheme, themeById, themeMode, type ThemeMode, type Settings as SettingsT,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { api, errText } from '../api'
@@ -197,14 +197,22 @@ export function Settings() {
 function Appearance({ save }: { save: Save }) {
   const { settings } = useApp()
   // Painted from the theme data, never var(--accent): that mirrors whatever is picked and made the default swatch unidentifiable.
-  const def = themeById(themeAttrs(settings.theme).id)
+  const def = themeById(themeAttrs(settings.theme, undefined, settings).id)
   const swatch = (a: SettingsT['accent']): string => a === 'default' ? def.t.accent : ACCENTS[a as keyof typeof ACCENTS][def.base === 'dark' ? 'd' : 'l'][0]
   return (
     <>
     <Sec title="Look and feel">
-      <SettingRow setting="appearance.theme" label="Theme">
-        <Segmented<string> label="Theme" value={settings.theme} options={[...(['light', 'dark', 'midnight'] as const).map((id) => ({ value: id, label: themeById(id).label })), { value: 'system', label: 'System' }]} onChange={(v) => void save({ theme: v as SettingsT['theme'] })} />
+      <SettingRow setting="appearance.theme" label="Mode" desc="System follows the OS between your light and dark themes. Light and Dark pin one. ⌘⌥⇧A cycles the mode.">
+        <Segmented<string> label="Mode" value={themeMode(settings.theme)} options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(v) => void save(modePatch(settings, v as ThemeMode))} />
       </SettingRow>
+      {(['light', 'dark'] as const).map((b) => {
+        const list = THEMES.filter((t) => t.base === b), cur = themeById(resolveTheme({ theme: 'system', themeLight: settings.themeLight, themeDark: settings.themeDark }, b === 'dark'))
+        return (
+          <SettingRow key={b} setting={`appearance.theme-${b}`} label={b === 'light' ? 'Light theme' : 'Dark theme'} desc={b === 'light' ? 'Used in Light mode and in System mode while the OS is light.' : 'Used in Dark mode and in System mode while the OS is dark.'}>
+            <Combobox label={b === 'light' ? 'Light theme' : 'Dark theme'} value={cur.label} options={list.map((t) => t.label)} onChange={(v) => { const t = list.find((x) => x.label === v); if (t) void save(pickThemePatch(settings, t.id)) }} />
+          </SettingRow>
+        )
+      })}
       <SettingRow setting="appearance.liquid-glass" label="Liquid Glass" desc="Frosted, reflective surfaces like Messages on macOS 27.">
         <Switch checked={settings.liquidGlass !== false} label="Liquid Glass" onChange={(v) => void save({ liquidGlass: v })} />
       </SettingRow>

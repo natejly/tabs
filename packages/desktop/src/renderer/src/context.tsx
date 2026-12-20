@@ -1,6 +1,6 @@
 import { setTimeFormat } from './lib/timeFormat'
 import { refreshPending } from './lib/botApprovals'
-import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, modePatch, nextMode, themeMode, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
 import { restoreAfterFullScreen, toggleRail } from './lib/railHidden'
 import { scoped, windowAgent } from './lib/workspace'
@@ -14,7 +14,7 @@ import { api, errText, getConnection } from './api'
 import { setModelsHost } from './components/ModelSelect'
 import { emit, noteSelected, on } from './lib/bus'
 import { installKeyRules } from './lib/keyRules'
-import { chordsForMain } from '../../shared/keybindings'
+import { chordOf, chordsForMain, effective } from '../../shared/keybindings'
 import { setSearchTemplate } from '../../shared/webUrl'
 import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
@@ -241,6 +241,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const startedAt = useRef(Date.now())
   const moments = useRef(createMoments(startedAt.current))
   const settingsRef = useRef(settings)
+  const patchRef = useRef<(patch: Partial<Settings>) => Promise<void>>(async () => {}) // the ⌘⌥⇧A mode cycle runs before patchSettings is defined
   settingsRef.current = settings
   setSearchTemplate(settings.searchTemplate) // the Custom search engine's address (shared/webUrl)
   const missed = useRef(false) // an event/refetch was skipped while patching; resync once the patches settle
@@ -473,7 +474,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   toggleRef.current = toggleDevMode
   useEffect(() => {
     const off = on('toggle-dev', () => toggleRef.current())
-    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current(); else if (v === 'rail:toggle') toggleRail(true); else if (v === 'browser:window' || v === 'browser:private-window') emit('new-window', { private: v === 'browser:private-window' }); else if (v === 'history:open') emit('open-history') })
+    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current(); else if (v === 'rail:toggle') toggleRail(true); else if (v === 'browser:window' || v === 'browser:private-window') emit('new-window', { private: v === 'browser:private-window' }); else if (v === 'history:open') emit('open-history'); else if (v === 'downloads:open') emit('open-downloads'); else if (v.startsWith('bookmarks:')) { const [, act, ...u] = v.split(':'); emit('bookmarks', { act, ...(u.length ? { url: u.join(':') } : {}) }) } }) // the Bookmarks menu: bookmarks:manager, :star-front, :all, :bar, :open:<url>
     return off
   }, [])
   useEffect(() => {
@@ -481,6 +482,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && e.altKey && e.code === 'KeyD') { e.preventDefault(); toggleDevMode(); return }
+      // ⌘⌥A opens the theme picker (the palette drilled to "Theme: "), ⌘⌥⇧A cycles System / Light / Dark: T3's theme.select and mode cycle, rebindable.
+      const tc = chordOf(e, mac), tb = effective(settingsRef.current.keybindings ?? [])
+      if (tc && tc === tb.theme?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('omnibox', { query: '>Theme: ' }); return }
+      if (tc && tc === tb.thememode?.key) { e.preventDefault(); if (!e.repeat) { const s = settingsRef.current; void patchRef.current(modePatch(s, nextMode(themeMode(s.theme)))).catch(() => {}) } return }
       if ((mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && e.altKey && e.code === 'KeyN') { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('new-window', { private: e.shiftKey }); return } // ⌘⌥N a new window, ⌘⌥⇧N a private one
       // ⌘W / ⌘T / ⌘N work from anywhere, editors included (no editor binds them). ⌘W's order is in lib/closeKey.ts.
       if (isCloseKey(e, mac)) { e.preventDefault(); if (!e.repeat && !dismissLayer()) emit('close-focus', { web: inWebTab(e.target) }); return }
@@ -583,6 +588,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!--patching.current && missed.current) { missed.current = false; void refreshSettings().catch(() => {}) }
     }
   }, [refreshSettings])
+  patchRef.current = patchSettings
 
   const openTab = useCallback<AppState['openTab']>((item, agentId, opts) => {
     const id = agentId ?? selectedIdRef.current ?? (agentsRef.current.find((a) => a.isMain) ?? agentsRef.current[0])?.id
