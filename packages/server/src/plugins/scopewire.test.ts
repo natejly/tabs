@@ -143,3 +143,15 @@ test('startJobs on a view still runs jobs (array cache)', async () => {
     assert.equal(ctx.plugins.get('spy')!.jobs, ctx.plugins.get('spy')!.jobs)
   } finally { cleanup() }
 })
+
+test('scopeCtx: agents.setMode and grantTool are guarded like agents.update', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const seen: string[] = []
+    const s = scopeCtx(ctx, { id: 'x', name: 'X', description: 'd', version: '1' } as unknown as PluginManifest, (_p, k) => void seen.push(k))
+    const id = ctx.agents.ensureMain().id
+    s.agents.grantTool(id, 'x')
+    s.agents.setMode(id, 'outbound', 'blocked')
+    assert.deepEqual(seen, ['agents.allowTools', 'agents.approvalModes'])
+  } finally { cleanup() }
+})

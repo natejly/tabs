@@ -6,7 +6,7 @@ import { McpServer as SdkServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
 import { goodFolder } from './fixtures/pkg/zip.js'
-import { hookLimits, hashTools, listTools, limits, servers, connectClient, type McpTool } from './plugins/mcp/servers.js'
+import { netGuard, hookLimits, hashTools, listTools, limits, servers, connectClient, type McpTool } from './plugins/mcp/servers.js'
 import { install, setOff, stage } from './plugins/packages/store.js'
 import { fromFolder, validate } from './plugins/packages/validate.js'
 import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'
@@ -37,6 +37,7 @@ async function fakeMcp(tools: FakeTool[]) {
   return { url, calls, close: () => new Promise<void>((r) => (server.closeAllConnections(), server.close(() => r()))) }
 }
 
+netGuard.publicOnly = false
 const cleanups: (() => unknown)[] = []
 afterEach(async () => { hookLimits.defaultMs = 10_000; limits.connectMs = 10_000; for (const c of cleanups.splice(0)) await c() })
 
