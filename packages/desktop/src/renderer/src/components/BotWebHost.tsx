@@ -10,6 +10,7 @@ import { PickOverlay } from './PickOverlay'
 import { setPageContext } from '../lib/pageContext'
 import { emit } from '../lib/bus'
 import type { PickedElement } from '../../../shared/pickElement'
+import type { Annotated } from './PickOverlay'
 import { sameBox, type Box } from '../lib/viewBounds'
 import { addBotWeb, botWebLayer, clearBotWebPresence, botWebSlot, subscribeBotWebSlots, hasBotWeb, inLayer, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, setBotWebPicking, useBotWeb, type BotWebEntry } from '../lib/botWeb'
 import { botStyleOf } from '../lib/botColor'
@@ -88,9 +89,12 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
   useEffect(() => { if (last.current !== at) { last.current = at; setBotWebPicking(e.key, false) } }, [at, e.key]) // a navigation ends it
   useEffect(() => { if (!box) setBotWebPicking(e.key, false) }, [!box, e.key]) // eslint-disable-line react-hooks/exhaustive-deps -- parked or closed pane
   const stopPick = useCallback(() => setBotWebPicking(e.key, false), [e.key])
-  const picked = (el: PickedElement) => {
+  const picked = (el: PickedElement) => annotated({ annotation: { note: '', regions: [], marks: [], more: [] }, element: el })
+  const annotated = (a: Annotated) => {
     setBotWebPicking(e.key, false)
-    setPageContext(e.agentId, { title: el.title || webLabel(el.url), url: el.url, element: el, note: 'Only the element you pointed at is attached.' })
+    const el = a.element, url = el?.url ?? at ?? ''
+    setPageContext(e.agentId, { title: el?.title || webLabel(url), url, ...(el ? { element: el } : {}), ...(a.annotation.more.length || a.annotation.regions.length || a.annotation.marks.length || a.annotation.note ? { annotation: a.annotation } : {}), note: 'Only what you marked on the page is attached.' })
+    if (a.shot) emit('composer-add-image', { agentId: e.agentId, image: a.shot })
     if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
     select(e.agentId); emit('focus-composer', { at: Date.now() })
   }
@@ -102,7 +106,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
       ...(box && mine ? {} : { inert: '' }),
     })}
     {box && <Overlay e={e} box={box} />}
-    {pickOn && box && e.wc !== undefined && <div className="bw-pick" style={{ left: box.left, top: box.top, width: box.width, height: box.height }}><PickOverlay guestId={e.wc} onPick={picked} onCancel={stopPick} /></div>}
+    {pickOn && box && e.wc !== undefined && <div className="bw-pick" style={{ left: box.left, top: box.top, width: box.width, height: box.height }}><PickOverlay guestId={e.wc} onPick={picked} onAnnotate={annotated} onCancel={stopPick} /></div>}
   </>
 }
 

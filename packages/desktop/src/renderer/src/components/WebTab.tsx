@@ -35,6 +35,8 @@ import { setWebBar, webMoreItems, type WebBar } from '../lib/webBar'
 import { crashPlan, setTabLive } from '../lib/tabLive'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
 import type { PickedElement } from '../../../shared/pickElement'
+import type { Annotation } from '../../../shared/annotate'
+import type { ImageInput } from '@boathouse/protocol'
 import { Favicon } from './Favicon'
 import { isPinned, leavesSite, patchPin, pinnedSites, usePinnedSites } from '../lib/pinnedSites'
 import { lastBotId } from '../lib/pinnedWorkspace'
@@ -378,10 +380,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [picking, setPicking] = useState(false)
   const stopPick = useCallback(() => setPicking(false), [])
   useEffect(() => { if (!focused || loading || fail) setPicking(false) }, [focused, loading, fail, url])
-  const picked = async (picked0: PickedElement) => {
+  const picked = async (picked0?: PickedElement, ann?: Annotation, shot?: ImageInput) => {
     setPicking(false)
-    const el: PickedElement = fsrc ? { ...picked0, url: fileAddr, file: filePathOf(fsrc) } : picked0 // a file page: the element names its file (set here, never taken from the page)
-    if (fsrc?.kind === 'path' && fsrc.sessionId) { // the file belongs to a Claude Code session: file, selector and element go into its composer
+    const el: PickedElement | undefined = picked0 && fsrc ? { ...picked0, url: fileAddr, file: filePathOf(fsrc) } : picked0 // a file page: the element names its file (set here, never taken from the page)
+    if (el && !ann && fsrc?.kind === 'path' && fsrc.sessionId) { // the file belongs to a Claude Code session: file, selector and element go into its composer
       const sid = fsrc.sessionId, text = codeContext(el, el.file!), key = sessionDraftKey(sid), cur = getDraft(key)
       setDraft(key, cur ? `${cur}\n\n${text}` : text)
       openItem(itemFor({ type: 'code', id: sid, title: 'Coding session' }, tab.botId)); select(tab.botId)
@@ -390,8 +392,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       return
     }
     if (!bot) return
-    if (!(await attachPage(bot.id, tab.id, el))) { toast('This page could not be attached'); return }
-    if (!pageContextOf(bot.id)?.element) toast('The page changed, so the element was not attached')
+    if (!(await attachPage(bot.id, tab.id, el, ann))) { toast('This page could not be attached'); return }
+    if (el && !pageContextOf(bot.id)?.element) toast('The page changed, so the element was not attached')
+    if (shot) emit('composer-add-image', { agentId: bot.id, image: shot })
     rememberWebBot(bot.id)
     if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
     select(bot.id); emit('focus-composer', { at: Date.now() })
@@ -537,7 +540,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         {(!fsrc || fileUrl) && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
         {bubble && <div className={`web-bubble${dodge ? ' right' : ''}`} role="status" onMouseEnter={() => setDodge((d) => !d)}>{bubble}</div>}
         {source !== null && <pre className="viewer-source web-source" aria-label="Source" tabIndex={0}>{source}</pre>}
-        {picking && gid !== null && <PickOverlay guestId={gid} onPick={(e) => void picked(e)} onCancel={stopPick} />}
+        {picking && gid !== null && <PickOverlay guestId={gid} onPick={(e) => void picked(e)} onAnnotate={(a) => void picked(a.element, a.annotation, a.shot)} onCancel={stopPick} />}
         {pick && !driverId && wv.current && (() => { const b = wv.current!.getBoundingClientRect(); return <ContextMenu x={b.left + pick.field.x} y={b.top + pick.field.y + 4} onClose={() => closePick2()} items={pick.accounts.map((a) => ({ label: a.username ? `${a.username} \u00b7 ${a.host}` : a.host, icon: 'key' as const, onSelect: () => void fillLogin(a) }))} /> })()}
         {fail && <div className="web-fail" role="alert"><strong>{failMore?.host ? `${failMore.host} didn't load` : 'This page did not load'}</strong><span className="hint">{fail}</span>{failMore?.code && <code className="hint">{failMore.code}</code>}<Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
       </div>

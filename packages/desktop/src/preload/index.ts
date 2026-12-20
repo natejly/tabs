@@ -76,6 +76,7 @@ const api: DesktopApi = {
     pinned: (guestId, home) => ipcRenderer.invoke('desktop:webPinned', guestId, home),
     pageText: (guestId) => ipcRenderer.invoke('desktop:webPageText', guestId),
     pick: (guestId, x, y, commit) => ipcRenderer.invoke('desktop:webPick', guestId, x, y, commit),
+    shot: (guestId, x, y, w, h) => ipcRenderer.invoke('desktop:webShot', guestId, x, y, w, h),
     pickWheel: (guestId, x, y, dx, dy) => void ipcRenderer.invoke('desktop:webPickWheel', guestId, x, y, dx, dy),
     onPermission: (cb) => sub('web:permission', cb),
     onPermissionEnd: (cb) => sub('web:permission-end', cb),
