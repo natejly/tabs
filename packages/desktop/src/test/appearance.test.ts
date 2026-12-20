@@ -46,7 +46,10 @@ test('html gets the base as data-theme and the exact id; Midnight is a dark base
   assert.deepEqual(themeAttrs('dark'), { theme: 'dark', id: 'dark' })
   assert.deepEqual(themeAttrs('light'), { theme: 'light', id: 'light' })
   assert.deepEqual(themeAttrs('midnight'), { theme: 'dark', id: 'midnight' }) // data-theme stays dark so every dark rule applies
-  assert.deepEqual(themeAttrs('nord' as never), { theme: 'dark', id: 'dark' }) // a stale value paints dark
+  assert.deepEqual(themeAttrs('nord'), { theme: 'dark', id: 'nord' })
+  assert.deepEqual(themeAttrs('neon'), { theme: 'dark', id: 'dark' }) // a stale value paints dark
+  assert.deepEqual(themeAttrs('system', true, { themeLight: 'cream', themeDark: 'ocean-dark' }), { theme: 'dark', id: 'ocean-dark' }) // System follows the OS into the dark pick
+  assert.deepEqual(themeAttrs('system', false, { themeLight: 'cream', themeDark: 'ocean-dark' }), { theme: 'light', id: 'cream' })
 })
 
 test('frame and selected-row tints: neutral graphite dark, unchanged light', () => {
