@@ -459,6 +459,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/repos/:id/folders/scan': 'owner',
   'POST /api/claude-code/repos/:id/init': 'owner',
   'POST /api/claude-code/repos/:id/layout/approve': 'owner',
+  'POST /api/claude-code/repos/:id/scripts/approve': 'owner',
   'POST /api/claude-code/repos/:id/publish': 'owner',
   'POST /api/claude-code/repos/clone': 'owner',
   'POST /api/claude-code/repos/clones/:id/cancel': 'owner',
