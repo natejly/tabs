@@ -5,6 +5,7 @@ import { fixIt, permissionRows, personOptions, type ImsgPermissions, type PermRo
 import { Banner, Combobox, Field, Switch, Button } from '../../ui'
 import { Icon } from '../../components/icons'
 import { Sec } from '../../pages/common'
+import { t } from '../../../../shared/i18n'
 
 const DOT = { ok: 'ok', missing: 'bad', unknown: 'warn', unavailable: 'idle' } as const
 const STATE_LABEL = { ok: 'Allowed', missing: 'Not allowed yet', unknown: 'Not checked yet', unavailable: 'Unavailable' } as const
@@ -19,7 +20,7 @@ function PermissionRow({ row, hostApp }: { row: PermRow; hostApp?: string }) {
         <span className="hint">{row.required}</span>
         <span className="hint" role="status">{STATE_LABEL[row.state]}</span>
       </span>
-      {row.state === 'unknown' && row.key === 'automation' && <span className="hint">Checked the first time a text is sent, or when you press Check again.</span>}
+      {row.state === 'unknown' && row.key === 'automation' && <span className="hint">{t('Checked the first time a text is sent, or when you press Check again.')}</span>}
       {fix && (
         <div className="card imsg-fix" role="group" aria-label={`Fix ${row.label}`}>
           <p className="hint">{fix.steps}</p>
@@ -49,16 +50,16 @@ function AddRecipient({ onAdded }: { onAdded(): void }) {
   return (
     <div className="imsg-add stack">
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <Field label="Person">{(id) => <Combobox id={id} label="Person" value={name} options={opts.map((o) => o.label)} onChange={(v) => { setName(v); setHandle('') }} />}</Field>
+      <Field label={t('Person')}>{(id) => <Combobox id={id} label={t('Person')} value={name} options={opts.map((o) => o.label)} onChange={(v) => { setName(v); setHandle('') }} />}</Field>
       {handles.length > 1 && (
-        <Field label="Number or email">{(id) => (
+        <Field label={t('Number or email')}>{(id) => (
           <select id={id} className="select" value={handle} onChange={(e) => setHandle(e.target.value)}>
-            <option value="">Pick one…</option>
+            <option value="">{t('Pick one…')}</option>
             {handles.map((h) => <option key={h} value={h}>{h}</option>)}
           </select>
         )}</Field>
       )}
-      <div><Button type="button" disabled={!person || !chosen || busy} loading={busy} onClick={() => void add()} variant="primary">Add</Button></div>
+      <div><Button type="button" disabled={!person || !chosen || busy} loading={busy} onClick={() => void add()} variant="primary">{t('Add')}</Button></div>
     </div>
   )
 }
@@ -85,31 +86,31 @@ export function MessagesView(_: { plugin: AppRow }) {
 
   return (
     <>
-      <Sec title="Permissions">
+      <Sec title={t('Permissions')}>
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-        {perm && !available && <div className="card imsg-off"><strong>Needs Tabs running on your Mac</strong>{perm.hint && <span className="hint">{perm.hint}</span>}</div>}
+        {perm && !available && <div className="card imsg-off"><strong>{t('Needs Tabs running on your Mac')}</strong>{perm.hint && <span className="hint">{perm.hint}</span>}</div>}
         {perm && (
-          <ul className={`list${available ? '' : ' imsg-greyed'}`} aria-label="Permission status">
+          <ul className={`list${available ? '' : ' imsg-greyed'}`} aria-label={t('Permission status')}>
             {rows.map((r) => <PermissionRow key={r.key} row={r} hostApp={perm.status?.hostApp} />)}
           </ul>
         )}
         <div className="row gap">
-          <Button type="button" disabled={busy || !available} loading={busy} onClick={() => void guard(async () => setPerm(await api.imessageCheck()))}>Check again</Button>
-          <span className="hint">Reading is local: texts reach the server only as results to Bots you enabled.</span>
+          <Button type="button" disabled={busy || !available} loading={busy} onClick={() => void guard(async () => setPerm(await api.imessageCheck()))}>{t('Check again')}</Button>
+          <span className="hint">{t('Reading is local: texts reach the server only as results to Bots you enabled.')}</span>
         </div>
       </Sec>
 
-      <Sec title="Allowed recipients">
-        <p className="hint">A Bot can only text people on this list.</p>
-        {recips.length === 0 ? <p className="hint">Nobody yet.</p> : (
+      <Sec title={t('Allowed recipients')}>
+        <p className="hint">{t('A Bot can only text people on this list.')}</p>
+        {recips.length === 0 ? <p className="hint">{t('Nobody yet.')}</p> : (
           <ul className="list">
             {recips.map((r) => (
               <li key={r.id}>
                 <span className="imsg-name stack"><strong className="truncate">{r.label}</strong><span className="hint mono truncate">{r.handle}</span></span>
                 <span className="stack imsg-free">
-                  <span className="row gap"><span>Send without asking</span>
+                  <span className="row gap"><span>{t('Send without asking')}</span>
                     <Switch label={`Send without asking to ${r.label}`} checked={r.withoutAsking} disabled={busy} onChange={(v) => void guard(async () => { await api.updateImessageRecipient(r.id, { withoutAsking: v }); loadRecips() })} /></span>
-                  <span className="hint">Texts still wait 90 seconds so you can cancel.</span>
+                  <span className="hint">{t('Texts still wait 90 seconds so you can cancel.')}</span>
                 </span>
                 <Button type="button" aria-label={`Remove ${r.label}`} disabled={busy} onClick={() => void guard(async () => { await api.deleteImessageRecipient(r.id); loadRecips() })} variant="ghost" size="sm"><Icon name="trash" size={14} /></Button>
               </li>
@@ -118,7 +119,7 @@ export function MessagesView(_: { plugin: AppRow }) {
         )}
         {adding
           ? <AddRecipient onAdded={() => { setAdding(false); loadRecips() }} />
-          : <div><Button type="button" disabled={!available} onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add</Button></div>}
+          : <div><Button type="button" disabled={!available} onClick={() => setAdding(true)}><Icon name="plus" size={14} /> {t('Add')}</Button></div>}
       </Sec>
     </>
   )

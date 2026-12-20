@@ -6,7 +6,7 @@ import { exchangeStatus, filterExchanges, mutedFor } from '../lib/exchanges'
 import { formatRelative } from '../lib/format'
 import { Avatar, EmptyState, useNow, Button, Select } from '../ui'
 import { Icon } from './icons'
-import { t } from '../../../shared/i18n'
+import { t, tn, localeTag } from '../../../shared/i18n'
 
 /**
  * Every Bot-to-Bot message, newest first, live. With `crewId`: only those involving the crew's members or addressed to the crew
@@ -34,7 +34,7 @@ export function BotMessages({ crewId }: { crewId?: string }) {
     <div className="bm">
       <div className="bm-toolbar">
         <Select label={t('Bot')} className="inline" value={botId} onChange={setBotId} options={[{ value: '', label: t('All Bots') }, ...bots.map((a) => ({ value: a.id, label: a.name }))]} />
-        <span className="hint">{t('{length} message{v1}', { length: rows.length, v1: rows.length === 1 ? '' : 's' })}</span>
+        <span className="hint">{tn(rows.length, '{n} message', '{n} messages')}</span>
       </div>
       {err && <div className="error-text" role="alert">{err}</div>}
       {pairs.length > 0 && (
@@ -69,7 +69,7 @@ function Row({ x, open, toggle, now, avatar, who }: {
   return (
     <li className={`bm-row${open ? ' open' : ''}`}>
       <button type="button" className="bm-main" aria-expanded={open} onClick={toggle}>
-        <span className="bm-time hint tnum" title={new Date(x.at).toLocaleString()}>{formatRelative(x.at, now)}</span>
+        <span className="bm-time hint tnum" title={new Date(x.at).toLocaleString(localeTag())}>{formatRelative(x.at, now)}</span>
         <span className="bm-pair">{avatar(x.from)}<span className="truncate">{who(x.from)?.name ?? t('Deleted Bot')}</span><Icon name="chevron" size={11} />{avatar(x.to)}<span className="truncate">{to?.name ?? t('Deleted Bot')}</span></span>
         <span className={`bm-text${open ? '' : ' truncate'}`}>{x.text}</span>
         <span className="bm-meta">

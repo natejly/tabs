@@ -2,6 +2,7 @@ import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { useGlass } from '../lib/glass'
 import { railHidden, railSheet, setRailHidden, useRailHidden } from '../lib/railHidden'
 import { applyRailWidth, clampRail, currentRailWidth, dragRail, loadRailWidth, railMax, railMin, saveRailWidth } from '../lib/railWidth'
+import { t } from '../../../shared/i18n'
 import './rail-resize.css'
 
 /** The sidebar's drag handle (rendered inside .rail). Drag to resize; drag past the minimum to hide; double-click or Home resets; arrows step 16 px (Shift 64). */
@@ -35,7 +36,7 @@ export function RailResizer() {
     e.preventDefault()
   }
   return (
-    <div ref={rail} className="rail-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabIndex={0}
+    <div ref={rail} className="rail-resizer" role="separator" aria-orientation="vertical" aria-label={t('Resize sidebar')} tabIndex={0}
       aria-valuenow={Math.round(live())} aria-valuemin={railMin(glass)} aria-valuemax={railMax(glass)}
       onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onDoubleClick={() => set(null)} onKeyDown={key} />
   )
@@ -47,7 +48,7 @@ export function RailEdge() {
   const x0 = useRef<number | null>(null)
   if (!hidden) return null
   return (
-    <div className="rail-edge" role="button" tabIndex={-1} aria-label="Show sidebar" title="Show sidebar"
+    <div className="rail-edge" role="button" tabIndex={-1} aria-label={t('Show sidebar')} title={t('Show sidebar')}
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); x0.current = e.clientX }}
       onPointerMove={(e) => { if (x0.current !== null && e.buttons === 1 && e.clientX - x0.current > 24) { x0.current = null; setRailHidden(false, true) } }}
       onPointerUp={() => { if (x0.current !== null && railHidden()) setRailHidden(false, true); x0.current = null }} />

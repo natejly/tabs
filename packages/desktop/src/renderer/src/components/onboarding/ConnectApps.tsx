@@ -7,6 +7,7 @@ import { pillOf } from '../../lib/apps'
 import { Card } from '../../pages/Apps'
 import { Button } from '../../ui'
 import { connectableApps } from './appsList'
+import { t } from '../../../../shared/i18n'
 
 /** Step 4: the same app cards as Apps, each with its state and its one Connect button. Nothing is required; "Do this later" moves on. */
 export function ConnectApps({ onNext, onLater, onOpenApp }: { onNext(): void; onLater(): void; /** An app whose connect flow lives on its own page: leave the wizard for it (Resume setup comes back). */ onOpenApp(id: string): void }) {
@@ -16,8 +17,8 @@ export function ConnectApps({ onNext, onLater, onOpenApp }: { onNext(): void; on
   const any = rows?.some((r) => r.state === 'ready') ?? false
   return (
     <div className="setup-col" style={{ width: 640 }}>
-      <div className="setup-title"><h1>Connect your apps</h1><p>Optional. Connect what you want Bots to use now. When something later needs an app, your Bot asks and shows a Connect button.</p></div>
-      {rows === null ? <p className="setup-note" role="status">Looking for apps...</p> : rows.length === 0 ? <p className="setup-note" role="status">Nothing to connect right now. You can add apps later in Settings, Connections.</p> : (
+      <div className="setup-title"><h1>{t('Connect your apps')}</h1><p>{t('Optional. Connect what you want Bots to use now. When something later needs an app, your Bot asks and shows a Connect button.')}</p></div>
+      {rows === null ? <p className="setup-note" role="status">{t('Looking for apps...')}</p> : rows.length === 0 ? <p className="setup-note" role="status">{t('Nothing to connect right now. You can add apps later in Settings, Connections.')}</p> : (
         <div className="app-grid" data-testid="setup-apps">
           {rows.map((r) => {
             const p = pillOf(r)
@@ -27,8 +28,8 @@ export function ConnectApps({ onNext, onLater, onOpenApp }: { onNext(): void; on
         </div>
       )}
       <div className="setup-nav">
-        <Button variant="ghost" className="setup-quiet" onClick={onLater}>Do this later</Button>
-        <Button variant="primary" className="setup-primary" onClick={onNext}>{any ? 'Continue' : 'Continue without apps'}</Button>
+        <Button variant="ghost" className="setup-quiet" onClick={onLater}>{t('Do this later')}</Button>
+        <Button variant="primary" className="setup-primary" onClick={onNext}>{any ? t('Continue') : t('Continue without apps')}</Button>
       </div>
     </div>
   )
