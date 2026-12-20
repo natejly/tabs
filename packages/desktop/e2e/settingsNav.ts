@@ -3,7 +3,7 @@ import { resolvePage, type SettingsPage } from '../src/renderer/src/lib/nav'
 
 /** Tab labels, mirroring CORE_PAGES in pages/Settings.tsx (src/test/settingsNavHelper.test.ts keeps the two equal). */
 export const PAGE_LABELS: Record<SettingsPage, string> = {
-  general: 'General', backends: 'Serving', models: 'Models', safety: 'Safety', connections: 'Connections', shortcuts: 'Shortcuts', advanced: 'Advanced',
+  general: 'General', appearance: 'Appearance', chat: 'Chat', backends: 'Serving', models: 'Models', safety: 'Safety', connections: 'Connections', shortcuts: 'Keybindings', advanced: 'Advanced', labs: 'Labs', about: 'About',
   'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & Macs', 'advanced/server': 'Server & logs',
 }
 /** Page ids removed from lib/nav.ts ALIASES (nothing in the app sends them now); specs still say them. Ids that moved onto the Bot are in BOT_IDS. */
@@ -11,7 +11,7 @@ const LEGACY_IDS: Record<string, SettingsPage> = {
   autonomy: 'safety', approvals: 'safety', 'approvals&privacy': 'safety', approvalsprivacy: 'safety', privacyapprovals: 'safety', apps: 'connections', plugins: 'connections', devices: 'connections', providers: 'models', modelsaccounts: 'models',
   system: 'advanced/server', server: 'advanced/server', computer: 'advanced/engines', computers: 'advanced/engines', enginesplugins: 'advanced/engines', 'engines&plugins': 'advanced/engines',
   context: 'advanced/tuning', limits: 'advanced/tuning', crew: 'advanced/tuning', 'advanced/context': 'advanced/tuning', 'advanced/loop': 'advanced/tuning',
-  appearance: 'general', notifications: 'connections', 'advanced/voice': 'advanced/engines', loop: 'advanced/server', rawhealth: 'advanced/server', looplog: 'advanced/server', logs: 'advanced/server',
+  notifications: 'connections', 'advanced/voice': 'advanced/engines', loop: 'advanced/server', rawhealth: 'advanced/server', looplog: 'advanced/server', logs: 'advanced/server',
 }
 /** Settings that live on the Bot now: the Bot editor tab to open instead. */
 export const BOT_IDS: Record<string, string> = { bots: 'routines', routines: 'routines', tasks: 'routines', checkins: 'routines', briefings: 'routines', memory: 'memory', memoryfiles: 'memory' }
@@ -53,9 +53,9 @@ export async function openUsage(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'See usage' }).click()
 }
 
-/** Turn Dev mode on (its switch is on General), leaving Settings open on that page. */
+/** Turn Dev mode on (its switch is on Labs), leaving Settings open on that page. */
 export async function enableDevMode(page: Page): Promise<void> {
-  await openSettingsPage(page, 'General')
+  await openSettingsPage(page, 'Labs')
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if ((await dev.getAttribute('aria-checked')) !== 'true') await dev.click()
 }
