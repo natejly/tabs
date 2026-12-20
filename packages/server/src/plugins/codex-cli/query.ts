@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { launchOf } from '../claude-code/enginelaunch.js'
+import { launchOfAsync } from '../claude-code/enginelaunch.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -336,7 +336,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       if (closed) return void dropRemoteTmp(ctx, away, tmp)
       srv = await startRemoteEngine(ctx, rec, { command: 'codex', args: appServerArgs(!useGlobal), cwd, env: remoteEnv(codexEnv, d), ...(options.stderr ? { onStderr: options.stderr } : {}) })
     } else {
-      const ln = launchOf(ctx, rec) // the owner's CLI path, environment and arguments for Codex and this account
+      const ln = await launchOfAsync(ctx, rec) // the owner's CLI path, environment and arguments for Codex and this account
       const bin = ln.bin ?? deps.resolve()
       if (!bin) throw new Error(NOT_INSTALLED)
       tmp = path.join(ctx.cfg.dataRoot, 'codex-tmp', rec.id) // private to this session, deleted with it

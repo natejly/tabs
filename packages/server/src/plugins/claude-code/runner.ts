@@ -43,8 +43,9 @@ import { outputTail } from './outputtail.js'
 import { save, saveWith } from './save.js'
 import { followWorktree } from './followwt.js'
 import { contractFor, resolveShip } from './ship.js'
+import { balanced } from './balance.js'
 import { mem } from './memory.js'
-import { claudeExtraArgs, launchOf, type Launch } from './enginelaunch.js'
+import { claudeExtraArgs, launchOf, RefsNeeded, warmLaunch, type Launch } from './enginelaunch.js'
 import { canUseToolFor } from './perms.js'
 import { sessionGhToken } from './ghacct.js'
 import { remoteServers } from './remotebrowser.js'
@@ -1295,7 +1296,10 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   // The session's engine account: built from the record only. A removed account fails the start (never another account).
   try { const pe = remote ? undefined : profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let launch: Launch = { env: {}, args: [] } // the owner's environment, arguments and CLI path for this engine and account (enginelaunch.ts)
-  try { if (!remote) { launch = launchOf(ctx, s); Object.assign(sdkEnv, launch.env) } } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  try { if (!remote) { launch = launchOf(ctx, s); Object.assign(sdkEnv, launch.env) } } catch (e) {
+    if (e instanceof RefsNeeded) { void warmLaunch(ctx, s).then(() => spawn(ctx, s, first, addDirs, by, extra, carried, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a secret-provider reference: read it, then start again
+    return failNow(ctx, s, errMsg(e))
+  }
   if (!remote) { const gt = sessionGhToken(ctx, s.repoId); if (gt) sdkEnv.GH_TOKEN = gt } // the repo's chosen GitHub login (ghacct.ts), when the owner set one
   let cli: string | undefined
   if (!eng && !remote) try { cli = launch.bin ?? env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
@@ -1684,6 +1688,7 @@ function startsAway(ctx: Ctx, o: { machineId?: string; repoId: string; scratch?:
   } catch { return false } // the real resolution below says why
 }
 async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: string): Promise<Rec> {
+  { const r0 = !o.machineId && !o.resume && !o.scratch && !o.delegatedBy ? repoOf(ctx, o.repoId) : undefined; const pick = r0 ? balanced(ctx, r0) : undefined; if (pick) { o = { ...o, repoId: pick.repo.id, machineId: pick.machineId }; ctx.audit.log('claude_code_load_balanced', o.agentId, { repo: pick.repo.label, machine: pick.machineId }) } } // Settings > Devices > Load balancing (balance.ts)
   const engine = o.engine ?? pickEngine(ctx, o.agentId, { remote: startsAway(ctx, o) }) // throws when the chosen engine is not available (on another computer: when its plugin is off)
   const autoCompactAt = ctx.settings.get().codeAutoCompact || undefined // the owner's auto-compact threshold, unless the start named its own
   let start: ReturnType<typeof startModel>

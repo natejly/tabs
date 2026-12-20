@@ -4,11 +4,12 @@ import { test } from 'node:test'
 import { createApp } from '../../http.js'
 import { open } from '../../secrets.js'
 import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
-import { passes, putHookConfig, render, signatureOk, listDeliveries } from './hookrules.js'
+import { getPaths, neutralize, passes, putHookConfig, render, replayHeld, signatureOk, listDeliveries } from './hookrules.js'
 
 test('render, filters and signature are exact', () => {
   const root = { body: { a: { b: 'x' }, n: 2 }, headers: { 'x-ev': 'push' } }
-  assert.equal(render('{{body.a.b}}/{{headers.x-ev}}/{{body.n}}/{{body.nope}}', root), 'x/push/2/')
+  // Changed on purpose (P76 rest): values are now wrapped in a nonce tag and neutralized, so the old plain output no longer holds.
+  assert.equal(render('{{body.a.b}}/{{headers.x-ev}}/{{body.n}}/{{body.nope}}', root, 'n1'), '<webhook-data-n1>x</webhook-data-n1>/<webhook-data-n1>push</webhook-data-n1>/<webhook-data-n1>2</webhook-data-n1>/')
   assert.ok(passes([{ path: 'headers.x-ev', op: 'eq', value: 'push' }, { path: 'body.a.b', op: 'contains', value: 'x' }], root))
   assert.ok(!passes([{ path: 'body.n', op: 'ne', value: '2' }], root))
   const sig = crypto.createHmac('sha256', 's').update('hi').digest('hex')
@@ -32,9 +33,35 @@ test('webhook: bad signature 401, filter and duplicate skipped, template reaches
     assert.equal((await post('{"ref":"main"}', { 'x-ev': 'push', 'x-id': '1' })).status, 202)
     assert.deepEqual(await (await post('{"ref":"main"}', { 'x-ev': 'push', 'x-id': '1' })).json(), { ok: true, skipped: 'duplicate' })
     await waitFor(() => claude.calls.length === 1)
-    assert.match(JSON.stringify(claude.calls[0]), /pushed main/)
+    assert.match(JSON.stringify(claude.calls[0]), /pushed <webhook-data-[0-9a-f]+>main</)
     const log = listDeliveries(ctx, r.id)
-    assert.deepEqual(log.map((d) => d.outcome), ['duplicate', 'accepted', 'filtered', 'bad_signature'])
+    assert.deepEqual(log.map((d) => d.outcome), ['duplicate', 'accepted', 'filtered', 'rejected_signature'])
     assert.ok(!('authorization' in log[0]!.headers) && !('x-hub-signature-256' in log[0]!.headers))
+  } finally { cleanup() }
+})
+
+test('neutralize, wildcard paths, new filter ops, base64 and prefixed signatures', () => {
+  assert.equal(neutralize('$skill @bob\n/run'), '$\u200bskill @\u200bbob\n/\u200brun')
+  assert.equal(render('{{body}}', { body: { t: '<webhook-data-x>' } }, 'n').includes('<webhook-data-x>'), false)
+  const root = { body: { items: [{ n: 'a' }, { n: 'b' }], ref: 'refs/heads/main' }, headers: {}, query: { q: '1' } }
+  assert.deepEqual(getPaths(root, 'body.items[].n'), ['a', 'b'])
+  assert.ok(passes([{ path: 'body.items[].n', op: 'eq', value: 'b' }, { path: 'body.ref', op: 'startsWith', value: 'refs/heads/' }, { path: 'query.q', op: 'in', value: '0, 1' }], root))
+  assert.ok(!passes([{ path: 'body.items[].n', op: 'ne', value: 'a' }], root))
+  const b64 = crypto.createHmac('sha256', 's').update('hi').digest('base64')
+  assert.ok(signatureOk('s', 'hi', `v1=${b64}`, 'base64', 'v1=') && !signatureOk('s', 'hi', b64, 'base64', 'v1='))
+})
+
+test('held replay: expired skipped, others handled like live deliveries, coalesce keeps the latest', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([[text('x')]]))
+  try {
+    const main = ctx.agents.ensureMain().id
+    const r = ctx.scheduler.create(main, { name: 'H', prompt: 'p', trigger: { kind: 'webhook' } })
+    putHookConfig(ctx, r.id, main, { skipOlderSec: 60, template: '{{body.n}}', dedupePath: 'body.id' })
+    const got: string[] = []
+    const mk = (n: number, receivedAt: number) => ({ routineId: r.id, receivedAt, headers: {}, body: JSON.stringify({ n, id: n }) })
+    const out = replayHeld(ctx, [mk(1, 0), mk(2, 990_000), mk(2, 995_000), { ...mk(3, 1_000_000), routineId: 'nope' }], (_i, t) => (got.push(t), true), 1_000_000)
+    assert.deepEqual(out.map((o) => o.outcome), ['expired', 'accepted', 'duplicate', 'unknown'])
+    assert.equal(got.length, 1)
+    assert.deepEqual(listDeliveries(ctx, r.id).map((d) => d.outcome), ['duplicate', 'accepted', 'expired'])
   } finally { cleanup() }
 })

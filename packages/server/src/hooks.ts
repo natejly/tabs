@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { clientKey } from './auth.js'
 import type { Ctx } from './ctx.js'
-import { handleDelivery } from './plugins/routines/hookrules.js'
+import { handleDelivery, logDelivery } from './plugins/routines/hookrules.js'
 import { sha256 } from './plugins/routines/triggers.js'
 
 /** The one deliberate hole in owner auth: `POST /hooks/:id?k=<secret>`. Off unless the owner allows incoming webhooks. */
@@ -71,16 +71,22 @@ export function hookRoutes(app: Hono, ctx: Ctx): void {
     const r = ctx.scheduler.get(c.req.param('id'))
     const want = r?.webhookDigest ? Buffer.from(r.webhookDigest, 'hex') : DUMMY
     const match = want.length === 32 && crypto.timingSafeEqual(sha256(c.req.query('k') ?? ''), want)
-    if (!r || !match || r.trigger.kind !== 'webhook' || r.state !== 'active') return no('not_found', 404, 'not found')
-
-    const slow = perMin.hit(r.id, 30, 60_000, now) || perHour.hit(r.id, 120, 3_600_000, now)
-    if (slow) return no('rate_limited', 429, 'rate limited', slow)
+    if (!r || !match || r.trigger.kind !== 'webhook') return no('not_found', 404, 'not found')
+    const { k: _k, ...query } = c.req.query()
+    const headers = Object.fromEntries(c.req.raw.headers)
+    const slow = perMin.hit(r.id, 60, 60_000, now) || perHour.hit(r.id, 120, 3_600_000, now)
+    if (slow) {
+      // The secret matched, so this is the owner's own routine: its log may say why a request never ran.
+      logDelivery(ctx, r, { headers, query, raw: '' }, 'rate_limited', now)
+      return no('rate_limited', 429, 'rate limited', slow)
+    }
     const body = await readCapped(c.req.raw, MAX_BODY)
     if (body === null) return no('too_large', 413, 'payload too large')
+    if (r.state !== 'active') { logDelivery(ctx, r, { headers, query, raw: body }, 'disabled', now); return no('not_found', 404, 'not found') }
     ctx.audit.log('webhook_fired', r.agentId, { routineId: r.id, bytes: Buffer.byteLength(body) })
-    const v = handleDelivery(ctx, r, Object.fromEntries(c.req.raw.headers), body, (text) => !!ctx.triggers.admit(r.id, { label: 'webhook', text }), now)
-    if (v.outcome === 'bad_signature') return no('bad_signature', 401, 'bad signature')
-    if (v.outcome === 'dropped') return no('dropped', ctx.settings.get().halted ? 503 : 429, 'routine not accepting events right now', 60)
+    const v = handleDelivery(ctx, r, { headers, query, raw: body }, (text) => !!ctx.triggers.admit(r.id, { label: 'webhook', text }), now)
+    if (v.outcome === 'rejected_signature') return no('bad_signature', 401, 'bad signature')
+    if (v.outcome === 'dispatch_failed') return no('dropped', ctx.settings.get().halted ? 503 : 429, 'routine not accepting events right now', 60)
     return c.json(v.outcome === 'accepted' ? { ok: true } : { ok: true, skipped: v.outcome }, 202)
   })
 }

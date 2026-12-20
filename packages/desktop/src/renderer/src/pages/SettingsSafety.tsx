@@ -1,3 +1,4 @@
+import { SecretProviders } from '../plugins/secrets/SecretProviders'
 import {
   ACT_ON_OWN_CONFIRMATION_COPY, AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, needsActConfirmation, PERMISSION_STEPS, SURFACES, SURFACE_TITLES,
   autonomyOfStep, autonomyPatch, stepOfAutonomy, type DangerId, type Mode, type PermissionLevel, type PermissionStep, type Surface,
@@ -142,6 +143,7 @@ export function SafetyPage({ save }: { save: Save }) {
         <AppViewBlock id="vault" />
         <AppViewBlock id="backup" />
       </Sec>
+      <SecretProviders />
       <ApprovalTuning save={save} />
       {devMode && <Activity />}
     </>

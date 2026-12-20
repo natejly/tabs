@@ -5,6 +5,7 @@ import type { CustomTheme } from './customThemes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 import type { MissionView } from './missions.js'
+import type { WorkflowRun } from './workflows.js'
 import type { BrowserSource, BrowserSourceId } from './browsersources.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
@@ -186,6 +187,10 @@ export interface Settings {
   agentBox: string | null
   /** Default for "Run work on" (a Bot's own choice or specific machine beats it). */
   runOn: RunOnSetting
+  /** Unverified, off by default: with two or more computers that have the same project, a new coding session starts on the one with the most free CPU and memory (see LoadWeight). */
+  loadBalancing: boolean
+  /** Per computer (machine id): how often load balancing picks it. A missing id is `normal`. */
+  loadWeights: Record<string, LoadWeight>
   /** Owner-chosen name of this server instance ("sliger-ubuntu"); '' = the computer's own host name. Read through instanceNameOf(). */
   instanceName: string
   /** The Background model (stored key kept from the old reviewer setting): titles, activity line, memory, quick checks, auto-approval, routing, workers. The default value means "the Bot's provider low tier" (server lowModel). */
@@ -390,10 +395,14 @@ export interface Settings {
   pluginCatalog: string
   /** Install plugins that Boathouse did not sign. Off by default; a bad signature is refused either way. */
   allowUnsignedPlugins: boolean
+  /** Durable workflows (Labs): TypeScript files in the workflows folder run as journaled runs. Off by default; runs pause while off. */
+  workflowsEnabled: boolean
   /** Keybinding file: owner rules over the default chords (desktop/src/shared/keybindings.ts). One rule per command, last wins; a command written "-id" unbinds it. `when` is a context like "!typing && !terminal". */
   keybindings: KeyRule[]
   /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
   allowWebhooks: boolean
+  /** Accept webhooks that a relay held while this computer was off (POST /api/routines/webhook/replay). Off by default; needs a relay, which is not part of Tabs. */
+  holdWebhooks: boolean
   /** Let a routine carry a gate script (a shell command that decides whether a timed run happens). Off by default. */
   routineGateScripts: boolean
   /** Let a coding session's agent create and manage scheduled tasks (schedule_task). Off by default. */
@@ -655,6 +664,8 @@ export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
   agentBox: null,
   runOn: 'auto',
+  loadBalancing: false,
+  loadWeights: {},
   instanceName: '',
   reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
@@ -765,8 +776,10 @@ export const DEFAULT_SETTINGS: Settings = {
   disabledPlugins: [],
   pluginCatalog: '',
   allowUnsignedPlugins: false,
+  workflowsEnabled: false,
   keybindings: [],
   allowWebhooks: true,
+  holdWebhooks: false,
   routineGateScripts: false,
   agentSchedules: false,
   loop: DEFAULT_LOOP,
@@ -881,6 +894,10 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 /** "Run work on": `auto` = the cloud computer unless the task needs the local one. */
 export const RUN_ON = ['cloud', 'local'] as const
 export type RunOn = (typeof RUN_ON)[number]
+/** Load balancing: `prefer` doubles a computer's score, `less` halves it, `manual` keeps it out of automatic picks. */
+export type LoadWeight = 'prefer' | 'normal' | 'less' | 'manual'
+export const LOAD_WEIGHTS: readonly LoadWeight[] = ['prefer', 'normal', 'less', 'manual']
+export const LOAD_WEIGHT_LABELS: Record<LoadWeight, string> = { prefer: 'Prefer', normal: 'Normal', less: 'Less often', manual: 'Manual only' }
 export type RunOnSetting = 'auto' | RunOn
 export const CODE_RUNS_ON = ['mac', 'box'] as const
 export type CodeRunsOn = (typeof CODE_RUNS_ON)[number]
@@ -1945,6 +1962,8 @@ export interface SseChannelMap {
   crews: CrewsState
   /** A crew mission changed (any field, event or spend): the whole view, replaces the client's copy. */
   missions: MissionView
+  /** A durable workflow run changed (P82). */
+  workflows: WorkflowRun
   /** Server-internal (never sent to clients): a notice or approval push went stale. */
   inbox: { type: 'remove'; id: string }
   /** A crew thread's floor: who is thinking, whether it is running, and why it paused. */
@@ -1970,7 +1989,7 @@ export interface SseChannelMap {
   notice: NoticeEvent
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'codegit', 'notice']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'workflows', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'codegit', 'notice']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -3405,6 +3424,8 @@ export const CODE_NOTICE_KINDS = ['offline', 'restarting', 'crashed', 'failed', 
 export interface CodeNotice { kind: (typeof CODE_NOTICE_KINDS)[number]; /** Plain words, already cleaned of secrets. */ text: string; /** The computer it is about (its label). */ machine?: string; at: number }
 /** A pull request linked to a coding session by hand (the one Tabs opened rides `result.pr`). `watch`: poll it and wake the session's Bots on a failed check, a new comment or review, or a conflict (Settings-free, off until switched on). */
 export interface CodeLinkedPr { url: string; watch?: boolean; /** Last read of the change request (set when linked and by the watch): shown in the header, the Details panel and the session list. */ number?: number; state?: 'open' | 'merged' | 'closed'; checks?: 'pending' | 'passed' | 'failed' | 'none' | 'unknown'; title?: string }
+/** An issue (GitHub, GitLab, Forgejo, Azure DevOps, Linear or Jira) tracked by a coding session. `title` and `state` are the last read. */
+export interface CodeLinkedIssue { url: string; tracker: 'github' | 'gitlab' | 'forgejo' | 'azure' | 'linear' | 'jira'; scope: string; key: string; displayKey: string; title?: string; state?: 'open' | 'closed' }
 /** One source-control provider for Settings: its CLI and whether it can open and read change requests from here. `problem` absent = ready. */
 export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub, GitLab, Azure DevOps and Forgejo; Bitbucket has no CLI). */ watch: boolean; /** CI logs and re-run through the Bot's code_pr tool (GitHub and GitLab). */ ci: boolean; /** Off = this provider is not offered when a PR is opened or a repo's host is picked. Default on. */ offer: boolean; /** GitHub only: the signed-in gh logins, to choose one per repository owner. */ accounts?: string[] }
 /** The provider list for Settings plus the GitHub owners of the owner's repos (for the per-owner account choice). */
@@ -3431,6 +3452,8 @@ export interface CodeSession {
   branch?: string
   /** Pull requests linked by hand, with their watch switch. */
   linkedPrs?: CodeLinkedPr[]
+  /** Issues linked to it by the owner or by the Bot's link_issue. */
+  linkedIssues?: CodeLinkedIssue[]
   /** The PR Tabs opened or found for the session, dismissed from its list by the owner (the url). */
   dismissedPrs?: string[]
   title: string
@@ -3719,6 +3742,7 @@ export * from './threadTags.js'
 export * from './noticeClass.js'
 export * from './cursor.js'
 export * from './engineProfiles.js'
+export * from './secretRef.js'
 
 // ---- Coding environments (plugin claude-code): which computer a session runs on ----
 /** The server's own computer when no paired daemon stands for it (the picker shows its hostname). A paired home machine uses its own id instead. */
@@ -3751,3 +3775,4 @@ export * from './sseDelta.js'
 export * from './browsersources.js'
 export * from './browsershim.js'
 export * from './voice/prose.js'
+export * from './workflows.js'

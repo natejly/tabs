@@ -353,6 +353,9 @@ function Webhooks({ save }: { save: Save }) {
     <SettingRow setting="health.webhooks" label={t('Let other apps start routines')} desc={devMode ? t('Lets a routine be started by a web link (webhook).') : t('Lets another app start a routine by opening a private link.')}>
       <Switch checked={settings.allowWebhooks !== false} label={t('Let other apps start routines')} onChange={(v) => void save({ allowWebhooks: v })} />
     </SettingRow>
+    <SettingRow setting="health.hold-webhooks" label={t('Replay held webhooks')} desc={t('Accepts webhooks that a relay you run kept while this computer was off, and runs them when it is back (a routine can skip old ones). Off by default. Needs a relay that Tabs does not provide; unverified.')}>
+      <Switch checked={settings.holdWebhooks === true} label={t('Replay held webhooks')} onChange={(v) => void save({ holdWebhooks: v })} />
+    </SettingRow>
     <SettingRow setting="health.gate-scripts" label={t('Gate scripts on routines')} desc={t('Lets a routine run a shell command before each timed run and skip the run when it fails. Off by default: the command runs on this computer.')}>
       <Switch checked={settings.routineGateScripts === true} label={t('Gate scripts on routines')} onChange={(v) => void save({ routineGateScripts: v })} />
     </SettingRow>
