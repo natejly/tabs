@@ -8,6 +8,11 @@ export interface Detail extends Row {
   id: string; body: string; base: string; head: string; sha: string; autoMerge: boolean; mergeState: string; cross: boolean; maintainerEdits: boolean
   commits: { sha: string; subject: string }[]; reactions: TimelineItem['reactions']; checkRuns: { name: string; state: string; url: string }[]; timeline: TimelineItem[]; breakdown: Record<'code' | 'tests' | 'mocks' | 'generated' | 'docs', number>
 }
+export interface StackLayer { number: number; title: string; draft: boolean; sha: string; branch: string; state: 'open' | 'merged' | 'closed'; url: string }
+export interface Stack { number: number; base: string; url: string; layers: StackLayer[] }
+export interface StackBody { action: 'merge' | 'rebase' | 'auto-merge'; method: Method; id?: string; heads: { number: number; sha: string }[] }
+export interface Artifact { number: number; name: string; author: string | null; commitSha: string | null; markdown: string | null; htmlUpdatedAt?: string }
+export interface Artifacts { items: Artifact[]; hasNextPage: boolean; html?: string }
 export interface ThreadComment { id: string; who: string; body: string; at: string; url: string; canEdit: boolean }
 export interface Thread { id: string; path: string; line: number; startLine: number; side: 'LEFT' | 'RIGHT'; resolved: boolean; outdated: boolean; canResolve: boolean; comments: ThreadComment[] }
 export interface Review { sha: string; prId: string; threads: Thread[] }
@@ -29,6 +34,9 @@ export const pullsApi = {
   editComment: (id: string, body: string) => req('POST', '/api/pulls/comment', { id, body }),
   diff: (url: string, commit?: string) => req<{ files: CodeDiffFile[] }>('GET', `/api/pulls/diff?url=${q(url)}${commit ? `&commit=${commit}` : ''}`),
   review: (url: string) => req<Review>('GET', `/api/pulls/review?url=${q(url)}`),
+  artifacts: (url: string, page: number, commit?: string, html?: number) => req<Artifacts>('GET', `/api/pulls/artifacts?url=${q(url)}&page=${page}${commit ? `&commit=${commit}` : ''}${html ? `&html=${html}` : ''}`),
+  stack: (url: string) => req<{ stack: Stack | null }>('GET', `/api/pulls/stack?url=${q(url)}`),
+  stackAct: (url: string, b: StackBody) => req<{ ok: true; landed: number }>('POST', '/api/pulls/stack-action', { url, ...b }),
   head: (url: string) => req<{ sha: string }>('GET', `/api/pulls/head?url=${q(url)}`),
   thread: (b: { kind: 'resolve' | 'unresolve'; id: string } | { kind: 'reply' | 'edit'; id: string; body: string }) => req('POST', '/api/pulls/thread', b),
   submit: (b: { url: string; prId: string; sha: string; event: Verdict; body: string; comments: Omit<Draft, 'id'>[] }) => req('POST', '/api/pulls/submit-review', b),

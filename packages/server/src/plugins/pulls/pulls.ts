@@ -5,7 +5,7 @@ import { removeAgentCredits } from './credits.js'
 import { config } from '../claude-code/store.js'
 import { checksOf } from '../claude-code/gh.js'
 import { glabList } from './glab.js'
-import { DETAIL_FIELDS, getConfig, PR_URL, PREVIEW_FIELDS, Q, run, SEARCH_Q } from './ghrun.js'
+import { DETAIL_FIELDS, getConfig, MERGE_MSG_Q, PR_URL, PREVIEW_FIELDS, Q, run, SEARCH_Q } from './ghrun.js'
 
 export { PR_URL }
 export type Action = 'merge' | 'auto-merge' | 'disable-auto' | 'ready' | 'draft' | 'close' | 'reopen' | 'update-branch' | 'revert' | 'dequeue' | 'delete-branch' | 'maintainer-edits' | 'approve-workflows'
@@ -95,11 +95,12 @@ export const previewPr = async (ctx: Ctx, url: string): Promise<PrRow | undefine
 export interface ActIn { url: string; action: Action; method?: Method; deleteBranch?: boolean; comment?: string; rebase?: boolean; id?: string; branch?: string; sha?: string; on?: boolean }
 const repoOf = (url: string): string => url.split('/').slice(3, 5).join('/')
 /** The gh calls of one owner-pressed action. Merge always names its method (the repo's own override, else the default setting). */
-export function actionCalls(a: ActIn, defMethod: Method, body?: string): string[][] {
+export function actionCalls(a: ActIn, defMethod: Method, body?: string, head?: string): string[][] {
+  const msg = body !== undefined && head ? ['--body', body, '--match-head-commit', head] : [] // the cleaned message, only for the head it was built from
   const m = `--${a.method ?? defMethod}`
   switch (a.action) {
-    case 'merge': return [['pr', 'merge', a.url, m, ...(body !== undefined ? ['--body', body] : []), ...(a.deleteBranch ? ['--delete-branch'] : [])]]
-    case 'auto-merge': return [['pr', 'merge', a.url, '--auto', m, ...(a.deleteBranch ? ['--delete-branch'] : [])]]
+    case 'merge': return [['pr', 'merge', a.url, m, ...msg, ...(a.deleteBranch ? ['--delete-branch'] : [])]]
+    case 'auto-merge': return [['pr', 'merge', a.url, '--auto', m, ...msg, ...(a.deleteBranch ? ['--delete-branch'] : [])]]
     case 'disable-auto': return [['pr', 'merge', a.url, '--disable-auto']]
     case 'draft': return [['pr', 'ready', a.url, '--undo']]
     case 'ready': return [['pr', 'ready', a.url]]
@@ -123,14 +124,17 @@ export async function act(ctx: Ctx, a: ActIn): Promise<string> {
   }
   let out = ''
   let body: string | undefined
+  let head: string | undefined
   const method = a.method ?? def
-  if (a.action === 'merge' && method === 'squash' && config(ctx).removeAgentCredits === true) { // the squash message GitHub would build, without agent credits (a merge commit has no body to clean)
-    const v = JSON.parse(await run(ctx, ['pr', 'view', a.url, '--json', 'title,commits'])) as J
-    const raw = arr(v.commits).map((c) => `* ${[s(c.messageHeadline, 500), s(c.messageBody, 20_000)].filter(Boolean).join('\n\n').replace(/\n/g, '\n  ')}`).join('\n\n')
+  if ((a.action === 'merge' || a.action === 'auto-merge') && method !== 'rebase' && config(ctx).removeAgentCredits === true) { // the message GitHub would build for a merge or squash commit, without agent credits
+    const [owner, name] = repoOf(a.url).split('/')
+    const m = JSON.parse(await run(ctx, ['api', 'graphql', '-f', `query=${MERGE_MSG_Q}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${a.url.split('/').pop()}`, '-f', `method=${method.toUpperCase()}`])) as J
+    const pr = (m.data?.repository?.pullRequest ?? {}) as J
+    const raw = s(pr.viewerMergeBodyText, 60_000)
     const clean = removeAgentCredits(raw)
-    if (clean && clean !== raw.trimEnd()) body = clean // only when something was removed: otherwise GitHub's own message stands
+    if (pr.isMergeQueueEnabled !== true && clean !== raw && /^[0-9a-f]{7,64}$/.test(s(pr.headRefOid, 64))) { body = clean; head = s(pr.headRefOid, 64) } // a merge queue writes its own message; otherwise GitHub's own text stands unless something was removed
   }
-  for (const call of actionCalls(a, def, body)) out += await run(ctx, call, true, 60_000)
+  for (const call of actionCalls(a, def, body, head)) out += await run(ctx, call, true, 60_000)
   return out
 }
 
@@ -156,4 +160,24 @@ export async function options(ctx: Ctx, repo: string): Promise<{ labels: { name:
   ])
   const parse = (x: string): J[] => { try { return arr(JSON.parse(x)) } catch { return [] } }
   return { labels: parse(l).map((x) => ({ name: s(x.name, 60), color: s(x.color, 8) })).filter((x) => x.name), people: parse(p).map((x) => login(x)).filter(Boolean), teams: parse(t).map((x) => `${repo.split('/')[0]}/${s(x.slug, 80)}`).filter((x) => !x.endsWith('/')) }
+}
+
+// PR artifacts tab (T3 git-review-56): the notes and HTML pages an agent attached to a revision. Markdown comes with the list; an HTML page is fetched on its own, up to 2 MB, and the page only runs it in a sandboxed frame after a press.
+export interface PrArtifact { number: number; name: string; author: string | null; commitSha: string | null; markdown: string | null; htmlUpdatedAt?: string }
+export interface PrArtifacts { items: PrArtifact[]; hasNextPage: boolean; html?: string }
+const HTML_BYTES = 2 * 1024 * 1024
+export function artifactsOf(raw: unknown, html?: number): PrArtifacts {
+  const rows = arr(raw)
+  const items = rows.map((r): PrArtifact => {
+    const body = s(r.body, 10_000_000)
+    return { number: n(r.number), name: s(r.name, 300), author: s(r.updated_by_actor?.login, 80) || null, commitSha: s(r.commit_oid, 64) || null, markdown: r.type === 'generic' && body.length <= 65_536 ? body : null, ...(r.type === 'embedded_html' && Buffer.byteLength(body) <= HTML_BYTES ? { htmlUpdatedAt: s(r.updated_at, 40) } : {}) }
+  }).filter((i) => i.number > 0)
+  const found = html === undefined ? undefined : rows.find((r) => n(r.number) === html && r.type === 'embedded_html')
+  return { items, hasNextPage: false, ...(found && Buffer.byteLength(s(found.body, 10_000_000)) <= HTML_BYTES ? { html: s(found.body, 10_000_000) } : {}) }
+}
+export async function prArtifacts(ctx: Ctx, url: string, page: number, commit?: string, html?: number): Promise<PrArtifacts> {
+  const out = JSON.parse(await run(ctx, ['api', `repos/${repoOf(url)}/pulls/${url.split('/').pop()}/artifacts?per_page=5&page=${page}${commit ? `&commit_oid=${commit}` : ''}`])) as unknown
+  const r = artifactsOf(out, html)
+  r.hasNextPage = Array.isArray(out) && out.length >= 5 // gh api prints the body only, so a full page is the sign of a next one
+  return r
 }

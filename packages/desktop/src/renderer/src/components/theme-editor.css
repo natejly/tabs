@@ -24,3 +24,10 @@
 /* Inspect mode: everything outside the editor is a target. */
 body.theme-inspecting, body.theme-inspecting * { cursor: crosshair !important; }
 body.theme-inspecting .theme-editor, body.theme-inspecting .theme-editor * { cursor: default !important; }
+.te-search { display: flex; align-items: center; gap: var(--s-2); }
+.te-search .input { flex: 1; min-width: 0; }
+.te-sub { margin: var(--s-3) 0 0; font-size: var(--fs-1); font-weight: 500; color: var(--text-2); }
+.te-hit .te-name { white-space: normal; }
+.te-err { color: var(--bad); }
+/* A published theme's background image shows through the translucent surfaces (Liquid Glass); a theme's own CSS can use var(--theme-background-image) too. */
+html[data-theme-bg] body { background-image: var(--theme-background-image); background-size: cover; background-position: center; }

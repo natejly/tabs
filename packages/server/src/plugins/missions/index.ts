@@ -14,7 +14,8 @@ const budget = z.object({ totalUsd: z.number().positive().max(100_000).optional(
 const stepIn = z.object({
   id: z.string().max(40).optional(), title: z.string().max(MISSION_LIMITS.stepTitle), brief: z.string().max(MISSION_LIMITS.brief), assigneeId: z.string().max(64), dependsOn: z.array(z.string().max(40)).max(MISSION_LIMITS.steps * 2),
   expect: z.string().max(MISSION_LIMITS.expect), review: z.boolean(), effects: z.array(z.enum(MISSION_STEP_EFFECTS as [string, ...string[]])).max(3),
-  returns: z.array(z.object({ name: z.string().max(40), type: z.enum(MISSION_RETURN_TYPES as [string, ...string[]]) })).max(10).optional(), workspace: z.string().max(300).optional(), mode: z.enum(MISSION_STEP_MODES as [string, ...string[]]).optional(), waitMerged: z.object({ url: z.string().max(300) }).optional(),
+  returns: z.array(z.object({ name: z.string().max(40), type: z.enum(MISSION_RETURN_TYPES as [string, ...string[]]) })).max(10).optional(), workspace: z.string().max(300).optional(), mode: z.enum(MISSION_STEP_MODES as [string, ...string[]]).optional(), waitMerged: z.object({ url: z.string().max(300), until: z.enum(['merged', 'checks']).optional() }).optional(),
+  baseRef: z.string().max(120).optional(), model: z.string().max(100).optional(), timeoutMin: z.number().min(1).max(1440).optional(),
 })
 const create = z.object({ crewId: z.string().min(1).max(64), goal: z.string().trim().min(1).max(MISSION_LIMITS.goal), doneWhen: z.string().trim().min(1).max(MISSION_LIMITS.doneWhen), leadId: z.string().max(64).optional(), budget: budget.optional() })
 const patch = z.object({
