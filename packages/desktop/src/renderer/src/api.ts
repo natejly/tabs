@@ -464,6 +464,8 @@ export const api = {
   deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
+  /** Server-side look inside an archive, SQLite file or EPUB (`base` is `/api/files/:id` or `/api/attachments/:id`). */
+  inspect: <T,>(base: string, params: Record<string, string | number | undefined> = {}) => req<T>('GET', `${base}/inspect${q(params)}`),
   bytes,
   thumb,
   slides: (path: string) => req<SlidesDoc>('GET', path),

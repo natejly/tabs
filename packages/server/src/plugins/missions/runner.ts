@@ -9,7 +9,7 @@ import { outboundOf, type PluginManifest, type TurnDone } from '../types.js'
 import { postAsk, closeCard, postCard } from './card.js'
 import { viewPr } from '../claude-code/gh.js'
 import { checkSteps, checkValues, readySteps, stepsFromTool } from './plan.js'
-import { createThread, crewOf, getMission, isActive, live, missionOfSession, missions, note, save, spend, threadExists, viewOf, workersOf } from './store.js'
+import { createThread, crewOf, getMission, hasWork, isActive, live, missionOfSession, missions, note, save, spend, threadExists, viewOf, workersOf } from './store.js'
 
 /** Knobs the tests turn; production values otherwise. */
 export const tuning = { tickMs: 60_000, graceMs: 4000, leadGapMs: 10 * 60_000, sleepGapMs: 30 * 60_000, stallMs: 24 * 3_600_000, ladderMs: MISSION_RESUME_LADDER_MIN.map((n) => n * 60_000), mergePollMs: 60_000, parallel: 2, replansPerDay: 5, replansPerStep: 2 }
@@ -232,7 +232,7 @@ async function tickOne(ctx: Ctx, id: string): Promise<void> {
   if (rev) { setNeed(ctx, m, { kind: 'review', stepId: rev.id, text: `"${rev.title}" is ready for your review: ${clip(rev.output?.summary, 160)}` }); save(ctx, m); return }
   // A step whose turn is gone without the call.
   let dirty = false
-  for (const s of m.plan) if (s.status === 'running' && s.sessionId && !live(ctx, s.assigneeId, s.sessionId) && Date.now() - (s.startedAt ?? 0) > tuning.graceMs) { endedWithoutCall(ctx, m, s, 'The turn ended without mission_step_done'); dirty = true }
+  for (const s of m.plan) if (s.status === 'running' && s.sessionId && !live(ctx, s.assigneeId, s.sessionId) && !hasWork(ctx, s.sessionId) && Date.now() - (s.startedAt ?? 0) > tuning.graceMs) { endedWithoutCall(ctx, m, s, 'The turn ended without mission_step_done'); dirty = true }
   if (dirty) save(ctx, m)
   // Nothing moved in a day.
   const last = Math.max(m.startedAt ?? 0, ...m.plan.flatMap((s) => [s.startedAt ?? 0, s.endedAt ?? 0]), m.wakes.lastAt ?? 0)
@@ -405,7 +405,7 @@ export function onTurnDone(ctx: Ctx, e: TurnDone): void {
   if (who === 'lead') { if (m.wakes.pending === extra) leadSilent(ctx, m) }
   else {
     const s = m.plan.find((x) => x.id === who)
-    if (s && s.status === 'running' && String(s.attempts) === extra) { endedWithoutCall(ctx, m, s, 'The turn ended without mission_step_done'); save(ctx, m) }
+    if (s && s.status === 'running' && String(s.attempts) === extra && !(s.sessionId && hasWork(ctx, s.sessionId))) { endedWithoutCall(ctx, m, s, 'The turn ended without mission_step_done'); save(ctx, m) }
   }
   schedule(ctx, 50)
 }
