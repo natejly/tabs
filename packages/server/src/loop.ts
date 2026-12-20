@@ -1027,12 +1027,14 @@ export class Loop {
    * A fresh one-shot session for a triggered routine: never the Bot's main session, never queued, no user_message.
    * Quiet (no assistant text, no status change); the owner hears about it only through the `extraTools` it is given.
    */
-  async runIsolated(o: { agent: Agent; text: string; /** The routine's own instruction (without the run's payload), for the Auto check. */ task?: string; taskAuthor?: 'owner' | 'bot'; wrapAs: string; why: string; routine: { id: string; runId: string }; tools?: ToolDef[]; /** Gets the actions whose approval card expired unanswered during the run (plugins can't reach approvals). */ onExpired?: (labels: string[]) => void }): Promise<string> {
+  async runIsolated(o: { agent: Agent; text: string; /** The routine's own instruction (without the run's payload), for the Auto check. */ task?: string; taskAuthor?: 'owner' | 'bot'; wrapAs: string; why: string; routine: { id: string; runId: string }; tools?: ToolDef[]; /** Gets the actions whose approval card expired unanswered during the run (plugins can't reach approvals). */ onExpired?: (labels: string[]) => void; /** Aborting it stops this run only. */ signal?: AbortSignal; /** Called when the run was aborted by anything but `signal` (Stop, halt). */ onStopped?: () => void }): Promise<string> {
     const { ctx } = this
     const scope = `rt:${o.routine.id}` // hidden transcript scope for this routine's tool cards
     const sid = `${scope}:${o.routine.runId}`
     const ac = new AbortController()
     this.isolated.set(ac, o.agent.id)
+    const own = () => ac.abort()
+    if (o.signal?.aborted) ac.abort(); else o.signal?.addEventListener('abort', own, { once: true })
     ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.timezone()) }, { type: 'text', text: wrapRoutinePayload(o.wrapAs, o.text) }] })
     try {
       return await this.runConversation({
@@ -1041,6 +1043,8 @@ export class Loop {
       })
     } finally {
       o.onExpired?.(ctx.approvals.takeExpired(sid))
+      o.signal?.removeEventListener('abort', own)
+      if (ac.signal.aborted && !o.signal?.aborted) o.onStopped?.()
       this.isolated.delete(ac)
       ctx.msgs.clear(sid)
       this.snapshots.delete(sid)
