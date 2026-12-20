@@ -1,5 +1,5 @@
 /** A tripwire, not a sandbox: obvious delete/reset/force shapes in a shell command. A clever command can slip past; the approval modes still apply. */
-// ponytail: no ${VAR} expansion, aliases, functions, here-docs or process substitution; $(...) is paren-counted without quote awareness. Fails open on unknown shapes.
+// ponytail: no ${VAR} expansion, aliases, functions, here-docs or process substitution; $(...) is paren-counted without quote awareness. Wrapper operands that cannot be read fail closed (see peel); interpreters and script files are out of reach (docs/security/command-limits-2026-12-20.md).
 
 /** Tokenise into simple commands (argv lists); quotes are removed, $(...) and backticks are parsed as their own commands. */
 export const parse = (s: string): string[][] => {
@@ -55,11 +55,6 @@ export const parse = (s: string): string[][] => {
 
 const ASSIGN = /^[A-Za-z_]\w*=/
 const GLOB = /[*?[]|^\{\}$/
-const WRAP = new Set(['sudo', 'doas', 'env', 'command', 'builtin', 'exec', 'nice', 'nohup', 'time', 'timeout', 'ionice', 'xargs', 'busybox', 'xcrun'])
-const ARGFLAGS: Record<string, string[]> = {
-  sudo: ['-u', '-g', '-h', '-p', '-C', '-r', '-t', '-U', '-D'], doas: ['-u', '-C'], env: ['-u', '-C', '-S'], timeout: ['-s', '-k'],
-  nice: ['-n'], ionice: ['-c', '-n', '-p'], xargs: ['-n', '-I', '-P', '-L', '-d', '-s', '-E', '-a'],
-}
 const NAMES = new Set(['rmdir', 'shred', 'truncate', 'killall', 'pkill', 'shutdown', 'reboot', 'halt', 'poweroff'])
 const SQL_CLIENTS = new Set(['psql', 'mysql', 'sqlite3', 'mariadb', 'duckdb', 'clickhouse-client'])
 const SQL = /\bDROP\s+(?:TABLE|DATABASE|SCHEMA)\b|\bTRUNCATE\b|\bDELETE\s+FROM\b(?![^;]*\bWHERE\b)/i
@@ -101,33 +96,105 @@ const docker = (a: string[]): boolean => {
   return s === 'rm' && fl('f', '--force')
 }
 
-/** Program and args of one simple command with redirections, VAR=x prefixes and wrappers (sudo, env, xargs...) stripped. */
-export const unwrap = (argv: string[]): { name: string; args: string[] } | undefined => {
+/**
+ * Wrapper programs that run another program: the one table every command check reads (destructive floors, the Bot computer policy, session Always-allow keys, the Claude Code rules).
+ * `val` = flags that take the next word as a value; `pos` = positional operands before the program (timeout's duration, flock's file, taskset's mask, chrt's priority).
+ * `plain` wrappers change nothing about what the inner program is judged as; sudo, doas, exec, xargs, busybox and xcrun are programs with rules of their own in some callers.
+ */
+export const WRAPPERS: Record<string, { val?: RegExp; pos?: number; plain: boolean }> = {
+  env: { val: /^(-[uCSP]|--(unset|chdir|split-string|default-signal|ignore-signal|block-signal))$/, plain: true },
+  command: { plain: true }, builtin: { plain: true }, nohup: { plain: true }, time: { val: /^(-[fo]|--(format|output))$/, plain: true },
+  nice: { val: /^(-n|--adjustment)$/, plain: true }, ionice: { val: /^(-[cnpPu]|--(class|classdata|pid|pgid|uid))$/, plain: true },
+  timeout: { val: /^(-[sk]|--(signal|kill-after))$/, pos: 1, plain: true }, stdbuf: { val: /^(-[ioe]|--(input|output|error))$/, plain: true },
+  caffeinate: { val: /^-[tw]$/, plain: true }, watch: { val: /^(-[nwc]|--(interval|color))$/, plain: true }, arch: { val: /^(-arch|-[ed])$/, plain: true },
+  setsid: { plain: true }, flock: { val: /^(-[wE]|--(timeout|wait|conflict-exit-code))$/, pos: 1, plain: true }, taskset: { val: /^(-c|--cpu-list)$/, pos: 1, plain: true },
+  chrt: { pos: 1, plain: true }, unbuffer: { plain: true }, chronic: { plain: true },
+  sudo: { val: /^(-[ughpCrtUDRT]|--(user|group|host|prompt|close-from|role|type|other-user|chdir|chroot|command-timeout))$/, plain: false },
+  doas: { val: /^-[uC]$/, plain: false }, exec: { val: /^-a$/, plain: false }, busybox: { plain: false }, xcrun: { val: /^(-?-sdk|-?-toolchain|--log)$/, plain: false },
+  xargs: { val: /^(-[nIPLdsEa]|--(max-args|replace|max-procs|max-lines|delimiter|max-chars|eof|arg-file))$/, plain: false },
+}
+export const PLAIN_WRAPPERS: ReadonlySet<string> = new Set(Object.keys(WRAPPERS).filter((k) => WRAPPERS[k].plain))
+export const SHELL_NAMES = ['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh', 'tcsh']
+/** Long wrapper flags that take no value; any other long flag without `=` might, so it is unreadable. */
+const LONG_BOOL = /^--(?:login|shell|stdin|background|foreground|non-interactive|preserve-env|preserve-groups|set-home|askpass|validate|reset-timestamp|remove-timestamp|ignore-environment|null|debug|verbose|preserve-status|quiet|version|help|no-[\w-]+|ignore-[\w-]+|ctty|fork|wait|show|find)$/
+const XCRUN_NOEXEC = /^(?:-f|--find|--show-sdk-\w+|--show-toolchain-path|--kill-cache|--version|-h|--help)$/
+export type Peeled = { rest: string[]; wraps: string[]; envs: string[]; unsure?: string; noExec?: true; envUnsafe?: true }
+/**
+ * Strip VAR=x prefixes and wrapper programs (any path spelling, case-folded, with their flags, flag values and positional operands) from one simple command.
+ * Fails closed: `unsure` names the wrapper whose operands cannot be told apart from the program (an unknown long flag, `chrt -p`, `flock -c`, a `env -S` that holds more than one command).
+ * `noExec`: the wrapper only prints (`command -v`, `xcrun --find`). `envUnsafe`: env -S/-P/-C/-u (runs another command line, changes the lookup path or directory, hides a variable). `names` picks which wrappers count (default all).
+ */
+export function peel(argv: string[], names?: ReadonlySet<string>): Peeled {
+  const a = [...argv], wraps: string[] = [], envs: string[] = []
+  let envUnsafe = false
+  const out = (extra: Partial<Peeled> = {}): Peeled => ({ rest: a, wraps, envs, ...(envUnsafe ? { envUnsafe: true as const } : {}), ...extra })
+  for (;;) {
+    while (a.length && ASSIGN.test(a[0])) envs.push(a.shift()!)
+    const w = a.length ? base(a[0]).toLowerCase() : ''
+    const spec = Object.hasOwn(WRAPPERS, w) && (!names || names.has(w)) ? WRAPPERS[w] : undefined
+    if (!spec) break
+    wraps.push(a.shift()!)
+    let pos = spec.pos ?? 0
+    const eat = (): void => { while (pos > 0 && a.length && !isFlag(a[0])) { pos--; a.shift() } }
+    while (a.length) {
+      const x = a[0]
+      if (ASSIGN.test(x) && (w === 'env' || w === 'sudo' || w === 'doas')) { envs.push(a.shift()!); continue }
+      if (!isFlag(x)) { if (pos > 0) { if (w === 'chrt' && !/^\d+$/.test(x)) return out({ unsure: 'chrt' }); eat(); continue } break }
+      a.shift()
+      if (x === '--') { eat(); break }
+      if (w === 'command' && /^-[vV]/.test(x)) return out({ noExec: true })
+      if (w === 'xcrun' && XCRUN_NOEXEC.test(x)) return out({ noExec: true })
+      if (w === 'flock' && /^-[a-zA-Z]*c$/.test(x)) return out({ unsure: 'flock -c' })
+      if (w === 'chrt' && /^-[a-zA-Z]*p/.test(x)) return out({ unsure: 'chrt -p' })
+      let value: string | undefined // the word a value flag takes
+      if (x.startsWith('--')) {
+        if (x.includes('=')) value = x.slice(x.indexOf('=') + 1)
+        else if (spec.val?.test(x)) value = a.shift() ?? ''
+        else if (!LONG_BOOL.test(x)) return out({ unsure: `${w} ${x.slice(0, 40)}` })
+      } else if (spec.val?.test(x)) value = a.shift() ?? ''
+      else {
+        // bundled short flags: the first value flag takes the rest of the word as its value, or the next word when it ends the bundle
+        for (let k = 1; k < x.length; k++) {
+          if (!spec.val?.test(`-${x[k]}`)) continue
+          value = k === x.length - 1 ? (a.shift() ?? '') : x.slice(k + 1)
+          break
+        }
+      }
+      if (w === 'taskset' && /^(?:-[a-zA-Z]*c|--cpu-list)/.test(x)) pos = 0
+      if (w === 'env') {
+        if (/^-[a-zA-Z]*[SPCu]/.test(x) || /^--(split-string|chdir|unset|path)\b/.test(x)) envUnsafe = true
+        if (/^-[a-zA-Z]*S/.test(x) || /^--split-string\b/.test(x)) { // the value is a command line: its words come next
+          const cmds = parse(value ?? '')
+          if (cmds.length > 1) return out({ unsure: 'env -S' })
+          a.unshift(...(cmds[0] ?? []))
+        }
+      }
+    }
+  }
+  if (wraps.some((x) => base(x).toLowerCase() === 'watch') && a.length === 1 && /\s/.test(a[0])) { // watch hands its command to `sh -c`
+    const cmds = parse(a[0])
+    if (cmds.length !== 1) return out({ unsure: 'watch' })
+    a.splice(0, 1, ...cmds[0])
+  }
+  return out()
+}
+
+/** Program and args of one simple command with redirections, VAR=x prefixes and wrappers (sudo, env, xargs...) stripped. `unsure`: the wrapper operands or the program word cannot be read, so callers treat the command as a hit. */
+export const unwrap = (argv: string[]): { name: string; args: string[]; unsure?: string } | undefined => {
   const a: string[] = []
   // ponytail: redirections are dropped by shape, so a quoted '>' operand is dropped too
   for (let k = 0; k < argv.length; k++) {
     if (!/^\d*[<>]/.test(argv[k])) a.push(argv[k])
     else if (/^\d*[<>]+$/.test(argv[k])) k++
   }
-  let xargs = false
-  for (;;) {
-    while (a.length && ASSIGN.test(a[0])) a.shift()
-    const w = a.length ? base(a[0]) : ''
-    if (!WRAP.has(w)) break
-    a.shift()
-    while (a.length && (isFlag(a[0]) || (w === 'env' && ASSIGN.test(a[0])))) {
-      const f = a.shift()!
-      if (f === '--') break
-      if (w === 'command' && /^-[vV]/.test(f)) return undefined
-      if (ARGFLAGS[w]?.includes(f)) a.shift()
-    }
-    if (w === 'timeout') a.shift()
-    if (w === 'xargs') xargs = true
-  }
-  if (!a.length) return undefined
-  const args = a.slice(1)
-  if (xargs) args.push('*') // appended paths are unknown and many: treated as a glob
-  return { name: base(a[0]), args }
+  const p = peel(a)
+  if (p.unsure) return { name: '', args: [], unsure: p.unsure }
+  if (p.noExec || !p.rest.length) return undefined
+  const name = base(p.rest[0]).toLowerCase()
+  if (!name || /[$*?]/.test(name)) return { name: '', args: [], unsure: 'program word' } // `$X -rf ~`, `$(echo rm) x`, `/bin/r?`: what runs is not known
+  const args = p.rest.slice(1)
+  if (p.wraps.some((x) => base(x).toLowerCase() === 'xargs')) args.push('*') // appended paths are unknown and many: treated as a glob
+  return { name, args }
 }
 
 const HEREDOC = /^<<(-?)[ \t]*(?:'(\w+)'|"(\w+)"|\\([A-Za-z_]\w*)|([A-Za-z_]\w*))(?=[\s;&|)<>]|$)/
@@ -211,8 +278,9 @@ export const gitForceOrReset = (args: string[]): boolean => {
 const check = (argv: string[]): boolean => {
   const u = unwrap(argv)
   if (!u) return false
+  if (u.unsure) return true // fails closed: a floor hit
   const { name, args } = u
-  if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) {
+  if (SHELL_NAMES.includes(name)) {
     const i = args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
     return i >= 0 && i + 1 < args.length && parse(args[i + 1]).some(check)
   }
@@ -273,8 +341,9 @@ const unlessNoClobber = (a: string[]) => !a.some((x) => x === '--no-clobber' || 
 const clobber = (argv: string[]): boolean => {
   const u = unwrap(argv)
   if (!u) return false
+  if (u.unsure) return true // fails closed: a floor hit
   const { name, args } = u
-  if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) {
+  if (SHELL_NAMES.includes(name)) {
     const i = args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
     return i >= 0 && i + 1 < args.length && clobbersFiles(args[i + 1])
   }

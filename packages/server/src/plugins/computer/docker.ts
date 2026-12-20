@@ -144,9 +144,18 @@ export const dockerCli = namedCli('docker', `Docker is not installed. Open ${SET
 export const containerCli = namedCli('container', `Apple containers are not installed. Open ${SETTINGS_PATHS.botComputerSetup} to set up Bot computers.`)
 
 /** H9: container hardening flags. The only host mounts are the folders plugins ask for (`boxMounts`: the Bot's files folder), and no env passthrough (no -e). */
+// Every capability is dropped; the few the one-time root provisioning needs (chown the volumes, read through their modes, signal the other users' processes, switch users) come back.
+// Memory and CPU are capped on the run line, the process count here.
 export const HARDENING_FLAGS = [
-  '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'NET_RAW', '--cap-drop', 'SYS_ADMIN', '--label', 'boathouse.clone=1',
+  '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'ALL',
+  ...['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETUID', 'SETGID', 'KILL'].flatMap((c) => ['--cap-add', c]),
+  '--label', 'boathouse.clone=1',
 ]
+/** A host folder mounted into a box, as one `--mount` option: a path with a colon or comma cannot add options the way `-v host:dest[:opts]` lets it. A comma, quote or line break in a path is refused. */
+export function bindMount(host: string, dest: string): string[] {
+  for (const p of [host, dest]) if (!p.startsWith('/') || /[,"\r\n\0]/.test(p)) throw new Error(`Cannot mount "${p.slice(0, 80)}" into a box: the path must be absolute and have no comma, quote or line break.`)
+  return ['--mount', `type=bind,source=${host},target=${dest}`]
+}
 /** box-display's tint2 line, run as `chrome` to bring a hidden dock back. */
 export const DOCK_UP = 'export DISPLAY=:1; pgrep -r R,S,D -u chrome -x tint2 >/dev/null || (nohup tint2 -c /etc/xdg/tint2/tint2rc >/home/chrome/log/tint2.log 2>&1 &)'
 export const BOX_IDLE_MS = 30 * 60_000
@@ -402,7 +411,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, '-v', `${chromeVol}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', `${memGb(agentId)}g`, '--cpus', '2', '--shm-size', '512m', '--init', ...HARDENING_FLAGS, img!, 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, ...(img !== DEFAULT_BOX_IMAGE ? ['-v', `${chromeVol}:/home/chrome`] : []), ...mounts.flatMap((x) => bindMount(x.host, x.dest)), '-w', '/home/box', '--memory', `${memGb(agentId)}g`, '--cpus', '2', '--shm-size', '512m', '--init', ...HARDENING_FLAGS, img!, 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
     if (img === DEFAULT_BOX_IMAGE) onNode.add(agentId)
   }
@@ -428,6 +437,8 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     await locked(agentId, () => start0(agentId))
     if (iso.has(agentId)) return
     const r = await execRun(agentId, ['exec', '-u', 'root', boxName(agentId), 'sh', '-c', PROVISION], { killAfterMs: START_MS })
+    // Exit 3: the image has no `box-provision`, so there is no `box` user and no isolation. Only the plain node image (the owner is told, and it has no browser volume) may run that way; any other image is refused, never run as root.
+    if (r.code === 3 && !onNode.has(agentId)) throw new Error('This computer\'s image has no isolation step (box-provision), so it was not started. Update the Bot computer image in Settings and start it again.')
     if (r.code !== 0 && r.code !== 3) throw new Error(`Could not prepare the computer: ${(r.stderr || r.stdout).trim().slice(-300)}`)
     iso.set(agentId, r.code === 0 && r.stdout.trim() === 'isolated')
   }

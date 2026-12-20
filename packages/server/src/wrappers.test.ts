@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { clobbersFiles, isDestructive, parse, peel, unwrap } from './destructive.js'
+import { forceOrReset } from './feel.js'
+import { commandRefusal } from './plugins/claude-code/goal.js'
+import { classify } from './plugins/claude-code/policy.js'
+import { allowKeys } from './plugins/claude-code/prompts.js'
+
+// QF-A: one wrapper table (destructive.ts WRAPPERS / peel) behind every command check, failing closed when the operands cannot be read.
+const BAD = 'rm -rf ~'
+const wrapped = [
+  'timeout --signal KILL 5 X', 'timeout --signal=KILL 5 X', 'timeout -s KILL 5 X', 'timeout -k 1 5 X', 'timeout --kill-after 1 5 X', 'timeout --foreground 5 X', 'nice --adjustment 10 X', 'nice --adjustment=10 X', 'nice -n 5 X', 'nice -5 X', 'ionice -c 3 X', 'ionice --class 3 X',
+  'stdbuf -oL X', 'stdbuf -o L X', 'stdbuf --output=L X', 'caffeinate X', 'caffeinate -i -t 5 X', 'watch -n 1 X', 'arch -arm64 X', 'arch -arch x86_64 X', 'setsid X', 'setsid --fork X', 'flock /tmp/l X', 'flock -n /tmp/l X', 'flock -w 5 /tmp/l X', 'taskset 0x1 X', 'taskset -c 0,1 X', 'chrt 10 X', 'chrt -f 10 X',
+  'sudo --user root X', 'sudo -u root X', 'sudo -Eu root X', 'sudo -uroot X', 'sudo -n -- X', 'doas -u root X', 'env --unset FOO X', 'env -u FOO X', 'env -i FOO=1 X', 'env FOO=1 BAR=2 X', 'env -- X', 'env -S "X"', 'env --split-string="X"', 'env -iS"X"',
+  '/usr/bin/env X', '/usr/bin/time -f %e X', '/usr/bin/time -o out X', 'time -p X', 'command X', 'command -p X', 'builtin X', 'exec X', 'exec -a name X', 'nohup X', 'busybox X', 'xcrun X', 'xcrun --sdk macosx X', 'xargs X', 'xargs -n 1 X', 'xargs -I{} X',
+  'NICE -n 5 X', '/usr/bin/NICE X', 'Sudo X', 'FOO=1 nohup X', 'nohup nice timeout 5 env FOO=1 sudo -u root X',
+  "sh -c 'nice X'", "bash -lc 'timeout --signal KILL 5 X'", "/bin/zsh -c 'env -S \"X\"'", 'echo hi; nice -n 5 X', 'true && time X', 'echo $(nice X)', 'echo `nice X`', 'cat f | caffeinate X',
+]
+test('destructive floors see the real program behind every wrapper spelling', () => {
+  for (const w of wrapped) {
+    const c = w.replace('X', BAD)
+    assert.equal(isDestructive(c), true, c)
+    assert.equal(clobbersFiles(c), true, `clobber: ${c}`)
+    const f = w.replace('X', 'git push --force origin main')
+    assert.equal(forceOrReset(f), true, f)
+  }
+})
+test('wrapped harmless commands stay harmless', () => {
+  for (const c of ['timeout 5 ls', 'nice -n 5 make test', 'env FOO=1 ls', 'command -v git', 'xcrun --find clang', 'sudo -u root ls', 'caffeinate -i make', 'stdbuf -oL ls', 'watch -n 1 ls', 'nohup node x.js', 'time git status', 'taskset -c 0 ls', 'flock /tmp/l ls']) {
+    assert.equal(isDestructive(c), false, c)
+    assert.equal(forceOrReset(c), false, c)
+  }
+})
+test('operands that cannot be read fail closed: a floor hit, never "nothing to check"', () => {
+  for (const c of ['timeout --mystery 5 rm -rf ~', 'sudo --mystery-flag rm -rf ~', "env -S 'ls; rm -rf ~'", 'watch "ls; ls"', '$X -rf ~', '$(echo rm) -rf ~', '/bin/r? -rf ~', 'chrt -p 5 rm', 'flock -c "rm -rf ~" /tmp/l', 'chrt abc rm -rf ~']) {
+    assert.equal(isDestructive(c), true, c)
+    assert.equal(forceOrReset(c), true, c)
+  }
+  assert.equal(unwrap(['timeout', '--mystery', '5', 'ls'])?.unsure, 'timeout --mystery')
+})
+test('peel: wrappers, values and operands are removed whole; envs and the plain subset are reported', () => {
+  assert.deepEqual(peel(['timeout', '--signal', 'KILL', '5', 'git', 'push']).rest, ['git', 'push'])
+  assert.deepEqual(peel(['/usr/bin/env', 'A=1', '-i', 'B=2', 'nice', '-n', '5', 'ls']), { rest: ['ls'], wraps: ['/usr/bin/env', 'nice'], envs: ['A=1', 'B=2'] })
+  assert.deepEqual(peel(['env', '-S', 'git push -f']).rest, ['git', 'push', '-f'])
+  assert.equal(peel(['env', '-u', 'HOME', 'ls']).envUnsafe, true)
+  assert.deepEqual(peel(['sudo', 'ls'], new Set(['nice'])).rest, ['sudo', 'ls'])
+  assert.deepEqual(parse('xargs -n 1 rm'), [['xargs', '-n', '1', 'rm']])
+})
+
+// ---- Claude Code policy: the same peel, xcrun read-only forms, unreadable shapes ask ----
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qfa-')))
+const repo = path.join(root, 'repo'), cwd = path.join(repo, '.claude', 'worktrees', 'feat-x')
+fs.mkdirSync(cwd, { recursive: true })
+const rule = (c: string) => classify({ toolName: 'Bash', toolInput: { command: c }, cwd, repoRoot: repo, branch: 'feat-x' }).r
+test('Claude Code rules: wrappers added in QF-A are looked through; unreadable operands ask', () => {
+  for (const c of ['caffeinate rm -rf ~', 'watch -n 1 rm -rf ~', 'setsid rm -rf ~', 'timeout --signal KILL 5 rm -rf ~', 'nice --adjustment 5 rm -rf ~', 'taskset -c 0 rm -rf ~', 'flock /tmp/l rm -rf ~']) assert.equal(rule(c), 'deny', c)
+  for (const c of ['timeout --mystery 5 ls', 'env -S "ls"', 'chrt -p 5 ls']) assert.equal(rule(c), 'ask', c)
+  for (const c of ['timeout 60 pnpm test', 'nice -n 5 pnpm test', 'caffeinate -i pnpm test', 'stdbuf -oL ls']) assert.equal(rule(c), 'allow', c)
+})
+test('xcrun: only the read-only forms are allowed, everything else asks', () => {
+  for (const c of ['xcrun --find clang', 'xcrun --show-sdk-path', 'xcrun --sdk macosx --show-sdk-version', 'xcrun simctl list', 'xcrun simctl list devices --json']) assert.equal(rule(c), 'allow', c)
+  for (const c of ['xcrun swift /tmp/x.swift', 'xcrun simctl erase all', 'xcrun simctl spawn booted sh', 'xcrun simctl keychain booted reset', 'xcrun simctl privacy booted reset all', 'xcrun simctl openurl booted x://y', 'xcrun simctl delete all', 'xcrun clang x.c', 'xcrun --find clang && xcrun swift x', 'xcrun simctl list; xcrun simctl erase all', 'xcrun --show-sdk-path x', 'xcrun simctl --set /tmp list']) assert.notEqual(rule(c), 'allow', c)
+})
+
+// ---- Always-allow keys: wrappers and shells are never remembered, only the program inside ----
+test('allowKeys: wrapper spellings never become a key; the inner program and subcommand do', () => {
+  for (const c of ['nice make test', 'ionice -c 3 make', 'stdbuf -oL ls', 'xcrun simctl list', 'caffeinate make', 'busybox ls', 'builtin cd x', 'setsid ls', 'watch ls', 'arch -arm64 ls', 'sudo ls', '/usr/bin/sudo ls', 'SUDO ls', 'doas ls', 'exec ls', 'xargs ls', 'eval ls', 'bash -c ls', '/bin/zsh -lc ls', 'fish -c ls', 'timeout --mystery 5 ls', 'env -S "ls"', 'nohup sudo ls', 'env sh -c ls'].map((x) => x)) {
+    const k = allowKeys('Bash', { command: c })
+    assert.ok(!k.some((x) => /^Bash:(?:\/\S*\/)?(nice|ionice|stdbuf|xcrun|caffeinate|busybox|builtin|setsid|watch|arch|sudo|doas|exec|xargs|eval|bash|sh|zsh|fish|env|timeout)\b/i.test(x)), `${c} -> ${JSON.stringify(k)}`)
+  }
+  assert.deepEqual(allowKeys('Bash', { command: 'nice make test' }), ['Bash:make test'])
+  assert.deepEqual(allowKeys('Bash', { command: 'timeout --signal KILL 5 git status' }), ['Bash:git status'])
+  assert.deepEqual(allowKeys('Bash', { command: '/usr/bin/env FOO=1 nice -n 5 pnpm test' }), ['Bash:pnpm test'])
+  assert.deepEqual(allowKeys('Bash', { command: 'nice' }), [])
+})
+
+// ---- namespaced slash commands ----
+test('commandRefusal: namespaced plugin commands and invisible marks are refused; paths and words are not', () => {
+  for (const t of ['/code-review:code-review', '/frontend-design:x do it', '/plugin:cmd', '/a.b:c-d x', '/goal x', '\u200b/goal x', '\u202e /compact', ' \n/review:pr 12', '/Plugin:Cmd']) assert.ok(commandRefusal(t), JSON.stringify(t))
+  for (const t of ['/etc/hosts', '/tmp/x', '/usr/bin/env', 'see /goal', 'plain words', '/ 5', '']) assert.equal(commandRefusal(t), undefined, JSON.stringify(t))
+})

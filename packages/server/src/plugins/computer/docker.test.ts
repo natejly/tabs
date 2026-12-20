@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { sandboxContract } from '../../slots.contract.js'
-import { boxName, createDockerBox, DEFAULT_BOX_IMAGE, DISPLAY_BOX_IMAGE, HARDENING_FLAGS, resolveImage, type DockerFn } from './docker.js'
+import { bindMount, boxName, createDockerBox, DEFAULT_BOX_IMAGE, DISPLAY_BOX_IMAGE, HARDENING_FLAGS, resolveImage, type DockerFn } from './docker.js'
 import { dockerBackend } from './backend.js'
 
 /** Fake docker CLI: records calls; the container "exists" after `run`. */
@@ -24,9 +24,10 @@ test('H9: run flags are hardened, no env/host mounts; the box is never stopped o
   await box.exec('a1', 'echo hi')
   const run = f.calls.find((c) => c[0] === 'run')!
   const joined = run.join(' ')
-  for (const flag of ['--security-opt no-new-privileges', '--pids-limit 512', '--cap-drop NET_RAW', '--cap-drop SYS_ADMIN', '--label boathouse.clone=1'])
+  for (const flag of ['--security-opt no-new-privileges', '--pids-limit 512', '--cap-drop ALL', '--cap-add CHOWN', '--cap-add SETUID', '--label boathouse.clone=1'])
     assert.ok(joined.includes(flag), flag)
-  assert.equal(HARDENING_FLAGS.length, 10)
+  assert.equal(HARDENING_FLAGS.length, 20)
+  assert.ok(!joined.includes('--cap-add SYS_ADMIN') && !joined.includes('--cap-add NET_RAW') && !joined.includes('--privileged'))
   assert.ok(run.includes('--init')) // PID 1 reaps
   assert.ok(!run.includes('-e') && !run.includes('--env') && !run.includes('--privileged'))
   assert.deepEqual(run.filter((_, i) => run[i - 1] === '-v'), ['boathouse-box-a1:/home/box', 'boathouse-box-a1-chrome:/home/chrome']) // only named volumes
@@ -145,7 +146,8 @@ test('files folder: a new box mounts the Bot folder at ~/files; an older box wit
   const box = createDockerBox('img', { docker, mounts: (id) => [{ host: `/data/bots/${id}/files`, dest: '/home/box/files' }] })
   await box.exec('a1', 'ls')
   const run = calls.find((c) => c[0] === 'run')!
-  assert.deepEqual(run.filter((_, i) => run[i - 1] === '-v'), ['boathouse-box-a1:/home/box', 'boathouse-box-a1-chrome:/home/chrome', '/data/bots/a1/files:/home/box/files'])
+  assert.deepEqual(run.filter((_, i) => run[i - 1] === '-v'), ['boathouse-box-a1:/home/box', 'boathouse-box-a1-chrome:/home/chrome'])
+  assert.deepEqual(run.filter((_, i) => run[i - 1] === '--mount'), ['type=bind,source=/data/bots/a1/files,target=/home/box/files'])
   assert.ok(calls.some((c) => c[0] === 'rm' && c.includes('boathouse-box-a1')) && !calls.some((c) => c[0] === 'volume' && c[1] === 'rm'), 'the old box goes, the volume stays')
   const runs = calls.filter((c) => c[0] === 'run').length
   await box.exec('a1', 'ls')
@@ -373,4 +375,31 @@ test('cap: Docker keeps mem / 2.5 GB (a shared VM), Apple containers budget 40% 
   const apple = { ...dockerBackend, kind: 'apple-container' as const } // Apple's `info` is the host's memory; the fake feeds it through docker's prepare
   assert.equal(await limit(apple, 16, 2), '2')
   assert.equal(await limit(apple, 16, 1), 'ok')
+})
+
+test('bind mounts are one --mount option: a colon stays in the path, a comma or quote cannot add options', () => {
+  assert.deepEqual(bindMount('/data/a:ro/files', '/home/box/files'), ['--mount', 'type=bind,source=/data/a:ro/files,target=/home/box/files'])
+  for (const bad of ['/data/a,readonly=false', '/data/"x', '/data/a\nb', 'relative/path', '']) assert.throws(() => bindMount(bad, '/home/box/f'), /Cannot mount/, bad)
+  assert.throws(() => bindMount('/data/a', '/home/box/f,type=volume'), /Cannot mount/)
+})
+
+test('a box whose image has no box-provision is refused, never run as root; the plain node fallback runs without the browser volume', async () => {
+  const mk = (image: string) => {
+    const calls: string[][] = []
+    const docker: DockerFn = async (args) => {
+      calls.push(args)
+      const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+      if (args[0] === 'inspect' && args[2] === '{{.State.Running}}') return { ...ok, stderr: 'No such object', code: 1 }
+      if (args[0] === 'image' && args[1] === 'inspect' && image === DEFAULT_BOX_IMAGE && args[3] !== DEFAULT_BOX_IMAGE) return { ...ok, code: 1 } // the display image was never built
+      if (args[0] === 'exec' && args.includes('-u') && args.includes('root') && args.some((a) => a.includes('box-provision'))) return { ...ok, code: 3 }
+      return ok
+    }
+    return { calls, box: createDockerBox(image, { docker }) }
+  }
+  const a = mk('boathouse-box-display:9')
+  await assert.rejects(() => a.box.exec('a1', 'id'), /box-provision/)
+  const b = mk(DEFAULT_BOX_IMAGE)
+  await b.box.exec('a1', 'id')
+  const run = b.calls.find((c) => c[0] === 'run')!
+  assert.ok(!run.some((x) => x.includes('/home/chrome')), 'no browser volume in the fallback')
 })
