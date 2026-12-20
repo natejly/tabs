@@ -28,6 +28,8 @@ import { ApprovalTuning, ResumeSetting, SafetyPage } from './SettingsSafety'
 import { GetStarted } from './SettingsGetStarted'
 import { SettingsSearch } from './SettingsSearch'
 import { ShortcutsPage } from './SettingsShortcuts'
+import { AboutPage } from './SettingsAbout'
+import { LabsPage } from './SettingsLabs'
 import { RecentErrors } from './RecentErrors'
 import { HealthPage } from './Health'
 import { SetupChecklist } from '../components/SetupChecklist'
@@ -39,7 +41,7 @@ const BLOCKS: SettingsBlock[] = Object.values(import.meta.glob<{ settingsPages: 
 
 /** Core owns the page list, labels and order; plugins only add blocks to a page. */
 const ICONS: Record<SettingsPage, IconName> = {
-  general: 'settings', backends: 'laptop', models: 'sparkle', safety: 'lock', connections: 'apps', shortcuts: 'key', advanced: 'tool',
+  general: 'settings', appearance: 'pick', chat: 'chat', backends: 'laptop', models: 'sparkle', safety: 'lock', connections: 'apps', shortcuts: 'key', advanced: 'tool', labs: 'asterisk', about: 'info',
   'advanced/tuning': 'activity', 'advanced/engines': 'terminal', 'advanced/server': 'globe',
 }
 const CORE_PAGES = Object.fromEntries(SETTINGS_PAGES.map((id) => [id, { label: SETTINGS_PAGE_LABELS[id], icon: ICONS[id] }])) as Record<SettingsPage, { label: string; icon: IconName }>
@@ -64,7 +66,7 @@ function RestoreDefaults() {
 }
 
 export function Settings() {
-  const { patchSettings, devMode, setDevMode, page, setPage, setView, setEditor } = useApp()
+  const { patchSettings, devMode, page, setPage, setView, setEditor } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [appOpen, setAppOpen] = useState(false)
   const [usage, setUsage] = useState(false)
@@ -129,7 +131,6 @@ export function Settings() {
           {cur === 'general' && (
             <>
             <GetStarted />
-            <Appearance save={save} />
             <Placed title="Browser" place="browser" setting="general.browser" />
             <AppViewBlock id="boathouse-browser" bare />
             <Sec title="Bots">
@@ -138,11 +139,12 @@ export function Settings() {
               </SettingRow>
             </Sec>
             <Sec title="Time and work"><TimezoneSection save={save} /><ResumeSetting /></Sec>
-            <Sec title="Dev mode">
-              <LocalSwitch setting="general.dev-mode" label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
-            </Sec>
             </>
           )}
+          {cur === 'appearance' && <Appearance save={save} />}
+          {cur === 'chat' && <ChatSettings save={save} />}
+          {cur === 'labs' && <LabsPage />}
+          {cur === 'about' && <AboutPage />}
           {cur === 'models' && (usage
             ? <Usage onBack={() => setUsage(false)} />
             : <><ModelDefaults save={save} /><ProvidersSec /><LocalModels /><CodingAgents /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
@@ -189,7 +191,7 @@ function Appearance({ save }: { save: Save }) {
     <>
     <Sec title="Look and feel">
       <SettingRow setting="appearance.theme" label="Theme">
-        <Segmented<string> label="Theme" value={settings.theme} options={(['light', 'dark', 'midnight'] as const).map((id) => ({ value: id, label: themeById(id).label }))} onChange={(v) => void save({ theme: v as SettingsT['theme'] })} />
+        <Segmented<string> label="Theme" value={settings.theme} options={[...(['light', 'dark', 'midnight'] as const).map((id) => ({ value: id, label: themeById(id).label })), { value: 'system', label: 'System' }]} onChange={(v) => void save({ theme: v as SettingsT['theme'] })} />
       </SettingRow>
       <SettingRow setting="appearance.liquid-glass" label="Liquid Glass" desc="Frosted, reflective surfaces like Messages on macOS 27.">
         <Switch checked={settings.liquidGlass !== false} label="Liquid Glass" onChange={(v) => void save({ liquidGlass: v })} />
@@ -226,6 +228,15 @@ function Appearance({ save }: { save: Save }) {
         <Segmented<string> label="Text size" value={settings.density ?? 'default'} options={[{ value: 'compact', label: 'Small' }, { value: 'default', label: 'Default' }, { value: 'comfortable', label: 'Large' }]} onChange={(v) => void save({ density: v as SettingsT['density'] })} />
       </SettingRow>
     </Sec>
+    </>
+  )
+}
+
+/** Settings > Chat: what the chat transcripts show. */
+function ChatSettings({ save }: { save: Save }) {
+  const { settings } = useApp()
+  return (
+    <>
     <Sec title="Bot chats">
       <SettingRow setting="appearance.bot-tool-calls" label="Show tool calls" desc="Show the tools a Bot runs in Bot and Crew chats. Off keeps just the messages, files and approvals.">
         <Switch checked={settings.showBotToolCalls !== false} label="Show tool calls in Bot chats" onChange={(v) => void save({ showBotToolCalls: v })} />
@@ -243,9 +254,17 @@ function Appearance({ save }: { save: Save }) {
 function Webhooks({ save }: { save: Save }) {
   const { settings, devMode } = useApp()
   return (
+    <>
     <SettingRow setting="health.webhooks" label="Let other apps start routines" desc={devMode ? 'Lets a routine be started by a web link (webhook).' : 'Lets another app start a routine by opening a private link.'}>
       <Switch checked={settings.allowWebhooks !== false} label="Let other apps start routines" onChange={(v) => void save({ allowWebhooks: v })} />
     </SettingRow>
+    <SettingRow setting="health.gate-scripts" label="Gate scripts on routines" desc="Lets a routine run a shell command before each timed run and skip the run when it fails. Off by default: the command runs on this computer.">
+      <Switch checked={settings.routineGateScripts === true} label="Gate scripts on routines" onChange={(v) => void save({ routineGateScripts: v })} />
+    </SettingRow>
+    <SettingRow setting="health.agent-schedules" label="Let coding agents schedule tasks" desc="Lets a coding session's agent create, list, run and delete scheduled tasks. Off by default: the tasks run unattended later.">
+      <Switch checked={settings.agentSchedules === true} label="Let coding agents schedule tasks" onChange={(v) => void save({ agentSchedules: v })} />
+    </SettingRow>
+    </>
   )
 }
 
@@ -271,19 +290,6 @@ function TimezoneSection({ save }: { save: Save }) {
       {(id) => (
         <Combobox id={id} label="Timezone" value={settings.timezone || AUTO_ZONE} options={[AUTO_ZONE, ...ZONES]} onChange={(v) => save({ timezone: v === AUTO_ZONE ? '' : v })} />
       )}
-    </SettingRow>
-  )
-}
-
-/** Desktop-local on/off preference; shows the error if the main process rejects it. */
-function LocalSwitch({ setting, label, hint, checked, set }: { setting: string; label: string; hint?: string; checked: boolean; set(v: boolean): Promise<void> }) {
-  const [err, setErr] = useState<string | null>(null)
-  return (
-    <SettingRow setting={setting} label={label} desc={hint}>
-      <>
-        <Switch checked={checked} label={label} onChange={(v) => { setErr(null); set(v).catch((e) => setErr(errText(e))) }} />
-        {err && <span className="error-text" role="alert">{err}</span>}
-      </>
     </SettingRow>
   )
 }

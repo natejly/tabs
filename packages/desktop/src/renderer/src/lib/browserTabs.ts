@@ -71,6 +71,31 @@ export function nudgeTab(ids: readonly string[], split: readonly string[] | null
   if (at < 0 || to < 0 || to >= vis.length) return null
   return { order: moveTab(ids, id, dir < 0 ? vis[to]! : (vis[to + 1] ?? null)), unsplit: false, swap: false }
 }
+/** Tab menu "Close other tabs" / "Close tabs to the right": the ids to close, in the order the strip draws them (`ids`). */
+export function tabsToClose(ids: readonly string[], id: string, which: 'others' | 'right', pinned: ReadonlySet<string> = new Set()): string[] {
+  const at = ids.indexOf(id)
+  if (at < 0) return []
+  return (which === 'right' ? ids.slice(at + 1) : ids.filter((x) => x !== id)).filter((x) => !pinned.has(x)) // a pinned tab survives "close others"
+}
+/** Pinned tabs (Chrome's "Pin tab"): a favicon-only chip kept first in the strip, with no close button; kept across restarts. Separate from "Pin to sidebar" (lib/pinnedSites.ts). */
+const PINNED = 'boathouse.browser.pinnedTabs'
+let pinnedTabs: Set<string> | undefined
+let pinVer = 0
+const pinSubs = new Set<() => void>()
+const pinNow = (): Set<string> => (pinnedTabs ??= new Set(read<string[]>(PINNED, []).filter((x) => typeof x === 'string')))
+export const isPinnedTab = (id: string): boolean => pinNow().has(id)
+export function setPinnedTab(id: string, on: boolean): void {
+  const next = new Set(pinNow())
+  if (on) next.add(id); else next.delete(id)
+  pinnedTabs = next; pinVer++
+  write(PINNED, [...next].slice(-100))
+  pinSubs.forEach((f) => f())
+}
+export const subscribePinnedTabs = (f: () => void): (() => void) => (pinSubs.add(f), () => void pinSubs.delete(f))
+export const pinnedTabsVersion = (): number => pinVer
+export const pinnedTabSet = (): ReadonlySet<string> => pinNow()
+/** `tabs` with the pinned ones first (each side keeps its order). */
+export const pinnedFirst = <T extends { id: string }>(tabs: readonly T[], pinned: ReadonlySet<string>): T[] => [...tabs.filter((t) => pinned.has(t.id)), ...tabs.filter((t) => !pinned.has(t.id))]
 const ordSubs = new Set<() => void>()
 export function setOrder(ids: readonly string[]): void {
   const keep = orderNow().filter((x) => !ids.includes(x))
