@@ -3,6 +3,27 @@ import { test } from 'node:test'
 import { createApp } from '../http.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
 import { BUILTIN } from './builtin.js'
+import { kvSet } from '../db.js'
+import type { AppRow } from '@boathouse/protocol'
+
+test('a stale disabledPlugins entry for an always-on plugin shows on in the Apps page, with the same counts as a clean list', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const app = createApp(ctx, 'tok')
+    const rows = async () => (await (await app.request('/api/apps', { headers: H })).json()) as AppRow[]
+    const always = BUILTIN.filter((m) => m.alwaysOn && !m.partOfCore).map((m) => m.id)
+    const clean = await rows()
+    // An older build left these in the stored list (put() now strips them).
+    kvSet(ctx.db, 'settings', JSON.stringify({ ...ctx.settings.get(), disabledPlugins: always }))
+    const stale = await rows()
+    for (const id of always) {
+      const r = stale.find((x) => x.id === id)
+      if (r) assert.equal(r.enabledGlobally, true, `${id}: on, not "off for the whole app"`)
+    }
+    assert.equal(stale.filter((r) => r.enabledGlobally).length, clean.filter((r) => r.enabledGlobally).length)
+    assert.equal(stale.filter((r) => r.state === 'ready').length, clean.filter((r) => r.state === 'ready').length)
+  } finally { cleanup() }
+})
 
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 
