@@ -12,6 +12,7 @@ import { reconcile } from './reconcile.js'
 import { dismissEntry, resumeEntry } from './resume.js'
 import { sync } from './sync.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import * as service from './service.js'
 
 export type AutoResume = 'ask' | 'auto'
 const TICK_MS = 5000
@@ -145,6 +146,20 @@ const recovery: PluginManifest = {
       if (b.autoResume !== 'ask' && b.autoResume !== 'auto') throw new HttpError(400, 'autoResume must be "ask" or "auto"')
       settings(ctx).put({ id: 'main', autoResume: b.autoResume })
       return c.json({ autoResume: b.autoResume })
+    })
+    // P28: the server as a login-start background service (macOS, off by default, needs a node-run server).
+    app.get('/api/recovery/service', (c) => c.json(service.status(ctx.cfg.dataRoot)))
+    app.put('/api/recovery/service', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const b = (await c.req.json().catch(() => ({}))) as { installed?: unknown }
+      if (typeof b.installed !== 'boolean') throw new HttpError(400, 'installed must be true or false')
+      ctx.audit.log('server_service', undefined, { installed: b.installed })
+      return c.json(b.installed ? service.install(ctx.cfg.dataRoot, ctx.cfg.port) : service.uninstall(ctx.cfg.dataRoot))
+    })
+    app.post('/api/recovery/service/restart', (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      ctx.audit.log('server_service', undefined, { restart: true })
+      return c.json(service.restart(ctx.cfg.dataRoot))
     })
     app.post('/api/recovery/resume-all', async (c) => {
       const no = denyNonOwner(c); if (no) return no
