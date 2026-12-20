@@ -3,10 +3,11 @@ import { resolveClaudeCli } from '../claude-code/cli.js'
 import { resolveCodex } from '../codex-cli/cli.js'
 import { resolveCursor, INSTALL_HINT as CURSOR_INSTALL } from '../cursor-cli/cli.js'
 import { resolveGrok, INSTALL_HINT as GROK_INSTALL } from '../grok-cli/cli.js'
+import { findBinary } from '../acp-engine/agents.js'
 import type { DriverId } from './compat.js'
 
 /** Who put the CLI where it is, and so who may update it. */
-export type Owner = 'brew' | 'npm' | 'pnpm' | 'bun' | 'volta' | 'self' | 'unknown'
+export type Owner = 'brew' | 'npm' | 'pnpm' | 'bun' | 'volta' | 'self' | 'managed' | 'unknown'
 export interface Plan { owner: Owner; /** The command line shown to the owner, always. */ display: string; /** Runs without a shell. */ argv?: string[]; /** Runs through `sh -c` (the vendor's installer script, a constant below). */ script?: string; /** Tabs does not own this install: show the command to copy. */ manual?: boolean }
 
 export interface ProviderDef {
@@ -21,6 +22,8 @@ export interface ProviderDef {
   /** The CLI's own updater, when it has one. */
   self?: string[]
   resolve(): string | undefined
+  /** A copy Tabs downloads and keeps itself when the vendor's installer fails (Antigravity). Set by the plugin, which knows the data root. */
+  managed?: { owns(bin: string): boolean; run(o: { onLine(l: string): void; signal: AbortSignal }): Promise<void> }
 }
 
 const sh = (script: string) => ({ display: script, script })
@@ -28,6 +31,8 @@ export const PROVIDERS: ProviderDef[] = [
   { id: 'claude', name: 'Claude Code', npm: '@anthropic-ai/claude-code', brew: { name: 'claude-code', cask: true }, install: sh('curl -fsSL https://claude.ai/install.sh | bash'), self: ['update'], resolve: () => resolveClaudeCli(undefined, { preferInstalled: true, bundled: () => undefined }) },
   { id: 'codex', name: 'Codex', npm: '@openai/codex', brew: { name: 'codex' }, install: { display: 'npm i -g @openai/codex', argv: ['npm', 'i', '-g', '@openai/codex'] }, resolve: () => resolveCodex() },
   { id: 'cursor', name: 'Cursor', install: sh(CURSOR_INSTALL), self: ['update'], resolve: () => resolveCursor() },
+  // Google's own installer (T3 Code's vendor table); when it fails, or has no build for this Mac, the plugin's managed runtime download takes over. Unverified: no Google account here.
+  { id: 'antigravity', name: 'Antigravity', install: sh('curl -fsSL https://antigravity.google/cli/install.sh | bash'), self: ['update'], resolve: () => findBinary('agy') },
   { id: 'grok', name: 'Grok', install: sh(GROK_INSTALL), self: ['update'], resolve: () => resolveGrok() },
 ]
 export const byId = (id: string): ProviderDef | undefined => PROVIDERS.find((p) => p.id === id)
