@@ -2042,8 +2042,10 @@ export interface DesktopApi {
     onPermissionEnd(cb: (e: { reqId: string }) => void): () => void
     /** An owner page was granted pointer lock (no end signal exists for a webview): the host shows a timed "Press Esc to exit". */
     onPointerLock(cb: (e: { guestId: number }) => void): () => void
-    /** true/false = the owner chose (remembered); null = closed without choosing (denied once, not remembered). */
-    permissionAnswer(reqId: string, allow: boolean | null): Promise<void>
+    /** true/false = the owner chose (remembered); 'once' = allowed this time only (Allow this time); null = closed without choosing (denied once, not remembered). */
+    permissionAnswer(reqId: string, allow: boolean | 'once' | null): Promise<void>
+    /** Clears the cookies, storage and cache the owner's browser holds for one site (site-info bubble). */
+    clearSiteData(origin: string): Promise<void>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
   }
   /** The owner's Browser downloads (main/downloads.ts). Owner window only: a Bot has no way to list, open or reveal these. Rows carry no file path; every action names an id and main resolves it. */
