@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { libraryPath, resolveInRoot, scopeOf } from './htmlScope'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { serverToken, serverUrl } from './server'
-import { HTML_PARTITION, HTML_SCHEME, isHtmlFileName, parsePageUrl, typeOf, type HtmlSource } from '../shared/htmlPage'
+import { HTML_PARTITION, HTML_SCHEME, isDropPageName, isHtmlFileName, parsePageUrl, typeOf, type HtmlSource } from '../shared/htmlPage'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 
 /**
@@ -39,7 +39,7 @@ async function register(src: HtmlSource): Promise<OpenResult> {
   let reg: Reg
   if (have) reg = have
   else if (src.kind === 'path') {
-    if (!isAbsolute(src.path) || !isHtmlFileName(src.path)) return { ok: false, error: 'That is not an HTML file.' }
+    if (!isAbsolute(src.path) || !isDropPageName(src.path)) return { ok: false, error: 'That is not an HTML file.' }
     const s = scopeOf(src.path)
     if (!s) return { ok: false, error: 'Tabs will not open this file as a page.' }
     reg = { kind: 'dir', root: s.root, entry: s.entry, served: new Map(), key, name: basename(s.entry) }

@@ -1,3 +1,4 @@
+import { setTimeFormat } from './lib/timeFormat'
 import { refreshPending } from './lib/botApprovals'
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
@@ -207,6 +208,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [instance, setInstance] = useState<InstanceInfo | null>(null)
   const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
+  setTimeFormat(settings.timestampFormat) // every clock the app writes reads this (lib/timeFormat.ts)
   // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
   // Per server (lib/workspace): another backend's Bot ids mean nothing here. Before the connection the key is the local one; the first load re-reads it under this server's key.
   const [selectedId, setSelectedId] = useState<string | null>(() => { if (windowAgent()) return windowAgent(); try { return localStorage.getItem(scoped('boathouse.selected')) } catch { return null } })
@@ -306,7 +308,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const on = () => applyLook(settings)
     mq.addEventListener('change', on)
     return () => mq.removeEventListener('change', on)
-  }, [ready, settings.theme, settings.liquidGlass, settings.glassOpacity, settings.panelAnimation, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth])
+  }, [ready, settings.theme, settings.liquidGlass, settings.glassOpacity, settings.panelAnimation, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth, settings.htmlPreviewWidth, settings.separateFonts, settings.promptFontSize, settings.codeFontSize, settings.promptFontFamily, settings.codeFontFamily, settings.terminalFontFamily, settings.fontSmoothing, settings.codeWordWrap])
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings()

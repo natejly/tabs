@@ -755,7 +755,7 @@ button.sysline:hover { color: var(--text-2); }
 .tool-sect { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-0); font-weight: 500; color: var(--text-3); margin-top: var(--s-2); }
 .tool-sect .copy-chip { height: 24px; min-height: 0; padding: 0 var(--s-2); font-size: var(--t-12); color: var(--text-3); }
 .tool-sect .copy-chip.copied { color: var(--ok); }
-.tool-body pre { margin: 0; padding: var(--s-2) var(--s-3); background: none; border: 0; border-radius: var(--radius-sm); font: 12px/1.5 var(--mono); max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-body pre { margin: 0; padding: var(--s-2) var(--s-3); background: none; border: 0; border-radius: var(--radius-sm); font: calc(var(--code-fs, 13px) - 1px)/1.5 var(--mono); max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-group-head { width: auto; display: inline-flex; color: var(--text-3); }
 .tool-group-head:hover { color: var(--text-2); }
 .tool-note { padding-left: var(--s-2); color: var(--text-3); font-size: var(--fs-1); }
@@ -923,7 +923,7 @@ html[data-input='key'] .collapse.open .tool-group-body > * { animation: none; }
 .codeblock { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--code-bg, var(--surface)); overflow: hidden; }
 .codeblock-head { display: flex; align-items: center; justify-content: space-between; padding: 2px var(--s-1) 2px var(--s-3); border-bottom: 1px solid var(--border); background: var(--surface-2); }
 .codeblock-lang { font: 500 11px/1 var(--mono); color: var(--text-3); text-transform: lowercase; }
-.codeblock pre { margin: 0; padding: var(--s-3); overflow-x: auto; font: 13px/1.55 var(--mono); }
+.codeblock pre { margin: 0; padding: var(--s-3); overflow-x: auto; font: var(--code-fs, 13px)/1.55 var(--mono); }
 .subagent-log .codeblock pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
 .codeblock pre { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; } /* the one place a scrollbar shows: a long line has a visible way to scroll, beyond the edge fade */
 .codeblock pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
@@ -1556,7 +1556,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .back { align-self: flex-start; margin-left: calc(var(--s-2) * -1); }
 .app-tool { gap: var(--s-4); }
 .app-review { box-shadow: inset 3px 0 0 var(--warn); }
-.diff { font: 12px/1.5 var(--mono); }
+.diff { font: calc(var(--code-fs, 13px) - 1px)/1.5 var(--mono); }
 .diff.add { color: var(--ok); } .diff.del { color: var(--bad); } .diff.chg { color: var(--warn); }
 .suggestion { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-4); border-radius: var(--radius-lg); background: var(--surface); box-shadow: inset 3px 0 0 var(--accent); }
 .suggestion > .ui-btn.ghost { align-self: flex-start; }
@@ -3031,3 +3031,17 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .inspect-frame { flex: 1; min-height: 0; border: 0; background: #fff; }
 .font-specimen { padding: var(--s-4); gap: var(--s-2); }
 .font-specimen p { margin: 0; }
+
+/* Settings > Appearance: Smooth text off falls back to the system's text rendering; HTML preview width puts a Bot's embedded page wider than the chat column (cqw is the chat pane: .chat is a size container). */
+html[data-no-smoothing] body { -webkit-font-smoothing: auto; }
+html[style*="--preview-w"] .transcript-col .resizable-embed:not([style*="width"]) { width: var(--preview-w); max-width: none; position: relative; left: 50%; translate: -50% 0; }
+
+/* Draw on a picture (ImageAnnotator) */
+.img-annot-bar { display: flex; align-items: center; gap: var(--s-3); margin-bottom: var(--s-3); flex-wrap: wrap; }
+.img-annot-colors { display: flex; gap: var(--s-2); }
+.img-annot-swatch { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border-strong); padding: 0; cursor: pointer; }
+.img-annot-swatch.on { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.img-annot-stage { position: relative; display: grid; place-items: center; }
+.img-annot-canvas { max-width: 100%; max-height: 60vh; border-radius: var(--radius-md); cursor: crosshair; touch-action: none; background: var(--surface-2); }
+.img-annot-label { position: absolute; min-width: 120px; background: color-mix(in srgb, var(--surface-2) 80%, transparent); border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); font-weight: 600; padding: 0 var(--s-1); }
+.attachment .annot-open { position: static; width: auto; height: auto; border: 0; background: none; padding: 0; border-radius: var(--radius-md); cursor: pointer; }

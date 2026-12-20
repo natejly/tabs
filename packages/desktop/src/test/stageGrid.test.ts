@@ -187,3 +187,13 @@ test('an OLD saved v3 state with split: [a, b] loads as cols [1,1], half kept; g
   assert.equal(sanitizeState({ items, split: { ids: [F(1), F(2), F(3)], cols: [1, 2] }, rows: ['x', 5] }).rows[1], 0.8)
   assert.equal(sanitizeState({ items, split: [F(1), F(2)] }).current, F(1), 'no saved focus: the first item of the group')
 })
+
+test('recently closed tabs survive a restart, even after the last tab closed', () => {
+  const st = mem()
+  const s = run([{ t: 'close', id: F(1) }], run([open('1')]))
+  assert.equal(s.items.length, 0); assert.equal(s.closed.length, 1)
+  saveState(s, st)
+  assert.deepEqual(loadState(st).closed.map((i) => i.id), [F(1)])
+  saveState({ ...s, closed: [] }, st)
+  assert.equal(loadState(st).closed.length, 0)
+})
