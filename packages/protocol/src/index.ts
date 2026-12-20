@@ -208,6 +208,8 @@ export interface Settings {
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
   glassOpacity: number
+  /** Text and border contrast, 50-200 percent (100 = the theme as designed). Works with Liquid Glass on or off. */
+  contrast: number
   /** Panel animations: how long the sidebar and Stage take to slide in or out, 0..400 ms (200 = default). Reduced motion still wins. */
   panelAnimation: number
   /** Voice page: transcribe while recording so the text is ready sooner. */
@@ -261,6 +263,10 @@ export interface Settings {
   codeWordWrap: boolean
   /** Ask before deleting a Bot or a crew from the sidebar menu. */
   confirmDelete: boolean
+  /** Ask before a pinned Bot, site or coding session is unpinned. */
+  confirmUnpin: boolean
+  /** Ask before a coding session is settled (archived). */
+  confirmArchive: boolean
   /** Mark a development or nightly build: the window artwork, a version pill, or nothing. */
   envBadge: 'pill' | 'artwork' | 'none'
   /** One side-panel width for every Bot, instead of one per Bot. */
@@ -279,6 +285,10 @@ export interface Settings {
   autoUpdateProviders: boolean
   /** Cmd+Q needs a hold or a double press (Chrome's Warn Before Quitting). */
   warnBeforeQuit: boolean
+  /** With the switch above on: `hold` = hold Cmd+Q or press it twice (today's behaviour), `double` = press it twice only. */
+  quitMode: 'hold' | 'double'
+  /** Seconds between reads of the Mac's power state (battery, Low Power Mode, screen lock) that background work follows. */
+  powerCheckSeconds: 15 | 30 | 60 | 120 | 300
   /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery; performance ignores battery. */
   powerProfile: 'balanced' | 'performance' | 'battery'
   /** Pause background indexing while the screen is locked. */
@@ -683,6 +693,7 @@ export const DEFAULT_SETTINGS: Settings = {
   customThemes: [],
   liquidGlass: true,
   glassOpacity: 80,
+  contrast: 100,
   panelAnimation: 200,
   voiceStreaming: true,
   voiceDevice: 'auto',
@@ -713,6 +724,8 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSmoothing: true,
   codeWordWrap: false,
   confirmDelete: true,
+  confirmUnpin: false,
+  confirmArchive: false,
   envBadge: 'pill',
   sharedPanelWidth: false,
   keepComposerContext: false,
@@ -722,10 +735,12 @@ export const DEFAULT_SETTINGS: Settings = {
   providerUpdateChecks: true,
   autoUpdateProviders: false,
   warnBeforeQuit: true,
+  quitMode: 'hold',
+  powerCheckSeconds: 60,
   powerProfile: 'balanced',
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
-  providerCheckMinutes: 2,
+  providerCheckMinutes: 5, // the default
   searchEngine: 'google',
   searchTemplate: '',
   searchSuggestions: false,
@@ -3352,6 +3367,8 @@ export interface CodeConfig {
   workspace?: 'new' | 'current'
   /** Minutes between background fetches of each open session's folder (so "behind" stays fresh): 1, 5 (default), 15, 30, 60, or 0 for never. */
   fetchMinutes?: number
+  /** Seconds between those fetches (default 30; 0 = never). Wins over `fetchMinutes`, which an older build wrote. */
+  fetchSeconds?: number
   /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */
   commitStyle?: 'repo' | 'conventional'
   /** Extra writing instructions for those messages (max 500 characters). */
