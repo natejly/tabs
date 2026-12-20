@@ -20,7 +20,8 @@ import { EmbedCtx, HtmlPreview, MdImg, type Embeds } from './MdEmbed'
 import { Button, ContextMenu, MenuTrigger, type MenuEntry, type MenuItem } from '../ui'
 import { ALERTS, fragmentToMarkdown, gridCsv, gridHtml, gridMarkdown, gridPng, gridText, headingSlug, insightToAlert, parseAlert, parseCitation, parseThreadLink, splitTemplates, templatePrompt, TEMPLATE_KINDS, type ArtifactTemplate, type Grid } from '../lib/mdActions'
 import { useAppOptional } from '../context'
-import { parseFileLink } from '../../../shared/fileLink'
+import { parseFileLink, relativeTo } from '../../../shared/fileLink'
+import { FileLinkCtx, MEDIA, OutsideFile } from './fileLinkEnv'
 import { openIn } from '../lib/editorPref'
 import { PR_LINK, PrLink } from '../plugins/pulls/PrLink'
 
@@ -194,9 +195,15 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
   const cite = parseCitation(href)
   if (cite) return <span className="md-cite" title={cite.comment ?? 'Quoted reply'}><Icon name="reply" size={12} /><span className="md-cite-text">{cite.text}</span>{cite.comment && <span className="md-cite-note">{cite.comment}</span>}</span>
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
-  const fl = typeof window !== 'undefined' && typeof window.desktop?.openInEditor === 'function' ? parseFileLink(href) : null
+  const [outside, setOutside] = useState(false)
+  const env = useContext(FileLinkCtx)
+  const fl = typeof window !== 'undefined' && typeof window.desktop?.openInEditor === 'function' ? parseFileLink(href, env?.cwd) : null
   const pos = fl?.line ? { line: fl.line, column: fl.column } : undefined
-  const open = (beside: boolean) => {
+  const rel = fl ? relativeTo(fl.path, env?.cwd) : null
+  const copy = (t: string) => void navigator.clipboard.writeText(t).catch(() => {})
+  /** A click: the session's Files view for a path in its folder; a read-only panel for one outside it; the editor where there is no session. */
+  const openFile = () => { if (!fl) return; if (env && rel) env.openFile(rel, fl.line); else if (env) setOutside(true); else void openIn(fl.path, pos) }
+  const openLink = (beside: boolean) => {
     if (!href) return
     noteVisit(href)
     const d = { href, beside, handled: false }
@@ -204,31 +211,39 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
     if (!d.handled) void window.desktop.openExternal(href).catch(() => {})
   }
   const items: MenuItem[] = fl ? [
+    ...(env ? [{ label: rel ? 'Open file' : 'Open read-only', icon: 'file' as const, onSelect: openFile }] : []),
     { label: 'Open in editor', icon: 'code', onSelect: () => void openIn(fl.path, pos) },
+    ...(env && rel && env.openDiff ? [{ label: 'Open diff', icon: 'file' as const, onSelect: () => env.openDiff!(rel) }] : []),
+    ...(env && rel ? [{ label: MEDIA.test(fl.path) ? 'Preview' : 'Open in tab', icon: 'file' as const, onSelect: () => env.openTab(rel) }] : []),
     { label: 'Reveal in Finder', icon: 'folder', onSelect: () => void window.desktop.revealPath?.(fl.path).catch(() => {}) },
-    { label: 'Copy path', icon: 'copy', onSelect: () => void navigator.clipboard.writeText(fl.path).catch(() => {}) },
+    ...(typeof window.desktop.downloadFile === 'function' ? [{ label: 'Download', icon: 'download' as const, onSelect: () => void window.desktop.downloadFile(fl.path).catch(() => {}) }] : []),
+    ...(rel ? [{ label: 'Copy relative path', icon: 'copy' as const, onSelect: () => copy(rel) }] : []),
+    { label: 'Copy path', icon: 'copy', onSelect: () => copy(fl.path) },
   ] : href && !href.startsWith('#') ? [
-    { label: 'Open', onSelect: () => open(false) },
-    { label: 'Open beside', onSelect: () => open(true) },
+    { label: 'Open', onSelect: () => openLink(false) },
+    { label: 'Open beside', onSelect: () => openLink(true) },
     { label: 'Open in system browser', onSelect: () => void window.desktop.openExternal(href).catch(() => {}) },
-    { label: 'Copy link', icon: 'copy', onSelect: () => void navigator.clipboard.writeText(href).catch(() => {}) },
+    { label: 'Copy link', icon: 'copy', onSelect: () => copy(href) },
   ] : []
   return (<>
   <a
     href={href}
+    draggable={fl ? true : undefined}
+    onDragStart={fl ? (e) => { e.dataTransfer.setData('text/plain', fl.path); e.dataTransfer.setData('text/uri-list', `file://${fl.path.split('/').map(encodeURIComponent).join('/')}`) } : undefined}
+    onAuxClick={(e) => { if (e.button === 1 && href && !fl) { e.preventDefault(); noteVisit(href); const d = { href, beside: false, handled: false, alt: true }; emit('open-link', d); if (!d.handled) void window.desktop.openExternal(href).catch(() => {}) } }} // middle-click: the other target
     onContextMenu={items.length ? (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } : undefined}
     onClick={(e) => {
       e.preventDefault()
       if (href?.startsWith('#')) return void jumpTo(e.currentTarget, href.slice(1))
-      if (fl) return void openIn(fl.path, pos)
+      if (fl) return openFile()
       const ml = parseMeetingLink(href)
       if (ml) return emit('meeting:open', ml)
       const cl = href && parseConnectLink(href)
       if (cl) return emit('navigate', `connect:${cl}`)
       if (!href) return
       noteVisit(href)
-      // A link in chat opens as a tab on the Stage (⌘-click: beside); where no Stage listens (settings, a standalone viewer) it goes to the system browser.
-      const d = { href, beside: e.metaKey || e.ctrlKey, handled: false }
+      // A link in chat opens as a tab on the Stage (⌘-click: beside; Alt-click or middle-click: the system browser, or the tab when Settings > Browser says links open in the system browser); where no Stage listens (settings, a standalone viewer) it goes to the system browser.
+      const d = { href, beside: e.metaKey || e.ctrlKey, handled: false, alt: e.altKey }
       emit('open-link', d)
       if (!d.handled) void window.desktop.openExternal(href).catch(() => {})
     }}
@@ -237,6 +252,7 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
     {children}
   </a>
   {menu && items.length > 0 && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={items} />}
+  {outside && fl && <OutsideFile path={fl.path} line={fl.line} onClose={() => setOutside(false)} />}
   </>)
 }
 

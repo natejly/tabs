@@ -12,6 +12,8 @@ import { sessionDraftKey } from './draftKey'
 import { codeModeEntries, MODE_LABEL, modeOf, modePatch, updateAgentOptimistic, type ComposerMode } from '../../../lib/composerMode'
 import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
 import { Button, Menu, Tip, type MenuEntry } from '../../../ui'
+import { DictateButton, DictateStatus, useDictateInsert, useDictationOn } from '../../../components/DictateButton'
+import { dictateShortcut, getDictation } from '../../../lib/dictation'
 import { ComposerShell } from '../../../components/ComposerShell'
 import { usePastedSecrets } from '../../../components/usePastedSecrets'
 import { ContextDial } from './ContextDial'
@@ -122,6 +124,8 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const pasted = usePastedSecrets({ enabled: useApp().settings.secretPasteGuard !== false, addToText: (t) => setText((x) => (x && !/\s$/.test(x) ? `${x} ${t}` : x + t)), onError: (m) => att.setNotice(m) })
   const reviews = useReviews(s.id) // quoted lines and comments from the diff, files and transcript
   const area = useRef<HTMLTextAreaElement>(null)
+  const dictOn = useDictationOn(), dictId = `code:${s.id}`
+  useDictateInsert(dictId, area, (v, c) => { setText(v); setCaret(c); requestAnimationFrame(() => area.current?.setSelectionRange(c, c)) })
   const pickFile = useRef<HTMLInputElement>(null)
   const { settings } = useApp()
   const found = useEngineCommands(s.scratch ? undefined : s.repoId, s.engine, s.id)
@@ -281,6 +285,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       {open && <Picker rows={rows} active={pick} onPick={choose} label={dollar || expand ? 'Skills' : hash ? 'Pull requests' : at ? 'Files, sessions and models' : 'Commands'} testid={at || hash ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}
+      {dictOn && <DictateStatus target={dictId} />}
       {pasted.chips}
       <SkillChips variant="code" chips={chipSkills} load={async (n) => (await codeApi.skillBody(n, s.scratch ? undefined : s.repoId, s.engine)).body} />
       <AttachStrip items={att.items} onRemove={att.remove} />
@@ -298,16 +303,19 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       </>}
       right={<><ContextDial context={s.context} /><ModelChip s={s} /></>}
       send={<>
+        {dictOn && <DictateButton target={dictId} className="cshell-icon" />}
         {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : compactChip && compactFirst ? 'Compact, then send' : undefined} disabled={(!text.trim() && !att.ids.length && !reviews.length) || att.busy} onClick={() => void go(false)} />}
       </>}
     >
       <textarea
-        ref={area} aria-label="Message to the session" rows={1} data-editing={editing !== null ? '' : undefined} value={text} maxLength={50_000}
+        ref={area} data-dictate aria-label="Message to the session" rows={1} data-editing={editing !== null ? '' : undefined} value={text} maxLength={50_000}
         placeholder={limit ? 'Queue a message for when the limit lifts' : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onPaste={(e) => { const rv = pastedReview(e); if (rv) { e.preventDefault(); addReview(s.id, rv); return } const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } else pasted.paste(e, pasteInline.current) }}
         onKeyDown={(e) => {
+          const dk = dictOn ? dictateShortcut(e, mac, getDictation().target === dictId) : null
+          if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', dictId); return }
           if (stash.onKeyDown(e)) return
           pasteInline.current = (e.key === 'v' || e.key === 'V') && e.shiftKey && (mac ? e.metaKey : e.ctrlKey)
           if (open && rows.length) {
