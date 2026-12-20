@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol, shell, type MenuItemConstructorOptions } from 'electron'
 import { appendToMenu, moveCloseAccelerator, type MenuTpl } from './menuLogic'
+import { menuTpl } from './menuTpl'
 import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell, withRtcStub } from './canvas'
 import { stopAll } from './control'
 import { installCrashReporting } from './crashes'
@@ -303,7 +304,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (live) {
       const tpl = (it: MenuItem): MenuItemConstructorOptions => it.role === 'quit' && process.platform === 'darwin'
         ? holdToQuit({ label: it.label.replace(/Boathouse/g, 'Tabs'), accelerator: it.accelerator ?? 'Command+Q', role: 'quit' }, { enabled: () => state.warnBeforeQuit && !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !quitState.signal, hint: () => mainWindow?.webContents.send('desktop:quitHint'), quit: () => app.quit() })
-        : ({ role: it.role as MenuItemConstructorOptions['role'], type: it.type, label: it.label.replace(/Boathouse/g, 'Tabs'), accelerator: it.accelerator ?? undefined, registerAccelerator: it.registerAccelerator, enabled: it.enabled, visible: it.visible, checked: it.checked, click: it.role ? undefined : (it.click as MenuItemConstructorOptions["click"]), submenu: it.submenu ? it.submenu.items.map(tpl) : undefined })
+        : menuTpl(it)
       Menu.setApplicationMenu(Menu.buildFromTemplate(moveCloseAccelerator(live.items.map(tpl) as MenuTpl[]) as MenuItemConstructorOptions[]))
     }
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll().catch(() => {}))
