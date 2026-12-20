@@ -63,6 +63,8 @@ export const SETTINGS_CONTEXT_FIELDS = [
 export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // General
   e('general.notifications', 'Notifications', 'connections', { key: 'budget.ntfy', ios: true, kw: ['phone notifications', 'topic', 'send test', 'phone', 'ntfy', 'push', 'alerts'], was: ['Phone notifications'] }),
+  e('general.keep-awake', 'Keep this Mac awake while work runs', 'general', { scope: 'mac', key: 'keepAwake', kw: ['sleep', 'caffeinate', 'power', 'suspend', 'runs'] }),
+  e('general.power-profile', 'Power profile', 'general', { scope: 'mac', key: 'powerProfile', kw: ['battery saver', 'balanced', 'indexing', 'battery', 'background'] }),
   e('general.timezone', 'Timezone', 'general', { key: 'timezone', kw: ['time zone', 'clock'] }),
   e('general.browser', 'Browser', 'general', { scope: 'mac', kw: ['boathouse browser', 'window', 'take over', 'idle', 'import from chrome', 'cookies', 'logins', 'bookmarks', 'favorites', 'history', 'remove imported', 'import again', 'address bar'], was: ['Tabs browser'] }),
   e('general.browser-passwords', 'Saved passwords', 'general', { scope: 'mac', kw: ['autofill', 'key', 'remove', 'chrome'] }),
