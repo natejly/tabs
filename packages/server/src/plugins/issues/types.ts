@@ -24,11 +24,12 @@ export interface IssueSummary extends IssueRef {
   labels: Label[]
   commentCount: number
 }
-export interface IssueComment { id: string; author: Actor | null; body: string; createdAt: string; url: string | null; internal?: boolean }
+export interface Reaction { content: string; count: number }
+export interface IssueComment { id: string; author: Actor | null; body: string; createdAt: string; url: string | null; internal?: boolean; reactions?: Reaction[] }
 export type EventKind = 'closed' | 'reopened' | 'labeled' | 'unlabeled' | 'assigned' | 'unassigned' | 'renamed' | 'referenced' | 'state-changed'
 export interface IssueEvent { id: string; kind: EventKind; actor: Actor | null; createdAt: string; detail: string | null; url?: string }
 export interface LinkedPr { repository: string; number: number; title: string; url: string; state: 'open' | 'merged' | 'closed'; isDraft: boolean; closesIssue: boolean }
-export interface Caps { create: boolean; edit: boolean; comment: boolean; labels: boolean; assignees: boolean; linkedPullRequests: boolean; events: boolean; search: boolean; mentions: boolean; internalComments?: boolean }
+export interface Caps { create: boolean; edit: boolean; comment: boolean; labels: boolean; assignees: boolean; linkedPullRequests: boolean; events: boolean; search: boolean; mentions: boolean; internalComments?: boolean; /** Reactions can be read and added on the issue and its comments. */ reactions?: boolean }
 export interface IssueDetail extends IssueSummary {
   body: string
   caps: Caps
@@ -40,6 +41,7 @@ export interface IssueDetail extends IssueSummary {
   linkedPullRequests: LinkedPr[]
   /** A new comment here is an internal note unless it is sent as a public reply (Jira Service Management). */
   commentAudiences?: boolean
+  reactions?: Reaction[]
 }
 
 export type Involvement = 'all' | 'assigned' | 'authored' | 'mentioned'
@@ -67,6 +69,8 @@ export interface Tracker {
   comment(c: Conn, key: string, body: string, audience?: 'internal' | 'public'): Promise<void>
   create(c: Conn, n: NewIssue): Promise<IssueSummary>
   options(c: Conn): Promise<Options>
+  /** Add or remove the viewer's reaction on the issue (no commentId) or one of its comments. */
+  react?(c: Conn, key: string, commentId: string | undefined, content: string, on: boolean): Promise<void>
   /** Who the credential belongs to (checked when an account is added). */
   viewer?(c: Conn): Promise<string>
 }

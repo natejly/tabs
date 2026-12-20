@@ -5,11 +5,25 @@ import { Banner, Button, MenuTrigger, SegmentedControl, Select, Spinner, type Me
 import { Combobox } from '../../ui/index'
 import { codeApi } from '../claude-code/api'
 import { PlainMarkdown } from '../claude-code/tab/PlainMarkdown'
-import { issueLinkApi, issuesApi, linkOf, type Detail, type Label, type Patch, type Ref } from './api'
+import { issueLinkApi, issuesApi, linkOf, type Detail, type Label, type Patch, type Reaction, type Ref } from './api'
 import { eventText, feedOf, TRACKER_NAME } from './model'
 import '../pulls/pulls.css'
 
 const ago = (iso: string): string => iso.slice(0, 16).replace('T', ' ')
+const EMOJI: Record<string, string> = { '+1': '+1', '-1': '-1', laugh: 'laugh', hooray: 'hooray', confused: 'confused', heart: 'heart', rocket: 'rocket', eyes: 'eyes' }
+
+/** Reaction chips and an add menu. GitHub does not say which reactions are the owner's own, so a chip pressed here toggles for the rest of this view. */
+function Reactions({ groups, onReact }: { groups: Reaction[]; onReact(content: string, on: boolean): void }) {
+  const [mine, setMine] = useState<Set<string>>(new Set())
+  const flip = (c: string) => { const on = !mine.has(c); setMine((m) => { const n = new Set(m); if (on) n.add(c); else n.delete(c); return n }); onReact(c, on) }
+  const counts = new Map(groups.map((g) => [g.content, g.count]))
+  return (
+    <div className="pr-react">
+      {[...new Set([...counts.keys(), ...mine])].map((c) => <Button key={c} size="sm" variant={mine.has(c) ? 'secondary' : 'ghost'} aria-pressed={mine.has(c)} onClick={() => flip(c)}>{EMOJI[c] ?? c} {(counts.get(c) ?? 0) + (mine.has(c) ? 1 : 0)}</Button>)}
+      <Select label="Add reaction" value="" placeholder="React" options={Object.entries(EMOJI).filter(([v]) => !mine.has(v)).map(([value, label]) => ({ value, label }))} onChange={flip} />
+    </div>
+  )
+}
 
 /** One issue: description, activity, linked pull requests and sessions, with title, description, state, labels, assignees and comments changed as the owner's own presses. */
 export function IssueDetailView({ url, back, toast }: { url: string; back(): void; toast(m: string): void }) {
@@ -35,6 +49,7 @@ export function IssueDetailView({ url, back, toast }: { url: string; back(): voi
   const patch = (p: Patch) => act(() => issuesApi.update(ref, p))
   const save = () => { if (!editing) return; const p: Patch = {}; if (editing.title.trim() && editing.title !== d.title) p.title = editing.title.trim(); if (editing.body !== d.body) p.body = editing.body; void act(() => (Object.keys(p).length ? issuesApi.update(ref, p) : Promise.resolve(d)), () => setEditing(null)) }
   const send = () => { const body = text.trim(); if (body) void act(() => issuesApi.comment(ref, body, d.commentAudiences ? audience : undefined), () => setText('')) }
+  const react = (content: string, on: boolean, commentId?: string) => { void issuesApi.react(ref, content, on, commentId).catch((e) => toast(errText(e))) }
   const linkTo = async () => { const all = await codeApi.sessions().catch(() => []); setMine(all.filter((s) => s.state !== 'stopped' && s.state !== 'failed').map((s) => ({ id: s.id, agentId: s.agentId, title: s.title, linked: !!s.linkedIssues?.some((i) => i.url === d.url) }))) }
   const sessionItems: MenuEntry[] = mine.length ? mine.map((s) => ({ label: s.title || s.id, checked: s.linked, onSelect: () => { void (s.linked ? issueLinkApi.unlink(s.id, d.url) : issueLinkApi.link(s.id, linkOf(d))).then(() => { void issueLinkApi.sessions(d.url).then(setSessions); void linkTo() }).catch((e) => toast(errText(e))) } })) : [{ label: 'No running sessions', disabled: true, onSelect: () => {} }]
   const labelOpts = (opts?.labels ?? []).filter((l) => !d.labels.some((x) => x.name === l.name)).map((l) => ({ value: l.name, label: l.name }))
@@ -62,6 +77,7 @@ export function IssueDetailView({ url, back, toast }: { url: string; back(): voi
           <h2 className="pr-title"><span>{d.title}</span></h2>
           {d.caps.edit && <div className="pr-bar"><Button size="sm" variant="secondary" onClick={() => setEditing({ title: d.title, body: d.body })}>Edit title and description</Button></div>}
           <div className="pr-desc">{d.body ? <PlainMarkdown text={d.body} /> : <span className="hint">No description.</span>}</div>
+          {d.caps.reactions && <Reactions groups={d.reactions ?? []} onReact={(c, on) => react(c, on)} />}
         </>
       )}
       <div className="pr-bar">
@@ -110,6 +126,7 @@ export function IssueDetailView({ url, back, toast }: { url: string; back(): voi
           <div key={`c${it.c.id}`} className="pr-item">
             <div className="pr-item-head"><strong>{it.c.author?.login ?? 'Someone'}</strong><span className="pr-meta">{ago(it.c.createdAt)}</span>{it.c.internal && <span className="pr-badge" data-tone="warn">internal note</span>}{it.c.url && <a className="pr-meta pr-link" href={it.c.url} target="_blank" rel="noreferrer">Open</a>}</div>
             <PlainMarkdown text={it.c.body} />
+            {d.caps.reactions && <Reactions groups={it.c.reactions ?? []} onReact={(c, on) => react(c, on, it.c.id)} />}
           </div>
         ) : <div key={`e${it.e.id}`} className="pr-meta">{ago(it.e.createdAt)} - {eventText(it.e)}</div>)}
       </section>

@@ -37,6 +37,15 @@ test('github: lists issues (pull requests dropped), reads detail with timeline, 
   const writes = calls.filter((a) => a[0] === 'issue').map((a) => a.slice(0, 2).concat(a.slice(5)).join(' '))
   assert.deepEqual(writes, ['issue edit --title New', 'issue edit --add-label bug', 'issue close --reason not planned'])
 })
+test('github reactions: add posts, remove deletes only the viewer\'s own', async () => {
+  const calls = fakeExec({ 'api user': '{"login":"me"}', 'comments/9/reactions?per_page=100': '[{"id":1,"content":"heart","user":{"login":"bob"}},{"id":2,"content":"heart","user":{"login":"me"}}]', 'reactions': '{}' })
+  const c = scope('github', 'a/b')
+  await github.react!(c, '12', '9', 'heart', true)
+  await github.react!(c, '12', '9', 'heart', false)
+  assert.ok(calls.some((a) => a.join(' ') === 'api -X POST repos/a/b/issues/comments/9/reactions -f content=heart'))
+  assert.ok(calls.some((a) => a.join(' ') === 'api -X DELETE repos/a/b/issues/comments/9/reactions/2'))
+  await assert.rejects(github.react!(c, '12', undefined, 'poop', true))
+})
 test('github allowlist refuses what it never makes', async () => {
   fakeExec({})
   await assert.rejects(github.update(scope('github', 'a/b'), '12', { addLabels: ['x\0y'] }))
