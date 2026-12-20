@@ -1,9 +1,10 @@
+import './lib/popScope'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { prepaint } from './lib/appearance'
 import { trackInputMode } from './lib/inputMode'
-import { parsePopHash } from './lib/popout'
+import { isAppPop, parsePopHash } from './lib/popout'
 import { ErrorBoundary, installErrorReporting } from './lib/reportError'
 import { initDragShield } from './lib/dragShield'
 import './styles.css'
@@ -66,8 +67,8 @@ const quick = location.hash === '#/quick'
 /** `#/overlay` is the meetings assist window. The main process opens it only while meetings is enabled. */
 const overlay = location.hash === '#/overlay'
 
-/** `#/pop/<type>/<id>` is a pop-out window: one item, no App. */
+/** `#/pop/<type>/<id>` is a pop-out window: one viewer item, no App. A chat, session or tab window (`chat`, `code`, `web`) runs the whole App for that one thing (lib/popScope.ts). */
 const pop = parsePopHash(location.hash)
 
 initDragShield()
-createRoot(document.getElementById('root')!).render(<ErrorBoundary><Suspense fallback={null}>{quick ? <QuickEntry /> : overlay ? <Overlay /> : pop ? <PopOut item={pop} /> : <Root />}</Suspense></ErrorBoundary>)
+createRoot(document.getElementById('root')!).render(<ErrorBoundary><Suspense fallback={null}>{quick ? <QuickEntry /> : overlay ? <Overlay /> : pop && !isAppPop(pop) ? <PopOut item={pop} /> : <Root />}</Suspense></ErrorBoundary>)

@@ -36,7 +36,7 @@ const plugin: PluginManifest = {
   capabilities: ['gate'],
   performSuggestion: (ctx, { payload: p, memberIds }) => {
     if (p.kind !== 'crew' && p.kind !== 'group_chat') return undefined
-    const crew = createCrew(ctx, { name: p.name, memberIds })
+    const crew = createCrew(ctx, { name: p.name, memberIds: memberIds.filter((id) => !ctx.agents.get(id)?.isMain) }) // the crew routes refuse the main Bot; a card made before that rule still names it
     return { result: { crewId: crew.id, memberIds }, detail: `Created crew "${crew.name}" (id ${crew.id}).` }
   },
   halt: () => 0, // threads.interruptAll (called by the kernel on Stop all) already stops every room; crew has no other in-flight work
