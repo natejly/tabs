@@ -53,6 +53,12 @@ export const omniOpen = (e: { metaKey?: boolean; altKey?: boolean; shiftKey?: bo
 /** Chrome's Ctrl+Enter: a lone word becomes www.<word>.com; anything else is left as typed. */
 export const dotCom = (text: string): string => { const t = text.trim(); return /^[a-z0-9-]+$/i.test(t) ? `www.${t}.com` : t }
 
+/** Splits `s` around the first case-insensitive occurrence of the typed text, for Chrome's bold typed match: [before, match, after] (match is empty when there is none). */
+export const matchSplit = (s: string, q: string): [string, string, string] => {
+  const t = q.trim(), i = t ? s.toLowerCase().indexOf(t.toLowerCase()) : -1
+  return i < 0 ? [s, '', ''] : [s.slice(0, i), s.slice(i, i + t.length), s.slice(i + t.length)]
+}
+
 /** How well a tab or pin answers typed text: address start, then address anywhere, then a title word, then the title anywhere. 0 = no. */
 export function textScore(q: string, url: string, title: string): number {
   const t = addrKey(q), low = q.trim().toLowerCase()
