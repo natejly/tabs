@@ -9,6 +9,7 @@ export const az = cliFor('az', [
   ['repos', 'pr', 'update', '--id', number, '--title', (a) => a.length > 0 && a.length <= 400 && !a.startsWith('@') && !a.startsWith('-'), '--detect', 'true', '--output', 'json', '--only-show-errors'],
   ['repos', 'pr', 'update', '--id', number, '--description', (a) => a.length <= 4000 && !a.startsWith('@') && !a.startsWith('-'), '--detect', 'true', '--output', 'json', '--only-show-errors'],
   ['repos', 'pr', 'set-vote', '--id', number, '--vote', (a) => a === 'approve' || a === 'wait-for-author', '--detect', 'true', '--output', 'json', '--only-show-errors'],
+  ['repos', 'pr', 'list', '--status', 'active', '--top', '40', '--detect', 'true', '--output', 'json', '--only-show-errors'],
   ['repos', 'pr', 'show', '--id', number, '--detect', 'true', '--output', 'json', '--only-show-errors'],
   ['repos', 'pr', 'list', '--source-branch', BRANCH, '--status', 'all', '--top', '5', '--detect', 'true', '--output', 'json', '--only-show-errors'],
 ], { AZURE_CORE_NO_COLOR: 'true', AZURE_CORE_COLLECT_TELEMETRY: 'false', AZURE_EXTENSION_USE_DYNAMIC_INSTALL: 'no' })
@@ -43,6 +44,7 @@ export const azure: Forge = {
     try { await az(['extension', 'show', '--name', 'azure-devops', '--output', 'none', '--only-show-errors']) } catch { return 'The Azure DevOps extension for az is not installed. Add it with: az extension add --name azure-devops' }
     try { await az(['account', 'show', '--output', 'none', '--only-show-errors']) } catch { return 'az is not signed in. Sign in with: az login' }
   },
+  async list(cwd) { const j = JSON.parse(await az(['repos', 'pr', 'list', '--status', 'active', '--top', '40', '--detect', 'true', '--output', 'json', '--only-show-errors'], cwd)) as AzPr[]; return (Array.isArray(j) ? j : []).flatMap((x) => (typeof x.pullRequestId === 'number' ? [{ number: x.pullRequestId, title: String(x.title ?? '') }] : [])) },
   async view(ref0, cwd, remote): Promise<PrLookup> {
     const r = azRef(ref0, remote)
     if (!r) return { ok: false, missing: false, why: 'that is not a pull request link or branch on this repo\'s host' }
