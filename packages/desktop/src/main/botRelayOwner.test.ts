@@ -30,7 +30,7 @@ function mk() {
   return { shim: new BotShim(host), jars, tabs, handed, revoked, opened }
 }
 const A = 'agentA', B = 'agentB'
-const take = (t: ReturnType<typeof mk>, w: FakeWc, a = A) => t.shim.handle({ agentId: a, method: 'Boathouse.takeTab', params: { ownerTab: `o${w.id}` } }) as Promise<{ targetId: string; site: string }>
+const take = (t: ReturnType<typeof mk>, w: FakeWc, a = A) => t.shim.handle({ agentId: a, method: 'Boathouse.takeTab', params: { ownerTab: `o${w.id}`, site: new URL(w.url).hostname } }) as Promise<{ targetId: string; site: string }>
 async function attach(t: ReturnType<typeof mk>, targetId: string, a = A) { return (await t.shim.handle({ agentId: a, method: 'Target.attachToTarget', params: { targetId } }) as { sessionId: string }).sessionId }
 
 test('grant check: no grant, no access; a grant is per tab and per Bot; the list names only what is handed', async () => {
@@ -62,6 +62,20 @@ test('the tab must be a website tab of the owner session: unknown ids, other ses
   for (const w of [blank, file, foreign]) await assert.rejects(take(t, w), /No such tab|website tab/)
   await assert.rejects(t.shim.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: 'o99999' } }), /No such tab/)
   await assert.rejects(t.shim.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: '../x' } }), /No such tab/)
+})
+
+test('sec-1-03: a takeover is bound to the site on the card: a tab that moved, or a call without a site, is refused', async () => {
+  const t = mk(); const w = owner('https://docs.example.com/page'); t.tabs.push(w)
+  const call = (params: object) => t.shim.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: `o${w.id}`, ...params } })
+  await assert.rejects(call({}), /no longer on the site/)
+  await assert.rejects(call({ site: '' }), /no longer on the site/)
+  await assert.rejects(call({ site: 'docs.example.com', ownerTab: 5 }), /No such tab/)
+  w.url = 'https://mail.example.com/inbox' // signed in to mail in the same tab while the card waited
+  await assert.rejects(call({ site: 'docs.example.com' }), /no longer on the site/)
+  await assert.rejects(call({ site: 'example.com' }), /no longer on the site/, 'the card named a host, not its registrable domain')
+  assert.deepEqual(t.handed, [])
+  await call({ site: 'MAIL.example.com.' }) // case and a trailing dot are the same host
+  assert.deepEqual(t.handed, [[w.id, A]])
 })
 
 test('banks and money sites are never handed over, in any spelling', async () => {
@@ -168,7 +182,7 @@ test('saved-password fill is unavailable while handed: the host callback marks t
   const hostHanded = (wc: BotWc, a: string | null) => setGuestHanded(wc.id, a !== null)
   const t2 = new BotShim({ ownerSession: () => OWNER, ownerTabs: () => t.tabs, lockNav: () => () => {}, handed: hostHanded, sessionOf: () => ({}), async openTab() { throw new Error('unused') }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} } } as unknown as ShimHost)
   assert.equal(isGuestHanded(w.id), false)
-  await t2.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: `o${w.id}` } })
+  await t2.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: `o${w.id}`, site: 'example.com' } })
   assert.equal(isGuestHanded(w.id), true, 'the agent drives it: no saved password may be filled')
   assert.match(HANDED_NO_FILL, /Take it back/)
   t2.revokeGuest(w.id, 'taken-back')
