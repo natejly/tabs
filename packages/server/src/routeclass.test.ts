@@ -21,6 +21,9 @@ type Class = 'owner' | 'device' | 'mixed' | 'public'
 const CLASS: Record<string, Class> = {
   // owner
   'POST /api/tabscli/db/reclaim': 'owner', // the `tabs` command's server side: the whole /api/tabscli prefix is ownerOnly
+  'POST /api/provider-updates/update-all': 'owner', // installs and updates the coding CLIs: the whole /api/provider-updates prefix is ownerOnly
+  'POST /api/provider-updates/cancel': 'owner',
+  'POST /api/provider-updates/:id/:op': 'owner',
   'PUT /api/tabscli/theme': 'owner',
   'DELETE /api/tabscli/theme': 'owner',
   'POST /api/tabscli/feedback': 'owner',

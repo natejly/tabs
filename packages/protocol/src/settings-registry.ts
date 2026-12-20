@@ -152,6 +152,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // About (version and licenses)
   e('about.version', 'Version', 'about', { scope: 'mac', kw: ['build', 'release', 'app version', 'update'] }),
+  e('about.update', 'Check for updates', 'about', { scope: 'mac', kw: ['download', 'install', 'restart', 'new version', 'release', 'latest'] }),
+  e('about.channel', 'Update track', 'about', { scope: 'mac', key: 'updateChannel', kw: ['nightly', 'stable', 'beta', 'prerelease', 'channel', 'release track'] }),
+  e('about.links', 'Welcome and privacy', 'about', { scope: 'mac', kw: ['welcome page', 'privacy', 'data', 'phone', 'iphone', 'mobile app', 'ios'] }),
   e('about.cli', 'tabs command', 'about', { scope: 'mac', kw: ['terminal', 'command line', 'cli', 'path', 'shell', 'install', 'tabs .'] }),
   e('about.database', 'Database space', 'about', { scope: 'mac', kw: ['reclaim', 'compact', 'vacuum', 'storage', 'disk', 'size', 'maintenance', 'doctor'] }),
   e('about.licenses', 'Open source licenses', 'about', { scope: 'mac', kw: ['third party', 'notices', 'legal', 'mit', 'attribution'] }),
@@ -239,6 +242,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.terminal-confirm-close', 'Confirm closing a terminal', 'models', { key: 'terminalConfirmClose', kw: ['terminal', 'close', 'confirm', 'running process', 'shell', 'coding'] }),
   e('models.terminal-screen-reader', 'Terminal screen-reader mode', 'models', { key: 'terminalScreenReader', kw: ['terminal', 'accessibility', 'screen reader', 'voiceover', 'shell', 'coding'] }),
   e('models.coding-effort-display', 'Effort in the model chip', 'models', { key: 'codeEffortDisplay', kw: ['effort', 'bars', 'label', 'chip', 'coding'] }),
+  e('models.cli-updates', 'Coding CLIs', 'models', { scope: 'mac', kw: ['update', 'install', 'claude code', 'codex', 'cursor', 'grok', 'cli', 'version', 'outdated', 'homebrew', 'npm', 'set up'] }),
+  e('models.cli-update-checks', 'Check for CLI updates', 'models', { scope: 'mac', key: 'providerUpdateChecks', kw: ['update', 'cli', 'network', 'version', 'check'] }),
+  e('models.cli-auto-update', 'Update coding CLIs automatically', 'models', { scope: 'mac', key: 'autoUpdateProviders', kw: ['update', 'cli', 'automatic', 'auto-update', 'idle'] }),
   e('models.coding-engine', 'Coding engine', 'models', { kw: ['codex', 'cursor', 'grok', 'claude code', 'coding', 'default engine', 'sessions'] }),
   e('models.codex', 'Codex', 'models', { kw: ['codex', 'openai', 'cli', 'sign in', 'login', 'version', 'coding', 'chatgpt'] }),
   e('models.acp-agents', 'Other agents', 'models', { kw: ['acp', 'opencode', 'gemini', 'kiro', 'agent client protocol', 'other agent', 'coding', 'cli', 'custom command', 'preset', 'unverified'] }),
@@ -322,6 +328,15 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('diagnostics.history', 'Process history', 'advanced/server', { kw: ['cpu', 'memory', 'window', 'chart'] }),
   e('diagnostics.failures', 'Failure summary', 'advanced/server', { kw: ['trace', 'latest', 'most common', 'errors', 'copy'] }),
   e('diagnostics.logs', 'Open logs folder', 'advanced/server', { kw: ['server.log', 'finder', 'reveal'] }),
+  e('diagnostics.resources', 'Resource monitor', 'advanced/server', { kw: ['footprint', 'cpu', 'memory', 'disk', 'io', 'monitor', 'retry', 'resident'] }),
+  e('diagnostics.host', 'Host state', 'advanced/server', { kw: ['battery', 'power', 'low power', 'thermal', 'idle', 'locked', 'speed limit'] }),
+  e('diagnostics.timeline', 'Timeline', 'advanced/server', { kw: ['cpu', 'memory', 'disk', 'chart', 'history'] }),
+  e('diagnostics.tree', 'Process tree', 'advanced/server', { kw: ['server', 'agents', 'terminal', 'renderer', 'electron', 'category'] }),
+  e('diagnostics.operations', 'File I/O by operation', 'advanced/server', { kw: ['read', 'write', 'blob', 'audit', 'backup', 'logical'] }),
+  e('diagnostics.otlp', 'OpenTelemetry export', 'advanced/server', { kw: ['otlp', 'otel', 'traces', 'metrics', 'logs', 'collector', 'telemetry'] }),
+  e('diagnostics.otlp-traces', 'Traces endpoint', 'advanced/server', { key: 'telemetry.tracesUrl', kw: ['otlp', 'spans', 'collector', 'url'] }),
+  e('diagnostics.otlp-metrics', 'Metrics endpoint', 'advanced/server', { key: 'telemetry.metricsUrl', kw: ['otlp', 'gauges', 'collector', 'url'] }),
+  e('diagnostics.otlp-logs', 'Logs endpoint', 'advanced/server', { key: 'telemetry.logsUrl', kw: ['otlp', 'errors', 'collector', 'url'] }),
   e('rawhealth.digest-threshold', 'Failures needed', 'advanced/server', { key: 'healthDigest.threshold' }),
 
   // Coding: worktrees (the Claude Code app page; stored in the plugin's config, not a server settings key)

@@ -209,3 +209,20 @@ struct ServerSettingsView: View {
         loaded = true
     }
 }
+
+/// Settings > Diagnostics: startup crash and hang reports kept on this phone. Each can be shared with the developer; nothing is sent on its own.
+struct DiagnosticsView: View {
+    @State private var reports: [URL] = CrashReports.list()
+    var body: some View {
+        List {
+            Section {
+                if reports.isEmpty { Text("No crash reports").foregroundStyle(Theme.text3) }
+                ForEach(reports, id: \.self) { u in
+                    ShareLink(item: u) { Label(CrashReports.title(u), systemImage: "square.and.arrow.up") }
+                }
+            } footer: { Text("Reports from the last launches that crashed or hung. They stay on this phone until you share one. Unverified: delivered by iOS on a device build only.") }
+            if !reports.isEmpty { Section { Button("Clear reports", role: .destructive) { CrashReports.clear(); reports = [] } } }
+        }
+        .parityChrome("Diagnostics")
+    }
+}

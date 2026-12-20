@@ -12,6 +12,8 @@ import { denyNonOwner } from '../../auth.js'
 import { redact } from '../../redact.js'
 import { backgroundPaused, touchLease } from './background.js'
 import { childTree, forceStop, historySince, hostPressure, sample, signalChild, sys } from './host.js'
+import { collect, collectNow, monitorHealth, operations, resourceHistory, latestReading, serverHost, SAMPLE_MS, CATEGORY_LABELS } from './resources.js'
+import { checkEndpoint, configure, exportRound, exportStatus, publicEndpoints, runningEndpoints, SIGNALS } from './otlp.js'
 
 const DAY = 24 * 60 * 60 * 1000
 /** Same as the boot delay: lets the Resume dialog finish before the check looks at routines. */
@@ -58,7 +60,17 @@ const health: PluginManifest = {
     const stopDisk = watchDisk(ctx, check, DISK_CHECK_MS)
     let repeat: ReturnType<typeof setTimeout> | undefined
     // Process history for Diagnostics: one `ps` every 30 s, skipped while background work is paused.
-    const sampler = setInterval(() => { if (!backgroundPaused(ctx)) void sample().catch(() => {}) }, 30_000)
+    // The same `ps` feeds the resource monitor and the OpenTelemetry export (endpoints are fixed for this run: saved changes apply on restart).
+    configure(ctx)
+    const sampler = setInterval(() => {
+      if (backgroundPaused(ctx)) return
+      void (async () => {
+        const t0 = Date.now()
+        const procs = await sys.ps()
+        await sample(t0, process.pid, procs)
+        await exportRound(ctx, collect(procs, t0, t0))
+      })().catch(() => {})
+    }, SAMPLE_MS)
     sampler.unref()
     const stopRepeats = watchRepeats(() => { clearTimeout(repeat); repeat = setTimeout(check, UNATTENDED_CHECK_MS); repeat.unref() })
     return () => { clearInterval(sampler); clearTimeout(repeat); stopRepeats(); clearTimeout(first); clearInterval(daily); stopWatch(); stopUnattended(); stopDisk() }
@@ -109,6 +121,28 @@ const health: PluginManifest = {
         logsDir: path.join(ctx.cfg.dataRoot, 'logs'),
         failures: { latest: errs.slice(0, 5).map((e) => ({ ts: e.ts, surface: e.surface, msg: redact(e.msg).slice(0, 300) })), common: [...common].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([msg, n]) => ({ msg, n })) },
       })
+    })
+    // Resource monitor (Dev mode Diagnostics): footprint, history, process tree by category, I/O per operation, monitor health.
+    app.get('/api/health/resources', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const win = z.coerce.number().int().min(60_000).max(3_600_000).catch(900_000).parse(c.req.query('window'))
+      const latest = latestReading() ?? (await collectNow())
+      return c.json({ latest: latest ?? null, history: resourceHistory(win), health: monitorHealth(), host: serverHost(), operations: operations(), labels: CATEGORY_LABELS, sampleMs: SAMPLE_MS })
+    })
+    app.post('/api/health/resources/retry', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      await collectNow()
+      return c.json({ health: monitorHealth() })
+    })
+    // OpenTelemetry export: what is saved, what this run of the server uses, how the last send went. Header values never leave the server.
+    app.get('/api/health/otlp', (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      return c.json({ saved: ctx.settings.get().telemetry, running: publicEndpoints(runningEndpoints()), status: exportStatus() })
+    })
+    app.post('/api/health/otlp/check', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const b = z.object({ signal: z.enum(SIGNALS as [string, ...string[]]), url: z.string().max(500) }).parse(await c.req.json())
+      return c.json(await checkEndpoint(b.signal as (typeof SIGNALS)[number], b.url))
     })
     app.post('/api/health/processes/signal', async (c) => {
       const no = denyNonOwner(c); if (no) return no
