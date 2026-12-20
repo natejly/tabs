@@ -312,6 +312,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.project-grouping', 'Group checkouts', 'connections', { g: 'detail', cond: true, kw: ['repository', 'checkout', 'path', 'worktree', 'machine', 'project', 'coding'] }),
   e('coding.thread-groups', 'Thread groups (beta)', 'connections', { g: 'detail', cond: true, kw: ['group', 'colour', 'color', 'labs', 'beta', 'sessions', 'coding'] }),
   e('coding.report-to', 'When a coding session you started finishes', 'connections', { g: 'detail', cond: true, kw: ['report', 'tell the bot', 'finished', 'chat', 'notice', 'coding'] }),
+  e('coding.proactive-panels', 'Open panels proactively', 'connections', { g: 'detail', cond: true, kw: ['diff', 'pull request', 'subagent', 'auto open', 'background', 'panel', 'changes', 'coding'] }),
   e('coding.diff-layout', 'Diff layout', 'connections', { g: 'detail', cond: true, kw: ['diff','split','side by side','stacked', 'coding', 'review'] }),
   e('coding.diff-wrap', 'Wrap long lines in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','wrap','long lines', 'coding', 'review'] }),
   e('coding.diff-whitespace', 'Hide whitespace changes in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','whitespace','indent','-w', 'coding', 'review'] }),
