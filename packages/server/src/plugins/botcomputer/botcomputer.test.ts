@@ -486,3 +486,12 @@ test('host exec: a clone must be the exact URL argv, and a host without a sandbo
     assert.match(((await ok.json()) as { output: string }).output, /hi/)
   } finally { server.close(); s.cleanup() }
 })
+
+test('policy: interpreters with inline code and erase programs never just run (fail closed)', () => {
+  const s = setup()
+  try {
+    for (const c of ['python3 -c "import shutil;shutil.rmtree(1)"', 'node -e "fs.rmSync(1)"', 'perl -e "unlink 1"', 'trash /var/x', 'diskutil eraseDisk x y z']) assert.notEqual(v(s, c, 'full').v, 'run', c)
+    for (const c of ['python3 -c "print(1)"', 'node -e "console.log(1)"']) assert.equal(v(s, c, 'full').v, 'run', c)
+    assert.notEqual(v(s, 'sh < script', 'full').v, 'run')
+  } finally { s.cleanup() }
+})

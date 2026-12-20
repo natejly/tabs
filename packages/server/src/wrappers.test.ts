@@ -169,3 +169,11 @@ test('inbox clean: an approval command keeps its line breaks, other text stays o
   assert.equal(clean(cmd, 100, true), 'set -e\ncd repo\n\nnpm test')
   assert.equal(clean(cmd, 100), 'set -e cd repo npm test')
 })
+
+// QF-A round 5 (fail closed when the parse is uncertain): shells fed from a file or process substitution, a -c script with a $(...) beside it, interpreters with inline code, and erase programs.
+test('uncertain shell programs, inline interpreter code and erase programs are floor hits', () => {
+  for (const c of ['sh < script', 'bash 0< /tmp/x', 'sh <(echo rm)', 'sh -c "$(echo rm) -rf ~"', 'bash -c "`echo rm` -rf ~"', 'rsync -a --delete /empty/ ~/', 'rsync --remove-source-files a b', 'trash ~', 'diskutil eraseDisk x y z', 'diskutil apfs deleteContainer disk1', 'launchctl bootout system/x', 'git reflog expire --expire=now --all', 'git gc --prune=now', 'perl -e "unlink glob q(~/*)"', 'python3 -c "import shutil;shutil.rmtree(1)"', 'node -e "fs.rmSync(1)"', 'ruby -e "FileUtils.rm_rf(1)"', 'osascript -e "do shell script \\"x\\""', 'timeout 5 sh < script']) {
+    assert.equal(isDestructive(c), true, c)
+  }
+  for (const c of ['node -e "console.log(1)"', 'python3 -c "print(1)"', 'rsync -a a b', 'diskutil list', 'git gc', 'sh -c "echo hi"', 'sh script.sh']) assert.equal(isDestructive(c), false, c)
+})
