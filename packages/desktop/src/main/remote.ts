@@ -50,6 +50,12 @@ export function parsePairLink(link: string): { url: string; code: string } | und
 }
 
 
+/** boathouse://code/<agentId>/<sessionId> (the `tabs` command) -> the navigate target `code:<agent>/<session>`; anything else is undefined. */
+export function parseCodeLink(link: string): string | undefined {
+  const m = /^boathouse:\/\/code\/([\w-]{1,64})\/([\w-]{1,80})\/?$/.exec(link)
+  return m ? `code:${m[1]}/${m[2]}` : undefined
+}
+
 /** boathouse://chat/<agentId> -> the id; junk (other hosts, odd characters, extra path) is undefined. */
 export function parseChatLink(link: string): string | undefined {
   const m = /^boathouse:\/\/chat\/([\w-]{1,64})\/?(?:\?thread=[\w~.-]{1,100})?$/.exec(link)
