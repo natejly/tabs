@@ -1,6 +1,6 @@
-import { MISSION_LIMITS, MISSION_STEP_EFFECTS } from '@boathouse/protocol'
+import { MISSION_LIMITS, MISSION_STEP_EFFECTS, MISSION_STEP_MODES } from '@boathouse/protocol'
 import { S, type ToolDef } from '../../tools/types.js'
-import { recordCheck, recordDraft, recordStepDone } from './runner.js'
+import { recordAsk, recordCheck, recordDraft, recordStepDone } from './runner.js'
 import { missionOfSession } from './store.js'
 
 // Every parameter is required: a strict tool must add no optional ones (the budget is 24 of 24), and these are offered only in their mission session.
@@ -13,8 +13,12 @@ const stepItem = {
     dependsOn: { type: 'array', items: { type: 'string' }, description: 'Titles or ids of steps that must finish first; [] for none' },
     expect: S('Expected output, e.g. "shortlist.md with 10 rows"'),
     effects: { type: 'array', items: { type: 'string', enum: MISSION_STEP_EFFECTS }, description: 'send, spend or delete when the step does any of them; [] otherwise' },
+    returns: { type: 'array', items: { type: 'string' }, description: 'Typed values later steps need, as "name:type" with type string, number or boolean, e.g. "pr_count:number"; [] for none' },
+    workspace: S('Absolute directory the step works in; "" for none'),
+    mode: { type: 'string', enum: MISSION_STEP_MODES, description: '"read_only" when the step only reads; "ask" otherwise' },
+    waitForPr: S('A GitHub pull request URL: the step then needs no Bot and is done when it is merged; "" for a normal step'),
   },
-  required: ['title', 'brief', 'assignee', 'dependsOn', 'expect', 'effects'],
+  required: ['title', 'brief', 'assignee', 'dependsOn', 'expect', 'effects', 'returns', 'workspace', 'mode', 'waitForPr'],
 }
 
 const lead = (kinds: string[]) => (ctx: Parameters<NonNullable<ToolDef['when']>>[0], _agent: unknown, session?: string): boolean => {
@@ -37,13 +41,24 @@ export const missionTools: ToolDef[] = [
   {
     name: 'mission_step_done',
     description: 'Call this when your mission step is finished: a short summary of what you did and the files you produced. The next steps read it as data. Call it once, at the end.',
-    properties: { summary: S('What you did and found, a few sentences'), files: { type: 'array', items: { type: 'string' }, description: 'Paths of the files you produced; [] for none' } },
-    required: ['summary', 'files'],
+    properties: { summary: S('What you did and found, a few sentences'), files: { type: 'array', items: { type: 'string' }, description: 'Paths of the files you produced; [] for none' }, values: S('JSON object with the typed values this step must return (see the step brief); "{}" when none are required') },
+    required: ['summary', 'files', 'values'],
     parentOnly: true,
     endsTurn: true,
     when: (ctx, _a, session) => { const hit = session ? missionOfSession(ctx, session) : undefined; return hit?.step?.status === 'running' },
     summary: (i) => `Finish the mission step: ${String(i.summary ?? '').slice(0, 80)}`,
     run: async (i, c) => recordStepDone(c.ctx, c.t.mSessionId, i),
+  },
+  {
+    name: 'mission_ask',
+    description: 'Ask the owner a multiple-choice question when your step cannot go on without a decision. Your turn ends; the step restarts with the answer, or with a note to use your own judgement if no answer comes in time or the owner withdraws it.',
+    properties: { question: S('The question, one sentence'), options: { type: 'array', items: { type: 'string' }, description: '2 to 6 short choices' }, timeoutMinutes: { type: 'number', description: 'Minutes to wait, 1 to 1440' } },
+    required: ['question', 'options', 'timeoutMinutes'],
+    parentOnly: true,
+    endsTurn: true,
+    when: (ctx, _a, session) => { const hit = session ? missionOfSession(ctx, session) : undefined; return hit?.step?.status === 'running' && !hit.step.waitMerged },
+    summary: (i) => `Ask the owner: ${String(i.question ?? '').slice(0, 80)}`,
+    run: async (i, c) => recordAsk(c.ctx, c.t.mSessionId, i),
   },
   {
     name: 'mission_check_done',
