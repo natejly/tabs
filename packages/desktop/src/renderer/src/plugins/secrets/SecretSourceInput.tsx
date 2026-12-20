@@ -2,6 +2,7 @@ import { OP_REF, parseSecretRef, secretRefText, type SecretProviderView } from '
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../api'
 import { Button, Select } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 /** Providers, read once and shared by every picker on the page. Kept until `reloadProviders` (the Secrets section calls it after a change). */
 let cache: Promise<SecretProviderView[]> | undefined
@@ -42,7 +43,7 @@ export function SecretSourceInput({ id, label, value, onChange, input, placehold
   const edit = (r: string) => { setRef(r); setMsg(''); onChange(OP_REF.test(r) ? secretRefText(src, r) : '') }
   const check = async () => { setMsg('Checking…'); try { const r = await api.secretCheck({ provider: src, ref }); setMsg(r.ok ? `Resolves (${r.length} character${r.length === 1 ? '' : 's'}). Not stored.` : r.error ?? 'Could not read it.') } catch (e) { setMsg(e instanceof Error ? e.message : 'Could not check') } }
   const names = providers.map((p) => p.name)
-  const options = [{ value: LITERAL, label: 'Value' }, ...(src && !names.includes(src) ? [{ value: src, label: `${src} (removed)` }] : []), ...names.map((n) => ({ value: n, label: `1Password: ${n}` }))]
+  const options = [{ value: LITERAL, label: t('Value') }, ...(src && !names.includes(src) ? [{ value: src, label: `${src} (removed)` }] : []), ...names.map((n) => ({ value: n, label: `1Password: ${n}` }))]
   return (
     <div className="stack gap-1 grow">
       <div className="row gap">
@@ -50,7 +51,7 @@ export function SecretSourceInput({ id, label, value, onChange, input, placehold
         {src === LITERAL
           ? input({ value, onChange })
           : <input id={id} className="mono grow" type="text" autoComplete="off" spellCheck={false} aria-label={`Reference for ${label}`} placeholder={placeholder ?? 'op://vault/item/field'} disabled={disabled} value={ref} onChange={(e) => edit(e.target.value)} />}
-        {src !== LITERAL && <Button type="button" size="sm" disabled={disabled || !OP_REF.test(ref)} onClick={() => void check()}>Check</Button>}
+        {src !== LITERAL && <Button type="button" size="sm" disabled={disabled || !OP_REF.test(ref)} onClick={() => void check()}>{t('Check')}</Button>}
       </div>
       {msg && <p className="hint" role="status">{msg}</p>}
     </div>
