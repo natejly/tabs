@@ -225,6 +225,16 @@ export interface Settings {
   codeModelFavorites: string[]
   codeModelHidden: string[]
   codeCustomModels: string[]
+  /** What a coding session does at a usage limit that names a reset time: 'resume' sends it on at that time, 'snooze' holds it until the owner resumes, 'off' ends the turn with the error. */
+  codeLimitRecovery: 'resume' | 'snooze' | 'off'
+  /** Model id a new coding session starts on while its engine's plan is out of usage; empty = none. */
+  codeFallbackModel: string
+  /** Claude Code auto-compact threshold in tokens; 0 leaves it to Claude Code. */
+  codeAutoCompact: number
+  /** Compacting a long (over 200k tokens) idle session: 'on-return' when the owner next writes, 'before-expiry' just before the prompt cache lapses, 'never'. */
+  codeIdleCompaction: 'never' | 'on-return' | 'before-expiry'
+  /** How the coding model chip shows the effort: its name or level bars. */
+  codeEffortDisplay: 'label' | 'bars'
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
   /** One-knob preset for approvalModes + assistant.decide. PUTting a different level applies it (see `autonomyPatch`); the same level is a no-op. */
@@ -517,6 +527,11 @@ export const DEFAULT_SETTINGS: Settings = {
   codeModelFavorites: [],
   codeModelHidden: [],
   codeCustomModels: [],
+  codeLimitRecovery: 'resume',
+  codeFallbackModel: '',
+  codeAutoCompact: 0,
+  codeIdleCompaction: 'never',
+  codeEffortDisplay: 'label',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   autonomy: 'high',
@@ -2743,6 +2758,12 @@ export interface CodeSession {
   model?: string
   /** The thinking effort set for it (Claude Code and Codex), once one was picked or asked for in words. */
   effort?: string
+  /** Fast mode (Claude Code) or the fast service tier (Codex). */
+  fast?: boolean
+  /** Claude Code: every owner message goes out with "Ultrathink:" in front. */
+  ultrathink?: boolean
+  /** It started on the fallback model because `from`'s plan was out of usage until `until`. */
+  usingFallback?: { from: string; until?: number }
   source: Initiator
   /** Who opened it. 'agent' for tools, pick-repo, and routines. 'user' only when the owner attached or opened it. Old records omit it and read as 'agent'. It does not lock input. */
   origin?: 'user' | 'agent'
