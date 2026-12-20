@@ -109,6 +109,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // About (version and licenses)
   e('about.version', 'Version', 'about', { scope: 'mac', kw: ['build', 'release', 'app version', 'update'] }),
+  e('about.cli', 'tabs command', 'about', { scope: 'mac', kw: ['terminal', 'command line', 'cli', 'path', 'shell', 'install', 'tabs .'] }),
+  e('about.database', 'Database space', 'about', { scope: 'mac', kw: ['reclaim', 'compact', 'vacuum', 'storage', 'disk', 'size', 'maintenance', 'doctor'] }),
   e('about.licenses', 'Open source licenses', 'about', { scope: 'mac', kw: ['third party', 'notices', 'legal', 'mit', 'attribution'] }),
 
   // Autonomy
