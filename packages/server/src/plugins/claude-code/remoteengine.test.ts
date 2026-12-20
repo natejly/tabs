@@ -177,7 +177,7 @@ test('start-engines for another computer: its own server\'s list when linked, th
     startEnginesRoutes(app, w.ctx)
     const get = async (q: string) => (await (await app.request(`/api/claude-code/start-engines${q}`)).json()) as StartEnginesRes
     const probed = await get('?machineId=mac')
-    assert.deepEqual(probed.engines.map((e) => [e.id, e.ready]), [['claude-code', true], ['codex', true], ['cursor-cli', true], ['grok', true]])
+    assert.deepEqual(probed.engines.map((e) => [e.id, e.ready]), [['claude-code', true], ['codex', true], ['cursor-cli', true], ['grok', true], ['acp', false]])
     assert.ok(w.cmds.some((c) => /command -v codex/.test(c)))
     // linked: the peer's own list is what a start will run
     w.ctx.store<PeerRow>('claude_code_peers').put({ id: 'p1', name: 'mac-server', url: 'http://127.0.0.1:1', tokenSealed: seal(w.ctx.cfg.dataRoot, 'tok'), pairedAt: 1, machine: { id: 'mac', label: MAC, platform: 'darwin' }, bound: true })
