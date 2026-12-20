@@ -322,3 +322,13 @@ test('historyList: newest first, every query word must match title or address', 
   assert.deepEqual(historyList({ history }, '').map((r) => r.url), ['https://b.com/y', 'https://c.com/z', 'https://a.com/x'])
   assert.deepEqual(historyList({ history }, 'docs beta').map((r) => r.url), ['https://b.com/y'])
 })
+
+test('per-project history: a visit is filed under the Bot whose tab made it', async () => {
+  const { historyList, recordVisit: rv, topSites: top } = await import('./chromeOwnerLogic')
+  const history: HistoryRow[] = []
+  rv(history, 'https://a.com/', 'Alpha', 1, 'bot1'); rv(history, 'https://b.com/', 'Beta', 2, 'bot2'); rv(history, 'https://a.com/', 'Alpha', 3, 'bot2'); rv(history, 'https://c.com/', 'Gamma', 4)
+  assert.deepEqual(historyList({ history }, '', 500, 'bot2').map((r) => r.url), ['https://a.com/', 'https://b.com/'])
+  assert.deepEqual(historyList({ history }, '', 500, 'bot1').map((r) => r.url), ['https://a.com/'])
+  assert.equal(historyList({ history }, '').length, 3)
+  assert.deepEqual(top({ history }, 6, 'bot1').map((r) => r.url), ['https://a.com/'])
+})

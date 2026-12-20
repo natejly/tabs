@@ -15,7 +15,8 @@ interface GitView {
 }
 /** What a running Commit, Push or Open PR is doing: the phase, the hook git runs and its last output line. */
 export interface GitProgress { active: boolean; phase?: string; hook?: string; line?: string; secs?: number }
-const B = (id: string) => `/api/claude-code/sessions/${encodeURIComponent(id)}/git`
+/** `<session>` is the session's own git; `<session>#<n>` the n-th other repository of its task folder (multi-repository sessions). */
+const B = (id: string) => { const [sid, n] = id.split('#'); return `/api/claude-code/sessions/${encodeURIComponent(sid!)}${n ? `/repos/${encodeURIComponent(n)}` : ''}/git` }
 const api = {
   view: (id: string) => req<GitView>('GET', B(id)),
   message: (id: string, paths: string[]) => req<{ message: string }>('POST', `${B(id)}/message`, { paths }),

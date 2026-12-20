@@ -37,8 +37,8 @@ export function layoutRefusal(repo: Pick<CodeRepo, 'path'>): string | undefined 
   return readWorktreeLayout(repo.path).create ? 'This project builds its worktrees with its own layout command (worktreeLayout in .tabs/project.json); start a task from New instead.' : undefined
 }
 
-const vars = (repo: CodeRepo, root: string, projectPath: string, branch: string, base: string): Record<string, string> => ({
-  TABS_PROJECT_ROOT: repo.path, TABS_WORKTREE_ROOT: root, TABS_WORKTREE_PROJECT_PATH: projectPath, TABS_WORKTREE_BRANCH: branch, TABS_WORKTREE_BASE: base, TABS_WORKTREE_REPOSITORIES: repo.path,
+const vars = (repo: CodeRepo, root: string, projectPath: string, branch: string, base: string, repositories?: string[]): Record<string, string> => ({
+  TABS_PROJECT_ROOT: repo.path, TABS_WORKTREE_ROOT: root, TABS_WORKTREE_PROJECT_PATH: projectPath, TABS_WORKTREE_BRANCH: branch, TABS_WORKTREE_BASE: base, TABS_WORKTREE_REPOSITORIES: (repositories?.length ? repositories : [repo.path]).join('\n'),
 })
 const exec = (repo: CodeRepo, which: Which, command: string, v: Record<string, string>, signal?: AbortSignal): Promise<{ ok: boolean; output: string }> =>
   serial(repo.id, () => new Promise((resolve) => {
@@ -53,7 +53,7 @@ const exec = (repo: CodeRepo, which: Which, command: string, v: Record<string, s
  * Builds a session's worktree with the project's approved `create` command. Undefined = the project has no layout (the ordinary worktree is made). Throws when it has one that is not approved or fails.
  * `parent` is the folder task worktrees go in; the root is `<parent>/<branch leaf>` and the project's own worktree is `<root>/<project folder name>`.
  */
-export async function makeLayoutWorktree(repo: CodeRepo, o: { branch: string; base: string; parent: string; signal?: AbortSignal; lockFor?: string }): Promise<{ path: string; branch: string } | undefined> {
+export async function makeLayoutWorktree(repo: CodeRepo, o: { branch: string; base: string; parent: string; signal?: AbortSignal; lockFor?: string; /** The repositories a multi-repository start chose (TABS_WORKTREE_REPOSITORIES, one per line). */ repositories?: string[] }): Promise<{ path: string; branch: string } | undefined> {
   const file = readWorktreeLayout(repo.path)
   if (!file.create) return undefined
   if (!BRANCH_NAME.test(o.branch) || o.branch.length > 120) throw new HttpError(400, 'Branch name must be letters, digits, dot, dash, underscore or slash.')
@@ -64,7 +64,7 @@ export async function makeLayoutWorktree(repo: CodeRepo, o: { branch: string; ba
   const projectPath = path.join(root, path.basename(repo.path))
   fs.mkdirSync(root, { recursive: true })
   fs.writeFileSync(path.join(root, LAYOUT_MARKER), JSON.stringify({ branch: o.branch, repo: repo.path }))
-  const v = vars(repo, root, projectPath, o.branch, o.base)
+  const v = vars(repo, root, projectPath, o.branch, o.base, o.repositories)
   const fail = async (why: string): Promise<never> => {
     if (ok.remove) await exec(repo, 'remove', ok.remove, v).catch(() => {}) // take back what create made
     await git(repo.path, ['worktree', 'prune']).catch(() => {})
