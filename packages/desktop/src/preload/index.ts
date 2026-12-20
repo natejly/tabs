@@ -60,6 +60,7 @@ const api: DesktopApi = {
     popupAnswer: (guestId, answer) => ipcRenderer.invoke('web:popup-answer', guestId, answer),
     onKey: (cb) => sub('web:key', cb),
     onNav: (cb) => sub('web:nav', cb),
+    dev: (guestId, k) => ipcRenderer.invoke('desktop:webDev', guestId, k),
     navList: (guestId) => ipcRenderer.invoke('desktop:webNavList', guestId),
     goToIndex: (guestId, index) => ipcRenderer.invoke('desktop:webGoToIndex', guestId, index),
     onFavicon: (cb) => sub('web:favicon', cb),
