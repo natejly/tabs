@@ -191,6 +191,14 @@ export interface Settings {
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
   glassOpacity: number
+  /** Voice page: transcribe while recording so the text is ready sooner. */
+  voiceStreaming: boolean
+  /** Voice page: where local speech recognition runs. `auto` uses the GPU and falls back to the CPU after one GPU error. */
+  voiceDevice: VoiceDevice
+  /** Voice page: how long the speech model stays in memory while idle. */
+  voiceIdleUnload: VoiceIdleUnload
+  /** Voice page: the dictation language, `auto` to detect it (the English-only models always use English). */
+  voiceLanguage: string
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | AccentId
@@ -548,6 +556,10 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   liquidGlass: true,
   glassOpacity: 80,
+  voiceStreaming: true,
+  voiceDevice: 'auto',
+  voiceIdleUnload: '10m',
+  voiceLanguage: 'auto',
   fontFamily: 'system',
   density: 'default',
   accent: 'default',
@@ -1960,6 +1972,22 @@ export type SitePermKind = 'camera' | 'microphone' | 'geolocation' | 'notificati
 export type SitePermDecision = 'allow' | 'block'
 /** Origin (`https://example.com`, `http://localhost:3000`) -> one remembered decision per permission. */
 export type SitePermissions = Record<string, Partial<Record<SitePermKind, SitePermDecision>>>
+export const VOICE_DEVICES = ['auto', 'gpu', 'cpu'] as const
+export type VoiceDevice = (typeof VOICE_DEVICES)[number]
+export const VOICE_IDLE_UNLOADS = ['never', 'now', '2m', '5m', '10m', '15m', '1h'] as const
+export type VoiceIdleUnload = (typeof VOICE_IDLE_UNLOADS)[number]
+/** Dictation languages the Voice page offers (whisper's ISO codes; `auto` detects). */
+export const VOICE_LANGUAGES = [['auto', 'Auto-detect'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['nl', 'Dutch'], ['pl', 'Polish'], ['ru', 'Russian'], ['uk', 'Ukrainian'], ['tr', 'Turkish'], ['ar', 'Arabic'], ['hi', 'Hindi'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese'], ['sv', 'Swedish'], ['da', 'Danish'], ['fi', 'Finnish'], ['no', 'Norwegian'], ['cs', 'Czech'], ['el', 'Greek'], ['he', 'Hebrew'], ['id', 'Indonesian'], ['vi', 'Vietnamese']] as const
+/** `GET /api/voice`: can the composer dictate, and how. */
+export interface VoiceInfo {
+  dictation: { available: boolean; reason?: 'no_key' | 'not_installed' }
+  transcriber: { chosen: string; effective?: string; openaiReady: boolean; fallback?: boolean }
+  local: LocalWhisperStatus
+  streaming: boolean
+  language: string
+}
+/** A model file already on this Mac that "Use existing" can link. */
+export interface ExistingModel { id: string; path: string; mb: number; source: string }
 export interface LocalWhisperStatus {
   /** whisper-cli path, null = not installed */
   binary: string | null
@@ -1969,7 +1997,9 @@ export interface LocalWhisperStatus {
   model: string
   /** binary && chosen model file present */
   ready: boolean
-  models: { id: string; label: string; mb: number; ready: boolean }[]
+  models: { id: string; label: string; mb: number; ready: boolean; lang: 'en' | 'multi'; linked?: boolean }[]
+  /** The speech model is held in memory right now. */
+  loaded?: boolean
   installing?: boolean
   download?: { model: string; received: number; total: number | null }
   /** last install/download failure, plain sentence */
