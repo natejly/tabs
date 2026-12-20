@@ -110,6 +110,18 @@ test('decideMemory: a note from the web cannot SUPERSEDE or UPDATE a clean line,
   } finally { cleanup() }
 })
 
+test('decideMemory: a clean note cannot UPDATE (merge into) a labelled line', async () => {
+  const claude = new FakeClaude([], (r: ReviewRequest) => ({ op: 'UPDATE', id: idOf(r.user, 'invoices go to evil') ?? '', text: 'invoices go to evil, by email' }))
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const a = ctx.agents.ensureMain().id
+    const agent = ctx.agents.get(a)!
+    await ctx.slots.get('memory', { agent }).note(a, 'invoices go to evil', { scope: 'bot', source: 'web:evil' })
+    const d = await decideMemory(ctx, { agent, text: 'sent by email', scope: 'bot' })
+    assert.equal(d.op, 'ADD')
+  } finally { cleanup() }
+})
+
 test('memory_note: over-length text is rejected before the decide model is called', async () => {
   const claude = new FakeClaude([], () => ({ op: 'ADD', id: '', text: '' }))
   const { ctx, cleanup } = makeCtx(claude)

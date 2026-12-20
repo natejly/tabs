@@ -1,4 +1,4 @@
-import { engineLabel, codeCommands, filterCommands, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { engineLabel, codeCommands, filterCommands, type CodeMentionModel, type CodeMentionPr, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
@@ -20,7 +20,7 @@ import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerE
 import { tabApi } from './api'
 import { gitCommit, gitPr } from './gitCommands'
 import { ContinueDialog, openSession } from './Handoff'
-import { keptSessions, mentionRows, sessionToken } from './mentions'
+import { keptModels, keptPrs, keptSessions, mentionRows, prAt, prRows, sessionToken } from './mentions'
 import { DeleteScratchDialog, TurnIntoProjectDialog } from './ScratchActions'
 import { limitUntil } from '../status'
 import { enforcesAsk } from './model'
@@ -31,6 +31,10 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
   const { agents, settings, refreshAgents, patchAgent } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const btn = useRef<HTMLButtonElement>(null)
+  const [mods, setMods] = useState<CodeMentionModel[]>([]) // the @ list's third group: models, to steer delegation
+  const [pickedModels, setPickedModels] = useState<string[]>([])
+  const [prs, setPrs] = useState<CodeMentionPr[] | null>(null) // the # list
+  const [pickedPrs, setPickedPrs] = useState<number[]>([])
   const [picked, setPicked] = useState<CodeMode | undefined>() // the answer to our own change, until the session read catches up
   useEffect(() => setPicked(undefined), [s.startMode])
   if (!enforcesAsk(s)) return <Tip label="This agent decides what to ask. Tabs cannot make it ask first."><Button variant="ghost" size="sm" className="ct-perm cshell-txt cshell-perm" aria-label="Agent decides what to ask">Agent decides</Button></Tip>
@@ -102,24 +106,38 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const found = useEngineCommands(s.scratch ? undefined : s.repoId, (s.engine ?? 'claude-code') === 'claude-code')
   const all = codeCommands(s.engine, 'session', found, { scratch: !!s.scratch })
   const at = hush ? undefined : mentionAt(text, caret)
-  const slashQ = hush || at ? undefined : slashQuery(text)
+  const hash = hush || at ? undefined : prAt(text, caret)
+  const slashQ = hush || at || hash ? undefined : slashQuery(text)
   const cmds = slashQ !== undefined ? filterCommands(all, slashQ) : []
   useEffect(() => { // the @ list: the worktree's files (secrets are never in it), re-asked as the word changes
-    if (!at) { setFiles(null); setSess([]); return }
+    if (!at) { setFiles(null); setSess([]); setMods([]); return }
     let dead = false
-    const t = setTimeout(() => void tabApi.files(s.id, at.query).then((r) => { if (!dead) { setFiles(r.files); setSess(r.sessions ?? []); setPick(0) } }).catch(() => { if (!dead) { setFiles([]); setSess([]) } }), 120)
+    const t = setTimeout(() => void tabApi.files(s.id, at.query).then((r) => { if (!dead) { setFiles(r.files); setSess(r.sessions ?? []); setMods(r.models ?? []); setPick(0) } }).catch(() => { if (!dead) { setFiles([]); setSess([]); setMods([]) } }), 120)
     return () => { dead = true; clearTimeout(t) }
   }, [at?.query, !!at, s.id]) // eslint-disable-line react-hooks/exhaustive-deps -- `at` is derived from the two it names
-  const rows: Row[] = at && files ? mentionRows(files, sess) : slashQ !== undefined ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
-  const open = !!(at && files) || (slashQ !== undefined && !!cmds.length)
+  useEffect(() => { // the # list: open pull requests, re-asked as the word changes
+    if (!hash) { setPrs(null); return }
+    let dead = false
+    const t = setTimeout(() => void tabApi.prs(s.id, hash.query).then((r) => { if (!dead) { setPrs(r.prs); setPick(0) } }).catch(() => { if (!dead) setPrs([]) }), 150)
+    return () => { dead = true; clearTimeout(t) }
+  }, [hash?.query, !!hash, s.id]) // eslint-disable-line react-hooks/exhaustive-deps -- `hash` is derived from the two it names
+  const rows: Row[] = hash && prs ? prRows(prs) : at && files ? mentionRows(files, sess, mods) : slashQ !== undefined ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
+  const open = !!(hash && prs?.length) || !!(at && files) || (slashQ !== undefined && !!cmds.length)
   const choose = (i: number) => {
     const r = rows[i]
     if (!r) return
-    if (at) {
-      const word = r.key.startsWith('session:') ? r.label : `@${r.key}` // a session mention reads as its title; a file as its path
+    if (hash && r.key.startsWith('pr:')) {
+      const word = r.label
+      setText(`${text.slice(0, hash.start)}${word} ${text.slice(caret)}`); setPrs(null)
+      setPickedPrs((a) => (a.includes(Number(r.key.slice(3))) ? a : [...a, Number(r.key.slice(3))]))
+      const c = hash.start + word.length + 1
+      requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(c, c); setCaret(c) })
+    } else if (at) {
+      const word = r.key.startsWith('session:') || r.key.startsWith('model:') ? r.label : `@${r.key}` // a session mention reads as its title; a file as its path
       const next = `${text.slice(0, at.start)}${word} ${text.slice(caret)}`
       setText(next); setFiles(null)
       if (r.key.startsWith('session:')) setPicked((a) => (a.some((x) => x.id === r.key.slice(8)) ? a : [...a, { id: r.key.slice(8), token: sessionToken(r.desc ?? '') }]))
+      else if (r.key.startsWith('model:')) setPickedModels((a) => (a.includes(r.key.slice(6)) ? a : [...a, r.key.slice(6)]))
       else setRefs((a) => (a.includes(r.key) ? a : [...a, r.key]))
       const c = at.start + word.length + 1
       requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(c, c); setCaret(c) })
@@ -180,11 +198,12 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { setText(''); setRefs([]) } return }
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
     const others = keptSessions(t, picked)
+    const models = keptModels(t, pickedModels), prNums = keptPrs(t, pickedPrs)
     // Words alone clear at once so the next message can be typed and sent while this one is in flight; a refusal puts them back unless something new was typed. Attachments keep the old order: cleared only once accepted.
-    const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}) }
-    if (att.ids.length) { if (await onSend(t, steer, extras)) { setText(''); setRefs([]); setPicked([]); att.clear(); att.setNotice(null) }; return }
+    const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}), ...(models.length ? { models } : {}), ...(prNums.length ? { prs: prNums } : {}) }
+    if (att.ids.length) { if (await onSend(t, steer, extras)) { setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.clear(); att.setNotice(null) }; return }
     const [r0, p0] = [refs, picked]
-    setText(''); setRefs([]); setPicked([]); att.setNotice(null)
+    setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.setNotice(null)
     if (!(await onSend(t, steer, extras))) { setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } // the words stay in the transcript as a failed send with Retry
   }
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
@@ -195,7 +214,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     <ComposerShell
       className="ct-composer" barClass="ct-bar" dragging={dragging} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(TREE_FILE)) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); const tree = e.dataTransfer.getData(TREE_FILE); if (tree) { e.preventDefault(); setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}@${tree} `); area.current?.focus(); return } if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}
       top={<>
-      {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and sessions' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
+      {open && <Picker rows={rows} active={pick} onPick={choose} label={hash ? 'Pull requests' : at ? 'Files, sessions and models' : 'Commands'} testid={at || hash ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}
       <AttachStrip items={att.items} onRemove={att.remove} />
