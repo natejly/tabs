@@ -34,7 +34,7 @@ import { confirmQuitRunning, holdToQuit } from './windowLifecycle'
 import { showSplashWhenSlow, showStartupFailure } from './startupWindow'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
-import { startUpdater } from './updater'
+import { checkFromMenu, startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 import { disableDnsPrefetch, installPreviewGuard } from './preview'
 import { appOrigins } from './previewGuard'
@@ -326,6 +326,9 @@ if (!e2e && !app.requestSingleInstanceLock()) {
       appendToMenu(menu.items, 'help', item('Report an Issue…', () => void shell.openExternal('https://github.com/natejly/tabs/issues/new')))
       const app0 = menu.items[0]?.submenu
       if (process.platform === 'darwin' && app0) { const at = app0.items.findIndex((i) => i.role === 'services'); app0.insert(Math.max(at, 1) - 0, new MenuItem({ label: 'Settings…', accelerator: 'CmdOrCtrl+,', registerAccelerator: false, click: () => navigate('settings') })) }
+      // Check for Updates… (the app menu on a Mac, Help elsewhere): one native dialog per outcome (updater.ts).
+      if (process.platform === 'darwin' && app0) { const at = app0.items.findIndex((i) => i.role === 'about'); app0.insert(Math.max(at + 1, 1), new MenuItem({ label: 'Check for Updates…', click: () => void checkFromMenu(mainWindow) })) }
+      else appendToMenu(menu.items, 'help', item('Check for Updates…', () => void checkFromMenu(mainWindow)))
       Menu.setApplicationMenu(menu)
     }
     // Edit > Paste as Text (⌘⇧V): plain-text paste into the focused field (the role acts on whichever window has focus).

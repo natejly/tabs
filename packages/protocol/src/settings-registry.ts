@@ -148,6 +148,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // About (version and licenses)
   e('about.version', 'Version', 'about', { scope: 'mac', kw: ['build', 'release', 'app version', 'update'] }),
+  e('about.update', 'Check for updates', 'about', { scope: 'mac', kw: ['download', 'install', 'restart', 'new version', 'release', 'latest'] }),
+  e('about.channel', 'Update track', 'about', { scope: 'mac', key: 'updateChannel', kw: ['nightly', 'stable', 'beta', 'prerelease', 'channel', 'release track'] }),
+  e('about.links', 'Welcome and privacy', 'about', { scope: 'mac', kw: ['welcome page', 'privacy', 'data', 'phone', 'iphone', 'mobile app', 'ios'] }),
   e('about.cli', 'tabs command', 'about', { scope: 'mac', kw: ['terminal', 'command line', 'cli', 'path', 'shell', 'install', 'tabs .'] }),
   e('about.database', 'Database space', 'about', { scope: 'mac', kw: ['reclaim', 'compact', 'vacuum', 'storage', 'disk', 'size', 'maintenance', 'doctor'] }),
   e('about.licenses', 'Open source licenses', 'about', { scope: 'mac', kw: ['third party', 'notices', 'legal', 'mit', 'attribution'] }),
@@ -235,6 +238,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.terminal-confirm-close', 'Confirm closing a terminal', 'models', { key: 'terminalConfirmClose', kw: ['terminal', 'close', 'confirm', 'running process', 'shell', 'coding'] }),
   e('models.terminal-screen-reader', 'Terminal screen-reader mode', 'models', { key: 'terminalScreenReader', kw: ['terminal', 'accessibility', 'screen reader', 'voiceover', 'shell', 'coding'] }),
   e('models.coding-effort-display', 'Effort in the model chip', 'models', { key: 'codeEffortDisplay', kw: ['effort', 'bars', 'label', 'chip', 'coding'] }),
+  e('models.cli-updates', 'Coding CLIs', 'models', { scope: 'mac', kw: ['update', 'install', 'claude code', 'codex', 'cursor', 'grok', 'cli', 'version', 'outdated', 'homebrew', 'npm', 'set up'] }),
+  e('models.cli-update-checks', 'Check for CLI updates', 'models', { scope: 'mac', key: 'providerUpdateChecks', kw: ['update', 'cli', 'network', 'version', 'check'] }),
+  e('models.cli-auto-update', 'Update coding CLIs automatically', 'models', { scope: 'mac', key: 'autoUpdateProviders', kw: ['update', 'cli', 'automatic', 'auto-update', 'idle'] }),
   e('models.coding-engine', 'Coding engine', 'models', { kw: ['codex', 'cursor', 'grok', 'claude code', 'coding', 'default engine', 'sessions'] }),
   e('models.codex', 'Codex', 'models', { kw: ['codex', 'openai', 'cli', 'sign in', 'login', 'version', 'coding', 'chatgpt'] }),
   e('models.acp-agents', 'Other agents', 'models', { kw: ['acp', 'opencode', 'gemini', 'kiro', 'agent client protocol', 'other agent', 'coding', 'cli', 'custom command', 'preset', 'unverified'] }),
