@@ -68,7 +68,7 @@ export function installKeyRules(rules: () => readonly KeyRule[], mac: boolean): 
     if (!k) return
     const eff = effective(rules())
     const at = (e.target as Element | null)?.closest?.bind(e.target) as ((s: string) => Element | null) | undefined
-    const ctx = { typing: isTypingTarget(e.target), terminal: !!at?.('.xterm'), editor: !!at?.('.cm-editor, [data-md-editor]'), web: !!at?.('.screen-frame'), modal: !!document.querySelector('[aria-modal="true"]:not(.fullview), [role="menu"]'),
+    const ctx = { typing: isTypingTarget(e.target), terminal: !!at?.('.xterm'), editor: !!at?.('.cm-editor, [data-md-editor]'), web: !!at?.('.screen-frame, webview'), modal: !!document.querySelector('[aria-modal="true"]:not(.fullview), [role="menu"]'),
       composer: !!at?.('textarea[aria-label="Message"]'), sidebar: !!at?.('.rail'), chat: !!at?.('.cs-chat'), stage: !!at?.('.stage') }
     const stop = () => { e.preventDefault(); e.stopImmediatePropagation() }
     const hit = Object.entries(eff).find(([id, b]) => b.key === k && (b.custom || id in EXTRA_CHORDS) && whenOk(b.when, ctx))
