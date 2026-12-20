@@ -226,7 +226,11 @@ function Appearance({ save }: { save: Save }) {
     const gone = [settings.theme, settings.themeLight, settings.themeDark].some((id) => isCustomThemeId(id) && !next.some((c) => c.id === id))
     await save({ customThemes: next, ...(pick ? pickThemePatch(settings, pick.id) : {}), ...(gone ? rescuePatch(settings) : {}) }) // a removed theme in use falls back to the stock pair
   }
-  const swatch = (a: SettingsT['accent']): string => a === 'default' ? def.t.accent : ACCENTS[a as keyof typeof ACCENTS][def.base === 'dark' ? 'd' : 'l'][0]
+  const FONT_PICK: Record<string, string> = { system: 'system', inter: 'system', serif: 'serif', mono: 'mono' } // 'inter' is a legacy stored value: it shows as the system font
+  const tabsTheme = def.id === 'dark' || def.id === 'light'
+  const swatch = (a: SettingsT['accent']): string => a === 'system' ? 'var(--accent-sys, #007aff)' : a === 'default' || a === 'ink' ? def.t.accent : ACCENTS[a as keyof typeof ACCENTS][def.base === 'dark' ? 'd' : 'l'][0]
+  const accentNow = settings.accent === undefined || (settings.accent === 'default' && tabsTheme) ? (tabsTheme ? 'system' : 'default') : settings.accent
+  const ACCENT_LABEL: Record<string, string> = { system: t('System'), default: t('Theme'), ink: t('Ink') }
   return (
     <>
     <Sec title={t('Look and feel')}>
@@ -275,16 +279,15 @@ function Appearance({ save }: { save: Save }) {
       </SettingRow>
       <SettingRow setting="appearance.accent" label={t('Accent')} block>
         <div className="swatches" role="radiogroup" aria-label={t('Accent')}>
-          {(['default', ...Object.keys(ACCENTS)] as SettingsT['accent'][]).map((a) => (
-            <Tip key={a} label={a}><button type="button" role="radio" aria-checked={(settings.accent ?? 'default') === a} aria-label={a} className="swatch" style={{ '--sw': swatch(a) } as CSSProperties} onClick={() => save({ accent: a })} /></Tip>
+          {(['system', ...(tabsTheme ? [] : ['default']), 'ink', ...Object.keys(ACCENTS)] as SettingsT['accent'][]).map((a) => (
+            <Tip key={a} label={ACCENT_LABEL[a] ?? a}><button type="button" role="radio" aria-checked={accentNow === a} aria-label={ACCENT_LABEL[a] ?? a} className="swatch" style={{ '--sw': swatch(a) } as CSSProperties} onClick={() => save({ accent: a })} /></Tip>
           ))}
         </div>
       </SettingRow>
       <SettingRow setting="appearance.font" label={t('Font')}>
         {(id) => (
-          <select id={id} value={settings.fontFamily ?? 'system'} onChange={(e) => save({ fontFamily: e.target.value as SettingsT['fontFamily'] })}>
-            <option value="system">{t('Default (Inter)')}</option>
-            <option value="inter">{t('System font')}</option>
+          <select id={id} value={FONT_PICK[settings.fontFamily ?? 'system']} onChange={(e) => save({ fontFamily: e.target.value as SettingsT['fontFamily'] })}>
+            <option value="system">{t('System font')}</option>
             <option value="serif">{t('Serif')}</option>
             <option value="mono">{t('Monospace')}</option>
           </select>

@@ -1,5 +1,6 @@
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { t } from '../../../../../shared/i18n'
 
 /**
  * Markdown the rich editor cannot round trip (html, front matter, footnotes, math, mermaid, odd syntax), shown as its source in a quiet mono
@@ -19,11 +20,11 @@ export function RawBlockView({ node, updateAttributes, deleteNode, editor, getPo
   return (
     <NodeViewWrapper className={`ip-raw${editing ? ' editing' : ''}`} contentEditable={false}>
       {editing ? (
-        <textarea ref={area} className="ip-raw-src" aria-label="Source" spellCheck={false} value={source} rows={1}
+        <textarea ref={area} className="ip-raw-src" aria-label={t('Source')} spellCheck={false} value={source} rows={1}
           onChange={(e) => updateAttributes({ source: e.target.value })} onBlur={() => done(false)}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(true) } }} />
       ) : (
-        <div className="ip-raw-view" role="button" tabIndex={0} aria-label="Edit source"
+        <div className="ip-raw-view" role="button" tabIndex={0} aria-label={t('Edit source')}
           onClick={() => setEditing(true)}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setEditing(true) } }}>{source}</div>
       )}

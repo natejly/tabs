@@ -9,7 +9,7 @@ import { Field, Button, Select } from '../ui'
 const TRI = [{ value: '', get label() { return t('Detected') } }, { value: 'yes', get label() { return t('Yes') } }, { value: 'no', get label() { return t('No') } }]
 import { groupModels, modelName } from './ModelSelect'
 import { ModelPicker } from './ModelPicker'
-import { t } from '../../../shared/i18n'
+import { t, localeTag } from '../../../shared/i18n'
 
 const FROM = { override: 'your value', provider: "from the provider's list", 'built-in': 'built in', default: 'default', none: 'unknown' } as const
 type Tri = '' | 'yes' | 'no'
@@ -52,7 +52,7 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
       {open && (
         <div className="stack gap" style={{ marginTop: 'var(--s-3)' }}>
           {list && <ModelPicker label={t('Model to describe')} value={model} options={[]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={setModel} />}
-          {caps && <p className="hint">{t('Now: {v0} tokens ({v1}), {v2} images, {v3}.', { v0: caps.contextWindow.toLocaleString(), v1: FROM[caps.from.contextWindow], v2: caps.vision ? 'reads' : 'cannot read', v3: caps.priceIn !== undefined ? `$${caps.priceIn} in / $${caps.priceOut} out per 1M` : 'no price set' })}</p>}
+          {caps && <p className="hint">{t('Now: {v0} tokens ({v1}), {v2} images, {v3}.', { v0: caps.contextWindow.toLocaleString(localeTag()), v1: FROM[caps.from.contextWindow], v2: caps.vision ? 'reads' : 'cannot read', v3: caps.priceIn !== undefined ? `$${caps.priceIn} in / $${caps.priceOut} out per 1M` : 'no price set' })}</p>}
           <Field label={t('Context window (tokens)')}>{(id) => <input id={id} inputMode="numeric" value={ctx} placeholder={t('Detected')} onChange={(e) => setCtx(e.target.value)} />}</Field>
           <Field label={t('Can read images')}>{(id) => <Select id={id} label={t('Can read images')} value={vision} onChange={(v) => setVision(v as Tri)} options={TRI} />}</Field>
           <Field label={t('Takes a reasoning effort setting')}>{(id) => <Select id={id} label={t('Takes a reasoning effort setting')} value={reasoning} onChange={(v) => setReasoning(v as Tri)} options={TRI} />}</Field>

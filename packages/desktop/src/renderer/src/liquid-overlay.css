@@ -22,7 +22,7 @@ html.glass:has(.ui-scrim) [data-ui-layer].g-surface { -webkit-backdrop-filter: n
 /* ---- 2. palette ---- */
 html.glass .palette.g-surface { border: 0; border-radius: var(--gr-5); padding: 8px; }
 html.glass .palette-input { border: 0; box-shadow: none; min-height: 36px; margin: 0 0 8px; padding: 0 12px; border-radius: var(--gr-full); background-color: var(--material-control); background-image: var(--glass-sheen); }
-html.glass .palette-input:focus-within { outline: 2px solid var(--info); outline-offset: 1px; box-shadow: none; }
+html.glass .palette-input:focus-within { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; box-shadow: none; }
 html.glass .palette-list li { border-radius: var(--gr-3); }
 html.glass .palette-list li[aria-selected='true'] { background: var(--glass-accent); color: var(--glass-on-accent); }
 html.glass .palette-list li[aria-selected='true'] * { color: inherit; }
@@ -57,7 +57,7 @@ html.glass .web-addr::after, html.glass .ab::after {
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none;
 }
 html.glass .web-addr:hover, html.glass .ab:hover { background-color: var(--material-control-hover); }
-html.glass .web-addr:focus-within, html.glass .ab.focus { border: 0; box-shadow: 0 0 0 1px var(--glass-keyline); outline: 2px solid var(--info); outline-offset: 1px; background-color: var(--material-control); }
+html.glass .web-addr:focus-within, html.glass .ab.focus { border: 0; box-shadow: 0 0 0 1px var(--glass-keyline); outline: 3px solid var(--focus-ring-color); outline-offset: 0; background-color: var(--material-control); }
 html.glass .web-bar .btn.icon, html.glass .web-bar .ui-btn.icon { border-radius: var(--gr-full); }
 html.glass .web-bar .btn.icon:hover:not(:disabled), html.glass .web-bar .ui-btn.icon:hover:not(:disabled) { background-color: var(--material-control-hover); }
 html.glass .web-bar .btn.icon.on, html.glass .web-bar .ui-btn.icon.on { background-color: var(--material-control-hover); color: var(--text); }

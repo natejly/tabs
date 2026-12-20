@@ -4,6 +4,7 @@ import { ErrorBanner } from '../../pages/common'
 import { formatRelative } from '../../lib/format'
 import { Button, Dialog, Field, Select } from '../../ui'
 import { t } from '../../../../shared/i18n'
+import { SecretSourceInput } from '../secrets/SecretSourceInput'
 
 type Filter = NonNullable<HookCfg['filters']>[number]
 const OPS: { value: Filter['op']; label: string }[] = [
@@ -47,7 +48,7 @@ export function WebhookSettings({ id, onClose }: { id: string; onClose: () => vo
           <Field label={t('Prefix')}>{(fid) => <input id={fid} className="input" value={cfg.hmacPrefix ?? ''} placeholder={t('sha256=')} onChange={(e) => set({ hmacPrefix: e.target.value || undefined })} />}</Field>
           <Field label={t('Encoding')}>{(fid) => <Select id={fid} label={t('Encoding')} value={cfg.hmacEncoding ?? 'hex'} onChange={(v) => set({ hmacEncoding: v as 'hex' | 'base64' })} options={[{ value: 'hex', label: t('Hex') }, { value: 'base64', label: t('Base64') }]} />}</Field>
         </div>
-        <Field label={cfg.hmac && !clear ? t('Shared secret (set; type to replace)') : t('Shared secret')}>{(fid) => <div className="row gap"><input id={fid} className="input grow" type="password" autoComplete="off" value={secret} placeholder={cfg.hmac && !clear ? t('Saved') : t('Empty = no signature check')} onChange={(e) => setSecret(e.target.value)} />{cfg.hmac && <Button size="sm" onClick={() => setClear(!clear)}>{clear ? t('Keep') : t('Remove')}</Button>}</div>}</Field>
+        <Field label={cfg.hmac && !clear ? t('Shared secret (set; type to replace)') : t('Shared secret')}>{(fid) => <div className="row gap"><SecretSourceInput id={fid} label={t('Shared secret')} value={secret} onChange={setSecret} input={(p) => <input id={fid} className="input grow" type="password" autoComplete="off" value={p.value} placeholder={cfg.hmac && !clear ? t('Saved') : t('Empty = no signature check')} onChange={(e) => p.onChange(e.target.value)} />} />{cfg.hmac && <Button size="sm" onClick={() => setClear(!clear)}>{clear ? t('Keep') : t('Remove')}</Button>}</div>}</Field>
         <div className="stack">
           <div className="row"><strong className="grow">{t('Only run when')}</strong><Button size="sm" disabled={(cfg.filters?.length ?? 0) >= 16} onClick={() => set({ filters: [...(cfg.filters ?? []), { path: 'body.', op: 'eq', value: '' }] })}>{t('Add filter')}</Button></div>
           {(cfg.filters ?? []).map((f, i) => (

@@ -1,9 +1,9 @@
-import { test, expect } from '../fixtures'
+import { test, expect, shownChat, SHOWN_CHAT } from '../fixtures'
 
 // The composer wrap is height:0 (it floats over the transcript); the slash popup used to flex-shrink to an empty bar.
 test('slash popup: lists commands, filters, and keyboard picks', async ({ page }) => {
   await page.locator('.rail-bot').first().click()
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   const pop = page.locator('.slash-list')
   await box.fill('/')
   await expect(pop).toBeVisible()

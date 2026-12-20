@@ -23,6 +23,7 @@ import { FileThumb } from './FileThumb'
 import { Button } from '../ui'
 import { Icon, type IconName } from './icons'
 import { TabIcon } from './TabIcon'
+import { t } from '../../../shared/i18n'
 import './stage.css'
 
 const KIND_ICON: Record<BoxKind, IconName> = { page: 'globe', file: 'file', doc: 'edit', preview: 'panel', code: 'code', computer: 'computer', terminal: 'terminal', bot: 'user', setting: 'settings', command: 'sparkle' }
@@ -163,7 +164,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     else if ((e.key === 'ArrowRight' || e.key === 'End') && comp) { e.preventDefault(); const v = text + comp; setText(v); setComp(''); suggestFor(v, true) }
     else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); pick(all[idx], modeOf(e)) }
   }
-  const icon = (r: BoxRow, size: number) => (r.id === 'go' && !r.url ? <Icon name="search" size={size} /> : r.ico === 'spinner' ? <span className="spinner sm" role="img" aria-label="Running" /> : r.ico ? <Icon name={r.ico} size={size} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={size} probe /> : r.kind === 'code' && r.act.do === 'item' ? <TabIcon tab={{ ...r.act.item, id: '' }} size={size} /> : <Icon name={KIND_ICON[r.kind]} size={size} />)
+  const icon = (r: BoxRow, size: number) => (r.id === 'go' && !r.url ? <Icon name="search" size={size} /> : r.ico === 'spinner' ? <span className="spinner sm" role="img" aria-label={t('Running')} /> : r.ico ? <Icon name={r.ico} size={size} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={size} probe /> : r.kind === 'code' && r.act.do === 'item' ? <TabIcon tab={{ ...r.act.item, id: '' }} size={size} /> : <Icon name={KIND_ICON[r.kind]} size={size} />)
   const at = (r: BoxRow) => all.indexOf(r)
   const thumbOf = (r: BoxRow) => { const f = r.file; return f && (f.type === 'canvas' || f.type === 'doc' || f.type === 'file') ? { id: f.id, type: f.type, version: f.version, kind: f.kind } : {} } // only these have a server thumbnail; the rest get the type icon
   const common = (r: BoxRow) => ({ id: `${listId}-${at(r)}`, role: 'option' as const, 'aria-selected': at(r) === idx, 'data-kind': r.kind, onMouseMove: () => setIdx(at(r)), onClick: (e: React.MouseEvent) => pick(r, modeOf(e), e.metaKey || e.ctrlKey) })
@@ -171,10 +172,10 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     <div className="ntp" data-testid="newtab" onKeyDown={onKey}>
       <BookmarksBar open={(url, how) => onPick({ do: 'web', url }, how === 'same' ? 'open' : how === 'tab' ? 'beside' : 'background')} />
       <div className="ntp-col">
-        <AddressBar value={text + comp} onChange={type} inputRef={input} label="Search or type an address" placeholder={addressPlaceholder(settings.searchEngine)}
+        <AddressBar value={text + comp} onChange={type} inputRef={input} label={t('Search or type an address')} placeholder={addressPlaceholder(settings.searchEngine)}
           onPasteGo={(t) => { const w = webTarget(t, settings.searchEngine); if (w) onPick({ do: 'web', url: w.url }, 'open') }}
           inputProps={{ autoFocus: true, role: 'combobox', 'aria-expanded': true, 'aria-controls': listId, 'aria-activedescendant': all.length ? `${listId}-${idx}` : undefined, 'aria-autocomplete': 'both' }} />
-        <div id={listId} role="listbox" aria-label="Choices" className="ntp-sections">
+        <div id={listId} role="listbox" aria-label={t('Choices')} className="ntp-sections">
           {sections.map((s) => (
             <section key={s.id} className="ntp-sec" aria-label={s.title}>
               {!s.noHead && <header className="ntp-head">{s.more ? <button type="button" className="ntp-head-btn" data-testid={`ntp-more-${s.id}`} onClick={() => onPick(s.more!.act, 'open')}><h3>{s.title}</h3><Icon name="chevron" size={14} /></button> : <h3>{s.title}</h3>}</header>}
@@ -187,19 +188,19 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
                   <span className="ntp-text inline"><span className="truncate">{r.label}</span>{text.trim() && r.sub && <span className="ntp-sub truncate">{r.sub}</span>}</span>
                   {r.alias && <span className="ntp-alias">{r.alias}</span>}
                   {at(r) === idx && r.id === 'newcode' && <span className="ntp-sub ntp-sel-hint">{r.sub}</span>}
-                  {r.live ? <span className="ntp-age live"><i className="ntp-live" aria-hidden="true" />Live</span> : r.age ? <span className="ntp-age">{r.age}</span> : null}
-                  {r.group === 'Servers' && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); const v = servers.find((x) => r.id === `server-${x.pid}-${x.port}`); if (v) api.stopLocalServer(v.pid, v.port).then(() => setServers((l) => l.filter((x) => x !== v))).catch(() => {}) }}>Stop</Button>}
+                  {r.live ? <span className="ntp-age live"><i className="ntp-live" aria-hidden="true" />{t('Live')}</span> : r.age ? <span className="ntp-age">{r.age}</span> : null}
+                  {r.group === 'Servers' && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); const v = servers.find((x) => r.id === `server-${x.pid}-${x.port}`); if (v) api.stopLocalServer(v.pid, v.port).then(() => setServers((l) => l.filter((x) => x !== v))).catch(() => {}) }}>{t('Stop')}</Button>}
                   {r.id.startsWith('remote-') && r.url && <>
-                    <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); void navigator.clipboard.writeText(r.url!).then(() => toast('Address copied')).catch(() => {}) }}>Copy address</Button>
-                    <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); void window.desktop.openExternal(r.url!).catch(() => {}) }}>Open in browser</Button>
+                    <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); void navigator.clipboard.writeText(r.url!).then(() => toast(t('Address copied'))).catch(() => {}) }}>{t('Copy address')}</Button>
+                    <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); void window.desktop.openExternal(r.url!).catch(() => {}) }}>{t('Open in browser')}</Button>
                   </>}
-                  {r.id.startsWith('remote-') && r.url && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); const v = remoteOf(r.id); if (v?.forwardId) api.unforwardPort(v.forwardId).then(() => setRemote((l) => l.map((x) => (x === v ? { ...x, localPort: undefined, forwardId: undefined } : x)))).catch(() => {}) }}>Unforward</Button>}
+                  {r.id.startsWith('remote-') && r.url && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); const v = remoteOf(r.id); if (v?.forwardId) api.unforwardPort(v.forwardId).then(() => setRemote((l) => l.map((x) => (x === v ? { ...x, localPort: undefined, forwardId: undefined } : x)))).catch(() => {}) }}>{t('Unforward')}</Button>}
                   {at(r) === idx && <kbd className="ntp-ent" aria-hidden="true">↵</kbd>}
                 </div>
               ))}</div>}
             </section>
           ))}
-          {!sections.length && <p className="ntp-none" role="presentation">Nothing matches.</p>}
+          {!sections.length && <p className="ntp-none" role="presentation">{t('Nothing matches.')}</p>}
         </div>
       </div>
     </div>

@@ -6,6 +6,8 @@ import { Banner, Button, Dialog } from '../../ui'
 import { ExtLink } from '../ExtLink'
 
 import { AGENTS, stepOf, type Row } from './codingAgentsLogic'
+import { CodingAgentsMore } from './CodingAgentsMore'
+import { t } from '../../../../shared/i18n'
 
 /** First-run setup for the coding agents (Welcome > Agents): numbered Install, Sign in and Paste the code steps per agent, and Set up all. Install shows the vendor's own command to run in a terminal (the server never runs an installer). Sign-in is the CLI's own flow (profile-login). Unverified without real accounts. */
 export function CodingAgents({ onClose }: { onClose(): void }) {
@@ -35,31 +37,32 @@ export function CodingAgents({ onClose }: { onClose(): void }) {
   })
   const allReady = AGENTS.every((a) => stepOf(rows[a.engine] ?? {}) === 4)
   return (
-    <Dialog title="Coding agents" size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Close</Button><Button variant="primary" disabled={allReady} onClick={() => void setupAll()}>Set up all</Button></>}>
-      <p className="ncs-note">Only one ready agent is needed. Unverified without real accounts.</p>
+    <Dialog title={t('Coding agents')} size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Close')}</Button><Button variant="primary" disabled={allReady} onClick={() => void setupAll()}>{t('Set up all')}</Button></>}>
+      <p className="ncs-note">{t('Only one ready agent is needed. Unverified without real accounts.')}</p>
       {AGENTS.map((a) => {
         const row = rows[a.engine] ?? {}, step = stepOf(row), on = open === a.engine
         return (
           <section key={a.engine} className="stack gap-2" aria-label={a.label}>
-            <div className="row gap"><b className="grow">{a.label}</b>{step === 4 ? <span>Ready{row.status?.plan ? `, ${row.status.plan}` : ''}</span> : <Button size="sm" onClick={() => setOpen(on ? null : a.engine)}>{on ? 'Hide' : 'Set up'}</Button>}</div>
+            <div className="row gap"><b className="grow">{a.label}</b>{step === 4 ? <span>{t('Ready{v0}', { v0: row.status?.plan ? `, ${row.status.plan}` : '' })}</span> : <Button size="sm" onClick={() => setOpen(on ? null : a.engine)}>{on ? t('Hide') : t('Set up')}</Button>}</div>
             {on && step < 4 && (
               <ol className="stack gap-2">
-                <li>{step > 1 ? 'Installed.' : <>Install: run this in a terminal, then check again. <code className="mono">{a.install}</code> <Button size="sm" onClick={() => void navigator.clipboard.writeText(a.install)}>Copy command</Button> <Button size="sm" onClick={() => void refresh(a.engine)}>Check again</Button></>}</li>
+                <li>{step > 1 ? t('Installed.') : <>{t('Install: run this in a terminal, then check again.')} <code className="mono">{a.install}</code> <Button size="sm" onClick={() => void navigator.clipboard.writeText(a.install)}>{t('Copy command')}</Button> <Button size="sm" onClick={() => void refresh(a.engine)}>{t('Check again')}</Button></>}</li>
                 {step >= 2 && (
-                  <li>Sign in: {row.login?.phase === 'waiting' && row.login.url
-                    ? <><ExtLink href={row.login.url}>Open the sign-in page</ExtLink>{row.login.code && <> and enter <code className="mono">{row.login.code}</code></>}</>
-                    : <Button size="sm" onClick={() => void signIn(a.engine)}>Start sign-in</Button>}
-                    {row.login?.phase === 'waiting' && <> <Button size="sm" variant="ghost" onClick={() => void guard(async () => { await profilesApi.cancelLogin(a.engine, DEFAULT_PROFILE_ID); await refresh(a.engine) })}>Cancel</Button></>}
+                  <li>{t('Sign in:')} {row.login?.phase === 'waiting' && row.login.url
+                    ? <><ExtLink href={row.login.url}>{t('Open the sign-in page')}</ExtLink>{row.login.code && <> {t('and enter')} <code className="mono">{row.login.code}</code></>}</>
+                    : <Button size="sm" onClick={() => void signIn(a.engine)}>{t('Start sign-in')}</Button>}
+                    {row.login?.phase === 'waiting' && <> <Button size="sm" variant="ghost" onClick={() => void guard(async () => { await profilesApi.cancelLogin(a.engine, DEFAULT_PROFILE_ID); await refresh(a.engine) })}>{t('Cancel')}</Button></>}
                   </li>
                 )}
                 {step === 3 && (
-                  <li>Paste the code: <input aria-label={`${a.label} sign-in code`} value={code} maxLength={500} onChange={(e) => setCode(e.target.value)} /> <Button size="sm" variant="primary" disabled={!code.trim()} onClick={() => void guard(async () => { await profilesApi.sendCode(a.engine, DEFAULT_PROFILE_ID, code.trim()); setCode(''); await refresh(a.engine) })}>Finish</Button></li>
+                  <li>{t('Paste the code:')} <input aria-label={`${a.label} sign-in code`} value={code} maxLength={500} onChange={(e) => setCode(e.target.value)} /> <Button size="sm" variant="primary" disabled={!code.trim()} onClick={() => void guard(async () => { await profilesApi.sendCode(a.engine, DEFAULT_PROFILE_ID, code.trim()); setCode(''); await refresh(a.engine) })}>{t('Finish')}</Button></li>
                 )}
               </ol>
             )}
           </section>
         )
       })}
+      <CodingAgentsMore />
       {err && <Banner kind="error">{err}</Banner>}
     </Dialog>
   )

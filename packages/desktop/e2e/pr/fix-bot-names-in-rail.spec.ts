@@ -1,4 +1,4 @@
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { openSettingsPage } from '../settingsNav'
 import { shotPath } from '../shot'
@@ -47,7 +47,7 @@ test('rail: names show under Bot icons when on, never in the chat, and not when 
   await test.step('the chat has no Bot name label', async () => {
     const name = (await tiles.first().getAttribute('aria-label'))!
     await openBotChat(page, name)
-    await expect(page.locator('.transcript:visible .sender-name')).toHaveCount(0)
+    await expect(page.locator(`${SHOWN_CHAT} .transcript:visible .sender-name`)).toHaveCount(0)
     await expect(page.locator('[data-bot-name]')).toHaveCount(0)
   })
 
