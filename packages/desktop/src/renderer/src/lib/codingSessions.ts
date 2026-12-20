@@ -25,20 +25,27 @@ const lists = new Map<string, SessionRow[]>()
 const subs = new Map<string, Set<() => void>>()
 const timers = new Map<string, ReturnType<typeof setInterval>>()
 const EMPTY: SessionRow[] = []
+const refs = new Map<string, number>()
 const load = (agentId: string): void => {
-  void Promise.all([req<CodeSession[]>('GET', '/api/claude-code/sessions').catch(() => [] as CodeSession[]), terminalsApi.list(agentId).catch(() => [] as CodingTerminal[])]).then(([c, t]) => {
+  // A failed fetch keeps the old list: an outage must not blank the Coding list or the active count.
+  void Promise.all([req<CodeSession[]>('GET', '/api/claude-code/sessions'), terminalsApi.list(agentId)]).then(([c, t]) => {
     const next = sessionRows(c, t, agentId), prev = lists.get(agentId)
     if (!prev || JSON.stringify(prev) !== JSON.stringify(next)) { lists.set(agentId, next); subs.get(agentId)?.forEach((f) => f()) }
-  })
+  }, () => {})
 }
 /** The Bot's coding and terminal sessions (empty when the plugins are off). `watch` false: no polling. */
 export function useCodingSessions(agentId: string | null | undefined, watch = true): readonly SessionRow[] {
   const on = useDesktopPlugins().enabled.includes('coding') // off: the route is gone (404 on every poll), so stop and show nothing
   useEffect(() => {
-    if (!on) { timers.forEach(clearInterval); timers.clear(); return }
+    if (!on) { timers.forEach(clearInterval); timers.clear(); refs.clear(); return }
     if (!agentId || !watch) return
+    refs.set(agentId, (refs.get(agentId) ?? 0) + 1)
     if (!timers.has(agentId)) { load(agentId); timers.set(agentId, setInterval(() => load(agentId), 4000)) }
-    return undefined
+    return () => { // ref-counted: the last watcher out stops the Bot's poll
+      const n = (refs.get(agentId) ?? 1) - 1
+      if (n > 0) { refs.set(agentId, n); return }
+      refs.delete(agentId); clearInterval(timers.get(agentId)); timers.delete(agentId)
+    }
   }, [agentId, watch, on])
   return useSyncExternalStore((f) => { if (!agentId) return () => {}; (subs.get(agentId) ?? subs.set(agentId, new Set()).get(agentId)!).add(f); return () => void subs.get(agentId)?.delete(f) }, () => (agentId && on ? lists.get(agentId) ?? EMPTY : EMPTY))
 }
