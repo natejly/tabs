@@ -15,7 +15,7 @@ const state = new CtxWeakMap<{ pending: Set<string>; denied: Map<string, number>
 
 /**
  * One approval card in the Bot's main chat: "<Bot> wants to use your camera on <origin>". Allow once or deny, nothing is remembered and no Always is offered
- * (strict: Skip permissions and the surface's mode cannot waive it). Expiry, a closed page (the request is aborted), a blocked browser surface or any error is a deny.
+ * (strict: the surface's mode cannot waive it, but the Bot's Skip permissions does: owner decision 9e4264914, stated in the Skip dialog). Expiry, a closed page (the request is aborted), a blocked browser surface or any error is a deny.
  */
 export async function askPermission(ctx: Ctx, bot: (id: string) => Agent, b: z.infer<typeof PermissionBody>, signal?: AbortSignal): Promise<boolean> {
   const a = bot(b.agentId)

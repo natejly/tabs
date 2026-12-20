@@ -540,7 +540,7 @@ export interface Agent {
   codingEngine?: CodeEngineId
   /** The model this Bot's coding sessions use when the start names none: one the coding engine's own CLI lists. Missing = the engine's default (a chat `model` is only a fallback). */
   codingModel?: string
-  /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
+  /** Skip permissions: every turn source (owner, routine, heartbeat, task, Bot-to-Bot) auto-approves gated tools and browser camera/microphone/location prompts; only the hard floors and blocked surfaces still ask or refuse. Cleared by a new chat and on server start. */
   skipPermissions?: boolean
   /** This chat's permission step as an Autonomy level (`chatStepPatch`); overrides the global level for this chat only. Cleared by a new chat. */
   autonomy?: Autonomy
