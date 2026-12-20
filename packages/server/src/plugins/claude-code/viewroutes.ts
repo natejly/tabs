@@ -17,6 +17,8 @@ import { repoOf, sessions } from './store.js'
 import { claudeUnder } from './procs.js'
 import { handTerminal, takeBackTerminal } from './termhand.js'
 import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
+import { listFiles } from './attach.js'
+import { searchContents } from './filesearch.js'
 import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
 
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
@@ -73,6 +75,18 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const s = wt(c.req.param('id'), true)
     try { return c.json(onOtherComputer(ctx, s) ? await remoteListDir(ctx, s, c.req.query('path') ?? '') : await listDir(confine(s.cwd), c.req.query('path') ?? '', c.req.query('ignored') === '1')) } catch (e) { return refuse(() => { throw e }) }
+  })
+  // Go to file (fuzzy path match) and content search, over the same file list as the @file picker.
+  app.get(`${base}/find`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'))
+    return c.json({ files: await listFiles(s.cwd, (c.req.query('q') ?? '').slice(0, 200), 200).catch(() => []) })
+  })
+  app.get(`${base}/grep`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'))
+    const f = (k: string) => c.req.query(k) === '1'
+    return c.json(await searchContents(s.cwd, (c.req.query('q') ?? '').slice(0, 500), { matchCase: f('case'), word: f('word'), regex: f('regex') }))
   })
   app.get(`${base}/file`, async (c) => {
     const no = denyNonOwner(c); if (no) return no

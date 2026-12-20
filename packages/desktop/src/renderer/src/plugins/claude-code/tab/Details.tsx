@@ -242,7 +242,7 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
         {items.length > 0 && (
           <Section label="lineage" title="Lineage">
             <MenuTrigger label="Previous agents" align="start" items={lineageMenu}>
-              {(p) => <Button {...p} variant="ghost" className="dp-row" data-testid="dp-lineage"><Icon name="bot" /><span className="dp-label truncate">Previous agents</span><span className="dp-count tnum">{items.length}</span><span className="dp-trail"><Icon name="chevron" /></span></Button>}
+              {(p) => <Button {...p} variant="ghost" className="dp-row" data-testid="dp-lineage"><Icon name="bot" /><span className="dp-label truncate">Previous agents</span><span className="dp-count tnum">{items.length}{[...items, ...helpers].filter((x) => x.state === 'running').length ? ` · ${[...items, ...helpers].filter((x) => x.state === 'running').length} running` : ''}</span><span className="dp-trail"><Icon name="chevron" /></span></Button>}
             </MenuTrigger>
           </Section>
         )}
