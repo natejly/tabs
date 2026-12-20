@@ -82,7 +82,7 @@ export function WorkflowsPage({ onBack }: { onBack(): void }) {
         <SegmentedControl<Tab> label="Workflows view" value={tab} options={TABS.map((t) => ({ value: t.value, label: t.value === 'needs' && needsCount ? `${t.label} (${needsCount})` : t.label }))} onChange={setTab} />
       </Row>
       <ErrorBanner error={err} onRetry={load} />
-      {view && !view.enabled && <Banner kind="warn">Workflows are off. Turn them on in Settings > Labs; runs stay paused until then.</Banner>}
+      {view && !view.enabled && <Banner kind="warn">Workflows are off. Turn them on in Settings &gt; Labs; runs stay paused until then.</Banner>}
       {tab === 'defs' ? <Definitions view={view} onChanged={load} /> : (
         <>
           <div className="wf-filters">

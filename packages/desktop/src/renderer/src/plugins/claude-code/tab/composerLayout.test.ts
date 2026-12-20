@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compactComposer, contextStripShows, workspaceLabel } from './composerContext'
+import { compactComposer, contextStripShows, workspaceLabel } from './composerLayout'
 
 test('the footer folds below 620 px and never before it is measured', () => {
   assert.equal(compactComposer(619), true)
