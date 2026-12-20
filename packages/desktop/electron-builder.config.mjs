@@ -33,7 +33,9 @@ export default {
   // (Swift meetings) go to .stage/bin/; they are signed with the same identity as the app (see scripts/package.mjs).
   extraResources: [{ from: '../../.stage', to: '.', filter: ['**/*'] }],
   asar: true,
-  protocols: [{ name: 'Tabs', schemes: ['boathouse', 'grokbot-clone'] }],
+  // http and https make Tabs selectable as the default browser (Settings > Browser); html files open as a page tab. Nothing registers until the owner asks.
+  protocols: [{ name: 'Tabs', schemes: ['boathouse', 'grokbot-clone'] }, { name: 'Web site URL', schemes: ['http', 'https'] }],
+  fileAssociations: [{ ext: ['html', 'htm'], name: 'HTML document', role: 'Viewer', rank: 'Alternate' }],
   afterPack: 'build/afterPack.mjs',
   mac: {
     target: [{ target: 'dmg', arch: ['arm64'] }, { target: 'zip', arch: ['arm64'] }, { target: 'dir', arch: ['arm64'] }],

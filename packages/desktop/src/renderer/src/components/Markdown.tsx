@@ -163,6 +163,7 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
   <a
     href={href}
     onContextMenu={fl ? (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } : undefined}
+    onAuxClick={(e) => { if (e.button === 1 && href && !fl) { e.preventDefault(); noteVisit(href); const d = { href, beside: false, handled: false, alt: true }; emit('open-link', d); if (!d.handled) void window.desktop.openExternal(href).catch(() => {}) } }} // middle-click: the other target
     onClick={(e) => {
       e.preventDefault()
       if (fl) return void openIn(fl.path, pos)
@@ -172,8 +173,8 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
       if (cl) return emit('navigate', `connect:${cl}`)
       if (!href) return
       noteVisit(href)
-      // A link in chat opens as a tab on the Stage (⌘-click: beside); where no Stage listens (settings, a standalone viewer) it goes to the system browser.
-      const d = { href, beside: e.metaKey || e.ctrlKey, handled: false }
+      // A link in chat opens as a tab on the Stage (⌘-click: beside; Alt-click or middle-click: the system browser, or the tab when Settings > Browser says links open in the system browser); where no Stage listens (settings, a standalone viewer) it goes to the system browser.
+      const d = { href, beside: e.metaKey || e.ctrlKey, handled: false, alt: e.altKey }
       emit('open-link', d)
       if (!d.handled) void window.desktop.openExternal(href).catch(() => {})
     }}
