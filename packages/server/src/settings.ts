@@ -89,6 +89,7 @@ const patchSchema = z
     searchTemplate: z.string().max(500).refine((t) => t === '' || validSearchTemplate(t), 'A search address starts with http:// or https:// and contains %s'),
     searchSuggestions: z.boolean(),
     showFullUrls: z.boolean(),
+    autoFloatPreview: z.boolean(),
     browserZoom: z.number().int().min(25).max(500),
     messageBubbles: z.enum(['auto', 'on', 'off']),
     showBotToolCalls: z.boolean(),
@@ -356,6 +357,7 @@ export class SettingsStore {
       searchTemplate: typeof s.searchTemplate === 'string' && validSearchTemplate(s.searchTemplate) ? s.searchTemplate : '',
       searchSuggestions: s.searchSuggestions === true,
       showFullUrls: s.showFullUrls === true,
+      autoFloatPreview: s.autoFloatPreview === true,
       openLinksIn: s.openLinksIn === 'system' ? 'system' : 'tab',
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) !== false, // one `showToolCalls` switch used to cover both surfaces
