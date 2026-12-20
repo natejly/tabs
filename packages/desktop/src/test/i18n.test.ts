@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { getLocale, msg, pseudo, registerCatalog, resolveLocale, setLocale, t, tn } from '../shared/i18n'
+import { getLocale, msg, pseudo, registerCatalog, resolveLocale, setLocale, t, tn, type Entry } from '../shared/i18n'
 
 test('resolveLocale: system picks the first language with a catalog, never the pseudo-locale', () => {
   assert.equal(resolveLocale('system', ['fr-FR', 'en-GB']), 'en')
@@ -51,13 +51,25 @@ test('Spanish: system language picks es, plural forms and dates and numbers foll
   assert.equal(t('Cancel'), 'Cancel')
 })
 
-test('Spanish catalog: every key is a real message and keeps its {placeholders}', async () => {
+test('every shipped locale has every key of en.json, with matching placeholders, tags and plural forms', async () => {
   const { readFileSync } = await import('node:fs')
-  const { ES } = await import('../shared/i18n-es')
-  const en = JSON.parse(readFileSync((await import('node:path')).join(process.cwd(), 'i18n/en.json'), 'utf8')) as Record<string, unknown>
-  const ph = (s: string) => new Set(s.match(/\{[A-Za-z0-9_]+\}/g) ?? [])
-  for (const [k, v] of Object.entries(ES)) {
-    assert.ok(k in en, `not in en.json: ${k}`)
-    for (const form of typeof v === 'string' ? [v] : Object.values(v)) for (const p of ph(form)) assert.ok(ph(k).has(p), `placeholder ${p} is not in the source: ${k}`)
+  const { LOCALES, getCatalog } = await import('../shared/i18n')
+  const en = JSON.parse(readFileSync((await import('node:path')).join(process.cwd(), 'i18n/en.json'), 'utf8')) as Record<string, string | { one: string; other: string }>
+  const ph = (s: string) => [...new Set(s.match(/\{[A-Za-z0-9_]+\}|<\/?[a-z][a-z0-9]*>/g) ?? [])].sort().join(',')
+  const shipped = LOCALES.filter((l) => l.id !== 'en' && !l.pseudo)
+  assert.ok(shipped.length >= 1)
+  for (const { id } of shipped) {
+    const cat = getCatalog(id)
+    assert.ok(cat, `${id}: no catalog registered`)
+    for (const k of Object.keys(cat)) assert.ok(k in en, `${id}: not in en.json: ${k}`)
+    for (const [k, src] of Object.entries(en)) {
+      const v: Entry | undefined = cat[k]
+      assert.ok(v !== undefined, `${id}: missing ${k}`)
+      const forms: string[] = typeof v === 'string' ? [v] : (Object.values(v) as string[])
+      assert.ok(forms.length > 0 && forms.every((f) => f.length > 0), `${id}: empty translation for ${k}`)
+      if (typeof src !== 'string') assert.ok(typeof v !== 'string' && v.other, `${id}: plural message needs forms: ${k}`)
+      const allowed = typeof src === 'string' ? [ph(src)] : [ph(src.one), ph(src.other)]
+      for (const f of forms) assert.ok(allowed.includes(ph(f)), `${id}: placeholders or tags differ in "${k}" => "${f}"`)
+    }
   }
 })
