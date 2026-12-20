@@ -26,6 +26,7 @@ const api: DesktopApi = {
   onGlassAccent: (cb) => sub('desktop:glassAccent', cb),
   getDevMode: () => ipcRenderer.invoke('desktop:getDevMode'),
   appVersion: () => ipcRenderer.invoke('desktop:appVersion'),
+  cliCommand: { status: () => ipcRenderer.invoke('desktop:cliStatus'), install: () => ipcRenderer.invoke('desktop:cliInstall'), uninstall: () => ipcRenderer.invoke('desktop:cliUninstall'), addToPath: () => ipcRenderer.invoke('desktop:cliAddToPath') },
   setDevMode: (v) => ipcRenderer.invoke('desktop:setDevMode', v),
   getRemoteOnly: () => ipcRenderer.invoke('desktop:getRemoteOnly'),
   setRemoteOnly: (v) => ipcRenderer.invoke('desktop:setRemoteOnly', v),
@@ -96,6 +97,7 @@ const api: DesktopApi = {
     onPermission: (cb) => sub('web:permission', cb),
     onPermissionEnd: (cb) => sub('web:permission-end', cb),
     onPointerLock: (cb) => sub('web:pointer-lock', cb),
+    onCapture: (cb) => sub('web:capture', cb),
     permissionAnswer: (reqId, allow) => ipcRenderer.invoke('web:permission-answer', reqId, allow),
     sitePermissions: {
       get: () => ipcRenderer.invoke('web:sitePermissions:get'),
@@ -103,6 +105,7 @@ const api: DesktopApi = {
       forget: (origin) => ipcRenderer.invoke('web:sitePermissions:forget', origin),
     },
     clearSiteData: (origin, profile) => ipcRenderer.invoke('web:clearSiteData', origin, profile),
+    clearCache: (profile) => ipcRenderer.invoke('web:clearCache', profile),
   },
   downloads: {
     list: () => ipcRenderer.invoke('downloads:list'),

@@ -7,13 +7,13 @@ export const APP_CHORDS: Record<string, string> = {
   new: 'Mod+N', open: 'Mod+K', settings: 'Mod+,', stop: 'Mod+.', stage: 'Mod+I', chatkey: 'Mod+U', fullkey: 'Mod+O', details: 'Mod+Shift+I', dev: 'Mod+Alt+Shift+D', files: 'Mod+Shift+E', newnote: 'Mod+Shift+N', approval: 'Mod+Shift+A', code: 'Mod+Shift+C',
   composer: 'Mod+L', sidebar: 'Mod+B', hidesidebar: 'Mod+\\', find: 'Mod+F', findnext: 'Mod+G', findprev: 'Mod+Shift+G', findsel: 'Mod+E', thread: 'Mod+T', reopen: 'Mod+Shift+T', settle: 'Mod+Shift+S', close: 'Mod+W',
   layout: 'Mod+Shift+B', chatonly: 'Mod+Alt+1', splitlayout: 'Mod+Alt+2', fulllayout: 'Mod+Alt+3', split: 'Mod+Shift+\\', splitright: 'Mod+Alt+\\', splitdown: 'Mod+Alt+Shift+\\', prevpane: 'Mod+Alt+[', nextpane: 'Mod+Alt+]',
-  history: 'Mod+Y', back: 'Mod+[', forward: 'Mod+]', prevtab: 'Mod+Shift+[', nexttab: 'Mod+Shift+]', ctrltab: 'Ctrl+Tab', ctrltabback: 'Ctrl+Shift+Tab', pgprev: 'Ctrl+PageUp', pgnext: 'Ctrl+PageDown', prevbot: 'Mod+Alt+ArrowUp', nextbot: 'Mod+Alt+ArrowDown',
+  history: 'Mod+Y', back: 'Mod+[', forward: 'Mod+]', prevtab: 'Mod+Shift+[', nexttab: 'Mod+Shift+]', ctrltab: 'Ctrl+Tab', ctrltabback: 'Ctrl+Shift+Tab', pgprev: 'Ctrl+PageUp', pgnext: 'Ctrl+PageDown', tabmoveprev: 'Ctrl+Shift+PageUp', tabmovenext: 'Ctrl+Shift+PageDown', prevbot: 'Mod+Alt+ArrowUp', nextbot: 'Mod+Alt+ArrowDown',
   newwindow: 'Mod+Alt+N', privatewindow: 'Mod+Alt+Shift+N', pinthread: 'Mod+Alt+P', copypr: 'Mod+Alt+C', copyprnum: 'Mod+Alt+K', openeditor: 'Mod+Shift+O', wsmode: 'Mod+Shift+X', wtthread: 'Mod+Alt+N',
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`agent:${n}`, `Mod+${n}`])),
   ...Object.fromEntries(Array.from({ length: SECTION_COUNT }, (_, i) => [`section:${i + 1}`, `Ctrl+${i + 1}`])),
 }
 /** Handled only by an owner's Browser tab (WebTab): from a Bot's tab or a frame ⌘R would be swallowed for nothing. */
-export const OWNER_TAB_CHORDS: Record<string, string> = { reload: 'Mod+R' }
+export const OWNER_TAB_CHORDS: Record<string, string> = { reload: 'Mod+R', hardreload: 'Mod+Shift+R', home: 'Mod+Shift+H' }
 
 /**
  * Chrome's chords that a web tab takes for itself: while an owner's Browser tab has focus (never from a Bot's page or a frame) the page forwards these too, and WEB_MEANING says what they do.

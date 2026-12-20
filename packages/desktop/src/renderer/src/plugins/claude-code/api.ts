@@ -1,4 +1,4 @@
-import type { CodeCleanupReport, CodeSetupView, EngineLaunch, LaunchEngine } from '@boathouse/protocol'
+import type { CodeCleanupReport, CodeLayoutView, CodeSetupView, EngineLaunch, LaunchEngine } from '@boathouse/protocol'
 import type { CodeEngineId, CodeProjectDefaults, ProjectRow, CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
@@ -36,6 +36,10 @@ export const codeApi = {
   projectDefaults: (repo?: string) => req<ProjectDefaultsView>('GET', `${B}/project-defaults${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`),
   putProjectDefaults: (repo: string, d: CodeProjectDefaults) => req<ProjectDefaultsView>('PUT', `${B}/repos/${encodeURIComponent(repo)}/defaults`, d),
   putEnvDefaults: (d: { model?: string; fallbackModel?: string; workspace?: 'new' | 'current' | '' }) => req<ProjectDefaultsView>('PUT', `${B}/project-defaults/env`, d),
+  /** What a project file's worktreeLayout asks and whether its exact commands are approved (owner only). */
+  layout: (repo: string) => req<CodeLayoutView>('GET', `${B}/repos/${encodeURIComponent(repo)}/layout`),
+  approveLayout: (repo: string, cmds: { create?: string; remove?: string }) => req<CodeLayoutView>('POST', `${B}/repos/${encodeURIComponent(repo)}/layout/approve`, cmds),
+  revokeLayout: (repo: string) => req<CodeLayoutView>('DELETE', `${B}/repos/${encodeURIComponent(repo)}/layout/approve`),
   putConfig: (c: CodeConfig) => req<CodeConfig>('PUT', `${B}/config`, c),
   candidates: (machineId?: string) => req<CodeCandidate[]>('GET', `${B}/repos/candidates${machineId ? `?machineId=${encodeURIComponent(machineId)}` : ''}`),
   addRepo: (path: string, machineId?: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos`, { path, ...(machineId ? { machineId } : {}) }),
