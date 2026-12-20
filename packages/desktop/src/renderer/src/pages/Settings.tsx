@@ -188,6 +188,14 @@ function Appearance({ save }: { save: Save }) {
       <SettingRow setting="appearance.theme" label="Theme">
         <Segmented<string> label="Theme" value={settings.theme} options={(['light', 'dark', 'midnight'] as const).map((id) => ({ value: id, label: themeById(id).label }))} onChange={(v) => void save({ theme: v as SettingsT['theme'] })} />
       </SettingRow>
+      <SettingRow setting="appearance.liquid-glass" label="Liquid Glass" desc="Frosted, reflective surfaces like Messages on macOS 27.">
+        <Switch checked={settings.liquidGlass !== false} label="Liquid Glass" onChange={(v) => void save({ liquidGlass: v })} />
+      </SettingRow>
+      {settings.liquidGlass !== false && (
+        <SettingRow setting="appearance.glass-opacity" label="Glass opacity" desc="How see-through the glass is. Lower shows more of the desktop.">
+          <span className="g-opacity"><input type="range" min={40} max={100} step={5} value={settings.glassOpacity ?? 80} aria-label="Glass opacity" onChange={(e) => void save({ glassOpacity: Number(e.target.value) })} /><span aria-hidden>{settings.glassOpacity ?? 80}</span></span>
+        </SettingRow>
+      )}
       <SettingRow setting="appearance.panel-side" label="Panel side" desc="Where the ⌘I tabs sit: on the left of the chat, or on the right.">
         <Segmented label="Panel side" value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} onChange={(v) => void save({ stageSide: v })} />
       </SettingRow>
