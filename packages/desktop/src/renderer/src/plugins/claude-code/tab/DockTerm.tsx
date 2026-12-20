@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { Banner } from '../../../ui'
-import { quoteTerm } from './reviewComments'
-import { TermView } from '../../coding/TermView'
+import { TermPane } from './TermPane'
 import { clampDock, ensureShell } from './dock'
 import { viewApi } from './viewApi'
 
 const noop = () => {}
 
 /** The ⌘J terminal: an owner shell in the session's folder, docked under the tab. Stays mounted (hidden) while closed so the socket and scrollback survive a toggle. */
-export function DockTerm({ sessionId, open, height, onHeight, onCommit }: { sessionId: string; open: boolean; height: number; onHeight: (h: number) => void; onCommit: (h: number) => void }) {
+export function DockTerm({ sessionId, cwd, open, height, onHeight, onCommit }: { sessionId: string; cwd?: string; open: boolean; height: number; onHeight: (h: number) => void; onCommit: (h: number) => void }) {
   const [sid, setSid] = useState<string>()
   const [err, setErr] = useState<string | null>(null)
   const [started, setStarted] = useState(open)
@@ -32,7 +31,7 @@ export function DockTerm({ sessionId, open, height, onHeight, onCommit }: { sess
     <div ref={box} className="ct-dock" data-testid="ct-dock" hidden={!open} style={{ height }}>
       <div className="ct-dock-grip" role="separator" aria-orientation="horizontal" aria-label="Resize the terminal" data-testid="ct-dock-grip" onPointerDown={drag} />
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {sid && <div className="tv-pane" data-testid="ct-dock-term"><TermView key={sid} load={load} open={sock} onData={noop} onResize={noop} surface onQuote={quoteTerm(sessionId)} /></div>}
+      {sid && <div className="tv-pane" data-testid="ct-dock-term"><TermPane key={sid} label="Terminal" sessionId={sessionId} cwd={cwd} load={load} open={sock} onData={noop} onResize={noop} /></div>}
     </div>
   )
 }
