@@ -2,14 +2,14 @@ import type { BillingSource, PayReason } from '@boathouse/protocol'
 
 export const PLAN_NOTICE = 'Using your API key, ChatGPT plan limit reached'
 export const PLAN_STOPPED = 'ChatGPT plan limit reached. Turn on "When my ChatGPT plan runs out, use my API key" in Settings → Models, or sign in again.'
-export const PLAN_NO_KEY = (until: number): string => `ChatGPT plan limit reached. Add an OpenAI API key in Settings → Models to keep going, or wait until it resets (around ${new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}).`
+export const PLAN_NO_KEY = (until: number): string => `ChatGPT plan limit reached. Wait until it resets (around ${new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}).`
 export const PLAN_SIGNED_OUT = 'Your ChatGPT sign-in expired. Sign in again in Settings → Models, or turn on "When my ChatGPT plan runs out, use my API key".'
 export const PLAN_ONLY_STOPPED = '"Never use my API key while signed in" is on, and the plan can no longer serve this message. Turn it off in Settings → Models to use your API key, or sign in again.'
 export const SKIPPED: Record<'image' | 'not_on_plan', string> = {
   image: 'Your ChatGPT plan could not take an image in this chat, so it was billed to your OpenAI API key.',
   not_on_plan: 'This model is not on your ChatGPT plan, so it was billed to your OpenAI API key.',
 }
-export const IMAGE_REJECTED = 'Your ChatGPT plan could not take an image in this chat. Try a smaller or different image, or add an OpenAI API key in Settings → Models.'
+export const IMAGE_REJECTED = 'Your ChatGPT plan could not take an image in this chat. Try a smaller or different image.'
 
 /** An owner-readable stop: describeApiError shows `message` with `code`. Raw provider text stays off it. `config` = a missing key. */
 export class PlanStop extends Error {
@@ -34,9 +34,11 @@ export interface PlanSource {
 
 const statusOf = (e: unknown): number | undefined => (e as { status?: number }).status
 const textOf = (e: unknown): string => (e instanceof Error ? e.message : '')
-export const isPlanLimit = (e: unknown): boolean => statusOf(e) === 429 || /usage.?limit|subscription_sharing_usage_limit/i.test(textOf(e)) || /usage_limit|subscription_sharing|insufficient_quota|rate_limit_exceeded|quota/i.test((e as { code?: string }).code ?? '')
+/** A 429 is the plan limit only when the body says so (a reset time or a usage/quota word); a bare or per-minute 429 is a plain rate limit that withGuards retries. */
+export const isPlanLimit = (e: unknown): boolean => /usage.?limit|subscription_sharing_usage_limit/i.test(textOf(e)) || /usage_limit|subscription_sharing|insufficient_quota|quota/i.test((e as { code?: string }).code ?? '') || hasReset(e)
+const hasReset = (e: unknown): boolean => ['resetsInSeconds', 'resets_in_seconds', 'resetsAt', 'resets_at'].some((k) => typeof (e as Record<string, unknown>)[k] === 'number')
 
-/** The plan said it is out; skip it until the reset it named (default 1h, clamped 1min..7d). */
+/** The plan said it is out; skip it until the reset it named (default 5min when the body gave no time, clamped 1min..7d). */
 let planOutUntil = 0
 export const resetPlanLimit = (): void => { planOutUntil = 0 }
 export const planLimitedUntil = (): number => planOutUntil
@@ -46,7 +48,7 @@ function resetMs(e: unknown): number {
   const s = n('resetsInSeconds') ?? n('resets_in_seconds')
   const at = n('resetsAt') ?? n('resets_at')
   const ra = n('retryAfter')
-  const ms = s !== undefined ? s * 1000 : at !== undefined ? at * 1000 - Date.now() : ra !== undefined ? ra * 1000 : 3600_000
+  const ms = s !== undefined ? s * 1000 : at !== undefined ? at * 1000 - Date.now() : ra !== undefined ? ra * 1000 : 300_000
   return Math.min(7 * 86400_000, Math.max(60_000, ms))
 }
 export const isAuthReject = (e: unknown): boolean => statusOf(e) === 401
@@ -106,7 +108,7 @@ export async function payFor<T>(o: {
   // A non-auth, non-limit 4xx on a request with images: the plan refused the picture. Key if allowed, else a readable stop.
   const imageRejected = async (e: unknown): Promise<{ value: T; billing: 'api_key'; reason: PayReason; notice?: string }> => {
     const st = statusOf(e)
-    if (!o.images || st === undefined || st < 400 || st >= 500 || isAuthReject(e) || isPlanLimit(e)) throw e
+    if (!o.images || st === undefined || st < 400 || st >= 500 || isAuthReject(e) || isPlanLimit(e) || st === 429) throw e
     if (!o.plan!.planOnly() && o.plan!.allowFallback() && key()) {
       const value = await o.run(key()!, false)
       tell('image', SKIPPED.image)

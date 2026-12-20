@@ -13,3 +13,11 @@ test('the typed error carries a stable code, whatever its words', () => {
   assert.equal(describeApiError(e).code, NEEDS_UNATTENDED_MODEL)
 })
 
+
+test('backgroundChoices offers connected models that can run unattended (plan and Cursor/Grok models are left out when they cannot)', async () => {
+  const { ctx, cleanup } = makeCtx(gated())
+  try {
+    const r = await backgroundChoices(ctx)
+    assert.ok(r.options.every((o) => !/^(cursor|grok|claude-cli):/.test(o.id)))
+  } finally { cleanup() }
+})
