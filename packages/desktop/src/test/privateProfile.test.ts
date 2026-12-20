@@ -12,3 +12,19 @@ test('web.ts hands the Private flag to downloads, permissions and zoom', () => {
   assert.match(web, /permissionCheck\(bot, permStore\)/)
   assert.match(web, /installWebZoom\(wc, isBotSession\(wc\.session\) \|\| isPrivateSession\(wc\.session\)\)/)
 })
+
+// sec-2-02 (round 2): "Always allow" for popups and app links in a Private tab stays in memory and never reads or writes the Default lists.
+import { isPrivateSession, markPrivateSession } from '../main/privateSession'
+test('privateSession marks only the sessions it was told about', () => {
+  const a = {} as never, b = {} as never
+  markPrivateSession(a)
+  assert.equal(isPrivateSession(a), true)
+  assert.equal(isPrivateSession(b), false)
+})
+test('popup and app-link allow lists are chosen by the Private flag, and Private never writes a file', () => {
+  const popups = readFileSync(new URL('../main/popups.ts', import.meta.url), 'utf8'), dialogs = readFileSync(new URL('../main/pageDialogs.ts', import.meta.url), 'utf8')
+  assert.match(popups, /allowListFor\(wc\)/); assert.doesNotMatch(popups, /popupAllowed\(allowList\(\)/)
+  assert.match(popups, /isPrivateSession\(wc\.session\)\) \{ const n = withPopupAllowed\(privateAllow[^}]*\} else allowSite\(site\)/)
+  assert.match(dialogs, /externalAllowed\(list\(\), scheme, origin\)/); assert.doesNotMatch(dialogs, /externalAllowed\(allowed\(\)/)
+  assert.match(dialogs, /if \(priv\) privateAllow = next\s+else \{ allow = next; try \{ writeFileAtomic/)
+})

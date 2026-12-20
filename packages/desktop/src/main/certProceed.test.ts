@@ -42,3 +42,17 @@ test('a Proceed answers a recent failure only, and clearing site data forgets th
   t.forget('a.example')
   assert.equal(t.trusts('a.example', 'sha256/AAA', 'net::ERR_CERT_COMMON_NAME_INVALID', 1002), false)
 })
+
+// sec-2-01: a revoked or pinned-key failure is not click-through, so Proceed never answers it; an exception also ends after a day.
+test('Proceed ignores non-click-through errors and expires', () => {
+  const t = new CertTrust()
+  t.failed('r.example', 'sha256/AAA', 'net::ERR_CERT_REVOKED', 0)
+  assert.equal(t.proceed('r.example', 443, 1), false)
+  t.failed('p.example', 'sha256/AAA', 'net::ERR_CERT_PINNED_KEY_MISSING', 0)
+  assert.equal(t.proceed('p.example', 443, 1), false)
+  const E = 'net::ERR_CERT_AUTHORITY_INVALID'
+  t.failed('a.example', 'sha256/AAA', E, 0); t.proceed('a.example', 443, 1)
+  const day = 24 * 3600_000
+  t.request('a.example', 443, day + 2)
+  assert.equal(t.trusts('a.example', 'sha256/AAA', E, day + 2), false, 'a day later the exception is gone')
+})

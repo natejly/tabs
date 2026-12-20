@@ -25,6 +25,7 @@ import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { devKey, installWebMenu } from './webMenu'
 import { type WebDev } from './webMenuLogic'
 import { isReserved, trackDownload } from './downloads'
+import { markPrivateSession, isPrivateSession } from './privateSession'
 import { confirmExternal, installJsDialogs, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
 import { certRequest, installCertIpc, installCertProceed } from './certProceed'
@@ -48,8 +49,7 @@ export const agentPreviewSessions = new WeakSet<Session>()
 const profileSessions = new WeakSet<Session>()
 export const isProfileSession = (s: Session): boolean => profileSessions.has(s)
 /** The Private profile's session: in memory, and nothing it does is recorded anywhere (downloads list, site settings, zoom). */
-const privateSessions = new WeakSet<Session>()
-export const isPrivateSession = (s: Session): boolean => privateSessions.has(s)
+export { isPrivateSession } from './privateSession'
 export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s) || profileSessions.has(s)
 
 /** Guests whose focus is in a text field (preload/popupGesture.ts reports it): ⌘I/U/K stay with the page there. */
@@ -64,7 +64,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     locked.add(ses)
     if (bot) botSessions.add(ses)
     if (profile) profileSessions.add(ses)
-    if (priv) privateSessions.add(ses)
+    if (priv) markPrivateSession(ses)
     ses.setUserAgent(chromeUA(ses.getUserAgent(), app.getName())) // a plain Chrome UA: Electron/ and app tokens make WhatsApp Web and Google sign-in refuse the browser
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/popupGesture.cjs'), matches: ['http://*/*', 'https://*/*'] }) // trusted clicks and keys, so a popup from a click can be told from one a page opened alone (main/popups.ts)
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/googleSignin.cjs'), matches: ['https://accounts.google.com/*'] }) // Google sign-in only (the script re-checks the host): Electron's empty window.chrome is what it rejects
