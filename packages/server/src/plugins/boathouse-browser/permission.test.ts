@@ -19,7 +19,7 @@ function mk() {
   const ask = (body: unknown, headers: Record<string, string> = H, signal?: AbortSignal) => app.request('/api/boathouse-browser/permission', { method: 'POST', headers, body: JSON.stringify(body), signal })
   const cards = () => m.ctx.tx.page(bot.id).filter((e) => e.body.kind === 'approval').map((e) => e.body as unknown as { approvalId: string; actionHash: string; status: string; title: string; surface: string; remember?: string; grant?: boolean })
   const settle = (r: 'allow-once' | 'deny' | 'always') => { const c = cards().find((x) => x.status === 'pending')!; return m.ctx.approvals.resolve(c.approvalId, r, undefined, undefined, c.actionHash) }
-  return { ...m, bot, ask, cards, settle }
+  return { ...m, bot, ask, cards, settle, app }
 }
 const body = (bot: { id: string }, o: Record<string, unknown> = {}) => ({ agentId: bot.id, origin: 'https://meet.example', kinds: ['camera', 'microphone'], ...o })
 
@@ -126,4 +126,17 @@ test('after three denials for a Bot and origin no more cards are raised for it (
   await waitFor(() => t.cards().length === n + 1)
   t.settle('deny')
   await p
+})
+
+test('a download asks one card per file naming file, site and size; save answers allow, and a third waiting card is refused', async () => {
+  const t = mk()
+  const dl = (n: string) => t.app.request('/api/boathouse-browser/download', { method: 'POST', headers: H, body: JSON.stringify({ agentId: t.bot.id, name: n, host: 'files.example', size: 3 * 1024 ** 2 }) })
+  const p = dl('report.pdf'); const q = dl('b.zip')
+  await waitFor(() => t.cards().filter((c) => c.status === 'pending').length === 2)
+  const c = t.cards()[0]!
+  assert.equal(c.title, `${t.bot.name} wants to save "report.pdf" from files.example`)
+  assert.deepEqual(await (await dl('c.zip')).json(), { allow: false })
+  t.settle('allow-once'); t.settle('deny')
+  const out = [await (await p).json(), await (await q).json()] as { allow: boolean }[]
+  assert.deepEqual(out.map((o) => o.allow).sort(), [false, true])
 })

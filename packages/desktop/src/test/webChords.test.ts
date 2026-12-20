@@ -9,6 +9,8 @@ test('in a web tab Chrome keys win: tab N, last tab, tab search, history, step',
   assert.deepEqual(webMeaning(k('3', { meta: true }), true, true), { t: 'jump', n: 3 })
   assert.deepEqual(webMeaning(k('9', { meta: true }), true, true), { t: 'jump', n: 'last' })
   assert.deepEqual(webMeaning(k('A', { meta: true, shift: true }), true, true), { t: 'search' })
+  assert.deepEqual(webMeaning(k('B', { meta: true, shift: true }), true, true), { t: 'bookbar' }) // the bookmarks bar; elsewhere ⌘⇧B cycles the layout
+  assert.equal(webMeaning(k('B', { meta: true, shift: true }), true, false), null)
   assert.deepEqual(webMeaning(k('ArrowLeft', { meta: true }), true, true), { t: 'history', dir: -1 })
   assert.deepEqual(webMeaning(k('ArrowRight', { meta: true, alt: true }), true, true), { t: 'step', dir: 1 })
 })

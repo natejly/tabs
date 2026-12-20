@@ -15,7 +15,7 @@ export const addressPlaceholder = (engine?: SearchEngineId): string => engine ==
  * `page` is the address of the page on show: while the field is idle it reads as a lock and the host in bold with the rest dimmed; focusing it selects the whole address.
  * What Enter means (go to the address or search) is the caller's, through lib/webUrl webTarget.
  */
-export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdown, page, siteInfo, prompt, chip, fullUrls, onPasteGo, onToggleFull, readOnly, placeholder, label = 'Address and search bar', inputRef, inputProps, className }: {
+export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdown, page, siteInfo, prompt, chip, fullUrls, onPasteGo, onToggleFull, readOnly, placeholder, label = 'Address and search bar', inputRef, inputProps, className, trailing }: {
   value: string
   onChange?(v: string, e: InputEvent): void
   onKeyDown?(e: KeyboardEvent<HTMLInputElement>): void
@@ -42,6 +42,8 @@ export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdo
   inputRef?: Ref<HTMLInputElement>
   inputProps?: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onKeyDown' | 'onFocus' | 'onBlur' | 'placeholder' | 'readOnly'>
   className?: string
+  /** Page-action icons at the right end of the pill, inside it (the bookmark star). */
+  trailing?: ReactNode
 }) {
   const [focus, setFocus] = useState(false)
   const fresh = useRef(false) // this press is the one that focused the field: its mouseup must not drop the selection
@@ -83,6 +85,7 @@ export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdo
           onMouseUp={(e) => { if (fresh.current) { fresh.current = false; e.preventDefault() } }}
           onFocus={(e) => { setFocus(true); const el = e.currentTarget; el.select(); onFocus?.(e) }} onBlur={(e) => { setFocus(false); onBlur?.(e) }} />
       </div>
+      {trailing}
       {dropdown}
       {menu !== null && <Menu anchor={field as React.RefObject<HTMLElement>} label="Address bar" items={items(menu)} onClose={() => setMenu(null)} />}
     </div>
