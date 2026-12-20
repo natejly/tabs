@@ -2793,6 +2793,10 @@ export interface DesktopApi {
   /** Focus moved into or out of an <iframe> of this window (canvas, html preview): main then forwards the app's shortcuts a frame would swallow (main/appKeys.ts). */
   /** The effective keybindings (id -> chord): main forwards these from pages and shows them in the menu. */
   setChords?(chords: Record<string, string>): void
+  /** What the menu bar needs to know about the window (front tab, layout, sidebar...): main flips labels, checks and enabled flags (main/appMenu.ts MenuState). */
+  /** The macOS Text Replacements (System Settings > Keyboard), for the composer and opted-in prose fields. */
+  textReplacements?(): Promise<{ on?: number; replace?: string; with?: string }[]>
+  menuState?(state: Record<string, unknown>): void
   frameFocus?(inFrame: boolean): void
   /** Open a doc/canvas/file in its own window (one per item; focuses it if open). Desktop only. */
   popOut?(item: PopOutItem): Promise<void>
