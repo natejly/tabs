@@ -24,7 +24,7 @@ import { CodingAgents } from '../components/CodingAgents'
 import { Apps } from './Apps'
 import { DevCaps, Usage } from './Usage'
 import { Spending } from './SettingsSpending'
-import { ApprovalTuning, ResumeSetting, SafetyPage } from './SettingsSafety'
+import { ApprovalTuning, ResumeSetting, ServiceSetting, SafetyPage } from './SettingsSafety'
 import { GetStarted } from './SettingsGetStarted'
 import { SettingsSearch } from './SettingsSearch'
 import { ShortcutsPage } from './SettingsShortcuts'
@@ -138,7 +138,7 @@ export function Settings() {
                 <Button icon="plus" onClick={() => setEditor({})}>New Bot</Button>
               </SettingRow>
             </Sec>
-            <Sec title="Time and work"><TimezoneSection save={save} /><PowerSection save={save} /><ResumeSetting /></Sec>
+            <Sec title="Time and work"><TimezoneSection save={save} /><PowerSection save={save} /><ResumeSetting /><ServiceSetting /></Sec>
             </>
           )}
           {cur === 'appearance' && <Appearance save={save} />}

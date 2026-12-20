@@ -3,7 +3,7 @@ import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } 
 import type { WorkspaceInfo } from '@boathouse/protocol'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { rememberSecret } from '@boathouse/protocol/redact'
-import { getBackendState, getRemoteServer, touchBackend } from './local-settings'
+import { getBackendState, getRemoteOnly, getRemoteServer, touchBackend } from './local-settings'
 import { attachDecision, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
 import { app } from 'electron'
 import { hostname } from 'node:os'
@@ -199,13 +199,14 @@ export async function homeAnswers(url: string, timeoutMs?: number): Promise<bool
  */
 async function decideWorkspace(): Promise<void> {
   const home = homeServer()
-  let s: LaunchState = startState({ configured: !!home, forceLocal: wantsLocal(process.argv) })
+  const remoteOnly = getRemoteOnly()
+  let s: LaunchState = startState({ configured: !!home, forceLocal: wantsLocal(process.argv), remoteOnly })
   if (s === 'local') return void (run = 'local')
   await new Promise<void>((resolve, reject) => {
     let timer: NodeJS.Timeout | undefined
     let attempt = 0
     const apply = (ev: LaunchEvent) => {
-      const next = step(s, ev)
+      const next = step(s, ev, remoteOnly && !!home)
       if (next === s) return
       s = next
       clearTimeout(timer)
