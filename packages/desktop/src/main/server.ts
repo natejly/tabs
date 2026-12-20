@@ -83,7 +83,7 @@ export async function ensureServer(): Promise<void> {
     throw new Error('Quit while waiting for the remote server')
   }
   const { BOATHOUSE_GH_TOKEN: _updaterToken, ...rest } = process.env // the updater token is for the main process only
-  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot(), BOATHOUSE_STDERR_LOGFILE: '1', ...(homeServer() ? { BOATHOUSE_INSTANCE_NAME: `${hostname().replace(/\.local$/i, '')} (local)` } : {}), ...renderEnv() }) // stderr lands in logs/server.log, so log.ts must not append it again
+  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot(), BOATHOUSE_STDERR_LOGFILE: '1', BOATHOUSE_DESKTOP_HOST: '1', ...(homeServer() ? { BOATHOUSE_INSTANCE_NAME: `${hostname().replace(/\.local$/i, '')} (local)` } : {}), ...renderEnv() }) // stderr lands in logs/server.log, so log.ts must not append it again
   // A live pid on the lock means another server owns this data folder (maybe still booting): wait for it, never start a second.
   const other = lockedPid()
   let waitingOnOther = !!other && ownsLock(other)
