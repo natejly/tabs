@@ -352,6 +352,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     if (tab.title === 'Coding session' || (prev !== undefined && prev !== title && tab.title !== title)) stageDispatch({ t: 'patch', id: tab.id, patch: { title } })
   }, [title, id, tab.id, tab.title])
 
+  useEffect(() => on('code:open-view', (d) => { const e = d as { sessionId?: string; view?: string } | undefined; if (e?.sessionId === id && (e.view === 'terminal' || e.view === 'diff' || e.view === 'files')) keyAct.current(e.view) }), [id]) // a card in the transcript opens one of this session's views // above the early returns: a hook after them throws React error 310 on the render that finds the session
   if (gone) return <div className="ct"><div className="ct-body"><EmptyState title={t('This session no longer exists')} /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
   const todos = todosOf(events)
@@ -422,7 +423,6 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     else if (k === 'next' || k === 'prev') { const to = stepSession(stageGet().items, tab.id, k === 'next' ? 1 : -1); if (to) stageDispatch({ t: 'focus', id: to }) }
     else if (k === 'diff' || k === 'terminal' || k === 'files') { const v = secondaryViews.find((x) => x.id === k && hasView(k)); if (v) openView(s, v.id, v.label); }
   }
-  useEffect(() => on('code:open-view', (d) => { const e = d as { sessionId?: string; view?: string } | undefined; if (e?.sessionId === id && (e.view === 'terminal' || e.view === 'diff' || e.view === 'files')) keyAct.current(e.view) }), [id]) // a card in the transcript opens one of this session's views
   const w = s.waiting
   const planAsk = planAskId(s)
   const inlineAsk = !!(planAsk || (w?.kind === 'approval' && w.approvalId) || ((w?.kind === 'question' || w?.kind === 'resume') && w.entryId))
