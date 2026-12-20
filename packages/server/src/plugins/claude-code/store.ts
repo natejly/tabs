@@ -6,6 +6,7 @@ import { redactSecrets } from '../../redact.js'
 import { CODE_NOTIFY_HOW_LABELS, CODE_NOTIFY_HOWS, CODE_NOTIFY_LABELS, CODE_NOTIFY_MODES, DEFAULT_CODE_NOTIFY, DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
 import { codeEventText, termAppend, termIsPty } from './term.js'
 import type { SettingsSchema } from '@boathouse/protocol'
+import { setForgesOff } from './forge/offer.js'
 import type { CodeAttachmentRef, CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 
@@ -80,6 +81,7 @@ export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } 
   const { id: _id, interactiveV, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string; interactiveV?: number }
   if (interactiveV !== INTERACTIVE_V) delete c.interactive // saved while Live CLI was the default (and so persisted on every save): structured is the default now, an old value is not a choice
   const out = { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), repos: (c.repos ?? []).map((r) => ({ ...r, permissionMode: r.permissionMode === 'edits' ? 'edits' as const : 'ask' as const })), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
+  setForgesOff(out.forgesOff)
   for (const k of ['maxBudgetUsd', 'idleCloseMin', 'stallMin', 'turnCapMin', 'maxSessions']) delete (out as Record<string, unknown>)[k] // removed limits: an old saved config may still carry them
   return out
 }

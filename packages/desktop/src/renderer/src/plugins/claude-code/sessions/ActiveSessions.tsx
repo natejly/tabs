@@ -1,4 +1,5 @@
 import type { CodeSession } from '@boathouse/protocol'
+import { prHint } from '../tab/prState'
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { formatRelative } from '../../../lib/format'
 import { modelDisplay } from '../../../lib/modelDisplay'
@@ -52,7 +53,7 @@ export function ActiveSessions({ sessions, repo, now, onOpen, onChanged }: { ses
                 onClick={(e) => { if (e.shiftKey || e.metaKey) toggle(s.id); else onOpen(s, e.ctrlKey) }}>
                 <span className="ss-main">
                   <span className="ss-line"><span className="truncate item-title" title={s.title}>{s.title}</span><span className="ss-chip" data-kind={k} data-testid="active-chip">{ACTIVE_LABEL[k]}</span></span>
-                  <span className="hint truncate">{[s.machineLabel ?? s.peer?.label ?? 'This computer', [where(s, repo), s.branch].filter(Boolean).join(' / '), s.model ? modelDisplay(s.model) : '', formatRelative(lastActivity(s), now)].filter(Boolean).join(' · ')}</span>
+                  <span className="hint truncate">{[s.machineLabel ?? s.peer?.label ?? 'This computer', [where(s, repo), s.branch].filter(Boolean).join(' / '), prHint(s), s.model ? modelDisplay(s.model) : '', formatRelative(lastActivity(s), now)].filter(Boolean).join(' · ')}</span>
                 </span>
               </Button>
               <span className="ss-acts" data-always={k === 'sleeping' ? '' : undefined}>
