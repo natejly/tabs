@@ -50,6 +50,7 @@ import { entryRows } from '../../plugins/rows'
 import { msgTime } from '../../lib/msgTime'
 import { PlanRecord } from '../SteerPlan'
 import { MessageThumbs } from './MessageThumbs'
+import { clock } from '../../lib/timeFormat'
 
 const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
 
@@ -454,7 +455,7 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
       if (isFinishedLine(b.text)) return null
       const nb = noticeBlock(b.text)
       if (nb) return <details className="notice-block quiet-more"><summary title="Full report">{nb.head}</summary><div className="notice-body"><Markdown text={nb.body} /></div></details> /* one folded line: the result card above already says the same facts */
-      return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : sessionNoticeTitle(b.text) !== null ? `Started coding session ${sessionNoticeTitle(b.text)}` : b.text}</span></div>
+      return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${clock(entry.createdAt)}` : sessionNoticeTitle(b.text) !== null ? `Started coding session ${sessionNoticeTitle(b.text)}` : b.text}</span></div>
     }
     case 'error': {
       const v = errorView(b, devMode)

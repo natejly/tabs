@@ -85,11 +85,6 @@ export function splitTemplates(src: string): (string | ArtifactTemplate)[] {
 const USE_VERB: Record<TemplateKind, string> = { document: 'a document', presentation: 'a presentation', spreadsheet: 'a spreadsheet', site: 'a Site', 'google-docs': 'a Google Doc', 'google-slides': 'a Google Slides presentation', 'google-sheets': 'a Google Sheet', image: 'an image', email: 'an email', slack: 'a Slack message' }
 export const templatePrompt = (t: ArtifactTemplate): string => `${t.kind === 'email' || t.kind === 'slack' ? 'Draft' : 'Create'} ${USE_VERB[t.kind]} using the $${t.skill} template about…`
 
-export type TimeFormat = 'locale' | '12h' | '24h'
-/** The time under a reply, in the owner's chosen format. */
-export const fmtClock = (at: number, fmt: TimeFormat = 'locale'): string =>
-  new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', ...(fmt === 'locale' ? {} : { hour12: fmt === '12h' }) })
-
 /** The table as a PNG: cells drawn on a canvas (nothing from the page is embedded, so the renderer CSP never matters). */
 export function gridPng(g: Grid, c: { bg: string; fg: string; line: string; head: string; font: string }): Promise<Blob | null> {
   const ctx = document.createElement('canvas').getContext('2d')
