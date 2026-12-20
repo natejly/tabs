@@ -1,4 +1,4 @@
-import type { CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes } from '@boathouse/protocol'
+import type { CodeLinkedPr, CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes } from '@boathouse/protocol'
 import { rawFetch, rawOk, req } from '../../../api'
 import { LONG_TIMEOUT_MS } from '../../../lib/net'
 
@@ -6,6 +6,9 @@ const B = '/api/claude-code/sessions'
 
 /** The coding tab's routes. `send` is the owner's message route (codeSession.ts): always available, the starting Bot may be sending too. */
 export const tabApi = {
+  linkPr: (id: string, url: string) => req<CodeLinkedPr[]>('POST', `${B}/${encodeURIComponent(id)}/prs`, { url }),
+  unlinkPr: (id: string, url: string) => req<CodeLinkedPr[]>('DELETE', `${B}/${encodeURIComponent(id)}/prs`, { url }),
+  watchPr: (id: string, url: string, on: boolean) => req<CodeLinkedPr[]>('POST', `${B}/${encodeURIComponent(id)}/prs/watch`, { url, on }),
   /** /clear: forget the conversation, keep the session; `prompt` is the first message of the cleared one. */
   clear: (id: string, prompt = '') => req<unknown>('POST', `${B}/${encodeURIComponent(id)}/clear`, prompt ? { prompt } : {}),
   events: (id: string, after: number) => req<CodeEvent[]>('GET', `${B}/${encodeURIComponent(id)}/events?after=${after}&limit=500`),
