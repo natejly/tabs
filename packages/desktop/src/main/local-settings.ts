@@ -31,6 +31,10 @@ export function setDevMode(devMode: boolean): void {
   write({ ...rest, devMode })
 }
 
+/** Thin client: with a remote active, this run never starts or falls back to the local server. Takes effect at next launch. */
+export const getRemoteOnly = (): boolean => read().remoteOnly === true
+export const setRemoteOnly = (remoteOnly: boolean): void => write({ ...read(), remoteOnly })
+
 export const getHalted = (): boolean => read().halted === true
 
 /** Written first by Stop all so the daemon halts even when the server is unreachable. */
