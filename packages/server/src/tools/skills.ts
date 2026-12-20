@@ -5,7 +5,7 @@ import { S, str, type ToolDef } from './types.js'
 
 /** The skill if it is enabled for this Bot and still matches its pinned hash (K3). */
 function usable(name: string, c: Parameters<ToolDef['run']>[1]) {
-  const enabled = c.t.agent.skills ?? []
+  const enabled = (c.t.agent.skills ?? []).filter((n) => !(c.ctx.settings.get().disabledSkills ?? []).includes(n)) // Settings > Chat > Hidden skills
   if (!enabled.includes(name)) throw new Error(`skill failed because "${name}" is not one of your enabled skills (${enabled.join(', ') || 'none'}).`)
   const s = c.ctx.skills.verified(name)
   if (!s || !c.ctx.plugins.skillOk(s)) throw new Error(`skill failed because "${name}" changed since the owner installed it, so it is disabled until they review it. Don't retry; tell the owner.`)

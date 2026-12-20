@@ -281,7 +281,7 @@ export async function contextParts(ctx: Ctx, agent: Agent, snap: Snapshot, threa
 /** The persona system blocks for a Bot: instructions, skills index, not-connected index. */
 export async function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, thread?: string) {
   // Context index on: skills are listed in the index block, not the persona.
-  const skills = ctx.settings.contextFor(agent).contextIndex ? [] : (agent.skills ?? []).flatMap((n) => {
+  const skills = ctx.settings.contextFor(agent).contextIndex ? [] : (agent.skills ?? []).filter((n) => !ctx.settings.get().disabledSkills.includes(n)).flatMap((n) => {
     const s = ctx.skills.verified(n)
     return s && ctx.plugins.skillOk(s) ? [{ name: s.name, description: s.description }] : []
   })
