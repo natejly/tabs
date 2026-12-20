@@ -74,6 +74,6 @@ export function pickEngine(ctx: Ctx, agentId: string, o?: { remote?: boolean }):
 }
 
 /** Readiness as the New tab and the Continue menu need it: installed, turned on and signed in, with the engine's own models and, when not ready, a plain sentence for the owner. */
-export interface EngineStatus { ready: boolean; hint?: string; models: { id: string; label: string; isDefault?: boolean }[] }
+export interface EngineStatus { ready: boolean; hint?: string; models: { id: string; label: string; isDefault?: boolean; group?: string }[] }
 export const registeredEngines = (): CodeEngine[] => [...engines.values()]
 export const registeredEngine = (id: CodeEngineId): CodeEngine | undefined => engines.get(id)

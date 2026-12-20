@@ -213,6 +213,7 @@ const patchSchema = z
     usageConfig,
     healthDigest: z.object({ enabled: z.boolean(), threshold: z.number().int().min(1).max(100) }).partial().strict(),
     telemetry: z.object(Object.fromEntries(['tracesUrl', 'metricsUrl', 'logsUrl'].map((k) => [k, z.union([z.literal(''), z.string().max(500).url().regex(/^https?:\/\//)])]))).partial().strict(),
+    usageSources: z.object({ enabled: z.boolean(), resetCredits: z.boolean() }).partial().strict(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
     loop: z
@@ -440,6 +441,7 @@ export class SettingsStore {
       rerank: s.rerank === true,
       healthDigest: { ...DEFAULT_SETTINGS.healthDigest, ...s.healthDigest },
       telemetry: { ...DEFAULT_SETTINGS.telemetry, ...s.telemetry },
+      usageSources: { ...DEFAULT_SETTINGS.usageSources, ...s.usageSources },
       usageConfig: { ...DEFAULT_USAGE_CONFIG, ...s.usageConfig },
       customProviders: s.customProviders ?? [],
       customThemes: s.customThemes ?? [],
@@ -536,6 +538,7 @@ export class SettingsStore {
       rerank: p.rerank ?? cur.rerank,
       healthDigest: { ...cur.healthDigest, ...p.healthDigest },
       telemetry: { ...cur.telemetry, ...p.telemetry },
+      usageSources: { ...cur.usageSources, ...p.usageSources },
       usageConfig: { ...cur.usageConfig, ...p.usageConfig }, // each of the four members is written whole
       customProviders: p.customProviders ?? cur.customProviders,
       customThemes: p.customThemes ?? cur.customThemes, // whole list, like customProviders
