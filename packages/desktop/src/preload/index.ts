@@ -26,6 +26,7 @@ const api: DesktopApi = {
   onGlassAccent: (cb) => sub('desktop:glassAccent', cb),
   getDevMode: () => ipcRenderer.invoke('desktop:getDevMode'),
   appVersion: () => ipcRenderer.invoke('desktop:appVersion'),
+  cliCommand: { status: () => ipcRenderer.invoke('desktop:cliStatus'), install: () => ipcRenderer.invoke('desktop:cliInstall'), uninstall: () => ipcRenderer.invoke('desktop:cliUninstall'), addToPath: () => ipcRenderer.invoke('desktop:cliAddToPath') },
   setDevMode: (v) => ipcRenderer.invoke('desktop:setDevMode', v),
   getRemoteOnly: () => ipcRenderer.invoke('desktop:getRemoteOnly'),
   setRemoteOnly: (v) => ipcRenderer.invoke('desktop:setRemoteOnly', v),

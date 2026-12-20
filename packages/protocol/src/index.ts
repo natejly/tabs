@@ -1213,6 +1213,8 @@ export interface TailscaleStatus { installed: boolean; connected: boolean; selfD
   /** Serve must be enabled on the tailnet at this URL (set by `tailscaleServe` only). */
   enableUrl?: string }
 /** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. */
+/** What Settings > About shows about the `tabs` launcher. */
+export interface CliCommandStatus { /** This build has the command inside it. */ available: boolean; /** The launcher runs on the system's Node, and none is on PATH. */ needsNode: boolean; installed: boolean; current: boolean; path: string; onPath: boolean; shadowedBy?: string; foreign?: boolean }
 export interface BindStatus { hosts: string[]; tailnetIp?: string; restartRequired?: boolean }
 
 /** IPv4 inside 100.64.0.0/10. A leading `::ffff:` (the socket form of a mapped address) counts. */
@@ -2189,6 +2191,8 @@ export interface DesktopApi {
   getDevMode(): Promise<boolean>
   /** The app's version (app.getVersion()). */
   appVersion?(): Promise<string>
+  /** The `tabs` command line launcher (Settings > About). Missing outside the desktop app. */
+  cliCommand?: { status(): Promise<CliCommandStatus>; install(): Promise<{ ok: boolean; error?: string; path?: string }>; uninstall(): Promise<{ ok: boolean; path: string }>; addToPath(): Promise<{ ok: boolean; error?: string; file?: string; changed?: boolean }> }
   setDevMode(on: boolean): Promise<void>
   /** Thin-client mode: with a remote active, never start or fall back to the local server. */
   getRemoteOnly?(): Promise<boolean>
