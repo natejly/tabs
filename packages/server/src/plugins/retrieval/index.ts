@@ -15,7 +15,7 @@ import { embedDownload, embedServer, MODEL, llamaInfo, llamaRerank, setModelsDir
 import path from 'node:path'
 import { NO_KEY as NO_OPENAI_KEY, OpenAIEmbedder } from './openai.js'
 import { notes } from './notes.js'
-import { PowerWatch, type PauseOpts } from './power.js'
+import { PowerWatch, readPower, type PauseOpts } from './power.js'
 import { IndexQueue } from './queue.js'
 import { RAG_SCHEMA, RagStore } from './store.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -68,7 +68,7 @@ const pauseOpts = (s: { powerProfile: string; pauseWhenLocked: boolean; pauseWhe
 function state(ctx: Ctx): State {
   let s = states.get(ctx)
   if (s) return s
-  const watch = new PowerWatch()
+  const watch = new PowerWatch(readPower, () => ctx.settings.get().powerCheckSeconds * 1000)
   const queue: IndexQueue = new IndexQueue({
     work: (n) => store(ctx, chosen(ctx)).embedPending(n),
     queued: () => store(ctx, chosen(ctx)).stats().queued,

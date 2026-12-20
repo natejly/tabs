@@ -1,4 +1,4 @@
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 // macOS native full screen hides the Bot pill; a message sent mid-turn shows no "Steering…" chip.
@@ -21,7 +21,7 @@ test('no Steering… text while a message steers a running turn', async ({ page 
   await openBotChat(page, 'Bot 11')
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill('ff hold calendar'); await box.press('Enter')
-  await expect(page.locator('.typing-row')).toContainText(/Reading your calendar/, { timeout: 20_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toContainText(/Reading your calendar/, { timeout: 20_000 })
   await box.fill('steer: do something else'); await box.press('Enter')
   await expect(page.getByText('Steering…')).toHaveCount(0)
   await expect(page.locator('.steer-chip, .bubble.queued').last()).toBeVisible({ timeout: 10_000 }) // the newest: an earlier spec's chip can still be in this shared Bot's chat

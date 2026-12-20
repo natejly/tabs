@@ -136,6 +136,9 @@ export function isRecordedProcess(pid: number, line: string): boolean {
 }
 
 const exe = (p: string): boolean => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile() } catch { return false } }
+/** A copy Tabs keeps itself (Antigravity's managed runtime), used only when the command is on no PATH. Set at boot by the plugin that owns the download. */
+const fallbacks = new Map<string, () => string | undefined>()
+export const registerFallbackBinary = (command: string, find: () => string | undefined): void => void fallbacks.set(command, find)
 const shellHits = new Map<string, { at: number; path: string | undefined }>()
 const SHELL_TTL = 5 * 60_000
 const searchDirs = (): string[] => { const home = os.homedir(); return [...(process.env.PATH ?? '').split(path.delimiter), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.local/bin'), path.join(home, '.opencode/bin'), path.join(home, '.npm-global/bin'), path.join(home, '.bun/bin')].filter(Boolean) }
@@ -145,6 +148,8 @@ export function findBinary(command: string): string | undefined {
   if (!BARE.test(command)) return undefined
   const hit = searchDirs().map((d) => path.join(d, command)).find(exe)
   if (hit) return hit
+  const own = fallbacks.get(command)?.()
+  if (own && exe(own)) return own
   const c = shellHits.get(command)
   return c && Date.now() - c.at < SHELL_TTL ? c.path : undefined
 }

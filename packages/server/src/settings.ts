@@ -10,6 +10,7 @@ import { customProvider as configuredCustomProvider, setModelConfig } from './pr
 import { SETTINGS_SAFETY } from './plugins/scope.js'
 import { normDomains } from './trusted.js'
 import { HttpError } from './util.js'
+import { managedConflict, readManaged, type ManagedPrefs } from './managed.js'
 
 /** macOS: is the OS appearance dark right now? (`defaults` prints "Dark" only in dark mode.) Elsewhere: dark, the default. */
 const osIsDark = (): boolean => {
@@ -108,14 +109,18 @@ const patchSchema = z
     fontSmoothing: z.boolean(),
     codeWordWrap: z.boolean(),
     confirmDelete: z.boolean(),
+    confirmUnpin: z.boolean(),
+    confirmArchive: z.boolean(),
     envBadge: z.enum(['pill', 'artwork', 'none']),
     sharedPanelWidth: z.boolean(),
     keepComposerContext: z.boolean(),
     stageSide: z.enum(['right', 'left']),
     liquidGlass: z.boolean(),
     glassOpacity: z.number().int().min(40).max(100),
+    contrast: z.number().int().min(50).max(200),
     panelAnimation: z.number().int().min(0).max(400),
     voiceStreaming: z.boolean(),
+    voiceLive: z.boolean(),
     voiceDevice: z.enum(VOICE_DEVICES),
     voiceIdleUnload: z.enum(VOICE_IDLE_UNLOADS),
     voiceLanguage: z.string().refine((l) => VOICE_LANGUAGES.some(([id]) => id === l), 'Unknown language'),
@@ -129,6 +134,8 @@ const patchSchema = z
     providerUpdateChecks: z.boolean(),
     autoUpdateProviders: z.boolean(),
     warnBeforeQuit: z.boolean(),
+    quitMode: z.enum(['hold', 'double']),
+    powerCheckSeconds: z.union([z.literal(15), z.literal(30), z.literal(60), z.literal(120), z.literal(300)]),
     powerProfile: z.enum(['balanced', 'performance', 'battery']),
     pauseWhenLocked: z.boolean(),
     pauseWhenLowPower: z.boolean(),
@@ -262,8 +269,12 @@ const badValue = (f: Field, v: unknown): string | undefined =>
 export class SettingsStore {
   /** Plugin-declared settings (registerPluginSchemas); empty until boot wires them. */
   private schemas = new Map<string, SettingsSchema>()
+  /** Settings an organization's MDM profile fixes (macOS managed preferences). They override stored values and put() refuses to change them. */
+  readonly managed: ManagedPrefs
   /** `sealRoot`: the data root whose secrets.key seals `secret` fields on write. */
   constructor(private db: DB, osDark: () => boolean = osIsDark, private sealRoot?: string) {
+    // Only real settings with valid values count; halted, plugins and anything unknown are ignored.
+    this.managed = readManaged((k, v) => k in DEFAULT_SETTINGS && k !== 'halted' && k !== 'plugins' && patchSchema.safeParse({ [k]: v }).success)
     // Only Light and Dark remain: any stored theme becomes one of them once ('system' = the OS appearance now, then fixed).
     if (!kvGet(db, 'settings_theme_two_migrated')) {
       const raw = kvGet(db, 'settings')
@@ -406,8 +417,14 @@ export class SettingsStore {
       stageSide: s.stageSide === 'left' ? 'left' : 'right',
       liquidGlass: s.liquidGlass !== false,
       glassOpacity: Math.min(100, Math.max(40, Math.round(Number(s.glassOpacity) || DEFAULT_SETTINGS.glassOpacity))),
+      contrast: Math.min(200, Math.max(50, Math.round(Number(s.contrast) || DEFAULT_SETTINGS.contrast))),
+      confirmUnpin: s.confirmUnpin === true,
+      confirmArchive: s.confirmArchive === true,
+      quitMode: s.quitMode === 'double' ? 'double' : 'hold',
+      powerCheckSeconds: ([15, 30, 60, 120, 300] as const).find((m) => m === s.powerCheckSeconds) ?? 60,
       panelAnimation: Number.isFinite(Number(s.panelAnimation)) && s.panelAnimation !== undefined ? Math.min(400, Math.max(0, Math.round(Number(s.panelAnimation)))) : DEFAULT_SETTINGS.panelAnimation,
       voiceStreaming: s.voiceStreaming !== false,
+      voiceLive: s.voiceLive === true,
       voiceDevice: VOICE_DEVICES.find((v) => v === s.voiceDevice) ?? DEFAULT_SETTINGS.voiceDevice,
       voiceIdleUnload: VOICE_IDLE_UNLOADS.find((v) => v === s.voiceIdleUnload) ?? DEFAULT_SETTINGS.voiceIdleUnload,
       voiceLanguage: VOICE_LANGUAGES.find(([id]) => id === s.voiceLanguage)?.[0] ?? DEFAULT_SETTINGS.voiceLanguage,
@@ -424,7 +441,7 @@ export class SettingsStore {
       powerProfile: s.powerProfile === 'battery' || s.powerProfile === 'performance' ? s.powerProfile : 'balanced',
       pauseWhenLocked: s.pauseWhenLocked !== false,
       pauseWhenLowPower: s.pauseWhenLowPower !== false,
-      providerCheckMinutes: ([1, 2, 5, 10, 30] as const).find((m) => m === s.providerCheckMinutes) ?? 2,
+      providerCheckMinutes: ([1, 2, 5, 10, 30] as const).find((m) => m === s.providerCheckMinutes) ?? 5,
       browserZoom: Math.min(500, Math.max(25, Math.round(Number(s.browserZoom) || DEFAULT_SETTINGS.browserZoom))),
       browserDevice: typeof s.browserDevice === 'string' && s.browserDevice.trim() ? s.browserDevice.trim().slice(0, 60) : DEFAULT_SETTINGS.browserDevice,
       browserAppearance: s.browserAppearance === 'light' || s.browserAppearance === 'dark' ? s.browserAppearance : 'system',
@@ -466,7 +483,7 @@ export class SettingsStore {
       const v = s.plugins?.[id]?.[f.key]
       if (f.legacy && v !== undefined && (s as Record<string, unknown>)[f.legacy] === undefined) (out as unknown as Record<string, unknown>)[f.legacy] = v
     }
-    return out
+    return Object.keys(this.managed.values).length ? Object.assign(out, this.managed.values) : out // the organization's values win over anything stored
   }
 
   /** Boot-time, idempotent: stored OpenAI ids that are no longer offered move to the OpenAI default; old cheap picks (reviewer, activity line) to the OpenAI background model. */
@@ -494,6 +511,8 @@ export class SettingsStore {
     if (typeof rest.theme === 'string' && rest.theme !== 'system' && REMOVED_THEMES.includes(rest.theme)) rest.theme = migrateTheme(rest.theme, false)
     const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
+    const locked = managedConflict(r.data as Record<string, unknown>, this.managed.values)
+    if (locked) throw new HttpError(409, `"${locked}" is managed by your organization.`)
     const cur = this.get()
     if (r.data.disabledPlugins) { const l = this.lockedOn(); r.data.disabledPlugins = r.data.disabledPlugins.filter((i) => !l.includes(i)) }
     const { globalInstructions: old, ...loop } = r.data.loop ?? {}

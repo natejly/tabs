@@ -20,6 +20,11 @@ test('hold-to-quit: single press shows the hint, double press or a held key quit
   assert.deepEqual(press([0, 375, 465, 555, 645, 735, 825, 915, 1005]).pop(), 'quit') // key repeat for a second
   assert.deepEqual(press([0, 2000]), ['show', 'show']) // the hint has gone: start over
 })
+test('quit shortcut "double": a held key never quits, two quick presses do', () => {
+  const press = (times: number[]) => { const g = makeQuitGate(() => 'double'); return times.map((t) => g(t + 1000)) }
+  assert.equal(press([0, 375, 465, 555, 645, 735, 825, 915, 1005]).includes('quit'), false)
+  assert.deepEqual(press([0, 250]), ['show', 'quit'])
+})
 test('splash and failure text', () => {
   assert.equal(splashText(null), 'Starting Tabs…')
   assert.equal(splashText({ step: 2, of: 4 }), 'Finishing update · step 2 of 4')

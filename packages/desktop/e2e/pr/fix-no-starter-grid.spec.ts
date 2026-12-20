@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat } from '../fixtures'
 
 type Env = { url: string; token: string }
 async function api(env: Env, method: string, path: string, body?: unknown) {
@@ -32,7 +32,7 @@ test('a new Bot greets in its own chat, and a cleared chat shows nothing at all'
     await page.waitForTimeout(800)
     await noGrid(page)
     await expect(page.getByRole('log', { name: 'Conversation' }).getByRole('article')).toHaveCount(0)
-    await expect(page.locator('.composer textarea')).toHaveValue('') // the composer is untouched
+    await expect(shownChat(page).box).toHaveValue('') // the composer is untouched
   } finally { await api(env, 'DELETE', `/api/agents/${bot.id}`) }
 })
 
@@ -44,7 +44,7 @@ test('an empty crew chat has no starter grid either', async ({ page, env }) => {
   try {
     await page.reload(); await page.locator('.rail').waitFor()
     await page.locator('.rail').locator(`[data-id="${crew.id}"]`).first().click()
-    await expect(page.locator('.composer textarea')).toBeVisible()
+    await expect(shownChat(page).box).toBeVisible()
     await page.waitForTimeout(800)
     await noGrid(page)
   } finally { await api(env, 'DELETE', `/api/crews/${crew.id}`).catch(() => {}) }

@@ -60,7 +60,7 @@ function h(name: string, fn: (x: X) => Promise<void>, reviewer?: (r: any) => unk
     setup(ctx, fix.repo, { repos: [{ id: 'r1', label: 'Repo', path: fix.repo, base: 'origin/main' }] })
     const agentId = ctx.agents.ensureMain().id
     const app = new Hono()
-    app.use('*', async (c, next) => { (c as unknown as { set(k: string, v: unknown): void }).set('principal', { kind: c.req.header('x-kind') ?? 'owner' }); await next() })
+    app.use('*', async (c, next) => { (c as unknown as { set(k: string, v: unknown): void }).set('principal', { kind: c.req.header('x-kind') ?? 'owner', deviceId: c.req.header('x-device') }); await next() })
     app.onError((e, c) => c.json({ error: String(e) }, ((e as { status?: number }).status ?? 500) as 404))
     codeRoutes(app, ctx)
     const x: X = {
@@ -81,7 +81,8 @@ function h(name: string, fn: (x: X) => Promise<void>, reviewer?: (r: any) => unk
         return rec
       },
       async call(kind, method, p) {
-        const r = await app.request(p, { method, headers: { 'content-type': 'application/json', 'x-kind': kind } })
+        const [k, dev] = kind.split(':')
+        const r = await app.request(p, { method, headers: { 'content-type': 'application/json', 'x-kind': k!, ...(dev ? { 'x-device': dev } : {}) } })
         return { status: r.status, j: await r.json().catch(() => ({})) }
       },
     }
@@ -128,6 +129,21 @@ h('GET opens with no model call; both routes are owner only', async (x) => {
   assert.equal(g.status, 200); assert.equal(g.j.facts.files.length, 1); assert.equal(g.j.narrative, undefined)
   assert.equal(x.claude.reviews.length, 0, 'no automatic model call')
 })
+
+h('a paired iPhone may ask for the guide only with "Let a paired phone review code" on; other devices never; the call is recorded', async (x) => {
+  const s = x.task('t-phone', { 'a.ts': 'x\n' })
+  x.ctx.store<{ id: string; platform: string }>('devices').put({ id: 'ph1', platform: 'ios' })
+  x.ctx.store<{ id: string; platform: string }>('devices').put({ id: 'mac2', platform: 'macos' })
+  for (const [m, a] of [['GET', ''], ['POST', '/guide']] as const) assert.equal((await x.call('device:ph1', m, R(s, a))).status, 403, `off: ${a}`)
+  x.ctx.settings.put({ plugins: { 'claude-code': { phoneReview: true } } }, 'owner')
+  for (const [m, a] of [['GET', ''], ['POST', '/guide']] as const) assert.equal((await x.call('device:mac2', m, R(s, a))).status, 403, `not an iPhone: ${a}`)
+  assert.equal((await x.call('device:ph1', 'GET', R(s))).status, 200)
+  const r = await x.call('device:ph1', 'POST', R(s, '/guide'))
+  assert.equal(r.status, 200, JSON.stringify(r.j))
+  assert.equal(x.claude.reviews.length, 1)
+  assert.equal(x.claude.reviews[0]!.source, 'code-review-guide') // the same usage source as the desktop guide
+  assert.equal(x.claude.reviews[0]!.sessionId, s.id)
+}, () => ({ summary: 'Adds things.', order: ['a.ts'], checks: [] }))
 
 h('Write guide: the model sees measured facts and a capped, scrubbed diff, never a secret; the agent is labelled a claimant', async (x) => {
   const s = x.task('t-guide', {

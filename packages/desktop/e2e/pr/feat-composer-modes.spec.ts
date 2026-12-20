@@ -1,15 +1,15 @@
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 
 // MODE_SHOTS=<dir> saves screenshots (menu open, Auto · Plan, Skip on).
 const SHOTS = process.env.MODE_SHOTS
-const bar = (page: Page) => page.locator('.composer-meta')
+const bar = (page: Page) => page.locator(`${SHOWN_CHAT} .composer-meta`)
 const chip = (page: Page) => bar(page).getByRole('button', { name: /^Mode:/ })
 const shot = async (page: Page, name: string, theme: string) => {
   if (!SHOTS) return
   mkdirSync(SHOTS, { recursive: true })
-  const b = (await page.locator('.composer-meta').boundingBox())!
+  const b = (await page.locator(`${SHOWN_CHAT} .composer-meta`).boundingBox())!
   const [W, H] = await page.evaluate(() => [innerWidth, innerHeight])
   const x = Math.max(0, W - 1000), y = Math.max(0, b.y - 420)
   await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png`, clip: { x, y, width: W - x, height: Math.min(520, H - y) } })
@@ -76,7 +76,7 @@ test('Skip permissions needs the confirm (focus on Cancel) and turns the chip or
 })
 
 test('the cycle shortcut goes Ask, Auto, Act, Ask and never enters Skip', async ({ page }) => {
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.click()
   await box.press('ControlOrMeta+Shift+M')
   await expect(chip(page)).toHaveAccessibleName('Mode: Auto')
