@@ -15,6 +15,9 @@ async function ask(page: Page, env: { url: string; token: string }, id: string, 
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
     return r.json() as Promise<any>
   }
+  // The Claude plan has no native tool search, so auto mode defers ui_render behind tool_search; the scripted model calls it directly.
+  const cur = await call('GET', '/api/settings')
+  await call('PUT', '/api/settings', { ...cur, loop: { ...cur.loop, toolSearch: 'off' } })
   const name = `Gen ${id}`
   const agent = await call('POST', '/api/agents', { name })
   await call('PATCH', `/api/agents/${agent.id}`, { plugins: [...new Set([...(agent.plugins ?? []), 'genui'])] })
@@ -42,7 +45,7 @@ async function ask(page: Page, env: { url: string; token: string }, id: string, 
 
 /** Horizontally inside the chat column and the window (a tall card may scroll vertically in the transcript). */
 const inColumn = (page: Page, card: ReturnType<Page['locator']>) => expect.poll(async () => {
-  const b = await boxOf(card), col = await boxOf(page.locator('.transcript-col')), vw = await page.evaluate(() => innerWidth)
+  const b = await boxOf(card), col = await boxOf(page.locator('.transcript:visible .transcript-col')), vw = await page.evaluate(() => innerWidth)
   return b.x >= col.x - 1 && b.x + b.width <= col.x + col.width + 1 && b.x >= 0 && b.x + b.width <= vw + 1
 }, { message: 'card inside the chat column and window' }).toBe(true)
 
