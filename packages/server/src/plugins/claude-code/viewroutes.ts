@@ -16,7 +16,7 @@ import { machineLabel } from './machines.js'
 import { onOtherComputer, remoteListDir, remoteReadFile } from './remotefiles.js'
 import { repoOf, sessions } from './store.js'
 import { readProjectFile } from './projectfile.js'
-import { runProjectAction } from './projectactions.js'
+import { liveActions, runProjectAction, stopAction } from './projectactions.js'
 import { claudeUnder } from './procs.js'
 import { handTerminal, takeBackTerminal } from './termhand.js'
 import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
@@ -79,7 +79,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const s = wt(c.req.param('id'))
     const repo = repoOf(ctx, s.repoId)
-    return c.json({ actions: repo ? readProjectFile(repo.path) : [], auto: !!repo?.projectScripts })
+    return c.json({ actions: repo ? readProjectFile(repo.path) : [], auto: !!repo?.projectScripts, live: liveActions(s.id) })
   })
   app.post(`${base}/actions/:aid/run`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -94,6 +94,11 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     if (p.data.command !== hit.command) throw new HttpError(409, 'The action changed since you looked at it. Review it again.')
     ctx.audit.log('code_project_action', s.agentId, { session: s.id, action: hit.id, by: 'owner' })
     return c.json(await runProjectAction(ctx, s, hit, 'manual'))
+  })
+  app.delete(`${base}/actions/:aid/run`, (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'))
+    return c.json({ stopped: stopAction(s.id, c.req.param('aid')) })
   })
   app.get(`${base}/files`, async (c) => {
     const no = ownerOrReviewPhone(ctx, c); if (no) return no

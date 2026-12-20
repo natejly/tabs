@@ -1,10 +1,10 @@
 import { codeBotsOf, engineLabel, type CodeSession } from '@boathouse/protocol'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { emit } from '../../../lib/bus'
 import { itemFor, openItem } from '../../../lib/stage'
-import { Button, Combobox, MenuTrigger, Select, type MenuEntry, type SelectOption } from '../../../ui'
+import { Banner, Button, Combobox, Dialog, MenuTrigger, Select, type MenuEntry, type SelectOption } from '../../../ui'
 import { useApp } from '../../../context'
 import { codeApi } from '../api'
 import { useFilesHere } from '../useCodeMachines'
@@ -17,7 +17,7 @@ import { CommitSheet, final } from './CommitSheet'
 import { ConfirmRun } from './ConfirmRun'
 import { wantShell } from './sessionLog'
 import { forkAndOpen, openSession } from './Handoff'
-import { detailsApi, viewApi, type ServerPort } from './viewApi'
+import { detailsApi, viewApi, type ProjectAction, type ServerPort } from './viewApi'
 import { CcDetails, CcUsage } from './CcDetails'
 import { CodexUsage } from '../../codex-cli/CodexUsage'
 import { isActive } from '../sessions/active'
@@ -28,6 +28,7 @@ import { PullRequests } from './PullRequests'
 import { GoalSection } from './GoalSection'
 import { AutomationsSection } from './AutomationsSection'
 import './details.css'
+import './view.css'
 import '../../../components/planbars.css'
 
 /*
@@ -61,6 +62,15 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   const ports = usePoll(() => detailsApi.ports(id).catch(() => [] as ServerPort[]), 3000, id) // polled only while this panel is mounted: the server scans nothing otherwise
   const lineage = usePoll(() => detailsApi.lineage(id).catch(() => []), 10_000, id)
   const scripts = usePoll(() => (devMode ? viewApi.scripts(id) : Promise.resolve(null)), null, `${id}:${devMode}`)
+  const actions = usePoll(() => viewApi.actions(id).catch(() => null), 4000, id) // .tabs/project.json, and the servers its actions started
+  const [runAct, setRunAct] = useState<ProjectAction | null>(null)
+  const opened = useRef(new Set<string>())
+  useEffect(() => { // a dev-server action that printed its URL opens in the in-app browser, once per server
+    for (const l of actions.data?.live ?? []) {
+      const key = `${id}:${l.id}:${l.previewUrl}`
+      if (!opened.current.has(key) && actions.data?.actions.find((a) => a.id === l.id)?.autoOpenPreview) { opened.current.add(key); openItem(itemFor({ type: 'preview', id: l.previewUrl, kind: 'url', title: previewLabel(l.previewUrl) }, s.agentId)) }
+    }
+  }, [actions.data]) // eslint-disable-line react-hooks/exhaustive-deps -- opens by what the poll says
   const refresh = () => { void det.reload(); void git.reload(); void ports.reload(); void lineage.reload() }
   // What the session did (a turn ended, it moved folder or branch) changes what the panel shows.
   useEffect(() => { refresh() }, [s.state, s.turns, s.cwd, s.branch, s.files.length]) // eslint-disable-line react-hooks/exhaustive-deps -- reloads are stable
@@ -118,6 +128,16 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   const lineageMenu: MenuEntry[] = items.map((x) => ({ label: x.title, desc: x.relation, disabled: !x.id, onSelect: () => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title) } }))
   const scriptList = scripts.data?.scripts ?? []
   const scriptMenu: MenuEntry[] = scriptList.map((x) => ({ label: x.name, icon: 'play', desc: x.command.slice(0, 60), onSelect: () => { void scripts.reload().then(() => setConfirm(x.name)) } }))
+  const liveIds = new Set((actions.data?.live ?? []).map((l) => l.id))
+  const actionMenu: MenuEntry[] = (actions.data?.actions ?? []).map((x) => liveIds.has(x.id)
+    ? { label: `Stop ${x.name}`, icon: 'stop', desc: 'Running', onSelect: () => { void viewApi.stopAction(id, x.id).then(() => actions.reload()).catch((e) => setNote({ ok: false, text: errText(e) })) } }
+    : { label: x.name, icon: 'play', desc: x.command.slice(0, 60), onSelect: () => setRunAct(x) })
+  const runAction = async () => {
+    const a = runAct
+    if (!a) return
+    setBusy('action')
+    try { const r = await viewApi.runAction(id, a.id, a.command); setNote({ ok: r.ok, text: r.running ? `${a.name} is running${r.previewUrl ? ` at ${r.previewUrl}` : ''}.` : r.ok ? `${a.name} finished.` : `${a.name} ${r.timedOut ? 'timed out' : 'failed'}.` }); void actions.reload() } catch (e) { setNote({ ok: false, text: errText(e) }); void actions.reload() } finally { setBusy(null); setRunAct(null) }
+  }
   const runScript = async () => {
     const sc = scriptList.find((x) => x.name === confirm)
     if (!sc) return
@@ -143,6 +163,13 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
             </div>
             {s.vcs !== 'none' && <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} title="A new worktree from where this session is now. This one keeps running." onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">Fork session</span></Button>}
             {forkErr && <p className="dp-note bad" role="status" data-testid="dp-fork-err">{forkErr}</p>}
+            {actionMenu.length > 0 && (
+              <div className="dp-split" data-testid="dp-actions">
+                <MenuTrigger label="Project actions" items={actionMenu}>
+                  {(p) => <Button {...p} variant="ghost" className="dp-row"><Icon name="play" /><span className="dp-label truncate">Project actions</span><span className="dp-trail"><Icon name="chevronDown" /></span></Button>}
+                </MenuTrigger>
+              </div>
+            )}
             {devMode && (scriptList.length
               ? (
                 <div className="dp-split" data-testid="dp-scripts">
@@ -263,6 +290,15 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
         )}
       </div>
       {sheet && <CommitSheet id={id} title={s.title} onClose={() => setSheet(false)} onDone={(text, ok) => { setNote({ ok, text }); refresh(); emit('code:update', { sessionId: id }) }} />}
+      {runAct && (
+        <Dialog title={`Run ${runAct.name}?`} size="md" onClose={() => setRunAct(null)} footer={<><Button variant="ghost" onClick={() => setRunAct(null)}>Cancel</Button><Button variant="primary" icon="play" loading={busy === 'action'} onClick={() => void runAction()}>Run</Button></>}>
+          <div className="tv-confirm" data-testid="action-confirm">
+            <Banner kind="warn">This runs the project's own command in this session's folder, as you. Its output goes into the session.</Banner>
+            <pre className="tv-body">{runAct.command}</pre>
+            {runAct.autoOpenPreview && <p className="hint">When it prints a localhost address, that opens in the browser and the command keeps running until you stop it.</p>}
+          </div>
+        </Dialog>
+      )}
       {confirm && scripts.data && scriptList.find((x) => x.name === confirm) && <ConfirmRun info={scripts.data} script={scriptList.find((x) => x.name === confirm)!} busy={busy === 'script'} onClose={() => setConfirm(null)} onRun={() => void runScript()} />}
     </aside>
   )
