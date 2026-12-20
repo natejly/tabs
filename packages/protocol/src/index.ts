@@ -5,6 +5,7 @@ import type { CustomTheme } from './customThemes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 import type { MissionView } from './missions.js'
+import type { WorkflowRun } from './workflows.js'
 import type { BrowserSource, BrowserSourceId } from './browsersources.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
@@ -286,6 +287,10 @@ export interface Settings {
   searchSuggestions: boolean
   /** Always show full URLs: the address bar keeps the scheme, host and path when idle (Chrome's option of that name). */
   showFullUrls: boolean
+  /** Chrome's "Show home button": Home sits between Reload and the address bar. */
+  showHomeButton: boolean
+  /** Where Home goes in the same tab (http or https). Empty: the New tab page. */
+  homepage: string
   /** Floating preview: a page a Bot opens floats over the chat as a mini player, and hiding the Stage floats its front browser tab. Off by default. */
   autoFloatPreview: boolean
   /** Always show the bookmarks bar under the toolbar of Browser tabs (Chrome's Cmd+Shift+B). Off: the bar shows on the New tab page only. */
@@ -384,10 +389,14 @@ export interface Settings {
   pluginCatalog: string
   /** Install plugins that Boathouse did not sign. Off by default; a bad signature is refused either way. */
   allowUnsignedPlugins: boolean
+  /** Durable workflows (Labs): TypeScript files in the workflows folder run as journaled runs. Off by default; runs pause while off. */
+  workflowsEnabled: boolean
   /** Keybinding file: owner rules over the default chords (desktop/src/shared/keybindings.ts). One rule per command, last wins; a command written "-id" unbinds it. `when` is a context like "!typing && !terminal". */
   keybindings: KeyRule[]
   /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
   allowWebhooks: boolean
+  /** Accept webhooks that a relay held while this computer was off (POST /api/routines/webhook/replay). Off by default; needs a relay, which is not part of Tabs. */
+  holdWebhooks: boolean
   /** Let a routine carry a gate script (a shell command that decides whether a timed run happens). Off by default. */
   routineGateScripts: boolean
   /** Let a coding session's agent create and manage scheduled tasks (schedule_task). Off by default. */
@@ -706,6 +715,8 @@ export const DEFAULT_SETTINGS: Settings = {
   searchTemplate: '',
   searchSuggestions: false,
   showFullUrls: false,
+  showHomeButton: false,
+  homepage: '',
   autoFloatPreview: false,
   showBookmarksBar: false,
   browserZoom: 100,
@@ -758,8 +769,10 @@ export const DEFAULT_SETTINGS: Settings = {
   disabledPlugins: [],
   pluginCatalog: '',
   allowUnsignedPlugins: false,
+  workflowsEnabled: false,
   keybindings: [],
   allowWebhooks: true,
+  holdWebhooks: false,
   routineGateScripts: false,
   agentSchedules: false,
   loop: DEFAULT_LOOP,
@@ -1174,7 +1187,7 @@ export interface LibraryItem {
 }
 /** `counts` and `deleted` are over the Bot and search scope, ignoring the category chip; `deleted` is items whose Bot no longer exists, across all Bots. */
 export interface LibraryPage { items: LibraryItem[]; total: number; counts?: Record<'all' | LibraryCategory, number>; deleted?: number }
-export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text'
+export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text' | 'other'
 /** A composer attachment (id = attachments row id); never carries bytes. */
 /** A page from a Browser tab, attached as untrusted web content: shown as a chip in the owner's bubble, handed to the model as a fenced data block. `chars`: length of the page text that can be read (absent = none attached). */
 export interface WebPageRef { title: string; url: string; selection?: string; chars?: number; /** The element the owner pointed at (page data, bounded): identity only; its text and HTML preview are in the attachment. */ element?: { tag: string; role?: string; name?: string; selector?: string } }
@@ -1942,6 +1955,8 @@ export interface SseChannelMap {
   crews: CrewsState
   /** A crew mission changed (any field, event or spend): the whole view, replaces the client's copy. */
   missions: MissionView
+  /** A durable workflow run changed (P82). */
+  workflows: WorkflowRun
   /** Server-internal (never sent to clients): a notice or approval push went stale. */
   inbox: { type: 'remove'; id: string }
   /** A crew thread's floor: who is thinking, whether it is running, and why it paused. */
@@ -1967,7 +1982,7 @@ export interface SseChannelMap {
   notice: NoticeEvent
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'codegit', 'notice']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'workflows', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'codegit', 'notice']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -3400,6 +3415,8 @@ export const CODE_NOTICE_KINDS = ['offline', 'restarting', 'crashed', 'failed', 
 export interface CodeNotice { kind: (typeof CODE_NOTICE_KINDS)[number]; /** Plain words, already cleaned of secrets. */ text: string; /** The computer it is about (its label). */ machine?: string; at: number }
 /** A pull request linked to a coding session by hand (the one Tabs opened rides `result.pr`). `watch`: poll it and wake the session's Bots on a failed check, a new comment or review, or a conflict (Settings-free, off until switched on). */
 export interface CodeLinkedPr { url: string; watch?: boolean; /** Last read of the change request (set when linked and by the watch): shown in the header, the Details panel and the session list. */ number?: number; state?: 'open' | 'merged' | 'closed'; checks?: 'pending' | 'passed' | 'failed' | 'none' | 'unknown'; title?: string }
+/** An issue (GitHub, GitLab, Forgejo, Azure DevOps, Linear or Jira) tracked by a coding session. `title` and `state` are the last read. */
+export interface CodeLinkedIssue { url: string; tracker: 'github' | 'gitlab' | 'forgejo' | 'azure' | 'linear' | 'jira'; scope: string; key: string; displayKey: string; title?: string; state?: 'open' | 'closed' }
 /** One source-control provider for Settings: its CLI and whether it can open and read change requests from here. `problem` absent = ready. */
 export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub, GitLab, Azure DevOps and Forgejo; Bitbucket has no CLI). */ watch: boolean; /** CI logs and re-run through the Bot's code_pr tool (GitHub and GitLab). */ ci: boolean; /** Off = this provider is not offered when a PR is opened or a repo's host is picked. Default on. */ offer: boolean; /** GitHub only: the signed-in gh logins, to choose one per repository owner. */ accounts?: string[] }
 /** The provider list for Settings plus the GitHub owners of the owner's repos (for the per-owner account choice). */
@@ -3426,6 +3443,8 @@ export interface CodeSession {
   branch?: string
   /** Pull requests linked by hand, with their watch switch. */
   linkedPrs?: CodeLinkedPr[]
+  /** Issues linked to it by the owner or by the Bot's link_issue. */
+  linkedIssues?: CodeLinkedIssue[]
   /** The PR Tabs opened or found for the session, dismissed from its list by the owner (the url). */
   dismissedPrs?: string[]
   title: string
@@ -3744,4 +3763,6 @@ export interface CodeBrowseRes { path: string; parent?: string; home: string; di
 export interface CodePeer { id: string; name: string; url: string; online: boolean; pairedAt: number; lastOkAt?: number; error?: string; /** The computer that server runs on. */ machineId?: string; machineLabel?: string; sessions?: number }
 export * from './sseDelta.js'
 export * from './browsersources.js'
+export * from './browsershim.js'
 export * from './voice/prose.js'
+export * from './workflows.js'

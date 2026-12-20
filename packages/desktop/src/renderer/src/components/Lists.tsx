@@ -13,6 +13,7 @@ import { AddRoutine } from './AddRoutine'
 import { BotCrewmate } from './crewmate/BotCrewmate'
 import { maskUrl, webhookUrl } from '../lib/routines'
 import { RoutineCard } from '../plugins/routines/RoutineCard'
+import { WebhookDeliveries, WebhookSettings } from '../plugins/routines/WebhookSettings'
 import { RoutineDetail } from '../plugins/routines/RoutineDetail'
 import { runRoutineNow } from '../plugins/routines/runNow'
 import { elapsed } from './Workers'
@@ -180,6 +181,7 @@ function WebhookRow({ routine: r }: { routine: Routine }) {
   const [shown, setShown] = useState(false)
   const [err, setErr] = useState<unknown>(null)
   const [copied, setCopied] = useState(false)
+  const [dlg, setDlg] = useState<'settings' | 'log' | null>(null)
   const load = () => fullWebhookUrl(r.id).then((u) => (setUrl(u), u))
   const hint = r.webhookUrlHint ?? `/hooks/${r.id}`
   return (
@@ -190,7 +192,11 @@ function WebhookRow({ routine: r }: { routine: Routine }) {
         <Button onClick={() => (shown ? setShown(false) : void load().then(() => setShown(true)).catch(setErr))} size="sm">{shown ? 'Hide' : 'Reveal'}</Button>
         <Button onClick={() => void (url ? Promise.resolve(url) : load()).then((u) => navigator.clipboard.writeText(u)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(setErr)} size="sm">{copied ? 'Copied' : 'Copy'}</Button>
         <Button onClick={() => void askConfirm(REGEN).then((ok) => { if (ok) void api.regenerateWebhook(r.id).then(load).catch(setErr) })} size="sm">Regenerate</Button>
+        <Button onClick={() => setDlg('settings')} size="sm">Settings</Button>
+        <Button onClick={() => setDlg('log')} size="sm">Deliveries</Button>
       </div>
+      {dlg === 'settings' && <WebhookSettings id={r.id} onClose={() => setDlg(null)} />}
+      {dlg === 'log' && <WebhookDeliveries id={r.id} onClose={() => setDlg(null)} />}
       {r.needs === 'Webhooks are off' && <div className="hint">Webhooks are off. Turn on "Let other apps start routines" in {SETTINGS_PATHS.advanced}.</div>}
       <div className="hint">Anyone with this URL can wake this routine. It only works if your server is reachable from the internet (a Remote server, reverse proxy or tunnel is your setup). Proxy logs may show the secret; regenerate it if it leaks.</div>
     </div>
