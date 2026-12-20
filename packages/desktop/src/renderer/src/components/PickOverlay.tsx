@@ -19,7 +19,7 @@ import { StyleTweakPanel } from './StyleTweakPanel'
  * Draw is freehand, Erase removes a mark, and a comment goes with it (typed, or dictated with the mic or the dictation shortcut, P91). Style opens a panel that edits the picked elements live on the page
  * and sends each change as property, previous value and new value; Cancel puts the page back. Enter or Attach sends the lot to the composer with a cropped screenshot that shows the marks; the page sees none of it.
  */
-export interface Annotated { element?: PickedElement; annotation: Annotation; shot?: ImageInput }
+export interface Annotated { element?: PickedElement; annotation: Annotation; shot?: ImageInput; /** Cmd/Ctrl+Enter: send the message once it is attached. */ send?: boolean }
 type Tool = 'select' | 'region' | 'draw' | 'erase'
 const TOOLS: { value: Tool; label: string; tip: string }[] = [
   { value: 'select', label: 'Select', tip: 'Select elements (V)' }, { value: 'region', label: 'Region', tip: 'Drag a region (R)' },
@@ -65,7 +65,7 @@ export function PickOverlay({ guestId, onPick, onAnnotate, onCancel }: { guestId
   const rel = (e: { clientX: number; clientY: number }) => { const r = box.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
   const choose = (t: Tool) => { setTool(t); setMulti(true); if (t !== 'select') { setHit(null); at.current = null } }
   const marked = targets.length > 0 || regions.length > 0 || strokes.length > 0 || note.trim() !== '' || styles.length > 0
-  const attach = async () => {
+  const attach = async (sendNow = false) => {
     if (!marked || working) return
     setWorking(true)
     const z = zoom.current || 1, pg = (b: PickBox): PickBox => ({ x: b.x / z, y: b.y / z, w: b.w / z, h: b.h / z })
@@ -77,7 +77,7 @@ export function PickOverlay({ guestId, onPick, onAnnotate, onCancel }: { guestId
     const element = targets[0]?.el
     if (!element && annotationEmpty(ann)) { setWorking(false); return }
     sent.current = true // the page keeps the edits it was shown; only Cancel puts it back
-    onAnnotate({ ...(element ? { element } : {}), annotation: ann, ...(shot ? { shot } : {}) })
+    onAnnotate({ ...(element ? { element } : {}), annotation: ann, ...(shot ? { shot } : {}), ...(sendNow ? { send: true } : {}) })
   }
   edited.current = styles.length > 0
   const latest = useRef({ attach, choose })
@@ -90,6 +90,7 @@ export function PickOverlay({ guestId, onPick, onAnnotate, onCancel }: { guestId
       if (e.key === 'Escape' && getDictation().target === NOTE_TARGET) { e.preventDefault(); e.stopPropagation(); emit('dictate-cancel', NOTE_TARGET); return }
       if (e.key === 'Escape' && hasOpenLayer()) return // a select's list closes first
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); return }
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); void latest.current.attach(true); return } // attach and send
       if ((e.target instanceof Element && e.target.closest('input, .style-panel')) || e.metaKey || e.ctrlKey || e.altKey) return
       const t = KEYS[e.key.toLowerCase()]
       if (t) { e.preventDefault(); e.stopPropagation(); latest.current.choose(t) } else if (e.key === 'Enter') { e.preventDefault(); void latest.current.attach() }

@@ -24,7 +24,7 @@ import { botOfPartition, registrableDomain, type ChromeCookie } from '@boathouse
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { devKey, installWebMenu } from './webMenu'
 import { isReserved, trackDownload } from './downloads'
-import { confirmExternal, installLeavePrompt } from './pageDialogs'
+import { confirmExternal, installJsDialogs, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
 import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
@@ -115,14 +115,15 @@ export function installWebGuard(appUrls: () => string[]): void {
     // no 'certificate-error' listener on purpose: an unhandled error is denied by default, and calling the callback synchronously inside a listener
     // frees Chromium's SSLErrorHandler before Electron's app-level emit reads its URL (use-after-free, electron/electron#55799, open in 45.6.0)
     installLeavePrompt(wc, isBotSession(wc.session))
+    installJsDialogs(wc, isBotSession(wc.session)) // alert/confirm/prompt as "<origin> says" with prevent-more (owner tabs); a Bot tab's sign-in ask for its status
     installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
     installWebZoom(wc, isBotSession(wc.session)) // ⌘= ⌘+ ⌘- ⌘0, Ctrl+wheel, pinch, per-site levels (a popup too)
     if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
     if (!isBotSession(wc.session) && !isProfileSession(wc.session) && !file) { // a file page, a Private or named profile's and a Bot's visits and favicons never feed the owner's autocomplete
-      wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
-      wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle()) })
-      wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
+      wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle(), wc.id))
+      wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle(), wc.id) })
+      wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title, wc.id))
       wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
     }
     wc.on('before-input-event', (e, input) => {
@@ -337,10 +338,9 @@ export async function webHoverInfo(guestId: number): Promise<{ memoryMb?: number
   }
   return { memoryMb, preview: hit.url ?? undefined }
 }
-/** Saved captures older than this are deleted on the next capture (a fixed retention). */
-const CAPTURE_DAYS = 30
-/** The camera button: the whole page as a PNG in <data>/browser-artifacts, the path back (null when the page cannot be captured). */
-export async function webCapture(guestId: number): Promise<string | null> {
+/** Saved captures older than the Settings retention (browserArtifactsAfterDays, default 30) are deleted on the next capture. */
+/** The camera button: the whole page as a PNG in <data>/browser-artifacts, the path and the picture back (null when the page cannot be captured). */
+export async function webCapture(guestId: number, keepDays?: number): Promise<{ file: string; png: string } | null> {
   const wc = ownerGuest(guestId)
   if (!wc) return null
   try {
@@ -348,10 +348,11 @@ export async function webCapture(guestId: number): Promise<string | null> {
     if (!png.length) return null
     const dir = dataFile('browser-artifacts')
     mkdirSync(dir, { recursive: true })
-    for (const f of readdirSync(dir)) { try { const p = join(dir, f); if (f.endsWith('.png') && Date.now() - statSync(p).mtimeMs > CAPTURE_DAYS * 864e5) unlinkSync(p) } catch { /* gone already */ } }
+    const days = Number.isFinite(keepDays) && keepDays! >= 1 ? Math.min(365, keepDays!) : 30
+    for (const f of readdirSync(dir)) { try { const p = join(dir, f); if (f.endsWith('.png') && Date.now() - statSync(p).mtimeMs > days * 864e5) unlinkSync(p) } catch { /* gone already */ } }
     const file = join(dir, `tab-${new Date().toISOString().replace(/[:.]/g, '-')}.png`)
     writeFileSync(file, png)
-    return file
+    return { file, png: png.toString('base64') }
   } catch { return null }
 }
 /** The tab's prefers-color-scheme: light or dark, or system to go back to following the Mac. */
