@@ -64,7 +64,7 @@ test('a new worktree can be narrowed to sparse folders, and setup stages report'
     f.g(f.repo, 'add', '.'); f.g(f.repo, 'commit', '-q', '-m', 'dirs')
     const setup = beginSetup(ctx, undefined)
     const made = await addWorktree(f.repo, 'sp-1', 'main', { dir: worktreeParent({ path: f.repo, id: 'r', label: 'r' }, {}) }, false)
-    await prepareWorktree({ sparsePaths: ['keep'] }, {}, made.path, setup)
+    await prepareWorktree({ sparsePaths: ['keep'] }, 'recursive', made.path, setup)
     assert.ok(fs.existsSync(path.join(made.path, 'keep', 'a.txt')))
     assert.ok(!fs.existsSync(path.join(made.path, 'drop', 'b.txt')))
   } finally { fs.rmSync(f.dir, { recursive: true, force: true }) }

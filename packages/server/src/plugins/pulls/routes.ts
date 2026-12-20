@@ -49,6 +49,6 @@ export function pullRoutes(app: Hono, ctx: Ctx): void {
     await submitReview(ctx, b.prId, b.event, b.body, b.sha, b.comments).catch(fail)
     return c.json({ ok: true })
   }))
-  app.get('/api/pulls/config', owner(async (c) => c.json({ config: getConfig(ctx), machines: (await import('../claude-code/machines.js')).listCodeMachines(ctx).machines.filter((m) => !m.server && !m.peerId && m.online).map((m) => ({ id: m.id, label: m.label })) })))
+  app.get('/api/pulls/config', owner(async (c) => c.json({ config: getConfig(ctx), projectMethods: await (await import('../claude-code/projectdefaults.js')).projectMergeMethods(ctx), machines: (await import('../claude-code/machines.js')).listCodeMachines(ctx).machines.filter((m) => !m.server && !m.peerId && m.online).map((m) => ({ id: m.id, label: m.label })) })))
   app.put('/api/pulls/config', owner(async (c) => { const b: PullsConfig = Cfg.parse(await c.req.json()); setConfig(ctx, b); return c.json({ config: b }) }))
 }

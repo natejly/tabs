@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeSetupView, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
+import { projectEngineOn, type CodeEngineId, codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeSetupView, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
 import { errText } from '../api'
 import { revalidateStartCoding, startConfig, startEngines } from '../lib/startCoding'
 import { useCell } from '../lib/swrCell'
@@ -243,16 +243,16 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     void codeApi.worktrees(repoIdNow).then((l) => { if (live) { setWts(l.slice(1)); if (primedWt && l.some((w) => w.path === primedWt)) { setPickedWt(primedWt); primedWt = undefined } } }).catch(() => undefined)
     return () => { live = false }
   }, [repoIdNow])
-  const ready = useMemo(() => (engines ?? []).filter((e) => e.ready), [engines])
   const scratch = prefs.repoId === SCRATCH && (!machine || machine.server) // a scratch folder is made on the server's computer
   const repo: CodeRepo | undefined = scratch ? undefined : repos?.find((r) => r.id === prefs.repoId) ?? repos?.[0]
+  const ready = useMemo(() => (engines ?? []).filter((e) => e.ready && projectEngineOn(repo?.defaults, e.id as CodeEngineId)), [engines, repo]) // an engine this project switched off is not offered
   const engine = ready.find((e) => e.id === startEngineId(ready.map((e) => e.id), agent, prefs))
   const plain = isPlainFolder(repo) // not a git folder: no worktree to make, so it always works in place
   const ccOn = engine?.id === 'claude-code'
   const ccErrs = useMemo(() => (ccOn ? checkCc(cc) : {}), [ccOn, cc])
   const ccBad = Object.keys(ccErrs).length > 0
   const continuing = ccOn && cc.continueLatest && !scratch // the latest conversation lives in the checkout itself (the server refuses a new worktree)
-  const workspace = away ? 'current' : effectiveWorkspace(repo, continuing ? 'current' : pickedWs ?? engine?.defaultWorkspace ?? 'current')
+  const workspace = away ? 'current' : effectiveWorkspace(repo, continuing ? 'current' : pickedWs ?? repo?.defaults?.workspace ?? engine?.defaultWorkspace ?? 'current')
   const existingWt = away || continuing ? undefined : wts.find((w) => w.path === pickedWt)
   const canSwitch = !scratch && !plain && !away && !continuing
   useEffect(() => { // Mod+Shift+X (T3 mod+shift+x): flip New worktree / Current checkout, leaving an existing-worktree pick for the chip
@@ -274,7 +274,9 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     return () => clearInterval(t)
   }, [setupId])
   const lastModel = engine ? prefs.models?.[engine.id] : undefined
-  const model = engine ? (engine.models.find((m) => m.id === lastModel) ?? engine.models.find((m) => m.isDefault) ?? engine.models[0])?.id : undefined
+  const [modelTouched, setModelTouched] = useState(false) // a model picked in this box beats the project's default
+  const projModel = engine?.id === 'claude-code' && !modelTouched ? repo?.defaults?.model : undefined
+  const model = engine ? (engine.models.find((m) => m.id === projModel) ?? engine.models.find((m) => m.id === lastModel) ?? engine.models.find((m) => m.isDefault) ?? engine.models[0])?.id : undefined
   const effortPref = engine ? prefs.efforts?.[engine.id] : undefined
   const effort = engine?.efforts?.includes(effortPref as StartEffort) ? effortPref : undefined
   const mode: CodeMode = picked ?? defaultCodeMode(repo, prefs.mode ?? stepOfAutonomy(settings.autonomy))
@@ -283,7 +285,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const set = (p: Partial<Prefs>) => setPrefs((c) => { const n = { ...c, ...p }; keep(n); return n })
   const home = agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot')
   const repoKey = scratch ? SCRATCH : repo?.id
-  useEffect(() => setPicked(undefined), [repoKey])
+  useEffect(() => { setPicked(undefined); setModelTouched(false) }, [repoKey])
   const caps = useCcCaps(scratch ? undefined : repo?.id, ccOn && ccOpen)
   useEffect(() => setCc((f) => (f.agent || f.outputStyle || f.tools.length ? { ...f, agent: '', outputStyle: '', tools: [] } : f)), [repoKey]) // picked from the last folder's lists: the new folder's may differ
   useEffect(() => { if (!ccBad || !ccOn) setErr((e) => (e === CC_FIX ? null : e)) }, [ccBad, ccOn])
@@ -492,7 +494,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         <div className="ncs-bar">
           <PlusMenu items={plusItems} />
           <span className="grow" />
-          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } })} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} extras={extras} onExtra={(e, m) => setExtras((x) => toggleExtra(x, { engine: engine.id, model }, { engine: e, model: m }))} />}
+          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => { setModelTouched(true); set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } }) }} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} />}
           {engine?.decides
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label="Agent decides what to ask"><Icon name="lock" size={14} /><span className="mode-text">Agent decides</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}

@@ -7,8 +7,9 @@ import { redactSecrets } from '../../redact.js'
 import { HttpError, errMsg } from '../../util.js'
 import { liveRec } from './runner.js'
 import { scrubDiff } from './routes.git.js'
-import { diffForModel, measure, modelInput, readNarrative, reviewFacts, SCHEMA, SYSTEM } from './reviewguide.js'
-import { repoOf, sessions, type Rec } from './store.js'
+import { diffForModel, measure, modelInput, readNarrative, reviewFacts, SCHEMA, systemWith } from './reviewguide.js'
+import { writerModel } from './prtext.js'
+import { config, repoOf, sessions, type Rec } from './store.js'
 
 const SOURCE = 'code-review-guide'
 /** The last narrative per session, kept only while the measured facts are unchanged (in memory: a restart just asks the owner to press again). */
@@ -47,11 +48,11 @@ export function reviewRoutes(app: Hono, ctx: Ctx): void {
       if (!facts.files.length) throw new HttpError(409, facts.note ?? 'There are no changes to write a guide for.')
       const base = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base ?? ''
       const user = modelInput(ctx, facts, s.lastText, await diffForModel(s, facts, raw, base, scrubDiff))
-      const model = ctx.settings.lowModel(ctx.agents.get(s.agentId))
+      const model = writerModel(config(ctx).reviewModel, ctx.settings.lowModel(ctx.agents.get(s.agentId)))
       const t0 = Date.now() - 50
       last.set(s.id, Date.now())
       let out: unknown
-      try { out = await ctx.claude.review({ model, system: SYSTEM, user, schema: SCHEMA, agentId: s.agentId, sessionId: s.id, source: SOURCE }) } catch (e) { throw new HttpError(409, `The guide could not be written: ${redactSecrets(errMsg(e)).slice(0, 200)}`) }
+      try { out = await ctx.claude.review({ model, system: systemWith(config(ctx).reviewNotes), user, schema: SCHEMA, agentId: s.agentId, sessionId: s.id, source: SOURCE }) } catch (e) { throw new HttpError(409, `The guide could not be written: ${redactSecrets(errMsg(e)).slice(0, 200)}`) }
       const n = readNarrative(out, facts)
       if (!n) throw new HttpError(409, 'The model did not return a usable guide. Press Write guide to try again.')
       const spent = ctx.db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(usd),0) AS usd FROM usage_calls WHERE session_id=? AND source=? AND at>=?').get(s.id, SOURCE, t0) as { n: number; usd: number }

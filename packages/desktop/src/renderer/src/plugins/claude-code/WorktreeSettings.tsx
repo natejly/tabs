@@ -24,7 +24,7 @@ const DELETE_MODES = [{ value: 'ask', label: 'Ask each time' }, { value: 'always
 const SUBMODULES = [{ value: 'recursive', label: 'Check out all, nested too (default)' }, { value: 'top', label: 'Top level only' }, { value: 'skip', label: 'Skip them' }]
 const KEEP = [{ value: 'uncommitted', label: 'Any uncommitted change or new file (default)' }, { value: 'files', label: 'Any local file, ignored ones too' }, { value: 'tracked', label: 'Only edited tracked files (new untracked files are deleted)' }]
 const SCOPES = [{ value: 'inherit', label: 'Follow the general rules' }, { value: 'off', label: 'Never clean up' }, { value: 'custom', label: 'Its own rules' }]
-const REPO_KEYS = ['worktreeDir', 'cleanup', 'sparsePaths'] as const
+const REPO_KEYS = ['worktreeDir', 'cleanup', 'sparsePaths', 'defaults'] as const // defaults: project defaults save on their own route, a stale form must not undo them
 const OFF: CodeCleanupRules = { enabled: false }
 const bytesText = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`)
 
@@ -34,7 +34,7 @@ const NAMING = [
   { value: 'custom', label: 'Named by the model from my instructions' },
 ]
 
-const WORKTREE_KEYS = ['writerModel', 'branchNaming', 'branchNotes', 'branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes', 'deleteWorktreeWithThread', 'cleanup', 'captureRetentionDays', 'logRetentionDays', 'worktreeSubmodules'] as const
+const WORKTREE_KEYS = ['writerModel', 'reviewModel', 'reviewNotes', 'branchNaming', 'branchNotes', 'branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes', 'followPrTemplate', 'removeAgentCredits', 'deleteWorktreeWithThread', 'cleanup', 'captureRetentionDays', 'logRetentionDays', 'worktreeSubmodules'] as const
 /** Carry the latest worktree settings into a whole-config save made from an older draft (ReposSettings), so it cannot undo them. */
 export function keepWorktree(draft: CodeConfig, cur: CodeConfig): CodeConfig {
   const out = { ...draft }
@@ -56,8 +56,10 @@ export function WorktreeSettings() {
   const [prefix, setPrefix] = useState('')
   const [bnotes, setBnotes] = useState('')
   const [notes, setNotes] = useState('')
+  const [rnotes, setRnotes] = useState('')
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => { if (config) setBnotes(config.branchNotes ?? '') }, [config?.branchNotes]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (config) setRnotes(config.reviewNotes ?? '') }, [config?.reviewNotes]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (config) setNotes(config.commitNotes ?? '') }, [config?.commitNotes]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (config) setPrefix(config.branchPrefix ?? '') }, [config?.branchPrefix]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!config) return null
@@ -97,9 +99,6 @@ export function WorktreeSettings() {
       <SettingRow setting="coding.worktree-delete" label="Delete worktree with its session" desc="When you delete a session, also remove its worktree and branch. Only when nothing would be lost: changes, unpushed commits or another session in it keep it.">
         <Select label="Delete worktree with its session" value={config.deleteWorktreeWithThread ?? 'ask'} options={DELETE_MODES} onChange={(v) => void save((c) => ({ ...c, deleteWorktreeWithThread: v as CodeConfig['deleteWorktreeWithThread'] }))} />
       </SettingRow>
-      <SettingRow setting="coding.worktree-submodules" label="Submodules in new worktrees" desc="A repository with submodules gets them checked out in each new worktree.">
-        <Select label="Submodules in new worktrees" value={config.worktreeSubmodules ?? 'recursive'} options={SUBMODULES} onChange={(v) => void save((c) => ({ ...c, worktreeSubmodules: v as CodeConfig['worktreeSubmodules'] }))} />
-      </SettingRow>
       <SettingRow setting="coding.cleanup" label="Automatic worktree cleanup" desc="Off by default. Runs at startup, when you change a rule and every hour. Removes a session's worktree by rule; it never removes one that is running, shared, has changes or unpushed commits." block>
         <RulesEditor rules={config.cleanup ?? OFF} onChange={(r) => void save((c) => ({ ...c, cleanup: r }))} />
       </SettingRow>
@@ -131,11 +130,26 @@ export function WorktreeSettings() {
       <SettingRow setting="coding.writer-model" label="Commit and PR writer model" desc="The model that writes commit messages, pull request text and branch names. The background model when unset.">
         <ModelField label="Commit and PR writer model" value={config.writerModel ?? ''} none="Background model (default)" onChange={(v) => void save((c) => { const { writerModel: _w, ...rest } = c; return v ? { ...rest, writerModel: v } : rest })} />
       </SettingRow>
+      <SettingRow setting="coding.review-guide" label="Review guide model and instructions" desc="The model that writes a session's review guide when you press Write guide, and extra instructions for it. The background model when unset.">
+        <div className="stack gap-2">
+          <ModelField label="Review guide model" value={config.reviewModel ?? ''} none="Background model (default)" onChange={(v) => void save((c) => { const { reviewModel: _r, ...rest } = c; return v ? { ...rest, reviewModel: v } : rest })} />
+          <textarea className="textarea" rows={2} maxLength={500} aria-label="Review guide instructions" placeholder="Extra instructions (optional), for example: focus on security" value={rnotes} onChange={(e) => setRnotes(e.target.value)} onBlur={() => { const v = rnotes.trim(); if (v !== (config.reviewNotes ?? '')) void save((c) => { const { reviewNotes: _n, ...rest } = c; return v ? { ...rest, reviewNotes: v } : rest }) }} />
+        </div>
+      </SettingRow>
       <SettingRow setting="coding.branch-naming" label="Branch naming" desc="How a new session branch is named. A model-written name needs the background model and falls back to the prefix and title.">
         <div className="stack gap-2">
           <Select label="Branch naming" value={config.branchNaming ?? 'static'} options={NAMING} onChange={(v) => void save((c) => ({ ...c, branchNaming: v as CodeConfig['branchNaming'] }))} />
           {config.branchNaming === 'custom' && <textarea className="textarea" rows={2} maxLength={500} aria-label="Branch naming instructions" placeholder="Naming instructions, for example: include the ticket number" value={bnotes} onChange={(e) => setBnotes(e.target.value)} onBlur={() => { const v = bnotes.trim(); if (v !== (config.branchNotes ?? '')) void save((c) => { const { branchNotes: _n, ...rest } = c; return v ? { ...rest, branchNotes: v } : rest }) }} />}
         </div>
+      </SettingRow>
+      <SettingRow setting="coding.submodules" label="Submodules in new worktrees" desc="What happens to a repository's submodules when a session gets its own worktree. Skip it for repositories with heavy nested submodules.">
+        <Select label="Submodules in new worktrees" value={config.worktreeSubmodules ?? 'recursive'} options={SUBMODULES} onChange={(v) => void save((c) => ({ ...c, worktreeSubmodules: v as CodeConfig['worktreeSubmodules'] }))} />
+      </SettingRow>
+      <SettingRow setting="coding.pr-templates" label="Follow pull request templates" desc="When the repository has a pull request template, the written description fills in its sections.">
+        <Switch checked={config.followPrTemplate !== false} label="Follow pull request templates" onChange={(v) => void save((c) => ({ ...c, followPrTemplate: v }))} />
+      </SettingRow>
+      <SettingRow setting="coding.agent-credits" label="Remove agent credits when merging" desc="On the Pull requests page, a squash merge drops recognised agent co-author and generated-by lines from its message. Human co-authors stay.">
+        <Switch checked={config.removeAgentCredits === true} label="Remove agent credits when merging" onChange={(v) => void save((c) => ({ ...c, removeAgentCredits: v }))} />
       </SettingRow>
       <GlobalSetup />
       <DiffSettings />
