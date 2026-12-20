@@ -1,10 +1,10 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 test('composer has one mode chip; Plan first is a checkable item in its menu', async ({ page }) => {
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
-  await expect(page.locator('.composer-meta').getByLabel('Permissions')).toHaveCount(0)
-  const chip = page.locator('.composer-meta').getByRole('button', { name: /^Mode:/ })
+  await expect(page.locator(`${SHOWN_CHAT} .composer-meta`).getByLabel('Permissions')).toHaveCount(0)
+  const chip = page.locator(`${SHOWN_CHAT} .composer-meta`).getByRole('button', { name: /^Mode:/ })
   await chip.click()
   const plan = page.getByRole('menuitemcheckbox', { name: /^Plan first/ })
   await plan.click()

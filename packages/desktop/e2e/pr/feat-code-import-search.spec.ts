@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { IMPORT_HOME, expect, openBotChat, test } from '../fixtures'
+import { IMPORT_HOME, expect, openBotChat, test, shownChat } from '../fixtures'
 import { openSessions, showChat } from '../stage'
 
 // Real server and real routes. The only fakes: the engine (BOATHOUSE_FAKE_PROVIDER) and the owner's Claude Code / Codex transcript folders, which are in IMPORT_HOME
@@ -172,7 +172,7 @@ test('red team: a Bot offers sessions by card and never sees them; a phone canno
   writeFileSync(env.fakeScript, JSON.stringify({ offer: { match: 'zz-offer', tool: 'code', input: { action: 'import', repo: 'imp-repo-card' } } }))
   await openBotChat(page, 'Throwaway')
   await showChat(page)
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill('zz-offer'); await box.press('Enter')
   const card = page.locator('.wg').filter({ hasText: 'Earlier sessions in imp-repo-card' })
   await expect(card).toBeVisible({ timeout: 30_000 }).catch(async (e) => { console.log('TRANSCRIPT', JSON.stringify(await call(env, 'GET', `/api/agents/${env.throwaway}/transcript`)).slice(-2500)); throw e })

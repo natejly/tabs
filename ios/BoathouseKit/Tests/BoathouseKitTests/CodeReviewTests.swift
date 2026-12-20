@@ -12,4 +12,12 @@ final class CodeReviewTests: XCTestCase {
         XCTAssertTrue(m.contains("a.ts, line 11: `new`"))
         XCTAssertTrue(m.hasSuffix("why?"))
     }
+
+    func testGuideDecodesOnlyTheNarrative() throws {
+        let json = #"{"facts":{"files":[],"commits":[]},"narrative":{"summary":"Adds things.","order":["a.ts"],"checks":["Run tests"],"model":"m","costUsd":0.02,"at":1}}"#
+        let r = try JSONDecoder().decode(CodeGuideRes.self, from: Data(json.utf8))
+        XCTAssertEqual(r.narrative?.order, ["a.ts"])
+        XCTAssertEqual(r.narrative?.costUsd, 0.02)
+        XCTAssertNil(try JSONDecoder().decode(CodeGuideRes.self, from: Data(#"{"facts":{}}"#.utf8)).narrative)
+    }
 }

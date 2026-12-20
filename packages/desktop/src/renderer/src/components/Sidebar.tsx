@@ -27,12 +27,14 @@ import { BotCrewmate } from './crewmate/BotCrewmate'
 import { popOutApp } from '../lib/popout'
 import { askConfirm, Avatar, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { botDeleteCopy, crewDeleteCopy } from '../lib/undoDelete'
+import { uiPrefs } from '../lib/uiPrefs'
+import { t } from '../../../shared/i18n'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
 import { DuoIcon, Icon } from './icons'
 import { UpdateEverything } from './UpdateEverything'
-import { summarize, useDesktopUpdate, useProviderUpdates } from '../lib/updates'
+import { remoteBehind, summarize, useDesktopUpdate, useProviderUpdates, useRemoteServers } from '../lib/updates'
 import { NewCrew } from './NewCrew'
 import { PluginPanels } from './PluginSurfaces'
 import { appKey } from '../lib/inEditor'
@@ -388,7 +390,7 @@ export function Sidebar() {
       details,
       edit,
       unread,
-      { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => apply(pinned ? unpin(layout, a.id) : pin(layout, a.id)) },
+      { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => { if (pinned && uiPrefs().confirmUnpin) void askConfirm({ title: t('Unpin {v0}?', { v0: a.name }), body: t('It leaves the pinned rows and goes back to the list.'), confirmLabel: t('Unpin') }).then((ok) => { if (ok) apply(unpin(layout, a.id)) }); else apply(pinned ? unpin(layout, a.id) : pin(layout, a.id)) } },
       {
         label: t('Crews'), icon: 'folder' as const, sub: [
           ...st.crews.map((c) => {
@@ -414,7 +416,7 @@ export function Sidebar() {
     const bots = allBots.filter((b) => !b.archived && !b.hidden)
     const home = lastBotId() ?? ownerId // "move back to tabs" lands in the Bot workspace last in front
     const gone = () => { removePin(p.id); unloadSite(p.id) }
-    const unpin: MenuItem = { label: t('Unpin (move back to tabs)'), icon: 'pin', onSelect: () => { if (home) sendPinned(p, home, select); else gone() } }
+    const unpin: MenuItem = { label: t('Unpin (move back to tabs)'), icon: 'pin', onSelect: () => { const go = () => { if (home) sendPinned(p, home, select); else gone() }; if (uiPrefs().confirmUnpin) void askConfirm({ title: t('Unpin this site?'), body: t('It moves back to the tabs.'), confirmLabel: t('Unpin') }).then((ok) => { if (ok) go() }); else go() } }
     const close: MenuItem = { label: t('Close'), icon: 'x', danger: true, onSelect: gone }
     return [
       { label: t('Open'), icon: 'globe', onSelect: () => openPin(p) },
@@ -496,7 +498,8 @@ export function Sidebar() {
   )
   const footerHidden = useFooterHidden()
   const [updating, setUpdating] = useState(false)
-  const upd = summarize(useDesktopUpdate(), useProviderUpdates().state)
+  const remote = useRemoteServers(settings?.plugins?.sshenv?.enabled === true)
+  const upd = summarize(useDesktopUpdate(), useProviderUpdates().state, remoteBehind(remote.state))
   const footerAll: { id: FooterLinkId; label: string; icon: 'pr' | 'issue' | 'usage'; open(): void }[] = [
     { id: 'prs', label: t('Pull requests'), icon: 'pr', open: () => { const id = ownerId; if (!id) return; setView('chat'); select(id); setTimeout(() => openItem({ kind: 'pulls', ref: 'all', botId: id, title: t('Pull requests') }, { beside: true }), 60) } },
     // Issues is its own package (P79): the link shows once that page registers its tab kind.
@@ -563,7 +566,7 @@ export function Sidebar() {
         {footer.map((l) => (
           <Tile key={l.id} label={l.label} active={false} row={{ name: l.label }} className="rail-nav-row" onClick={l.open} onContextMenu={(e) => { e.preventDefault(); setMenu({ kind: 'footer', id: l.id, x: e.clientX, y: e.clientY }) }}><DuoIcon name={l.icon} /></Tile>
         ))}
-        {upd.show && <Tile label={t('Update')} tip="Update Tabs and your coding CLIs" active={false} row={{ name: 'Update' }} className="rail-nav-row" onClick={() => setUpdating(true)}><DuoIcon name="update" /></Tile>}
+        {upd.show && <Tile label={t('Update')} tip="Update Tabs, your coding CLIs and your remote servers" active={false} row={{ name: 'Update' }} className="rail-nav-row" onClick={() => setUpdating(true)}><DuoIcon name="update" /></Tile>}
         <PluginPanels slot="rail-nav" />
       </div>
       {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : menu.kind === 'site' ? siteMenu(menu) : menu.kind === 'footer' ? [{ label: `Hide ${FOOTER_LINKS.find((l) => l.id === menu.id)?.label ?? 'link'}`, icon: 'x', onSelect: () => setFooterHidden(menu.id, true) }] : crewMenu(menu)} />}
@@ -579,7 +582,7 @@ export function Sidebar() {
         <NamePop anchor={renamingSite} label={t('Site name')} initial={pinLabel(pins.find((p) => p.id === renamingSite)!)} saveOnBlur onDone={() => setRenamingSite(null)} onSubmit={(n) => renamePin(renamingSite, n)} />
       )}
       {naming && <NewCrew preselect={naming} onClose={() => setNaming(null)} />}
-      {updating && <UpdateEverything onClose={() => setUpdating(false)} />}
+      {updating && <UpdateEverything onClose={() => { setUpdating(false); void remote.reload() }} />}
       {settingsId && <CrewSettings id={settingsId} onClose={() => setSettingsId(null)} />}
       {benchOpen && (
         <BenchPanel items={benchAgents} now={now} onClose={() => setBenchOpen(false)} onOpen={(a) => select(a.id)}

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, test, openBotChat } from '../fixtures'
+import { expect, test, openBotChat, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openLibraryFileFull } from '../library'
 
 const F = '```'
@@ -35,7 +35,7 @@ async function openBot(page: Page, name: string) {
   await openBotChat(page, name) // waits for this Bot's own composer (a Main chat is open already, #828)
 }
 async function send(page: Page, text: string) {
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(text)
   await box.press('Enter')
 }
@@ -68,7 +68,7 @@ test('fences highlight lazily with readable colours, plain where the rules say s
   await reply(page, env, 'hl-main', 'hl-main-ask', MAIN, async () => {
     await openBot(page, 'Bot 05')
     await send(page, 'hl-main-ask')
-    const md = page.locator('.assistant .md').filter({ hasText: 'HL-MAIN-DONE' }).first()
+    const md = page.locator(`${SHOWN_CHAT} .assistant .md`).filter({ hasText: 'HL-MAIN-DONE' }).first()
     await expect(md.locator('.hljs-keyword').first()).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('.md.streaming')).toHaveCount(0, { timeout: 15_000 })
     const blocks = md.locator('.codeblock')
@@ -121,7 +121,7 @@ test('a fence over 20000 characters stays plain while a small one highlights', a
   await reply(page, env, 'hl-big', 'hl-big-ask', BIG, async () => {
     await openBot(page, 'Bot 05')
     await send(page, 'hl-big-ask')
-    const md = page.locator('.assistant .md').filter({ hasText: 'HL-BIG-DONE' }).first()
+    const md = page.locator(`${SHOWN_CHAT} .assistant .md`).filter({ hasText: 'HL-BIG-DONE' }).first()
     // the small fence proves the chunk loaded, so the big one is plain by rule, not by timing
     await expect(md.locator('.codeblock').nth(1).locator('.hljs-keyword').first()).toBeVisible({ timeout: 30_000 })
     expect((await md.locator('.codeblock').first().locator('code').innerText()).length).toBeGreaterThan(20000)
@@ -135,7 +135,7 @@ test('every token class from all twelve grammars is readable', async ({ page, en
   await reply(page, env, 'hl-langs', 'hl-langs-ask', SAMPLES_REPLY, async () => {
     await openBot(page, 'Bot 05')
     await send(page, 'hl-langs-ask')
-    const md = page.locator('.assistant .md').filter({ hasText: 'HL-LANGS-DONE' }).first()
+    const md = page.locator(`${SHOWN_CHAT} .assistant .md`).filter({ hasText: 'HL-LANGS-DONE' }).first()
     await expect(md.locator('.hljs-keyword').first()).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('.md.streaming')).toHaveCount(0, { timeout: 15_000 })
     await expect(md.locator('.codeblock')).toHaveCount(Object.keys(SAMPLES).length)
@@ -143,7 +143,7 @@ test('every token class from all twelve grammars is readable', async ({ page, en
     console.log('SPANS', per.join(' '))
     for (const p of per) expect(Number(p.split(':')[1]), `${p} has tokens`).toBeGreaterThan(0)
     const seen = new Map<string, number>()
-    const rows = await page.evaluate(`(() => { const f = ${CONTRAST}; return [...document.querySelectorAll('.assistant .md .codeblock code span')].filter((s) => s.closest('.md').textContent.includes('HL-LANGS-DONE')).map((s) => ({ cls: s.className, ...f(s) })) })()`) as (C & { cls: string })[]
+    const rows = await page.evaluate(`(() => { const f = ${CONTRAST}; return [...document.querySelectorAll('.cs-chat .chat:not([hidden] *) .assistant .md .codeblock code span')].filter((s) => s.closest('.md').textContent.includes('HL-LANGS-DONE')).map((s) => ({ cls: s.className, ...f(s) })) })()`) as (C & { cls: string })[]
     for (const r of rows) { const k = `${r.cls} fg=rgb(${r.fg}) bg=rgb(${r.bg})`; if (!seen.has(k) || r.ratio < seen.get(k)!) seen.set(k, r.ratio) }
     for (const [k, v] of seen) console.log(`CLASS ${theme} ${k} ${v.toFixed(2)}`)
     expect(rows.length).toBeGreaterThan(30)

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 
 // The fake provider scripts one tool per prompt, so "a same-tool retry that succeeds".
 const ENTRIES = {
@@ -49,6 +49,6 @@ test('ask_owner on a reversible change at high autonomy: no failed step, no card
     const at = bodies.findIndex((b) => b.kind === 'tool_call' && b.name === 'ask_owner' && b.status === 'done' && b.output?.startsWith('Reversible and in scope'))
     return at >= 0 && bodies.slice(at + 1).some((b) => b.kind === 'assistant_text')
   }, { timeout: 30_000 }).toBe(true)
-  await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 30_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toHaveCount(0, { timeout: 30_000 })
   await expect(page.getByText('Archive these 14 emails?')).toHaveCount(0)
 })
