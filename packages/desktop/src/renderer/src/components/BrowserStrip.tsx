@@ -106,7 +106,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   const [mark, setMark] = useState<'before' | 'after' | null>(null) // the drop indicator: which edge the dragged tab would land on
   return (
     <div className={`bs-tab bot-scope${on ? ' on' : ''}${peer ? ' peer' : ''}`} style={botStyleOf(bot)} data-tab-id={item.id} data-fresh={fresh || undefined} data-drop={mark ?? undefined} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined} data-new={isNew || undefined}
-      onContextMenu={(e) => { e.preventDefault(); onMenu(e.currentTarget) }}
+      onContextMenu={(e) => { e.preventDefault(); onMenu(e.currentTarget) }} onDoubleClick={item.preview ? () => stageDispatch({ t: 'pin', id: item.id }) : undefined}
       draggable onDragStart={(e) => { e.dataTransfer.setData(BS_MIME, item.id); e.dataTransfer.setData(PAGE_MIME, item.id); if (item.kind === 'web') e.dataTransfer.setData(HAND_MIME, item.id); e.dataTransfer.effectAllowed = 'copyMove' }}
       onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; const r = e.currentTarget.getBoundingClientRect(); setMark(e.clientX > r.left + r.width / 2 ? 'after' : 'before') } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMark(null) }} onDragEnd={() => setMark(null)}
@@ -114,7 +114,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose() } }}>
       <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={tip} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
         <span className="bs-ico">{lv.crashed ? <span className="bs-sad" role="img" aria-label="Page crashed"><Icon name="warn" size={14} /></span> : lv.loading ? <span className="bs-spin" role="img" aria-label="Loading" /> : <TabGlyph item={item} bot={bot} size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
-        <span ref={labelEl} className="bs-title" data-fade={fade || undefined}>{label}</span>
+        <span ref={labelEl} className="bs-title" data-fade={fade || undefined} data-preview={item.preview || undefined}>{label}</span>
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button>
       {(lv.audible || lv.muted) && lv.mute && <button type="button" className="bs-aud" data-muted={lv.muted || undefined} aria-pressed={lv.muted} aria-label={lv.muted ? `Unmute ${title}` : `Mute ${title}`} title={lv.muted ? 'Unmute tab' : 'Mute tab'} onClick={lv.mute}><Icon name="speaker" size={12} /></button>}
@@ -282,6 +282,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onCloseMany }: { tab?
         </>}
         {mode && bots.some((b) => b.id !== tab.botId) && entry({ label: 'Send to…', run: () => setSub('send') })}
         {tab.kind === 'web' && !isFileRef(tab.ref) && webUrlOf(tab.ref) && !isPinned(tab.ref) && entry({ label: 'Pin to sidebar', run: () => { onClose(); if (!pinTab(tab)) toast('Could not pin this page') } })}
+        {tab.preview && entry({ label: 'Keep open', run: () => { onClose(); stageDispatch({ t: 'pin', id: tab.id }) } })}
         {tab.kind === 'web' && <>
           {entry({ label: 'Reload', run: () => { onClose(); emit('web-reload', { id: tab.id, hard: false }) } })}
           {entry({ label: 'Hard reload', run: () => { onClose(); emit('web-reload', { id: tab.id, hard: true }) } })}
