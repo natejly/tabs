@@ -383,6 +383,8 @@ export interface Settings {
   rerank: boolean
   /** Dev mode › Health: one inbox item a day when failures in the last 24 h reach `threshold`. Off by default. */
   healthDigest: HealthDigestSettings
+  /** Diagnostics > OpenTelemetry export: OTLP/HTTP endpoints (empty = that signal is not sent). Read at server start; environment variables win. */
+  telemetry: TelemetrySettings
   /** Usage page: price overrides, model aliases, model filter, history retention. */
   usageConfig: UsageConfig
   /** Owner-defined OpenAI-compatible providers. Written only by the owner (providers routes); keys live sealed, never here. */
@@ -396,6 +398,8 @@ export interface Settings {
 }
 export interface HealthDigestSettings { enabled: boolean; threshold: number }
 export const DEFAULT_HEALTH_DIGEST: HealthDigestSettings = { enabled: false, threshold: 5 }
+export interface TelemetrySettings { tracesUrl: string; metricsUrl: string; logsUrl: string }
+export const DEFAULT_TELEMETRY: TelemetrySettings = { tracesUrl: '', metricsUrl: '', logsUrl: '' }
 /** Usage page settings: price overrides (USD per 1M tokens), alias model ids merged into another model's totals, a model include/exclude filter, and how long the per-call ledger is kept. */
 export interface UsagePriceOverride { in: number; out: number; cacheRead?: number; cacheWrite?: number }
 export interface UsageConfig {
@@ -722,6 +726,7 @@ export const DEFAULT_SETTINGS: Settings = {
   planOnly: false,
   rerank: false,
   healthDigest: DEFAULT_HEALTH_DIGEST,
+  telemetry: DEFAULT_TELEMETRY,
   usageConfig: DEFAULT_USAGE_CONFIG,
   customProviders: [],
   modelOverrides: {},
@@ -2048,6 +2053,7 @@ export interface PressureIssue { kind: PressureKind; level: 'warn' | 'critical';
 export interface HeavyAgent { sessionId: string; title: string; pid: number; rssMb: number; cpu: number; /** Another computer's agent: it is stopped through that computer's daemon. */ machineId?: string }
 export interface MachinePressure { machineId: string; label: string; local: boolean; issues: PressureIssue[]; heaviest: HeavyAgent[]; memFreePct: number; diskFreeGb: number; cpuLoad: number; at: number }
 export interface HostPressure { machines: MachinePressure[]; /** Another computer that is online and not in trouble: where Move can send a heavy session. */ roomy: { machineId: string; label: string }[] }
+export interface HostSignals { onBattery: boolean; thermal: 'unknown' | 'nominal' | 'fair' | 'serious' | 'critical'; idle: 'active' | 'idle' | 'locked' | 'unknown'; speedLimit?: number; lowPower?: boolean; metrics: { type: string; name?: string; pid: number; cpu: number; rssMb: number }[] }
 export const UC_HEARTBEAT_MS = 10_000
 export const UC_SAFETY_POLL_MS = 15_000
 export const MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -2519,6 +2525,8 @@ export interface DesktopApi {
   onOfficeChanged(cb: (e: { id: string; size: number }) => void): () => void
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
   revealPath(file: string): Promise<boolean>
+  /** Diagnostics > Resource monitor: power source, Low Power Mode, idle, thermal state, CPU speed limit and Electron's own process metrics. Desktop only. */
+  hostSignals(): Promise<HostSignals>
   /** Start an OS drag of a file (Finder, another app); false when it is not an existing absolute file. Desktop only. */
   startFileDrag(file: string): Promise<boolean>
   /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
