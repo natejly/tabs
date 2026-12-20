@@ -13,3 +13,28 @@ export function authTitle(a: { host: string; isProxy: boolean; realm?: string })
   const who = a.isProxy ? `The proxy ${a.host}` : a.host
   return `${who} requires a username and password${a.realm ? ` (${a.realm})` : ''}`
 }
+
+/** The heading Chrome puts on a page's alert, confirm and prompt: "<origin> says". Falls back to the page itself for an address with no origin. */
+export function dialogHeading(url: string): string {
+  try { const o = new URL(url).origin; return `${o === 'null' ? 'This page' : o.replace(/^https?:\/\//, '')} says` } catch { return 'This page says' }
+}
+
+/**
+ * "Prevent this page from creating additional dialogs": the box shows from the second dialog within `windowMs` of the last one; once ticked every later
+ * alert, confirm and prompt on the page is dismissed without showing, until the page navigates (`reset`).
+ */
+export function makeDialogGuard(now: () => number = Date.now, windowMs = 10_000) {
+  let last = 0, off = false
+  return {
+    /** Call for each dialog the page opens: `hide` means drop it unseen, `offer` means show the prevent-more box with it. */
+    open(): { hide: boolean; offer: boolean } { const t = now(), offer = !off && last > 0 && t - last < windowMs; last = t; return { hide: off, offer } },
+    suppress(): void { off = true },
+    reset(): void { off = false; last = 0 },
+  }
+}
+
+/** One line of the HTTP sign-in a Bot's page asked for and nobody answered (a Bot never signs in itself), for the status the Bot reads. */
+export function authStatus(a: { host: string; isProxy: boolean; realm?: string }): string {
+  const clip = (x: string) => x.replace(/\s+/g, ' ').trim().slice(0, 120)
+  return `${a.isProxy ? 'proxy ' : ''}${clip(a.host)} asked for a username and password${a.realm ? ` (${clip(a.realm)})` : ''}; the owner signs in, you cannot`
+}
