@@ -262,6 +262,12 @@ export interface Settings {
   codeIdleCompaction: 'never' | 'on-return' | 'before-expiry'
   /** How the coding model chip shows the effort: its name or level bars. */
   codeEffortDisplay: 'label' | 'bars'
+  /** Terminal text size in pixels, 8 to 20. */
+  terminalFontSize: number
+  /** Ask before closing a terminal that may still be running something. */
+  terminalConfirmClose: boolean
+  /** Screen-reader mode of the terminal: xterm announces the visible rows, the current line and the caret. */
+  terminalScreenReader: boolean
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
   /** One-knob preset for approvalModes + assistant.decide. PUTting a different level applies it (see `autonomyPatch`); the same level is a no-op. */
@@ -570,6 +576,9 @@ export const DEFAULT_SETTINGS: Settings = {
   codeAutoCompact: 0,
   codeIdleCompaction: 'never',
   codeEffortDisplay: 'label',
+  terminalFontSize: 12,
+  terminalConfirmClose: true,
+  terminalScreenReader: false,
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   autonomy: 'high',
@@ -1715,11 +1724,13 @@ export interface SseChannelMap {
   settings: Settings
   /** A coding session reached a state worth a notification (codeNote.ts): one per change, gated by Settings → Coding. */
   codenote: CodeNote
+  /** A coding session's branch state changed (commits ahead/behind origin, changed files): the Details panel re-reads git. Transient. */
+  codegit: { sessionId: string; branch: string; ahead: number; behind: number; dirty: number }
   /** Transient (never stored): a passing status line (noticeClass.ts) the desktop shows as a toast instead of a chat row. */
   notice: NoticeEvent
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'notice']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'codegit', 'notice']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -2744,6 +2755,8 @@ export interface CodeConfig {
   autoCleanup?: boolean
   /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
   autoPull?: boolean
+  /** Minutes between background fetches of each open session's folder (so "behind" stays fresh): 1, 5 (default), 15, 30, 60, or 0 for never. */
+  fetchMinutes?: number
   /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */
   commitStyle?: 'repo' | 'conventional'
   /** Extra writing instructions for those messages (max 500 characters). */
