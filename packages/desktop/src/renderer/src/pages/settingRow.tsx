@@ -1,5 +1,8 @@
-import { settingsEntry } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS, defaultsDiff, resetPatch, settingsEntry } from '@boathouse/protocol'
 import { useId, type ReactNode } from 'react'
+import { notifyError, useAppOptional } from '../context'
+import { Icon } from '../components/icons'
+import { Tip } from '../ui'
 
 /** One settings row: label and at most one sentence on the left, control on the right. */
 export function SettingRow({ label, desc, block, setting, children }: {
@@ -12,12 +15,20 @@ export function SettingRow({ label, desc, block, setting, children }: {
   children?: ReactNode | ((id: string) => ReactNode)
 }) {
   const id = useId()
+  const app = useAppOptional()
+  const entry = setting ? settingsEntry(setting) : undefined
+  // Reset to default: only while the value differs, and only for a row with a settings key and a known default (defaultsDiff decides).
+  const changed = !!app && !!entry && defaultsDiff(app.settings, DEFAULT_SETTINGS, { entries: [entry] }).length > 0
+  const reset = () => app!.patchSettings(resetPatch([entry!], app!.settings, DEFAULT_SETTINGS) as never).catch(notifyError)
   const descId = `${id}-desc`
   const fn = typeof children === 'function'
   return (
     <div className={block ? 'set-row block' : 'set-row'} data-setting={setting}>
       <div className="set-row-copy">
-        {fn ? <label className="set-row-label" htmlFor={id}>{label}</label> : <span className="set-row-label">{label}</span>}
+        <span className="set-row-title">
+          {fn ? <label className="set-row-label" htmlFor={id}>{label}</label> : <span className="set-row-label">{label}</span>}
+          {changed && <Tip label="Reset to default"><button type="button" className="set-reset" aria-label={`Reset ${label} to default`} onClick={() => void reset()}><Icon name="undo" size={12} /></button></Tip>}
+        </span>
         {desc ? <span className="set-row-desc" id={descId}>{desc}</span> : null}
       </div>
       {children != null && <div className="set-row-control" {...(desc ? { role: 'group', 'aria-describedby': descId } : {})}>{fn ? children(id) : children}</div>}

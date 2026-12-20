@@ -274,6 +274,12 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const before = c.req.query('before')
     return c.json({ entries: ctx.tx.page(id, before ? Number(before) : undefined, Number(c.req.query('limit')) || 100, c.req.query('sessionId') || undefined) })
   })
+  app.get('/api/agents/:id/transcript/find', (c) => {
+    const id = c.req.param('id'), sessionId = c.req.query('sessionId')
+    if (!ctx.agents.get(id) && !ctx.plugins.threadDriver(id)) throw new HttpError(404, 'No such agent')
+    if (!sessionId) throw new HttpError(400, 'sessionId is required')
+    return c.json({ matches: ctx.tx.find(id, sessionId, (c.req.query('q') ?? '').slice(0, 200)) })
+  })
   app.get('/api/agents/:id/context', async (c) => {
     const a = ctx.agents.get(c.req.param('id'))
     if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
