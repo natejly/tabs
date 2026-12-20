@@ -262,6 +262,12 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.notify-toast', 'Toast instead of a banner while Tabs is in front', 'connections', { g: 'detail', cond: true, kw: ['in-app', 'toast', 'banner', 'focus', 'coding'] }),
   e('coding.row-layout', 'Session rows', 'connections', { g: 'detail', cond: true, kw: ['sidebar', 'row', 'layout', 'branch', 'pull request', 'provider', 'project', 'coding'] }),
   e('coding.report-to', 'When a coding session you started finishes', 'connections', { g: 'detail', cond: true, kw: ['report', 'tell the bot', 'finished', 'chat', 'notice', 'coding'] }),
+  e('coding.diff-layout', 'Diff layout', 'connections', { g: 'detail', cond: true, kw: ['diff','split','side by side','stacked', 'coding', 'review'] }),
+  e('coding.diff-wrap', 'Wrap long lines in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','wrap','long lines', 'coding', 'review'] }),
+  e('coding.diff-whitespace', 'Hide whitespace changes in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','whitespace','indent','-w', 'coding', 'review'] }),
+  e('coding.diff-context', 'Lines around each change', 'connections', { g: 'detail', cond: true, kw: ['diff','context','unchanged lines', 'coding', 'review'] }),
+  e('coding.diff-hide-tests', 'Hide test files in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','tests','spec', 'coding', 'review'] }),
+  e('coding.diff-colorblind', 'Colour-blind colours in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','colour blind','color blind','accessibility','red green', 'coding', 'review'] }),
   e('coding.global-setup', 'Use my global Claude Code setup', 'connections', { g: 'detail', cond: true, kw: ['claude', 'mcp', 'hooks', 'plugins', 'claude.md', 'user settings', 'serena', 'coding'] }),
 ]
 
