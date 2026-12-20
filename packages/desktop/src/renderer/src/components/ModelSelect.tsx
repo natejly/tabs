@@ -43,7 +43,7 @@ export function groupModels(list: ProviderInfo[], price = false): { label: strin
     if (p.id === 'local' && !p.connected) continue
     for (const m of p.models) {
       if (m.pays === 'plan') continue
-      take(m.id, m.label, p.id === 'cursor' || p.id === 'grok' ? p.id : p.id === 'local' || m.pays === 'local' ? 'local' : 'key', m.price)
+      take(m.id, m.label, p.id === 'cursor' ? 'cursor' : p.id === 'grok' ? 'grok' : p.id === 'local' || m.pays === 'local' ? 'local' : 'key', m.price)
     }
   }
   return (['plan', 'claude', 'cursor', 'grok', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))

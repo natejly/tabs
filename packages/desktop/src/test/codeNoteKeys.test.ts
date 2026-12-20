@@ -24,11 +24,12 @@ test('every tab key is a chord with Shift or Alt on top of Mod (or a bare slash 
   assert.equal(codeKey(k({ key: 'Enter', code: 'Enter' }), true), null)
 })
 
-test('no clash with the app: ⌘T ⌘W ⌘B ⌘I ⌘L ⌘N ⌘D ⌘J ⌘F ⌘. ⌘[ ⌘] ⌘\\ ⌘⇧T ⌘⇧E ⌘⇧N ⌘⇧M ⌘⇧P ⌘⇧B ⌘⇧\\ ⌘⌥B ⌘⌥↑ ⌘⌥↓ Ctrl+Tab are not tab keys', () => {
+test('no clash with the app: ⌘T ⌘W ⌘B ⌘I ⌘L ⌘N ⌘D ⌘J ⌘F ⌘. ⌘[ ⌘] ⌘\\ ⌘⇧T ⌘⇧E ⌘⇧N ⌘⇧M ⌘⇧P ⌘⇧B ⌘⇧\\ ⌘⌥↑ ⌘⌥↓ Ctrl+Tab are not tab keys', () => {
   const plain: [string, string][] = [['t', 'KeyT'], ['w', 'KeyW'], ['b', 'KeyB'], ['i', 'KeyI'], ['l', 'KeyL'], ['n', 'KeyN'], ['d', 'KeyD'], ['f', 'KeyF'], ['.', 'Period'], ['[', 'BracketLeft'], [']', 'BracketRight'], ['\\', 'Backslash']]
   for (const [key, code] of plain) assert.equal(codeKey(k({ metaKey: true, key, code }), true), null, `⌘${key}`)
   for (const [key, code] of [['T', 'KeyT'], ['E', 'KeyE'], ['N', 'KeyN'], ['M', 'KeyM'], ['P', 'KeyP'], ['B', 'KeyB'], ['|', 'Backslash']]) assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key, code }), true), null, `⌘⇧${key}`)
-  for (const [key, code] of [['b', 'KeyB'], ['ArrowUp', 'ArrowUp'], ['ArrowDown', 'ArrowDown']]) assert.equal(codeKey(k({ metaKey: true, altKey: true, key, code }), true), null, `⌘⌥${key}`)
+  for (const [key, code] of [['ArrowUp', 'ArrowUp'], ['ArrowDown', 'ArrowDown']]) assert.equal(codeKey(k({ metaKey: true, altKey: true, key, code }), true), null, `⌘⌥${key}`)
+  assert.equal(codeKey(k({ metaKey: true, altKey: true, key: 'b', code: 'KeyB' }), true), 'branch', '⌘⌥B left the app (webGuard) and is the session tab\'s branch picker (P10)')
   assert.equal(codeKey(k({ ctrlKey: true, key: 'Tab', code: 'Tab' }), true), null)
   assert.equal(codeKey(k({ metaKey: true, altKey: true, shiftKey: true, key: '.', code: 'Period' }), true), null, 'stop all')
   const labels = CODE_KEYS.map((c) => c.keys(true))

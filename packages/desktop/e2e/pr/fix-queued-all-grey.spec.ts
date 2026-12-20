@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import { devOn } from '../devMode'
 import { openNewTab, openSessions } from '../stage'
 
@@ -117,15 +117,15 @@ test.describe('Bot chat', () => {
     await devOn(page) // Alt+Enter queues; Enter steers
     await openBotChat(page, 'Bot 11')
     const box = page.getByRole('textbox', { name: 'Message' })
-    const user = (t: string) => page.locator('.bubble.user', { hasText: t }).last()
+    const user = (t: string) => page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: t }).last()
     for (const t of ['qag plain one', 'qag plain two']) { await box.fill(t); await box.press('Enter'); await expect(page.getByText(t)).toHaveCount(2) } // two answered exchanges above
     await box.fill('qag slow calendar'); await box.press('Enter')
     await box.fill('qag the queued one'); await box.press('Alt+Enter')
     await expect(user('qag the queued one')).toHaveClass(/queued/)
     const check = async () => {
-      await expect(page.locator('.bubble.user.queued')).toHaveCount(1)
+      await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`)).toHaveCount(1)
       for (const t of ['qag plain one', 'qag plain two', 'qag slow calendar']) await expect(user(t)).not.toHaveClass(/queued/)
-      await expect.poll(() => page.locator('.bubble').evaluateAll((els) => els.filter((e) => !e.classList.contains('queued') && getComputedStyle(e).opacity !== '1').map((e) => getComputedStyle(e).opacity + ' ' + e.className + ' ' + (e.textContent ?? '').slice(0, 30)))).toEqual([])
+      await expect.poll(() => page.locator(`${SHOWN_CHAT} .bubble`).evaluateAll((els) => els.filter((e) => !e.classList.contains('queued') && getComputedStyle(e).opacity !== '1').map((e) => getComputedStyle(e).opacity + ' ' + e.className + ' ' + (e.textContent ?? '').slice(0, 30)))).toEqual([])
       expect(await faded(page.locator('.chat-stage').first()), 'no reply, container or composer is faded').toEqual([])
     }
     await check()
@@ -136,6 +136,6 @@ test.describe('Bot chat', () => {
     await page.screenshot({ path: `${SHOTS}/chat-reloaded-${TAG}-${theme}.png` })
     await check() // the mute is the server's flag on that entry, not client memory
     await expect(page.getByText('qag slow reply finished')).toBeVisible({ timeout: 60_000 })
-    await expect(page.locator('.bubble.user.queued')).toHaveCount(0, { timeout: 60_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`)).toHaveCount(0, { timeout: 60_000 })
   })
 })

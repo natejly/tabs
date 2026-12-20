@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 // Google's transcript rows come from plugins/google via the plugin registry: the event card stays a card, the email widget a tool line.
 test('google.event renders its card and google.email stays hidden in simple chat', async ({ page, env }) => {
@@ -20,6 +20,6 @@ test('google.event renders its card and google.email stays hidden in simple chat
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await expect(page.locator('.wg-card').first()).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .wg-card`).first()).toBeVisible()
   await expect(page.getByText('fallback google.email')).toHaveCount(0)
 })

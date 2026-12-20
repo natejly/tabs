@@ -85,7 +85,8 @@ interface Webview extends HTMLElement {
   loadURL(url: string): Promise<void>
   executeJavaScript(code: string): Promise<unknown>
   findInPage(text: string, o?: { forward?: boolean; findNext?: true }): number
-  stopFindInPage(a: 'clearSelection'): void
+  stopFindInPage(a: 'clearSelection' | 'keepSelection'): void
+  isAudioMuted(): boolean; setAudioMuted(muted: boolean): void
   focus(): void
 }
 
@@ -583,6 +584,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     },
     inspect: () => { try { (wv.current as unknown as { openDevTools(): void } | null)?.openDevTools() } catch { /* not ready */ } },
     importLogins: () => setImporting(true),
+    settings: () => navigate('settings:general'), // Settings > General > Tabs browser
     print: () => { try { (wv.current as unknown as { print(): void } | null)?.print() } catch { /* not ready */ } },
     hardReload: () => { try { (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() } catch { /* not ready */ } },
     clearCookies: () => { let o = ''; try { o = new URL(url).origin } catch { /* no address */ } if (o) void window.desktop.web?.clearSiteData(o, profileOfTab(tab.ref)).then(() => toast(t('Cleared cookies and site data for this site'))).catch(() => toast(t('Could not clear the site data'))) },
@@ -656,7 +658,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => registerWebNav(tab.id, go), [tab.id, go])
   const permPrompt = perm ? (
     <div className="web-perm-bar" role="alertdialog" aria-label={t('Site permission')}>
-      <span className="web-perm-t">{t('{origin} wants to {what}.', { origin: permOrigin(perm.origin), what: wantsText(perm.kinds) })} <span className="hint">{t('Remembered for this site; change it in {browser}.', { browser: SETTINGS_PATHS.browser })}</span></span>
+      <span className="web-perm-t">{permOrigin(perm.origin)} {t('wants to {what}.', { what: wantsText(perm.kinds) })} <span className="hint">{t('Remembered for this site; change it in {browser}.', { browser: SETTINGS_PATHS.browser })}</span></span>
       <span className="web-perm-act">
         <button type="button" className="btn sm primary" disabled={!armed} onClick={() => answerPerm(true)}>{t('Allow')}</button>
         <Button size="sm" disabled={!armed} onClick={() => answerPerm('once')}>{t('Allow this time')}</Button>

@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { bubblesOn } from '../bubbles'
-import { boxOf, expect, inside, openBotChat, test, viewport } from '../fixtures'
+import { boxOf, expect, inside, openBotChat, test, viewport, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openLibraryFile } from '../library'
 import { openStagePanel, toggleFull } from '../stage'
 
@@ -46,11 +46,11 @@ const openBot = openBotChat // waits for this Bot's own composer: a Main chat is
 
 /** Send `m1-<key>` and return the finished reply bubble (found by its marker word). */
 async function ask(page: Page, key: string): Promise<Locator> {
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(`m1-${key}`)
   // Enter right after the previous turn settles can be swallowed while the composer is still busy: retry until the draft is taken
   for (let i = 0; i < 20; i++) { await box.press('Enter'); await page.waitForTimeout(400); if ((await box.inputValue()) === '') break }
-  const a = page.locator('.assistant').filter({ hasText: key.toUpperCase() }).last()
+  const a = page.locator(`${SHOWN_CHAT} .assistant`).filter({ hasText: key.toUpperCase() }).last()
   await expect(a).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.md.streaming')).toHaveCount(0, { timeout: 15_000 })
   return a
@@ -145,7 +145,7 @@ test('replies fill the column; fences and paragraphs inside use the full width, 
     const meas = (a: Locator) => a.evaluate((el) => {
       const r = (e: Element | null) => (e ? e.getBoundingClientRect() : null)
       const cs = getComputedStyle(el)
-      return { bub: r(el)!.toJSON(), col: r(document.querySelector('.transcript-col'))!.toJSON(), composer: r(document.querySelector('.composer'))!.toJSON(),
+      return { bub: r(el)!.toJSON(), col: r(document.querySelector('.cs-chat .chat:not([hidden] *) .transcript-col'))!.toJSON(), composer: r(document.querySelector('.cs-chat .chat:not([hidden] *) .composer'))!.toJSON(),
         fence: r(el.querySelector('.codeblock'))?.toJSON(), p: r(el.querySelector('.md > p'))?.toJSON(), padX: parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth) }
     })
     const long = await ask(page, 'longfence')
@@ -196,7 +196,7 @@ test('long cells wrap, wide tables and long fences scroll with a visible scrollb
       expect(f.sw, `@${s.w} long fence scrolls`).toBeGreaterThan(f.cw)
       // nested fences (inside <details> and a list) overflow inside themselves, not the page
       const nest = await ask(page, 'nested')
-      const n = await nest.evaluate((el) => ({ bub: el.getBoundingClientRect().right, col: document.querySelector('.transcript-col')!.getBoundingClientRect().right, tr: document.querySelector('.transcript')!.scrollWidth - document.querySelector('.transcript')!.clientWidth, fences: [...el.querySelectorAll('.codeblock')].map((c) => c.getBoundingClientRect().right) }))
+      const n = await nest.evaluate((el) => ({ bub: el.getBoundingClientRect().right, col: document.querySelector('.cs-chat .chat:not([hidden] *) .transcript-col')!.getBoundingClientRect().right, tr: document.querySelector('.cs-chat .chat:not([hidden] *) .transcript')!.scrollWidth - document.querySelector('.cs-chat .chat:not([hidden] *) .transcript')!.clientWidth, fences: [...el.querySelectorAll('.codeblock')].map((c) => c.getBoundingClientRect().right) }))
       expect(n.tr, `@${s.w} nested fences do not widen the transcript`).toBe(0)
       for (const r of n.fences) expect(r, `@${s.w} nested fence right ${r} within bubble ${n.bub}`).toBeLessThanOrEqual(n.bub + 1)
     }
@@ -239,7 +239,7 @@ test('hover toolbar and More menu stay in the window and the transcript never sc
           const vp = await viewport(page)
           const tools = bar.locator('.reaction-tools')
           expect(inside(await boxOf(tools), vp, 0), `${label} @${s.w} panel=${panel}: toolbar inside window`).toBe(true)
-          const hit = await bar.getByRole("button", { name: "More actions" }).evaluate((b) => { const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const pane = document.querySelector('aside.stage')?.getBoundingClientRect(); return { ok: !!e && b.contains(e), at: e ? e.className || e.tagName : null, x: r.left, paneLeft: pane ? pane.left : null, trRight: document.querySelector('.transcript')!.getBoundingClientRect().right } })
+          const hit = await bar.getByRole("button", { name: "More actions" }).evaluate((b) => { const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const pane = document.querySelector('aside.stage')?.getBoundingClientRect(); return { ok: !!e && b.contains(e), at: e ? e.className || e.tagName : null, x: r.left, paneLeft: pane ? pane.left : null, trRight: document.querySelector('.cs-chat .chat:not([hidden] *) .transcript')!.getBoundingClientRect().right } })
           if (!hit.ok && panel && hit.paneLeft !== null && hit.paneLeft < hit.trRight) { // the Bot panel overlays the chat at this width, so text is covered too: nothing to hover
             test.info().annotations.push({ type: 'panel-overlays-chat', description: `${label} @${s.w}: pane left ${hit.paneLeft} < transcript right ${hit.trRight}` })
             await page.mouse.move(2, 2)
@@ -259,7 +259,7 @@ test('hover toolbar and More menu stay in the window and the transcript never sc
             expect(sv.ws).toBe('nowrap')
             if (s.w === 1280 && !panel) await shot(page, 'toolbar-menu', theme)
           } else await expect(save, 'a one-line reply has no Save to Files').toHaveCount(0)
-          const over = await page.evaluate(() => { const t = document.querySelector('.transcript')!; return t.scrollWidth - t.clientWidth })
+          const over = await page.evaluate(() => { const t = document.querySelector('.cs-chat .chat:not([hidden] *) .transcript')!; return t.scrollWidth - t.clientWidth })
           expect(over, `${label} @${s.w} panel=${panel}: transcript horizontal overflow`).toBe(0)
           await page.keyboard.press('Escape')
           await page.mouse.move(2, 2)
@@ -291,7 +291,7 @@ test('the toolbar over a neighbouring bubble is opaque, and the first message ke
     expect(inside(tb, await viewport(page), 0), 'toolbar inside window').toBe(true)
     // first message: the transcript's top padding must hold half the toolbar
     const first = await page.evaluate(() => {
-      const t = document.querySelector('.transcript')!
+      const t = document.querySelector('.cs-chat .chat:not([hidden] *) .transcript')!
       t.scrollTop = 0
       const f = t.querySelector('.bub')!.getBoundingClientRect()
       return { room: f.top - t.getBoundingClientRect().top }
@@ -339,13 +339,13 @@ test('shared .md: file viewer (beside chat and expanded), crew chat, full-width 
 
     // crew chat
     await openBot(page, 'Crew')
-    const box = page.locator('.composer textarea')
+    const box = shownChat(page).box
     await box.fill('m1-longcell')
     await box.press('Enter')
-    const cr = page.locator('.assistant').filter({ hasText: 'LONGCELL' }).first()
+    const cr = page.locator(`${SHOWN_CHAT} .assistant`).filter({ hasText: 'LONGCELL' }).first()
     await expect(cr).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('.md.streaming')).toHaveCount(0, { timeout: 15_000 })
-    const c = await cr.evaluate((el) => ({ b: el.getBoundingClientRect().right, col: document.querySelector('.transcript-col')!.getBoundingClientRect().right, sw: el.querySelector('.md-table')!.scrollWidth - el.querySelector('.md-table')!.clientWidth, tr: document.querySelector('.transcript')!.scrollWidth - document.querySelector('.transcript')!.clientWidth }))
+    const c = await cr.evaluate((el) => ({ b: el.getBoundingClientRect().right, col: document.querySelector('.cs-chat .chat:not([hidden] *) .transcript-col')!.getBoundingClientRect().right, sw: el.querySelector('.md-table')!.scrollWidth - el.querySelector('.md-table')!.clientWidth, tr: document.querySelector('.cs-chat .chat:not([hidden] *) .transcript')!.scrollWidth - document.querySelector('.cs-chat .chat:not([hidden] *) .transcript')!.clientWidth }))
     expect(c.b, 'crew reply inside the column').toBeLessThanOrEqual(c.col + 1)
     expect(c.sw, 'crew table wraps').toBe(0)
     expect(c.tr, 'crew transcript has no horizontal overflow').toBe(0)
@@ -357,7 +357,7 @@ test('shared .md: file viewer (beside chat and expanded), crew chat, full-width 
     await openBot(page, 'Bot 19')
     for (const k of ['headlang', 'longcell']) {
       const a = await ask(page, k)
-      await expect(page.locator('.transcript:not(.bubbles)')).toBeVisible()
+      await expect(page.locator(`${SHOWN_CHAT} .transcript:not(.bubbles)`)).toBeVisible()
       if (k === 'headlang') {
         const g = await a.evaluate((el) => { const hd = el.querySelector('.codeblock-head')!.getBoundingClientRect(), l = el.querySelector('.codeblock-lang')!.getBoundingClientRect(), s = [...el.querySelectorAll('.codeblock-head button')].find((b) => b.textContent?.trim() === 'Save')!.getBoundingClientRect(), cp = el.querySelector('button[aria-label="Copy code"]')!.getBoundingClientRect(); return { l: l.left - hd.left, gap: cp.left - s.right, r: hd.right - cp.right } })
         expect(g.l, 'full-width: language at the left').toBeLessThanOrEqual(16)

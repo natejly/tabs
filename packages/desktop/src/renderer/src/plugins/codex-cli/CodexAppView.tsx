@@ -33,7 +33,7 @@ function SignIn({ onDone }: { onDone(): void }) {
       {waiting && !login.url && <Skeleton lines={1} />}
       {waiting && login.url && (
         <div className="stack gap-2" role="group" aria-label={t('Codex sign-in')}>
-          <span>{rich('1. Open <a>{host}</a> and sign in.', { a: (c) => <ExtLink href={login.url}>{c}</ExtLink> }, { host: new URL(login.url).host })}</span>
+          <span>{rich('1. Open <a>{host}</a> and sign in.', { a: (c) => <ExtLink href={login.url ?? ''}>{c}</ExtLink> }, { host: new URL(login.url).host })}</span>
           <span>{rich('2. Enter this code: <c>{code}</c>', { c: (x) => <strong data-codex-code>{x}</strong> }, { code: login.code })}</span>
           <div className="row gap"><span className="hint grow">{t('Waiting for you to finish. Codex keeps the login itself; Tabs never sees it.')}</span><Button size="sm" onClick={() => void cancel()}>{t('Cancel')}</Button></div>
         </div>

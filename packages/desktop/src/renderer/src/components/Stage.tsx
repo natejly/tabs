@@ -289,7 +289,7 @@ export function ChatStage() {
       }
       const noBm = (e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor], .xterm')
       if (!modal && !e.defaultPrevented && !noBm && mod) { // Chrome's bookmark keys: ⌘D this page, ⌘⇧D every page, ⌘⌥B the manager
-        if (!e.altKey && isKeyLetter(e, 'd')) { eat(); if (!e.repeat) emit('bookmarks', { act: e.shiftKey ? 'all' : 'star-front' }); return }
+        if (!e.altKey && isKeyLetter(e, 'd') && !(e.shiftKey && /^code(view)?$/.test(s.items.find((i) => i.id === s.current)?.kind ?? ''))) { eat(); if (!e.repeat) emit('bookmarks', { act: e.shiftKey ? 'all' : 'star-front' }); return }
         if (e.altKey && !e.shiftKey && e.code === 'KeyB' && !/^code(view)?$/.test(s.items.find((i) => i.id === s.current)?.kind ?? '')) { // a coding session tab keeps ⌘⌥B for Switch branch; the Bookmarks menu opens the manager there
           eat(); if (!e.repeat) emit('bookmarks', { act: 'manager' }); return }
       }
@@ -428,7 +428,7 @@ export function ChatStage() {
       <div className="cs-body">
         <section className={`cs-chat${chatOver ? ' over' : ''}${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}${strip && expanded ? ' expanded' : ''}`} hidden={chatHidden} aria-label={t('Chat')} style={strip && expanded ? { width: side.w } : undefined}>
           <div className="cs-chat-in" ref={winRef} {...(strip && !drawer ? { inert: '' } : {})} style={strip && !expanded ? box.style : undefined} data-moved={strip && !expanded && box.moved ? '' : undefined}>
-            {chat}{botChats}
+            <ViewActive.Provider value={vis && !chatHidden && !(strip && !drawer)}>{chat}{botChats}</ViewActive.Provider>{/* narrow-with-Stage or the Full strip hides the chat by layout: its composer must not take prefill, focus or drops either */}
             {strip && <div className="cr-h cr-l" data-testid="chat-resize-l" {...(expanded ? side.grab : box.grab({ l: true }))} />}
             {strip && ( // the window's header: drag it anywhere (not docked), Close folds it into the edge tab, Expand gives the chat the whole window (Chat only)
               <div className="cs-win-h" data-testid="chat-drag" {...(expanded ? {} : box.drag)}>

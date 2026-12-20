@@ -208,10 +208,14 @@ export interface Settings {
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
   glassOpacity: number
+  /** Text and border contrast, 50-200 percent (100 = the theme as designed). Works with Liquid Glass on or off. */
+  contrast: number
   /** Panel animations: how long the sidebar and Stage take to slide in or out, 0..400 ms (200 = default). Reduced motion still wins. */
   panelAnimation: number
   /** Voice page: transcribe while recording so the text is ready sooner. */
   voiceStreaming: boolean
+  /** Voice page: live call transcription over the server's realtime socket (OpenAI gpt-live-transcribe). Off by default and unverified: Tabs stores no OpenAI key to test it with. Apple on-device speech stays the phone's default. */
+  voiceLive: boolean
   /** Voice page: where local speech recognition runs. `auto` uses the GPU and falls back to the CPU after one GPU error. */
   voiceDevice: VoiceDevice
   /** Voice page: how long the speech model stays in memory while idle. */
@@ -261,6 +265,10 @@ export interface Settings {
   codeWordWrap: boolean
   /** Ask before deleting a Bot or a crew from the sidebar menu. */
   confirmDelete: boolean
+  /** Ask before a pinned Bot, site or coding session is unpinned (T3: off). */
+  confirmUnpin: boolean
+  /** Ask before a coding session is settled (archived) (T3: off). */
+  confirmArchive: boolean
   /** Mark a development or nightly build: the window artwork, a version pill, or nothing. */
   envBadge: 'pill' | 'artwork' | 'none'
   /** One side-panel width for every Bot, instead of one per Bot. */
@@ -279,6 +287,10 @@ export interface Settings {
   autoUpdateProviders: boolean
   /** Cmd+Q needs a hold or a double press (Chrome's Warn Before Quitting). */
   warnBeforeQuit: boolean
+  /** With the switch above on: `hold` = hold Cmd+Q or press it twice (today's behaviour), `double` = press it twice only. */
+  quitMode: 'hold' | 'double'
+  /** Seconds between reads of the Mac's power state (battery, Low Power Mode, screen lock) that background work follows. */
+  powerCheckSeconds: 15 | 30 | 60 | 120 | 300
   /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery; performance ignores battery. */
   powerProfile: 'balanced' | 'performance' | 'battery'
   /** Pause background indexing while the screen is locked. */
@@ -683,8 +695,10 @@ export const DEFAULT_SETTINGS: Settings = {
   customThemes: [],
   liquidGlass: true,
   glassOpacity: 80,
+  contrast: 100,
   panelAnimation: 200,
   voiceStreaming: true,
+  voiceLive: false,
   voiceDevice: 'auto',
   voiceIdleUnload: '10m',
   voiceLanguage: 'auto',
@@ -713,6 +727,8 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSmoothing: true,
   codeWordWrap: false,
   confirmDelete: true,
+  confirmUnpin: false,
+  confirmArchive: false,
   envBadge: 'pill',
   sharedPanelWidth: false,
   keepComposerContext: false,
@@ -722,10 +738,12 @@ export const DEFAULT_SETTINGS: Settings = {
   providerUpdateChecks: true,
   autoUpdateProviders: false,
   warnBeforeQuit: true,
+  quitMode: 'hold',
+  powerCheckSeconds: 60,
   powerProfile: 'balanced',
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
-  providerCheckMinutes: 2,
+  providerCheckMinutes: 5, // T3's default
   searchEngine: 'google',
   searchTemplate: '',
   searchSuggestions: false,
@@ -1377,9 +1395,9 @@ export type UpdateChannel = 'stable' | 'nightly'
 export const UPDATE_CHANNELS: readonly UpdateChannel[] = ['stable', 'nightly']
 /** One coding CLI as Settings and the sidebar Update button see it. */
 export interface ProviderUpdateRow {
-  id: 'claude' | 'codex' | 'cursor' | 'grok'; name: string; installed: boolean; path?: string; version?: string; latest?: string; outdated: boolean
+  id: 'claude' | 'codex' | 'cursor' | 'grok' | 'antigravity'; name: string; installed: boolean; path?: string; version?: string; latest?: string; outdated: boolean
   /** Who owns the install (Homebrew, a node package manager, the CLI's own updater); `unknown` means Tabs cannot update it. */
-  owner: 'brew' | 'npm' | 'pnpm' | 'bun' | 'volta' | 'self' | 'unknown'
+  owner: 'brew' | 'npm' | 'pnpm' | 'bun' | 'volta' | 'self' | 'managed' | 'unknown'
   /** The command that updates it, shown and copyable. */
   updateCommand: string; manual: boolean; installCommand: string
   advisory: { level: 'ok' | 'limited' | 'unsupported' | 'incompatible'; message?: string }
@@ -2284,6 +2302,8 @@ export interface VoiceInfo {
   local: LocalWhisperStatus
   streaming: boolean
   language: string
+  /** Live call transcription over a socket: the switch, and whether a key makes it usable now. Unverified. */
+  live?: { enabled: boolean; ready: boolean }
   /** Spoken replies: OpenAI speech when a key exists (`POST /api/voice/speak`), else this Mac's voice. */
   tts?: { engine: 'openai' | 'local'; voices: string[] }
 }
@@ -2736,7 +2756,7 @@ export interface DesktopApi {
   /** Diagnostics > Resource monitor: power source, Low Power Mode, idle, thermal state, CPU speed limit and Electron's own process metrics. Desktop only. */
   hostSignals(): Promise<HostSignals>
   /** Start an OS drag of a file (Finder, another app); false when it is not an existing absolute file. Desktop only. */
-  startFileDrag(file: string): Promise<boolean>
+  startFileDrag(file: string | string[]): Promise<boolean>
   /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
   /** Open a folder or file on another computer in a local editor over SSH (a deep link built in main from `host`). false = the editor has no remote link or the host is not valid. */
   openRemoteEditor(editor: string, host: string, file: string, pos?: { line: number; column?: number }): Promise<boolean>
@@ -3352,6 +3372,8 @@ export interface CodeConfig {
   workspace?: 'new' | 'current'
   /** Minutes between background fetches of each open session's folder (so "behind" stays fresh): 1, 5 (default), 15, 30, 60, or 0 for never. */
   fetchMinutes?: number
+  /** Seconds between those fetches (T3's Git fetch interval, default 30; 0 = never). Wins over `fetchMinutes`, which an older build wrote. */
+  fetchSeconds?: number
   /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */
   commitStyle?: 'repo' | 'conventional'
   /** Extra writing instructions for those messages (max 500 characters). */

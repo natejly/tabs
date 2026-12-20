@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { shotPath } from '../shot'
 import { openSessionTab, showChat } from '../stage'
 
@@ -34,13 +34,13 @@ test('coding by language: start, Codex by name, one Allow card, follow-up, stop,
     await expect.poll(async () => (await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === env.throwaway)?.status, { timeout: 60_000 }).toBe('idle')
     writeFileSync(env.fakeScript, JSON.stringify(script))
     await showChat(page)
-    const b = page.locator('.composer textarea'); await b.fill(text); await b.press('Enter')
+    const b = shownChat(page).box; await b.fill(text); await b.press('Enter')
   }
   const noPickers = async () => {
     await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Allow', exact: true })).toHaveCount(0)
     await expect(page.getByText(/Choose (a )?(repo|folder|engine)/)).toHaveCount(0)
-    await expect(page.locator('.composer select, .composer [role="combobox"]')).toHaveCount(0)
+    await expect(page.locator(`${SHOWN_CHAT} :is(.composer select, .composer [role="combobox"])`)).toHaveCount(0)
   }
 
   // (a) "fix the failing test in login-app": straight into its tab, zero cards.
@@ -110,7 +110,7 @@ test('coding by language: start, Codex by name, one Allow card, follow-up, stop,
   expect((await by('Push attempt')).waiting.detail).toContain('git push')
   await showChat(page)
   await shot('g-push-gate')
-  await page.locator('.approval.pending').getByRole('button', { name: /^Not now/ }).first().dispatchEvent('click') // the Deny button reads "Not now"
+  await page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Not now/ }).first().dispatchEvent('click') // the Deny button reads "Not now"
 
   for (const s of await sessions()) if (s.live) await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`).catch(() => undefined)
 })

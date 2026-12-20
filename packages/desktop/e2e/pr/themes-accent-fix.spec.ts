@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { ACCENTS, THEMES } from '@boathouse/protocol'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { call } from '../chatfix'
 import { openSettingsPage } from '../settingsNav'
@@ -17,7 +17,7 @@ const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(shownChat(page).box).toBeVisible()
 }
 
 test('accent picker applies, persists across reload, and the swatches tell the truth', async ({ page, boot, theme, env }) => {
@@ -60,11 +60,11 @@ test('every theme applies its background; screenshots with SHOTS', async ({ page
       await page.screenshot({ path: `${SHOTS}/${t.id}-settings.png` })
       await openBot(page, 'Bot 02')
       if (!replied) {
-        const box = page.locator('.composer textarea')
+        const box = shownChat(page).box
         await box.fill('Hello! Show me a list and a code sample.')
         await box.press('Enter')
-        await expect(page.locator('.assistant .md').first()).toBeVisible({ timeout: 30_000 })
-        await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 30_000 })
+        await expect(page.locator(`${SHOWN_CHAT} .assistant .md`).first()).toBeVisible({ timeout: 30_000 })
+        await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toHaveCount(0, { timeout: 30_000 })
         replied = true
       }
       await page.screenshot({ path: `${SHOTS}/${t.id}-chat.png` })

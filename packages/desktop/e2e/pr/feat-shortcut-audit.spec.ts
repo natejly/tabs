@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { currentLayout, gotoUrl, openNewTab, openStagePanel, setLayout, type StageLayout } from '../stage'
 import { openLibraryFile } from '../library'
 
@@ -579,7 +579,7 @@ test('approval keys: Mod+Shift+A focuses the waiting card, Mod+Enter approves on
     await call('PUT', '/api/settings', { ...saved, autonomyOverride: true, assistant: { ...saved.assistant, decide: false }, approvalModes: Object.fromEntries(Object.keys(saved.approvalModes).map((k) => [k, 'needs-approval'])) })
     await selectBot(page, env.throwaway)
     const pending = async () => ((await call('GET', '/api/approvals')) as unknown[]).length
-    const ask = async () => { await box(page).fill('ska write'); await box(page).press('Enter'); await expect(page.locator('.approval.pending')).toBeVisible({ timeout: 20_000 }); await expect.poll(pending).toBeGreaterThan(0) }
+    const ask = async () => { await box(page).fill('ska write'); await box(page).press('Enter'); await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toBeVisible({ timeout: 20_000 }); await expect.poll(pending).toBeGreaterThan(0) }
     const onCard = () => page.evaluate(() => !!document.activeElement?.closest('.approval'))
     const denyAll = async () => { await call('POST', '/api/approvals/deny-all').catch(() => {}); await expect.poll(pending).toBe(0) }
     const scenario = async (name: string, drive: () => Promise<void>, ok: () => Promise<boolean>) => { await denyAll(); await ask(); await drive(); await page.waitForTimeout(800); const r = await ok(); mark(name, r); expect.soft(r, name).toBe(true) }

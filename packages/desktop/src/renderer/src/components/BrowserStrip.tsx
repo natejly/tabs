@@ -67,7 +67,7 @@ export const BS_MIME = 'application/x-boathouse-tab'
 export const PANE_ICON: Record<string, IconName> = { Details: 'info', Computer: 'computer', Library: 'library', Context: 'brain', Meetings: 'calendar' }
 
 /** The hover card's body (mounted only while the card is open): title, domain, notes, and for a live page its memory and a preview picture, fetched on open. */
-function TabCard({ guest, title, sub, notes }: { guest?: () => number | null; title: string; sub: string; notes: string[] }) {
+function TabCard({ guest, title, sub, notes }: { guest?: () => number | null; title: string; sub?: string; notes: (string | undefined)[] }) {
   const [info, setInfo] = useState<{ memoryMb?: number; preview?: string }>({})
   useEffect(() => {
     const g = guest?.()

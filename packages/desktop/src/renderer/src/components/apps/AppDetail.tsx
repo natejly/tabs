@@ -14,7 +14,8 @@ import { ConnectButton } from './ConnectButton'
 import { LocalServer } from './LocalServer'
 import { appViews, viewsWhenNotReady } from './views'
 import { MOVED_APP_VIEWS } from './viewsLib'
-import { t, t as tl } from '../../../../shared/i18n'
+import { t } from '../../../../shared/i18n'
+import { t as tr } from '../../../../shared/i18n'
 
 /** One line under a Core section. The sandbox is not a plugin: it is part of Core, always available, and has no switch. */
 const SECTION_NOTES: Record<string, string> = {
@@ -174,7 +175,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
           <ul className="list">
             {row.tools.map((t) => (
               <li key={t.name} className="app-tool">
-                <div className="grow stack"><span className="row gap"><span className="mono">{t.name}</span>{t.outbound && <span className="badge warn">{tl('sends outside')}</span>}{t.engine && <span className="badge">{tl('from {engine}', { engine: t.engine })}</span>}</span>{t.description && <span className="hint app-desc">{t.description}</span>}</div>
+                <div className="grow stack"><span className="row gap"><span className="mono">{t.name}</span>{t.outbound && <span className="badge warn">{tr('sends outside')}</span>}{t.engine && <span className="badge">{tr('from {engine}', { engine: t.engine })}</span>}</span>{t.description && <span className="hint app-desc">{t.description}</span>}</div>
                 <Segmented label={`${t.name} policy`} value={t.policy} options={POLICIES} onChange={(v) => act(() => api.setToolPolicy(row.id, t.name, v))} />
               </li>
             ))}
