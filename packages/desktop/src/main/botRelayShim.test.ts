@@ -445,3 +445,45 @@ test('relay redial: stops on 4000 (replaced by another desktop), otherwise backs
   assert.equal(relayRetryMs(1006, true, 3), 500)
   assert.equal(relayRetryMs(0, false, 9), 15_000)
 })
+
+test('a popup a Bot tab opened becomes a tab of that Bot (listed, driven through its session, closable) and is announced once', async () => {
+  const t = mk()
+  const { targetId } = await t.shim.handle({ agentId: A, method: 'Target.createTarget' }) as { targetId: string }
+  const popup = wc(sess(A))
+  const got = t.shim.adoptPopup(t.opened[0]!, popup)
+  assert.deepEqual(got, { agentId: A, targetId: `t${popup.id}` })
+  const l = await t.shim.handle({ agentId: A, method: 'Target.getTargets' }) as { targetInfos: { targetId: string }[] }
+  assert.deepEqual(l.targetInfos.map((x) => x.targetId).sort(), [targetId, `t${popup.id}`].sort())
+  const { sessionId } = await t.shim.handle({ agentId: A, method: 'Target.attachToTarget', params: { targetId: `t${popup.id}` } }) as { sessionId: string }
+  await t.shim.handle({ agentId: A, method: 'Runtime.evaluate', sessionId, params: { expression: '1' } })
+  assert.deepEqual(popup.sent.at(-1), ['Runtime.evaluate', { expression: '1' }])
+  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Boathouse.notes' }), { notes: [], popups: [`t${popup.id}`] })
+  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Boathouse.notes' }), { notes: [], popups: [] }, 'said once')
+  await t.shim.handle({ agentId: A, method: 'Target.closeTarget', params: { targetId: `t${popup.id}` } })
+  assert.ok(t.closed.includes(popup))
+})
+
+test('popup adoption refuses what is not a popup of one of the Bot\'s own web tabs', async () => {
+  const t = mk()
+  await t.shim.handle({ agentId: A, method: 'Target.createTarget' })
+  const other = wc(sess(B)), stranger = wc(sess(A))
+  assert.equal(t.shim.adoptPopup(stranger, wc(sess(A))), null, 'an opener the Bot does not have')
+  assert.equal(t.shim.adoptPopup(t.opened[0]!, other), null, 'a popup that is not in the Bot\'s own session')
+  const foreign = wc(sess('owner'))
+  assert.equal(t.shim.adoptPopup(t.opened[0]!, foreign), null, 'nor one in the owner\'s session')
+  assert.deepEqual((await t.shim.handle({ agentId: B, method: 'Boathouse.notes' }) as { popups: string[] }).popups, [])
+  const mine = wc(sess(A))
+  assert.ok(t.shim.adoptPopup(t.opened[0]!, mine))
+  await assert.rejects(t.shim.handle({ agentId: B, method: 'Target.closeTarget', params: { targetId: `t${mine.id}` } }), /No such tab/, 'another Bot cannot reach it')
+  mine.dead = true
+  assert.deepEqual((await t.shim.handle({ agentId: A, method: 'Boathouse.notes' }) as { popups: string[] }).popups, [], 'a popup that closed is not announced')
+})
+
+test('Boathouse.notes drains what the host kept, for that Bot only', async () => {
+  const kept: Record<string, string[]> = { [A]: ['Download: the owner declined to save "a.csv".'] }
+  const w = wc(sess(A))
+  const shim = new BotShim({ sessionOf: sess, openTab: async () => w, closeTab() {}, reveal() {}, checkUrl: async () => {}, cookies: { all: async () => [], set: async () => {} }, notesOf: (a) => kept[a]?.splice(0) ?? [] })
+  assert.deepEqual(await shim.handle({ agentId: A, method: 'Boathouse.notes' }), { notes: ['Download: the owner declined to save "a.csv".'], popups: [] })
+  assert.deepEqual(await shim.handle({ agentId: A, method: 'Boathouse.notes' }), { notes: [], popups: [] })
+  assert.deepEqual(await shim.handle({ agentId: B, method: 'Boathouse.notes' }), { notes: [], popups: [] })
+})
