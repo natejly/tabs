@@ -649,7 +649,12 @@ async function measureNow(ctx: Ctx, s: Rec, quiet: boolean, noPr: boolean): Prom
 /** A turn ended, failed or was cut: measure, then tell the owner (a wait for the owner is not an end: its card and push exist). */
 export async function conclude(ctx: Ctx, s: Rec, what: string): Promise<void> {
   if (waitingOn(what)) return
-  deliver(ctx, await measure(ctx, s), what)
+  const m = await measure(ctx, s)
+  if (m.settleQuiet && !/^(failed|was interrupted)/.test(what)) { // a quiet scheduled run leaves no session behind
+    const { wantsSettle } = await import('./routinerun.js')
+    if (wantsSettle(m)) return void (await import('./finish.js')).discard(ctx, m.id).catch(() => undefined)
+  }
+  deliver(ctx, m, what)
 }
 
 /** Every line quoted: a quote block cannot be closed from inside, so the worker's text cannot pose as the measured block or the delimiter above it. */
