@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { CodeConfig, CodeRepo, CodeSetupStage, CodeSetupView } from '@boathouse/protocol'
+import type { CodeRepo, CodeSetupStage, CodeSetupView } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -77,8 +77,7 @@ export function queueSetupActions(names: string[], setup: Setup): void {
 }
 
 /** Submodules and sparse checkout for a worktree just made at `dir`. Each is a stage the New tab shows; both are skipped when the repo has neither. */
-export async function prepareWorktree(repo: Pick<CodeRepo, 'sparsePaths'>, c: Pick<CodeConfig, 'worktreeSubmodules'>, dir: string, setup: Setup): Promise<void> {
-  const mode = c.worktreeSubmodules ?? 'recursive'
+export async function prepareWorktree(repo: Pick<CodeRepo, 'sparsePaths'>, mode: 'recursive' | 'top' | 'skip', dir: string, setup: Setup): Promise<void> {
   if (mode !== 'skip' && fs.existsSync(path.join(dir, '.gitmodules'))) {
     setup.stage('submodules', `git submodule update --init${mode === 'recursive' ? ' --recursive' : ''}`)
     await git(dir, mode === 'recursive' ? ['submodule', 'update', '--init', '--recursive'] : ['submodule', 'update', '--init'], { timeout: 600_000, signal: setup.signal })
