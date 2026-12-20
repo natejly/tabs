@@ -20,7 +20,7 @@ test('look settings map to css vars', () => {
   assert.equal(v.zoom, '0.93', 'text size is a zoom, not fractional px')
   assert.ok(!('--fs-2' in v))
   assert.equal(v['--radius-md'], '4px')
-  assert.equal(v['--col-w'], '960px')
+  assert.equal(v['--col-w'], '1200px') // Wide: T3's wider preset (the stylesheet's own 960 is Comfortable)
   assert.match(v['--font'], /New York/)
 })
 

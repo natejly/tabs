@@ -1,3 +1,4 @@
+import { timeFormat } from './timeFormat'
 import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
 import type { Agent, Budget, BudgetFeature, Proactivity, ProviderId, UsageResponse, UsageRow } from '@boathouse/protocol'
 
@@ -40,7 +41,7 @@ export const isValidHHMM = (s: unknown): s is string =>
 
 /** '08:30' -> '8:30 AM'; invalid input is returned unchanged. */
 export function formatTime12(hhmm: string): string {
-  if (!isValidHHMM(hhmm)) return hhmm
+  if (!isValidHHMM(hhmm) || timeFormat() === '24h') return hhmm
   const [h, m] = hhmm.split(':').map(Number)
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
 }

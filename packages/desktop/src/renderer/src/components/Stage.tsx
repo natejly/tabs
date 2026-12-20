@@ -66,6 +66,7 @@ function useSize<T extends HTMLElement>() {
 /** The chat with the Stage beside it. The chat is always home; the Stage shows one item (two when opened beside) and is hidden when nothing is open. State: lib/stage.ts. */
 export function ChatStage() {
   const { agents, crews, crewsReady, selected, selectedCrew, select, settings } = useApp()
+  const settingsRef = useRef(settings); settingsRef.current = settings
   const left = settings.stageSide === 'left' // the Stage sits between the Bot rail and the chat
   const st = useStage()
   const [root, w] = useSize<HTMLDivElement>()
@@ -186,7 +187,8 @@ export function ChatStage() {
     if (sp && !S.current.split && sp.ids.every((x) => x === null || vis(x))) stageDispatch({ t: 'group', group: sp, focus: want ?? sp.ids.find((x) => x !== null) ?? undefined, quiet: true })
     const l = layoutFor(owner) // a Bot never seen keeps the layout on screen
     if (l) {
-      stageDispatch({ t: 'ratio', ratio: l.ratio }); stageDispatch({ t: 'half', half: l.half }); stageDispatch({ t: 'rows', y: l.rows })
+      if (!settingsRef.current.sharedPanelWidth) stageDispatch({ t: 'ratio', ratio: l.ratio }) // Settings > Appearance: one panel width for every Bot
+      stageDispatch({ t: 'half', half: l.half }); stageDispatch({ t: 'rows', y: l.rows })
       const now = layoutOf(S.current), was = !l.shown ? 'hidden' : l.full ? 'full' : 'split'
       if (now !== was && (was === 'hidden' || want)) setLayout(was) // nothing of this Bot's left to show: stay hidden rather than open a blank tab
     }

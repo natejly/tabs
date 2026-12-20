@@ -12,12 +12,13 @@ import { FileMenu } from './FileMenu'
 import { Icon } from './icons'
 import { InlineName } from './InlineName'
 import { ExternalMenu } from './LibraryCard'
+import { clock } from '../lib/timeFormat'
 
 const when = (ms: number): string => {
   if (!ms) return ''
   const d = new Date(ms), now = new Date()
   const day = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
-  return d.toDateString() === now.toDateString() ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : day
+  return d.toDateString() === now.toDateString() ? clock(d) : day
 }
 
 interface Props {

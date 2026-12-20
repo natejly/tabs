@@ -1,13 +1,17 @@
 import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, themeById, type Settings, type ThemeDef } from '@boathouse/protocol'
 
-type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity'>
+type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'htmlPreviewWidth' | 'separateFonts' | 'promptFontSize' | 'codeFontSize' | 'promptFontFamily' | 'codeFontFamily' | 'terminalFontFamily' | 'fontSmoothing' | 'codeWordWrap' | 'panelAnimationMs'>
 
 const SYS = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif"
 const INTER = `'Inter', ${SYS}` // the stylesheet's default --font (bundled variable woff2)
 // 'system' = the Boathouse default (Inter); 'inter' predates the bundled font and rendered the system stack, so it keeps meaning that
 const FONTS = { system: INTER, inter: SYS, serif: "'New York', ui-serif, Georgia, serif", mono: 'var(--mono)' }
 const RADII = { sharp: [3, 4, 6, 8], default: [8, 12, 16, 24], round: [12, 16, 22, 30] }
-const WIDTHS = { narrow: 640, default: 720, wide: 960 }
+// default is the stylesheet's own --col-w (960); Wide and Full are T3's wider presets. Full lets the column fill the pane.
+const WIDTHS: Record<Settings['chatWidth'], string | null> = { narrow: '640px', default: null, wide: '1200px', full: '100%' }
+const PREVIEW_WIDTHS: Record<Settings['htmlPreviewWidth'], string | null> = { chat: null, wide: 'min(1240px, calc(100cqw - 32px))', full: 'calc(100cqw - 32px)' }
+// Font names the owner picked, as a CSS list: quoted, then the generic family so a missing font still renders.
+export const familyCss = (name: string, generic: 'monospace' | 'sans-serif'): string => `${name.split(',').map((n) => n.trim().replace(/^["']|["']$/g, '')).filter(Boolean).map((n) => `'${n}'`).join(', ')}, ${generic}`
 // Text size is a zoom, never a fractional px step (design-review decisions.md): the whole-px type scale stays whole at every size.
 const ZOOM = { compact: 0.93, default: 1, comfortable: 1.07 }
 
@@ -48,7 +52,29 @@ export function appearanceVars(s: Partial<Look>, def: ThemeDef): Record<string, 
   const r = RADII[s.radius ?? 'default']
   if (s.radius && s.radius !== 'default') (['sm', 'md', 'lg', 'xl'] as const).forEach((k, i) => { v[`--radius-${k}`] = `${r[i]}px` })
   const w = WIDTHS[s.chatWidth ?? 'default']
-  if (w !== WIDTHS.default) v['--col-w'] = `${w}px`
+  if (w) v['--col-w'] = w
+  const pw = PREVIEW_WIDTHS[s.htmlPreviewWidth ?? 'chat']
+  if (pw) v['--preview-w'] = pw
+  Object.assign(v, typographyVars(s))
+  return v
+}
+
+/** Typography: the code font (which the terminal shares unless Separate fonts is on), prompt and code sizes. Only what differs from the stylesheet's own values. */
+export function typographyVars(s: Partial<Look>): Record<string, string> {
+  const v: Record<string, string> = {}
+  const sep = s.separateFonts === true
+  const code = s.codeFontFamily ? familyCss(s.codeFontFamily, 'monospace') : ''
+  if (code) v['--mono'] = code
+  const term = sep ? (s.terminalFontFamily ? familyCss(s.terminalFontFamily, 'monospace') : '') : code
+  if (term) v['--term-mono'] = term
+  if (sep && s.promptFontFamily) v['--prompt-font'] = familyCss(s.promptFontFamily, 'sans-serif')
+  if (s.promptFontSize && s.promptFontSize !== 15) v['--prompt-fs'] = `${s.promptFontSize}px`
+  if (s.codeFontSize && s.codeFontSize !== 13) v['--code-fs'] = `${s.codeFontSize}px`
+  const ms = s.panelAnimationMs
+  if (typeof ms === 'number' && ms !== 200 && !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    v['--dur-panel'] = `${Math.max(0.01, ms)}ms`; v['--dur-exit'] = `${Math.max(0.01, Math.round(ms * 0.75))}ms` // exit is a quarter quicker, as the stylesheet's 200/150
+    if (ms === 0) v['--shift-panel'] = '0px'
+  }
   return v
 }
 
@@ -68,6 +94,13 @@ export function glassVars(s: Partial<Pick<Settings, 'liquidGlass' | 'glassOpacit
 }
 
 const CACHE = 'boathouse.look'
+type Flags = { wrap: boolean; rough: boolean }
+/** html[data-code-wrap]: code views start wrapped (lib/codeWrap.ts). html[data-no-smoothing]: system text rendering instead of antialiased. */
+function setFlags(f: Flags): void {
+  const root = document.documentElement
+  root.toggleAttribute('data-code-wrap', f.wrap)
+  root.toggleAttribute('data-no-smoothing', f.rough)
+}
 let applied: string[] = []
 function paint(attrs: { theme: string; id: string }, vars: Record<string, string>, glass?: { on: boolean; vars: Record<string, string> }): void {
   const root = document.documentElement
@@ -81,17 +114,20 @@ function paint(attrs: { theme: string; id: string }, vars: Record<string, string
 
 /** Apply a look to <html> and remember it, so the next launch paints it before Settings loads. */
 export function applyLook(look: Partial<Look> & { theme?: Settings['theme'] }): void {
+  const flags = { wrap: look.codeWordWrap === true, rough: look.fontSmoothing === false }
+  setFlags(flags)
   const attrs = themeAttrs(look.theme ?? 'dark')
   const vars = appearanceVars(look, themeById(attrs.id))
   const glass = glassVars(look)
   paint(attrs, vars, glass)
-  try { localStorage.setItem(CACHE, JSON.stringify({ attrs, vars, glass })) } catch { /* no storage */ }
+  try { localStorage.setItem(CACHE, JSON.stringify({ attrs, vars, glass, flags })) } catch { /* no storage */ }
 }
 
 /** Run before React renders: replays the last applied look (no flash of default theme/accent on relaunch). */
 export function prepaint(): void {
   try {
-    const c = JSON.parse(localStorage.getItem(CACHE) ?? 'null') as { attrs: { theme: string; id: string }; vars: Record<string, string>; glass?: { on: boolean; vars: Record<string, string> } } | null
+    const c = JSON.parse(localStorage.getItem(CACHE) ?? 'null') as { attrs: { theme: string; id: string }; vars: Record<string, string>; glass?: { on: boolean; vars: Record<string, string> }; flags?: Flags } | null
+    if (c?.flags) setFlags(c.flags)
     if (c?.attrs?.id && c.vars) paint(c.attrs, c.vars, c.glass ?? glassVars({})) // a cache from before Liquid Glass gets the default (on)
   } catch { /* no storage or corrupt: stylesheet defaults */ }
 }

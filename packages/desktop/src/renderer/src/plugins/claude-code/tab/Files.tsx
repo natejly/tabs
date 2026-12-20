@@ -22,6 +22,7 @@ import { OpenInEditor } from '../../../components/OpenInEditor'
 import { viewApi, type FileEntry, type Listing, type Preview } from './viewApi'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
 import './view.css'
+import { codeWrapDefault } from '../../../lib/codeWrap'
 
 /** A viewer preference kept across files and restarts. */
 const usePref = (key: string, init: boolean): [boolean, (v: boolean) => void] => {
@@ -92,7 +93,7 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   useEffect(() => { onDirty(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps -- onDirty is the shell's stable setter
   useEffect(() => () => onDirty(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [autosave, setAutosave] = usePref('fv.autosave', true)
-  const [wrap, setWrap] = usePref('fv.wrap', false)
+  const [wrap, setWrap] = usePref('fv.wrap', codeWrapDefault())
   const [rendered, setRendered] = usePref('fv.rendered', false) // Markdown / Mermaid: source or rendered
   const [copied, setCopied] = useState(false)
   const inflight = useRef(false)
