@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
 // Before/after screenshots of the main desktop screens. Usage: DESIGN_SHOTS_DIR=<dir> playwright test ... e2e/pr/design-pass.spec.ts
 const dir = process.env.DESIGN_SHOTS_DIR
@@ -10,7 +10,7 @@ const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(shownChat(page).box).toBeVisible()
 }
 const settingsTab = async (page: Page, name: string) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -33,13 +33,13 @@ test('design-pass screenshots', async ({ page, env, theme, boot }) => {
 
   await screen('chat', async () => {
     await openBot(page, 'Bot 02')
-    const box = page.locator('.composer textarea')
+    const box = shownChat(page).box
     await box.fill('Hello! Can you summarize what you can do for me?')
     await box.press('Enter')
-    await expect(page.locator('.assistant .md').first()).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .assistant .md`).first()).toBeVisible({ timeout: 20_000 })
     await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0, { timeout: 20_000 })
-    await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 20_000 })
-    await expect(page.locator('.assistant .md').filter({ hasText: 'Mock reply' }).last()).toBeVisible()
+    await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toHaveCount(0, { timeout: 20_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .assistant .md`).filter({ hasText: 'Mock reply' }).last()).toBeVisible()
   })
   await screen('chat-empty', async () => { await openBot(page, 'Bot 10') })
   await screen('files', async () => { await page.getByRole('button', { name: 'Library', exact: true }).click() })

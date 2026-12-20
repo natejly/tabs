@@ -10,11 +10,49 @@ import { localStatus, whisperTranscriber, type WhisperDeps } from '../transcript
 import { transcriberFor } from '../transcription/index.js'
 import { slidingLimiter } from './limit.js'
 import { OPENAI_VOICES, speechFor } from './speech.js'
+import { liveUpgrades } from './live.js'
+import { clearVoiceThread, pushVoiceLine, setVoiceLive, voiceCallLive, voiceThread } from './thread.js'
+import { S, str, botIdOf, type ToolDef } from '../../tools/types.js'
 
 const TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav']
 const MAX_BYTES = 10 * 1024 * 1024
 const LANG = /^(auto|[a-z]{2,3})$/i
 const MAX_SPEAK_CHARS = 4000
+const GUIDE = `Voice: a voice call is already read aloud from your reply, so do not call voice_speak on it. When the owner types a request to hear something ("say it", "read that out loud"), call voice_speak with the plain words and also write them in the chat. While a voice call is open, a short update the person on the call should hear goes to voice_handback. The finished reply is read to them on its own, so do not also hand that back.`
+
+/** Tells the live call one short update. The desktop's Talk call watches for this tool card and says it at the next pause. */
+const handbackTool: ToolDef = {
+  name: 'voice_handback',
+  description: 'Tell the person on the live voice call one short update while you are still working. One or two spoken sentences. The finished reply is read to them automatically, so do not also send that.',
+  properties: { text: S('The words to say, one or two sentences') },
+  required: ['text'],
+  summary: () => 'Update the voice call',
+  async run(i, c) {
+    const text = str(i.text, 'text').trim()
+    if (!text) throw new Error('Nothing to say.')
+    const id = botIdOf(c.t)
+    if (!voiceCallLive(id)) return 'No voice call is active.'
+    pushVoiceLine(c.ctx, id, text)
+    return 'The voice call will say that at the next pause.'
+  },
+}
+
+/** Speak this reply aloud, only when the owner typed a request to hear it. The desktop speaks the words from the tool card. */
+const speakTool: ToolDef = {
+  name: 'voice_speak',
+  description: 'Speak this reply aloud. Only when the owner typed a request to hear something. A voice conversation is already read aloud, so answer in prose and do not call this.',
+  properties: { text: S(`The words to speak, plain text, ${MAX_SPEAK_CHARS} characters max`) },
+  required: ['text'],
+  endsTurn: true,
+  auditRedact: ['text'],
+  summary: () => 'Speak the reply',
+  async run(i) {
+    const text = str(i.text, 'text').trim()
+    if (!text) throw new Error('Nothing to say.')
+    if (text.length > MAX_SPEAK_CHARS) throw new Error(`Too long to speak (${MAX_SPEAK_CHARS} characters max).`)
+    return 'The app will speak that aloud.'
+  },
+}
 
 /** A short silent WAV so e2e can play a speak response without calling a provider. */
 function tinyWav(): Buffer {
@@ -33,14 +71,17 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     name: 'Voice',
     icon: 'mic',
     version: '1.0.0',
-    description: 'Dictation, and Talk mode: a spoken conversation with a Bot',
-    tools: [],
+    description: 'Dictation, Talk mode, and two Bot tools: say a reply aloud, and update a live call',
+    tools: [speakTool, handbackTool],
+    guide: GUIDE,
+    onAgentDelete: (ctx, id) => clearVoiceThread(ctx, id),
     hot: [],
     outbound: [],
     suggestable: false,
     listed: true,
-    defaultEnabled: false, // no Bot tools: dictation is the owner's, so a Bot never needs it listed
+    defaultEnabled: false, // a Bot adds Voice for voice_speak and voice_handback (every Bot carrying them would cost about 500 prompt tokens); dictation and Talk are the owner's and need no Bot setting
     consumes: ['transcriber'],
+    upgrades: (ctx) => liveUpgrades(ctx),
     status: (ctx) => {
       try { transcriberFor(ctx, deps); return { state: 'ready' } } catch {
         const s = ctx.slots.status('transcriber')
@@ -63,6 +104,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
           dictation: effective ? { available: true } : { available: false, reason: chosen === 'openai' ? 'no_key' : 'not_installed' },
           transcriber: { chosen, effective, openaiReady: has, ...(fallback ? { fallback: true } : {}) },
           local, streaming: s.voiceStreaming, language: s.voiceLanguage,
+          live: { enabled: s.voiceLive, ready: s.voiceLive && has },
           // Spoken replies: OpenAI speech needs a key (Tabs stores none today, so this is the Mac voice until one exists).
           tts: has ? { engine: 'openai', voices: OPENAI_VOICES } : { engine: 'local', voices: [] },
         }
@@ -103,6 +145,21 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
           const v = e instanceof TranscriptionError ? e : new TranscriptionError(502, 'provider', 'Speech failed. Try again.')
           return c.json({ error: v.code === 'no_key' ? 'no_key' : v.code === 'empty' ? 'empty' : 'provider', message: v.message }, v.code === 'no_key' ? 503 : v.code === 'empty' ? 400 : 502)
         }
+      })
+
+      // The desktop says a call opened or closed, so voice_handback knows whether anyone is listening. The thread lists what was handed back.
+      app.post('/api/voice/call', async (c) => {
+        const no = denyNonOwner(c); if (no) return no
+        const b = (await c.req.json().catch(() => ({}))) as { agentId?: unknown; live?: unknown }
+        if (typeof b.agentId !== 'string' || !ctx.agents.get(b.agentId) || typeof b.live !== 'boolean') return c.json({ error: 'bad_request', message: 'Say which Bot and whether the call is open.' }, 400)
+        setVoiceLive(b.agentId, b.live)
+        return c.json({ ok: true })
+      })
+      app.get('/api/voice/thread/:agentId', (c) => {
+        const no = denyNonOwner(c); if (no) return no
+        const id = c.req.param('agentId')
+        if (!ctx.agents.get(id)) return c.json({ error: 'not_found', message: 'No such Bot.' }, 404)
+        return c.json({ live: voiceCallLive(id), lines: voiceThread(ctx, id) })
       })
 
       app.use('/api/voice/transcribe', bodyLimit({ maxSize: MAX_BYTES, onError: (c) => c.json({ error: 'too_large', message: 'That recording is too long.' }, 413) }))

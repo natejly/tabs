@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 // An answered or acknowledged card leaves the chat (no leftover line), stays gone after a reload, and a card still waiting stays.
 // HIDE_SHOTS=<dir> drops screenshots; PHASE=before names the shots of the old build, where the post-answer assertions are expected to fail.
@@ -25,7 +25,7 @@ const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('Enter')
   await expect(composer(page)).toBeVisible()
 }
-const quiz = (page: Page, title: string) => page.locator('.transcript .wg-card').filter({ hasText: title })
+const quiz = (page: Page, title: string) => page.locator(`${SHOWN_CHAT} .transcript .wg-card`).filter({ hasText: title })
 
 test('answered question and approval cards leave the chat, also after a reload; a pending card stays', async ({ page, env }) => {
   const before = readFileSync(env.fakeScript, 'utf8')
@@ -53,13 +53,13 @@ test('answered question and approval cards leave the chat, also after a reload; 
 
     // Approval card: approve it, it goes too.
     await send(page, 'hide write')
-    const card = page.locator('.approval.pending')
+    const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
     await expect(card).toBeVisible({ timeout: 20_000 })
     await shot(page, '3-approval-pending')
     await card.getByRole('button', { name: /^Approve/ }).click()
-    await expect(page.locator('.approval.pending')).toHaveCount(0)
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toHaveCount(0)
     await page.waitForTimeout(900)
-    await expect(page.locator('.approval')).toHaveCount(0)
+    await expect(page.locator(`${SHOWN_CHAT} .approval`)).toHaveCount(0)
 
     // A second question stays while it waits.
     await send(page, 'hide quiz two')
@@ -71,7 +71,7 @@ test('answered question and approval cards leave the chat, also after a reload; 
     await expect(composer(page)).toBeVisible({ timeout: 20_000 }) // the app reopens the same Bot
     await expect(quiz(page, 'Which venue later?').last()).toBeVisible({ timeout: 20_000 })
     await expect(quiz(page, 'Which tools first?')).toHaveCount(0)
-    await expect(page.locator('.approval')).toHaveCount(0)
+    await expect(page.locator(`${SHOWN_CHAT} .approval`)).toHaveCount(0)
     await shot(page, '5-after-reload')
   } finally {
     writeFileSync(env.fakeScript, before)

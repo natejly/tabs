@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat } from '../fixtures'
 import { openNewTab, openSessions, openStagePanel } from '../stage'
 import { stub } from '../codeSessionStub'
 
@@ -29,7 +29,7 @@ test('Mod+Left/Right cycle the tabs like Ctrl+Tab and leave a typed message alon
   expect(await step('ControlOrMeta+ArrowLeft', viaCtrlTab, -1)).toBe(at)
 
   // Text in the message box: Mod+Left is the caret's, so the tab stays.
-  const box = page.locator('.composer textarea').first()
+  const box = shownChat(page).box.first()
   const before = await cur() // read while the strip shows its front tab
   const narrow = (await page.locator('.chat-stage[data-narrow]').count()) > 0 // at 900px the chat takes the window: no tab is "on" and nothing is there to step to
   if (!(await box.isVisible())) await page.keyboard.press('ControlOrMeta+l') // focus-composer brings the chat back

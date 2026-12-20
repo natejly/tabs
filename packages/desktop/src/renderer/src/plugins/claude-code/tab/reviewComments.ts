@@ -25,7 +25,7 @@ function load(sid: string): ReviewItem[] {
   if (cur) return cur
   cur = NONE
   try { const v = JSON.parse(localStorage.getItem(KEY(sid)) ?? '[]'); if (Array.isArray(v)) cur = v.filter((x): x is ReviewItem => !!x && typeof x.id === 'string' && typeof x.excerpt === 'string').slice(0, REVIEW_MAX) } catch { /* no storage: memory only */ }
-  if (cur.length) store.set(sid, cur)
+  if (cur.length) store.set(sid, cur); else cur = NONE // empty is one shared array: a new [] per read loops useSyncExternalStore
   return cur
 }
 function save(sid: string, next: ReviewItem[]) {
@@ -122,3 +122,4 @@ export const quoteTerm = (sid: string) => (text: string): void => { addReview(si
 export function addPageChip(sid: string, kind: 'element' | 'annotation' | 'capture', page: string, excerpt: string): boolean {
   return addReview(sid, { kind, page: page.slice(0, 500), excerpt })
 }
+export { load as loadReviews } // the snapshot useReviews reads; exported for the stable-reference test

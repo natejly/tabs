@@ -16,6 +16,9 @@ struct CodeReviewView: View {
     @State private var loading = true
     @State private var comments: [InlineComment] = []
     @State private var sent = false
+    @State private var guide: CodeGuideNarrative?
+    @State private var writing = false
+    @State private var guideNote: String?
 
     var body: some View {
         List {
@@ -27,6 +30,15 @@ struct CodeReviewView: View {
                 }
             } footer: { if let base { Text("Against \(base)") } }
             if let note { Section { Text(note).font(.footnote).foregroundStyle(Theme.text3) } }
+            Section {
+                if let g = guide {
+                    Text(g.summary).font(.footnote)
+                    ForEach(Array(g.order.enumerated()), id: \.offset) { i, p in Text("\(i + 1). \(p)").font(.caption.monospaced()).lineLimit(1).truncationMode(.head) }
+                    ForEach(g.checks, id: \.self) { Label($0, systemImage: "checkmark.circle").font(.footnote) }
+                }
+                Button { writeGuide() } label: { Label(writing ? "Writing…" : guide == nil ? "Write guide" : "Write again", systemImage: "list.bullet.rectangle") }.disabled(writing || !state.canWrite)
+                if let guideNote { Text(guideNote).font(.footnote).foregroundStyle(Theme.warn) }
+            } header: { Text("Review guide") } footer: { Text("Asks a model on your Mac to read the changes and say where to look first. It uses your usage. Needs \"Let a paired phone review code\" on the Mac.") }
             Section(loading ? "Loading" : "\(files.count) changed") {
                 ForEach(files) { f in
                     NavigationLink { PatchView(file: f, comments: $comments) } label: {
@@ -49,7 +61,7 @@ struct CodeReviewView: View {
             }
         }
         .navigationTitle("Review").navigationBarTitleDisplayMode(.inline)
-        .task { await loadScopes() }
+        .task { await loadScopes(); guide = try? await state.api?.codeGuide(id) }
         .task(id: scope) { await loadDiff() }
     }
 
@@ -63,6 +75,13 @@ struct CodeReviewView: View {
         loading = true; defer { loading = false }
         do { let r = try await api.codeDiff(id, scope: scope); files = r.files; base = r.base; note = r.files.isEmpty ? "No changes." : nil }
         catch { files = []; note = "\(error.localizedDescription)" }
+    }
+    private func writeGuide() {
+        writing = true; guideNote = nil
+        Task {
+            defer { writing = false }
+            do { guide = try await state.api?.codeWriteGuide(id) } catch { guideNote = "\(error.localizedDescription)" }
+        }
     }
     private func send() {
         Task {
