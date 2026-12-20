@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { chmod, copyFile, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { isPublicSuffix, registrableDomain, type ChromeCookie, type ChromeOrigin, type ChromeProfile } from '@boathouse/protocol'
+import { browserSource, isPublicSuffix, registrableDomain, type ChromeCookie, type ChromeOrigin, type ChromeProfile } from '@boathouse/protocol'
 import { decryptValue, deriveKey, PROFILE_RE, WIN_EPOCH_S } from '@boathouse/protocol/chromecrypto'
 
 /**
@@ -21,6 +21,8 @@ type Row = Record<string, unknown>
 export interface ChromeOpts {
   /** `~/Library/Application Support/Google/Chrome`; injectable for tests. */
   root?: string
+  /** Where another Chromium browser's profiles are; injectable for tests. */
+  browserRoot?: (id: string) => string
   /** The "Chrome Safe Storage" password. Asking for it is what makes macOS show its prompt. Injectable. */
   keychain?: () => Promise<string>
   /** Where the per-request copy of the cookie database goes; injectable for tests. */
@@ -51,8 +53,8 @@ const defaultSqlite = async (dbPath: string, sql: string): Promise<Row[]> => {
   const out = (await run('/usr/bin/sqlite3', ['-json', dbPath, sql])).trim()
   return out ? (JSON.parse(out) as Row[]) : []
 }
-const defaultKeychain = async (): Promise<string> => {
-  try { return (await run('/usr/bin/security', ['find-generic-password', '-w', '-s', 'Chrome Safe Storage', '-a', 'Chrome'])).replace(/\n$/, '') } catch { throw new ChromeRefused(KEYCHAIN_DENIED) }
+const keychainFor = (service: string, account: string) => async (): Promise<string> => {
+  try { return (await run('/usr/bin/security', ['find-generic-password', '-w', '-s', service, '-a', account])).replace(/\n$/, '') } catch { throw new ChromeRefused(KEYCHAIN_DENIED) }
 }
 
 /** `.api.github.com` -> `github.com`; `foo.co.uk` -> `foo.co.uk`; `a.github.io` stays `a.github.io` (public suffix list subset: packages/protocol/src/psl.ts). */
@@ -69,14 +71,21 @@ const SAMESITE: Record<number, ChromeCookie['sameSite']> = { 0: 'None', 1: 'Lax'
 const num = (v: unknown): number => Number(v) || 0
 
 export function createChrome(o: ChromeOpts = {}) {
-  const root = o.root ?? chromeRoot()
-  const keychain = o.keychain ?? defaultKeychain
+  const chromeDir = o.root ?? chromeRoot()
   const sqlite = o.sqlite ?? defaultSqlite
   const now = o.now ?? Date.now
   const tmpRoot = o.tmp ?? tmpdir()
   void sweepTemp(tmpRoot, 60_000).catch(() => {}) // at daemon start nothing of ours is running: anything older than a minute is a leftover
 
-  const profiles = async (): Promise<ChromeProfile[]> => {
+  /** Chrome, or another Chromium browser a request names (Brave, Edge, Arc...). Firefox and Safari are the owner's own import only. */
+  const target = (browser?: string) => {
+    if (!browser || browser === 'chrome') return { root: chromeDir, keychain: o.keychain ?? keychainFor('Chrome Safe Storage', 'Chrome'), flat: false, name: 'Chrome' }
+    const s = browserSource(browser)
+    if (!s || s.engine !== 'chromium' || !s.keychain) throw new ChromeRefused('That browser cannot be imported from.')
+    return { root: o.browserRoot?.(s.id) ?? join(homedir(), 'Library', ...s.lib), keychain: o.keychain ?? keychainFor(s.keychain.service, s.keychain.account), flat: !!s.flat, name: s.name }
+  }
+  const profiles = async (root = chromeDir, flat = false): Promise<ChromeProfile[]> => {
+    if (flat) return [{ dir: 'Default', name: 'Default' }]
     try {
       const cache = (JSON.parse(await readFile(join(root, 'Local State'), 'utf8')) as { profile?: { info_cache?: Record<string, { name?: string }> } }).profile?.info_cache ?? {}
       const list = Object.entries(cache).filter(([dir]) => PROFILE_RE.test(dir)).map(([dir, v]) => ({ dir, name: String(v?.name || dir).slice(0, 80) }))
@@ -86,12 +95,13 @@ export function createChrome(o: ChromeOpts = {}) {
   }
 
   /** Copy the (locked) db and its `-wal` to a private temp dir, run `fn` on the copy, and always delete it. */
-  const withCopy = async <T>(profile: string | undefined, fn: (db: string) => Promise<T>): Promise<T> => {
+  const withCopy = async <T>(t: ReturnType<typeof target>, profile: string | undefined, fn: (db: string) => Promise<T>): Promise<T> => {
     const dir = profile ?? 'Default'
-    if (!PROFILE_RE.test(dir)) throw new ChromeRefused('That is not a Chrome profile folder.')
+    if (!PROFILE_RE.test(dir)) throw new ChromeRefused(`That is not a ${t.name} profile folder.`)
+    const base = t.flat ? t.root : join(t.root, dir)
     const src = await (async () => {
-      for (const p of [join(root, dir, 'Network', 'Cookies'), join(root, dir, 'Cookies')]) if (await stat(p).then((s) => s.isFile(), () => false)) return p
-      throw new ChromeRefused('Chrome has no cookies for that profile.')
+      for (const p of [join(base, 'Network', 'Cookies'), join(base, 'Cookies')]) if (await stat(p).then((s) => s.isFile(), () => false)) return p
+      throw new ChromeRefused(`${t.name} has no cookies for that profile.`)
     })()
     void sweepTemp(tmpRoot, 10 * 60_000).catch(() => {})
     const tmp = await mkdtemp(join(tmpRoot, TMP_PREFIX), { encoding: 'utf8' }) // a new directory per request
@@ -108,8 +118,9 @@ export function createChrome(o: ChromeOpts = {}) {
     profiles,
 
     /** Sites Chrome has cookies for. No values, no decryption, no Keychain. */
-    async origins(profile?: string): Promise<{ profiles: ChromeProfile[]; origins: ChromeOrigin[] }> {
-      const rows = await withCopy(profile, (db) => sqlite(db, 'SELECT host_key, count(*) AS n, max(last_access_utc) AS used FROM cookies GROUP BY host_key'))
+    async origins(profile?: string, browser?: string): Promise<{ profiles: ChromeProfile[]; origins: ChromeOrigin[] }> {
+      const t = target(browser)
+      const rows = await withCopy(t, profile, (db) => sqlite(db, 'SELECT host_key, count(*) AS n, max(last_access_utc) AS used FROM cookies GROUP BY host_key'))
       const sites = new Map<string, ChromeOrigin>()
       for (const r of rows) {
         const host = String(r.host_key ?? '').replace(/^\./, '').toLowerCase()
@@ -122,22 +133,23 @@ export function createChrome(o: ChromeOpts = {}) {
         s.lastUsed = Math.max(s.lastUsed, used ? Math.round(used / 1000 - WIN_EPOCH_S * 1000) : 0)
         if (s.hosts.length < 20 && !s.hosts.includes(host)) s.hosts.push(host)
       }
-      return { profiles: await profiles(), origins: [...sites.values()].sort((a, b) => b.lastUsed - a.lastUsed || a.site.localeCompare(b.site)) }
+      return { profiles: await profiles(t.root, t.flat), origins: [...sites.values()].sort((a, b) => b.lastUsed - a.lastUsed || a.site.localeCompare(b.site)) }
     },
 
     /** Decrypts only the cookies of `origins` (sites, as `origins()` names them). Asks the Keychain, so macOS prompts. */
-    async cookies(origins: string[], profile?: string): Promise<{ cookies: ChromeCookie[]; skipped: Record<string, number> }> {
+    async cookies(origins: string[], profile?: string, browser?: string): Promise<{ cookies: ChromeCookie[]; skipped: Record<string, number> }> {
       if (!origins.length) throw new ChromeRefused('No sites were chosen.')
       if (origins.length > MAX_ORIGINS) throw new ChromeRefused(`At most ${MAX_ORIGINS} sites at a time.`)
       const wanted = [...new Set(origins.map((s) => s.toLowerCase()))]
       if (wanted.some(isPublicSuffix)) throw new ChromeRefused('That is a shared domain, not one site.')
-      const { rows, version } = await withCopy(profile, async (db) => ({
+      const t = target(browser)
+      const { rows, version } = await withCopy(t, profile, async (db) => ({
         rows: await sqlite(db, 'SELECT host_key, name, value, hex(encrypted_value) AS enc, path, expires_utc, is_secure, is_httponly, samesite FROM cookies'),
         version: num((await sqlite(db, "SELECT value FROM meta WHERE key = 'version'").catch(() => []))[0]?.value),
       }))
       const mine = rows.filter((r) => wanted.some((w) => hostMatches(String(r.host_key ?? ''), w)))
       if (mine.length > MAX_COOKIES) throw new ChromeRefused(`Those sites have more than ${MAX_COOKIES} cookies. Choose fewer sites.`)
-      const key = deriveKey(await keychain().catch(() => { throw new ChromeRefused(KEYCHAIN_DENIED) }))
+      const key = deriveKey(await t.keychain().catch(() => { throw new ChromeRefused(KEYCHAIN_DENIED) }))
       const skipped: Record<string, number> = {}
       const out: ChromeCookie[] = []
       const nowS = now() / 1000

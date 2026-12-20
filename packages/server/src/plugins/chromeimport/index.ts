@@ -39,7 +39,9 @@ export const isAlways = (ctx: Ctx, agentId: string, site: string): boolean => !!
 export const setAlways = (ctx: Ctx, agentId: string, site: string): void => void alwaysOf(ctx).put({ id: alwaysId(agentId, site), agentId, site, at: Date.now() })
 
 const site = z.string().regex(SITE_RE).refine((s) => !isPublicSuffix(s))
-const body = z.object({ agentId: z.string().min(1).max(100), profile: z.string().max(40).optional(), sites: z.array(site).min(1).max(MAX_SITES), expiry: z.enum(['1d', '7d', '30d', 'cookies']).default('7d'), allowSensitive: z.array(site).max(MAX_SITES).optional() }) // a shared domain (github.io) is no site: matching it would reach every tenant
+/** Another Chromium browser (default Chrome); the daemon checks the name against its own table. */
+const browserId = z.string().regex(/^[a-z]{2,20}$/).optional()
+const body = z.object({ agentId: z.string().min(1).max(100), profile: z.string().max(40).optional(), browser: browserId, sites: z.array(site).min(1).max(MAX_SITES), expiry: z.enum(['1d', '7d', '30d', 'cookies']).default('7d'), allowSensitive: z.array(site).max(MAX_SITES).optional() }) // a shared domain (github.io) is no site: matching it would reach every tenant
 const lapsed = (g: ChromeGrant, now = Date.now()) => g.expiresAt !== undefined && g.expiresAt <= now
 /** The sites this Bot is signed in on right now: active and not lapsed. The only source for what the model or an approval card is told. */
 const liveSites = (ctx: Ctx, agentId: string) => forBot(ctx, agentId).filter((g) => g.status === 'active' && !lapsed(g)).map((g) => g.site)
@@ -228,7 +230,7 @@ async function doImport(ctx: Ctx, input: z.infer<typeof body>): Promise<ChromeIm
   if (!cdp) throw new Fail('no_browser')
   let got: Awaited<ReturnType<typeof source.cookies>> | undefined
   try {
-    got = await source.cookies(sites, input.profile)
+    got = await source.cookies(sites, input.profile, input.browser)
     // The daemon only returns what was asked for; a host outside the chosen sites is dropped here too.
     const mine = got.cookies.filter((c) => sites.some((s) => hostMatches(c.host, s)))
     let landed: Record<string, number>
@@ -395,7 +397,7 @@ function routes(app: Hono, ctx: Ctx): void {
   })
   app.get('/api/chromeimport/origins', safe('origins', async (c) => {
     const profile = z.string().max(40).optional().parse(c.req.query('profile'))
-    return c.json(await logins(ctx).origins(profile))
+    return c.json(await logins(ctx).origins(profile, browserId.parse(c.req.query('browser'))))
   }))
   app.post('/api/chromeimport/import', safe('import', async (c) => c.json(await doImport(ctx, body.parse(await c.req.json())))))
   app.get('/api/chromeimport/grants', safe('grants', async (c) => c.json(forBot(ctx, botOf(ctx, c.req.query('agentId') ?? '').id))))
