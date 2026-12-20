@@ -86,6 +86,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.search-template', 'Custom search address', 'general', { key: 'searchTemplate', cond: true, kw: ['search engine', 'template', 'custom', '%s', 'address bar', 'browser'] }),
   e('general.search-suggestions', 'Search suggestions', 'general', { key: 'searchSuggestions', kw: ['autocomplete', 'address bar', 'omnibox', 'suggest', 'privacy', 'browser'] }),
   e('general.show-full-urls', 'Always show full URLs', 'general', { key: 'showFullUrls', kw: ['address bar', 'omnibox', 'url', 'path', 'https', 'browser'] }),
+  e('general.open-links-in', 'Open links in', 'general', { key: 'openLinksIn', kw: ['chat links', 'terminal links', 'system browser', 'in-app tab', 'default browser', 'link target'] }),
+  e('general.default-browser', 'Default web browser', 'general', { scope: 'mac', kw: ['make default', 'http', 'https', 'links from other apps', 'html files'] }),
   e('general.browser-zoom', 'Default page zoom', 'general', { key: 'browserZoom', kw: ['zoom', 'magnify', 'page size', 'text size', 'percent', 'browser', '125%', '150%'] }),
   e('appearance.panel-side', 'Panel side', 'appearance', { key: 'stageSide', kw: ['left', 'right', 'stage', 'tabs', 'panel', 'side'] }),
   e('appearance.bot-tool-calls', 'Show tool calls in Bot chats', 'chat', { key: 'showBotToolCalls', kw: ['tools', 'hide', 'chat', 'commands', 'activity', 'transcript', 'compact', 'crew'], was: ['Show tool calls'] }),
@@ -215,6 +217,10 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('usage.cap-total', 'Daily limit, all Bots', 'models', { key: 'budget.dailyUsdTotal', kw: ['daily cap', 'limit', 'budget'], was: ['All Bots (USD)', 'Spending caps'] }),
   e('usage.cap-provider', 'Per provider caps', 'advanced/tuning', { tier: 'dev', key: 'budget.perProvider' }),
   e('usage.cap-feature', 'Per feature caps', 'advanced/tuning', { tier: 'dev', key: 'budget.perFeature' }),
+  e('usage.model-prices', 'Model prices', 'models', { cond: true, key: 'usageConfig.priceOverrides', kw: ['price', 'cost', 'per million', 'set price', 'unpriced', 'override'] }),
+  e('usage.model-aliases', 'Model aliases', 'models', { cond: true, key: 'usageConfig.aliases', kw: ['alias', 'map', 'merge', 'rename model'] }),
+  e('usage.model-filter', 'Model filter', 'models', { cond: true, key: 'usageConfig.filter', kw: ['include', 'exclude', 'hide model', 'filter'] }),
+  e('usage.retention', 'Usage history kept', 'models', { cond: true, key: 'usageConfig.retentionDays', kw: ['retention', 'days', 'history', 'forever', 'unlimited'] }),
   e('usage.hard-stop', 'Stop at the limit', 'models', { key: 'budget.hardStop', kw: ['hard stop'], was: ['Stop calls at the limit'] }),
 
   // Health (System)
@@ -317,6 +323,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.project-grouping', 'Group checkouts', 'connections', { g: 'detail', cond: true, kw: ['repository', 'checkout', 'path', 'worktree', 'machine', 'project', 'coding'] }),
   e('coding.thread-groups', 'Thread groups (beta)', 'connections', { g: 'detail', cond: true, kw: ['group', 'colour', 'color', 'labs', 'beta', 'sessions', 'coding'] }),
   e('coding.report-to', 'When a coding session you started finishes', 'connections', { g: 'detail', cond: true, kw: ['report', 'tell the bot', 'finished', 'chat', 'notice', 'coding'] }),
+  e('coding.proactive-panels', 'Open panels proactively', 'connections', { g: 'detail', cond: true, kw: ['diff', 'pull request', 'subagent', 'auto open', 'background', 'panel', 'changes', 'coding'] }),
   e('coding.diff-layout', 'Diff layout', 'connections', { g: 'detail', cond: true, kw: ['diff','split','side by side','stacked', 'coding', 'review'] }),
   e('coding.diff-wrap', 'Wrap long lines in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','wrap','long lines', 'coding', 'review'] }),
   e('coding.diff-whitespace', 'Hide whitespace changes in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','whitespace','indent','-w', 'coding', 'review'] }),

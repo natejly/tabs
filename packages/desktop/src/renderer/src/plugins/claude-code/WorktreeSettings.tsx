@@ -270,6 +270,9 @@ function DiffSettings() {
   }
   return (
     <>
+      <SettingRow setting="coding.proactive-panels" label="Open panels proactively" desc="Opens Diff when a turn finishes with edits, Pull request when one is opened, and a subagent's timeline when it starts, in the background. A panel you picked meanwhile is left alone.">
+        <Switch checked={vals.proactivePanels === true} label="Open panels proactively" onChange={(v) => void set('proactivePanels', v)} />
+      </SettingRow>
       <SettingRow setting="coding.diff-layout" label="Diff layout" desc="Stacked is one column; Split shows old and new side by side when the pane is wide enough.">
         <Select label="Diff layout" value={vals.diffLayout === 'split' ? 'split' : 'stacked'} options={[{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split' }]} onChange={(v) => void set('diffLayout', v)} />
       </SettingRow>
