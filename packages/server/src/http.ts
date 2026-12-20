@@ -11,7 +11,8 @@ import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
-import { denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
+import { bodyLimit } from 'hono/body-limit'
+import { browserGuard, denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { pluginHealth } from './plugins/pluginhealth.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -28,6 +29,8 @@ import { redact } from './redact.js'
 import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
+/** One JSON request body on /api/*: a prompt with 10 base64 images fits well inside it. */
+const MAX_API_BODY = 64 * 1024 * 1024
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'file://']) // no 'null': sandboxed iframes send it; the packaged file:// renderer sends no Origin at all
 const HALTED_MESSAGE = 'Tabs is stopped. Resume in Settings.'
 
@@ -106,7 +109,7 @@ const viewingOf = (ctx: Ctx, { kind, id, version, url, title, ...raw }: ViewingR
 const sendPrompt = z.object({
   agentId: z.string(),
   messageId: z.string().min(1),
-  text: z.string(),
+  text: z.string().max(1_000_000),
   images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
   viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional(), url: z.string().max(2000).optional(), title: z.string().max(300).optional() }).passthrough().optional(), // a plugin's own fields are validated by its `parseViewing` hook
   attachments: z.array(z.string().min(1)).max(10).optional(),
@@ -141,6 +144,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ error: 'Internal error' }, 500)
   })
 
+  app.use('*', async (c, next) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() })
+  const jsonLimit = bodyLimit({ maxSize: MAX_API_BODY, onError: (c) => c.json({ error: 'Request body too large' }, 413) })
+  app.use('/api/*', (c, next) => ((c.req.header('content-type') ?? '').toLowerCase().includes('json') ? jsonLimit(c, next) : next())) // JSON only: uploads stream to disk with no cap on purpose
   app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
   app.get('/health', (c) => c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...pluginHealth(ctx) } : {}) }))
@@ -199,29 +205,36 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const principal = pc(c).get('principal')!
     try { (c.env as { incoming?: { socket?: { setKeepAlive?(on: boolean, ms?: number): void } } } | undefined)?.incoming?.socket?.setKeepAlive?.(true, 30_000) } catch { /* not a node socket */ }
     const res = streamSSE(c, async (stream) => {
-      if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
-      const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }), { onClose: () => stream.abort() }) // a stalled or over-limit reader is cut loose; it reconnects with ?since=
-      const sendEntry = entrySender(send, wantsDelta)
-      // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
-      const off = ctx.hub.subscribe((ch, p) => {
-        if ((ch === 'entry' || ch === 'toolinput') && agentId && (p as Entry).agentId !== agentId) return
-        if (ch === 'activity' && !wantsActivity) return
-        if (ch === 'inbox') return // server-internal now (tells the phone push it is stale); there is no Inbox to sync
-        if (ch === 'entry') sendEntry(p as Entry)
-        else send(ch, p)
-      })
-      stream.onAbort(off)
-      const untrack = trackSession(ctx, pc(c).get('principal'), () => stream.abort()) // revoke ends it now; the heartbeat recheck below is the backstop
-      stream.onAbort(untrack)
-      const replay = ctx.tx.replay(since, agentId)
-      if (since > 0 && replay.truncated) send(SSE_RESYNC, {}) // rows older than the replay cap were dropped: the client must refetch, not trust `since`
-      for (const e of replay.entries) sendEntry(e)
-      while (!stream.aborted) {
-        await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only
-        if (stream.aborted || (principal.kind !== 'owner' || principal.via) && recheckToken(ctx, presented!) === 'gone') break // revoked: the stream ends within one heartbeat; no sliding, a half-open stream must not keep a lost device's token alive
-        if (!stream.aborted) await send.after(() => stream.write(`event: ${SSE_PING}\ndata: {}\n\n`))
+      let counted = wantsActivity
+      if (counted) ctx.hub.activityViewers++
+      let off = () => {}
+      let untrack = () => {}
+      // Every way out (abort, revoke or expiry break, a throw) runs the same cleanup; the abort hook alone misses a stream that ends by returning.
+      const cleanup = () => { off(); untrack(); if (counted) { counted = false; ctx.hub.activityViewers-- } }
+      stream.onAbort(cleanup)
+      try {
+        const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }), { onClose: () => stream.abort() }) // a stalled or over-limit reader is cut loose; it reconnects with ?since=
+        const sendEntry = entrySender(send, wantsDelta)
+        // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
+        off = ctx.hub.subscribe((ch, p) => {
+          if ((ch === 'entry' || ch === 'toolinput') && agentId && (p as Entry).agentId !== agentId) return
+          if (ch === 'activity' && !wantsActivity) return
+          if (ch === 'inbox') return // server-internal now (tells the phone push it is stale); there is no Inbox to sync
+          if (ch === 'entry') sendEntry(p as Entry)
+          else send(ch, p)
+        })
+        untrack = trackSession(ctx, pc(c).get('principal'), () => stream.abort()) // revoke ends it now; the heartbeat recheck below is the backstop
+        const replay = ctx.tx.replay(since, agentId)
+        if (since > 0 && replay.truncated) send(SSE_RESYNC, {}) // rows older than the replay cap were dropped: the client must refetch, not trust `since`
+        for (const e of replay.entries) sendEntry(e, true)
+        while (!stream.aborted) {
+          await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only
+          if (stream.aborted || (principal.kind !== 'owner' || principal.via) && recheckToken(ctx, presented!) === 'gone') break // revoked: the stream ends within one heartbeat; no sliding, a half-open stream must not keep a lost device's token alive
+          if (!stream.aborted) await send.after(() => stream.write(`event: ${SSE_PING}\ndata: {}\n\n`))
+        }
+      } finally {
+        cleanup()
       }
-      untrack() // ending here is not an abort, so the abort hook never runs
     })
     for (const [k, v] of Object.entries(SSE_HEADERS)) res.headers.set(k, v) // after streamSSE, which sets a bare no-cache
     return res
