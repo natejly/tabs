@@ -52,14 +52,7 @@ export function popupTitle(url: string, title: string): string {
  *  (⌘C/V/X/A/Z, arrows, Tab, Enter) are not app shortcuts, so they stay with the page. `ownerTab`: an owner's Browser tab, which also takes ⌘R. */
 export const forwardsKey = (i: KeyInput & { type: string }, mac: boolean, ownerTab = false): boolean => i.type === 'keyDown' && isAppChord(i, mac, ownerTab)
 
-/** Page zoom keys (the caller has already checked ⌘/Ctrl is down and Alt is not): `=`/`+` in, `-`/`_` out, `0` reset. Returns the new zoom level, or null when the key is not a zoom key.
- *  Steps of 0.5 (Electron's factor is 1.2^level), clamped to Chrome's 25%..500% (-7.5..8.5 is 25.5%..471%); ⌘0 returns to 0. */
-export const ZOOM_MIN = -7.5, ZOOM_MAX = 8.5
-export function zoomedLevel(key: string, level: number): number | null {
-  if (key === '0') return 0
-  const d = key === '=' || key === '+' ? 0.5 : key === '-' || key === '_' ? -0.5 : 0
-  return d ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((level + d) * 2) / 2)) : null
-}
+export { ZOOM_PERCENTS, levelPercent, percentLevel, stepPercent, zoomedLevel } from '../shared/webZoom'
 
 /** Electron's default user agent minus the ` Electron/x` token and the app's own ` <name>/x` token: what a plain Chrome sends (sites such as WhatsApp Web and Google sign-in refuse Electron). */
 export function chromeUA(ua: string, appName: string): string {

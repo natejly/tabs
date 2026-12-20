@@ -41,7 +41,7 @@ const BLOCKS: SettingsBlock[] = Object.values(import.meta.glob<{ settingsPages: 
 
 /** Core owns the page list, labels and order; plugins only add blocks to a page. */
 const ICONS: Record<SettingsPage, IconName> = {
-  general: 'settings', appearance: 'pick', chat: 'chat', backends: 'laptop', models: 'sparkle', safety: 'lock', connections: 'apps', shortcuts: 'key', advanced: 'tool', labs: 'asterisk', about: 'info',
+  general: 'settings', appearance: 'pick', chat: 'chat', backends: 'laptop', models: 'sparkle', tools: 'plug', safety: 'lock', connections: 'apps', shortcuts: 'key', advanced: 'tool', labs: 'asterisk', about: 'info',
   'advanced/tuning': 'activity', 'advanced/engines': 'terminal', 'advanced/server': 'globe',
 }
 const CORE_PAGES = Object.fromEntries(SETTINGS_PAGES.map((id) => [id, { label: SETTINGS_PAGE_LABELS[id], icon: ICONS[id] }])) as Record<SettingsPage, { label: string; icon: IconName }>
@@ -149,6 +149,7 @@ export function Settings() {
             ? <Usage onBack={() => setUsage(false)} />
             : <><ModelDefaults save={save} /><ProvidersSec /><LocalModels /><CodingAgents /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
           {cur === 'backends' && <BackendsSection setting="health.server" />}
+          {cur === 'tools' && blocks}
           {cur === 'safety' && <SafetyPage save={save} />}
           {cur === 'connections' && (
             <>
@@ -319,6 +320,9 @@ function PowerSection({ save }: { save: Save }) {
     <>
       <SettingRow setting="general.keep-awake" label="Keep this Mac awake while work runs" desc="Stops macOS suspending Tabs while a Bot or coding session is working. A closed lid still sleeps.">
         <Switch checked={settings.keepAwake !== false} label="Keep this Mac awake while work runs" onChange={(v) => void save({ keepAwake: v })} />
+      </SettingRow>
+      <SettingRow setting="general.hold-to-quit" label="Hold ⌘Q to quit" desc="A single ⌘Q only shows a hint. Hold it or press it twice to quit. The Quit menu item and the tray still quit at once.">
+        <Switch checked={settings.warnBeforeQuit !== false} label="Hold ⌘Q to quit" onChange={(v) => void save({ warnBeforeQuit: v })} />
       </SettingRow>
       <SettingRow setting="general.power-profile" label="Power profile" desc="Battery saver pauses background indexing whenever the Mac is on battery. Performance never pauses it for battery.">
         <Segmented<string> label="Power profile" value={settings.powerProfile ?? 'balanced'} options={[{ value: 'balanced', label: 'Balanced' }, { value: 'performance', label: 'Performance' }, { value: 'battery', label: 'Battery saver' }]} onChange={(v) => void save({ powerProfile: v as SettingsT['powerProfile'] })} />

@@ -57,7 +57,9 @@ export function detectPreviewUrl(out: string): string | undefined {
 }
 
 export type Trigger = 'manual' | 'worktree-create' | 'settle'
-export interface ActionResult { ok: boolean; code: number | null; output: string; previewUrl?: string; timedOut?: boolean }
+export interface ActionResult { ok: boolean; code: number | null; output: string; previewUrl?: string; timedOut?: boolean; /** Still running (a dev server that printed its URL): the result is the early one. */ running?: boolean }
+/** `onSpawn` hands back a way to stop it; `onPreview` fires once when an `autoOpenPreview` command prints a localhost URL. That command is a server: its timeout is cleared then, it runs until stopped. */
+export interface RunHooks { onSpawn?(stop: () => void): void; onPreview?(url: string): void }
 
 /** One run at a time per project: a second waits for the first (setup of two new worktrees must not race on a shared cache). */
 const tails = new Map<string, Promise<unknown>>()
@@ -68,15 +70,21 @@ export function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return next
 }
 
-export function runCommand(a: ProjectAction, cwd: string, vars: Record<string, string>, timeoutMs = ACTION_TIMEOUT_MS): Promise<ActionResult> {
+export function runCommand(a: ProjectAction, cwd: string, vars: Record<string, string>, timeoutMs = ACTION_TIMEOUT_MS, hooks: RunHooks = {}): Promise<ActionResult> {
   return new Promise((resolve) => {
     let out = ''
     let timedOut = false
+    let seen = false
     const done = (r: ActionResult) => { clearTimeout(t); resolve(r) }
     let p: ReturnType<typeof spawn>
     try { p = spawn(loginShell(), ['-c', a.command], { cwd, env: { ...ownerEnv(true), ...vars }, stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { return resolve({ ok: false, code: null, output: errMsg(e) }) }
-    const t = setTimeout(() => { timedOut = true; p.kill('SIGKILL') }, timeoutMs)
-    const add = (d: Buffer) => { out = (out + d.toString()).slice(-OUT_CAP) }
+    let t = setTimeout(() => { timedOut = true; p.kill('SIGKILL') }, timeoutMs)
+    hooks.onSpawn?.(() => p.kill('SIGTERM'))
+    const add = (d: Buffer) => {
+      out = (out + d.toString()).slice(-OUT_CAP)
+      const u = !seen && a.autoOpenPreview ? detectPreviewUrl(out) : undefined
+      if (u) { seen = true; clearTimeout(t); t = setTimeout(() => {}, 0); hooks.onPreview?.(u) }
+    }
     p.stdout?.on('data', add)
     p.stderr?.on('data', add)
     p.on('error', (e) => done({ ok: false, code: null, output: errMsg(e) }))
