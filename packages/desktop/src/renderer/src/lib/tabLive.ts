@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 /** What a page tab's chip shows about its live page: loading (spinner), audible (speaker, click mutes), muted, crashed (sad icon). WebTab publishes it while mounted. */
-export interface TabLive { loading: boolean; audible: boolean; muted: boolean; crashed: boolean; /** camera/microphone/screen a page was allowed (the recording dot) */ capture?: boolean; host?: string; mute?(): void; setMute?(m: boolean): void; guest?(): number | null }
+export interface TabLive { loading: boolean; audible: boolean; muted: boolean; crashed: boolean; /** Memory Saver freed the page (the chip shows Chrome's dotted ring); it reloads when the tab opens. */ discarded?: boolean; /** camera/microphone/screen a page was allowed (the recording dot) */ capture?: boolean; host?: string; mute?(): void; setMute?(m: boolean): void; guest?(): number | null }
 const live = new Map<string, TabLive>()
 const subs = new Set<() => void>()
 /** The live pages' chip state, for "Mute site" (every open tab on one host). */
