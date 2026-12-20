@@ -5,7 +5,7 @@ import { redactSecrets } from '../../redact.js'
 import { errMsg, uid } from '../../util.js'
 import { errResult, type McpResult, type McpTool } from '../claude-plan/mcphost.js'
 import { assertAttended } from './attended.js'
-import { ownerStop, saveWith } from './savehooks.js'
+import { ownerStop } from './botwake.js'
 import { ownerActive } from './control.js'
 import { engineFor, pickEngine } from './engines.js'
 import { measuredLine, prLine } from './facts.js'
@@ -16,6 +16,8 @@ import { engineView, engineViews } from './ownerstart.js'
 import { targetFor } from './perms.js'
 import { closeIdle, create, liveRec, note, resume, save, steer, stop, stripForged } from './runner.js'
 import { scheduleCall } from './schedtools.js'
+import { callExtra, EXTRA_NAMES, EXTRA_READS, extraTools } from './sessiontools.js'
+import { saveWith } from './save.js'
 import { outputBrief, outputLine, parseSchema } from './typedoutput.js'
 import { waitingWord } from './notice.js'
 import { repoOf, sessions, type Rec } from './store.js'
@@ -26,16 +28,18 @@ import { repoOf, sessions, type Rec } from './store.js'
  * Approval of the call itself is the session's existing permission pipeline (prompts.ask); the handler below never trusts it for the limits, the lineage or the engine's own ask rule.
  */
 export const ORCH = ['list_engines', 'delegate_task', 'task_status', 'task_send', 'task_cancel', 'schedule_task', 'list_scheduled_tasks', 'delete_scheduled_task', 'run_scheduled_task_now'] as const
+/** Every tool this host serves for a session's agent: the orchestration ones above and sessiontools.ts. */
+export const ORCH_ALL: readonly string[] = [...ORCH, ...EXTRA_NAMES]
 type Name = (typeof ORCH)[number]
 /** Reads: allowed without a card while this session's own host is up (browsermcp.isOrchRead). The rest go through the session's own mode. */
-export const ORCH_READS: readonly string[] = ['list_engines', 'task_status', 'list_scheduled_tasks']
+export const ORCH_READS: readonly string[] = ['list_engines', 'task_status', 'list_scheduled_tasks', ...EXTRA_READS]
 /** Test seam: live children per parent, calls per session per minute, and helpers ever started per parent. */
 export const LIMIT = { children: 4, perMin: 30, total: 16 }
 const BRIEF_MAX = 20_000, WAKE_MAX = 16 * 1024
 const S = (description: string) => ({ type: 'string', description })
 
 /** The schedule tools are listed only while the owner's agentSchedules switch is on (and still refuse in scheduleCall if it flips off). */
-export const orchTools = (ctx?: Ctx): McpTool[] => allTools().filter((t) => !t.name.includes('scheduled_task') && t.name !== 'schedule_task' || ctx?.settings.get().agentSchedules === true)
+export const orchTools = (ctx?: Ctx): McpTool[] => [...allTools(), ...extraTools()].filter((t) => !t.name.includes('scheduled_task') && t.name !== 'schedule_task' || ctx?.settings.get().agentSchedules === true)
 const allTools = (): McpTool[] => [
   { name: 'list_engines', description: 'The coding engines that are ready right now, their models and effort levels, and the limits on delegate_task. Read-only. Call it before choosing an engine or model.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   {
@@ -219,11 +223,11 @@ export async function callOrch(ctx: Ctx, sid: string, name: string, args: Record
   const touched: { id?: string } = {}
   let text: string, bad = false
   try {
-    if (!(ORCH as readonly string[]).includes(name)) throw new Error(`Unknown tool "${name}"`)
+    if (!ORCH_ALL.includes(name)) throw new Error(`Unknown tool "${name}"`)
     if (!canOrchestrate(parent)) throw new Error('This session cannot delegate: a helper session, or one an outside agent started, has no helpers of its own. Only a session the owner or a Bot started can.')
     if (!slide(calls, sid, LIMIT.perMin)) throw new Error(`Rate limited: at most ${LIMIT.perMin} calls a minute for this session. Wait a minute and try again.`)
     admit(ctx, name, parent.agentId) // Stop all, the owner's block in Apps, a paused mission
-    text = await run(ctx, parent, name as Name, args ?? {}, signal, touched)
+    if ((EXTRA_NAMES as readonly string[]).includes(name)) { const r = await callExtra(ctx, parent, name, args ?? {}); if (!r.isError) return r; text = r.content.map((p) => (p.type === 'text' ? p.text : '')).join('\n'); bad = true } else text = await run(ctx, parent, name as Name, args ?? {}, signal, touched)
   } catch (e) { text = errMsg(e); bad = true }
   const short = text.split('\n')[0]!.slice(0, 160)
   ctx.audit.log('code_task_call', parent.agentId, { session: parent.id, tool: name, ok: !bad, ...(touched.id ? { task: touched.id } : {}) })

@@ -17,6 +17,7 @@ test('attach: preferences are overwritten, preload dropped, partition pinned; a 
   assert.equal(guardWebAttach(prefs, params), true)
   assert.equal(prefs.preload, undefined); assert.equal(prefs.preloadURL, undefined)
   assert.deepEqual([prefs.nodeIntegration, prefs.contextIsolation, prefs.sandbox, prefs.webSecurity, prefs.webviewTag, prefs.allowRunningInsecureContent], [false, true, true, true, false, false])
+  assert.equal(prefs.plugins, true) // the built-in PDF viewer
   assert.equal(params.partition, WEB_PARTITION)
   assert.equal(guardWebAttach({}, { src: 'file:///etc/hosts' }), false)
   assert.equal(guardWebAttach({}, { src: 'javascript:alert(1)' }), false)

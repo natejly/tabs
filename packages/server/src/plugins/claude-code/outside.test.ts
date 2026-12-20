@@ -87,7 +87,7 @@ t('token auth: missing, wrong and revoked tokens get 401; a good token lists the
   assert.equal(await raw(x.port, { host: `127.0.0.1:${x.port}`, authorization: 'Bearer tok' }), 401, 'the owner token is not an outside-agent token')
   const c = await mcp(x.base, token)
   const tools = (await c.listTools()).tools.map((t) => t.name).sort()
-  assert.deepEqual(tools, ['finish_session', 'list_repos', 'list_sessions', 'rename_session', 'search_sessions', 'send_message', 'session_status', 'start_session', 'start_sessions', 'stop_session'], 'no tool answers approvals, plans or questions')
+  assert.deepEqual(tools, ['configure_session', 'delete_scheduled_task', 'edit_queued', 'finish_session', 'list_groups', 'list_queue', 'list_repos', 'list_scheduled_tasks', 'list_sessions', 'organize_session', 'rename_session', 'run_scheduled_task_now', 'schedule_task', 'search_sessions', 'send_message', 'session_events', 'session_status', 'start_session', 'start_sessions', 'stop_session', 'transfer_session'], 'no tool answers approvals, plans or questions') // the P59 tools are on purpose: each needs its switch
   assert.match(textOf(await c.callTool({ name: 'list_repos', arguments: {} })), /r1 · Repo/)
   await c.close()
   assert.equal((await x.api('DELETE', `/api/claude-code/outside-agents/${agent.id}`)).status, 200)

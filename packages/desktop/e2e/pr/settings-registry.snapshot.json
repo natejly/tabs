@@ -321,6 +321,10 @@
       "health.server"
     ],
     "Logs": [
+      "diagnostics.failures",
+      "diagnostics.history",
+      "diagnostics.logs",
+      "diagnostics.processes",
       "loop.errors",
       "loop.log",
       "rawhealth.digest",

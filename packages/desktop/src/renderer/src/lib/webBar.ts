@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { MenuEntry } from '../ui'
+import { emit } from './bus'
 
 /** What a page tab shows in the one-row toolbar (the top rail): its address, loading state and actions. The page (WebTab) publishes it while mounted; the rail reads the front tab's. */
 export interface WebBar {
@@ -12,18 +13,20 @@ export interface WebBar {
   /** The device toolbar is open, and the tab's colour scheme override. */
   device: boolean
   appearance: 'system' | 'light' | 'dark'
+  /** The tab is being recorded to a video file. */
+  recording: boolean
   /** The page's zoom in percent (100 = actual size). */
   zoom: number
   saved: { id: string; label: string; host: string }[]
   shared: { id: string; label: string }[]
   act: {
     back(): void; forward(): void; reload(): void; stop(): void; find(): void
-    copyLink(): void; openInChrome(): void; inspect(): void; print(): void; hardReload(): void; clearCookies(): void; clearCache(): void; viewSource(): void; importLogins(): void
+    copyLink(): void; openInChrome(): void; inspect(): void; print(): void; hardReload(): void; clearCookies(): void; clearCache(): void; viewSource(): void; savePage(): void; savePdf(): void; settings(): void; importLogins(): void
     fill(id: string): void; stopSharing(id: string): void
     /** The toolbar Bot chip's two actions; in Full the rail's Bot chip carries them in its menu. */
     ask(): void; hand(): void
     zoom(op: 'in' | 'out' | 'reset'): void
-    toggleDevice(): void; capture(): void; setAppearance(m: 'system' | 'light' | 'dark'): void
+    toggleDevice(): void; capture(): void; record(): void; setAppearance(m: 'system' | 'light' | 'dark'): void
   }
 }
 const bars = new Map<string, WebBar>()
@@ -50,12 +53,22 @@ export const webMoreItems = (bar: WebBar): MenuEntry[] => [
   ...(bar.file ? [{ label: 'View source', icon: 'code', onSelect: bar.file.source } as MenuEntry] : []),
   ...(bar.file ? [] : [{ label: 'Print…', icon: 'file', disabled: !bar.url, onSelect: bar.act.print } as MenuEntry, { label: 'Hard reload', icon: 'routines', shortcut: `${MOD}⇧R`, disabled: !bar.url, onSelect: bar.act.hardReload } as MenuEntry, { label: 'Clear cookies and site data', icon: 'x', disabled: !bar.url, onSelect: bar.act.clearCookies } as MenuEntry, { label: 'Clear cache', icon: 'x', onSelect: bar.act.clearCache } as MenuEntry, { label: 'View page source', icon: 'code', disabled: !bar.url, onSelect: bar.act.viewSource } as MenuEntry]),
   ...(bar.file ? [] : [
-    { label: 'Capture screenshot', icon: 'image', disabled: !bar.url, onSelect: bar.act.capture } as MenuEntry,
+    { label: 'Capture screenshot', icon: 'image', desc: 'Shift-click to record the tab instead', disabled: !bar.url, onSelect: bar.act.capture } as MenuEntry,
+    { label: bar.recording ? 'Stop recording' : 'Record screen', icon: 'image', disabled: !bar.url && !bar.recording, onSelect: bar.act.record } as MenuEntry,
     { label: 'Device toolbar', icon: 'laptop', checked: bar.device, onSelect: bar.act.toggleDevice } as MenuEntry,
     { label: 'Appearance', icon: 'canvas', sub: (['system', 'light', 'dark'] as const).map((m): MenuEntry => ({ label: m[0]!.toUpperCase() + m.slice(1), checked: bar.appearance === m, onSelect: () => bar.act.setAppearance(m) })) } as MenuEntry,
   ]),
   ...(bar.file ? [] : [{ label: `Zoom in (${bar.zoom}%)`, icon: 'plus', shortcut: `${MOD}+`, onSelect: () => bar.act.zoom('in') } as MenuEntry, { label: 'Zoom out', icon: 'minus', shortcut: `${MOD}-`, onSelect: () => bar.act.zoom('out') } as MenuEntry, { label: 'Actual size', icon: 'search', shortcut: `${MOD}0`, onSelect: () => bar.act.zoom('reset') } as MenuEntry]),
+  ...(bar.file ? [] : [{ label: 'Save page as…', icon: 'download', disabled: !bar.url, onSelect: bar.act.savePage } as MenuEntry, { label: 'Save as PDF…', icon: 'file', disabled: !bar.url, onSelect: bar.act.savePdf } as MenuEntry]),
   { label: 'Inspect', icon: 'code', onSelect: bar.act.inspect },
+  'sep',
+  { label: 'New window', icon: 'plus', shortcut: `${MOD}⌥N`, onSelect: () => emit('new-window', { private: false }) },
+  { label: 'New private window', icon: 'plus', shortcut: `${MOD}⌥⇧N`, onSelect: () => emit('new-window', { private: true }) },
+  { label: 'Bookmarks', icon: 'pin', onSelect: () => emit('bookmarks', { act: 'manager' }) },
+  { label: 'History', icon: 'clock', shortcut: `${MOD}Y`, onSelect: () => emit('open-history') },
+  { label: 'Downloads', icon: 'download', shortcut: `${MOD}⇧J`, onSelect: () => emit('open-downloads') },
+  { label: 'Settings', icon: 'settings', shortcut: `${MOD},`, onSelect: bar.act.settings },
+  'sep',
   ...(bar.file ? [] : [{ label: 'Import sign-ins…', icon: 'key', onSelect: bar.act.importLogins } as MenuEntry]),
   ...(bar.saved.length ? ['sep' as const, ...bar.saved.map((l): MenuEntry => ({ label: `Fill ${l.label} · ${l.host}`, icon: 'key', onSelect: () => bar.act.fill(l.id) }))] : []),
   ...(bar.shared.length ? ['sep' as const, ...bar.shared.map((g): MenuEntry => ({ label: `Stop sharing: ${g.label}`, onSelect: () => bar.act.stopSharing(g.id) }))] : []),
