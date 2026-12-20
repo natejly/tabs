@@ -17,6 +17,7 @@ import { chordText } from '../lib/shortcuts'
 import { emit } from '../lib/bus'
 import { sendContent, sendMode, sendNote } from '../lib/sendTab'
 import { withMotion } from '../lib/motion'
+import { clipTabHits } from '../lib/stripHit'
 import { tabTip, tabTitle, useTabMeta } from '../lib/tabKinds'
 import { tabBadge } from '../lib/library'
 import { isHanded, webUrlOf } from '../lib/webTab'
@@ -115,6 +116,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button>
       <button type="button" className="bs-x" aria-label={`Close tab ${title}`} tabIndex={on ? 0 : -1} onClick={onClose}><Icon name="x" size={10} /></button>
+      <span className="bs-hit" aria-hidden="true" />
       {unread[item.id] && <span className="bs-ud" role="img" aria-label="Unread" />}
       {isNew && !unread[item.id] && !on && <span className="bs-new" role="img" aria-label="New tab" />}
       {(driving || needs) && <span className={`bs-under${needs ? ' needs' : ''}`} aria-hidden="true" />}
@@ -139,6 +141,20 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     const ro = new ResizeObserver(mark); ro.observe(el)
     return () => { el.removeEventListener('scroll', mark); ro.disconnect() }
   }, [tabs.length])
+  // Keep each tab's no-drag box inside the strip's visible part (lib/stripHit.ts): on scroll, resize, and any change to the tabs.
+  useLayoutEffect(() => {
+    const el = root.current
+    if (!el) return
+    let raf = 0
+    const run = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => clipTabHits(el)) }
+    clipTabHits(el)
+    el.addEventListener('scroll', run, { capture: true, passive: true }) // the scrollers' scroll does not bubble: capture it at the strip
+    const ro = new ResizeObserver(run); ro.observe(el)
+    for (const s of el.querySelectorAll('.bs-scroll, .bs-bot-list')) ro.observe(s)
+    const mo = new MutationObserver(run); mo.observe(el, { childList: true, subtree: true })
+    window.addEventListener('resize', run); el.addEventListener('transitionend', run); el.addEventListener('animationend', run) // a tab that slid in measures where it landed
+    return () => { cancelAnimationFrame(raf); el.removeEventListener('scroll', run, { capture: true }); ro.disconnect(); mo.disconnect(); window.removeEventListener('resize', run); el.removeEventListener('transitionend', run); el.removeEventListener('animationend', run) }
+  }, [tabs.length, active])
   const { agents } = useApp()
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null)
   useEffect(() => { const id = requestAnimationFrame(() => root.current?.querySelector('.bs-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return () => cancelAnimationFrame(id) }, [active, tabs.length]) // after layout: the address field and the strip's width settle a frame late
