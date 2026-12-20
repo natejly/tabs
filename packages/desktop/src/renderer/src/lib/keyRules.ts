@@ -50,7 +50,13 @@ function citeSelection(): boolean {
   emit('cite-selection', d)
   return d.done
 }
-const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac), citeselection: citeSelection })
+/** Replay Opt+Up / Opt+Down on the focused element: KeyNav steps the open thread's messages (so a rebound key gets the same typing checks as the default). */
+function turn(dir: 'ArrowUp' | 'ArrowDown') {
+  const ev = new KeyboardEvent('keydown', { key: dir, code: dir, altKey: true, bubbles: true, cancelable: true })
+  ;(ev as unknown as Record<string, unknown>)[SYNTH] = true // keyRules ignores it: no loop
+  ;(document.activeElement ?? document.body).dispatchEvent(ev)
+}
+const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac), citeselection: citeSelection, recentnext: () => emit('recent-switch', 1), recentprev: () => emit('recent-switch', -1), turnprev: () => turn('ArrowUp'), turnnext: () => turn('ArrowDown') })
 
 /** Capture-phase listener for the owner's keybinding rules (Settings > Keybindings): a rebound key replays as the command's default chord, the default of a rebound or unbound command goes quiet, and the extra keys (F6, Shift+F10) run here. Returns the remover. */
 export function installKeyRules(rules: () => readonly KeyRule[], mac: boolean): () => void {

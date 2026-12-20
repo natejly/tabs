@@ -4,8 +4,8 @@ import type { KeyRule } from '@boathouse/protocol'
 import { APP_CHORDS } from './appChords'
 
 /** Defaults the app handles itself with no menu entry (renderer/lib/keyRules.ts runs them). */
-export const EXTRA_CHORDS: Record<string, string> = { areanext: 'F6', areaprev: 'Shift+F6', contextmenu: 'Shift+F10', rename: 'F2', sendnext: 'Mod+Shift+Enter' }
-export const EXTRA_LABELS: Record<string, string> = { areanext: 'Next area (sidebar, chat, tabs)', areaprev: 'Previous area', contextmenu: 'Open the context menu of the focused item', rename: 'Rename the focused Bot, crew or pinned site', sendnext: 'Send the message and go to the next Bot' }
+export const EXTRA_CHORDS: Record<string, string> = { areanext: 'F6', areaprev: 'Shift+F6', contextmenu: 'Shift+F10', rename: 'F2', sendnext: 'Mod+Shift+Enter', recentnext: 'Ctrl+Alt+Tab', recentprev: 'Ctrl+Alt+Shift+Tab', turnprev: 'Alt+ArrowUp', turnnext: 'Alt+ArrowDown' }
+export const EXTRA_LABELS: Record<string, string> = { areanext: 'Next area (sidebar, chat, tabs)', areaprev: 'Previous area', contextmenu: 'Open the context menu of the focused item', rename: 'Rename the focused Bot, crew or pinned site', sendnext: 'Send the message and go to the next Bot', recentnext: 'Switch to the next recent tab (hold to see the list)', recentprev: 'Switch to the previous recent tab', turnprev: 'Jump to the previous message in the open thread', turnnext: 'Jump to the next message in the open thread' }
 /** Where an extra chord applies unless the owner's rule says otherwise: F2 in a text field is the field's. */
 export const EXTRA_WHEN: Record<string, string> = { rename: '!typing' }
 /** Commands with no default key (T3 `chat.citeSelection`): they show in Settings > Keybindings as unbound until the owner picks a key. */
@@ -75,7 +75,7 @@ export function effective(rules: readonly KeyRule[]): Record<string, Binding> {
 
 /** The chords main needs (id -> key): all bound commands, except keys that mean something inside a page (F2, Shift+F10, send-and-next). */
 export function chordsForMain(rules: readonly KeyRule[]): Record<string, string> {
-  return Object.fromEntries(Object.entries(effective(rules)).filter(([id]) => !['rename', 'contextmenu', 'sendnext', 'citeselection'].includes(id)).map(([id, b]) => [id, b.key]))
+  return Object.fromEntries(Object.entries(effective(rules)).filter(([id]) => !['rename', 'contextmenu', 'sendnext', 'turnprev', 'turnnext', 'citeselection'].includes(id)).map(([id, b]) => [id, b.key]))
 }
 
 /** Two bindings fight when they share a key and their contexts can both hold (either has no `when`, or they are equal). */
