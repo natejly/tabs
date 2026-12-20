@@ -19,6 +19,6 @@ export const workspacesFor = (r: { vcs?: 'git' | 'none' } | undefined): ('new' |
 export const effectiveWorkspace = (r: { vcs?: 'git' | 'none' } | undefined, want: 'new' | 'current'): 'new' | 'current' => (isPlainFolder(r) ? 'current' : want)
 
 /** One stage of a new worktree's setup (wtsetup.ts), as the New tab shows it. */
-export interface CodeSetupStage { id: 'check' | 'fetch' | 'checkout' | 'submodules' | 'sparse' | 'start'; label: string; state: 'pending' | 'running' | 'done' | 'skipped' }
+export interface CodeSetupStage { id: 'check' | 'fetch' | 'checkout' | 'submodules' | 'sparse' | 'script' | 'start'; label: string; state: 'pending' | 'running' | 'done' | 'skipped' }
 /** GET /api/claude-code/setup/:id */
 export interface CodeSetupView { stages: CodeSetupStage[]; /** 0-100 over the stages that run. */ percent: number; /** What is running right now (the git step in plain words). */ tail?: string; cancelled?: boolean; finished?: boolean }

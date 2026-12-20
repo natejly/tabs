@@ -28,7 +28,8 @@ import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
 import { runAutomatic } from './projectactions.js'
 import { NO_EXEC, REF_OK, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
-import { beginSetup, cancelled, nestedRefusal, prepareWorktree, type Setup } from './wtsetup.js'
+import { readProjectFile } from './projectfile.js'
+import { beginSetup, cancelled, nestedRefusal, prepareWorktree, queueSetupActions, type Setup } from './wtsetup.js'
 import { ensureFolder } from './wtsafe.js'
 import { wakeBots } from './botwake.js'
 import { HELPER_RESTARTED, isMachineOfflineText } from '../../bridge.js'
@@ -1724,6 +1725,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
       branch = made.branch
       madeWt = made.path
       await prepareWorktree(repo, config(ctx), made.path, setup)
+      queueSetupActions(o.origin === 'user' && repo.projectScripts ? readProjectFile(repo.path).filter((a) => a.runOnWorktreeCreate).map((a) => a.name) : [], setup)
       setup.stage('start')
       ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, authorised: o.authorised, cwd, forge: repo.forge })
     } else if (repo) {

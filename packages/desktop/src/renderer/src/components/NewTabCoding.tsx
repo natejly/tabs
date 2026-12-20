@@ -23,6 +23,7 @@ import { Icon, type IconName } from './icons'
 import { AddProjectDialog, type AddProjectMode } from './AddProjectDialog'
 import { CcOptionsToggle, CcStartOptions, checkCc, EMPTY_CC, toCcOptions, useCcCaps, type CcForm } from './CcStartOptions'
 import { scoped } from '../lib/workspace'
+import { chordOf, effective } from '../../../shared/keybindings'
 import { groupName, samePick, startVariant, toggleExtra, type Pick } from '../lib/sendVariants'
 import { showToast } from '../lib/toast'
 import type { OpenItem } from '../lib/stage'
@@ -33,6 +34,7 @@ import './ccstartoptions.css'
 
 const KEY = 'boathouse.newtab.coding'
 const ADD = '__add__'
+const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 const SCRATCH = 'scratch' // the server's SCRATCH_REPO: coding in a fresh folder with no project
 /** An effort the engine offers at start (Claude Code: low to max). */
 type StartEffort = NonNullable<CodeEngineView['efforts']>[number]
@@ -42,7 +44,9 @@ const clean = (p: Prefs): Prefs => (p.mode === 'act' ? { ...p, mode: undefined }
 const load = (): Prefs => { try { return clean(JSON.parse(localStorage.getItem(scoped(KEY)) ?? '{}') as Prefs) } catch { return {} } }
 const keep = (p: Prefs): void => { try { localStorage.setItem(scoped(KEY), JSON.stringify(clean(p))) } catch { /* private window: the choices just are not remembered */ } }
 /** `/clear` in a session: set the start box up with that session's repo, engine, model and (non-Skip) mode, to type the next prompt into. */
-export function primeStartBox(o: { repoId: string; engine: string; botId?: string; model?: string; mode?: PermissionStep }): void {
+let primedWt: string | undefined // a worktree path to start in, taken by the next box that lists the project's worktrees
+export function primeStartBox(o: { repoId: string; engine: string; botId?: string; model?: string; mode?: PermissionStep; worktree?: string }): void {
+  primedWt = o.worktree
   const p = load()
   keep({ ...p, repoId: o.repoId, engine: o.engine, engineBot: o.botId, ...(o.mode ? { mode: o.mode } : {}), models: { ...p.models, ...(o.model ? { [o.engine]: o.model } : {}) } })
 }
@@ -236,7 +240,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     setPickedWt(undefined); setWts([])
     if (!repoIdNow) return
     let live = true
-    void codeApi.worktrees(repoIdNow).then((l) => { if (live) setWts(l.slice(1)) }).catch(() => undefined)
+    void codeApi.worktrees(repoIdNow).then((l) => { if (live) { setWts(l.slice(1)); if (primedWt && l.some((w) => w.path === primedWt)) { setPickedWt(primedWt); primedWt = undefined } } }).catch(() => undefined)
     return () => { live = false }
   }, [repoIdNow])
   const ready = useMemo(() => (engines ?? []).filter((e) => e.ready), [engines])
@@ -250,6 +254,15 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const continuing = ccOn && cc.continueLatest && !scratch // the latest conversation lives in the checkout itself (the server refuses a new worktree)
   const workspace = away ? 'current' : effectiveWorkspace(repo, continuing ? 'current' : pickedWs ?? engine?.defaultWorkspace ?? 'current')
   const existingWt = away || continuing ? undefined : wts.find((w) => w.path === pickedWt)
+  const canSwitch = !scratch && !plain && !away && !continuing
+  useEffect(() => { // Mod+Shift+X (mod+shift+x): flip New worktree / Current checkout, leaving an existing-worktree pick for the chip
+    const rules = settings.keybindings ?? []
+    const onKey = (e: KeyboardEvent): void => {
+      if (!canSwitch || chordOf(e, MAC) !== effective(rules).wsmode?.key) return
+      e.preventDefault(); setPickedWt(undefined); setWorkspace(workspace === 'new' ? 'current' : 'new')
+    }
+    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey)
+  }, [canSwitch, workspace, settings.keybindings])
   const [pickedBase, setBase] = useState<string | undefined>(undefined) // a branch to start the new worktree from; undefined = the project's base
   const [refs, setRefs] = useState<string[]>([])
   const [setupId, setSetupId] = useState<string | null>(null) // the start in flight: its worktree setup is polled and can be cancelled
