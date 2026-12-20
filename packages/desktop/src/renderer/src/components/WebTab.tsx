@@ -27,7 +27,9 @@ import { showToast } from '../lib/toast'
 import { Button, Combobox, ContextMenu, Tip } from '../ui'
 import { DEVICES, clampSize, rotate, type Appearance, type DeviceSize } from '../../../shared/devices'
 import { useLinkBubble } from '../lib/linkBubble'
-import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
+import { siteOfUrl, webLabel } from '../../../shared/webUrl'
+import { DEFAULT_PROFILE, partitionOfProfile } from '../../../shared/webProfiles'
+import { handRefusal, profileOfTab } from '../lib/webProfiles'
 import { HTML_PARTITION, addressOfSource, codeContext, filePathOf, parsePageUrl } from '../../../shared/htmlPage'
 import { fileSourceOf, fileTitle } from '../lib/htmlPage'
 import { getDraft, setDraft } from '../lib/composerDrafts'
@@ -107,6 +109,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   setTitleRef.current = setTitle
   const pending = useRef<string | null>(null)
   const webStart = useMemo(() => webUrlOf(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const profile = useMemo(() => profileOfTab(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps -- a tab keeps its profile for life
+  const onDefault = profile === DEFAULT_PROFILE // Bots, hand-off and the Chrome import offers only ever work with the Default profile
   // File mode: an HTML file shown as a page (lib/htmlPage.ts, main/htmlPages.ts). Main makes the page's address (a fresh token each launch); the webview is only created once it has one.
   const fsrc = useMemo(() => fileSourceOf(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps
   const fileAddr = fsrc ? addressOfSource(fsrc) : ''
@@ -429,7 +433,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
     select(bot.id); emit('focus-composer', { at: Date.now() })
   }
-  const openHand = () => { if (fsrc) { toast('This page is a file in Tabs, so a Bot\u2019s browser cannot open it. Use Ask instead.'); return } setPop(false); setSheet(true) }
+  const openHand = () => { if (!onDefault) { toast(handRefusal(profile)); return } if (fsrc) { toast('This page is a file in Tabs, so a Bot\u2019s browser cannot open it. Use Ask instead.'); return } setPop(false); setSheet(true) }
   // "Ask <Bot> about this page": the page rides on that Bot's composer, which gets the chat and focus (a narrow window gives the chat back the whole window).
   const askBot = async () => {
     if (!bot) return
@@ -441,6 +445,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => on('hand-page', (d) => { const e = d as { botId: string; itemId: string }; if (e.itemId === tab.id && url) { pickBot(e.botId); openHand() } }), [tab.id, url]) // eslint-disable-line react-hooks/exhaustive-deps
   // The sheet (HandOffSheet) shares the login and posts the task; this tab swaps itself for the Bot's view of the page.
   const moveToBot = async (id: string, _at: string) => {
+    if (!onDefault) { toast(handRefusal(profile)); return }
     const g = guestId()
     if (g === null) return
     rememberOrigin(tab.id, tab.botId)
@@ -576,12 +581,12 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           <button type="button" className="btn sm ghost icon" aria-label="Close find" onClick={closeFind}><Icon name="x" size={12} /></button>
         </div>
       )}
-      {(google ? google.rejected || gIn === false : form) && !driver && !!offerHost && !offerOff.includes(offerHost) && ( // never over a Bot's tab: it hands a sign-in wall to the owner instead
+      {(google ? google.rejected || gIn === false : form) && !driver && onDefault && !!offerHost && !offerOff.includes(offerHost) && ( // never over a Bot's tab: it hands a sign-in wall to the owner instead
         <SignInOffer key={offerHost} host={offerHost} saved={saved} google={google} guestId={() => (ready.current && wv.current ? wv.current.getWebContentsId() : null)}
           onFill={(l) => { void fillLogin(l); setForm(false) }} onChrome={(u) => { void (async () => { const d = window.desktop; const r = d.openInChrome ? await d.openInChrome(u) : (await d.openExternal(u), 'default'); toast(r === 'chrome' ? 'Opened in Chrome' : r === 'bad-url' ? 'That address cannot be opened outside Tabs' : 'Opened in your browser') })().catch(() => toast('Could not open Chrome')) }}
           onBrought={(next) => { toast(`Signed in to ${offerHost} from Chrome`); if (next) void wv.current?.loadURL(next); else wv.current?.reload() }} onClose={() => dismiss(offerHost)} />
       )}
-      {onGoogle && gIn && !driver && !offerOff.includes('google-connect') && (
+      {onDefault && onGoogle && gIn && !driver && !offerOff.includes('google-connect') && (
         <div className="web-offer" role="region" aria-label="Connect Google">
           <div className="web-offer-copy"><span>{gAccts ? 'Connect another Google account?' : 'Connect Google to Tabs?'}</span><span className="hint">Opens Google sign-in in your browser so your Bots can use Gmail, Calendar and Drive.</span></div>
           <div className="web-offer-act">
@@ -601,7 +606,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         </div>
       )}
       <div className={device && deviceBar ? 'web-stage web-stage-device' : 'web-stage'}>
-        {(!fsrc || fileUrl) && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view', ...(device && deviceBar ? { style: { width: device.w, height: device.h } } : {}) })}
+        {(!fsrc || fileUrl) && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : partitionOfProfile(profile), allowpopups: 'true', src: start || 'about:blank', className: 'web-view', ...(device && deviceBar ? { style: { width: device.w, height: device.h } } : {}) })}
         {device && deviceBar && <div className="web-device-grip" role="separator" aria-label="Resize the page" style={{ left: `calc(50% + ${device.w / 2 - 12}px)`, top: device.h - 12 }} onPointerDown={drag} />}
         {bubble && <div className={`web-bubble${dodge ? ' right' : ''}`} role="status" onMouseEnter={() => setDodge((d) => !d)}>{bubble}</div>}
         {source !== null && <pre className="viewer-source web-source" aria-label="Source" tabIndex={0}>{source}</pre>}
