@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { setMachineLoad } from './machineload.js'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { UC_HEARTBEAT_MS } from '@boathouse/protocol'
@@ -609,8 +610,9 @@ export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record
   })
 
   app.post('/poll', async (c) => {
-    const body = await c.req.json<{ ackIds?: string[]; limit?: number }>().catch(() => ({}) as { ackIds?: string[]; limit?: number })
+    const body = await c.req.json<{ ackIds?: string[]; limit?: number; load?: unknown }>().catch(() => ({}) as { ackIds?: string[]; limit?: number; load?: unknown })
     bridge.slideCredential(c.get('machineId'))
+    setMachineLoad(c.get('machineId'), body.load)
     return c.json({ requests: bridge.poll(c.get('machineId'), body.ackIds ?? [], body.limit ?? 10) })
   })
 
