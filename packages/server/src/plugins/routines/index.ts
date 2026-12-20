@@ -1,3 +1,4 @@
+import { CODE_ENGINES } from '@boathouse/protocol'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import { actorOf } from '../../scheduler.js'
@@ -7,6 +8,7 @@ import { errMsg, HttpError } from '../../util.js'
 import { redactSecrets } from '../../redact.js'
 import { Tombstones } from '../../tombstone.js'
 import type { PluginManifest } from '../types.js'
+import { repoOf } from '../claude-code/store.js'
 import { actOn, liveItems } from './failures.js'
 import { outcomeContext, outcomeTools } from './outcomes.js'
 import { runWatches, watchRoutes } from './watch.js'
@@ -17,6 +19,16 @@ const GUIDE = `Reminders: for "remind me to X at T" call routine_create with rem
 Routines: routine_create makes a recurring (cron), one-shot (trigger {kind:"once", at}), webhook or app-event routine; until:true makes it a watch. The prompt must be a self-contained task written from context, never "that"/"it" or the owner's words copied ("Search LinkedIn for new-grad SWE roles in NYC; send the new ones").
 A triggered run is silent unless you call routine_report, only on a change, decision, or blocker. Speak directly to the owner: short, plain, no meta narration ("Reminder delivered", "as you asked"). For a watch, pass done:true when what you waited for has happened. Write the report so your next run can pick up from it.
 Outcomes: outcome_set {goal, check} makes you own a standing result: a routine that runs the check, fixes what is in scope and tightens it with outcome_update.`
+
+const codeSchema = z.object({
+  repoId: z.string().min(1).max(200), engine: z.enum(CODE_ENGINES).optional(), model: z.string().regex(/^[A-Za-z0-9][\w.:/[\]-]{0,99}$/).optional(), effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+  destination: z.enum(['new', 'continue', 'fresh']), sessionId: z.string().max(100).optional(), send: z.enum(['queue', 'steer']).default('queue'),
+})
+/** The owner's code target and gate script: the project must exist, and a gate needs its Settings switch (it runs a shell command). */
+function checkCodeGate(ctx: Parameters<typeof repoOf>[0], b: { code?: z.infer<typeof codeSchema> | null; gate?: string | null }): void {
+  if (b.code && !repoOf(ctx, b.code.repoId)) throw new HttpError(404, 'No such project')
+  if (b.gate && !ctx.settings.get().routineGateScripts) throw new HttpError(403, 'Gate scripts are off. Turn them on in Settings › Advanced first.')
+}
 
 const routines: PluginManifest = {
   id: 'routines',
@@ -58,10 +70,11 @@ const routines: PluginManifest = {
       if (r.trigger.kind !== 'webhook') throw new HttpError(404, 'Not a webhook routine')
       return r
     }
-    app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).filter((r) => !r.internal).map((r) => pub(ctx, r))))
+    app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).filter((r) => !r.internal && (!c.req.query('sessionId') || r.code?.sessionId === c.req.query('sessionId'))).map((r) => pub(ctx, r))))
     app.patch('/api/routines/:id', async (c) => {
       // Unknown keys (feed, agentId, trigger...) are dropped by zod: a client cannot set or clear `feed`.
-      const b = z.object({ paused: z.boolean().optional(), name: z.string().min(1).max(100).optional(), reminder: z.string().min(1).max(500).optional(), prompt: z.string().trim().min(1).max(20_000).optional(), cron: z.string().min(1).max(100).optional(), at: z.number().int().optional() }).parse(await c.req.json())
+      const b = z.object({ paused: z.boolean().optional(), name: z.string().min(1).max(100).optional(), reminder: z.string().min(1).max(500).optional(), prompt: z.string().trim().min(1).max(20_000).optional(), cron: z.string().min(1).max(100).optional(), at: z.number().int().optional(), code: codeSchema.optional(), gate: z.string().max(2000).optional() }).parse(await c.req.json())
+      checkCodeGate(ctx, b)
       if (Object.entries(b).some(([k, v]) => k !== 'paused' && v !== undefined)) { const no = denyNonOwner(c); if (no) return no } // a phone pauses and resumes; the prompt, schedule and name are the owner's
       const r = mine(c.req.param('id'))
       if (b.cron !== undefined && r.trigger.kind !== 'cron' && r.trigger.kind !== 'webhook') throw new HttpError(400, 'Only a scheduled or webhook routine can take a schedule')
@@ -96,8 +109,10 @@ const routines: PluginManifest = {
     app.post('/api/routines', async (c) => {
       const b = z.object({
         agentId: z.string(), name: z.string().min(1).max(100), prompt: z.string().min(1).max(20_000).optional(), reminder: z.string().min(1).max(500).optional(),
-        trigger: triggerSchema, until: z.boolean().optional(), timezone: z.string().optional(),
+        trigger: triggerSchema, until: z.boolean().optional(), timezone: z.string().optional(), code: codeSchema.optional(), gate: z.string().max(2000).optional(),
       }).parse(await c.req.json())
+      { const no = (b.code || b.gate) && denyNonOwner(c); if (no) return no }
+      checkCodeGate(ctx, b)
       if (ctx.agents.get(b.agentId)?.kind !== 'bot' && !ctx.plugins.threadDriver(b.agentId)) throw new HttpError(404, 'No such Bot or crew')
       if (!b.prompt && !b.reminder) throw new HttpError(400, 'A routine needs a prompt or a reminder')
       return c.json(pub(ctx, ctx.scheduler.create(b.agentId, { ...b, prompt: b.reminder ? 'Reminder' : b.prompt! }, actorOf(c)) as Stored), 201)
