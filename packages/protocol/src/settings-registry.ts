@@ -321,6 +321,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.report-to', 'When a coding session you started finishes', 'connections', { g: 'detail', cond: true, kw: ['report', 'tell the bot', 'finished', 'chat', 'notice', 'coding'] }),
   e('coding.proactive-panels', 'Open panels proactively', 'connections', { g: 'detail', cond: true, kw: ['diff', 'pull request', 'subagent', 'auto open', 'background', 'panel', 'changes', 'coding'] }),
   e('coding.diff-layout', 'Diff layout', 'connections', { g: 'detail', cond: true, kw: ['diff','split','side by side','stacked', 'coding', 'review'] }),
+  e('coding.file-wrap', 'Word wrap in the file viewer', 'connections', { g: 'detail', cond: true, kw: ['files','wrap','long lines','word wrap','viewer', 'coding'] }),
   e('coding.diff-wrap', 'Wrap long lines in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','wrap','long lines', 'coding', 'review'] }),
   e('coding.diff-whitespace', 'Hide whitespace changes in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','whitespace','indent','-w', 'coding', 'review'] }),
   e('coding.diff-context', 'Lines around each change', 'connections', { g: 'detail', cond: true, kw: ['diff','context','unchanged lines', 'coding', 'review'] }),
