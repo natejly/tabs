@@ -541,7 +541,7 @@ export async function forget(ctx: Ctx, id: string): Promise<void> {
   const keep = Object.fromEntries(Object.entries(pol).filter(([k]) => !k.startsWith(`mcp_${sane(id)}_`)))
   if (Object.keys(keep).length !== Object.keys(pol).length) rawCtx(ctx).settings.put({ toolPolicy: keep }, 'owner') // kernel write; forget is also reached by the ungated package install route
   ctx.plugins.unregister(pluginId(id))
-  for (const a of ctx.agents.list()) if (a.plugins?.includes(pluginId(id))) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== pluginId(id)) })
+  for (const a of ctx.agents.list()) if (a.plugins?.includes(pluginId(id))) rawCtx(ctx).agents.update(a.id, { plugins: a.plugins.filter((p) => p !== pluginId(id)) })
 }
 
 /** A URL without its query or fragment: keys in them must not reach approval cards, the renderer or the audit log. */

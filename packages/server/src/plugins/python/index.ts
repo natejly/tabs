@@ -1,4 +1,5 @@
 import { kvGet, kvSet } from '../../db.js'
+import { rawCtx } from '../../rawctx.js'
 import type { PluginManifest } from '../types.js'
 import path from 'node:path'
 import { filesDir } from '../files/paths.js'
@@ -25,7 +26,7 @@ const python: PluginManifest = {
       kvSet(ctx.db, 'python.pruned', '1')
     }
     if (kvGet(ctx.db, 'python.given')) return
-    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('python')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'python'] })
+    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('python')) rawCtx(ctx).agents.update(a.id, { plugins: [...a.plugins, 'python'] })
     kvSet(ctx.db, 'python.given', '1')
   },
 }

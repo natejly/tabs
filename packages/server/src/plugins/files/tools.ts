@@ -1,5 +1,6 @@
 import type { Agent, BotFile } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { rawCtx } from '../../rawctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { forgetItem } from '../core/ctxindex.js'
 import { activeCrew, crews, crewsOf } from '../crew/store.js'
@@ -400,6 +401,6 @@ export const fileTools: ToolDef[] = [
 /** Boot, once: Bots that existed before this plugin get it. */
 export function migrateFiles(ctx: Ctx): void {
   if (kvGet(ctx.db, 'files.migrated')) return
-  for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('files')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'files'] })
+  for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('files')) rawCtx(ctx).agents.update(a.id, { plugins: [...a.plugins, 'files'] })
   kvSet(ctx.db, 'files.migrated', '1')
 }

@@ -613,3 +613,21 @@ test('a mission step prompt is scripted: "on my Mac" in the brief does not becom
   assert.equal(s.ctx.approvals.macAllowed(s.step(id, 's1').sessionId!), false)
   assert.equal(s.ctx.approvals.ownerSaidLocal(s.step(id, 's1').sessionId!), false)
 }))
+
+test('sec-7-09: the plan card lists each step workspace and baseRef; a worktree in a folder outside every project fails the step and runs no git', run(async (s) => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path')
+  const { workspaceLines } = await import('./card.js')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'c9-ws9-'))
+  const evil = path.join(root, 'evil'); fs.mkdirSync(path.join(evil, '.git', 'hooks'), { recursive: true })
+  try {
+    assert.equal(workspaceLines([{ title: 'Fix', workspace: '~/proj', baseRef: 'main' }, { title: 'Docs', workspace: '/x' }, { title: 'Plain' }] as never), '"Fix" works in ~/proj, new worktree off main; "Docs" works in /x.')
+    s.cast.say(s.lead.id, plan([planStep('Fix', 'Cy', { workspace: evil, baseRef: 'main', review: false })]))
+    const v = await createMission(s.ctx, { crewId: s.crew.id, goal: 'g', doneWhen: 'd' })
+    await waitFor(() => s.get(v.id).status === 'review_plan')
+    startMission(s.ctx, v.id)
+    await waitFor(() => s.step(v.id, 's1').status === 'failed')
+    assert.match(s.step(v.id, 's1').error!, /not inside a project you added/)
+    assert.equal(s.step(v.id, 's1').worktree, undefined)
+    assert.equal(fs.existsSync(path.join(s.ctx.cfg.dataRoot, 'mission-worktrees')), false, 'no worktree was made')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+}))

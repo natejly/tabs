@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { SETTINGS_OWNER_SUBFIELDS, SETTINGS_PLUGIN_ALLOW } from '@boathouse/protocol'
 import { skipFloor } from '../feel.js'
 import { gateDecision, pluginFloor } from '../toolpipeline.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
@@ -112,6 +113,9 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
     const safety: Record<string, unknown> = {
       halted: true, autonomy: 'high', autonomyOverride: true, approvalModes: { host_shell: 'needs-approval' }, toolPolicy: { x: 'ask' },
       trustedDomains: ['example.com'], autoReview: { isEnabled: false }, disabledPlugins: ['nothing'], capabilities: {}, agentBox: null,
+      // sec-4-02: the keys a paired device is refused are refused to a scoped plugin too
+      runOn: 'cloud', customProviders: [], allowUnsignedPlugins: true, workflowsEnabled: true, pluginCatalog: 'x/y', allowWebhooks: true, holdWebhooks: false,
+      routineGateScripts: true, agentSchedules: true, instanceName: 'x', modelOverrides: {}, usageConfig: {}, usageSources: {}, reviewerModel: 'x', fallbackModel: 'x',
     }
     assert.deepEqual(Object.keys(safety).sort(), [...SETTINGS_SAFETY].sort(), 'every safety key is probed')
     for (const [k, v] of Object.entries(safety)) denied(() => s.settings.put({ [k]: v }, 'owner'), `settings.${k}`)
@@ -119,8 +123,20 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
 
     const id = ctx.agents.ensureMain().id
     const agent = ctx.agents.get(id)
-    for (const [k, v] of Object.entries({ skipPermissions: true, allowTools: ['x'], approvalModes: {}, agentBox: null })) denied(() => s.agents.update(id, { [k]: v }), `agents.${k}`)
+    const agentKeys: Record<string, unknown> = { skipPermissions: true, allowTools: ['x'], approvalModes: {}, agentBox: null, runOn: 'cloud', autonomy: 'high', autonomyOverride: true, skills: ['x'], autoMode: true, plugins: ['x'], codeRunsOn: 'cloud', codingEngine: 'claude', codingModel: 'x' }
+    assert.deepEqual(Object.keys(agentKeys).sort(), [...AGENT_SAFETY].sort(), 'every agent safety key is probed')
+    for (const [k, v] of Object.entries(agentKeys)) {
+      denied(() => s.agents.update(id, { [k]: v } as never), `agents.update ${k}`)
+      denied(() => s.agents.create({ name: 'x', [k]: v } as never), `agents.create ${k}`)
+    }
     assert.deepEqual(ctx.agents.get(id), agent, 'no agent safety write applied')
+    // nested owner-only keys (the loop prompt and budgets, the assistant's danger/decide)
+    for (const key of SETTINGS_OWNER_SUBFIELDS) { const [a, b] = key.split('.'); denied(() => s.settings.put({ [a!]: { [b!]: 1 } } as never, 'owner'), `settings.${key}`) }
+    assert.deepEqual(ctx.settings.get(), before, 'no nested safety write applied')
+    // pluginCatalog: only the packages plugin may write it (from its owner route); everyone else is refused
+    const pk = scopeCtx(ctx, { id: 'packages' } as PluginManifest)
+    assert.doesNotThrow(() => pk.settings.put({ pluginCatalog: '' }, 'owner'))
+    assert.throws(() => pk.settings.put({ allowUnsignedPlugins: true }, 'owner'), (e) => e instanceof PluginScopeError && /^plugin packages: /.test(e.message), 'packages may write only its own key')
 
     // non-safety keys still work
     s.settings.put({ model: ctx.settings.get().model }, 'owner')
@@ -212,12 +228,24 @@ test('(e) the import closure of each plugin only touches approvals, gate, bridge
   assert.deepEqual(bad, [])
 })
 
+test('(d) sec-4-02: http.ts and scope.ts guard the same owner-field lists, imported from the protocol, not copied', () => {
+  const http = fs.readFileSync(path.join(here, '..', 'http.ts'), 'utf8'), scope = fs.readFileSync(path.join(here, 'scope.ts'), 'utf8')
+  for (const [name, src] of [['http.ts', http], ['scope.ts', scope]] as const) assert.match(src, /SETTINGS_OWNER_FIELDS/, `${name} uses the shared settings list`)
+  for (const [name, src] of [['http.ts', http], ['scope.ts', scope]] as const) assert.match(src, /AGENT_OWNER_FIELDS/, `${name} uses the shared agent list`)
+  assert.doesNotMatch(http, /'allowUnsignedPlugins'/, 'http.ts keeps no private copy of the list')
+  assert.doesNotMatch(scope, /'allowUnsignedPlugins'/, 'scope.ts keeps no private copy of the list')
+})
+
 test('(e) safety-key writes anywhere in a plugin closure go through rawCtx (the others would throw)', () => {
   const bad: string[] = []
   const all = new Set(BUILTIN.flatMap((m) => (fs.existsSync(path.join(here, m.id)) ? closureOf(path.join(here, m.id)) : [])))
   for (const f of all) {
+    const rel = path.relative(here, f)
+    if (rel.startsWith(`core${path.sep}`)) continue // core is the kernel: it gets the raw ctx, nothing there would throw
+    const plugin = rel.split(path.sep)[0]!
+    const settingsKeys = SETTINGS_SAFETY.filter((k) => !(SETTINGS_PLUGIN_ALLOW[plugin] ?? []).includes(k)) // a plugin's own allowed keys (packages: pluginCatalog) need no rawCtx
     for (const [n, l] of codeLines(f)) {
-      for (const [call, keys] of [['settings.put(', SETTINGS_SAFETY], ['agents.update(', AGENT_SAFETY]] as const) {
+      for (const [call, keys] of [['settings.put(', settingsKeys], ['agents.update(', AGENT_SAFETY]] as const) {
         const i = l.indexOf(call)
         if (i < 0) continue
         const rest = l.slice(i + call.length)
