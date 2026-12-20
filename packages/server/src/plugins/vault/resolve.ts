@@ -144,7 +144,7 @@ export function makeHooks(ctx: Ctx): VaultHooks {
 export async function approve(ctx: Ctx, call: Pick<Call, 't' | 'def' | 'turn' | 'toolUseId' | 'toolEntryId' | 'signal' | 'source' | 'isChild'>, s: VaultSecret, host: string | undefined, field?: string): Promise<void> {
   const { t, def, turn } = call
   const touchid = isTouchid(s)
-  const ask = !s.useWithoutAsking || turn.tainted || call.isChild || touchid
+  const ask = !s.useWithoutAsking || turn.tainted || turn.chatPrior || call.isChild || touchid
   const strength = touchid ? 'touchid' : 'normal'
   let authorizedBy = 'standing'
   if (ask) {

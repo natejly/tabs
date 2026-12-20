@@ -11,6 +11,7 @@ import { runningDaemon, startDaemon, stopDaemon, waitForDaemon, type RunningDaem
 import { explain } from './errors.js'
 import { enroll, parseTargets, verifyConnected, type JoinResult } from './join.js'
 import { checkDevice, describeCheck, loadServers, removeServer, serversFile, urlKey, type ServerEntry } from './servers.js'
+import { protect } from './memprotect.js'
 import { installService, serviceInstalled, serviceSpec, uninstallService } from './service.js'
 import { readStatus, serverStatus } from './status.js'
 
@@ -24,6 +25,7 @@ export const USAGE = `boathouse-daemon: connect this computer to your Boathouse 
   boathouse-daemon start | stop | restart   the background daemon (until the next reboot; see service)
   boathouse-daemon service install          run the daemon as a login service (launchd on macOS, systemd on Linux)
   boathouse-daemon service uninstall | status
+  boathouse-daemon service protect [--tailscale] [--ssh] [--undo]   Linux: keep the OOM killer off the daemon (sudo)
   boathouse-daemon install-cli              put boathouse-daemon on your PATH (~/.local/bin)
 
   <server>  e.g. http://100.99.2.50:4000 (a Tailscale address; "100.99.2.50:4000" works too) or https://host.tailnet.ts.net
@@ -38,7 +40,7 @@ Options for join:
 Everywhere:
   --data-root <dir>   another data folder (default ~/.boathouse, or BOATHOUSE_DATA_ROOT)`
 
-export interface Flags { dataRoot: string; explicitRoot: boolean; label: string; timeoutS: number; start?: 'service' | 'start' | 'none'; pos: string[] }
+export interface Flags { dataRoot: string; explicitRoot: boolean; label: string; timeoutS: number; start?: 'service' | 'start' | 'none'; tailscale?: boolean; ssh?: boolean; undo?: boolean; pos: string[] }
 
 export function parseFlags(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): Flags | { error: string } {
   const f: Flags = { dataRoot: resolveDataRoot(env), explicitRoot: !!(env.BOATHOUSE_DATA_ROOT || env.GROKBOT_DATA_ROOT), label: hostname(), timeoutS: 30, pos: [] }
@@ -54,6 +56,9 @@ export function parseFlags(argv: readonly string[], env: NodeJS.ProcessEnv = pro
     } else if (a === '--service') f.start = 'service'
     else if (a === '--start') f.start = 'start'
     else if (a === '--no-start' || a === '--no-wait') f.start = 'none'
+    else if (a === '--tailscale') f.tailscale = true
+    else if (a === '--ssh') f.ssh = true
+    else if (a === '--undo') f.undo = true
     else if (a === '-h' || a === '--help') f.pos.unshift('help')
     else if (a.startsWith('--')) return { error: `Unknown option ${a}.` }
     else f.pos.push(a)
@@ -230,6 +235,7 @@ async function cmdService(f: Flags): Promise<number> {
   }
   if (sub === 'uninstall') { const r = uninstallService(spec); out(r.message); return r.ok ? 0 : 1 }
   if (sub === 'status') { out(serviceInstalled(spec) ? `Installed: ${spec.label}. Log: ${spec.logFile}` : 'Not installed.'); return 0 }
+  if (sub === 'protect') { const r = protect({ tailscale: f.tailscale, ssh: f.ssh, undo: f.undo }); (r.ok ? out : err)(r.message); return r.ok ? 0 : 1 }
   err(`Unknown: service ${sub}. Use install, uninstall or status.`)
   return 2
 }

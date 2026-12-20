@@ -2,7 +2,7 @@ import { markComposeRequest } from './composeRequest'
 import { openPanel, type PanelName } from './stage'
 /** App-wide event bus. Events: 'open-box' (⌘T), 'stop-run' (⌘.). Chat listens. 'open-onboarding' (Settings replay) opens setup, at detail.step when given; 'setup-closed' follows finish. */
 export const bus = new EventTarget()
-export type BusEvent = 'open-history' | 'open-box' | 'open-link' | 'new-tab' | 'newtab-focus' | 'stop-run' | 'open-onboarding' | 'setup-closed' | 'resume-setup' | 'refresh-chat' | 'open-computer' | 'open-pane' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'edit-queued' | 'code-edit-queued' | 'code-insert' | 'code-compose' | 'new-crew' | 'take-control' | 'plugins:changed' | 'toggle-dev' | 'focus-composer' | 'cheatsheet' | 'attach-library' | 'close-focus' | 'omnibox' | 'page-handed-off' | 'hand-page' | 'code:update' | 'code:open-file'
+export type BusEvent = 'open-history' | 'open-box' | 'open-link' | 'new-tab' | 'newtab-focus' | 'stop-run' | 'open-onboarding' | 'setup-closed' | 'resume-setup' | 'refresh-chat' | 'open-computer' | 'open-pane' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'composer-add-image' | 'navigate' | 'prefill' | 'edit-queued' | 'code-edit-queued' | 'code-insert' | 'code-compose' | 'new-crew' | 'take-control' | 'plugins:changed' | 'toggle-dev' | 'focus-composer' | 'cheatsheet' | 'attach-library' | 'close-focus' | 'omnibox' | 'page-handed-off' | 'hand-page' | 'code:update' | 'code:open-file'
 /** 'hand-page' carries { botId, itemId }: a page's icon was dropped on a Bot in the rail; that page opens its hand-off sheet with the Bot preselected. */
 /** 'page-handed-off' carries { botId, url }: a page was handed to a Bot (toolbar, drag); whatever shows that page swaps it for the Bot's view. */
 /** 'close-focus' (⌘W with no popover, menu or modal open): the focused split tile closes, else the open thread (Chat). See lib/closeKey.ts. */
@@ -11,6 +11,7 @@ export type BusEvent = 'open-history' | 'open-box' | 'open-link' | 'new-tab' | '
 /** 'quote-text' carries { agentId, text } (the composer inserts it as a Markdown quote). */
 /** 'chat-error' carries { agentId, message } (Chat shows it in its error banner). */
 /** 'meeting:open' / 'meeting:seek' carry { id, t } (a transcript link: open the meeting, then scroll to t ms). */
+/** 'composer-add-image' carries { agentId, image: ImageInput } (a page annotation's cropped screenshot). */
 /** 'apps:open': an app was queued with openAppNext while the Apps page is already showing; it takes it. */
 /** 'navigate' carries a navigate() target (for components that render outside the app context, e.g. Markdown links). */
 /** 'new-crew': the More menu asked for a new crew; the sidebar opens the New crew dialog. */
