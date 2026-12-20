@@ -83,6 +83,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // Appearance
   e('appearance.theme', 'Theme', 'appearance', { key: 'theme', kw: ['dark', 'light', 'colors'] }),
   e('appearance.theme-light', 'Light theme', 'appearance', { key: 'themeLight', kw: ['light', 'system', 'pair', 'mode', 'colors'] }),
+  e('appearance.custom-themes', 'Custom themes', 'appearance', { key: 'customThemes', kw: ['create theme', 'import', 'vscode', 'vs code', 'css', 'editor', 'export', 'colors'] }),
   e('appearance.theme-dark', 'Dark theme', 'appearance', { key: 'themeDark', kw: ['dark', 'system', 'pair', 'mode', 'colors'] }),
   e('appearance.liquid-glass', 'Liquid Glass', 'appearance', { key: 'liquidGlass', kw: ['glass', 'frosted', 'transparent', 'blur', 'vibrancy', 'translucent', 'messages'] }),
   e('appearance.glass-opacity', 'Glass opacity', 'appearance', { key: 'glassOpacity', cond: true, kw: ['transparency', 'opacity', 'frosted', 'glass'] }),
