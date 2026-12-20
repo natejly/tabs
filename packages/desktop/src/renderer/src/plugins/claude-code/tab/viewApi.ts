@@ -15,6 +15,9 @@ export interface Slice { path: string; size: number; offset: number; next: numbe
 export interface ScriptInfo { name: string; command: string; pre?: string; post?: string }
 /** `pmPath` is the package manager's absolute path outside the worktree (null with `pmError` when there is none); `changed` lists package-manager files that differ from the session's base. */
 export interface Scripts { pm: string; pmPath: string | null; pmError?: string; scripts: ScriptInfo[]; baseKnown: boolean; changed: string[] }
+/** One action of the project's `.tabs/project.json`; `live` are servers it started (their preview URL). */
+export interface ProjectAction { id: string; name: string; command: string; runOnWorktreeCreate?: boolean; runOnSettle?: boolean; autoOpenPreview?: boolean }
+export interface ProjectActions { actions: ProjectAction[]; auto: boolean; live: { id: string; previewUrl: string }[] }
 export interface TermPage { text: string; next: number; reset: boolean; source: 'pty' | 'log' }
 
 export interface Details {
@@ -40,6 +43,10 @@ export const detailsApi = {
 
 /** The Terminal and Files views' routes. All owner-only on the server (a phone gets 403). */
 export const viewApi = {
+  actions: (id: string) => req<ProjectActions>('GET', `${at(id)}/actions`),
+  /** `command` is the text the owner saw: the server refuses (409) if the project file says something else now. */
+  runAction: (id: string, aid: string, command: string) => req<{ ok: boolean; code: number | null; output: string; previewUrl?: string; running?: boolean; timedOut?: boolean }>('POST', `${at(id)}/actions/${encodeURIComponent(aid)}/run`, { command }),
+  stopAction: (id: string, aid: string) => req<{ stopped: boolean }>('DELETE', `${at(id)}/actions/${encodeURIComponent(aid)}/run`),
   scripts: (id: string) => req<Scripts>('GET', `${at(id)}/scripts`),
   files: (id: string, path: string, ignored: boolean) => req<Listing>('GET', `${at(id)}/files?path=${encodeURIComponent(path)}${ignored ? '&ignored=1' : ''}`),
   find: async (id: string, q: string) => (await req<{ files: string[] }>('GET', `${at(id)}/find?q=${encodeURIComponent(q)}`)).files,
