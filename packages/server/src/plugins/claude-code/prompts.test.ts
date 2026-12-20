@@ -348,7 +348,7 @@ restarted('restart: a session waiting on an approval gets a resume card; Approve
   assert.match(sent, /The owner approved "Bash" while Tabs was restarting\. Run it now and continue/)
   assert.equal(sessions(x.ctx).get(x.rec.id)!.waiting, undefined)
   assert.deepEqual(x.audit().map((a) => [a.toolName, a.decision, a.decidedBy, a.restart]), [['Bash', 'allow', 'owner', true]])
-}, { waiting: { kind: 'approval', approvalId: 'gone', title: 'Claude Code: Bash', toolName: 'Bash', detail: 'make deploy' } })
+}, { waiting: { kind: 'approval', approvalId: 'gone', title: 'Claude Code: Bash', toolName: 'Bash', detail: 'make deploy', command: 'make deploy' } })
 
 restarted('restart: approving the resume card allows the retried identical call once, without a new prompt', async (x) => {
   recoverSessions(x.ctx)
@@ -358,7 +358,7 @@ restarted('restart: approving the resume card allows the retried identical call 
   assert.equal((await ask(x.ctx, live, 'Bash', { command: 'make deploy' }, new AbortController().signal)).behavior, 'allow')
   assert.equal(x.ctx.approvals.pending().length, 0)
   assert.equal(live.once?.length, 0) // consumed
-}, { waiting: { kind: 'approval', approvalId: 'gone', title: 'Claude Code: Bash', toolName: 'Bash', detail: 'make deploy', key: callKey('Bash', { command: 'make deploy' }) } })
+}, { waiting: { kind: 'approval', approvalId: 'gone', title: 'Claude Code: Bash', toolName: 'Bash', detail: 'make deploy', command: 'make deploy', key: callKey('Bash', { command: 'make deploy' }) } })
 
 restarted('restart: Deny resumes with a continue-without-it prompt', async (x, fake) => {
   recoverSessions(x.ctx)
