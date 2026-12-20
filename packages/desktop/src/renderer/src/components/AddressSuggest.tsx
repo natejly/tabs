@@ -3,6 +3,8 @@ import type { OwnerSite, SearchEngineId } from '@boathouse/protocol'
 import { useApp } from '../context'
 import { newestAsk } from '../lib/addrSuggest'
 import { keywordOf } from '../../../shared/webUrl'
+import { useBookmarks } from '../lib/bookmarks'
+import { matchOwn, sameKey } from '../../../shared/bookmarks'
 import { addrKey, buildOmni, dotCom, omniOpen, type OmniOpen, type OmniRow } from '../lib/omniSuggest'
 import { pagesOf } from '../lib/openBox'
 import { openPinned } from '../lib/pinnedActions'
@@ -49,15 +51,17 @@ export function useAddressSuggest(o: {
   const ask = useRef(newestAsk()).current
   const owner = () => (o.enabled ? window.desktop.chromeOwner : undefined)
 
+  const mine = useBookmarks().items
   const tabs = useMemo(() => pagesOf(st.items, webUrlOf).filter((p) => p.kind === 'web' && p.tabId !== o.tabId && !pinOfItem(p.tabId)).map((p) => ({ id: p.tabId, title: p.title, url: p.url })), [st.items, o.tabId])
   const here = pinOfItem(o.tabId)
   const omni = useMemo(() => {
     if (!o.enabled) return { rows: [] as OmniRow[] }
     if (kw) return { rows: o.text.trim() ? [{ id: 'kw', kind: 'search' as const, label: o.text.trim(), sub: `${kw.label} Search`, url: kw.url + encodeURIComponent(o.text.trim()) }] : [] }
     const hide = <T extends OwnerSite>(l: T[]) => l.filter((s) => !gone.has(addrKey(s.url)))
-    const r = buildOmni({ text: o.text, page: o.url, tabs, pins: pins.filter((p) => p.id !== here?.id), sites: sites.q === o.text ? hide(sites.rows) : [], suggestions: asked.q === o.text ? asked.rows : [], top: hide(home.top), recent: hide(home.recent), ...(o.engine ? { engine: o.engine } : {}) })
+    const own = hide(matchOwn(mine, o.text.trim())) // the owner's own bookmarks, ahead of imported ones
+    const r = buildOmni({ text: o.text, page: o.url, tabs, pins: pins.filter((p) => p.id !== here?.id), sites: [...own, ...(sites.q === o.text ? hide(sites.rows) : []).filter((r) => !own.some((m) => sameKey(m.url) === sameKey(r.url)))], suggestions: asked.q === o.text ? asked.rows : [], top: hide(home.top), recent: hide(home.recent), ...(o.engine ? { engine: o.engine } : {}) })
     return r
-  }, [o.enabled, o.text, o.url, o.engine, tabs, pins, here?.id, sites, asked, home, gone, kw])
+  }, [o.enabled, o.text, o.url, o.engine, tabs, pins, here?.id, sites, asked, home, gone, kw, mine])
   const rows = omni.rows
   const comp = typed && !noInline && sel <= 0 && omni.inline && omni.inline.length > o.text.length ? omni.inline.slice(o.text.length) : ''
   const top = typed ? 0 : -1 // the row Enter takes when nothing was moved to
