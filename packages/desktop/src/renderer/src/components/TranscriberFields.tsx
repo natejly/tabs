@@ -4,7 +4,7 @@ import { api, errText, installWhisper, setWhisperModel, transcriptionLocal } fro
 import { Field, Button } from '../ui'
 
 /** The Transcription engine select and, for local whisper, install / Model size / download progress. Used on the Meetings page. */
-export function TranscriberFields({ info, setInfo, refresh, hideSelect = false, setting }: { /** Registry id: marks the first row it renders. */ setting?: string; info: TranscriptionInfo | null; setInfo: (f: (i: TranscriptionInfo | null) => TranscriptionInfo | null) => void; refresh(): void; hideSelect?: boolean }) {
+export function TranscriberFields({ info, setInfo, refresh, hideSelect = false, hideModel = false, setting }: { /** Registry id: marks the first row it renders. */ setting?: string; info: TranscriptionInfo | null; setInfo: (f: (i: TranscriptionInfo | null) => TranscriptionInfo | null) => void; refresh(): void; hideSelect?: boolean; /** The Voice page lists models itself. */ hideModel?: boolean }) {
   const [err, setErr] = useState<string | null>(null)
   const local = info?.local
   const working = !!(local?.installing || local?.download)
@@ -33,7 +33,7 @@ export function TranscriberFields({ info, setInfo, refresh, hideSelect = false, 
           {local.error && <div className="error-text" role="alert">{errText(local.error)}</div>}
         </div>
       )}
-      {local?.binary && (
+      {local?.binary && !hideModel && (
         <Field setting={setting} label="Model size" error={local.error}>
           {(id) => (
             <>

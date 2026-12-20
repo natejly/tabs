@@ -5,7 +5,7 @@ import { log } from '../../log.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { Entry, Agent } from '@boathouse/protocol'
 import type { PluginManifest } from '../types.js'
-import { COLL, backfill, backfillLastMessage, onAgent, onEntry, settle, startFresh, view } from './threads.js'
+import { COLL, backfill, backfillLastMessage, onAgent, onEntry, setTags, settle, startFresh, view } from './threads.js'
 
 const botthreads: PluginManifest = {
   id: 'botthreads',
@@ -27,6 +27,11 @@ const botthreads: PluginManifest = {
       const a = ctx.agents.get(c.req.param('id'))
       if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
       return c.json(view(ctx, a))
+    })
+    app.post('/api/agents/:id/threads/:sid/tags', async (c) => {
+      const b = await c.req.json().catch(() => null) as { tags?: unknown } | null
+      if (!Array.isArray(b?.tags) || b.tags.length > 100) throw new HttpError(400, 'Say tags: a list of text')
+      return c.json(setTags(ctx, c.req.param('id'), c.req.param('sid'), b.tags))
     })
     app.post('/api/agents/:id/fresh', (c) => c.json(startFresh(ctx, c.req.param('id'))))
   },
