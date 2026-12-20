@@ -6,7 +6,7 @@ import { parseCanvasUrl, parseFileUrl } from './canvas'
 import type { PermDetails } from './permissions'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
-import { darwinFrame, vibrancyMaterial } from './frame'
+import { darwinFrame, overlayColors, overlayFrame, vibrancyMaterial } from './frame'
 import { mediaAllowed } from './shortcuts'
 import { watchGlassAccent } from './accent'
 import { reloadOnCrash, savedBounds, trackWindowState } from './windowLifecycle'
@@ -101,6 +101,7 @@ export function createWindow(): BrowserWindow {
     show: false,
     icon: join(__dirname, '../../build/icon.png'),
     ...darwinFrame(process.platform),
+    ...overlayFrame(process.platform, nativeTheme.shouldUseDarkColors),
     webPreferences: { ...webPreferences(), ...(vibrant && { additionalArguments: ['--boathouse-vibrancy'] }) },
   })
   if (saved?.maximized) win.maximize()
@@ -113,6 +114,7 @@ export function createWindow(): BrowserWindow {
     vibrant = wantVibrancy()
     win.setVibrancy(vibrant ? vibrancyMaterial(nativeTheme.shouldUseDarkColors) : null)
     win.setBackgroundColor(vibrant ? '#00000000' : windowBg())
+    if (process.platform !== 'darwin') win.setTitleBarOverlay(overlayColors(nativeTheme.shouldUseDarkColors))
     if (!win.webContents.isDestroyed()) win.webContents.send('desktop:a11y', { vibrancy: vibrant, highContrast: nativeTheme.shouldUseHighContrastColors })
   }
   nativeTheme.on('updated', sync)

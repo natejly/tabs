@@ -137,6 +137,8 @@ html[data-rail-hidden] { --rail-live-w: 0px !important; }
 #top-rail-slot { flex: 1; min-width: 0; display: flex; }
 #top-rail-slot > .top-rail { flex: 1; min-width: 0; }
 .app-body { flex: 1; min-height: 0; display: flex; }
+/* Windows/Linux: the system buttons sit over the right end of the row (titleBarOverlay). */
+html:not(.darwin) .window-row { padding-right: max(var(--s-2), calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%) + var(--s-2))); }
 .rail-reveal { position: absolute; z-index: 8; top: calc(var(--top-rail-cy) - 14px); left: var(--rail-btn-x); width: 28px; height: 28px; -webkit-app-region: no-drag; }
 .rail-reveal svg { transform: scaleX(-1); } /* the icon's bar sits on the sidebar's side (left) */
 .rail-reveal-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--bg); }

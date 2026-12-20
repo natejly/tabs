@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { detectSecrets, uniqueName } from '../renderer/src/lib/secretPaste'
+import { detectSecrets, typedKeys, uniqueName } from '../renderer/src/lib/secretPaste'
 
 test('keys are found bare or as NAME=value; prose and VITE_ vars are left alone', () => {
   const a = 'sk-ant-api03-' + 'a'.repeat(30), g = 'ghp_' + 'b'.repeat(36)
@@ -9,4 +9,10 @@ test('keys are found bare or as NAME=value; prose and VITE_ vars are left alone'
   assert.deepEqual(detectSecrets(`VITE_KEY=${a}`), [])
   assert.deepEqual(detectSecrets('hello'), [])
   assert.equal(uniqueName('x', new Set(['x', 'x_2'])), 'x_3')
+})
+
+test('typed keys are found inside prose', () => {
+  const a = 'sk-ant-api03-' + 'a'.repeat(30)
+  assert.deepEqual(typedKeys(`use "${a}", thanks`), [a])
+  assert.deepEqual(typedKeys('no key here'), [])
 })

@@ -83,6 +83,7 @@ const oneLine = (e: CodeEvent): string => {
     case 'queue': return `queued message${e.count === 1 ? '' : 's'}: ${e.count} ${e.state === 'sent' ? 'sent' : 'not delivered'}`
     case 'rewind': return `rewound to turn ${e.to}`
     case 'media': return `sent ${e.items.length} file${e.items.length === 1 ? '' : 's'} to the owner`
+    case 'mcp_app': return `an interactive view: ${flat1(e.title, 80)}`
   }
 }
 const row = (s: Rec): string => {

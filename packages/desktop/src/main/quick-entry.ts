@@ -61,7 +61,14 @@ export function createQuickEntry() {
 
   return {
     /** The Liquid Glass switch changed: drop the cached window so the next ensure() builds the matching variant. */
-    setGlass: (on: boolean) => { if (on === glass) return; glass = on; if (win && !win.isDestroyed()) { const w = win; win = null; w.destroy() } },
+    setGlass: (on: boolean) => {
+      if (on === glass) return
+      glass = on
+      if (!win || win.isDestroyed()) return
+      const w = win; win = null; pending++ // a show waiting on the old window's load must not fire
+      w.destroy()
+      if (app.isReady()) ensure() // rebuild now (hidden), so the next shortcut press is as instant as the first; the new window reads the look the renderer cached before it reported the switch
+    },
     window: () => (win && !win.isDestroyed() ? win : null),
     hide: () => { pending++; win?.hide() },
     /** The renderer reports its content height; keeps x, top and width. */

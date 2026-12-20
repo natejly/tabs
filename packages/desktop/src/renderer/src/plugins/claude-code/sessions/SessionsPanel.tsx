@@ -1,19 +1,21 @@
 import type { Agent, CodeSearchHit, CodeSession } from '@boathouse/protocol'
-import { prHint } from '../tab/prState'
-import { engineLabel } from '@boathouse/protocol'
+import { parseRowLayout } from '@boathouse/protocol'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { notifyError, useApp } from '../../../context'
-import { errText } from '../../../api'
+import { api, errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { NewTabCoding as CodingComposer } from '../../../components/NewTabCoding'
 import { formatRelative } from '../../../lib/format'
 import { itemFor, itemId, openItem, replaceItem, stageDispatch, stageGet } from '../../../lib/stage'
-import { Banner, Button, Checkbox, Dialog, EmptyState, Skeleton, useNow } from '../../../ui'
+import { Banner, Button, Checkbox, Dialog, EmptyState, Skeleton, Tooltip, useNow } from '../../../ui'
 import { codeApi } from '../api'
 import { ActiveSessions } from './ActiveSessions'
 import { activeSessions, isActive } from './active'
 import { canPurge, deleteSession } from './deleteSession'
 import { ImportPane } from './ImportPane'
+import { UnsentDrafts } from './UnsentDrafts'
+import { isUnread } from './pills'
+import { RowCard, RowLines } from './RowLines'
 import { byDate, recent, snippetParts, stateLabel, stateOf } from './model'
 import './sessions.css'
 import { useViewActive } from '../../../components/KeepAlive'
@@ -39,6 +41,8 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   useEffect(() => { void load() }, [load])
   useEffect(() => { if (!viewActive) return; const t = setInterval(() => void load(), 4000); const off = on('code:update', () => void load()); return () => { clearInterval(t); off() } }, [load, viewActive]) // code:update: an End from a tab or here shows at once
   useEffect(() => { void codeApi.config().then((c) => setLabels(Object.fromEntries(c.repos.map((r) => [r.id, r.label])))).catch(() => undefined) }, [])
+  const [layout, setLayout] = useState(() => parseRowLayout(''))
+  useEffect(() => { if (viewActive) void api.settings().then((st) => setLayout(parseRowLayout(st.plugins?.['claude-code']?.rowLayout))).catch(() => undefined) }, [viewActive])
   const label = useCallback((id: string) => labels[id] ?? id, [labels])
   // Full-text search: two letters or more, after a short pause. The box also filters the list by title, branch and engine while the results load.
   useEffect(() => {
@@ -72,17 +76,18 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const row = (s: CodeSession) => {
     const st = stateOf(s)
     const kid = !!s.delegatedBy && byId.has(s.delegatedBy) && !byId.get(s.delegatedBy)!.settledAt
+    const unread = isUnread(s)
     return (
       <li key={s.id} className={`item-col pane-tile ss-tile${kid ? ' ss-helper' : ''}`} data-pinned={s.pinnedAt ? '' : undefined} data-helper={s.delegatedBy ? '' : undefined}>
-        <Button variant="ghost" className="pane-row ss-row" data-session={s.id} data-state={st} onClick={(e) => openCode(s, agent.id, e.metaKey || e.ctrlKey)}>
-          <span className={`cs-dot ${dotClass(s)}`} aria-hidden="true" />
-          <span className="ss-main">
-            <span className="truncate item-title" title={s.title}>{s.title}</span>
-            <span className="hint truncate">{[s.delegatedBy ? 'Helper' : '', stateLabel(s), s.peer ? `${s.peer.label}${s.peer.online ? '' : ' (offline)'}` : '', s.peer ? s.cwd.split('/').filter(Boolean).pop() : label(s.repoId), s.branch, prHint(s), (s.engine ?? 'claude-code') === 'claude-code' ? '' : engineLabel(s), formatRelative(s.endedAt ?? s.startedAt ?? s.createdAt, now)].filter(Boolean).join(' · ')}</span>{/* Claude Code is the usual engine: only another one is named */}
-          </span>
-          {s.pinnedAt && <span className="ss-pinned" aria-label="Pinned"><Icon name="pin" size={13} /></span>}
-        </Button>
+        <Tooltip card side="right" label={<RowCard s={s} ctx={{ project: s.peer ? s.cwd.split('/').filter(Boolean).pop() ?? '' : label(s.repoId), now }} />}>
+          <Button variant="ghost" className="pane-row ss-row" data-session={s.id} data-state={st} data-unread={unread ? '' : undefined} onClick={(e) => { if (unread) void codeApi.unread(s.id, false).then(load).catch(() => undefined); openCode(s, agent.id, e.metaKey || e.ctrlKey) }}>
+            <span className={`cs-dot ${dotClass(s)}`} aria-hidden="true" />
+            <span className="ss-main"><RowLines layout={layout} s={s} ctx={{ project: s.peer ? s.cwd.split('/').filter(Boolean).pop() ?? '' : label(s.repoId), now }} /></span>
+            {s.pinnedAt && <span className="ss-pinned" aria-label="Pinned"><Icon name="pin" size={13} /></span>}
+          </Button>
+        </Tooltip>
         <span className="ss-acts">
+          <Button variant="ghost" size="sm" className="icon" icon="bell" aria-label={unread ? `Mark ${s.title} as read` : `Mark ${s.title} as unread`} aria-pressed={unread} tip={unread ? 'Mark as read' : 'Mark as unread'} data-testid="ss-unread" onClick={() => void codeApi.unread(s.id, !unread).then(load).catch(notifyError)} />
           {!s.settledAt && <Button variant="ghost" size="sm" className="icon" icon="pin" aria-label={s.pinnedAt ? `Unpin ${s.title}` : `Pin ${s.title}`} aria-pressed={!!s.pinnedAt} tip={s.pinnedAt ? 'Unpin' : 'Pin'} onClick={() => flag(s, 'pin', !s.pinnedAt)} />}
           <Button variant="ghost" size="sm" className="icon" icon={s.settledAt ? 'redo' : 'check'} aria-label={s.settledAt ? `Bring back ${s.title}` : `Settle ${s.title}`} disabled={!s.settledAt && s.live} tip={s.settledAt ? 'Bring back' : s.live ? 'Stop it to settle it' : 'Settle: put it away'} onClick={() => flag(s, 'settle', !s.settledAt)} />
           <Button variant="ghost" size="sm" className="icon" icon="trash" aria-label={`Delete ${s.title}`} data-testid="ss-delete" disabled={s.live} tip={s.live ? 'Stop it to delete it' : 'Delete'} onClick={() => askDelete(s)} />
@@ -98,6 +103,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       <div className="ss-hero">
         <CodingComposer agent={agent} onStarted={(item) => { replaceItem(itemId('pane', 'Sessions', agent.id), itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} /* the start turns this tab into the thread (replace opens it when the panel is not a tab) */ />
       </div>
+      {!hits && <UnsentDrafts byId={byId} onOpen={(s) => openCode(s, agent.id)} />}
       {!hits && <ActiveSessions sessions={active} repo={label} now={now} onOpen={(s, beside) => openCode(s, agent.id, beside)} onChanged={() => void load()} />}
       {!quiet && (
         <div className="ss-recent">

@@ -260,7 +260,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         take(b, mine, true) // what was read is kept, whatever else changed meanwhile (an effect re-run must not drop it)
         if (b.length < PAGE) break
       }
-    })().catch((e) => { if (status(e) === 404) noEvents.current = true }).finally(() => { pulling.current = false })
+    })().catch((e) => { if (status(e) === 404) noEvents.current = true }).finally(() => { pulling.current = false; if (force.current) setTick((n) => n + 1) }) // a gap that arrived during the pull is pulled next
   }, [id, tick, up, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
   const viewActive = useViewActive()
   const streamOk = useStreamActive() // a split with several streaming panes gives each only so many slots (the connection limit); the rest poll
@@ -363,6 +363,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     if (k === 'dock') setDock((o) => !o)
     else if (k === 'findfile' || k === 'search') setFinder(k === 'findfile' ? 'file' : 'text')
     else if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
+    else if (k === 'model' || k === 'effort' || k === 'effort+' || k === 'effort-') root.current?.querySelector<HTMLButtonElement>('[data-testid="ct-model"]:not(:disabled)')?.dispatchEvent(new CustomEvent('ct-open', { detail: k }))
     else if (k === 'ask') root.current?.querySelector<HTMLElement>(ASK_CARD)?.focus() // the request's card itself (approval, plan, question), never a button inside it; focus only: answering is ⌘↵ on the card, so a stray key never approves
     else if (k === 'stop') { if (s.live && (s.state === 'running' || s.state === 'waiting')) (unresponsive ? end() : stopTurn()) }
     else if (k === 'next' || k === 'prev') { const to = stepSession(stageGet().items, tab.id, k === 'next' ? 1 : -1); if (to) stageDispatch({ t: 'focus', id: to }) }
@@ -377,7 +378,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   return (
     <div className="ct-frame">
       {finder && <Finder id={id} mode={finder} onClose={() => setFinder(null)} onPick={(path, line) => { setFinder(null); requestOpenFile(id, path, line); const v = secondaryViews.find((x) => x.id === 'files'); if (v) openView(s, v.id, v.label) }} />}
-    <div className="ct" ref={root} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
+    <div className="ct" ref={root} data-esc-turn={(s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) || undefined} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
       <header className="ct-head">
         <div className="ct-row">
           <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
