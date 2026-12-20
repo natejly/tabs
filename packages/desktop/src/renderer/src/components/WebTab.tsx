@@ -171,7 +171,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const closePop = useCallback(() => setPop(false), [])
   // A page asked for camera, microphone, location, notifications or the clipboard (main/sitePermsMain.ts). Allow/Block is remembered for the site; closing this, leaving the page or waiting 60 s denies once.
   const [perm, setPerm] = useState<{ reqId: string; origin: string; kinds: SitePermKind[] } | null>(null)
-  const answerPerm = useCallback((allow: boolean | null) => { if (!perm) return; setPerm(null); void window.desktop.web?.permissionAnswer(perm.reqId, allow).catch(() => {}) }, [perm])
+  const answerPerm = useCallback((allow: boolean | 'once' | null) => { if (!perm) return; setPerm(null); void window.desktop.web?.permissionAnswer(perm.reqId, allow).catch(() => {}) }, [perm])
   const dismissPerm = useCallback(() => answerPerm(null), [answerPerm])
   // Clickjacking guard (as Chrome): the buttons ignore input for the first half second, so a click aimed at the page cannot land on Allow.
   const [armed, setArmed] = useState(false)
@@ -523,6 +523,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           <span className="web-perm-t"><Icon name="lock" size={14} /> {permOrigin(perm.origin)} wants to {wantsText(perm.kinds)}. <span className="hint">Remembered for this site; change it in {SETTINGS_PATHS.browser}.</span></span>
           <span className="web-perm-act">
             <button type="button" className="btn sm primary" disabled={!armed} onClick={() => answerPerm(true)}>Allow</button>
+            <Button size="sm" disabled={!armed} onClick={() => answerPerm('once')}>Allow this time</Button>
             <button type="button" className="btn sm" disabled={!armed} onClick={() => answerPerm(false)}>Block</button>
             <button type="button" className="btn sm ghost icon" aria-label="Not now" onClick={dismissPerm}><Icon name="x" size={12} /></button>
           </span>
