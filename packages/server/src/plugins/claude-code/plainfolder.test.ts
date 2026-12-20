@@ -12,7 +12,7 @@ import { done, init, installFake, say, setup } from './fakesdk.js'
 import { env as gitEnv } from './git.js'
 import { mem } from './memory.js'
 import { addRepo, redetect, resolveBotRepo, vcsOf } from './repos.js'
-import { NO_CHECKPOINTS_PLAIN, canCheckpoint } from './checkpoint.js'
+import { NO_CHECKPOINTS, canCheckpoint } from './checkpoint.js'
 import { remote } from './remotespawn.js'
 import { create, measure, noticeText, stop } from './runner.js'
 import { CAP, diffSnaps, parseRemote, remoteCmd, snapLocal } from './snapshot.js'
@@ -155,8 +155,8 @@ test('a plain folder always starts in place, with no git call, and measures file
     assert.deepEqual(m.result?.files?.map((f) => `${f.status}:${f.path}`), ['A:new.txt', 'M:keep.txt', 'D:gone.txt'])
     assert.equal(m.result?.dirty, true)
     assert.deepEqual(calls, [], 'no git process was started for a plain folder')
-    assert.equal(canCheckpoint(ctx, m), false)
-    assert.match(NO_CHECKPOINTS_PLAIN, /Not a git folder/)
+    assert.equal(canCheckpoint(ctx, m), true) // turns are kept in a shadow repo outside the folder
+    assert.match(NO_CHECKPOINTS, /not recorded/)
   } finally { await stop(ctx, [...sessions(ctx).list()][0]?.id ?? '').catch(() => {}); gitEnv.execFile = orig; fake.restore(); mem.level = origLevel; fs.rmSync(d, { recursive: true, force: true }); cleanup() }
 })
 

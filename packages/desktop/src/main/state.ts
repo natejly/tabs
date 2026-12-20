@@ -10,6 +10,8 @@ export const state = {
   stopFailed: false,
   /** Settings > General > Keep this Mac awake. On until the server says otherwise. */
   keepAwake: true,
+  /** Settings > General > Hold ⌘Q to quit. */
+  warnBeforeQuit: true,
   /** Settings › Notifications (`budget.ntfy`). On until the server says otherwise. */
   notify: true,
   agents: new Map<string, { name: string; status: AgentStatus; mate?: { shape: MateShape; color: MateColor } }>(),
@@ -24,6 +26,8 @@ export const state = {
   visibleChat: null as string | null,
   /** Coding sessions whose tab is on screen (the renderer reports it). */
   viewingCode: [] as string[],
+  /** Unread coding sessions (the renderer reports it): the dock badge shows it when no approval is pending. */
+  unreadCode: 0,
 }
 
 const listeners = new Set<() => void>()

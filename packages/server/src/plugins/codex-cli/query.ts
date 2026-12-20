@@ -7,6 +7,7 @@ import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { endGoal, goalFromCodex, goalOf } from '../claude-code/goal.js'
 import { save } from '../claude-code/save.js'
+import { codexSkillArgs } from '../claude-code/commands.js'
 import { toCodexInput } from '../claude-code/attachmap.js'
 import { profileEnv } from '../claude-code/profiles.js'
 import { real } from '../claude-code/realpath.js'
@@ -247,14 +248,14 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     return { threadId: tid, input, ...c }
   }
   /** Mid-session switch (modelswitch.ts): applied on the next turn. A model Codex does not list is refused. */
-  function setTurnConfig(c: { model?: string; effort?: string }): void {
+  function setTurnConfig(c: { model?: string; effort?: string; serviceTier?: string }): void {
     let model = c.model
     if (model && offered.length) {
       const hit = matchListedModel(offered, model)
       if (!hit.model) throw new Error(`Codex does not offer ${model}`)
       model = hit.model
     }
-    turnCfg.set({ ...(model ? { model } : {}), ...(c.effort ? { effort: c.effort } : {}) })
+    turnCfg.set({ ...(model ? { model } : {}), ...(c.effort ? { effort: c.effort } : {}), ...(c.serviceTier ? { serviceTier: c.serviceTier } : {}) })
   }
 
   function onNote({ method, params: d }: Notification): void {
@@ -301,6 +302,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       case 'turn/completed': {
         const t = d.turn ?? {}
         if (d.turn?.id) finished.add(d.turn.id)
+        rec.codexTurns = (rec.codexTurns ?? 0) + 1 // a rewind point remembers this count: rolling back to it drops the turns after
         turnId = ''
         ledger()
         // Codex never completes a command the profile blocked: its row would run forever.
@@ -334,7 +336,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       tmp = path.join(ctx.cfg.dataRoot, 'codex-tmp', rec.id) // private to this session, deleted with it
       fs.rmSync(tmp, { recursive: true, force: true })
       fs.mkdirSync(tmp, { recursive: true, mode: 0o700 })
-      srv = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
+      srv = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, args: codexSkillArgs(ctx.settings.get().disabledSkills ?? [], cwd), tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
       rec.pid = srv.pid
     }
     server = srv
@@ -367,13 +369,16 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       }
     }
     type Started = { thread: { id: string }; activePermissionProfile?: { id?: string } | null }
+    const dropped = new Set<string>() // approved servers Codex refused, left out on the retry
     let browser = true // dropped for the session when the owner's own Codex config has a stdio server named `boathouse` (Codex cannot unset its command, so ours would be refused)
     const start = async (): Promise<Started> => {
       // Boathouse's own browser (browsermcp.ts): the only MCP server on (it replaces an owner's HTTP server of the same name). Read per start: a resumed or forked thread gets the current host, never a stale one.
       const bs = away ? undefined : options.mcpServers?.[BROWSER_SERVER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers): the header names the env var that holds the bearer
       const bh = browser && bs?.url ? { url: bs.url, http_headers: Object.fromEntries(Object.entries(bs.headers ?? {}).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => options.env?.[n] ?? '')])) } : undefined
       oursOn = !!bh
-      const servers = { ...Object.fromEntries(off.filter((n) => !bh || n !== BROWSER_SERVER).map((n) => [n, { enabled: false }])), ...(bh ? { [BROWSER_SERVER]: { ...bh, enabled: true } } : {}) }
+      // The owner's approved servers (code-mcp, already filled in by the runner): on for this thread, over a global one of the same name.
+      const shared = away ? {} : Object.fromEntries(Object.entries((options.mcpServers ?? {}) as Record<string, { url?: string; headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string> }>).filter(([n, v]) => n !== BROWSER_SERVER && !dropped.has(n) && (v.url || v.command)).map(([n, v]) => [n, { ...(v.url ? { url: v.url, http_headers: v.headers ?? {} } : { command: v.command, args: v.args ?? [], env: v.env ?? {} }), enabled: true }]))
+      const servers = { ...Object.fromEntries(off.filter((n) => !bh || n !== BROWSER_SERVER).map((n) => [n, { enabled: false }])), ...shared, ...(bh ? { [BROWSER_SERVER]: { ...bh, enabled: true } } : {}) }
       const tc = { ...(away ? profileConfig(ctx.cfg.dataRoot, awayHome, [], true) : profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : [])), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) }
       const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, developerInstructions: originOf(rec) === 'user' ? OWNER_GIT_NOTE : GIT_NOTE, config: tc, ...(pick.model ? { model: pick.model } : {}) }
       // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
@@ -387,12 +392,19 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       try { t = await start() } catch (e) {
         const bad = /mcp_servers\.([\w.-]+)/.exec(errMsg(e))?.[1]
         if (bad === BROWSER_SERVER && browser && n < 5) { browser = false; continue }
+        if (bad && options.mcpServers?.[bad] && bad !== BROWSER_SERVER && !dropped.has(bad) && n < 5) { dropped.add(bad); options.stderr?.(`Codex refused the MCP server "${bad}": left out of this thread\n`); continue }
         if (n >= 5 || !bad || !off.includes(bad)) throw e
         off = off.filter((x) => x !== bad)
       }
     }
     if (t.activePermissionProfile?.id !== PROFILE) throw new Error(PROFILE_REFUSED) // never fall back to a legacy sandbox mode
     tid = t.thread.id
+    if (!options.resume) rec.codexTurns = 0
+    else if (rec.codexDrop && !rec.forkOnResume) { // a rewind: cut the later turns out of the thread itself, not just the files
+      const n = rec.codexDrop
+      delete rec.codexDrop
+      await rpc!.request('thread/rollback', { threadId: tid, numTurns: n }).then(() => { rec.codexTurns = Math.max(0, (rec.codexTurns ?? n) - n) }, (e) => options.stderr?.(`Codex: the conversation was not rolled back: ${errMsg(e)}\n`))
+    }
     msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
     for await (const m of prompt) {
       if (closed) return

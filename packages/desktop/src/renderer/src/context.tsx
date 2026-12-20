@@ -12,6 +12,9 @@ import { kickOutbox } from './lib/chatSend'
 import { api, errText, getConnection } from './api'
 import { setModelsHost } from './components/ModelSelect'
 import { emit, noteSelected, on } from './lib/bus'
+import { installKeyRules } from './lib/keyRules'
+import { chordsForMain } from '../../shared/keybindings'
+import { setSearchTemplate } from '../../shared/webUrl'
 import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
@@ -38,6 +41,7 @@ import { failedAfter, type FailedChat } from './lib/failedChats'
 import { prefetchStartCoding, revalidateStartCoding } from './lib/startCoding'
 import { hereMachineId } from './plugins/claude-code/FolderBrowser'
 import { showError, showToast, ToastLayer } from './lib/toast'
+import { ingestSnapShot } from './lib/snapShot'
 import { applyLive, chatKey } from './lib/chatCache'
 import { replacePreviews, setPreview } from './lib/previews'
 import { planEntryToast, planNoticeEvent, type ToastPlan } from './lib/chatToasts'
@@ -233,6 +237,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const moments = useRef(createMoments(startedAt.current))
   const settingsRef = useRef(settings)
   settingsRef.current = settings
+  setSearchTemplate(settings.searchTemplate) // the Custom search engine's address (shared/webUrl)
   const missed = useRef(false) // an event/refetch was skipped while patching; resync once the patches settle
   const patching = useRef(0) // in-flight patchSettings calls; a `settings` event or refetch landing meanwhile would clobber the optimistic state
   const agentsRef = useRef(agents)
@@ -393,6 +398,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
+  // SnapShots: the shortcut captured another app's window. It goes into the open chat's draft (else the main Bot's), and Tabs comes to the front.
+  useEffect(() => window.desktop.snapShot?.onCapture((c) => {
+    const id = selectedIdRef.current ?? (agentsRef.current.find((a) => a.isMain) ?? agentsRef.current[0])?.id
+    if (!id) return
+    if (viewRef.current.view !== 'chat' || viewRef.current.selectedId !== id) navRef.current(`chat:${id}`)
+    setTimeout(() => { const note = ingestSnapShot(id, c); if (note) showToast(note) }, 120) // the draft's composer must be mounted
+  }), [])
+  useEffect(() => window.desktop.snapShot?.onError((m) => showToast(m, { id: 'snapshot-error' })), [])
+  useEffect(() => window.desktop.onQuitHint?.(() => showToast('Hold ⌘Q to quit', { id: 'quit-hint', ms: 1500 })), [])
+  useEffect(() => window.desktop.onCodeToast?.((t) => showToast(t.text, { id: `code:${t.target}`, action: { label: 'Open', run: () => navRef.current(t.target) } })), [])
   useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on); if (!on) restoreAfterFullScreen() }), []) // the Bot pill sits by the traffic lights, which native full screen removes
   useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
   // Open a chat, session or tab in this window: a pop-out window does it for its own thing when it is ready, and the main window does it when that window is docked.
@@ -466,6 +481,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [ready])
 
+  const rulesRef = useRef(settings.keybindings)
+  rulesRef.current = settings.keybindings ?? []
+  const rulesKey = JSON.stringify(settings.keybindings ?? [])
+  useEffect(() => { if (ready) window.desktop?.setChords?.(chordsForMain(JSON.parse(rulesKey))) }, [ready, rulesKey])
+  useEffect(() => ready ? installKeyRules(() => rulesRef.current, window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)) : undefined, [ready])
+
   // A chat's passing status and failures are toasts, not grey rows (lib/chatToasts.ts). Only the chat on screen toasts; the rail dot and notifications cover the rest.
   const lastUser = useRef<Record<string, string>>({}) // the owner's last message per Bot, for Try again
   const toasted = useRef(new Set<string>())
@@ -516,6 +537,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
       else if (m.channel === 'machine') { setMachines((l) => upsertById(l, m.data, (x) => x.machineId)); void revalidateStartCoding(true) }
+      else if (m.channel === 'codegit') emit('code:git', m.data) // a session's branch state changed on the server: an open Details panel re-reads git
       else if (m.channel === 'notice') showPlan(planNoticeEvent(m.data, onScreen(m.data.agentId)), m.data.agentId)
       else if (m.channel === 'settings') { prefetchStartCoding(); if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
     },

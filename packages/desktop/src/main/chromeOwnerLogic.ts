@@ -11,7 +11,7 @@ export interface OwnerLogin { id: string; origin: string; username: string; pass
 /** What main keeps, sealed with Electron safeStorage in one file. `cookies` are names and addresses only (no values), kept so "Remove imported Chrome data" can take them back out. */
 /** A visited page: `imported` rows came from Chrome (removed with the import); the rest were recorded from the owner's own Browser-tab visits. */
 export type HistoryRow = OwnerSite & { visits: number; imported?: boolean }
-export interface OwnerStore { importedAt: number; cookies: { url: string; name: string }[]; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Chrome's own favicons for bookmarked and recent sites (origin to data: URL), read at import and sealed with the bookmarks. */ icons: Record<string, string>; /** Settings > Browser > Autofill passwords; unset means on. */ autofill?: boolean }
+export interface OwnerStore { importedAt: number; cookies: { url: string; name: string }[]; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Chrome's own favicons for bookmarked and recent sites (origin to data: URL), read at import and sealed with the bookmarks. */ icons: Record<string, string>; /** Settings > Browser > Autofill passwords; unset means on. */ autofill?: boolean; /** The browser the stored cookies came from; a new import from the same one replaces them, from another adds. */ source?: string }
 export const emptyStore = (): OwnerStore => ({ importedAt: 0, cookies: [], logins: [], bookmarks: [], history: [], icons: {} })
 /** The store read back from disk, forced to its shape: arrays that are arrays, rows that are objects with string titles and addresses. A hand-edited or half-written file costs its bad rows, never the New tab. */
 export function cleanStore(raw: unknown): OwnerStore {
@@ -23,7 +23,7 @@ export function cleanStore(raw: unknown): OwnerStore {
   const logins = rows(r.logins).filter((x): x is Record<string, unknown> & OwnerLogin => ['id', 'origin', 'username', 'password'].every((k) => typeof x[k] === 'string'))
   const cookies = rows(r.cookies).filter((x): x is Record<string, unknown> & { url: string; name: string } => typeof x.url === 'string' && typeof x.name === 'string')
   const icons = r.icons && typeof r.icons === 'object' && !Array.isArray(r.icons) ? Object.fromEntries(Object.entries(r.icons).filter(([, v]) => typeof v === 'string')) as Record<string, string> : {}
-  return { importedAt: Number(r.importedAt) || 0, cookies, logins, bookmarks, history, icons, ...(r.autofill === false ? { autofill: false } : {}) }
+  return { importedAt: Number(r.importedAt) || 0, cookies, logins, bookmarks, history, icons, ...(r.autofill === false ? { autofill: false } : {}), ...(typeof r.source === 'string' ? { source: r.source.slice(0, 20) } : {}) }
 }
 export const HISTORY_DAYS = 90
 export const CAPS = { cookies: 50_000, logins: 5_000, bookmarks: 5_000, history: 5_000, recorded: 20_000 }

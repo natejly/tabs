@@ -18,7 +18,7 @@ import { LOCAL_URL } from './remote'
 import { relaunchInto, removeBackendAndSwitch, retryHomeNow, switchBackend, tryHomeAgain } from './workspaceMain'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
-import { state } from './state'
+import { emitState, state } from './state'
 import { writeFileAtomic } from './jsonFile'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -29,11 +29,14 @@ import { CANVAS_CSP, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
 import { isWidgetUrl, themeById, THEMES } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
+import { showPermissionHelper } from './permHelper'
 import { filesState, micState, notifState } from './permsProbe'
 import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
+import { webZoom } from './webZoom'
+import { omniboxClipboardText, omniboxSuggest } from './omnibox'
 import { ownerGoogleSignedIn, webFavicon, webPageIcon, webAppearance, webCapture, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShot, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
 import { registerBotLoginCopy } from './botLoginCopy'
@@ -74,7 +77,7 @@ async function htmlToPdf(html: string): Promise<Buffer> {
 
 export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
 /** A chat, session or tab window runs the app, so it may call what the main window may, except what describes the main window itself (its visible chat, its coding tabs) or changes where the app runs. */
-export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode', 'desktop:setRemoteOnly'])
+export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode', 'desktop:setRemoteOnly', 'snapShot:getSettings', 'snapShot:setSettings', 'snapShot:capture', 'snapShot:permissions'])
 
 export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
 
@@ -104,6 +107,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:workLocally', () => relaunchInto('local'))
   handle('desktop:setVisibleChat', (id) => { state.visibleChat = typeof id === 'string' ? id : null })
   handle('desktop:setViewingCode', (ids) => { state.viewingCode = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string').slice(0, 8) : [] })
+  handle('desktop:setCodeUnread', (n) => { state.unreadCode = typeof n === 'number' && n > 0 ? Math.min(Math.floor(n), 999) : 0; emitState() })
   handle('desktop:getLocalToolPermission', () => getLocalToolPermission())
   handle('desktop:setLocalToolPermission', (p) => {
     if (!isPermission(p)) throw new Error('Invalid permission')
@@ -271,6 +275,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     const url = privacyPaneUrl(pane)
     if (!url) throw new Error('Unsupported pane')
     await shell.openExternal(url)
+    showPermissionHelper(pane === 'screen' || pane === 'accessibility' || pane === 'files' ? pane : null) // docks under Settings until the grant lands
   })
   // Owner gesture from the app window only (not in POPOUT_CHANNELS); a Bot tab has no app preload (only the sandboxed Google sign-in stub, which exposes nothing), so a page cannot reach it.
   handle('desktop:openInChrome', (url) => openInChrome(url, process.platform, chromeLauncher((u) => shell.openExternal(u))))
@@ -289,6 +294,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webDev', (guestId, k) => webDev(Number(guestId), k === 'console' ? 'console' : 'source'))
   handle('desktop:webCapture', (guestId) => webCapture(Number(guestId)))
   handle('desktop:webAppearance', (guestId, mode) => webAppearance(Number(guestId), String(mode)))
+  handle('omnibox:suggest', (engine, q) => omniboxSuggest(engine, q))
+  handle('omnibox:clipboardText', () => omniboxClipboardText())
+  handle('desktop:webZoom', (guestId, op) => webZoom(Number(guestId), String(op)))
   handle('desktop:webNavList', (guestId) => webNavList(Number(guestId)))
   handle('desktop:webGoToIndex', (guestId, i) => webGoToIndex(Number(guestId), Number(i)))
   handle('desktop:webPinned', (guestId, home) => webPinned(Number(guestId), typeof home === 'string' ? home : null))

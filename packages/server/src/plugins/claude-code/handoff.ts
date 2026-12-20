@@ -212,8 +212,8 @@ export interface By { source: Initiator; origin: 'user' | 'agent'; /** The Bot a
 export interface Seed { engine: CodeEngineId; model?: string; /** An account id of the target engine. */ profile?: string; prompt?: string }
 
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
-const need = (ctx: Ctx, id: string): Rec => { const s = liveRec(ctx, id) ?? sessions(ctx).get(id); if (!s) throw new HttpError(404, 'No such session'); return s }
-const link = (s: Rec, engine?: CodeEngineId): NonNullable<CodeSession['continuedOn']> => ({ sessionId: s.id, engine: engine ?? s.engine ?? 'claude-code', title: s.title.slice(0, 120), at: clock.now() })
+export const need = (ctx: Ctx, id: string): Rec => { const s = liveRec(ctx, id) ?? sessions(ctx).get(id); if (!s) throw new HttpError(404, 'No such session'); return s }
+export const link = (s: Rec, engine?: CodeEngineId): NonNullable<CodeSession['continuedOn']> => ({ sessionId: s.id, engine: engine ?? s.engine ?? 'claude-code', title: s.title.slice(0, 120), at: clock.now() })
 
 /** Why this engine cannot take the session, or undefined. Checked before anything is stopped or created. */
 async function targetProblem(ctx: Ctx, to: CodeEngineId, by: By): Promise<string | undefined> {
@@ -233,7 +233,7 @@ export function profileFor(ctx: Ctx, src: Rec, to: Seed): SessionProfile | undef
 }
 
 /** The fields every handoff record shares: nothing is carried that belongs to the old engine's process (its SDK session, one-shot grants, "always allow" keys, queued answers). */
-const fresh = (src: Rec, to: Seed, by: By, profile?: SessionProfile): Omit<Rec, 'cwd' | 'branch' | 'ship' | 'madeWt' | 'id' | 'createdAt'> => ({
+export const fresh = (src: Rec, to: Seed, by: By, profile?: SessionProfile): Omit<Rec, 'cwd' | 'branch' | 'ship' | 'madeWt' | 'id' | 'createdAt'> => ({
   ...(profile ? { profile } : {}),
   agentId: src.agentId, repoId: src.repoId, title: src.title, prompt: src.prompt, ...(to.model ? { model: to.model } : {}), source: by.source, origin: by.origin, ...(to.engine !== 'claude-code' ? { engine: to.engine } : {}),
   state: 'queued', live: false, parent: by.parent, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, phase: 'running',
@@ -333,7 +333,7 @@ export async function fork(ctx: Ctx, srcId: string, o: Seed & { turn?: number },
     const ship = await resolveShip({ freshBranch: true, hasOrigin: base.hasOrigin, base: base.base, baseSha: base.sha, cwd: made.path, forge: repo.forge }) // never authorised: a push from the fork asks the owner
     // Codex to Codex, from the current state of an idle session: Codex's own thread/fork copies the real history (reused from #1081's adopt path), so no digest is needed. A turn fork cannot use it (the thread has no checkpoint), and neither can another engine.
     const native = !ckpt && to.engine === 'codex' && src.engine === 'codex' && !!src.sdkSessionId && !busy(src.state)
-    const rec: Rec = { ...fresh(src, to, by, profile), id: forkId, title, cwd: made.path, branch: made.branch, madeWt: made.path, files: ckpt ? [] : [...src.files], createdAt: clock.now(), ship, ...(repo.permissionMode === 'edits' ? { editsAuto: true as const } : {}), bots: by.origin === 'agent' && by.botId ? [by.botId] : [], ...(by.origin === 'user' ? { ownerInputAt: clock.now() } : {}), ...(native ? { sdkSessionId: src.sdkSessionId, forkOnResume: true } : {}), forkedFrom: { ...link(src), ...(o.turn !== undefined ? { turn: o.turn } : {}) } }
+    const rec: Rec = { ...fresh(src, to, by, profile), id: forkId, title, cwd: made.path, branch: made.branch, madeWt: made.path, files: ckpt ? [] : [...src.files], createdAt: clock.now(), ship, ...(repo.permissionMode === 'edits' ? { editsAuto: true as const } : {}), bots: by.origin === 'agent' && by.botId ? [by.botId] : [], ...(by.origin === 'user' ? { ownerInputAt: clock.now() } : {}), ...(native ? { sdkSessionId: src.sdkSessionId, forkOnResume: true } : {}), forkedFrom: { ...link(src), ...(o.turn !== undefined ? { turn: o.turn } : {}) }, ...(src.groupId ? { groupId: src.groupId } : {}) }
     let evs = events(ctx, src.id, 0, 5000)
     if (o.turn !== undefined) evs = eventsUntil(evs, turnEndAt)
     const digest = await buildDigest({ src, evs, cwd: made.path, kind: 'fork', to: to.engine, task: to.prompt, by: { origin: by.origin, name: by.parent?.name }, ...(o.turn !== undefined ? { turn: o.turn } : {}) })

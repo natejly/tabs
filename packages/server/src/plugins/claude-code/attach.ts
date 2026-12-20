@@ -8,7 +8,7 @@ import { HttpError } from '../../util.js'
 import { cleanName } from '../../uploads/detect.js'
 import { assertRoom, readBlob } from '../../uploads/blobs.js'
 import { attachments as chatAttachments } from '../files/attach.js'
-import { git } from './git.js'
+import { indexedFiles } from './searchindex.js'
 import { secretReason } from './worktreefiles.js'
 import { fitImage } from './imagefit.js'
 
@@ -49,7 +49,7 @@ export function sniff(b: Buffer): { kind: CodeAttachKind; mime: string; ext: str
 const ID = /^[0-9a-f]{32}$/
 const SID = /^[\w-]{1,80}$/
 const root = (ctx: Ctx): string => path.join(ctx.cfg.dataRoot, 'code-attachments')
-const dirOf = (ctx: Ctx, sid: string): string => { if (!SID.test(sid)) throw new HttpError(400, 'Bad session id'); return path.join(root(ctx), sid) }
+export const dirOf = (ctx: Ctx, sid: string): string => { if (!SID.test(sid)) throw new HttpError(400, 'Bad session id'); return path.join(root(ctx), sid) }
 const mine = (ctx: Ctx, sid: string): string => { // the folder, created private; a link planted in its place is refused
   const d = dirOf(ctx, sid)
   fs.mkdirSync(root(ctx), { recursive: true, mode: 0o700 })
@@ -204,15 +204,8 @@ const SECRET = [
 /** One secret-name test for the picker and the reader. Folded to NFKC first, so a fullwidth `．env` is `.env`. Also everything the Files view hides (worktreefiles.ts), so the two filters can only disagree toward hiding more. */
 export const isSecretPath = (rel: string): boolean => { const p = rel.normalize('NFKC').replace(/\\/g, '/'); return SECRET.some((r) => r.test(p)) || secretReason(p) !== undefined }
 
-let cache: { cwd: string; at: number; files: string[]; set: Set<string> } | undefined
-/** The worktree's tracked and new files (never ignored), minus secrets. Cached five seconds; `fresh` re-reads. */
-export async function allFiles(cwd: string, fresh = false): Promise<{ files: string[]; set: Set<string> }> {
-  if (fresh || !cache || cache.cwd !== cwd || Date.now() - cache.at > 5000) {
-    const files = (await git(cwd, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'])).split('\0').filter((f) => f && !isSecretPath(f))
-    cache = { cwd, at: Date.now(), files, set: new Set(files) }
-  }
-  return cache
-}
+/** The worktree's tracked and new files (never ignored by git or `.ignore`), minus secrets, from the watched per-worktree index (searchindex.ts). `fresh` re-reads. */
+export const allFiles = (cwd: string, fresh = false): Promise<{ files: string[]; set: Set<string> }> => indexedFiles(cwd, fresh, isSecretPath)
 /** Worktree files for the picker: every word of `q` anywhere in the path, basename hits first. */
 export async function listFiles(cwd: string, q: string, limit = 30): Promise<string[]> {
   return rankFiles((await allFiles(cwd)).files, q, limit)

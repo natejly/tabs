@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { ChatStage } from './components/Stage'
 import { PinnedWorkspaces } from './components/PinnedWorkspaces'
 import { KeepAlive } from './components/KeepAlive'
 import { OpenBox } from './components/OpenBox'
+import { RecentSwitcher } from './components/RecentSwitcher'
 import { NewTabHarness } from './components/NewTabHarness'
 import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
@@ -25,6 +26,7 @@ import { clearHelp, useHelpLine } from './lib/helpme'
 import { initRail, toggleRail, useRailHidden } from './lib/railHidden'
 import { useForwardedKeys } from './lib/forwardedKeys'
 import { Icon } from './components/icons'
+import { unreadTitle, useCodeUnread } from './lib/codeUnread'
 import { BotWebHost } from './components/BotWebHost'
 import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, Button } from './ui'
 
@@ -74,7 +76,9 @@ function Shell() {
   const botVars = useMemo(() => botStyle(color), [color])
   // The OS window title (Mission Control, Cmd+Tab, Windows taskbar) follows the open Bot or crew.
   const chatName = view === 'chat' ? (selectedCrew?.name ?? selected?.name) : undefined
-  useEffect(() => { document.title = chatName ? `${chatName} - Tabs` : 'Tabs' }, [chatName])
+  const [codeUnread, setCodeUnread] = useState(0)
+  useCodeUnread(POP_APP ? null : view, setCodeUnread) // a pop-out window leaves the badge to the main one
+  useEffect(() => { document.title = unreadTitle(chatName ? `${chatName} - Tabs` : 'Tabs', codeUnread) }, [chatName, codeUnread]) // the title carries the unread coding sessions
   // An unfocused window pauses every CSS animation (html.blurred in styles.css): idle avatars otherwise burn CPU and GPU in the background.
   useEffect(() => {
     const el = document.documentElement
@@ -129,6 +133,7 @@ function Shell() {
       {editor && <Suspense fallback={null}><BotEditor key={editor.agent?.id ?? 'new'} /></Suspense>}
       <Omnibox />
       <OpenBox />
+      <RecentSwitcher />
       <NewTabHarness />
       <PluginPanels slot="overlay" />
       <ShortcutHints />
