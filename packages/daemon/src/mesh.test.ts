@@ -194,7 +194,7 @@ test('hello carries the live spawns of that server; a lease with no server conta
     a.st.down = true // the server is gone: no successful exchange from now on
     await new Promise((r) => setTimeout(r, 1500))
     a.st.down = false
-    await until(() => a.got.frames.some((f) => f.type === 'control' && f.event === 'exit'), 8000)
+    await until(() => a.got.frames.some((f) => f.type === 'control' && f.event === 'exit'), 20000) // each poll now measures host load first (P73): slower under a busy host
     const exit = a.got.frames.find((f) => f.type === 'control' && f.event === 'exit') as { signal?: string }
     assert.equal(exit.signal, 'SIGKILL', 'the lease killed the process')
     assert.ok(hellos.some((h) => Array.isArray(h.liveSpawns)), 'hello has liveSpawns')
