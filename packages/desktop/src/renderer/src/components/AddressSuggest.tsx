@@ -5,7 +5,7 @@ import { newestAsk } from '../lib/addrSuggest'
 import { keywordOf } from '../../../shared/webUrl'
 import { useBookmarks } from '../lib/bookmarks'
 import { matchOwn, sameKey } from '../../../shared/bookmarks'
-import { addrKey, buildOmni, dotCom, omniOpen, type OmniOpen, type OmniRow } from '../lib/omniSuggest'
+import { addrKey, buildOmni, dotCom, matchSplit, omniOpen, type OmniOpen, type OmniRow } from '../lib/omniSuggest'
 import { pagesOf } from '../lib/openBox'
 import { openPinned } from '../lib/pinnedActions'
 import { pinOfItem, usePinnedSites } from '../lib/pinnedSites'
@@ -13,6 +13,7 @@ import { stageDispatch, useStage } from '../lib/stage'
 import { webUrlOf } from '../lib/webTab'
 import { Favicon } from './Favicon'
 import { Icon } from './icons'
+import { Button } from '../ui'
 
 /**
  * The web tab's address field as Chrome's omnibox: focusing it lists where the owner is likely to go (open tabs, pinned sites, most visited, recent), typing
@@ -47,6 +48,7 @@ export function useAddressSuggest(o: {
   const [sites, setSites] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
   const [asked, setAsked] = useState<{ q: string; rows: string[] }>({ q: '', rows: [] })
   const [kw, setKw] = useState<{ label: string; url: string } | null>(null) // keyword search mode: "Search Wikipedia" chip, the field holds only the query
+  const [act, setAct] = useState(false) // Tab moved to the selected row's action chip (Enter takes it)
   const [gone, setGone] = useState<Set<string>>(() => new Set())
   const ask = useRef(newestAsk()).current
   const owner = () => (o.enabled ? window.desktop.chromeOwner : undefined)
@@ -70,6 +72,7 @@ export function useAddressSuggest(o: {
   const value = preview ?? o.text + comp
   const shown = open && o.enabled && rows.length > 0
 
+  useEffect(() => { setAct(false) }, [sel, o.text])
   useEffect(() => { setSel(typed ? 0 : -1) }, [o.text, typed]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // the completed part stays selected
     const el = o.input.current
@@ -96,6 +99,14 @@ export function useAddressSuggest(o: {
     if (r.kind === 'pin') { const p = pins.find((x) => x.id === r.pinId); if (p) { openPinned(p, setView); done(); return } }
     o.go(r.url, open === 'com' ? 'same' : open); done()
   }
+  /** An open tab showing this row's address: Chrome's "Switch to this tab" chip under a history or bookmark row. */
+  const switchOf = (r: OmniRow | undefined) => (r && r.kind === 'site' ? tabs.find((t) => addrKey(t.url) === addrKey(r.url)) : undefined)
+  const switchTo = (id: string) => { if (view === 'site') setView('chat'); stageDispatch({ t: 'focus', id }); done() }
+  const forgetRow = (r: OmniRow) => {
+    if (!r.forget) return
+    setGone((g) => new Set(g).add(addrKey(r.url)))
+    void owner()?.forget(r.url).then(() => { if (typed) lookup(o.text); else load() }).catch(() => {})
+  }
   const exitKw = () => { setKw(null); o.setText(o.url) }
   const accept = () => { const v = o.text + comp; o.setText(v); setNoInline(false); lookup(v); o.input.current?.setSelectionRange(v.length, v.length) }
 
@@ -121,10 +132,14 @@ export function useAddressSuggest(o: {
     } else if (e.key === 'Tab' && !e.shiftKey && !kw && o.enabled && keywordOf(o.text)) { e.preventDefault(); const k = keywordOf(o.text)!; setKw(k); o.setText(''); setTyped(true) }
     else if (e.key === 'Backspace' && kw && !o.text) { e.preventDefault(); exitKw() }
     else if (e.key === 'Tab' && !e.shiftKey && comp) { e.preventDefault(); accept() }
+    else if (e.key === 'Tab' && !e.shiftKey && !act && shown && switchOf(row)) { e.preventDefault(); setAct(true) }
+    else if (e.key === 'Tab' && e.shiftKey && act) { e.preventDefault(); setAct(false) }
     else if ((e.key === 'ArrowRight' || e.key === 'End') && comp && !e.shiftKey) { e.preventDefault(); accept() }
     else if (e.key === 'Enter') {
       e.preventDefault()
       const open = omniOpen(e)
+      const chip = act ? switchOf(row) : undefined
+      if (chip) return switchTo(chip.id)
       const r = shown ? (sel >= 0 ? rows[sel] : undefined) : undefined
       if (r) return activate(r, open)
       const t = o.text.trim()
@@ -140,23 +155,29 @@ export function useAddressSuggest(o: {
     }
     else if (e.key === 'Delete' && e.shiftKey && row?.forget) {
       e.preventDefault()
-      const k = addrKey(row.url)
-      setGone((g) => new Set(g).add(k))
-      void owner()?.forget(row.url).then(() => { if (typed) lookup(o.text); else load() }).catch(() => {})
+      forgetRow(row)
     }
   }
 
   const dropdown = shown ? (
     <div id={listId} className="ab-drop" role="listbox" aria-label="Address suggestions" data-testid="addr-suggest" onMouseDown={(e) => e.preventDefault()}>
-      {rows.map((r, i) => (
-        <div key={r.id} id={`${listId}-${i}`} role="option" aria-selected={i === sel} data-kind={r.kind} className={`ab-row${i === sel ? ' sel' : ''}`} onClick={(e) => activate(r, omniOpen(e))}>
-          <span className="ab-row-ico">{r.kind === 'search' || r.kind === 'suggest' || r.kind === 'go' ? <Icon name={r.kind === 'go' ? 'globe' : 'search'} size={16} /> : <Favicon url={r.url} size={16} />}</span>
-          <span className="ab-row-t truncate">{r.label}</span>
-          <span className="ab-row-sub truncate">{r.sub}</span>
-          {r.kind === 'tab' && <span className="ab-row-hint">Switch to tab</span>}
-          {r.kind === 'pin' && <span className="ab-row-hint">Pinned site</span>}
-        </div>
-      ))}
+      {rows.map((r, i) => {
+        const hit = r.kind === 'site' || r.kind === 'tab' || r.kind === 'pin', sw = switchOf(r)
+        const bold = (s: string) => { const [x, m, y] = hit ? matchSplit(s, o.text) : [s, '', '']; return m ? <>{x}<b>{m}</b>{y}</> : s }
+        return (
+          <div key={r.id} className="ab-rowwrap">
+            <div id={`${listId}-${i}`} role="option" aria-selected={i === sel} data-kind={r.kind} className={`ab-row${i === sel ? ' sel' : ''}`} onClick={(e) => activate(r, omniOpen(e))}>
+              <span className="ab-row-ico">{r.kind === 'search' || r.kind === 'suggest' || r.kind === 'go' ? <Icon name={r.kind === 'go' ? 'globe' : 'search'} size={16} /> : <Favicon url={r.url} size={16} />}</span>
+              <span className="ab-row-t truncate">{bold(r.label)}</span>
+              <span className={`ab-row-sub truncate${r.kind === 'site' || r.kind === 'tab' || r.kind === 'pin' || r.kind === 'go' ? ' url' : ''}`}>{bold(r.sub)}</span>
+              {r.kind === 'tab' && <span className="ab-row-hint">Switch to tab</span>}
+              {r.kind === 'pin' && <span className="ab-row-hint">Pinned site</span>}
+              {r.forget && <Button variant="ghost" size="sm" icon="x" tabIndex={-1} className="ab-row-x" aria-label={`Remove ${r.label} from history`} tip="Remove from history" onClick={(e) => { e.stopPropagation(); forgetRow(r) }} />}
+            </div>
+            {sw && <div className="ab-acts"><Button size="sm" tabIndex={-1} className={`ab-act${act && i === sel ? ' on' : ''}`} onClick={() => switchTo(sw.id)}>Switch to this tab</Button></div>}
+          </div>
+        )
+      })}
     </div>
   ) : null
   return {

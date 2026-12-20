@@ -101,12 +101,12 @@ export interface PlanWindow { kind: string; label?: string; percent?: number; re
 export interface ClaudePlanWindow { kind: string; status: string; percent?: number; resetsAt?: number; label?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean; /** Every window the plan reports (the CLI's usage answer), else the last rate_limit_event per window. */ windows?: ClaudePlanWindow[] }
 /** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli and Cursor (the `cursor-agent` CLI) is plugins/cursor-cli and Grok (the `grok` CLI, engine id `grok`) is plugins/grok-cli. Any other ACP agent is the `acp` engine (plugins/acp-engine, off until the owner turns it on). Records from the removed OpenCode and SDK-based Cursor (`cursor`) engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
-export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok', 'acp'] as const
+export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok', 'acp', 'cursor'] as const // `cursor` = the Cursor SDK engine (plugins/cursor-engine, "Grok Build"): off until the owner signs in, unverified against the real SDK
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
 /** Git hosts a coding session can open a pull/merge request on, each through its own official CLI (plugins/claude-code/forge). */
 export type CodeForge = 'github' | 'gitlab' | 'bitbucket' | 'azure' | 'forgejo'
 export const CODE_FORGE_LABELS: Record<CodeForge, string> = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket', azure: 'Azure DevOps', forgejo: 'Forgejo / Gitea' }
-export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'cursor-cli': 'Cursor', grok: 'Grok', acp: 'Other agent' }
+export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'cursor-cli': 'Cursor', grok: 'Grok', acp: 'Other agent', cursor: 'Cursor SDK' }
 /** What a session's engine is called in copy; a record from before engines has none, and a removed engine (opencode, cursor, acp) shows its raw id. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code'] ?? String(s.engine)
 /** The stored engine as a current one: a removed engine's id reads as unset (Claude Code's built-in path). */
@@ -282,6 +282,10 @@ export interface Settings {
   searchSuggestions: boolean
   /** Always show full URLs: the address bar keeps the scheme, host and path when idle (Chrome's option of that name). */
   showFullUrls: boolean
+  /** Chrome's "Show home button": Home sits between Reload and the address bar. */
+  showHomeButton: boolean
+  /** Where Home goes in the same tab (http or https). Empty: the New tab page. */
+  homepage: string
   /** Floating preview (T3's Auto-show floating preview): a page a Bot opens floats over the chat as a mini player, and hiding the Stage floats its front browser tab. Off by default. */
   autoFloatPreview: boolean
   /** Always show the bookmarks bar under the toolbar of Browser tabs (Chrome's Cmd+Shift+B). Off: the bar shows on the New tab page only. */
@@ -700,6 +704,8 @@ export const DEFAULT_SETTINGS: Settings = {
   searchTemplate: '',
   searchSuggestions: false,
   showFullUrls: false,
+  showHomeButton: false,
+  homepage: '',
   autoFloatPreview: false,
   showBookmarksBar: false,
   browserZoom: 100,
@@ -1164,7 +1170,7 @@ export interface LibraryItem {
 }
 /** `counts` and `deleted` are over the Bot and search scope, ignoring the category chip; `deleted` is items whose Bot no longer exists, across all Bots. */
 export interface LibraryPage { items: LibraryItem[]; total: number; counts?: Record<'all' | LibraryCategory, number>; deleted?: number }
-export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text'
+export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text' | 'other'
 /** A composer attachment (id = attachments row id); never carries bytes. */
 /** A page from a Browser tab, attached as untrusted web content: shown as a chip in the owner's bubble, handed to the model as a fenced data block. `chars`: length of the page text that can be read (absent = none attached). */
 export interface WebPageRef { title: string; url: string; selection?: string; chars?: number; /** The element the owner pointed at (page data, bounded): identity only; its text and HTML preview are in the attachment. */ element?: { tag: string; role?: string; name?: string; selector?: string } }
@@ -3702,6 +3708,7 @@ export * from './codeRowLayout.js'
 export * from './codeSnooze.js'
 export * from './threadTags.js'
 export * from './noticeClass.js'
+export * from './cursor.js'
 export * from './engineProfiles.js'
 export * from './secretRef.js'
 
@@ -3734,4 +3741,5 @@ export interface CodeBrowseRes { path: string; parent?: string; home: string; di
 export interface CodePeer { id: string; name: string; url: string; online: boolean; pairedAt: number; lastOkAt?: number; error?: string; /** The computer that server runs on. */ machineId?: string; machineLabel?: string; sessions?: number }
 export * from './sseDelta.js'
 export * from './browsersources.js'
+export * from './browsershim.js'
 export * from './voice/prose.js'

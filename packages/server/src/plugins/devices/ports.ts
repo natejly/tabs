@@ -22,7 +22,11 @@ const MAX_PER_HOST = 64
 export interface RemotePort { port: number; name: string; folder?: string }
 export interface Forward { id: string; peer: string; peerName: string; remotePort: number; localPort: number }
 
-export const hostEnabled = (ctx: Ctx): boolean => ctx.settings.pluginSetting(ID, 'portForwarding') === 'on'
+export const hostEnabled = (ctx: Ctx): boolean => ['on', 'any'].includes(String(ctx.settings.pluginSetting(ID, 'portForwarding')))
+/** `any`: a linked server may also forward a port it types (T3 lets you type any port), not only the ones the scanner lists. */
+export const anyPort = (ctx: Ctx): boolean => ctx.settings.pluginSetting(ID, 'portForwarding') === 'any'
+/** May a linked server tunnel to this port now? Listed dev servers always; any other port from 1024 up only with the `any` setting. */
+export const mayTunnel = (ctx: Ctx, port: number, listed: RemotePort[] = offered(ctx)): boolean => hostEnabled(ctx) && (listed.some((p) => p.port === port) || (anyPort(ctx) && port >= 1024 && port <= 65535))
 /** What this computer offers a linked server: the listed dev servers, nothing identifying beyond a name and a folder name. */
 export const offered = (ctx: Ctx, scan: () => { port: number; name: string; cwd?: string }[] = () => listServers({ ownPort: ctx.cfg.port })): RemotePort[] =>
   hostEnabled(ctx) ? scan().map((s) => ({ port: s.port, name: s.name, ...(s.cwd ? { folder: s.cwd.split('/').pop() } : {}) })) : []
@@ -67,7 +71,7 @@ export function tunnelRoutes(app: Hono, ctx: Ctx): void {
     const p = c.get('principal' as never) as { kind?: string; scope?: string; via?: string } | undefined
     if (p?.kind !== 'owner' || p.scope !== 'mesh' || !p.via || !isLinkRow(ctx, p.via)) return c.json({ error: 'Only a linked server can do that' }, 403)
     if (!hostEnabled(ctx)) return c.json({ error: 'Port forwarding is off on that computer. Turn it on in its Browser settings.' }, 403)
-    return c.json({ ports: offered(ctx) })
+    return c.json({ ports: offered(ctx), any: anyPort(ctx) })
   })
   // ---- client (owner): list a peer's ports, forward one, stop forwarding
   app.get('/api/mesh/remote-ports', async (c) => {
@@ -77,11 +81,11 @@ export function tunnelRoutes(app: Hono, ctx: Ctx): void {
       for (const u of l?.urls ?? []) {
         try {
           const r = await fetch(`${u}/api/mesh/ports`, { headers: { authorization: `Bearer ${l!.token}` }, signal: AbortSignal.timeout(3000) })
-          if (r.ok) return { ...p, ports: ((await r.json()) as { ports?: RemotePort[] }).ports ?? [] }
-          return { ...p, ports: [] as RemotePort[], error: ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `Refused (${r.status})` }
+          if (r.ok) { const j = (await r.json()) as { ports?: RemotePort[]; any?: boolean }; return { ...p, ports: j.ports ?? [], any: !!j.any } }
+          return { ...p, ports: [] as RemotePort[], any: false, error: ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `Refused (${r.status})` }
         } catch { /* try the next address */ }
       }
-      return { ...p, ports: [] as RemotePort[], error: 'Could not reach that server' }
+      return { ...p, ports: [] as RemotePort[], any: false, error: 'Could not reach that server' }
     }))
     return c.json({ peers, forwards: [...fwd(ctx).values()].map(({ server: _s, socks: _k, ...f }) => f) })
   })
@@ -120,7 +124,7 @@ export function tunnelUpgrades(ctx: Ctx) {
       if (principal?.kind !== 'owner' || principal.scope !== 'mesh' || !principal.via || !isLinkRow(ctx, principal.via)) { ctx.audit.log('auth_failure', undefined, { scope: 'mesh', path: 'mesh/tunnel' }); return refuse(401, 'Unauthorized') }
       if (req.headers.origin) return refuse(403, 'Forbidden') // a browser page never dials this
       const port = Number(match[1]), via = principal.via
-      if (!hostEnabled(ctx) || ctx.settings.get().halted || !offered(ctx).some((p) => p.port === port)) return refuse(403, 'Forbidden')
+      if (ctx.settings.get().halted || !mayTunnel(ctx, port)) return refuse(403, 'Forbidden')
       if ((open.get(via) ?? 0) >= MAX_PER_HOST) return refuse(429, 'Too Many Requests')
       const sock = net.connect({ host: '127.0.0.1', port })
       sock.once('error', () => refuse(502, 'Bad Gateway'))
