@@ -22,6 +22,7 @@ import { forkAndOpen, openSession } from './Handoff'
 import { SideRows } from './SideChat'
 import { detailsApi, viewApi, type ProjectAction, type ServerPort } from './viewApi'
 import { CcDetails, CcUsage } from './CcDetails'
+import { BoundLimits } from '../../../components/BoundLimits'
 import { CodexUsage } from '../../codex-cli/CodexUsage'
 import { isActive } from '../sessions/active'
 import { useEndSessions } from '../sessions/EndSessions'
@@ -242,6 +243,7 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
 
         {isClaude(s) && <CcUsage s={s} />}
         {s.engine === 'codex' && <CodexUsage s={s} />}
+        <BoundLimits engine={s.engine ?? 'claude-code'} profileId={s.profile?.id} />
 
         {routines.some((r) => r.code?.sessionId === id && r.state !== 'done') && (
           <Section label="automations" title="Automations"><AutomationsSection sessionId={id} /></Section>
