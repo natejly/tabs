@@ -40,10 +40,14 @@ export const MODAL = '[aria-modal="true"]:not(.fullview), [role="menu"]'
  * never the other platform's modifier. Only from a free target or an empty field (paneSwitchOk): with text the OS caret motion wins, and a terminal/editor never switches.
  */
 export function tabArrow(e: KeyLike, mac: boolean, modal = false): 1 | -1 | 0 {
-  if (modal || e.altKey || e.shiftKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return 0
+  if (modal || e.altKey || e.shiftKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || inWebTab(e.target)) return 0 // in a web tab ⌘←/→ are back and forward
   if (!(mac ? e.metaKey : e.ctrlKey) || (mac ? e.ctrlKey : e.metaKey)) return 0
   return paneSwitchOk(e.target) ? (e.key === 'ArrowRight' ? 1 : -1) : 0
 }
+/** Focus is in an owner's Browser tab (the webview element holds it while the page does): Chrome's meaning of a chord wins (shared/appChords.ts webMeaning). */
+export const inWebTab = (t: EventTarget | null): boolean => closest(t, 'webview')
+/** The key press as webMeaning reads it. */
+export const keyInput = (e: KeyboardEvent) => ({ key: e.key, code: e.code, shift: e.shiftKey, meta: e.metaKey, control: e.ctrlKey, alt: e.altKey })
 /** Entries Opt+Up/Down visits: the owner's own messages and agent replies, nothing else. */
 export const isNavMessage = (b: EntryBody): boolean => (b.kind === 'user_message' ? b.initiator === 'user' && !b.from : b.kind === 'assistant_text' && !!b.text.trim())
 
