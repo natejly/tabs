@@ -24,9 +24,13 @@ const CLASS: Record<string, Class> = {
   'POST /api/provider-updates/update-all': 'owner', // installs and updates the coding CLIs: the whole /api/provider-updates prefix is ownerOnly
   'POST /api/provider-updates/cancel': 'owner',
   'POST /api/provider-updates/:id/:op': 'owner',
-  'PUT /api/tabscli/theme': 'owner',
-  'DELETE /api/tabscli/theme': 'owner',
   'POST /api/tabscli/feedback': 'owner',
+  'POST /api/voice/command-audit': 'owner', // the desktop records an instant command it ran: a fixed kind and target only
+  'PUT /api/themes/environment': 'owner', // tabs theme set: publish and switch every window
+  'DELETE /api/themes/environment': 'owner',
+  'POST /api/themes/environment/publish': 'owner',
+  'POST /api/themes/environment/:id/add': 'owner',
+  'POST /api/themes/openvsx/install': 'owner', // Open VSX is read-only, but installing writes the owner's custom themes
   'POST /api/botcomputer/host/exec': 'owner', // a linked server runs a Bot's command here (also refused unless this owner allowed hosting)
   'POST /api/botcomputer/host/stop': 'owner',
   'POST /api/botcomputer/host/wipe': 'owner',

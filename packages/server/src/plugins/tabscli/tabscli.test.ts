@@ -5,7 +5,6 @@ import path from 'node:path'
 import { test } from 'node:test'
 import Database from 'better-sqlite3'
 import { dbStorage, reclaim } from './storage.js'
-import { checkVars, clearTheme, readTheme, writeTheme } from './theme.js'
 import { summarize } from './trace.js'
 import { dailyByModel, validDay } from './usage.js'
 
@@ -20,16 +19,6 @@ test('trace summary: tool latency percentiles, error counts and turn reasons; to
   assert.deepEqual([bash.calls, bash.errors, bash.maxMs], [2, 1, 90])
   assert.deepEqual(s.turns, { count: 1, byReason: { done: 1 } })
   assert.equal(s.errors[0]!.error, 'bash: exit 1')
-})
-
-test('theme vars: only custom properties with plain values pass', () => {
-  assert.equal(checkVars({ '--accent': '#336699', '--radius': '8px' }).ok, true)
-  for (const bad of [{ color: 'red' }, { '--a': 'url(http://x)' }, { '--a': 'red; --b: blue' }, { '--a': '@import "x"' }, {}, []]) assert.equal(checkVars(bad).ok, false)
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tabscli-'))
-  writeTheme(root, 'Ocean', { '--accent': '#036' }, 5)
-  assert.equal(readTheme(root)?.name, 'Ocean')
-  assert.equal(clearTheme(root), true)
-  assert.equal(readTheme(root), null)
 })
 
 test('database reclaim gives back freed pages and a dry run changes nothing', () => {

@@ -1,6 +1,7 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { useEffect, useRef } from 'react'
 import { errText, transcribe, voiceInfo } from '../../api'
+import { appleLocale, appleTranscribe } from '../../lib/appleSpeech'
 import { useApp } from '../../context'
 import { emit, on } from '../../lib/bus'
 import { MAX_DICTATION_MS, PARTIAL_EVERY_MS, clipEngine, dictateShortcut, getDictation, setDictation } from '../../lib/dictation'
@@ -8,13 +9,15 @@ import { showToast } from '../../lib/toast'
 import { clipToWav } from '../../lib/wav'
 
 type Win = Window & { __voiceMockAudio?: boolean }
-interface Live { target: string; engine: 'local' | 'openai'; mr: MediaRecorder | null; chunks: Blob[]; timers: ReturnType<typeof setTimeout>[]; busy: boolean; gen: number }
+interface Live { target: string; engine: 'local' | 'openai' | 'apple'; locale?: string; mr: MediaRecorder | null; chunks: Blob[]; timers: ReturnType<typeof setTimeout>[]; busy: boolean; gen: number }
 
 /** Records one clip at a time for whichever message box asked (`dictate-toggle`), shows rolling partials while it runs (local engine only: a cloud engine would bill every partial), and hands the final words back as `dictate-insert`. Never sends. */
 export function DictationHost() {
   const { settings } = useApp()
   const streaming = useRef(settings.voiceStreaming)
   streaming.current = settings.voiceStreaming
+  const language = useRef(settings.voiceLanguage)
+  language.current = settings.voiceLanguage
   const live = useRef<Live | null>(null)
   const starting = useRef(false)
 
@@ -28,9 +31,13 @@ export function DictationHost() {
       starting.current = true
       try {
         const info = await voiceInfo().catch(() => null)
-        const engine = info ? clipEngine(info) : null
+        // This Mac's own recogniser, when the owner chose it in Settings > Voice and macOS supports the language.
+        const apple = window.desktop.appleSpeech
+        const prefs = apple ? await apple.getSettings().catch(() => null) : null
+        const locale = apple && prefs?.on ? appleLocale(prefs, language.current, navigator.language, await apple.available().catch(() => [])) : null
+        const engine = locale ? 'apple' : info ? clipEngine(info) : null
         if (!engine) { showToast(info?.dictation.reason === 'no_key' ? `Add an OpenAI key or set up local speech in ${SETTINGS_PATHS.voice}` : `Set up speech to text in ${SETTINGS_PATHS.voice}`, { id: 'dictate-setup' }); return }
-        const l: Live = { target, engine, mr: null, chunks: [], timers: [], busy: false, gen: 0 }
+        const l: Live = { target, engine, ...(locale ? { locale } : {}), mr: null, chunks: [], timers: [], busy: false, gen: 0 }
         if (!(window as Win).__voiceMockAudio) {
           const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
           const mr = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/mp4' })
@@ -76,7 +83,7 @@ export function DictationHost() {
       }
       if (cancel || !blob.size) return
       try {
-        const text = (await transcribe(blob, { engine: l.engine })).trim()
+        const text = l.engine === 'apple' ? await appleTranscribe(blob, l.locale!) : (await transcribe(blob, { engine: l.engine })).trim()
         if (text) emit('dictate-insert', { agentId: l.target, text })
         else showToast("Didn't catch anything. Try again closer to the microphone.", { id: 'dictate-empty' })
       } catch (e) { showToast(errText(e), { id: 'dictate-fail' }) }
