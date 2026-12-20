@@ -23,6 +23,7 @@ import { LibraryList } from './LibraryList'
 import { QuickLook } from './QuickLook'
 import { TrashList, type TrashRow } from './TrashList'
 import { useFileDrop } from './useFileDrop'
+import { t } from '../../../shared/i18n'
 
 const PAGE = 60
 /** List mode shows whole folders, so it asks for the server's largest page at once. */
@@ -230,59 +231,59 @@ export function LibraryPane({ agent }: { agent: Agent }) {
   const label = (a: string) => agents.find((x) => x.id === a)?.name
 
   return (
-    <section className={`pane-section lib-pane${drop.over ? ' drop-over' : ''}`} aria-label="Library files" {...drop.handlers}>
+    <section className={`pane-section lib-pane${drop.over ? ' drop-over' : ''}`} aria-label={t('Library files')} {...drop.handlers}>
       <div className="lib-bars">
       <div className="row gap lib-pane-bar">
-        <input className="input grow" type="search" placeholder="Search library" aria-label="Search library" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="row gap" role="group" aria-label="Whose files">
-          <button type="button" className="lib-chip" aria-pressed={!all} onClick={() => setAll(false)}>This Bot</button>
-          <button type="button" className="lib-chip" aria-pressed={all} onClick={() => setAll(true)}>All Bots</button>
+        <input className="input grow" type="search" placeholder={t('Search library')} aria-label={t('Search library')} value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="row gap" role="group" aria-label={t('Whose files')}>
+          <button type="button" className="lib-chip" aria-pressed={!all} onClick={() => setAll(false)}>{t('This Bot')}</button>
+          <button type="button" className="lib-chip" aria-pressed={all} onClick={() => setAll(true)}>{t('All Bots')}</button>
         </div>
-        <SegmentedControl<LibraryView> label="Library layout" icons value={view} onChange={setView} options={[{ value: 'canvas', label: 'Canvas', icon: 'apps', tip: 'Canvas: thumbnail cards' }, { value: 'list', label: 'List', icon: 'tasks', tip: 'List: folders and files' }]} />
+        <SegmentedControl<LibraryView> label={t('Library layout')} icons value={view} onChange={setView} options={[{ value: 'canvas', label: t('Canvas'), icon: 'apps', tip: 'Canvas: thumbnail cards' }, { value: 'list', label: t('List'), icon: 'tasks', tip: 'List: folders and files' }]} />
       </div>
       <div className="row gap lib-pane-bar lib-pane-actions"> {/* with one category the chips only repeat the total ("All 8", "Documents 8"), so they show from two up */}
-        {shown.length > 1 && !trash ? <div className="lib-chips grow" role="group" aria-label="Category">
+        {shown.length > 1 && !trash ? <div className="lib-chips grow" role="group" aria-label={t('Category')}>
           {(['all', ...shown] as const).map((c) => (
             <button key={c} type="button" className="lib-chip" aria-pressed={cat === c} onClick={() => setCat(c)}>
-              {c === 'all' ? 'All' : LIBRARY_CATEGORY_LABEL[c]}{counts && <span className="lib-count tnum"> {counts[c]}</span>}
+              {c === 'all' ? t('All') : LIBRARY_CATEGORY_LABEL[c]}{counts && <span className="lib-count tnum"> {counts[c]}</span>}
             </button>
           ))}
         </div> : <span className="grow" />}
         {/* One row at any width: the labels drop to icons (with tooltips) when the pane is narrow, and Trash is always an icon. */}
-        <Tip label="New note"><Button type="button" onClick={() => void newNote()} size="sm" className="lib-new-note" aria-label="New note"><Icon name="file" size={14} /><span className="lib-btn-label">New note</span></Button></Tip>
-        <Tip label="New folder"><Button type="button" onClick={() => void newFolder()} size="sm" className="lib-new-folder" aria-label="New folder"><Icon name="folder" size={14} /><span className="lib-btn-label">New folder</span></Button></Tip>
-        <Tip label="Upload files"><Button type="button" onClick={() => pick.current?.click()} size="sm" className="lib-new-note" aria-label="Upload"><Icon name="upload" size={14} /><span className="lib-btn-label">Upload</span></Button></Tip>
-        <Tip label={trash ? 'Back to files' : 'Trash'}><Button type="button" aria-pressed={trash} aria-label={trash ? 'Files' : 'Trash'} onClick={() => setTrash(!trash)} size="sm" className="icon"><Icon name={trash ? 'file' : 'trash'} size={14} /></Button></Tip>
+        <Tip label={t('New note')}><Button type="button" onClick={() => void newNote()} size="sm" className="lib-new-note" aria-label={t('New note')}><Icon name="file" size={14} /><span className="lib-btn-label">{t('New note')}</span></Button></Tip>
+        <Tip label={t('New folder')}><Button type="button" onClick={() => void newFolder()} size="sm" className="lib-new-folder" aria-label={t('New folder')}><Icon name="folder" size={14} /><span className="lib-btn-label">{t('New folder')}</span></Button></Tip>
+        <Tip label={t('Upload files')}><Button type="button" onClick={() => pick.current?.click()} size="sm" className="lib-new-note" aria-label={t('Upload')}><Icon name="upload" size={14} /><span className="lib-btn-label">{t('Upload')}</span></Button></Tip>
+        <Tip label={trash ? t('Back to files') : t('Trash')}><Button type="button" aria-pressed={trash} aria-label={trash ? t('Files') : t('Trash')} onClick={() => setTrash(!trash)} size="sm" className="icon"><Icon name={trash ? 'file' : 'trash'} size={14} /></Button></Tip>
         <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} aria-label={`Choose files to add to ${agent.name}'s library`} onChange={(e) => { if (e.target.files?.length) enqueueUploads(agent.id, Array.from(e.target.files), inDir); e.target.value = '' }} />
       </div>
       </div>
-      {drop.over && <p className="hint pane-drop-hint">Drop to add to {agent.name}'s library</p>}
+      {drop.over && <p className="hint pane-drop-hint">{t('Drop to add to {name}\'s library', { name: agent.name })}</p>}
       {trash ? <TrashPane agent={agent} /> : <>
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         {page === null ? <SkeletonList rows={4} /> : isList && (entries.length > 0 || (dir && !flat)) ? <>
           <LibraryList entries={entries} dir={dir} flat={flat} agentId={agent.id} bot={(i) => (all && i.agentId ? label(i.agentId) : undefined)} fresh={fresh} canMove={!all} setDir={setDir}
             onQuick={quick} onOpen={open} onChanged={reload} onTrash={trashTile} onTrashing={trashing} onTrashFolder={wantTrashDir} onMove={moveInto} naming={naming?.key ?? null} onStartRename={startRename} onNameCommit={commitName} onNameCancel={cancelName} onDropFiles={(files, folder) => enqueueUploads(agent.id, files, folder)} />
-          {entries.length === 0 && <p className="hint lib-folder-empty">This folder is empty. Drop a file here, or use Upload or New note.</p>}
+          {entries.length === 0 && <p className="hint lib-folder-empty">{t('This folder is empty. Drop a file here, or use Upload or New note.')}</p>}
         </> : page.items.length > 0 ? (
-          <ul className="lib-grid" aria-label="Files" data-intro={intro || undefined}>
+          <ul className="lib-grid" aria-label={t('Files')} data-intro={intro || undefined}>
             {visibleItems.map((i, n) => <LibraryCard key={qlKey(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={all && i.agentId ? label(i.agentId) : undefined} fresh={!!i.open && fresh.includes(i.open.id)} naming={!!i.open && naming?.key === i.open.id} onNameCommit={commitName} onNameCancel={cancelName} onStartRename={startRename} onQuick={quick} onBeside={open} onChanged={load} onTrash={trashTile} onTrashing={trashing} />)}
           </ul>
-        ) : !err && <EmptyState title={term ? 'No matches' : 'No files yet'} desc={term ? undefined : 'Files your Bots make, and files you upload, collect here. Ask a Bot to write one, or use Upload.'} />}
-        {page && page.total > page.items.length && <Button type="button" onClick={() => setLimit((l) => l + PAGE)} size="sm" className="lib-more">Show more ({page.total - page.items.length} left)</Button>}
+        ) : !err && <EmptyState title={term ? t('No matches') : t('No files yet')} desc={term ? undefined : t('Files your Bots make, and files you upload, collect here. Ask a Bot to write one, or use Upload.')} />}
+        {page && page.total > page.items.length && <Button type="button" onClick={() => setLimit((l) => l + PAGE)} size="sm" className="lib-more">{t('Show more ({v0} left)', { v0: page.total - page.items.length })}</Button>}
       </>}
       {askDir && (
         <Modal size="sm" title={`Move '${askDir.name}' and its ${askDir.count} item${askDir.count === 1 ? '' : 's'} to Trash?`} onClose={() => setAskDir(null)} footer={<>
-          <Button type="button" onClick={() => setAskDir(null)}>Cancel</Button>
-          <Button type="button" variant="danger" onClick={() => { const d = askDir; setAskDir(null); trashDir(d) }}>Move to Trash</Button>
-        </>}><p>They stay in Trash for 30 days.</p></Modal>
+          <Button type="button" onClick={() => setAskDir(null)}>{t('Cancel')}</Button>
+          <Button type="button" variant="danger" onClick={() => { const d = askDir; setAskDir(null); trashDir(d) }}>{t('Move to Trash')}</Button>
+        </>}><p>{t('They stay in Trash for 30 days.')}</p></Modal>
       )}
       {folderOpen && (
-        <Modal size="sm" title="New folder" onClose={closeFolder} footer={<>
-          <Button type="button" onClick={closeFolder}>Cancel</Button>
-          <Button type="button" variant="primary" loading={folderBusy} disabled={!folderName.trim() || !!folderNameError(folderName)} onClick={() => void makeFolder()}>Create</Button>
+        <Modal size="sm" title={t('New folder')} onClose={closeFolder} footer={<>
+          <Button type="button" onClick={closeFolder}>{t('Cancel')}</Button>
+          <Button type="button" variant="primary" loading={folderBusy} disabled={!folderName.trim() || !!folderNameError(folderName)} onClick={() => void makeFolder()}>{t('Create')}</Button>
         </>}>
           <form onSubmit={(e) => { e.preventDefault(); void makeFolder() }}>
-            <input className="input" autoFocus onFocus={(e) => e.currentTarget.select()} aria-label="New folder name" aria-invalid={!!nameErr || undefined} placeholder="Folder name (a/b makes nested folders)" value={folderName} onChange={(e) => { setFolderName(e.target.value); setFolderErr('') }} />
+            <input className="input" autoFocus onFocus={(e) => e.currentTarget.select()} aria-label={t('New folder name')} aria-invalid={!!nameErr || undefined} placeholder={t('Folder name (a/b makes nested folders)')} value={folderName} onChange={(e) => { setFolderName(e.target.value); setFolderErr('') }} />
             {nameErr && <p id="folder-err" className="error-text lib-folder-err" role="alert">{nameErr}</p>}
           </form>
         </Modal>
