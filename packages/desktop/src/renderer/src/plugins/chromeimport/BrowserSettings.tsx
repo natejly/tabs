@@ -67,6 +67,18 @@ export function BrowserSettings() {
           </select>
         )}
       </SettingRow>
+      {settings.searchEngine === 'custom' && (
+        <SettingRow setting="general.search-template" label="Custom search address" desc="Where words typed in the address bar go. Use %s for the search words, for example https://example.com/search?q=%s.">
+          {(id) => <input id={id} type="text" key={settings.searchTemplate} defaultValue={settings.searchTemplate ?? ''} placeholder="https://example.com/search?q=%s" spellCheck={false}
+            onBlur={(e) => { const v = e.target.value.trim(); if (v !== (settings.searchTemplate ?? '')) void patchSettings({ searchTemplate: v }).catch((err) => { e.target.value = settings.searchTemplate ?? ''; notifyError(err) }) }} />}
+        </SettingRow>
+      )}
+      <SettingRow setting="general.search-suggestions" label="Search suggestions" desc="Ask your search engine for suggestions as you type in the address bar. This sends what you type to that engine. Off by default.">
+        {(id) => <Switch id={id} checked={settings.searchSuggestions === true} onChange={(on) => void patchSettings({ searchSuggestions: on }).catch(notifyError)} label="Search suggestions" />}
+      </SettingRow>
+      <SettingRow setting="general.show-full-urls" label="Always show full URLs" desc="Keep the whole address, with https:// and the path, in the address bar. Off shows the site name only until you click it.">
+        {(id) => <Switch id={id} checked={settings.showFullUrls === true} onChange={(on) => void patchSettings({ showFullUrls: on }).catch(notifyError)} label="Always show full URLs" />}
+      </SettingRow>
       <SettingRow setting="general.browser-zoom" label="Default page zoom" desc="How large Browser tab pages open. Zooming a site with the keys or the address bar keeps that site's own level.">
         {(id) => (
           <select id={id} value={settings.browserZoom ?? 100} onChange={(e) => void patchSettings({ browserZoom: Number(e.target.value) }).catch(notifyError)}>
