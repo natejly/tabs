@@ -17,6 +17,8 @@ export const RELAY_METHODS: ReadonlySet<string> = new Set([
   'Target.createTarget', 'Target.closeTarget', 'Target.getTargets', 'Target.attachToTarget', 'Target.activateTarget',
   'Accessibility.enable', 'Accessibility.getFullAXTree',
   'DOM.focus', 'DOM.getContentQuads', 'DOM.resolveNode', 'DOM.scrollIntoViewIfNeeded',
+  // Read-only lookups: the element drawn at a point (the click's cover check), the iframe element that holds a frame, and the frame tree (iframe content is read per frame, see session.ts snapshot).
+  'DOM.getNodeForLocation', 'DOM.getFrameOwner', 'Page.getFrameTree',
   'Input.dispatchKeyEvent', 'Input.dispatchMouseEvent', 'Input.insertText',
   'Page.enable', 'Page.navigate', 'Page.reload', 'Page.captureScreenshot', 'Page.getLayoutMetrics', 'Page.getNavigationHistory', 'Page.navigateToHistoryEntry', 'Page.bringToFront',
   'Runtime.evaluate', 'Runtime.callFunctionOn',
@@ -30,6 +32,8 @@ export const RELAY_METHODS: ReadonlySet<string> = new Set([
   'Boathouse.console', 'Boathouse.status', 'Boathouse.resetView',
   // The files this Bot's pages offered that the owner let it save (name, path, size), newest first.
   'Boathouse.downloads',
+  // What happened outside the Bot's own call since it last asked (drained): a download the owner was asked about, declined or that was refused, and a popup that opened as a new tab. Text only, never page data.
+  'Boathouse.notes',
   // Owner tabs (see OWNER_TAB_METHODS): list what the owner has open (title and address only), take a tab the owner handed over, give it back, open a page in an owner tab, drop every grant of this Bot.
   'Boathouse.ownerTabs', 'Boathouse.takeTab', 'Boathouse.giveTab', 'Boathouse.openOwner', 'Boathouse.releaseAll',
   // The sign-in offer on a handoff card: how many cookies the owner's Browser tab session holds for a site (a count, never a value), and the owner's one-click share of that site's login into this Bot (main sends the values to the server itself).
@@ -73,21 +77,30 @@ export const OWNER_HOLD_MS = 4000
 export type RelayReply = { id: number; ok: true; result?: unknown } | { id: number; ok: false; error: string } | { ev: 'gone'; agentId: string } | { ev: 'revoked'; agentId: string; targetId: string; reason: string } | { ev: 'owner-input'; agentId: string; targetId: string } | { ev: 'hello'; name: string } | { ev: 'active' }
 
 // ---- Preview addresses (shared by the server tool and desktop main) ----
-export const PREVIEW_REFUSAL = 'Preview only opens servers on this Mac (localhost, 127.0.0.1 or [::1]). Open other sites in your browser.'
+export const PREVIEW_REFUSAL = 'Preview only opens servers on this Mac (localhost, *.localhost, 127.0.0.1 or [::1], over http or https). Open other sites in your browser.'
 const PREVIEW_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
-/** http on a loopback host, any port, no credentials. Matched on the parsed hostname, so localhost.evil.com and 127.0.0.1.evil.com fail. */
+/** `app.localhost`, `a.b.localhost`: Chromium resolves every name under .localhost to loopback itself (no DNS), so it can never reach another machine. A bare ".localhost" or an empty label is not one. */
+const LOCALHOST_SUB = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+localhost$/
+/** http or https on a loopback host (localhost, *.localhost, 127.0.0.1, [::1]), any port, no credentials. Matched on the parsed hostname, so localhost.evil.com and 127.0.0.1.evil.com fail. */
 export function isPreviewOrigin(raw: string): boolean {
   try {
     const u = new URL(raw)
-    return u.protocol === 'http:' && PREVIEW_HOSTS.has(u.hostname) && !u.username && !u.password
+    return (u.protocol === 'http:' || u.protocol === 'https:') && (PREVIEW_HOSTS.has(u.hostname) || LOCALHOST_SUB.test(u.hostname)) && !u.username && !u.password
   } catch { return false }
 }
+/** The port a URL really uses (its scheme's default when it names none), so a check against the server's own port cannot be dodged by omitting it. */
+export const urlPort = (u: URL): number => Number(u.port || (u.protocol === 'https:' || u.protocol === 'wss:' ? 443 : 80))
+/**
+ * host:port as a grant key. A scheme's default port is left off for http and ws only (`localhost`, as before) but spelled out for https and wss (`localhost:443`), so a grant for the service on port 80
+ * never covers whatever listens on 443, and the other way round. The scheme itself is not part of the key: a grant is for the host and port.
+ */
+export const hostPortKey = (u: URL): string => (u.port || u.protocol === 'http:' || u.protocol === 'ws:' ? u.host : `${u.hostname}:${urlPort(u)}`)
 export type PreviewUrl = { ok: true; url: string } | { ok: false; reason: string }
 /** Typed or reported text to a previewable URL. Bare `localhost:3000`, `:3000` and `3000` get http://; 0.0.0.0 (what dev servers print) becomes 127.0.0.1. */
 export function parsePreviewUrl(input: string): PreviewUrl {
   let s = input.trim()
   if (/^:?\d{2,5}$/.test(s)) s = `http://localhost:${s.replace(':', '')}`
-  else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s) && /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?([/?#]|$)/i.test(s)) s = `http://${s}`
+  else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s) && /^((?:[a-z0-9-]+\.)*localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?([/?#]|$)/i.test(s)) s = `http://${s}`
   try {
     const u = new URL(s)
     if (u.hostname === '0.0.0.0') u.hostname = '127.0.0.1'
@@ -98,4 +111,4 @@ export function parsePreviewUrl(input: string): PreviewUrl {
  * What a preview grant is keyed by: the host exactly as spelled, with its port (`localhost:3000`). `localhost`, `127.0.0.1` and `[::1]` are three keys on purpose: a different
  * service can listen on each, so a grant for one never covers another. Null for anything that is not a preview address.
  */
-export const previewKey = (raw: string): string | null => { try { return isPreviewOrigin(raw) ? new URL(raw).host : null } catch { return null } }
+export const previewKey = (raw: string): string | null => { try { return isPreviewOrigin(raw) ? hostPortKey(new URL(raw)) : null } catch { return null } }

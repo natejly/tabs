@@ -245,8 +245,8 @@ function ChatSettings({ save }: { save: Save }) {
       </SettingRow>
     </Sec>
     <Sec title="Bot replies">
-      <SettingRow setting="chat.tool-call-filter" label="Tool calls to keep" desc="With tool calls shown, keep every one or only the ones that failed (a call stays visible while it runs).">
-        <Segmented<string> label="Tool calls to keep" value={settings.toolCallFilter ?? 'all'} options={[{ value: 'all', label: 'All' }, { value: 'failures', label: 'Failures only' }]} onChange={(v) => void save({ toolCallFilter: v as SettingsT['toolCallFilter'] })} />
+      <SettingRow setting="chat.tool-call-filter" label="Tool calls to keep" desc="With tool calls shown: keep every one, only the ones that failed (a call stays visible while it runs), or Zen: just your messages and the last reply of each turn. Applies to Bot chats and coding sessions; approvals, questions and errors always show. Turn tool calls off above to hide them all.">
+        <Segmented<string> label="Tool calls to keep" value={settings.toolCallFilter ?? 'all'} options={[{ value: 'all', label: 'All' }, { value: 'failures', label: 'Failures only' }, { value: 'zen', label: 'Zen' }]} onChange={(v) => void save({ toolCallFilter: v as SettingsT['toolCallFilter'] })} />
       </SettingRow>
       <SettingRow setting="chat.response-streaming" label="Response streaming" desc="Wait shows a reply once it is finished. Paragraphs shows each finished paragraph or code block as it completes (Dev mode always shows the live text).">
         <Segmented<string> label="Response streaming" value={settings.responseStreaming ?? 'full'} options={[{ value: 'full', label: 'Wait for full reply' }, { value: 'paragraph', label: 'Finished paragraphs' }]} onChange={(v) => void save({ responseStreaming: v as SettingsT['responseStreaming'] })} />
@@ -255,6 +255,18 @@ function ChatSettings({ save }: { save: Save }) {
     <Sec title="Composer">
       <SettingRow setting="chat.send-shortcut" label="Send shortcut" desc="Shift+Enter always adds a new line.">
         <Segmented<string> label="Send shortcut" value={settings.sendShortcut ?? 'enter'} options={[{ value: 'enter', label: 'Enter' }, { value: 'modMultiline', label: '⌘/Ctrl+Enter for multi-line' }, { value: 'mod', label: 'Always ⌘/Ctrl+Enter' }]} onChange={(v) => void save({ sendShortcut: v as SettingsT['sendShortcut'] })} />
+      </SettingRow>
+      <SettingRow setting="chat.follow-up" label="Follow-ups while a reply runs" desc="Steer hands a message you send to the running turn at its next step. Queue waits for the turn to finish. Applies to Enter; the buttons next to Send always say what they do.">
+        <Segmented<string> label="Follow-ups while a reply runs" value={settings.followUpDefault ?? 'steer'} options={[{ value: 'steer', label: 'Steer' }, { value: 'queue', label: 'Queue' }]} onChange={(v) => void save({ followUpDefault: v as SettingsT['followUpDefault'] })} />
+      </SettingRow>
+      <SettingRow setting="chat.resize-images" label="Resize images" desc="Shrink attached images to 2000 px on the long edge. Off keeps the originals, up to 10 MB each.">
+        <Switch checked={settings.resizeImages !== false} label="Resize images" onChange={(v) => void save({ resizeImages: v })} />
+      </SettingRow>
+      <SettingRow setting="chat.slash-skills" label="Skills in the slash menu" desc="Type / to see the Bot's installed skills next to the commands. Picking one writes a line asking the Bot to use it.">
+        <Switch checked={settings.slashSkills !== false} label="Skills in the slash menu" onChange={(v) => void save({ slashSkills: v })} />
+      </SettingRow>
+      <SettingRow setting="chat.open-last-message" label="Open chats at your last message" desc="A chat opens with your last message at the top instead of at the newest reply.">
+        <Switch checked={settings.openAtLastMessage === true} label="Open chats at your last message" onChange={(v) => void save({ openAtLastMessage: v })} />
       </SettingRow>
       <SettingRow setting="chat.large-paste" label="Attach large pastes" desc="A paste of 32 KiB or more becomes a text file instead of filling the box. ⌘/Ctrl+Shift+V pastes it inline.">
         <Switch checked={settings.largePasteAttach !== false} label="Attach large pastes" onChange={(v) => void save({ largePasteAttach: v })} />
@@ -309,6 +321,9 @@ function PowerSection({ save }: { save: Save }) {
     <>
       <SettingRow setting="general.keep-awake" label="Keep this Mac awake while work runs" desc="Stops macOS suspending Tabs while a Bot or coding session is working. A closed lid still sleeps.">
         <Switch checked={settings.keepAwake !== false} label="Keep this Mac awake while work runs" onChange={(v) => void save({ keepAwake: v })} />
+      </SettingRow>
+      <SettingRow setting="general.hold-to-quit" label="Hold ⌘Q to quit" desc="A single ⌘Q only shows a hint. Hold it or press it twice to quit. The Quit menu item and the tray still quit at once.">
+        <Switch checked={settings.warnBeforeQuit !== false} label="Hold ⌘Q to quit" onChange={(v) => void save({ warnBeforeQuit: v })} />
       </SettingRow>
       <SettingRow setting="general.power-profile" label="Power profile" desc="Battery saver pauses background indexing whenever the Mac is on battery. Performance never pauses it for battery.">
         <Segmented<string> label="Power profile" value={settings.powerProfile ?? 'balanced'} options={[{ value: 'balanced', label: 'Balanced' }, { value: 'performance', label: 'Performance' }, { value: 'battery', label: 'Battery saver' }]} onChange={(v) => void save({ powerProfile: v as SettingsT['powerProfile'] })} />

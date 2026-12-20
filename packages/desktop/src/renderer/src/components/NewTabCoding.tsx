@@ -44,6 +44,8 @@ export function primeStartBox(o: { repoId: string; engine: string; botId?: strin
   const p = load()
   keep({ ...p, repoId: o.repoId, engine: o.engine, engineBot: o.botId, ...(o.mode ? { mode: o.mode } : {}), models: { ...p.models, ...(o.model ? { [o.engine]: o.model } : {}) } })
 }
+/** ⌘K > "New session in <project>": the start box opens on that project (or the scratch folder, `scratch`). */
+export const pickStartRepo = (repoId: string): void => keep({ ...load(), repoId })
 const WORKSPACES = [{ value: 'current', label: 'Current checkout' }, { value: 'new', label: 'New worktree' }]
 /** A fresh id the start page's files are staged under (the server's STAGE pattern). */
 const newStage = (): string => `st-${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')}`
