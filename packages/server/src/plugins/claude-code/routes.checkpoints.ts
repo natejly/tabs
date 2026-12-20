@@ -3,11 +3,13 @@ import { denyNonOwner } from '../../auth.js'
 import { ownerOrReviewPhone } from './ownerphone.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
-import { applyMove, canCheckpoint, NO_CHECKPOINTS_PLAIN, diffTurn, noteFor, previewMove, redoOf, refs, setUndoNote, turnsOf, type Opts } from './checkpoint.js'
+import { applyMove, canCheckpoint, NO_CHECKPOINTS, diffTurns, ownerFolder, noteFor, previewMove, redoOf, refs, setUndoNote, turnsOf, type Opts } from './checkpoint.js'
 import { sharedWorktree } from './finish.js'
 import { commitsSince, diffCommit, type GitRun } from './git.js'
 import { gitOf, onOtherComputer } from './remotefiles.js'
 import { addEvent, repoOf, sessions } from './store.js'
+
+const FOLDER_NOTE = 'This session works in your own folder, not a worktree Tabs made. Anything you changed there while a turn ran is part of that turn.'
 
 /** Diff v2 owner routes: the turn list, one turn's diff, the commits list and one commit's diff, and Undo / Redo turn with a dry run (owner only: the Bot's `code` tool does not offer them). */
 export function checkpointRoutes(app: Hono, ctx: Ctx): void {
@@ -15,11 +17,12 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
   const own = (id: string) => {
     const s = sessions(ctx).get(id)
     if (!s) throw new HttpError(404, 'No such session')
-    if (onOtherComputer(ctx, s) || !canCheckpoint(ctx, s)) throw new HttpError(409, 'This session has no worktree of its own that Tabs made, so there are no checkpoints.')
+    if (onOtherComputer(ctx, s) || !canCheckpoint(ctx, s)) throw new HttpError(409, 'Turns are not recorded for this session (its folder is on another computer, or missing, or too wide to snapshot).')
     return s
   }
+  const ownerNote = (ctx: Ctx, id: string): Pick<Opts, 'note'> => { const s = sessions(ctx).get(id); return s && ownerFolder(ctx, s) ? { note: FOLDER_NOTE } : {} }
   const read = async <T>(f: () => Promise<T>, what: string): Promise<T> => { try { return await f() } catch (e) { throw new HttpError(409, `${what}: ${errMsg(e).slice(0, 300)}`) } }
-  const opts = (id: string): Opts => ({ isLive: () => !!sessions(ctx).get(id)?.live, isShared: () => { const s = sessions(ctx).get(id); return !s || sharedWorktree(ctx, s) } })
+  const opts = (id: string): Opts => ({ ...ownerNote(ctx, id), isLive: () => !!sessions(ctx).get(id)?.live, isShared: () => { const s = sessions(ctx).get(id); return !s || sharedWorktree(ctx, s) } })
   /** Commits and one commit's diff work on any computer: a session's git is read where its folder is. */
   const gitSession = (id: string) => {
     const s = sessions(ctx).get(id)
@@ -34,7 +37,7 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
     const known = sessions(ctx).get(c.req.param('id'))
     if (known && onOtherComputer(ctx, known)) return c.json({ turns: [], latest: null, redo: null, none: 'Turn checkpoints are not recorded for a session on another computer. The Diff and Commits views read its git there.' })
     // A read, not an error: the tab asks for every session. `none` says why the list is empty.
-    if (known && !canCheckpoint(ctx, known)) return c.json({ turns: [], latest: null, redo: null, none: known.vcs === 'none' ? NO_CHECKPOINTS_PLAIN : 'Turns are recorded once the session works in a worktree of its own (EnterWorktree). This one is in the repo checkout or a worktree Tabs did not make, so nothing is recorded.' })
+    if (known && !canCheckpoint(ctx, known)) return c.json({ turns: [], latest: null, redo: null, none: NO_CHECKPOINTS })
     const s = own(c.req.param('id'))
     const rs = await read(() => refs(s.cwd, s.id), 'Checkpoints could not be read')
     const done = turnsOf(rs).filter((t) => t.pre && t.end)
@@ -45,7 +48,15 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
     const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = own(c.req.param('id'))
     const n = turnOf(c.req.param('n'))
-    return c.json({ base: `Turn ${n}`, files: await read(() => diffTurn(s.cwd, s.id, n, c.req.query('file')), 'The turn diff could not be read') })
+    return c.json({ base: `Turn ${n}`, files: await read(() => diffTurns(s.cwd, s.id, n, n, { ignoreWs: c.req.query('ws') === '1', only: c.req.query('file') }), 'The turn diff could not be read') })
+  })
+  // A run of turns: the start of `from` to the end of `to`.
+  app.get(`${B}/diff/turns`, async (c) => {
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
+    const s = own(c.req.param('id'))
+    const from = turnOf(c.req.query('from')), to = turnOf(c.req.query('to'))
+    if (from > to) throw new HttpError(400, 'The first turn comes after the last')
+    return c.json({ base: from === to ? `Turn ${from}` : `Turns ${from}-${to}`, files: await read(() => diffTurns(s.cwd, s.id, from, to, { ignoreWs: c.req.query('ws') === '1', only: c.req.query('file') }), 'The turn diff could not be read') })
   })
   app.get(`${B}/commits`, async (c) => {
     const no = ownerOrReviewPhone(ctx, c); if (no) return no
