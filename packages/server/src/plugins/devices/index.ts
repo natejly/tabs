@@ -123,6 +123,13 @@ function watchPhone(ctx: Ctx): () => void {
   })
 }
 
+/** A device pairing code minted by another plugin (SSH environments), with the same audit line as the owner's `pair/start`. The code is never logged. */
+export function mintPairCode(ctx: Ctx, url: string, label: string): string {
+  const out = pairing(ctx).start(url, 'device', false, label)
+  ctx.audit.log('pair_code_minted', undefined, { grant: 'device', canUseSaved: false, expiresAt: out.expiresAt, via: 'ssh_environment' })
+  return out.code
+}
+
 const completeBody = z.object({ code: z.string().min(1).max(64), label: z.string().min(1).max(200), platform: z.enum(PLATFORMS as [Platform, ...Platform[]]), machineId: z.string().min(1).max(200).optional() })
 
 function publicRoutes(app: Hono, ctx: Ctx): void {
