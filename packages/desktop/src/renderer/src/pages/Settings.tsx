@@ -300,6 +300,9 @@ function ChatSettings({ save }: { save: Save }) {
       <SettingRow setting="chat.open-last-message" label="Open chats at your last message" desc="A chat opens with your last message at the top instead of at the newest reply.">
         <Switch checked={settings.openAtLastMessage === true} label="Open chats at your last message" onChange={(v) => void save({ openAtLastMessage: v })} />
       </SettingRow>
+      <SettingRow setting="chat.rich-composer" label="Rich text composer" desc="The message box shows Markdown as you type: bold, lists, quotes, headings and code blocks (with a language picker) look styled, and the markers show where the caret is. Shift+Enter continues a list or quote, Tab nests it. The agent still receives the exact Markdown. Off is the plain box.">
+        <Switch checked={settings.richComposer === true} label="Rich text composer" onChange={(v) => void save({ richComposer: v })} />
+      </SettingRow>
       <SettingRow setting="chat.large-paste" label="Attach large pastes" desc="A paste of 32 KiB or more becomes a text file instead of filling the box. ⌘/Ctrl+Shift+V pastes it inline.">
         <Switch checked={settings.largePasteAttach !== false} label="Attach large pastes" onChange={(v) => void save({ largePasteAttach: v })} />
       </SettingRow>
