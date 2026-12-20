@@ -32,6 +32,8 @@ export const RELAY_METHODS: ReadonlySet<string> = new Set([
   'Boathouse.console', 'Boathouse.status', 'Boathouse.resetView',
   // The files this Bot's pages offered that the owner let it save (name, path, size), newest first.
   'Boathouse.downloads',
+  // Screen recording of a Bot's own tab (the owner's handed tab is refused): start, and stop with the saved file's path.
+  'Boathouse.recStart', 'Boathouse.recStop',
   // What happened outside the Bot's own call since it last asked (drained): a download the owner was asked about, declined or that was refused, and a popup that opened as a new tab. Text only, never page data.
   'Boathouse.notes',
   // Owner tabs (see OWNER_TAB_METHODS): list what the owner has open (title and address only), take a tab the owner handed over, give it back, open a page in an owner tab, drop every grant of this Bot.
