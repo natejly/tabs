@@ -25,7 +25,7 @@ function Card({ title, block }: { title: string; block: Block }) {
         <Button onClick={copy} size="sm">{copied ? t('Copied') : t('Copy')}</Button>
       </div>
       {raw
-        ? <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: '12px/1.5 var(--font-mono, ui-monospace, monospace)', color: 'var(--text-2)' }}>{block.text}</pre>
+        ? <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: '12px/1.5 var(--mono)', color: 'var(--text-2)' }}>{block.text}</pre>
         : <Markdown text={forRendering(block.text)} />}
     </div>
   )

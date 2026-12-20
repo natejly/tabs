@@ -43,7 +43,7 @@ export { ApiError, ApiTimeoutError } from './lib/net'
 /** `GET /api/apps/mcp/servers/:id` */
 export interface McpFolder { path: string; write: boolean }
 export interface McpStdioInfo { commandLine: string; sandboxed: boolean; folders: McpFolder[]; envNames: string[]; status: { state: 'idle' | 'starting' | 'running' | 'backoff' | 'stopped'; reason?: string; since?: number; tail?: string } }
-export interface McpServerInfo { url: string; stdio?: McpStdioInfo; lastConnectedAt?: number; skipped?: string[]; diff?: { added: string[]; removed: string[]; changed: string[] } }
+export interface McpServerInfo { url: string; stdio?: McpStdioInfo; lastConnectedAt?: number; skipped?: string[]; diff?: { added: string[]; removed: string[]; changed: string[] }; pendingHash?: string }
 /** `POST /api/apps/mcp/local` (owner only): the review step lists the tools; `step: 'approve'` stores them. */
 export interface McpLocalReview { step: 'review'; commandLine: string; sandboxed: boolean; folders: McpFolder[]; envNames: string[]; tools: { name: string; description: string }[]; hash: string; skipped?: string[] }
 export type GoogleLevel = 'off' | 'read' | 'draft' | 'full'
@@ -333,7 +333,7 @@ export const api = {
   detectedAgents: () => req<{ agents: { id: string; name: string; command: string; path: string }[] }>('GET', '/api/provider-updates/detected'),
   removeAgyRuntime: () => req<{ ok: true }>('DELETE', '/api/provider-updates/antigravity/runtime'),
   importScan: () => req<{ projects: { path: string; label: string; conversations: number; lastUsedAt: number; preselected: boolean }[] }>('GET', '/api/claude-code/repos/import-scan'),
-  importProjects: (paths: string[]) => req<{ added: string[]; refused: string[] }>('POST', '/api/claude-code/repos/import', { paths }),
+  importProjects: (paths: string[], conversations?: boolean) => req<{ added: string[]; refused: string[]; conversations?: { imported: number; skipped: number } }>('POST', '/api/claude-code/repos/import', { paths, ...(conversations ? { conversations } : {}) }),
   providerUpdateCancel: () => req<ProviderUpdateState>('POST', '/api/provider-updates/cancel', {}),
   dbReclaim: () => req<{ reclaimedBytes: number }>('POST', '/api/tabscli/db/reclaim', {}),
   usageRange: (range: UsageRange, granularity: 'hour' | 'day' = 'day') => req<UsageRangeResponse>('GET', `/api/usage/range${q({ range, granularity })}`),

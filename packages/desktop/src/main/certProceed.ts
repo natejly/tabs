@@ -1,5 +1,6 @@
 import { ipcMain, webContents, type Session } from 'electron'
 import { CertTrust } from './certTrust'
+import { noteCert } from './certInfo'
 
 /**
  * Chrome's certificate interstitial "Proceed (unsafe)". Not a 'certificate-error' listener (electron#55799, certErrorGuard.test.ts): the session's
@@ -16,6 +17,7 @@ export function installCertProceed(ses: Session): void {
   allowed.set(ses, trust)
   ses.setCertificateVerifyProc((req, cb) => {
     const host = req.hostname.toLowerCase(), error = String(req.verificationResult)
+    noteCert(ses, req.hostname, req.certificate?.data, req.verificationResult)
     if (error === 'net::OK') return cb(-3) // Chromium's own verdict
     const fp = req.certificate?.fingerprint ?? ''
     if (fp && trust.trusts(host, fp, error)) return cb(0)

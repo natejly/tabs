@@ -22,8 +22,9 @@ const T = (id: string, label: string, base: 'light' | 'dark', v: string): ThemeD
 }
 // Token order = THEME_TOKENS: bg surface surface2 hover border borderStrong text text2 text3 accent accentHover accentFg ok warn bad info codeBg synKw synStr synCmt synNum
 export const THEMES: readonly ThemeDef[] = [
-  T('dark', 'Dark', 'dark', '#171717 #1e1e1e #252525 #282828 #2a2a2a #3d3d3d #ececec #c6c6c6 #a8a8a8 #ececec #ffffff #171717 #4cc38a #e5a93d #f57a75 #8d97ff #1e1e1e #c4a1ff #8fd9a8 #a8a8a8 #f0b27a'),
-  T('light', 'Light', 'light', '#ffffff #f0eee9 #f3f1ec #f3f1ec #e4e2dc #cfccc4 #1a1a22 #44444f #5c5c6e #1a1a22 #33333f #ffffff #13693f #7d5200 #b0242a #4750c4 #f0eee9 #7b3fd0 #146b41 #5c5c6e #9c4a1a'),
+  // Dark and Light are the macOS look (NM-003): neutral greys, windowBackground #1e1e1e / #ffffff (REFERENCE-HIG 2.2), no beige or blue tint.
+  T('dark', 'Dark', 'dark', '#1e1e1e #262626 #2b2b2b #2d2d2d #353535 #4a4a4a #ececec #c6c6c6 #acacac #ececec #ffffff #1e1e1e #4cc38a #e5a93d #f57a75 #8d97ff #262626 #c4a1ff #8fd9a8 #acacac #f0b27a'),
+  T('light', 'Light', 'light', '#ffffff #f5f5f5 #fafafa #ededed #e0e0e0 #c8c8c8 #262626 #4d4d4d #606060 #262626 #404040 #ffffff #13693f #7d5200 #b0242a #4750c4 #f5f5f5 #7b3fd0 #146b41 #606060 #9c4a1a'),
   // Midnight: a near-black look: ink-black frame, panel a step up, cards another, hairline borders, a saturated blue primary. accentFg is dark ink because white on this blue is only 3.8:1.
   T('midnight', 'Midnight', 'dark', '#0a0a0a #141414 #1a1a1a #1e1e1e #1f1f1f #333333 #ededed #b8b8b8 #939393 #4d90f9 #6ba5fb #0a0a0a #4cc38a #e5a93d #f57a75 #7aa7ff #141414 #c4a1ff #8fd9a8 #939393 #f0b27a'),
   T('cream', 'Cream', 'light', '#faf6ee #f3ede0 #ece4d3 #e8dfcc #e4dccb #cbbfa6 #2b2218 #55483a #67594d #91451b #8c3f14 #fffaf0 #2c673a #7e5200 #ac241d #1f5e97 #f3ede0 #8a3f9e #2f6f3e #6b5d50 #9e4b1d'),
@@ -47,7 +48,7 @@ export const THEMES: readonly ThemeDef[] = [
   T('iris-dark', 'Iris Dark', 'dark', '#1d1929 #242030 #383443 #3b3746 #4d4366 #5d527b #fffaff #bbb7c2 #bbb7c2 #bca6fd #c5b2fe #0b0d18 #50c78e #e5a93d #fe948e #a3aefc #2a2736 #c4a1ff #8fd9a8 #a8a8a8 #f0b27a'),
 ]
 /** The frame behind the inset panel (--glass-rail-bg): darkest surface in dark, a step off the panel in light. */
-export const FRAME: Readonly<Record<string, string>> = { dark: '#101010', light: '#f6f5f2', midnight: '#000000' }
+export const FRAME: Readonly<Record<string, string>> = { dark: '#101010', light: '#f6f6f6', midnight: '#000000' }
 /** The Stage (⌘I panel) is one step lighter than the chat panel in a dark theme: [--stage-bg, --stage-surface, --stage-surface-2, --stage-surface-hover]. Light uses the panel's own tokens. */
 export const STAGE: Readonly<Record<string, readonly [string, string, string, string]>> = { dark: ['#202020', '#282828', '#2e2e2e', '#323232'], midnight: ['#0f0f0f', '#181818', '#1e1e1e', '#242424'] }
 /** Label color on a filled --bad button (danger confirm). Kept outside THEME_TOKENS so the generated iOS/extension tables stay unchanged; themes.test + theme-contrast.test check >= 4.5:1 on bad. */
