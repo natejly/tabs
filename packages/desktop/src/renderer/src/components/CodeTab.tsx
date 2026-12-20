@@ -1,6 +1,6 @@
 import { OpenInEditor } from './OpenInEditor'
 import { engineLabel } from '@boathouse/protocol'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../api'
 import { codeApi } from '../plugins/claude-code/api'
 import { terminalsApi, type CodingTerminal } from '../plugins/coding/api'
@@ -33,7 +33,8 @@ export function CodeTab({ tab }: TabViewProps) {
   useEffect(() => { if (taken && !(live && interactive)) setTaken(false) }, [taken, live, interactive]) // the session ended or lost its pty: back to watching (never silently typing again when it returns)
   const load = useCallback((after: number) => (bare ? terminalsApi.term(id, after) : codeApi.term(id, after)), [bare, id])
   const open = useCallback(() => terminalsApi.socket(id), [id])
-  const send = useCallback((d: string) => { void terminalsApi.input(id, d).catch(() => {}) }, [id])
+  const chain = useRef<Promise<unknown>>(Promise.resolve()) // keystrokes go one request at a time, in order
+  const send = useCallback((d: string) => { chain.current = chain.current.then(() => terminalsApi.input(id, d)).catch(() => {}) }, [id])
   const size = useCallback((c: number, r: number) => { void terminalsApi.resize(id, c, r).catch(() => {}) }, [id])
   if (!bare && !run.data) return <div className="stage-panel">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Spinner label="Loading…" />}</div>
   if (bare && terms.data && !entry) return <div className="stage-panel"><EmptyState title="This session is gone" /></div>
