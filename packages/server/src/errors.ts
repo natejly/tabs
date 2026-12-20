@@ -194,6 +194,12 @@ export function wakeFailed(ctx: Ctx, agentId: string, what: string, e: unknown):
   notifyFailure(ctx, { id: `wake-failed:${agentId}:${what}`.slice(0, 200), agentId, title: 'Background job result not delivered', summary: `${what} finished but ${bot ?? 'the Bot'} couldn't be told. Ask it for the result.`, source: 'wake', err: e })
 }
 
+/** Where a wake for work started in `sessionId` goes: that thread while a plugin (a mission step, a lead thread) owns it, else the Bot's open chat (nothing). */
+export const wakeAt = (ctx: Ctx, agentId: string, sessionId?: string): { sessionId?: string } => {
+  const a = ctx.agents?.get(agentId)
+  return a && sessionId && sessionId !== a.currentSessionId && ctx.plugins.list().some((p) => p.ownsSession?.(ctx, sessionId)) ? { sessionId } : {}
+}
+
 /** When this Bot's background turn could run again (ms), or 0 when it can run now: its model is the Claude plan and the plan ran out. Such a turn waits for the reset instead of failing. */
 export const wakeLimitedUntil = (ctx: Ctx, agentId: string, source = 'routine'): number => {
   const a = ctx.agents?.get(agentId)
