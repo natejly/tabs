@@ -12,11 +12,15 @@ import { clearRefresh } from './live.js'
 import { trashCanvas } from './trash.js'
 import { changeField, unavailable } from '../files/change.js'
 import { dataTitle, MAX_OPS, versioned, type Op } from '../versioned.js'
-import { card as fileCard, taint } from '../files/tools.js'
+import { card as fileCard, find as fileFind, taint } from '../files/tools.js'
+import { readBlob } from '../../uploads/blobs.js'
 import { exportCanvasPdf } from './pdf.js'
+import { embedImages, mimeOf, plain } from './htmlrender.js'
 
 export const MAX_HTML = 1_048_576
-const V = versioned<Canvas>({ noun: 'canvas', items: 'canvases', vers: 'canvas_versions', body: 'html', title: 'title', titleOp: 'set_title', idKey: 'canvasId', maxBody: MAX_HTML, readTool: 'canvas_read', extra: ['format'], trash: (ctx, id) => trashCanvas(ctx, id), versionOut: (v) => (v.format === 'tsx' ? { format: 'tsx', js: compiledFor(v.canvasId as string, v.version as number, v.html as string) } : { format: 'html' }), onRemove: (ctx, id) => { ctx.store('canvas_state').del(id); clearRefresh(ctx, id) } })
+/** An html_render page (inline images included) may be this big; a TSX canvas stays under MAX_HTML. */
+export const MAX_RENDER = 25 * 1_048_576
+const V = versioned<Canvas>({ noun: 'canvas', items: 'canvases', vers: 'canvas_versions', body: 'html', title: 'title', titleOp: 'set_title', idKey: 'canvasId', maxBody: MAX_RENDER, readTool: 'canvas_read', extra: ['format'], trash: (ctx, id) => trashCanvas(ctx, id), versionOut: (v) => (v.format === 'tsx' ? { format: 'tsx', js: compiledFor(v.canvasId as string, v.version as number, v.html as string) } : { format: 'html' }), onRemove: (ctx, id) => { ctx.store('canvas_state').del(id); clearRefresh(ctx, id) } })
 /** `deleteCanvas` removes for good (a deleted Bot, a revoked source); the owner's Delete and canvas_delete use trashCanvas. */
 export const canvases = V.items, versions = V.versions, deleteCanvas = V.remove, restoreVersion = V.restore, writeVersion = V.write, canvasRoutes = V.routes
 export type CanvasOp = { op: 'str_replace'; old: string; new: string } | { op: 'set_title'; title: string } | { op: 'replace_all'; html?: string; tsx?: string }
@@ -26,7 +30,8 @@ export const applyOps = (html: string, title: string, ops: CanvasOp[]) => { cons
 /** A replace_all {tsx} turns a legacy html canvas into a tsx one. */
 const fmtOf = (cv: Pick<Canvas, 'format'>, ops: unknown) => (Array.isArray(ops) && ops.some((o) => o?.op === 'replace_all' && o.tsx !== undefined) ? 'tsx' as const : cv.format)
 /** Compile-check a tsx body before it is written: the error (with line:col) goes back to the agent. */
-const check = (cv: Pick<Canvas, 'format'>, body: string) => { if (cv.format === 'tsx') compileCanvas(body) }
+const check = (cv: Pick<Canvas, 'format'>, body: string) => { if (cv.format === 'tsx') { bigTsx(body); compileCanvas(body) } }
+const bigTsx = (body: string) => { if (Buffer.byteLength(body) > MAX_HTML) throw new Error(`tsx is too large (max ${MAX_HTML} bytes)`) }
 export const STATE_MAX = 65_536
 export const SELF_REVIEW = 'Before you finish, self-review against the canvas_style checklist and fix issues with canvas_edit.'
 const styleBody = (id: string) => parseFrontmatter(fs.readFileSync(resourcePath('docs', 'skills', `dashboard-${id}`, 'SKILL.md'), 'utf8')).body
@@ -44,6 +49,7 @@ export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside t
 - One self-contained TSX module: \`export default function Canvas()\`. Import only from "react" and "boathouse/canvas"; no network. Embed data inline.
 - Kit: <Section id title defaultOpen?>, <Checkbox id label>, <Checklist id items>, <Table columns rows>, <BarChart data>, <LineChart data|series>, <Math tex block?>, useCanvasState(key, initial) (persists; stateful components need a stable \`id\`).
 - Compile errors come back with line:col; fix and retry. Change a canvas with canvas_edit str_replace, not by recreating it.
+- A one-off picture, diagram or mockup written as plain HTML is html_render {title, html} (check it with html_preview first), not a canvas.
 - Delete a canvas with canvas_delete {id} (to the Trash for 30 days), not file_delete.
 - Before writing or redesigning a canvas call canvas_style and follow it; self-review against its checklist.`
 
@@ -63,6 +69,29 @@ const card = (c: ToolCtx, cv: Canvas) => c.ctx.tx.add(c.t.tAgentId, c.t.tSession
 
 export const canvasTools: ToolDef[] = [
   {
+    name: 'html_render',
+    description: 'Publish a self-contained HTML page (a chart, diagram, mockup or collage) as a sandboxed page shown above your reply. Check it first with html_preview. Pictures from your files (src="images/a.png") are embedded for you (10 MiB each, 25 MiB page); remote images and network requests are blocked, so embed data inline. The page follows the owner\'s light or dark theme. Returns its id; change it with canvas_edit.',
+    properties: { title: S('Page title'), html: S('The full HTML document') },
+    required: ['title', 'html'],
+    auditRedact: ['html'],
+    summary: (i) => `Render HTML page "${String(i.title ?? '').slice(0, 80)}"`,
+    async run(i, c) {
+      const load = (p: string) => {
+        const f = fileFind(c, { path: p.replace(/^\.?\//, '') })
+        const mime = f.kind === 'image' ? f.mediaType ?? mimeOf(f.name) : undefined
+        taint(c, f.source)
+        return mime && f.blobId ? { mime, bytes: readBlob(c.ctx.cfg.dataRoot, f.blobId) ?? Buffer.alloc(0) } : undefined
+      }
+      const r = embedImages(str(i.html, 'html'), load)
+      if (Buffer.byteLength(r.html) > MAX_RENDER) throw new Error(`The page is too large (max ${MAX_RENDER / 1_048_576} MiB, pictures included)`)
+      const now = Date.now()
+      const source = [...c.turn.sources][0]
+      const cv = writeVersion(c.ctx, { id: uid(), agentId: c.t.agent.id, title: str(i.title, 'title'), version: 0, html: r.html, format: 'html', createdAt: now, updatedAt: now, ...(source ? { source } : {}) }, 'agent')
+      card(c, cv)
+      return `Published page ${cv.id} (version 1)${r.embedded ? `, ${r.embedded} picture${r.embedded === 1 ? '' : 's'} embedded` : ''}.${r.missing.length ? ` Not found or too big, left as written: ${r.missing.join(', ')}.` : ''}`
+    },
+  },
+  {
     name: 'canvas_create',
     description: 'Create a live React canvas beside the chat. Returns its id; change it with canvas_edit.',
     properties: { title: S('Canvas title'), tsx: S('One TSX module with a default-exported Canvas component') },
@@ -73,6 +102,7 @@ export const canvasTools: ToolDef[] = [
     },
     async run(i, c) {
       const tsx = str(i.tsx, 'tsx')
+      bigTsx(tsx)
       compileCanvas(tsx)
       const now = Date.now()
       const source = [...c.turn.sources][0]
@@ -124,7 +154,7 @@ export const canvasTools: ToolDef[] = [
     async run(i, c) {
       const cv = find(c, i.id)
       if (cv.source) (c.turn.tainted = true, c.turn.sources.add(cv.source))
-      const r = readRange(cv.html, i)
+      const r = readRange(plain(cv.html), i)
       return `version ${cv.version}${r.note ? ` (${r.note})` : ''}\n${r.body}`
     },
   },

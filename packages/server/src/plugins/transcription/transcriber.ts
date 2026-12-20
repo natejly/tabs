@@ -36,7 +36,7 @@ export function openAiTranscriber(o: { key(): string | undefined; fetch: typeof 
     if (x.prompt) form.set('prompt', x.prompt)
     // gpt-transcribe takes a `languages` array (never send the legacy `language` with it); the legacy model keeps `language`.
     if (model !== LEGACY_MODEL) form.append('keywords[]', 'Tabs')
-    if (x.language) { if (model === LEGACY_MODEL) form.set('language', x.language); else form.append('languages[]', x.language) }
+    if (x.language && x.language !== 'auto') { if (model === LEGACY_MODEL) form.set('language', x.language); else form.append('languages[]', x.language) }
     try { return await o.fetch(URL, { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: form }) } catch { throw unreachable() }
   }
   const post = async (key: string, model: string, audio: { bytes: Buffer; mime: string }, opt: { prompt?: string; language?: string }) => {
