@@ -13,7 +13,7 @@ import { kvGet, kvSet } from './db.js'
 import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat.js'
 import { wrapRoutinePayload } from './payload.js'
 import { jobBlocks } from './jobs.js'
-import { autorecall } from './autorecall.js'
+import { autorecall, dropKnown } from './autorecall.js'
 import { contextLine, SKIP_LINE, stampHistoryCache } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
@@ -23,7 +23,7 @@ import { unattendedAgent } from './providers/background.js'
 import { providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
 import { afterFresh, pruneImages, stubImages, stubSuperseded } from './transcript.js'
-import { guardContext, isContextOverflow } from './contextguard.js'
+import { forgetCleared, guardContext, isContextOverflow, trimOldTurns } from './contextguard.js'
 import { contextWindow } from './context.js'
 import { buildSnapshot, buildSystem, taintFromResult, type Snapshot } from './snapshot.js'
 import { addItems } from './plugins/manifest.js'
@@ -513,6 +513,8 @@ export class Loop {
     forgetMemo(this.ctx.db, sessionId)
     this.ctx.approvals.forgetMac(sessionId)
     this.ctx.db.prepare('DELETE FROM settings WHERE key=?').run(`chattaint:${sessionId}`)
+    forgetCleared(sessionId)
+    for (const k of ['ctxcleared', 'toolsloaded']) this.ctx.db.prepare('DELETE FROM settings WHERE key=?').run(`${k}:${sessionId}`) // Start fresh: the tools and clears of the old context go with it
     for (const r of this.ctx.approvals.chatRulesFor(agentId)) this.ctx.approvals.revokeChatRule(agentId, r.id)
   }
 
@@ -1310,7 +1312,7 @@ export class Loop {
         if (source === 'user' && !m.from && !m.wrapAs && (m.images?.length || att?.native.some((b) => b.type === 'image'))) {
           if (!capsOf(o.model ?? ctx.settings.modelFor(view, t.mSessionId)).vision) ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: NO_IMAGES_NOTICE }, t.author)
         }
-        const recalled = await recallP
+        const recalled = dropKnown(await recallP, system.map((b) => b.text).join('\n'))
         const noted: { text: string }[] = []
         for (const n of notes) if (n) { noted.push({ text: n.text }); noteItems.push(...(n.items ?? [])) }
         if (recalled) noteItems.push(...recalled.items)
@@ -1465,6 +1467,8 @@ export class Loop {
       if (seen.end) this.ctx.trace.event({ type: 'turn_end', reason: seen.end.reason, rounds: seen.end.rounds, toolCalls: seen.end.guard.toolCalls, nudges: seen.end.guard.nudges, turnId: seen.end.guard.turnId, agentId: o.t.agent.id, child: !!o.child, ...(oc?.outcome ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) })
       if (seen.end) this.runEvent(o, o.child ? 'SubagentStop' : o.signal.aborted ? 'Interrupt' : 'Stop', seen.end.guard.turnId)
       if (oc?.outcome) this.outcomes.set(o.t.mSessionId, { outcome: oc.outcome, reasons: oc.reasons, tools: seen.end!.guard.calls.filter((c) => c.status === 'done').map((c) => c.name) }); else this.outcomes.delete(o.t.mSessionId)
+      // One place for the chat latch: whatever a tainted turn read (declared sources, worker awaits, documents, past chats) taints the chat, not just the statically untrusted tools.
+      if (seen.turn?.tainted && seen.turn.chat) for (const s of seen.turn.sources.size ? seen.turn.sources : ['outside']) seen.turn.chat.add(s)
       if (seen.turn?.chat?.size) kvSet(this.ctx.db, `chattaint:${o.t.mSessionId}`, JSON.stringify([...seen.turn.chat]))
       if (seen.turn?.tainted) this.turnSources.set(o.t.mSessionId, [...seen.turn.sources])
       else this.turnSources.delete(o.t.mSessionId)
@@ -1604,9 +1608,14 @@ export class Loop {
           let messages = foldMessages(ctx, t.agent, t.mSessionId, lastRound ? withFinalNote(history) : history)
           // Providers without native context editing get request-time clearing; Anthropic only on an overflow retry (and re-applying earlier clears), so its requests stay byte-identical otherwise.
           const native = capsOf(model)
-          const g = guardContext(messages, { sessionId: t.mSessionId, mode: overflow !== undefined ? 'overflow' : native.contextEditing ? 'off' : 'pressure', window: contextWindow(model), trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast, overhead: Math.ceil((JSON.stringify(system).length + JSON.stringify(snap.params).length) / 4) })
-          if (overflow !== undefined && !g.cleared) throw overflow // nothing left to drop: the same request would fail the same way
+          const g = guardContext(messages, { sessionId: t.mSessionId, mode: overflow !== undefined ? 'overflow' : native.contextEditing ? 'off' : 'pressure', window: contextWindow(model), trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast, overhead: Math.ceil((JSON.stringify(system).length + JSON.stringify(snap.params).length) / 4), persist: { load: () => { try { const v: unknown = JSON.parse(kvGet(ctx.db, `ctxcleared:${t.mSessionId}`) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [] } catch { return [] } }, save: (ids) => kvSet(ctx.db, `ctxcleared:${t.mSessionId}`, JSON.stringify(ids)) } })
           messages = g.messages
+          if (overflow !== undefined && !g.cleared) {
+            // Nothing left to clear: drop the oldest whole turns from this request (the stored history stays), or fail as before if there is only one.
+            const w = contextWindow(model), trimmed = trimOldTurns(messages, Math.floor(w * 0.7) - Math.ceil((JSON.stringify(system).length + JSON.stringify(snap.params).length) / 4))
+            if (!trimmed) throw overflow
+            messages = trimmed
+          }
           if (g.reason) ctx.trace.event({ type: 'context_clear', reason: g.reason, estTokens: g.est, cleared: g.cleared, keptTools: g.kept, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
           if (native.cacheBreakpoints) messages = stampHistoryCache(messages)
           const request: TurnRequest = {

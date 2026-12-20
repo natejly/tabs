@@ -8,6 +8,8 @@ import { chunk } from '../retrieval/chunk.js'
 export const NUDGE_AT = 40_000
 export const NUDGE_MAX = 50_000
 export const EMERGENCY_AT = 120_000
+/** The band moves with the model: a small window (a local model's 32k, a 128k CLI chat) must be folded long before 40k open tokens. */
+export const nudgeAt = (window?: number): number => (window ? Math.max(4_000, Math.min(NUDGE_AT, Math.floor(window * 0.15))) : NUDGE_AT)
 const SUMMARY_MAX = 20_000
 
 /** An explicit setting wins; unset means on for providers without server-side compaction (everything but Anthropic). */
@@ -39,7 +41,7 @@ function cuts(msgs: Msg[], start: number): number[] {
 }
 
 /** Oldest contiguous active blocks whose summaries have reached the band. */
-export function dueBlocks(blocks: Block[]): Block[] | undefined {
+export function dueBlocks(blocks: Block[], at = NUDGE_AT): Block[] | undefined {
   const run: Block[] = []
   for (const b of active(blocks)) {
     if (run.length && (b.tier !== run[0]!.tier || b.lo !== run[run.length - 1]!.hi + 1)) break
@@ -48,20 +50,20 @@ export function dueBlocks(blocks: Block[]): Block[] | undefined {
   let n = 0
   for (let i = 0; i < run.length; i++) {
     n += run[i]!.tokens
-    if (n >= NUDGE_AT) return run.slice(0, i + 1)
+    if (n >= at) return run.slice(0, i + 1)
   }
   return undefined
 }
 
 /** Oldest uncovered prefix in the band, ending on a turn boundary and leaving the current turn. */
-export function dueMessages(msgs: Msg[], blocks: Block[]): { lo: number; hi: number } | undefined {
+export function dueMessages(msgs: Msg[], blocks: Block[], at = NUDGE_AT): { lo: number; hi: number } | undefined {
   const lo = firstOpen(blocks, msgs.length)
   if (lo >= msgs.length || !plainUser(msgs[lo]!)) return undefined
   let over: { lo: number; hi: number } | undefined
   for (const hi of cuts(msgs, lo)) {
     const n = tokens(msgs, lo, hi)
-    if (n >= NUDGE_AT && n <= NUDGE_MAX) return { lo, hi }
-    if (n >= NUDGE_AT && !over) over = { lo, hi }
+    if (n >= at && n <= at + (NUDGE_MAX - NUDGE_AT)) return { lo, hi }
+    if (n >= at && !over) over = { lo, hi }
   }
   return over
 }
@@ -71,13 +73,13 @@ function rangeLabel(blocks: Block[]): string {
   return a === b ? a : `${a}-${b}`
 }
 
-export function nudgeText(msgs: Msg[], blocks: Block[]): string | undefined {
-  const folded = dueBlocks(blocks)
+export function nudgeText(msgs: Msg[], blocks: Block[], at = NUDGE_AT): string | undefined {
+  const folded = dueBlocks(blocks, at)
   if (folded) {
     const range = rangeLabel(folded)
     return `Summaries ${range} are ready to fold.\nKeep decisions, names, and outcomes. Invent nothing.\nCall the ctx_compress tool (it may be listed as mcp__boathouse__ctx_compress): ctx_compress {ranges: ["${range}"], summary: "<your summary>"}`
   }
-  const m = dueMessages(msgs, blocks)
+  const m = dueMessages(msgs, blocks, at)
   if (!m) return undefined
   const range = `${refOf(m.lo)}-${refOf(m.hi)}`
   return `About ${Math.round(tokens(msgs, m.lo, m.hi) / 1000)}k tokens are ready to fold.\nKeep decisions, names, and outcomes. Invent nothing.\nCall the ctx_compress tool (it may be listed as mcp__boathouse__ctx_compress): ctx_compress {ranges: ["${range}"], summary: "<your summary>"}`
@@ -98,11 +100,11 @@ const tag = (m: Msg, i: number): Msg => {
 }
 
 /** Summaries at the head, then uncovered messages. New blocks append; earlier summary messages are not rewritten. */
-export function fold(ctx: Ctx, session: string, msgs: Msg[]): Msg[] {
+export function fold(ctx: Ctx, session: string, msgs: Msg[], window?: number): Msg[] {
   const blocks = rows(ctx, session)
   const open: Msg[] = []
   msgs.forEach((m, i) => { if (!covers(blocks, i)) open.push(tag(m, i)) })
-  const nudge = nudgeText(msgs, blocks)
+  const nudge = nudgeText(msgs, blocks, nudgeAt(window))
   if (nudge) {
     if (!open.length) open.push({ role: 'user', content: [{ type: 'text', text: nudge }] })
     else {
