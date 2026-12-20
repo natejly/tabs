@@ -94,6 +94,7 @@ export function keyAction(e: KeyLike, mac: boolean, modal: boolean): Action | nu
   const cmd = mac ? e.metaKey : e.ctrlKey
   const wrong = mac ? e.ctrlKey : e.metaKey // the other platform's modifier: ours never mixes with it
   if (modal) return null
+  if (mac && e.metaKey && e.ctrlKey && !e.altKey && !e.shiftKey && k.toLowerCase() === 's') return 'hide-rail' // ⌃⌘S: the macOS key for Show/Hide Sidebar (View menu)
   if (cmd) {
     if (wrong) return null
     if (k === '\\' && !e.altKey && !e.shiftKey) return 'hide-rail' // ⌘\ hides the sidebar; no editor binds it, so it works while typing
