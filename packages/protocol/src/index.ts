@@ -2688,8 +2688,21 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   trusted?: boolean
   /** Run the project file's (.tabs/project.json) setup and settle actions by themselves for sessions the owner starts. Default off: the file is repo content. */
   projectScripts?: boolean
+  /** Project settings (Settings > Projects): how the project looks in lists and pickers. Colour is one of PROJECT_COLORS; icon is an emoji or a name from PROJECT_ICONS; iconImage is a path inside the folder. Absent = a monogram, or the folder's own favicon. */
+  color?: string; icon?: string; iconImage?: string
+  /** Pinned projects sort first in pickers; archived ones leave the pickers (their sessions stay). */
+  pinned?: boolean; archived?: boolean
+  /** Overrides Settings > Group checkouts for this project (SIDEBAR_GROUPINGS). */
+  grouping?: 'repository' | 'path' | 'separate'
   /** GitHub: the gh login this repo's pull request work and its sessions' `gh` act as (T3 "several GitHub accounts"). The token is read from gh at each use and never stored. Absent = the owner-wide login for the repo's owner, else the active one. */
   ghUser?: string }
+/** The 18 project colours (a name each, so the Settings page uses a select) and the icons a project may use besides an emoji. */
+export const PROJECT_COLORS = ['red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose', 'slate'] as const
+export const PROJECT_ICONS = ['folder', 'code', 'globe', 'cube', 'branch', 'bell', 'check', 'pin'] as const
+/** A named, coloured group of coding sessions (T3 thread groups): across projects and computers. */
+export interface CodeGroup { id: string; name: string; color: string; createdAt: number; pinnedAt?: number }
+/** How the Sessions list groups project folders: checkouts of one repository as one project, by folder path, or never merged. */
+export const SIDEBAR_GROUPINGS = ['repository', 'path', 'separate'] as const
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2892,6 +2905,10 @@ export interface CodeSession {
   scratch?: true
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
   pinnedAt?: number
+  /** Where a pinned session sits among the pinned ones (0 first), set by dragging; absent = newest pin first. */
+  pinOrder?: number
+  /** The thread group it belongs to (CodeGroup.id). */
+  groupId?: string
   settledAt?: number
   /** Unread: set when a turn finishes, fails or asks for the owner (or by Mark as unread); cleared when the owner opens the session or marks it read. Kept on the server so every device agrees. */
   unreadAt?: number
@@ -3000,7 +3017,7 @@ export interface CodeCardData {
   discarded?: boolean
   mergedLocally?: boolean
 }
-export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; error?: string }
+export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; /** A turn diff: this file came in with a pull, merge or rebase, not from the turn's own edits. */ brought?: boolean; error?: string }
 /** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
 export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
 export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number }
