@@ -81,6 +81,15 @@ export function BrowserSettings() {
       <SettingRow setting="general.search-suggestions" label="Search suggestions" desc="Ask your search engine for suggestions as you type in the address bar. This sends what you type to that engine. Off by default.">
         {(id) => <Switch id={id} checked={settings.searchSuggestions === true} onChange={(on) => void patchSettings({ searchSuggestions: on }).catch(notifyError)} label="Search suggestions" />}
       </SettingRow>
+      <SettingRow setting="general.show-home-button" label="Show home button" desc="Put a Home button between Reload and the address bar of every Browser tab. It opens the home page below, or a new tab when none is set.">
+        {(id) => <Switch id={id} checked={settings.showHomeButton === true} onChange={(on) => void patchSettings({ showHomeButton: on }).catch(notifyError)} label="Show home button" />}
+      </SettingRow>
+      {settings.showHomeButton === true && (
+        <SettingRow setting="general.homepage" label="Home page" desc="The address Home opens in the same tab. Leave empty for the New tab page.">
+          {(id) => <input id={id} type="text" key={settings.homepage} defaultValue={settings.homepage ?? ''} placeholder="https://example.com" spellCheck={false}
+            onBlur={(e) => { const v = e.target.value.trim(); if (v !== (settings.homepage ?? '')) void patchSettings({ homepage: v }).catch((err) => { e.target.value = settings.homepage ?? ''; notifyError(err) }) }} />}
+        </SettingRow>
+      )}
       <SettingRow setting="general.show-full-urls" label="Always show full URLs" desc="Keep the whole address, with https:// and the path, in the address bar. Off shows the site name only until you click it.">
         {(id) => <Switch id={id} checked={settings.showFullUrls === true} onChange={(on) => void patchSettings({ showFullUrls: on }).catch(notifyError)} label="Always show full URLs" />}
       </SettingRow>
