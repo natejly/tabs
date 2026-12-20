@@ -29,7 +29,7 @@ import { fakeQuery } from './fakeprovider.js'
 import { runAutomatic } from './projectactions.js'
 import { fastOpt } from './fastcheckout.js'
 import { layoutRefusal, makeLayoutWorktree } from './wtlayout.js'
-import { noExec, REF_OK, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
+import { readEnv, repoExecPairs, repoExecPairsSync, REF_OK, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { readProjectFile } from './projectfile.js'
 import { createTaskFolder, removeTaskRepos, type MadeTask } from './taskfolder.js'
 import { beginSetup, cancelled, nestedRefusal, prepareWorktree, queueSetupActions, type Setup } from './wtsetup.js'
@@ -594,7 +594,7 @@ export function evidenceOf(s: Rec): string {
   if (s.remote) return remoteGit()
   if (!fs.existsSync(s.cwd)) return gone()
   let dirty: boolean
-  try { dirty = !!execFileSync('git', [...noExec(), '-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (e) { return gitDown(e) }
+  try { dirty = !!execFileSync('git', ['status', '--porcelain'], { cwd: s.cwd, env: readEnv(repoExecPairsSync(s.cwd)), timeout: timing.gitMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (e) { return gitDown(e) }
   return gitLine(dirty, commitsSince(s.cwd, s.startedAt ?? s.createdAt))
 }
 
@@ -604,7 +604,7 @@ export async function evidenceOfAsync(s: Rec): Promise<string> {
   if (s.remote) return remoteGit()
   if (!fs.existsSync(s.cwd)) return gone()
   let dirty: boolean
-  try { dirty = !!(await promisify(execFile)('git', [...noExec(), '-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8' })).stdout.trim() } catch (e) { return gitDown(e) }
+  try { dirty = !!(await promisify(execFile)('git', ['status', '--porcelain'], { cwd: s.cwd, env: readEnv(await repoExecPairs(s.cwd)), timeout: timing.gitMs, encoding: 'utf8' })).stdout.trim() } catch (e) { return gitDown(e) }
   return gitLine(dirty, await commitsSinceAsync(s.cwd, s.startedAt ?? s.createdAt))
 }
 

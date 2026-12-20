@@ -137,9 +137,10 @@ export function hardenPairs(remote = false): [string, string][] {
 const EXEC_VAR = /^(clean|smudge|process|driver|command|cmd|textconv|program|helper|editor|pager|sshcommand|gitproxy|askpass|fsmonitor|hookspath|uploadpack|receivepack|vcs|external|tool|guitool|defaultkeycommand|alternaterefscommand|gpgsign|required|auto|signingkey)$/
 const OWN_DEFAULT: Record<string, string> = { uploadpack: 'git-upload-pack', receivepack: 'git-receive-pack', gpgsign: 'false', required: 'false', auto: '0' }
 const PIN_FIRST = /^(core\.(sshcommand|gitproxy|askpass)|credential\.helper)$/i // these are re-set from the owner's own config afterwards
-export async function repoExecPairs(cwd: string, hooks = false): Promise<[string, string][]> {
-  let out: string
-  try { out = String((await configList('git', ['config', '--show-scope', '--null', '--name-only', '--list'], { cwd, timeout: 10_000, maxBuffer: 4 * 1024 * 1024, env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0' } as NodeJS.ProcessEnv })).stdout) } catch (e) { throw new GitRefused(`git config could not be read: ${(e as Error).message}`.slice(0, 200)) }
+const LIST_ARGS = ['config', '--show-scope', '--null', '--name-only', '--list']
+const listOpts = (cwd: string) => ({ cwd, timeout: 10_000, maxBuffer: 4 * 1024 * 1024, env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0' } as NodeJS.ProcessEnv })
+const refuse = (e: unknown): never => { throw e instanceof GitRefused ? e : new GitRefused(`git config could not be read: ${(e as Error).message}`.slice(0, 200)) }
+function execPairsOf(out: string, hooks: boolean): [string, string][] {
   const f = out.split('\0')
   if (f.pop() !== '' || f.length % 2) throw new GitRefused('git config listing has an unexpected shape')
   const r = new Map<string, string>()
@@ -152,6 +153,19 @@ export async function repoExecPairs(cwd: string, hooks = false): Promise<[string
   if (r.size > 400) throw new GitRefused('too many program settings in the repo config')
   return [...r]
 }
+export async function repoExecPairs(cwd: string, hooks = false): Promise<[string, string][]> {
+  let out: string
+  try { out = String((await configList('git', LIST_ARGS, listOpts(cwd))).stdout) } catch (e) { return refuse(e) }
+  return execPairsOf(out, hooks)
+}
+/** `repoExecPairs` for the one caller that cannot be async (the evidence line). */
+export function repoExecPairsSync(cwd: string, hooks = false): [string, string][] {
+  let out: string
+  try { out = String(execFileSync('git', LIST_ARGS, { ...listOpts(cwd), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) } catch (e) { return refuse(e) }
+  return execPairsOf(out, hooks)
+}
+/** The environment for any git READ in a folder a worker wrote into (status, log, check-ignore): the repo's own program settings emptied, no attribute source (so no clean/smudge filter is named), no optional locks. */
+export const readEnv = (pairs: [string, string][]): NodeJS.ProcessEnv => safeEnv({ GIT_ATTR_SOURCE: NO_ATTRS, GIT_OPTIONAL_LOCKS: '0' }, { repo: pairs })
 export const safeEnv = (extra?: Record<string, string>, o: { repo?: [string, string][]; hooks?: boolean } = {}): NodeJS.ProcessEnv => {
   const e: Record<string, string | undefined> = { ...childEnv(), ...extra, GIT_TERMINAL_PROMPT: '0' }
   // Config pairs, in this order (a later one wins): the inherited ones, then the caller's (core.excludesFile for undo, commit.gpgsign for a checkpoint commit), then ours, so nothing earlier can switch a safety setting back on.

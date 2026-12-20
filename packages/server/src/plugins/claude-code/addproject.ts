@@ -3,13 +3,12 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
-import { env as gitEnv, noExec } from './git.js'
+import { env as gitEnv, readEnv, repoExecPairs } from './git.js'
 import { env as ghEnv, ghProblem } from './gh.js'
 import { startClone } from './clonejobs.js'
 import { addRepo, isRepo } from './repos.js'
 import { config, repoOf, saveConfig } from './store.js'
 import { PROJECT_COLORS } from '@boathouse/protocol'
-import { childEnv } from './term.js'
 
 /** Add a project (docs/coding-orchestration.md P25): clone from a URL, create a new folder with a first commit, initialise git in a plain folder, publish to GitHub. Owner-only routes call these; each one ends in the same approved-folder record as "Choose a folder". */
 export const DEFAULT_PROJECTS_ROOT = (): string => path.join(os.homedir(), 'boathouse-projects')
@@ -26,8 +25,7 @@ export function cloneUrl(raw: string): string {
 export const folderName = (v: string): string => v.trim().replace(/\/+$/, '').replace(/\.git$/, '').split(/[/:]/).pop()!.replace(/[^\w.-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 64)
 
 const run = async (cwd: string, args: string[], timeout = 60_000): Promise<string> => {
-  const e = { ...childEnv(), GIT_TERMINAL_PROMPT: '0' } as NodeJS.ProcessEnv
-  return String((await gitEnv.execFile('git', [...noExec(), ...args], { cwd, timeout, maxBuffer: 4 * 1024 * 1024, env: e })).stdout)
+  return String((await gitEnv.execFile('git', args, { cwd, timeout, maxBuffer: 4 * 1024 * 1024, env: readEnv(await repoExecPairs(cwd)) })).stdout)
 }
 const fail = (what: string, e: unknown): never => { throw new HttpError(400, `${what}: ${errMsg(e)}`.slice(0, 300)) }
 
