@@ -1,6 +1,6 @@
 # The `tabs` command
 
-`tabs` drives a Tabs server from a terminal. It needs Node 22 and talks to the server at `http://127.0.0.1:4000` (`--url` or `TABS_URL` for another port) with the owner token in the data folder (`--data-root` or `BOATHOUSE_DATA_ROOT`). The token is sent only to a server whose `/health` names the same data folder, and never to another computer (`TABS_TOKEN` is the way to reach one).
+`tabs` drives a Tabs server from a terminal. It needs Node 22 and talks to the server at `http://127.0.0.1:4000` (`--url` or `TABS_URL` for another port) with the command's own token in the data folder (`cli.json`; `--data-root` or `BOATHOUSE_DATA_ROOT`). It is not the owner token: it cannot approve a card, make an allow rule, change a trust setting in Settings, or mint a pairing code that works (`tabs pair`, `tabs up` and `tabs serve --pair` print a code that stays inert until you approve it in the Tabs app). A Bot's shell can run `tabs`, which is why. The token is sent only after the server answers a fresh challenge that only the holder of that token can (the data folder's id is public and proves nothing), and never to another computer (`TABS_TOKEN` is the way to reach one).
 
 Where it comes from:
 

@@ -5,7 +5,7 @@ import type { JoinResult, PairGrant } from '@boathouse/protocol'
 import { machineId, syncDaemonServers } from './daemon'
 import { addBackend, getBackendState } from './local-settings'
 import { mintJoinBundle, parseJoin } from './join'
-import { readLocalToken } from './server'
+import { readLocalToken, serverToken, serverUrl } from './server'
 import { reusablePairing } from './handoff'
 import { dataRoot } from './paths'
 import { instanceNameOf, nameForUrl } from './backends'
@@ -101,4 +101,21 @@ export async function joinNodes(link: string): Promise<{ ok: boolean; error?: st
   }
   if (nodes.length === 1 && only) await offerSwitch(only.name, only.id) // a one-server link is "use that server": offer it, as a code does
   return { ok: results.some((x) => x.ok), results }
+}
+
+/** What the approval dialog for a command-line pairing code says. Exported for its test. */
+export const pairRequestText = (r: { grant: string; label?: string }): { message: string; detail: string } => ({
+  message: `Allow a pairing code from the tabs command${r.label ? ` for "${r.label}"` : ''}?`,
+  detail: `${r.grant === 'owner' ? 'Whoever redeems it gets full control of Tabs on this computer: they can approve actions, change settings and run commands.' : 'Whoever redeems it can chat with your Bots and use their tools from the other computer or phone.'}\n\nThe code does not work until you approve it here. If you did not just run \`tabs pair\`, \`tabs up\` or \`tabs serve --pair\` yourself, choose Deny. A Bot can run those commands too.`,
+})
+
+/** A `tabs` command asked for a pairing code. It stays inert until this dialog says yes: the command's own token cannot answer it. Deny is the default. */
+export async function askPairRequest(raw: unknown): Promise<void> {
+  const r = raw as { requestId?: unknown; grant?: unknown; label?: unknown } | null
+  if (!r || typeof r.requestId !== 'string' || !/^[0-9a-f]{16}$/.test(r.requestId) || (r.grant !== 'owner' && r.grant !== 'device')) return
+  const t = pairRequestText({ grant: r.grant, ...(typeof r.label === 'string' ? { label: r.label.slice(0, 100) } : {}) })
+  const opts = { type: 'warning' as const, ...t, buttons: ['Approve', 'Deny'], defaultId: 1, cancelId: 1 }
+  const win = BrowserWindow.getFocusedWindow()
+  const yes = (await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response === 0
+  try { await fetch(`${serverUrl()}/api/devices/pair/requests/${r.requestId}`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ approve: yes }), signal: AbortSignal.timeout(10_000) }) } catch { /* expired or the server went away: the code was never usable */ }
 }

@@ -4,15 +4,16 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_ENC_DELTA, SSE_ENC_PARAM, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, CLI_VIA, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_ENC_DELTA, SSE_ENC_PARAM, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
 import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
+import { ensureCliToken } from './config.js'
 import { bodyLimit } from 'hono/body-limit'
-import { browserGuard, denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
+import { appOwner, browserGuard, isCli, denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { pluginHealth } from './plugins/pluginhealth.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -133,7 +134,8 @@ function checkAllowTools(ctx: Ctx, agent: Agent | undefined, names: string[] | u
 
 export function createApp(ctx: Ctx, token: string): Hono {
   const app = new Hono()
-  const authenticate = makeAuthenticate(ctx, token, { scoped: true })
+  const cliToken = (() => { try { return ensureCliToken(ctx.cfg.dataRoot) } catch { return undefined } })() // no file, no CLI access: fail closed
+  const authenticate = makeAuthenticate(ctx, token, { scoped: true, ...(cliToken ? { cliToken } : {}) })
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: redact(err.message) }, err.status)
@@ -149,7 +151,12 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.use('/api/*', (c, next) => ((c.req.header('content-type') ?? '').toLowerCase().includes('json') ? jsonLimit(c, next) : next())) // JSON only: uploads stream to disk with no cap on purpose
   app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
-  app.get('/health', (c) => c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...pluginHealth(ctx) } : {}) }))
+  // `?proof=<nonce>`: loopback callers get HMAC(cli token, nonce), which only the server that owns this data root can compute. The `tabs` command checks it before it sends any token.
+  app.get('/health', (c) => {
+    const nonce = c.req.query('proof')
+    const proof = nonce && cliToken && isLoopback(c) && nonce.length <= 200 ? crypto.createHmac('sha256', cliToken).update(`tabs-health:${nonce}`).digest('hex') : undefined
+    return c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...pluginHealth(ctx), ...(proof ? { proof } : {}) } : {}) })
+  })
   hookRoutes(app, ctx) // unauthenticated besides /health and plugin `publicRoutes`; gated by its own secret and a Settings switch
   for (const p of ctx.plugins.list()) p.publicRoutes?.(app, ctx) // each authenticates itself (pairing code)
   app.route('/uc', bridgeRoutes(ctx.bridge, (kind, data) => ctx.audit.log(kind, undefined, data))) // machine-credential auth, not the owner token
@@ -229,7 +236,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
         for (const e of replay.entries) sendEntry(e, true)
         while (!stream.aborted) {
           await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only
-          if (stream.aborted || (principal.kind !== 'owner' || principal.via) && recheckToken(ctx, presented!) === 'gone') break // revoked: the stream ends within one heartbeat; no sliding, a half-open stream must not keep a lost device's token alive
+          if (stream.aborted || (principal.kind !== 'owner' || (principal.via && principal.via !== CLI_VIA)) && recheckToken(ctx, presented!) === 'gone') break // revoked: the stream ends within one heartbeat; no sliding, a half-open stream must not keep a lost device's token alive
           if (!stream.aborted) await send.after(() => stream.write(`event: ${SSE_PING}\ndata: {}\n\n`))
         }
       } finally {
@@ -425,14 +432,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   const HASH = z.string().regex(/^[0-9a-f]{64}$/)
   app.post('/api/approvals/:id/rule', async (c) => {
-    const no = denyNonOwner(c); if (no) return no // writes autoReview
+    const no = denyNonOwner(c) ?? (isCli(pc(c).get('principal')) ? c.json({ error: 'The tabs command cannot do that. Do it in the app.' }, 403) : undefined); if (no) return no // writes autoReview
     if (codeOnly(c)) return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
     return c.json(ctx.approvals.makeRule(c.req.param('id'), z.object({ actionHash: HASH }).parse(await c.req.json()).actionHash))
   })
   app.post('/api/approvals/:id/resolve', async (c) => {
     if (codeOnly(c) && !ctx.approvals.pending().some((a) => a.approvalId === c.req.param('id') && a.toolName.startsWith('claude_code.'))) throw new HttpError(404, 'No pending approval with that id')
     const { resolution, actionHash, proof, edits } = z.object({ actionHash: HASH, resolution: z.enum(['allow-once', 'deny', 'always', 'always-chat']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
-    if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits, actionHash, pc(c).get('principal').kind === 'owner' ? 'owner' : 'device'))) throw new HttpError(404, 'No pending approval with that id')
+    if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits, actionHash, appOwner(pc(c).get('principal')) ? 'owner' : 'device'))) throw new HttpError(404, 'No pending approval with that id')
     return c.json({ ok: true })
   })
 
@@ -462,7 +469,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     // Clients PUT the whole Settings back; engines change only through /api/capabilities (validated against readiness and platform).
     const raw = (await c.req.json()) as unknown
     // E22: a device may PUT the page back, but not change the trust fields (compared to stored: clients send whole Settings).
-    if (pc(c).get('principal').kind !== 'owner' && raw && typeof raw === 'object') {
+    if (!appOwner(pc(c).get('principal')) && raw && typeof raw === 'object') {
       const j = JSON.stringify
       const r = raw as Record<string, unknown> & { assistant?: Record<string, unknown> }
       const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
@@ -471,7 +478,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const loop = !!rl && typeof rl === 'object' && ['profile', 'globalInstructions', 'maxRounds', 'subagentMaxConcurrent', 'subagentMaxRounds'].some((k) => rl[k] !== undefined && j(rl[k]) !== j(bl[k])) // prompt and round/subagent budgets
       if (top || loop || loosensSpend(r, b, ctx.plugins.list()) || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
     }
-    const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw, pc(c).get('principal').kind === 'owner' ? 'owner' : 'device')
+    const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw, appOwner(pc(c).get('principal')) ? 'owner' : 'device')
     const changes: Record<string, { from: unknown; to: unknown }> = {}
     for (const [k, to] of Object.entries(next)) if (JSON.stringify(before[k]) !== JSON.stringify(to)) changes[k] = { from: before[k], to }
     if (Object.keys(changes).length) ctx.audit.log('settings_change', undefined, { changes })

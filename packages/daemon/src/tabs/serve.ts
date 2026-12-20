@@ -56,17 +56,17 @@ export async function openToTailnet(c: Conn, ip = tailscaleIp()): Promise<BindSt
   return api<BindStatus>(c, 'PUT', '/api/bind', { host: ip })
 }
 
-export async function mintCode(c: Conn, o: { owner?: boolean; label?: string } = {}): Promise<{ address: string; code: string; minutes: number; link: string; grant: string }> {
+export async function mintCode(c: Conn, o: { owner?: boolean; label?: string } = {}): Promise<{ address: string; code: string; minutes: number; link: string; grant: string; pendingApproval?: boolean }> {
   const bind = await api<BindStatus>(c, 'GET', '/api/bind')
   if (!bind.tailnetIp) throw new CliError('This server listens only on this computer. Run `tabs up` (or `tabs serve --tailscale`) first, so the other computer has an address to reach.')
   if (bind.restartRequired) throw new CliError(`The tailnet address ${bind.tailnetIp} is saved but the server is not listening on it yet. Restart the server, then try again.`)
   const port = new URL(c.url).port || '80'
   const address = `http://${bind.tailnetIp}${port === '80' ? '' : `:${port}`}`
   const r = await api<PairStartResponse>(c, 'POST', '/api/devices/pair/start', { url: address, grant: o.owner ? 'owner' : 'device', secrets: false, ...(o.label ? { label: o.label } : {}) })
-  return { address, code: r.code, minutes: Math.max(1, Math.round((r.expiresAt - Date.now()) / 60_000)), link: encodeJoin([{ name: hostname(), url: address, code: r.code }]), grant: r.grant }
+  return { address, code: r.code, minutes: Math.max(1, Math.round((r.expiresAt - Date.now()) / 60_000)), link: encodeJoin([{ name: hostname(), url: address, code: r.code }]), grant: r.grant, ...(r.pendingApproval ? { pendingApproval: true } : {}) }
 }
 const printCode = (p: Awaited<ReturnType<typeof mintCode>>): void => {
-  out(`\n  Address:  ${p.address}\n  Code:     ${p.code}   (works once, expires in ${p.minutes} minutes${p.grant === 'owner' ? '; full control' : ''})\n\nOn the other computer: open ${p.link}\n  or, in a terminal there: boathouse-daemon join ${p.address} ${p.code}`)
+  out(`\n  Address:  ${p.address}\n  Code:     ${p.code}   (works once, expires in ${p.minutes} minutes${p.grant === 'owner' ? '; full control' : ''})\n\nOn the other computer: open ${p.link}\n  or, in a terminal there: boathouse-daemon join ${p.address} ${p.code}${p.pendingApproval ? '\n\nThis code does not work yet: the Tabs app on this computer is asking you to approve it. Open the app and choose Approve.' : ''}`)
 }
 
 export async function serve(argv: readonly string[], g: Global, here: string): Promise<number> {
