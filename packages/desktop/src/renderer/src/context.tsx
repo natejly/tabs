@@ -9,7 +9,7 @@ import { popOutFront } from './lib/popFront'
 import { closeItem } from './lib/closeItem'
 import { isAppPop, popAgent, type AppPop } from './lib/popout'
 import { hotStable, type HotData } from './lib/hotStable'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { isAuthExpired, subscribeAuth } from './lib/authState'
 import { kickOutbox } from './lib/chatSend'
 import { api, errText, getConnection } from './api'
@@ -18,6 +18,7 @@ import { emit, noteSelected, on } from './lib/bus'
 import { installKeyRules } from './lib/keyRules'
 import { chordOf, chordsForMain, effective } from '../../shared/keybindings'
 import { setSearchTemplate } from '../../shared/webUrl'
+import { getLocale, resolveLocale, setLocale, subscribeLocale } from '../../shared/i18n'
 import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
@@ -211,6 +212,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [instance, setInstance] = useState<InstanceInfo | null>(null)
   const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
+  // Interface language (shared/i18n): set during render so the first paint is already translated; the subtree below remounts when it changes, and main follows for its menus.
+  setLocale(resolveLocale(settings.language, navigator.languages))
+  const locale = useSyncExternalStore(subscribeLocale, getLocale)
+  useEffect(() => { document.documentElement.lang = locale === 'en-XA' ? 'en' : locale; window.desktop.setLocale?.(locale)?.catch(() => {}) }, [locale])
   setTimeFormat(settings.timestampFormat) // every clock the app writes reads this (lib/timeFormat.ts)
   // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
   // Per server (lib/workspace): another backend's Bot ids mean nothing here. Before the connection the key is the local one; the first load re-reads it under this server's key.
@@ -652,7 +657,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
   return (
     <>
-      {ready && <Ctx.Provider value={value}>{children}</Ctx.Provider>}
+      {ready && <Ctx.Provider value={value}><Fragment key={locale}>{children}</Fragment></Ctx.Provider>}
       <ToastLayer />
       {splash && (
         <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>

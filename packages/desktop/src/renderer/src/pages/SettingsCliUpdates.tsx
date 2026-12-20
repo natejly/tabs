@@ -6,6 +6,7 @@ import { Banner, Button, Switch } from '../ui'
 import { Sec } from './common'
 import { SettingRow } from './settingRow'
 import { useState } from 'react'
+import { t } from '../../../shared/i18n'
 
 const LEVEL: Record<ProviderUpdateRow['advisory']['level'], string> = { ok: '', limited: 'Limited support', unsupported: 'Unsupported', incompatible: 'Incompatible' }
 
@@ -21,9 +22,9 @@ export function CliUpdates() {
   const outdated = (state?.rows ?? []).filter((r) => r.installed && r.outdated && !r.manual)
   const job = state?.job
   return (
-    <Sec title="Coding CLIs" setting="models.cli-updates" actions={<>
-      <Button size="sm" disabled={busy} onClick={() => void reload(true)}>Check now</Button>
-      {outdated.length > 1 && <Button size="sm" variant="primary" disabled={busy} onClick={() => act(() => api.providerUpdateAll())}>Update all</Button>}
+    <Sec title={t('Coding CLIs')} setting="models.cli-updates" actions={<>
+      <Button size="sm" disabled={busy} onClick={() => void reload(true)}>{t('Check now')}</Button>
+      {outdated.length > 1 && <Button size="sm" variant="primary" disabled={busy} onClick={() => act(() => api.providerUpdateAll())}>{t('Update all')}</Button>}
     </>}>
       {(err || error) && <Banner kind="error" onDismiss={() => setErr(null)}>{err ?? error}</Banner>}
       {(state?.rows ?? []).map((r) => (
@@ -32,25 +33,25 @@ export function CliUpdates() {
             <>
               {LEVEL[r.advisory.level] && <span className="set-value" title={r.advisory.message}>{LEVEL[r.advisory.level]}</span>}
               {r.outdated && (r.manual
-                ? <Button size="sm" onClick={() => copy(r.updateCommand)}>Copy update command</Button>
-                : <Button size="sm" variant="primary" disabled={busy} loading={busy && job?.current === r.id} onClick={() => act(() => api.providerUpdateRun(r.id, 'update'))}>Update now</Button>)}
+                ? <Button size="sm" onClick={() => copy(r.updateCommand)}>{t('Copy update command')}</Button>
+                : <Button size="sm" variant="primary" disabled={busy} loading={busy && job?.current === r.id} onClick={() => act(() => api.providerUpdateRun(r.id, 'update'))}>{t('Update now')}</Button>)}
             </>
           ) : (
             <>
-              <Button size="sm" onClick={() => copy(r.installCommand)}>Show command</Button>
-              <Button size="sm" variant="primary" disabled={busy} loading={busy && job?.current === r.id} onClick={() => act(() => api.providerUpdateRun(r.id, 'install'))}>Set up</Button>
+              <Button size="sm" onClick={() => copy(r.installCommand)}>{t('Show command')}</Button>
+              <Button size="sm" variant="primary" disabled={busy} loading={busy && job?.current === r.id} onClick={() => act(() => api.providerUpdateRun(r.id, 'install'))}>{t('Set up')}</Button>
             </>
           )}
         </SettingRow>
       ))}
       {job && (job.log.length > 0 || !job.done) && (
-        <div className="set-row block"><pre className="set-log" aria-live="polite">{job.log.slice(-10).join('\n') || 'Starting…'}</pre>{busy && <Button size="sm" variant="ghost" onClick={() => act(() => api.providerUpdateCancel())}>Cancel</Button>}</div>
+        <div className="set-row block"><pre className="set-log" aria-live="polite">{job.log.slice(-10).join('\n') || 'Starting…'}</pre>{busy && <Button size="sm" variant="ghost" onClick={() => act(() => api.providerUpdateCancel())}>{t('Cancel')}</Button>}</div>
       )}
-      <SettingRow setting="models.cli-update-checks" label="Check for CLI updates" desc="Asks the npm registry which version is newest, and refreshes the compatibility list from the Tabs repository. Off sends nothing.">
-        <Switch checked={settings.providerUpdateChecks !== false} label="Check for CLI updates" onChange={(v) => void patchSettings({ providerUpdateChecks: v }).then(() => reload(true)).catch(notifyError)} />
+      <SettingRow setting="models.cli-update-checks" label={t('Check for CLI updates')} desc={t('Asks the npm registry which version is newest, and refreshes the compatibility list from the Tabs repository. Off sends nothing.')}>
+        <Switch checked={settings.providerUpdateChecks !== false} label={t('Check for CLI updates')} onChange={(v) => void patchSettings({ providerUpdateChecks: v }).then(() => reload(true)).catch(notifyError)} />
       </SettingRow>
-      <SettingRow setting="models.cli-auto-update" label="Update coding CLIs automatically" desc="Installs a new release a day after it ships, only while no Bot or coding session is working. A failure is retried a day later.">
-        <Switch checked={settings.autoUpdateProviders === true} disabled={settings.providerUpdateChecks === false} label="Update coding CLIs automatically" onChange={(v) => void patchSettings({ autoUpdateProviders: v }).catch(notifyError)} />
+      <SettingRow setting="models.cli-auto-update" label={t('Update coding CLIs automatically')} desc={t('Installs a new release a day after it ships, only while no Bot or coding session is working. A failure is retried a day later.')}>
+        <Switch checked={settings.autoUpdateProviders === true} disabled={settings.providerUpdateChecks === false} label={t('Update coding CLIs automatically')} onChange={(v) => void patchSettings({ autoUpdateProviders: v }).catch(notifyError)} />
       </SettingRow>
     </Sec>
   )
