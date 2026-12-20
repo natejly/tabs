@@ -38,7 +38,7 @@ test('processIdentity: stable for a live pid, null for a gone one, comm with par
   const c = sleeper(); const pid = c.pid!
   const before = processIdentity(pid)
   assert.ok(before)
-  assert.notEqual(before, processIdentity(process.pid))
+  if (process.platform === 'linux') assert.notEqual(before, processIdentity(process.pid)) // lstart is per second on macOS: two processes started in the same second share it
   process.kill(pid, 'SIGKILL'); await until(() => !alive(pid))
   assert.equal(processIdentity(pid), null)
   assert.equal(processIdentity(-1), null)
@@ -48,6 +48,8 @@ test('processIdentity: stable for a live pid, null for a gone one, comm with par
   assert.equal(fake('98765'), 'linux:BOOT:98765')
   assert.notEqual(fake('98765'), fake('98766'))
   assert.equal(processIdentity(5, { platform: 'darwin', ps: () => 'Mon Jan  1 10:00:00 2026\n' }), 'ps:Mon Jan  1 10:00:00 2026')
+  const mac = (lstart: string) => processIdentity(5, { platform: 'darwin', ps: () => lstart + '\n' })
+  assert.notEqual(mac('Mon Jan  1 10:00:00 2026'), mac('Mon Jan  1 10:00:01 2026'), 'a pid reused a second later is another process')
   assert.equal(processIdentity(5, { platform: 'darwin', ps: () => { throw new Error('no such process') } }), null)
 })
 
