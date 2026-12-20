@@ -55,9 +55,18 @@ const SECRET_TEXT = [
     [/\b([\w-]*(?:password|passwd|token|secret|api[_-]?key|auth)\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&"',;]+)/gi, '$1[hidden]'],
     [/(--(?:password|passwd|token|api-?key|secret)\s+)(?!-)("[^"]*"|'[^']*'|\S+)/gi, '$1[hidden]'], // flag form; the space form is never prose
 ];
-// Long opaque strings are hidden, but a path is not one: kept when every segment is short and it is rooted (after "/") or all lowercase.
-const opaque = (m, at, all) => m.includes('/') && m.split('/').every((p) => p.length < 32) && (all[at - 1] === '/' || /^[a-z/_-]+$/.test(m)) ? m : '[hidden]';
-export const scrubSecrets = (s) => SECRET_TEXT.reduce((t, [re, to]) => t.replace(re, to), s).replace(/\b[A-Za-z0-9+/_-]{32,}={0,2}/g, opaque);
+// Long opaque strings are hidden, but a path is not one: a rooted path ("/", "~/", "./", "../" after whitespace, a quote, "=" or a bracket) with a folder below its first segment, and a file name with an extension, are kept whole, however long a folder, UUID or file name in them is.
+// A lone "/token" (no second slash, no extension) stays subject to the check, so a base64 secret that happens to start with "/" is still hidden.
+const FILE_EXT = '(?:docx?|xlsx?|pptx?|pdf|csv|tsv|txt|md|json|ya?ml|html?|xml|png|jpe?g|gif|webp|svg|zip|tar|gz|tgz|mp[34]|wav|mov|py|js|ts|tsx|jsx|sh|rtf|odt|ods|odp|key|numbers|pages)';
+const OPAQUE = /\b[A-Za-z0-9+/_-]{32,}={0,2}/g;
+const ROOTED = /^(?:~|\.{1,2})?\//;
+const HAS_EXT = new RegExp(`\\.${FILE_EXT}$`, 'i');
+// path token | long file name with an extension | any other long token
+const KEEP = new RegExp(`(?<![\\w/.~:-])(?:~|\\.{1,2})?\\/[^\\s"'\`;&|)<>,]*|\\b[A-Za-z0-9_/-]{32,}(?:\\.[A-Za-z0-9_-]+)*\\.${FILE_EXT}\\b|\\b[A-Za-z0-9+/_-]{32,}={0,2}`, 'gi');
+// What stays of a long token that is not a path: lowercase words joined by "/" with every segment short.
+const opaque = (m) => (m.includes('/') && /^[a-z/_-]+$/.test(m) && m.split('/').every((p) => p.length < 32) ? m : '[hidden]');
+const keepOrHide = (m) => (ROOTED.test(m) ? (m.split('/').length > 2 || HAS_EXT.test(m) ? m : m.replace(OPAQUE, opaque)) : HAS_EXT.test(m) ? m : m.replace(OPAQUE, opaque));
+export const scrubSecrets = (s) => SECRET_TEXT.reduce((t, [re, to]) => t.replace(re, to), s).replace(KEEP, keepOrHide);
 const host = (u) => {
     try {
         const x = new URL(u);
@@ -388,3 +397,49 @@ export function statusBots(active, entries, sessionId) {
 }
 /** The shimmer status line pauses while an approval card waits: the card is the thing to look at. */
 export const statusPaused = (entries) => entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending');
+/** The reply dots follow text tokens only. A Bot "types" while its assistant text keeps growing; thinking, tool calls and waits are not typing. */
+export const TEXT_GAP_MS = 600; // no text delta for this long: the Bot is doing something else, so the status character comes back
+/** Per Bot, the open text block of this turn: its entry id and length. A tool call or thinking entry after it, or a finished reply, means that text is over (the entry itself stays flagged streaming until the whole model message ends, which can be after a tool_use began). */
+export function openText(entries, sessionId) {
+    const open = new Map();
+    for (const e of entries) {
+        if (sessionId && e.sessionId && e.sessionId !== sessionId)
+            continue;
+        if (e.body.kind === 'user_message' && !e.body.from) {
+            open.clear();
+            continue;
+        }
+        const id = e.authorAgentId ?? e.agentId;
+        if (e.body.kind === 'tool_call' || e.body.kind === 'thinking') {
+            open.delete(id);
+            continue;
+        }
+        if (e.body.kind !== 'assistant_text')
+            continue;
+        const text = e.body.text ?? '';
+        if (e.body.streaming && text.trim())
+            open.set(id, { key: e.entryId ?? id, len: text.length });
+        else
+            open.delete(id);
+    }
+    return open;
+}
+/** One step: a first delta (or a new text block) starts typing now; growth refreshes it; a Bot with no open text is forgotten. `toolStarted` Bots end their current block at once. Pure: the caller supplies `now`. */
+export function flowStep(prev, open, now, toolStarted = []) {
+    const next = new Map();
+    for (const [id, o] of open) {
+        const p = prev.get(id);
+        let f = !p || p.key !== o.key ? { key: o.key, len: o.len, at: now } : p.len !== o.len && !p.ended ? { ...p, len: o.len, at: now } : p;
+        if (toolStarted.includes(id))
+            f = { ...f, ended: true };
+        next.set(id, f);
+    }
+    return next;
+}
+/** Bots whose dots show now: text arrived within the gap and no tool started since. */
+export const flowTyping = (flow, now) => [...flow].filter(([, f]) => !f.ended && now - f.at < TEXT_GAP_MS).map(([id]) => id);
+/** Ms until the next Bot's dots lapse (to schedule a re-render), or undefined when none are showing. */
+export function flowExpiry(flow, now) {
+    const left = [...flow.values()].filter((f) => !f.ended && now - f.at < TEXT_GAP_MS).map((f) => TEXT_GAP_MS - (now - f.at));
+    return left.length ? Math.min(...left) : undefined;
+}
