@@ -143,3 +143,13 @@ test('since: flags truncation once matches exceed the replay cap, and keeps the 
   for (let i = 0; i < 201; i++) tx.add('b', 's', { kind: 'notice', text: 'x' })
   assert.equal(tx.replay(1000).truncated, true) // global replay cap is 200
 })
+
+test('find returns this session\'s matching owner and Bot messages, case-insensitive, oldest first', () => {
+  const tx = new Transcript(openDb(':memory:'), new Hub())
+  const a = tx.add('a', 's', { kind: 'user_message', text: 'Deploy the Thing' } as never)
+  tx.add('a', 's', { kind: 'notice', text: 'thing' })
+  tx.add('a', 'other', { kind: 'assistant_text', text: 'thing', streaming: false })
+  const c = tx.add('a', 's', { kind: 'assistant_text', text: 'the THING is up', streaming: false })
+  assert.deepEqual(tx.find('a', 's', 'thing').map((m) => m.entryId), [a.entryId, c.entryId])
+  assert.deepEqual(tx.find('a', 's', '  '), [])
+})
