@@ -1,4 +1,4 @@
-import type { CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
 export interface TerminalRow { engine: NativeEngine; id: string; title: string; cwd: string; branch?: string; updatedAt: number; running: boolean; repo?: { id: string; label: string } }
@@ -44,7 +44,9 @@ export const codeApi = {
   /** `machineId`: a computer other than the server: Claude Code, Codex and Cursor as that computer (or its own Tabs server) can run them. Omitted: this server's own list (the cached one). */
   engines: async (machineId?: string) => (await req<{ engines: CodeEngineView[] }>('GET', `${B}/start-engines${machineId ? `?machineId=${encodeURIComponent(machineId)}` : ''}`)).engines,
   /** The "/" menu's skills and commands for a repo (and the owner's own): names and one-line descriptions, read-only. */
-  commands: (repoId?: string) => req<CodeCommandsRes>('GET', `${B}/commands${repoId ? `?repoId=${encodeURIComponent(repoId)}` : ''}`),
+  commands: (repoId?: string, engine?: string, fresh?: boolean) => req<CodeCommandsRes>('GET', `${B}/commands?${new URLSearchParams({ ...(repoId ? { repoId } : {}), ...(engine ? { engine } : {}), ...(fresh ? { fresh: '1' } : {}) })}`),
+  /** One skill's instructions (no header) for "View instructions" and the `:name` expander. */
+  skillBody: (name: string, repoId?: string, engine?: string) => req<SkillBodyRes>('GET', `${B}/skill-body?${new URLSearchParams({ name, ...(repoId ? { repoId } : {}), ...(engine ? { engine } : {}) })}`),
   /** The "@" list on the start page: files of a repo's checkout, secrets never in it. */
   repoFiles: async (repoId: string, q: string) => (await req<{ files: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/files?q=${encodeURIComponent(q)}`)).files,
   /** A repo's git worktrees (the main checkout first): the start box offers the others to start in. */
