@@ -35,6 +35,9 @@ function changed(persist: boolean): void {
 const entry = (id: unknown): DownloadEntry | undefined => (typeof id === 'string' ? items().find((e) => e.id === id) : undefined)
 const resolved = (id: unknown): string | null => resolveDownload(items(), id, app.getPath('downloads'), io)
 
+/** How many owner downloads are still running (the quit prompt asks while this is not 0). */
+export const activeDownloads = (): number => live.size
+
 /** A path another running download is about to write, so two downloads of one name in the same moment get different names. */
 export const isReserved = (path: string): boolean => items().some((e) => e.state === 'progress' && e.path === path)
 
