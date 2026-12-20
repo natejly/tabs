@@ -35,6 +35,9 @@ export const STAGE: Readonly<Record<string, readonly [string, string, string, st
 export const BAD_FG: Readonly<Record<string, string>> = { dark: '#0b0d18', light: '#ffffff', midnight: '#0b0d18' }
 export const THEME_IDS = THEMES.map((t) => t.id) as ['dark', 'light', 'midnight']
 export type ThemeId = 'dark' | 'light' | 'midnight'
+/** The stored theme setting: a theme, or 'system' (follow the OS light/dark; resolved on the desktop, never stored as Light or Dark). */
+export const THEME_SETTINGS = [...THEME_IDS, 'system'] as ['dark', 'light', 'midnight', 'system']
+export type ThemeSetting = ThemeId | 'system'
 export const themeById = (id: string): ThemeDef => THEMES.find((t) => t.id === id) ?? THEMES[0]
 /** Themes that existed before Light/Dark were the only two: the ones with a light base. Every other legacy id was dark-based. */
 /** Every id that was once a valid theme setting but is gone (plus 'system'): an older client may still send one. */
