@@ -11,7 +11,7 @@ import { forgetHelp, TEST_BIN as CURSOR_BIN, TEST_HOME as CURSOR_HOME } from '..
 import cursorPlugin from '../cursor-cli/index.js'
 import { TEST_BIN as GROK_BIN, TEST_HOME as GROK_HOME } from '../grok-cli/cli.js'
 import grokPlugin from '../grok-cli/index.js'
-import { createChatClient, failure, firstJson, readLine, tokensOf } from './client.js'
+import { createChatClient, failure, firstJson, foreignTool, readLine, reviewJson, tokensOf } from './client.js'
 import { cursorChat, grokChat, type ChatCli } from './clis.js'
 import { buildPrompt, MAX_BYTES } from './prompt.js'
 
@@ -274,6 +274,23 @@ describe('reading the CLI\'s stream', () => {
     assert.equal(tokensOf({}), undefined)
     const bad = readLine(JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['cancelled'] })) as { done: { bad: boolean; why: string } }
     assert.deepEqual([bad.done.bad, bad.done.why], [true, 'cancelled'])
+  })
+
+  test('foreignTool: a use_tool or MCP call to a server other than tabs is flagged', () => {
+    const use = (input: unknown) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'use_tool', input }] } })
+    assert.equal(foreignTool(use({ server_name: 'tabs', tool_name: 'x' })), undefined)
+    assert.ok(foreignTool(use({ server_name: 'github', tool_name: 'x' })))
+    assert.ok(foreignTool(use({})))
+    assert.equal(foreignTool({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'search_tool', input: {} }] } }), undefined)
+    assert.equal(foreignTool({ type: 'tool_call', tool_call: { mcpToolCall: { args: { providerIdentifier: 'tabs', name: 'x' } } } }), undefined)
+    assert.ok(foreignTool({ type: 'tool_call', tool_call: { mcpToolCall: { args: { providerIdentifier: 'slack', name: 'x' } } } }))
+    assert.deepEqual(readLine(JSON.stringify(use({ server_name: 'github' }))), { foreign: 'use_tool github' })
+  })
+
+  test('reviewJson: exactly one object wins; otherwise the last, never an earlier quoted one', () => {
+    assert.deepEqual(reviewJson('```json\n{"a":1}\n```'), { a: 1 })
+    assert.deepEqual(reviewJson('example {"a":1} answer {"b":2}'), { b: 2 })
+    assert.equal(reviewJson('none'), undefined)
   })
 
   test('firstJson: the first complete object, braces inside strings, fences, nothing when there is none', () => {

@@ -1,6 +1,6 @@
 import { presentVaultHttp } from './present.js'
 import type { Ctx } from '../../ctx.js'
-import { S, str, type ToolDef } from '../../tools/types.js'
+import { S, str, botIdOf, type ToolDef } from '../../tools/types.js'
 import { vaultFetch } from './http.js'
 import type { CdpClient } from '../../slots.js'
 import { elementCenter } from '../computer/pagemap.js'
@@ -54,7 +54,7 @@ const vaultFill: ToolDef = {
     if (!cdp) throw new Error('The browser is not running. Open it with the computer tool first.')
     try {
       const { host, sid } = await pageOf(cdp)
-      await check(ctx, s, 'vault_fill', t.tAgentId, host, true)
+      await check(ctx, s, 'vault_fill', botIdOf(t), host, true)
       await approve(ctx, { t, def: vaultFill, turn: c.turn, toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, signal: c.signal, source: c.source, isChild: c.isChild }, s, host, field)
       const ev = async (expression: string) => ((await cdp!.send('Runtime.evaluate', { expression, returnByValue: true }, sid)) as { result?: { value?: unknown } }).result?.value
       if (i.ref !== undefined) {
@@ -88,7 +88,7 @@ export const vaultToolDefs: ToolDef[] = [
     required: [],
     summary: () => 'List saved secrets',
     async run(_i, c) {
-      const rows = secrets(c.ctx).list().filter((s) => !s.agents.length || s.agents.includes(c.t.tAgentId))
+      const rows = secrets(c.ctx).list().filter((s) => !s.agents.length || s.agents.includes(botIdOf(c.t)))
       if (!rows.length) return 'No saved secrets. Use vault_request to ask the owner to save one.'
       return rows.map((s) => { const p = pub(s); return `{{vault:${p.name}}} (${p.kind}${FIELDS[p.kind] ? `, fields: ${fieldList(s).join('/')}` : ''}) tools: ${p.tools.join(', ') || 'none yet'}; sites: ${p.sites.join(', ') || 'any'}${p.note ? ` - ${p.note}` : ''}` }).join('\n')
     },
@@ -112,7 +112,7 @@ export const vaultToolDefs: ToolDef[] = [
       const kind = KINDS.find((k) => k === i.kind) ?? 'other'
       const note = typeof i.note === 'string' ? i.note.slice(0, 500) : ''
       const tools = strs(i.tools).slice(0, 20), sites = strs(i.sites).slice(0, 20)
-      const rec = { agentId: c.t.tAgentId, name, kind, note, tools, sites, saved: false }
+      const rec = { agentId: botIdOf(c.t), name, kind, note, tools, sites, saved: false }
       let id = ''
       const g = await c.ctx.gate.ask({
         t: c.t, surface: 'outbound', toolName: 'vault_request', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId,
