@@ -10,7 +10,8 @@ import { listFiles, load, sniff, markSent, readCapped, readFileRef, remove, reso
 import { randomUUID } from 'node:crypto'
 import { claimGoal, cleanGoal, endGoal, goalDelivered, goalLine } from './goal.js'
 import { fitImage } from './imagefit.js'
-import { sessionContext } from './handoff.js'
+import { engineOptions, sessionContext } from './handoff.js'
+import { mentionTail, recentPrs } from './mentionctx.js'
 import { liveRec, note, ownerSend, save } from './runner.js'
 import { sessions, type Rec } from './store.js'
 import { onOtherComputer, remoteFileRef, remoteRepoFiles } from './remotefiles.js'
@@ -20,7 +21,7 @@ const SEEN = 'See what I attached.'
 /** Same repo; scratch sessions all share one repo id, so they must also be the same Bot's or the same folder. */
 export const mentionable = (s: Rec, o: Rec): boolean => o.repoId === s.repoId && (s.repoId !== SCRATCH_REPO || o.agentId === s.agentId || o.cwd === s.cwd)
 
-export interface SendBody { text: string; steer?: boolean; attachments?: string[]; files?: string[]; /** `@session` mentions: other sessions of this repo whose record rides this message as context. */ sessions?: string[] }
+export interface SendBody { text: string; steer?: boolean; attachments?: string[]; files?: string[]; /** `@session` mentions: other sessions of this repo whose record rides this message as context. */ sessions?: string[]; models?: string[]; prs?: number[] }
 /** The owner's message with its files: ids resolved, @file paths read (each checked), shaped for the session's engine, then sent. The files are marked sent only once the message is on its way. */
 export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ queued: boolean }> {
   const items = await resolve(ctx, s.id, b.attachments ?? [])
@@ -39,6 +40,8 @@ export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ qu
     }
     extra = { blocks: [], refs: [], ...extra, tail: `${extra?.tail ?? ''}\n\n${await sessionContext(ctx, o)}` }
   }
+  const named = mentionTail(b.models, b.prs)
+  if (named) extra = { blocks: [], refs: [], ...extra, tail: `${extra?.tail ?? ''}\n\n${named}` }
   const r = await ownerSend(ctx, s.id, b.text.trim() || SEEN, b.steer === true, extra)
   markSent(ctx, items)
   return r
@@ -112,7 +115,13 @@ export function attachRoutes(app: Hono, ctx: Ctx): void {
     const q = (c.req.query('q') ?? '').slice(0, 200)
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)
     const others = sessions(ctx).list().filter((o) => o.id !== s.id && mentionable(s, o) && words.every((w) => o.title.toLowerCase().includes(w))).sort((a, b) => b.createdAt - a.createdAt).slice(0, 6)
-    return c.json({ files: await (onOtherComputer(ctx, s) ? remoteRepoFiles(ctx, s.machineId!, s.cwd, q) : listFiles(s.cwd, q)).catch(() => []), sessions: others.map((o) => ({ id: o.id, title: o.title.slice(0, 120), engine: o.engine ?? 'claude-code' })) })
+    const models = (await engineOptions(ctx).catch(() => [])).flatMap((e) => e.models.map((m) => ({ id: m.id, label: m.label, engine: e.id }))).filter((m) => words.every((w) => `${m.id} ${m.label}`.toLowerCase().includes(w))).slice(0, 6)
+    return c.json({ models, files: await (onOtherComputer(ctx, s) ? remoteRepoFiles(ctx, s.machineId!, s.cwd, q) : listFiles(s.cwd, q)).catch(() => []), sessions: others.map((o) => ({ id: o.id, title: o.title.slice(0, 120), engine: o.engine ?? 'claude-code' })) })
+  })
+  app.get(`${B}/prs`, async (c) => { // the `#` list: open PRs of this repo, GitHub only
+    const no = denyNonOwner(c); if (no) return no
+    const s = get(c.req.param('id'))
+    return c.json({ prs: onOtherComputer(ctx, s) ? [] : await recentPrs(s.cwd, (c.req.query('q') ?? '').slice(0, 100)).catch(() => []) })
   })
   // The start page's + takes files before the session exists: uploaded under a stage id the start request then names (ownerstart.ts). Owner only.
   const stageOf = (c: Context): string => { const st = c.req.query('stage') ?? ''; if (!STAGE.test(st)) throw new HttpError(400, 'Bad stage'); return st }

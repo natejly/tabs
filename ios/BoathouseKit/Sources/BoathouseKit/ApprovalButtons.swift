@@ -24,10 +24,9 @@ public enum ApprovalRules {
             var b: [ApprovalButton] = [.approve, .deny]
             if canAlways(a) { b.append(.alwaysAllow) }
             if a.chatScope != nil { b.append(.alwaysChat) }
-            if a.unattended == true { b.append(.makeRule) } // the desktop offers a rule only on unattended cards
             return ApprovalUI(buttons: b, note: nil, status: status)
         case .expired:
-            return ApprovalUI(buttons: a.actionHash == nil ? [] : [.makeRule], note: nil, status: status)
+            return ApprovalUI(buttons: [], note: nil, status: status)
         default:
             return ApprovalUI(buttons: [], note: nil, status: status)
         }
