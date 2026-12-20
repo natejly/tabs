@@ -6,6 +6,7 @@ import { formatRelative } from '../../lib/format'
 import { SettingRow } from '../../pages/settingRow'
 import { Select, Switch, type SelectOption } from '../../ui'
 import { ZOOM_PERCENTS } from '../../../../shared/webZoom'
+import { DEVICES } from '../../../../shared/devices'
 import { KIND_LABEL } from '../../../../shared/sitePermLabels'
 import { BotTabsOn } from '../boathouse-browser/BotTabsOn'
 import { ChromeImportSheet } from './ChromeImportSheet'
@@ -83,6 +84,9 @@ export function BrowserSettings() {
       <SettingRow setting="general.show-full-urls" label="Always show full URLs" desc="Keep the whole address, with https:// and the path, in the address bar. Off shows the site name only until you click it.">
         {(id) => <Switch id={id} checked={settings.showFullUrls === true} onChange={(on) => void patchSettings({ showFullUrls: on }).catch(notifyError)} label="Always show full URLs" />}
       </SettingRow>
+      <SettingRow setting="general.auto-float-preview" label="Auto-show floating preview" desc="A page a Bot opens floats over the chat as a small player you can drag and resize, and hiding the Stage floats its front browser tab. Off keeps pages in the Stage.">
+        {(id) => <Switch id={id} checked={settings.autoFloatPreview === true} onChange={(on) => void patchSettings({ autoFloatPreview: on }).catch(notifyError)} label="Auto-show floating preview" />}
+      </SettingRow>
       <SettingRow setting="general.show-bookmarks-bar" label="Always show bookmarks bar" desc="Keep your bookmarks bar under the address bar of every Browser tab. Off shows it on the New tab page only. Cmd+Shift+B toggles it from a Browser tab.">
         {(id) => <Switch id={id} checked={settings.showBookmarksBar === true} onChange={(on) => void patchSettings({ showBookmarksBar: on }).catch(notifyError)} label="Always show bookmarks bar" />}
       </SettingRow>
@@ -90,6 +94,28 @@ export function BrowserSettings() {
         {(id) => (
           <select id={id} value={settings.browserZoom ?? 100} onChange={(e) => void patchSettings({ browserZoom: Number(e.target.value) }).catch(notifyError)}>
             {ZOOM_PERCENTS.map((p) => <option key={p} value={p}>{p}%</option>)}
+          </select>
+        )}
+      </SettingRow>
+      <SettingRow setting="general.browser-device" label="Default device size" desc="What a new Browser tab's device toolbar starts as. Fill leaves the page at the size of the tab.">
+        {(id) => (
+          <select id={id} value={settings.browserDevice ?? 'fill'} onChange={(e) => void patchSettings({ browserDevice: e.target.value }).catch(notifyError)}>
+            <option value="fill">Fill (no device toolbar)</option>
+            {DEVICES.map((d) => <option key={d.name} value={d.name}>{d.name} ({d.w} × {d.h})</option>)}
+          </select>
+        )}
+      </SettingRow>
+      <SettingRow setting="general.browser-appearance" label="Default page appearance" desc="The colour scheme pages see in a new Browser tab (prefers-color-scheme). The tab menu can change it for one tab.">
+        {(id) => (
+          <select id={id} value={settings.browserAppearance ?? 'system'} onChange={(e) => void patchSettings({ browserAppearance: e.target.value as SettingsT['browserAppearance'] }).catch(notifyError)}>
+            <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+          </select>
+        )}
+      </SettingRow>
+      <SettingRow setting="general.browser-artifacts-days" label="Keep page captures for" desc="Screenshots saved from a Browser tab are deleted after this long, checked each time you capture one.">
+        {(id) => (
+          <select id={id} value={settings.browserArtifactsAfterDays ?? 30} onChange={(e) => void patchSettings({ browserArtifactsAfterDays: Number(e.target.value) }).catch(notifyError)}>
+            {[1, 7, 14, 30, 90, 365].map((n) => <option key={n} value={n}>{n === 1 ? '1 day' : `${n} days`}</option>)}
           </select>
         )}
       </SettingRow>

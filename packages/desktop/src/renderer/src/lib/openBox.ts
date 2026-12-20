@@ -60,6 +60,8 @@ export interface BoxSource {
   /** Bookmarks and visited pages matched to the typed text by desktop main. */
   sites: OwnerSite[]
   home: { bookmarks: OwnerSite[]; recent: OwnerSite[] }
+  /** The Bot's most visited sites (main/chromeOwner top, filed by the Bot's own tabs): the tiles on the New tab. */
+  top?: OwnerSite[]
   /** Favorites: the owner's pinned items (never bookmarks). */
   stars?: BoxStars
   pages: OPage[]
@@ -230,6 +232,7 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
     const computer = [...(src.coding ? [codeRow()] : []), ...(src.terminal ? [termRow()] : []), ...(src.computer?.screens ?? []).map(screenRow), ...computerRows(src.computer && { ...src.computer, screens: [] }, '', 6)]
     const fav = starSplit(src.stars, now)
     sections = [
+      { id: 'most-visited', title: 'Most visited', layout: 'tiles', rows: (src.top ?? []).map((x, i) => siteRow(x, 'Recent', i)) },
       { id: 'favorites', title: 'Favorites', layout: 'previews', rows: fav.docs },
       { id: 'favorites-rows', title: 'Favorites', layout: 'list', rows: fav.rows, noHead: fav.docs.length > 0 },
       { id: 'library', title: 'Library', layout: 'previews', rows: libRows, empty: 'No files yet', more: { label: 'Show library', act: { do: 'library' } } },

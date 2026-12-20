@@ -52,6 +52,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const [comp, setComp] = useState('')
   const [idx, setIdx] = useState(0)
   const [home, setHome] = useState<{ bookmarks: OwnerSite[]; recent: OwnerSite[] }>({ bookmarks: [], recent: [] })
+  const [top, setTop] = useState<OwnerSite[]>([])
   const [sites, setSites] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
   const [files, setFiles] = useState<LibFile[]>([])
   const [pinnedSessions, setPinnedSessions] = useState<(BoxSession & { pinnedAt: number })[]>([])
@@ -69,6 +70,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     let dead = false
     const o = window.desktop.chromeOwner
     void Promise.all([o?.favorites?.().catch(() => []) ?? [], o?.home?.().catch(() => null) ?? null]).then(([favs, h]) => { if (!dead) setHome({ bookmarks: favs.length ? favs : (h?.favorites ?? []), recent: h?.recent ?? [] }) })
+    void o?.top?.(botId).then((r) => { if (!dead) setTop(r) }).catch(() => {})
     api.library({ limit: 200, agentId: botId }).then((p) => {
       if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId, updatedAt: i.updatedAt ?? 0, pinned: i.pinned }] : [] }))
     }).catch(() => {})
@@ -124,7 +126,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     const seen = new Set(own.map((o) => sameKey(o.url)))
     return { ...home, bookmarks: [...own, ...home.bookmarks.filter((h) => !seen.has(sameKey(h.url)))] }
   }, [mine, home])
-  const model = useMemo(() => tabModel(text, { stars, servers, remote, commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home: homeAll, pages, files, computer, botId, coding, terminal: terminalOn, engine: settings.searchEngine }), [text, sites, homeAll, pages, files, servers, remote, computer, botId, coding, terminalOn, settings.searchEngine, cmds.commands, stars])
+  const model = useMemo(() => tabModel(text, { stars, servers, remote, top, commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home: homeAll, pages, files, computer, botId, coding, terminal: terminalOn, engine: settings.searchEngine }), [text, sites, homeAll, top, pages, files, servers, remote, computer, botId, coding, terminalOn, settings.searchEngine, cmds.commands, stars])
   const { sections, all } = model
   const groups = useMemo(() => sections.flatMap((s) => s.rows.map(() => ({ group: s.id }))), [sections])
   useEffect(() => setIdx(0), [text])

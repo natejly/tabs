@@ -61,12 +61,13 @@ export function Omnibox() {
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
 
-  useEffect(() => on('omnibox', () => setOpen((o) => !o)), [])
+  const seed = useRef('') // a query the opener wants typed in (⌘⌥A: the theme list)
+  useEffect(() => on('omnibox', (d) => { const q = (d as { query?: string } | undefined)?.query; if (q) { seed.current = q; setOpen(true) } else setOpen((o) => !o) }), [])
   const live = useMemo(() => agents.filter((a) => !a.archived && !a.hidden), [agents])
   const focusId = currentItem(wb)?.botId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
   useEffect(() => {
     if (!open) return
-    setQuery(''); setFilter('all'); setIdx(0); setHits({ q: '', hits: [] }); setSessionHits({ q: '', rows: [] })
+    setQuery(seed.current); seed.current = ''; setFilter('all'); setIdx(0); setHits({ q: '', hits: [] }); setSessionHits({ q: '', rows: [] })
     const prev = document.activeElement as HTMLElement | null
     input.current?.focus()
     let dead = false

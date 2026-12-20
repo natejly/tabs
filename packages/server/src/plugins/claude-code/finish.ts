@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { backgroundPaused } from '../health/background.js'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { prInRepo, viewPr } from './forge/index.js'
@@ -70,6 +71,7 @@ export async function refreshPr(ctx: Ctx, id: string): Promise<void> {
 
 /** From the 15 s tick: about every 2 minutes per session, never overlapping. Only parked sessions whose PR is open (or expected). */
 export async function pollPrs(ctx: Ctx): Promise<void> {
+  if (backgroundPaused(ctx)) return
   const st = state(ctx)
   if (st.busy) return
   st.busy = true
