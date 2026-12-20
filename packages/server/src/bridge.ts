@@ -569,12 +569,18 @@ export class Bridge {
 /** Routes under /uc, authenticated with the machine credential (not the owner token). */
 export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record<string, unknown>) => void): Hono<{ Variables: { machineId: string } }> {
   const app = new Hono<{ Variables: { machineId: string } }>()
+  const lastAudit = new Map<string, number>() // a revoked computer retries forever: one auth_failure line per machine per minute
 
   app.use('*', async (c, next) => {
     const machineId = c.req.header('x-machine-id')
     const cred = c.req.header('authorization')?.replace(/^Bearer /, '')
     if (!machineId || !cred || !bridge.verify(cred, machineId)) {
-      audit?.('auth_failure', { scope: 'machine', machineId: machineId?.slice(0, 200), path: new URL(c.req.url).pathname }) // H6: never the credential
+      const key = machineId?.slice(0, 200) ?? '', now = Date.now()
+      if (now - (lastAudit.get(key) ?? 0) > 60_000) {
+        if (lastAudit.size > 1000) lastAudit.clear()
+        lastAudit.set(key, now)
+        audit?.('auth_failure', { scope: 'machine', machineId: machineId?.slice(0, 200), path: new URL(c.req.url).pathname }) // H6: never the credential
+      }
       return c.json({ error: 'unauthorized' }, 401)
     }
     c.set('machineId', machineId)
