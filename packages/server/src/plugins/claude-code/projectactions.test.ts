@@ -19,3 +19,11 @@ test('runs a command with the TABS_ variables, and serialises per key', async ()
     await Promise.all([serial('k', async () => { await new Promise((x) => setTimeout(x, 30)); order.push(1) }), serial('k', async () => { order.push(2) })])
     assert.deepEqual(order, [1, 2])
   })
+test('a server action reports its URL while it keeps running, and can be stopped', async () => {
+    let url = '', stop = () => {}
+    const done = runCommand({ id: 'd', name: 'D', command: 'echo ready localhost:4555; sleep 30', autoOpenPreview: true }, process.cwd(), {}, 5000, { onSpawn: (f) => { stop = f }, onPreview: (u) => { url = u } })
+    await new Promise((r) => setTimeout(r, 600))
+    assert.equal(url, 'http://localhost:4555')
+    stop()
+    assert.equal((await done).ok, false)
+  })
