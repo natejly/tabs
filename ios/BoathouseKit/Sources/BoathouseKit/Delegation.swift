@@ -115,6 +115,7 @@ public struct CodeSessionRow: Codable, Equatable, Identifiable, Sendable {
     public var engine: String?
     public var createdAt: Double?
     public var branch: String?
+    public var model: String?
     /// Something to stop or answer: it has a process or is queued.
     public var isActive: Bool { live || state == "queued" || state == "running" || state == "waiting" }
     public var stateLabel: String {
