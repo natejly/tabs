@@ -1,4 +1,5 @@
 // How the `tabs` command finds a running server and talks to it: loopback and the owner token from the data root, nothing else.
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -17,11 +18,12 @@ export const printJson = (v: unknown): void => out(JSON.stringify(v, null, 2))
 export const defaultUrl = (env: NodeJS.ProcessEnv = process.env): string => env.TABS_URL || env.BOATHOUSE_SERVER_URL || `http://127.0.0.1:${env.PORT || 4000}`
 const isLoopback = (url: string): boolean => { try { return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname) } catch { return false } }
 
+/** The `tabs` command's own token (cli.json), never the owner token in server.json: a Bot's shell can run this command, and its token cannot approve cards, change trust settings or mint a working pairing code. */
 export function readToken(dataRoot: string): string {
-  const f = join(dataRoot, 'server.json')
+  const f = join(dataRoot, 'cli.json')
   let t: unknown
   try { t = (JSON.parse(readFileSync(f, 'utf8')) as { token?: unknown }).token } catch { /* below */ }
-  if (typeof t !== 'string' || t.length < 32) throw new CliError(`No owner token in ${f}. Start Tabs (or \`tabs serve\`) once on this computer, or set BOATHOUSE_DATA_ROOT to the folder it uses.`, 3)
+  if (typeof t !== 'string' || t.length < 32) throw new CliError(`No command token in ${f}. Start (or restart) Tabs, or run \`tabs serve\`, once on this computer, or set BOATHOUSE_DATA_ROOT to the folder it uses.`, 3)
   return t
 }
 
@@ -37,9 +39,13 @@ export async function connect(g: Global, env: NodeJS.ProcessEnv = process.env, f
   if (env.TABS_TOKEN) return { url, token: env.TABS_TOKEN, dataRoot }
   if (!isLoopback(url)) throw new CliError(`${url} is another computer: the owner token in ${dataRoot} is not sent there. Set TABS_TOKEN to that server's owner token.`, 3)
   const token = readToken(dataRoot)
-  let theirs: unknown
-  try { theirs = ((await (await fetcher(`${url}/health`, { signal: AbortSignal.timeout(5000) })).json()) as { dataRootId?: unknown }).dataRootId } catch { throw new CliError(`Tabs is not running at ${url}. Open the app, or run \`tabs serve\`.`, 3) }
-  if (theirs !== dataRootId(dataRoot)) throw new CliError(`The server at ${url} does not use ${dataRoot} (it says ${typeof theirs === 'string' ? `data root ${theirs}` : 'nothing about its data root'}). Nothing was sent. Pass --data-root or --url for the one you mean.`, 3)
+  // Prove who answers before any token leaves: only the server that owns this data root can answer a fresh challenge keyed on the token. The data-root id is public, so it proves nothing.
+  const nonce = randomBytes(16).toString('hex')
+  let theirs: { dataRootId?: unknown; proof?: unknown }
+  try { theirs = (await (await fetcher(`${url}/health?proof=${nonce}`, { signal: AbortSignal.timeout(5000) })).json()) as typeof theirs } catch { throw new CliError(`Tabs is not running at ${url}. Open the app, or run \`tabs serve\`.`, 3) }
+  const want = createHmac('sha256', token).update(`tabs-health:${nonce}`).digest()
+  const got = typeof theirs?.proof === 'string' && /^[0-9a-f]{64}$/.test(theirs.proof) ? Buffer.from(theirs.proof, 'hex') : undefined
+  if (!got || !timingSafeEqual(got, want) || theirs.dataRootId !== dataRootId(dataRoot)) throw new CliError(`The server at ${url} did not prove it is the one that uses ${dataRoot}. Nothing was sent. Pass --data-root or --url for the one you mean, and restart Tabs if it was updated just now.`, 3)
   return { url, token, dataRoot }
 }
 
