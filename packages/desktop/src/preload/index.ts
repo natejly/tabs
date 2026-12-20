@@ -41,6 +41,7 @@ const api: DesktopApi = {
   localServing: () => ipcRenderer.invoke('desktop:localServing'),
   localServe: () => ipcRenderer.invoke('desktop:localServe'),
   mintComputerCode: () => ipcRenderer.invoke('desktop:mintComputerCode'),
+  localComputers: () => ipcRenderer.invoke('desktop:localComputers'),
   joinNodes: (link) => ipcRenderer.invoke('desktop:joinNodes', link),
   machineId: () => ipcRenderer.invoke('desktop:machineId'),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),

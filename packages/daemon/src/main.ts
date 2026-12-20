@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, unwatchFile, watchFile } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { hostname } from 'node:os'
+import { hostname, networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import type { CredentialIpcMessage, DaemonNeedCredentialMessage, DaemonServersIpcMessage, Platform, UcHelloRequest } from '@boathouse/protocol'
 import { CHUNKED_TRANSFER } from '@boathouse/protocol'
@@ -12,7 +12,8 @@ import { machineId as readMachineId } from './machine-id.js'
 import { makeLinkOffer } from './linkoffer.js'
 import { createMesh, specsFrom, type ServerSpec } from './mesh.js'
 import { effectivePermission } from './permission.js'
-import { loadServers, mintCredential, serversFile, urlKey } from './servers.js'
+import { checkDevice, loadServers, mintCredential, serversFile, tokenKey, urlKey } from './servers.js'
+import { createStatusWriter } from './status.js'
 import { dataRoot, loadSettings } from './settings.js'
 import { createGuard, createSpawnRegistry, reapOrphans } from './spawnreg.js'
 import { createSupervisorHost } from './supervisor.js'
@@ -67,7 +68,7 @@ function standaloneSpecs(id: string): ServerSpec[] {
   }
   for (const e of loadServers(root)) {
     if (urlKey(e.url) === urlKey(serverUrl)) continue // the box's own server wins: it is home there
-    specs.push({ url: e.url, mint: () => mintCredential(e.url, e.deviceToken, id) })
+    specs.push(fileSpec(e, id))
   }
   return specs
 }
@@ -75,8 +76,24 @@ function standaloneSpecs(id: string): ServerSpec[] {
 /** A desktop-supervised daemon also serves servers listed in daemon-servers.json that the app did not send itself (entries the app handed over are in its own list already). */
 function extraSpecs(id: string, have: readonly ServerSpec[]): ServerSpec[] {
   const seen = new Set(have.map((s) => urlKey(s.url)))
-  return loadServers(root).filter((e) => e.source !== 'desktop' && !seen.has(urlKey(e.url))).map((e) => ({ url: e.url, mint: () => mintCredential(e.url, e.deviceToken, id) }))
+  return loadServers(root).filter((e) => e.source !== 'desktop' && !seen.has(urlKey(e.url))).map((e) => fileSpec(e, id))
 }
+
+/** A daemon-servers.json entry: minted with its device token; a re-join (new token, same address) reconnects with the new one. */
+const fileSpec = (e: { url: string; deviceToken: string }, id: string): ServerSpec => ({ url: e.url, key: tokenKey(e.deviceToken), mint: () => mintCredential(e.url, e.deviceToken, id) })
+
+/** A device token idles out after 30 days unused, and the daemon uses it only to mint: touch each one now and then so a computer that stays connected stays paired. */
+const TOUCH_TOKENS_MS = 12 * 3_600_000
+function touchTokens(): void {
+  for (const e of loadServers(root)) {
+    void checkDevice(e.url, e.deviceToken).then((r) => {
+      if (!r.ok && (r.status === 401 || r.status === 403)) log(`[${e.url}] the server no longer accepts this computer's device token (HTTP ${r.status}); join again with a new code: boathouse-daemon join ${e.url} <code>`)
+    })
+  }
+}
+
+/** Addresses of every interface: a change (Wi-Fi switch, Tailscale up/down, VPN) means sockets may be dead. */
+const netSignature = (): string => Object.entries(networkInterfaces()).flatMap(([n, a]) => (a ?? []).filter((x) => !x.internal).map((x) => `${n}=${x.address}`)).sort().join(',')
 
 /** Exit code the desktop reads as "a standalone daemon owns this computer: do not respawn". */
 const YIELD_EXIT = 4
@@ -89,6 +106,7 @@ async function main() {
     process.exit(YIELD_EXIT)
   }
   const me = claimDaemonState(root, process.pid, Date.now(), standalone && !supervised)
+  const status = createStatusWriter(root, { pid: me.pid, startedAt: me.startedAt, supervised, machineId: id })
   let ipcSpecs = first
   const withExtras = (l: readonly ServerSpec[]) => (supervised && !envCredential ? [...l, ...extraSpecs(id, l)] : [...l])
   const specs = standalone ? first : withExtras(first)
@@ -115,6 +133,7 @@ async function main() {
     machineId: id, hello, getSettings: () => loadSettings(root), audit, log, executor: { spawnGuard, supervisor: createSupervisorHost(root, reg, log), ...(existsSync(join(root, 'server.json')) ? { linkOffer: makeLinkOffer(root, serverUrl) } : {}) },
     debug: (m) => { if (process.env.BOATHOUSE_LOG_LEVEL?.toLowerCase() === 'debug') log(m) },
     ...(standalone ? {} : { needCredential: (url: string) => tellDesktop({ type: 'boathouse-daemon-need-credential', url }) }),
+    onStatus: (url, st) => status.set(url, st),
     onFatal: () => { process.exit(3) }, // env credential: nobody here can mint another
   })
   mesh.sync(specs)
@@ -127,7 +146,7 @@ async function main() {
   // The network may have changed (the app saw wake/online, or an operator sent SIGUSR2): reconnect now.
   onDesktopMessage((m) => { if ((m as { type?: string } | null)?.type === 'boathouse-daemon-nudge') mesh.nudge() })
   if (process.platform !== 'win32') process.on('SIGUSR2', () => mesh.nudge())
-  // A server joined with `pnpm daemon-join` or handed over by the desktop (file changed) or SIGHUP picks up without a restart.
+  // A server joined with `boathouse-daemon join` or handed over by the desktop (file changed) or SIGHUP picks up without a restart.
   const reload = () => { try { mesh.sync(standalone ? standaloneSpecs(id) : withExtras(ipcSpecs)) } catch (e) { log(`reload failed: ${(e as Error).message}`) } }
   const watching = standalone || (supervised && !envCredential)
   if (watching) {
@@ -135,16 +154,24 @@ async function main() {
     process.on('SIGHUP', reload)
   }
 
+  if (!envCredential) { setTimeout(touchTokens, 60_000).unref(); setInterval(touchTokens, TOUCH_TOKENS_MS).unref() }
+
   const quit = (why: string, code = 0) => {
     log(`exiting: ${why}`)
+    status.flush()
     if (watching) unwatchFile(serversFile(root))
     mesh.detachAll() // coding sessions run under their own supervisors and keep going for the next daemon; everything else stops
     void mesh.close()
     setTimeout(() => process.exit(code), 300).unref()
   }
   let lastTick = Date.now()
+  let net = netSignature()
   setInterval(() => {
     const now = Date.now()
+    // Woke from sleep (the timer was frozen) or the network changed: reconnect now rather than wait for a stalled socket to time out.
+    const nowNet = netSignature()
+    if (now - lastTick > 3 * STATE_CHECK_MS || nowNet !== net) { log(nowNet !== net ? 'network changed; reconnecting' : 'woke from sleep; reconnecting'); mesh.nudge() }
+    net = nowNet
     const why = exitReason({
       ownPid: process.pid, daemon: readDaemonState(root), supervised, supervisor: readSupervisor(root),
       startedAt: me.startedAt, inflight: mesh.inflight, now, lastTick,
