@@ -143,3 +143,6 @@ html[data-rail-hidden] { --rail-live-w: 0px !important; }
 
 /* A drag holding pointer capture (lib/dragShield.ts): guests would swallow the moves once the cursor crosses them. */
 html[data-dragging] webview, html[data-dragging] iframe { pointer-events: none !important; }
+
+/* a chat, session or tab window (lib/popScope.ts): the way back to the main window sits where the sidebar toggle does */
+.pop-dock { position: absolute; z-index: 8; top: calc(var(--top-rail-cy) - 14px); left: var(--rail-btn-x); -webkit-app-region: no-drag; }
