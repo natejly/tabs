@@ -237,3 +237,5 @@
 .rc-row { display: flex; justify-content: flex-end; gap: var(--s-2); }
 .rc-chip { max-width: 320px; }
 .rc-ref { font-family: var(--mono, ui-monospace, monospace); }
+.ct-sha { appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+.ct-sha:focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 2px; }
