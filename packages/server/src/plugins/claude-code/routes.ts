@@ -24,6 +24,7 @@ import { machineRoutes } from './routes.machines.js'
 import { outsideRoutes } from './outside.js'
 import { claudeRoutes } from './routes.claude.js'
 import { peerRoutes } from './routes.peers.js'
+import { prRoutes } from './routes.prs.js'
 import { codeAppRoutes } from './routes.mcpapps.js'
 
 export function codeRoutes(app: Hono, ctx: Ctx): void {
@@ -33,6 +34,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   peerRoutes(app, ctx) // very first: a session another server owns never reaches the handlers below
   machineRoutes(app, ctx) // then: its session guard must see a request before any handler
   viewRoutes(app, ctx) // before sessionRoutes: it wraps the session delete to close its terminals
+  prRoutes(app, ctx)
   sessionRoutes(app, ctx)
   ownerStartRoutes(app, ctx)
   startEnginesRoutes(app, ctx)
