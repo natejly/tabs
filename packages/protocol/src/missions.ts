@@ -5,9 +5,20 @@ export type StepStatus = 'pending' | 'running' | 'waiting_bot' | 'asking' | 'rev
 /** A typed value a step hands to the steps after it (P71). */
 export type StepReturnType = 'string' | 'number' | 'boolean'
 export const MISSION_RETURN_TYPES: StepReturnType[] = ['string', 'number', 'boolean']
-/** What a step does with tools: `ask` is the normal approval flow; `read_only` refuses every tool that is not read-only. */
-export type StepMode = 'ask' | 'read_only'
-export const MISSION_STEP_MODES: StepMode[] = ['ask', 'read_only']
+/**
+ * What a step does with tools (C9): `ask` is the normal approval flow; `read_only` refuses every tool that is not read-only;
+ * `auto_accept_edits` waives the card only for file edits inside the step's own workspace; `full_access` runs the step as under Skip permissions
+ * (same floors: send, payment, saved secrets). Only the owner sets the last two: a Bot's request waits for an owner card (`modeRequest`).
+ */
+export type StepMode = 'ask' | 'read_only' | 'auto_accept_edits' | 'full_access'
+export const MISSION_STEP_MODES: StepMode[] = ['ask', 'read_only', 'auto_accept_edits', 'full_access']
+/** The two modes a Bot may not set for itself. */
+export const ELEVATED_STEP_MODES: StepMode[] = ['auto_accept_edits', 'full_access']
+export const isElevatedMode = (m: unknown): m is 'auto_accept_edits' | 'full_access' => m === 'auto_accept_edits' || m === 'full_access'
+/** Copy for the two elevated modes: one place, so the card, the select and the Skip warning read the same. */
+export const STEP_MODE_LABEL: Record<StepMode, string> = { ask: 'Ask', read_only: 'Read only', auto_accept_edits: 'Auto-accept edits', full_access: 'Full access' }
+/** The existing Skip permissions warning, reused for Full access. */
+export const FULL_ACCESS_WARNING = 'Act on its own is on: do not ask before deleting or changing system settings; only sending as the owner, payments, force pushes/hard resets and saved secrets still need the owner.'
 export type StepEffect = 'send' | 'spend' | 'delete'
 
 export interface MissionStep {
@@ -30,8 +41,14 @@ export interface MissionStep {
   returns?: { name: string; type: StepReturnType }[]
   /** Directory the step works in, told to the Bot in its brief. */
   workspace?: string
-  /** Defaults to 'ask'. */
+  /** Defaults to 'ask'. `auto_accept_edits` and `full_access` are set only by the owner (a route or the plan card), never by a Bot. */
   mode?: StepMode
+  /** An elevated mode the lead asked for: it takes effect only when the owner grants it on the plan card (`mode` stays `ask` until then). */
+  modeRequest?: 'auto_accept_edits' | 'full_access'
+  /** Run the step on this linked computer (id or name from Your computers): its host tools are pinned there. */
+  environment?: string
+  /** An issue address: its title and body reach the step as untrusted text. */
+  issue?: string
   /** Needs no Bot: the step is done when this pull request is merged (polled). */
   waitMerged?: { url: string; /** 'merged' (default) waits for the merge; 'checks' is done once the checks settle (passed or failed), closed fails. */ until?: 'merged' | 'checks' }
   /** With `workspace` a git repository: the step works in its own new worktree off this ref (`worktree` records it once made). */

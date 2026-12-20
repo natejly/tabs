@@ -18,7 +18,7 @@ export const USAGE = `tabs: drive Tabs from a terminal.
   tabs thread ...               start, message, show and list coding sessions
   tabs project ...              list, add, rename and remove project folders
   tabs usage limits|tokens|cost   spend and quota as JSON
-  tabs workflow signal|signal-all|store ...   wake workflow waits, read and write the shared store (Labs)
+  tabs workflow list|show|run|answer|cancel|resume|logs|signal|signal-all|store ...   durable workflows: runs, questions, logs, the shared store (Labs)
   tabs doctor [--fix]           check this install; compact the database
   tabs trace summary            latency and failures of tool calls
   tabs theme list|set|show|clear  publish a theme and switch every window to it
