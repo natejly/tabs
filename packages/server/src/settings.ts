@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { seal } from './secrets.js'
@@ -76,6 +76,10 @@ const patchSchema = z
     liquidGlass: z.boolean(),
     glassOpacity: z.number().int().min(40).max(100),
     panelAnimation: z.number().int().min(0).max(400),
+    voiceStreaming: z.boolean(),
+    voiceDevice: z.enum(VOICE_DEVICES),
+    voiceIdleUnload: z.enum(VOICE_IDLE_UNLOADS),
+    voiceLanguage: z.string().refine((l) => VOICE_LANGUAGES.some(([id]) => id === l), 'Unknown language'),
     keepAwake: z.boolean(),
     warnBeforeQuit: z.boolean(),
     powerProfile: z.enum(['balanced', 'performance', 'battery']),
@@ -339,6 +343,10 @@ export class SettingsStore {
       liquidGlass: s.liquidGlass !== false,
       glassOpacity: Math.min(100, Math.max(40, Math.round(Number(s.glassOpacity) || DEFAULT_SETTINGS.glassOpacity))),
       panelAnimation: Number.isFinite(Number(s.panelAnimation)) && s.panelAnimation !== undefined ? Math.min(400, Math.max(0, Math.round(Number(s.panelAnimation)))) : DEFAULT_SETTINGS.panelAnimation,
+      voiceStreaming: s.voiceStreaming !== false,
+      voiceDevice: VOICE_DEVICES.find((v) => v === s.voiceDevice) ?? DEFAULT_SETTINGS.voiceDevice,
+      voiceIdleUnload: VOICE_IDLE_UNLOADS.find((v) => v === s.voiceIdleUnload) ?? DEFAULT_SETTINGS.voiceIdleUnload,
+      voiceLanguage: VOICE_LANGUAGES.find(([id]) => id === s.voiceLanguage)?.[0] ?? DEFAULT_SETTINGS.voiceLanguage,
       keepAwake: s.keepAwake !== false,
       warnBeforeQuit: s.warnBeforeQuit !== false,
       powerProfile: s.powerProfile === 'battery' || s.powerProfile === 'performance' ? s.powerProfile : 'balanced',

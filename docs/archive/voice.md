@@ -44,3 +44,12 @@ Meetings still needs speech to text and the microphone.
 - Plugin id `voice` is gone. A stored `disabledPlugins: ['voice']` or a Bot's plugin list naming `voice` is ignored; the agents plugin drops unknown plugin ids on boot. The transcription plugin has id `transcription`. The chosen local whisper model is still kept under the `voice.whisperModel` key.
 - Usage ledger: old rows with source `voice`, `voice-end`, `tts` and `realtime` still read and keep their `voice` feature label. `stt` is still written by Meetings.
 - The old Settings page id `voice` still resolves (to Shortcuts), so stored selections and phone links keep working.
+
+## Restored in part (2026-12-20, parity package P123)
+
+Dictation is back, built fresh on the transcription plugin rather than restored file by file:
+
+- Server: `plugins/voice/` (plugin id `voice`, no Bot tools) serves `GET /api/voice` and `POST /api/voice/transcribe`. Speech to text, the local whisper models and their routes stay in `plugins/transcription/`. `voice` is no longer stripped from stored plugin lists.
+- Desktop: a mic button and `⌘D` / `⌘⇧D` (Ctrl+D elsewhere) in the chat composer, the coding session composer and the Sessions start box; `Esc` discards; rolling partial words while recording on a local model. Words land at the caret and are never sent.
+- Settings > Voice: Transcribe with, Language, Streaming transcription, Speech models (language filter, Download, Use model, Use existing, Delete or Unlink), GPU or CPU, idle unload and Unload now. Server settings `voiceStreaming`, `voiceDevice`, `voiceIdleUnload`, `voiceLanguage`.
+- Still archived (P124, P125): Apple on-device speech, Dictate anywhere, instant commands, Talk mode, spoken replies, the wake phrase, iOS voice.

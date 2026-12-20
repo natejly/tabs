@@ -4,7 +4,7 @@ import { prefetchChat } from '../lib/chatCache'
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { RailResizer } from './RailResizer'
 import { hasFiles } from '../lib/drop'
-import { stashDrop } from '../lib/railDrop'
+import { hasFolder, stashDrop } from '../lib/railDrop'
 import { FOOTER_LINKS, useFooterHidden, setFooterHidden, type FooterLinkId } from '../lib/railFooter'
 import { tabKindOf } from '../lib/tabKinds'
 import { openItem } from '../lib/stage'
@@ -33,6 +33,7 @@ import { DuoIcon, Icon } from './icons'
 import { NewCrew } from './NewCrew'
 import { PluginPanels } from './PluginSurfaces'
 import { appKey } from '../lib/inEditor'
+import { sidebarFolderDrop } from '../lib/sidebarFolderDrop'
 import { movePin, pinItemId, pinLabel, removePin, renamePin, siteHue, titleCount, usePinnedSites, type PinnedSite } from '../lib/pinnedSites'
 import { askPinned, openPinned, pinTab, sendPinned, strayPinTab } from '../lib/pinnedActions'
 import { lastBotId, unloadSite, useWorkspaceState } from '../lib/pinnedWorkspace'
@@ -78,7 +79,7 @@ function Tile({ label, description, tip = label, active, className = '', style, 
         onDragEnd={drag?.end}
         onDragOver={(drag || onFiles) ? ((e) => { if (onFiles && hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setFileOver(true) } else drag?.over(e, e.currentTarget) }) : undefined}
         onDragLeave={onFiles ? (() => setFileOver(false)) : undefined}
-        onDrop={(drag || onFiles) ? ((e) => { setFileOver(false); const fs = Array.from(e.dataTransfer.files); if (onFiles && hasFiles(e.dataTransfer) && fs.length) { e.preventDefault(); e.stopPropagation(); onFiles(fs) } else drag?.drop(e, e.currentTarget) }) : undefined}
+        onDrop={(drag || onFiles) ? ((e) => { setFileOver(false); const fs = Array.from(e.dataTransfer.files); if (onFiles && hasFiles(e.dataTransfer) && fs.length && !hasFolder(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); onFiles(fs) } else drag?.drop(e, e.currentTarget) }) : undefined}
       >
         {asRow ? <>
           <span className="rail-row-av">{children}</span>
@@ -498,7 +499,7 @@ export function Sidebar() {
   const footer = footerAll.filter((l) => !footerHidden.includes(l.id))
   const shownPins = model.pinned.length > 0 || !!dragId
   return (
-    <nav className="rail" aria-label="Main">
+    <nav className="rail" aria-label="Main" {...sidebarFolderDrop({ botId: selectedId ?? agents[0]?.id, open: (b) => { select(b); navigate('chat') }, say })}>
       <RailResizer />
       {glass && (
         <div className="rail-glass-head">

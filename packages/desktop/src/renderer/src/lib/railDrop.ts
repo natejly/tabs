@@ -6,3 +6,6 @@ export function takeDrop(id: string): File[] | null {
   stash.delete(id)
   return f?.length ? f : null
 }
+
+/** A drop that carries a folder: the sidebar's folder drop (lib/sidebarFolderDrop.ts) owns it, so a row leaves it to bubble. */
+export const hasFolder = (dt: DataTransfer): boolean => Array.from(dt.items ?? []).some((it) => it.webkitGetAsEntry?.()?.isDirectory)
