@@ -27,7 +27,7 @@ interface Config {
   id: 'main'; repoId?: string; enabled: boolean; mode: Mode; intervalHours: number; keep: number; kdf?: Kdf
   targets: { local: { path: string }; external?: { volume: string }; cloud?: { path: string } }
 }
-interface Run { at: number; status: 'ok' | 'skipped' | 'error'; message?: string; snapshot?: string; files?: number; newObjects?: number; /** Last time every object of a snapshot was checked (the rest of the time only what a run wrote). */ fullAt?: number }
+interface Run { skipped?: number; at: number; status: 'ok' | 'skipped' | 'error'; message?: string; snapshot?: string; files?: number; newObjects?: number; /** Last time every object of a snapshot was checked (the rest of the time only what a run wrote). */ fullAt?: number }
 const FULL_VERIFY_MS = 24 * 3600_000
 interface Runs { id: 'runs'; at: number; targets: Partial<Record<TargetId, Run>> }
 
@@ -47,6 +47,13 @@ const repoIdOf = (ctx: Ctx): string => {
   const repoId = crypto.randomBytes(8).toString('hex')
   store(ctx).put({ ...c, repoId })
   return repoId
+}
+/** Backups are on but none has succeeded for twice the interval (or none ever did after trying). */
+export function backupStale(ctx: Ctx, now = Date.now()): boolean {
+  const c = config(ctx), r = runs(ctx)
+  if (!c.enabled || !r.at) return false
+  const ok = Math.max(0, ...Object.values(r.targets).filter((x) => x?.status === 'ok').map((x) => x!.at))
+  return !ok || now - ok > 2 * c.intervalHours * 3600_000
 }
 const runs = (ctx: Ctx): Runs => (store(ctx).get('runs') as Runs | undefined) ?? { id: 'runs', at: 0, targets: {} }
 
@@ -101,7 +108,7 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
         if (v.ok) prune(repo, key, c.keep)
         else quarantine(repo, res.snapshot, v.errors)
         const fullAt = v.ok && full ? at : lastFull
-        r.targets[t] = v.ok ? { at, status: 'ok', snapshot: res.snapshot, files: res.files, newObjects: res.newObjects, ...(fullAt ? { fullAt } : {}) } : { at, status: 'error', message: `Verify failed for ${v.errors.length} file(s)`, snapshot: res.snapshot, ...(fullAt ? { fullAt } : {}) }
+        r.targets[t] = v.ok ? { at, status: 'ok', snapshot: res.snapshot, files: res.files, ...(res.skipped.length ? { skipped: res.skipped.length } : {}), newObjects: res.newObjects, ...(fullAt ? { fullAt } : {}) } : { at, status: 'error', message: `Verify failed for ${v.errors.length} file(s)`, snapshot: res.snapshot, ...(fullAt ? { fullAt } : {}) }
       } catch (e) { r.targets[t] = { at, status: 'error', message: redact(errMsg(e)) } }
     }
   } finally {
