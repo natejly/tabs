@@ -552,7 +552,7 @@ export interface Agent {
   codingEngine?: CodeEngineId
   /** The model this Bot's coding sessions use when the start names none: one the coding engine's own CLI lists. Missing = the engine's default (a chat `model` is only a fallback). */
   codingModel?: string
-  /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
+  /** Skip permissions: every turn source (owner, routine, heartbeat, task, Bot-to-Bot) auto-approves gated tools and browser camera/microphone/location prompts; only the hard floors and blocked surfaces still ask or refuse. Cleared by a new chat and on server start. */
   skipPermissions?: boolean
   /** This chat's permission step as an Autonomy level (`chatStepPatch`); overrides the global level for this chat only. Cleared by a new chat. */
   autonomy?: Autonomy
@@ -1900,7 +1900,8 @@ export type PermKind = 'mic' | 'notifications' | 'files'
 export type PermState = 'granted' | 'denied' | 'unknown'
 export type PermsStatus = Record<PermKind, PermState>
 /** What a pop-out window needs to know about its item (the main process re-validates it). */
-export interface PopOutItem { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'ui'; id: string; title: string; version?: number; kind?: string }
+/** `chat`: `id` is the Bot. `code`: `id` is the session, `kind` its Bot. `web`: `id` is the tab ref, `kind` its Bot. The other types are viewers. */
+export interface PopOutItem { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'ui' | 'chat' | 'code' | 'web'; id: string; title: string; version?: number; kind?: string }
 export type DownloadState = 'progress' | 'done' | 'failed' | 'cancelled' | 'deleted'
 /** One row of the owner's Downloads popover. No path: main keeps it. */
 export interface DownloadRow {
