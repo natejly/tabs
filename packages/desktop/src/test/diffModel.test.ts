@@ -39,3 +39,11 @@ test('isTestFile, patchHash and matchLines', () => {
   assert.deepEqual(matchLines([{ text: 'Foo' }, { text: 'bar' }, { text: 'foobar' }], 'FOO'), [0, 2])
   assert.deepEqual(matchLines([{ text: 'x' }], ''), [])
 })
+
+import { shaOfUrl, SHA } from '../renderer/src/plugins/claude-code/tab/diffNav'
+test('a commit sha is read from a bare id or a forge commit URL, nothing else', () => {
+  assert.equal(shaOfUrl('https://github.com/a/b/commit/ABCDEF1234567'), 'abcdef1234567')
+  assert.equal(shaOfUrl('https://gitlab.com/a/b/-/commit/abcdef1?x=1'), 'abcdef1')
+  assert.equal(shaOfUrl('https://example.com/commit/xyz'), undefined)
+  assert.ok(SHA.test('abcdef1') && !SHA.test('abcdef') && !SHA.test('ABCDEF1'))
+})

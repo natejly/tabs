@@ -287,7 +287,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     // No recorded base: the working tree against HEAD still reads, so the view is never a dead 409.
     const use = scope === 'branch' && !base ? 'worktree' : scope
     const ctxN = q.u !== undefined && /^\d{1,4}$/.test(q.u) ? Number(q.u) : undefined
-    try { return c.json({ base: use === 'worktree' ? 'HEAD' : q.base ?? s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(other ? gitOf(ctx, s) : s.cwd, base ?? 'HEAD', { scope: use, ignoreWs: q.w === '1', context: ctxN }) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
+    try { return c.json({ base: use === 'worktree' ? 'HEAD' : q.base ?? s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(other ? gitOf(ctx, s) : s.cwd, base ?? 'HEAD', { scope: use, ignoreWs: q.w === '1', context: ctxN, only: q.file }) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
   })
   // Branches the Diff view can compare against (local and remote), newest first.
   app.get('/api/claude-code/sessions/:id/refs', async (c) => {
