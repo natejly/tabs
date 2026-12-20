@@ -101,10 +101,6 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const unresponsive = running && /^Not responding/.test(s.step ?? '')
   const [caret, setCaret] = useState(0)
   const [refs, setRefs] = useState<string[]>([])
-  const [mods, setMods] = useState<CodeMentionModel[]>([]) // the @ list's third group: models, to steer delegation
-  const [pickedModels, setPickedModels] = useState<string[]>([])
-  const [prs, setPrs] = useState<CodeMentionPr[] | null>(null) // the # list
-  const [pickedPrs, setPickedPrs] = useState<number[]>([])
   const [files, setFiles] = useState<string[] | null>(null)
   const [pick, setPick] = useState(0)
   const [hush, setHush] = useState(false)
@@ -228,7 +224,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     return onSend(typed, false) // the engine's own command or a skill: `/<name> args` as the message
   }
   /** ⌘⌥↵ (or ⌘↵ while idle): after the message is accepted, open the start box on this session's project, engine and model for the next one. */
-  const openNext = () => { primeStartBox({ repoId: s.repoId, engine: s.engine, botId: s.agentId, ...(s.model ? { model: s.model } : {}) }); requestCodeComposer(s.agentId) }
+  const openNext = () => { primeStartBox({ repoId: s.repoId, engine: s.engine ?? 'claude-code', botId: s.agentId, ...(s.model ? { model: s.model } : {}) }); requestCodeComposer(s.agentId) }
   const go = async (steer0: boolean, next = false) => {
     setEditing(null)
     const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues

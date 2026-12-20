@@ -4,7 +4,7 @@ import { EmptyState, Spinner } from '../../../ui'
 import { tabApi } from './api'
 import { buildGroups, buildTimeline } from './timeline'
 import { reportedModels } from './model'
-import { findAgent } from './subagentTab'
+import { findAgent } from './subagentRef'
 import { AgentAvatar, SubagentModel } from './WorkRows'
 import { Rows } from './Transcript'
 

@@ -9,7 +9,7 @@ import { codeApi } from '../api'
 import { secondaryViews } from './index'
 import { viewAllowed } from './claude'
 import { parseFileRef } from './fileTab'
-import { parseSubRef } from './subagentTab'
+import { parseSubRef } from './subagentRef'
 
 const SubagentTab = lazy(() => import('./SubagentTab').then((m) => ({ default: m.SubagentTab })))
 const FilePane = lazy(() => import('./Files').then((m) => ({ default: m.PreviewPane })))

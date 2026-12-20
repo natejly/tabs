@@ -18,11 +18,11 @@ test('session box: mod+Enter sends and opens next only when idle; mod+Alt+Enter 
   assert.equal(sessionVariant(k({ metaKey: true, altKey: true }), true, true), 'next')
 })
 test('shift-click toggles extras and never adds the primary', () => {
-  const p = { engine: 'a', model: 'm1' }
+  const p = { engine: 'claude-code', model: 'm1' }
   assert.deepEqual(toggleExtra([], p, p), [])
-  const one = toggleExtra([], p, { engine: 'b', model: 'm2' })
+  const one = toggleExtra([], p, { engine: 'codex', model: 'm2' })
   assert.equal(one.length, 1)
-  assert.deepEqual(toggleExtra(one, p, { engine: 'b', model: 'm2' }), [])
+  assert.deepEqual(toggleExtra(one, p, { engine: 'codex', model: 'm2' }), [])
 })
 test('group name is the first line, cut', () => {
   assert.equal(groupName('fix it\nmore'), 'fix it')
