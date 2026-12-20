@@ -217,6 +217,10 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('usage.cap-total', 'Daily limit, all Bots', 'models', { key: 'budget.dailyUsdTotal', kw: ['daily cap', 'limit', 'budget'], was: ['All Bots (USD)', 'Spending caps'] }),
   e('usage.cap-provider', 'Per provider caps', 'advanced/tuning', { tier: 'dev', key: 'budget.perProvider' }),
   e('usage.cap-feature', 'Per feature caps', 'advanced/tuning', { tier: 'dev', key: 'budget.perFeature' }),
+  e('usage.model-prices', 'Model prices', 'models', { cond: true, key: 'usageConfig.priceOverrides', kw: ['price', 'cost', 'per million', 'set price', 'unpriced', 'override'] }),
+  e('usage.model-aliases', 'Model aliases', 'models', { cond: true, key: 'usageConfig.aliases', kw: ['alias', 'map', 'merge', 'rename model'] }),
+  e('usage.model-filter', 'Model filter', 'models', { cond: true, key: 'usageConfig.filter', kw: ['include', 'exclude', 'hide model', 'filter'] }),
+  e('usage.retention', 'Usage history kept', 'models', { cond: true, key: 'usageConfig.retentionDays', kw: ['retention', 'days', 'history', 'forever', 'unlimited'] }),
   e('usage.hard-stop', 'Stop at the limit', 'models', { key: 'budget.hardStop', kw: ['hard stop'], was: ['Stop calls at the limit'] }),
 
   // Health (System)
