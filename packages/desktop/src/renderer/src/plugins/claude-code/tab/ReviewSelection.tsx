@@ -5,7 +5,7 @@ import { errText } from '../../../api'
 import { useApp } from '../../../context'
 import { on } from '../../../lib/bus'
 import { Button } from '../../../ui'
-import { askSideChat } from './sideChat'
+import { askSideChat } from './askSideChat'
 import { addReview, lineAt, MarksContext, useReviews, REVIEW_TEXT_MAX, type ReviewItem } from './reviewComments'
 import { t } from '../../../../../shared/i18n'
 

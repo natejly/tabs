@@ -10,6 +10,7 @@ import { useCodeConfig } from '../coding/hooks'
 import { schemaPatch } from '../SchemaSettings'
 import { codeMcpApi, formOf, type AgentSignIn, type Found, type McpForm, type McpRow, type Vars } from './api'
 import { t } from '../../../../shared/i18n'
+import { t as tr } from '../../../../shared/i18n'
 
 type Data = Awaited<ReturnType<typeof codeMcpApi.list>>
 const sub = (r: McpRow): string => (r.type === 'stdio' ? [r.command, ...(r.args ?? [])].join(' ') : r.url ?? '')
@@ -129,13 +130,13 @@ function ThreadSwitches() {
   return (
     <div className="stack gap">
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <Select label={t('Coding session')} value={sid} placeholder={t('Choose a session')} options={list.map((s) => ({ value: s.id, label: s.label }))} onChange={setSid} />
+      <Select label={tr('Coding session')} value={sid} placeholder={tr('Choose a session')} options={list.map((s) => ({ value: s.id, label: s.label }))} onChange={setSid} />
       {t && t.servers.map((s) => (
-        <SettingRow key={s.id} label={s.name} desc={s.approved ? (s.own ? t('On for this project') : t('Off unless switched on here')) : t('Not approved yet')}>
-          <Select label={`${s.name} in this session`} value={s.on === null ? 'follow' : s.on ? 'on' : 'off'} options={[{ value: 'follow', label: t('Follow its setting') }, { value: 'on', label: t('On') }, { value: 'off', label: t('Off') }]} disabled={!s.approved} onChange={(v) => void patch({ servers: { [s.id]: v === 'follow' ? null : v === 'on' } })} />
+        <SettingRow key={s.id} label={s.name} desc={s.approved ? (s.own ? tr('On for this project') : tr('Off unless switched on here')) : tr('Not approved yet')}>
+          <Select label={`${s.name} in this session`} value={s.on === null ? 'follow' : s.on ? 'on' : 'off'} options={[{ value: 'follow', label: tr('Follow its setting') }, { value: 'on', label: tr('On') }, { value: 'off', label: tr('Off') }]} disabled={!s.approved} onChange={(v) => void patch({ servers: { [s.id]: v === 'follow' ? null : v === 'on' } })} />
         </SettingRow>
       ))}
-      {t && skills.length > 0 && <Field label={t('Skills this session can use')}>
+      {t && skills.length > 0 && <Field label={tr('Skills this session can use')}>
         <div className="stack">{skills.map((k) => <Checkbox key={k} checked={t.skills[k] !== false} label={k} onChange={(v) => void patch({ skills: { [k]: v ? null : false } })} />)}</div>
       </Field>}
     </div>
