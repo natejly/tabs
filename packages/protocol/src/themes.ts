@@ -54,16 +54,22 @@ export const STAGE: Readonly<Record<string, readonly [string, string, string, st
 export const BAD_FG: Readonly<Record<string, string>> = { dark: '#0b0d18', light: '#ffffff', midnight: '#0b0d18', ...Object.fromEntries(THEMES.filter((t) => !['dark', 'light', 'midnight'].includes(t.id)).map((t) => [t.id, contrast('#ffffff', t.t.bad) >= 4.5 ? '#ffffff' : '#0b0d18'])) }
 export const THEME_IDS = THEMES.map((t) => t.id) as [string, ...string[]]
 export type ThemeId = string
+/** A custom theme's id (customThemes.ts): `custom-` plus a slug. Never a built-in id. */
+export const isCustomThemeId = (id: unknown): id is string => typeof id === 'string' && id.length <= 48 && /^custom-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)
 /** The stored theme setting: a theme, or 'system' (follow the OS light/dark; resolved on the desktop, never stored as Light or Dark). */
 export const THEME_SETTINGS = [...THEME_IDS, 'system'] as [string, ...string[]]
 export type ThemeSetting = string
-export const themeById = (id: string): ThemeDef => THEMES.find((t) => t.id === id) ?? THEMES[0]
+/** The owner's custom themes (customThemes.ts), registered by whoever loads settings so every lookup below sees them. Built-ins always win an id clash. */
+let custom: readonly ThemeDef[] = []
+export const registerCustomThemes = (defs: readonly ThemeDef[]): void => { custom = defs }
+export const customThemeDefs = (): readonly ThemeDef[] => custom
+export const themeById = (id: string): ThemeDef => THEMES.find((t) => t.id === id) ?? custom.find((t) => t.id === id) ?? THEMES[0]
 /** Ids that were once valid theme settings but are gone: none now (the trimmed set of b6f7b575e is restored), so an old client's whole-object PUT never needs coercing. */
 export const REMOVED_THEMES: string[] = []
 /** A stored theme setting (any era) -> a theme id: a known id stays, 'system' -> the OS appearance (`osDark`), unknown -> dark. */
 export function migrateTheme(stored: unknown, osDark: boolean): ThemeId {
   if (stored === 'system') return osDark ? 'dark' : 'light'
-  return typeof stored === 'string' && THEMES.some((t) => t.id === stored) ? stored : 'dark'
+  return typeof stored === 'string' && (THEMES.some((t) => t.id === stored) || isCustomThemeId(stored)) ? stored : 'dark'
 }
 /** A theme with its light and dark halves (T3's picker pairs them): either half may be missing (Midnight and Nord are dark only). */
 export interface ThemeFamily { id: string; label: string; light?: string; dark?: string }
@@ -88,7 +94,7 @@ interface PairSettings { theme: string; themeLight?: string; themeDark?: string 
 export const themeMode = (theme: string): ThemeMode => (theme === 'system' ? 'system' : themeById(theme).base)
 /** The theme id to paint: an exact theme, or for 'system' the light or dark pick that matches the OS. */
 export function resolveTheme(s: PairSettings, osDark: boolean): string {
-  const lit = (id: string | undefined, base: 'light' | 'dark', fb: string): string => (id && THEMES.some((t) => t.id === id && t.base === base) ? id : fb)
+  const lit = (id: string | undefined, base: 'light' | 'dark', fb: string): string => (id && [...THEMES, ...custom].some((t) => t.id === id && t.base === base) ? id : fb)
   return s.theme === 'system' ? (osDark ? lit(s.themeDark, 'dark', 'dark') : lit(s.themeLight, 'light', 'light')) : themeById(s.theme).id
 }
 /** Settings patch for choosing a mode: System follows the OS; Light and Dark switch to that half's theme. */
