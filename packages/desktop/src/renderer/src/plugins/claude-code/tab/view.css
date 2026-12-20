@@ -29,6 +29,7 @@
 .fv-preview > .fr-code { border-top: 0; }
 .fv-dirty { color: var(--text-3); }
 .fv-edit { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; resize: none; border: 0; outline: 0; padding: var(--s-2) var(--s-3); background: var(--bg); color: var(--text); font: 12px/1.5 var(--mono); tab-size: 2; white-space: pre; overflow: auto; }
+.fv-edit[data-wrap] { white-space: pre-wrap; overflow-wrap: anywhere; }
 .fv-edit:focus-visible { box-shadow: inset 0 0 0 2px var(--ui-focus); }
 /* Narrow: one pane at a time, the tree until a file is picked, then the file with a Files button back. */
 @container (max-width: 560px) {
@@ -57,6 +58,25 @@
 .fd-line { min-width: 0; white-space: pre; }
 .fd-line mark { background: transparent; color: var(--text); font-weight: 700; text-decoration: underline; }
 .fd-none, .fd-foot { padding: var(--s-2); }
+
+/* File viewers: wrap, line hit, media, markdown, notebook (FileViews.tsx) */
+.fr-code { position: relative; }
+.fr-code[data-wrap] .fr-src { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.fr-code[data-wrap] .fr-gutter { display: none; }
+.fr-hit { position: absolute; left: 0; right: 0; height: 1.5em; background: var(--accent-soft, var(--surface-hover)); pointer-events: none; opacity: 0.6; }
+.fv-tools { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1); padding: var(--s-1) var(--s-3); border-bottom: 1px solid var(--border); }
+.fv-image { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.fv-canvas { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; padding: var(--s-3); background: var(--surface); }
+.fv-media { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: var(--s-3); background: var(--surface); }
+.fv-video { max-width: 100%; max-height: 100%; }
+.fv-md { flex: 1; min-height: 0; overflow: auto; padding: var(--s-2) var(--s-3); }
+.fv-nb { flex: 1; min-height: 0; overflow: auto; }
+.fv-nb-cell { display: grid; grid-template-columns: 4ch 1fr; gap: var(--s-1) var(--s-2); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); }
+.fv-nb-cell > :not(.fv-nb-n) { grid-column: 2; min-width: 0; }
+.fv-nb-n { grid-column: 1; grid-row: 1; color: var(--text-3); font: 12px/1.5 var(--mono); }
+.fv-nb-src, .fv-nb-out { margin: 0; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fv-nb-out { color: var(--text-2); }
+.fv-nb-img { max-width: 100%; }
 
 .fv-search { flex: none; padding: var(--s-1) var(--s-2); border-bottom: 1px solid var(--border); }
 .fv-search .ui-input { width: 100%; box-sizing: border-box; }

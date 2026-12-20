@@ -1,6 +1,6 @@
 import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, themeById, type Settings, type ThemeDef } from '@boathouse/protocol'
 
-type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth'>
+type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity'>
 
 const SYS = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif"
 const INTER = `'Inter', ${SYS}` // the stylesheet's default --font (bundled variable woff2)
@@ -58,10 +58,20 @@ export function themeAttrs(theme: Settings['theme']): { theme: 'dark' | 'light';
   return { theme: def.base, id: def.id }
 }
 
+/** Liquid Glass on <html>: the `glass` class and --glass-p (40..100). Kept out of appearanceVars so the default look emits only theme tokens. A picked Tabs accent swatch also wins over the system colour. */
+export function glassVars(s: Partial<Pick<Settings, 'liquidGlass' | 'glassOpacity' | 'accent'>>): { on: boolean; vars: Record<string, string> } {
+  if (s.liquidGlass === false) return { on: false, vars: {} }
+  const p = Math.min(100, Math.max(40, Math.round(Number(s.glassOpacity) || 80)))
+  const vars: Record<string, string> = { '--glass-p': String(p) }
+  if (s.accent && s.accent !== 'default' && ACCENTS[s.accent]) { vars['--glass-accent'] = ACCENTS[s.accent].l[0]; vars['--glass-on-accent'] = WHITE }
+  return { on: true, vars }
+}
+
 const CACHE = 'boathouse.look'
 let applied: string[] = []
-function paint(attrs: { theme: string; id: string }, vars: Record<string, string>): void {
+function paint(attrs: { theme: string; id: string }, vars: Record<string, string>, glass?: { on: boolean; vars: Record<string, string> }): void {
   const root = document.documentElement
+  if (glass) { vars = { ...vars, ...glass.vars }; root.classList.toggle('glass', glass.on) }
   root.dataset.theme = attrs.theme
   root.dataset.themeId = attrs.id
   for (const k of applied) if (!(k in vars)) root.style.removeProperty(k)
@@ -73,14 +83,15 @@ function paint(attrs: { theme: string; id: string }, vars: Record<string, string
 export function applyLook(look: Partial<Look> & { theme?: Settings['theme'] }): void {
   const attrs = themeAttrs(look.theme ?? 'dark')
   const vars = appearanceVars(look, themeById(attrs.id))
-  paint(attrs, vars)
-  try { localStorage.setItem(CACHE, JSON.stringify({ attrs, vars })) } catch { /* no storage */ }
+  const glass = glassVars(look)
+  paint(attrs, vars, glass)
+  try { localStorage.setItem(CACHE, JSON.stringify({ attrs, vars, glass })) } catch { /* no storage */ }
 }
 
 /** Run before React renders: replays the last applied look (no flash of default theme/accent on relaunch). */
 export function prepaint(): void {
   try {
-    const c = JSON.parse(localStorage.getItem(CACHE) ?? 'null') as { attrs: { theme: string; id: string }; vars: Record<string, string> } | null
-    if (c?.attrs?.id && c.vars) paint(c.attrs, c.vars)
+    const c = JSON.parse(localStorage.getItem(CACHE) ?? 'null') as { attrs: { theme: string; id: string }; vars: Record<string, string>; glass?: { on: boolean; vars: Record<string, string> } } | null
+    if (c?.attrs?.id && c.vars) paint(c.attrs, c.vars, c.glass ?? glassVars({})) // a cache from before Liquid Glass gets the default (on)
   } catch { /* no storage or corrupt: stylesheet defaults */ }
 }

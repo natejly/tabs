@@ -191,6 +191,14 @@ function Appearance({ save }: { save: Save }) {
       <SettingRow setting="appearance.theme" label="Theme">
         <Segmented<string> label="Theme" value={settings.theme} options={(['light', 'dark', 'midnight'] as const).map((id) => ({ value: id, label: themeById(id).label }))} onChange={(v) => void save({ theme: v as SettingsT['theme'] })} />
       </SettingRow>
+      <SettingRow setting="appearance.liquid-glass" label="Liquid Glass" desc="Frosted, reflective surfaces like Messages on macOS 27.">
+        <Switch checked={settings.liquidGlass !== false} label="Liquid Glass" onChange={(v) => void save({ liquidGlass: v })} />
+      </SettingRow>
+      {settings.liquidGlass !== false && (
+        <SettingRow setting="appearance.glass-opacity" label="Glass opacity" desc="How see-through the glass is. Lower shows more of the desktop.">
+          <span className="g-opacity"><input type="range" min={40} max={100} step={5} value={settings.glassOpacity ?? 80} aria-label="Glass opacity" onChange={(e) => void save({ glassOpacity: Number(e.target.value) })} /><span aria-hidden>{settings.glassOpacity ?? 80}</span></span>
+        </SettingRow>
+      )}
       <SettingRow setting="appearance.panel-side" label="Panel side" desc="Where the ⌘I tabs sit: on the left of the chat, or on the right.">
         <Segmented label="Panel side" value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} onChange={(v) => void save({ stageSide: v })} />
       </SettingRow>
@@ -235,9 +243,17 @@ function Appearance({ save }: { save: Save }) {
 function Webhooks({ save }: { save: Save }) {
   const { settings, devMode } = useApp()
   return (
+    <>
     <SettingRow setting="health.webhooks" label="Let other apps start routines" desc={devMode ? 'Lets a routine be started by a web link (webhook).' : 'Lets another app start a routine by opening a private link.'}>
       <Switch checked={settings.allowWebhooks !== false} label="Let other apps start routines" onChange={(v) => void save({ allowWebhooks: v })} />
     </SettingRow>
+    <SettingRow setting="health.gate-scripts" label="Gate scripts on routines" desc="Lets a routine run a shell command before each timed run and skip the run when it fails. Off by default: the command runs on this computer.">
+      <Switch checked={settings.routineGateScripts === true} label="Gate scripts on routines" onChange={(v) => void save({ routineGateScripts: v })} />
+    </SettingRow>
+    <SettingRow setting="health.agent-schedules" label="Let coding agents schedule tasks" desc="Lets a coding session's agent create, list, run and delete scheduled tasks. Off by default: the tasks run unattended later.">
+      <Switch checked={settings.agentSchedules === true} label="Let coding agents schedule tasks" onChange={(v) => void save({ agentSchedules: v })} />
+    </SettingRow>
+    </>
   )
 }
 
