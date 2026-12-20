@@ -120,6 +120,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('voice.models', 'Speech models', 'voice', { scope: 'mac', kw: ['whisper', 'download', 'use existing', 'handy', 'hugging face', 'local model', 'language', 'filter', 'link', 'file'] }),
   e('voice.device', 'Run speech recognition on', 'voice', { key: 'voiceDevice', kw: ['gpu', 'cpu', 'auto', 'metal', 'hardware', 'recognition', 'whisper'] }),
   e('voice.idle-unload', 'Unload the speech model when idle', 'voice', { key: 'voiceIdleUnload', kw: ['memory', 'ram', 'idle', 'timeout', 'never', 'immediately', 'unload now', 'free'] }),
+  e('voice.live', 'Live call transcription (unverified)', 'voice', { key: 'voiceLive', kw: ['realtime', 'socket', 'openai', 'gpt-live-transcribe', 'call', 'talk', 'phone', 'apple', 'on-device', 'unverified'] }),
   e('voice.streaming', 'Streaming transcription', 'voice', { key: 'voiceStreaming', kw: ['live', 'partial', 'while recording', 'dictation', 'interim', 'recognition'] }),
   e('voice.apple-locale', 'Apple speech language', 'voice', { scope: 'mac', cond: true, kw: ['apple', 'on-device', 'speechanalyzer', 'language', 'locale', 'download', 'prepare', 'dictation', 'macos 26'] }),
   e('voice.restart-audio', 'Restart the audio service', 'voice', { scope: 'mac', cond: true, kw: ['microphone', 'mic', 'stuck', 'no sound', 'audio', 'chromium', 'reset', 'silent'] }),

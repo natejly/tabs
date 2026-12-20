@@ -1,4 +1,4 @@
-import { test, expect } from '../fixtures'
+import { test, expect, shownChat } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -36,7 +36,7 @@ test('modal-like surfaces are opaque and share one scrim', async ({ page, theme 
   await esc()
   // composer: slash popup, model picker
   await bot.click()
-  const ta = page.locator('.composer textarea').first()
+  const ta = shownChat(page).box.first()
   await ta.fill('/')
   await surface(page, 'slash-pop', '.slash-list', theme)
   await ta.fill('')

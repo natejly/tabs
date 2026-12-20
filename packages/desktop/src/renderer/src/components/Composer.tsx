@@ -202,6 +202,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const viewActive = useViewActive()
   active.current = viewActive // a kept-alive chat that is hidden takes no focus, prefill or drops
   useEffect(() => { if (active.current) area.current?.focus() }, [agentId, viewActive])
+  useEffect(() => { if (!viewActive) setAttachMenu(null) }, [viewActive])
   useEffect(() => { setIdx(0); setClosed(false) }, [text])
 
   // Slash commands: popup while typing "/name" (no space yet); unknown names fall through to a plain message on a second Enter.
@@ -587,7 +588,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
           {surfaceError(error, devMode)}
         </Banner>
       )}
-      {popup && (
+      {popup && viewActive && ( // a kept-alive chat that is hidden keeps its text, not a popup (its anchor is display:none, so it would paint at 0,0)
         <Popover anchor={formRef} onClose={() => setClosed(true)} side="top" align="start" offset={8} role="listbox" sameWidth label={mq ? t('Mention a Bot or crew') : skillMenu ? t('Skills') : t('Commands')} id={listId} takeFocus={false} className="slash-list">
           <div className="slash-opts" onMouseDown={(e) => e.preventDefault() /* the text field keeps focus */}>
             {items.map((it, i) => (

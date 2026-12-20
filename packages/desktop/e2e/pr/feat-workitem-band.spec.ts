@@ -1,4 +1,4 @@
-import { expect, test, deleteBotsItCreates } from '../fixtures'
+import { expect, test, deleteBotsItCreates, shownChat, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { openStagePanel, showChat } from '../stage'
@@ -32,7 +32,7 @@ async function openBot(page: Page, name: string) {
 async function send(page: Page, text: string) {
   await showChat(page)
   await page.getByText('You were just created').first().waitFor({ timeout: 4000 }).catch(() => {}) // a new Bot's setup run swallows a message typed during it
-  await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .composer`).getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')
 }
@@ -50,7 +50,7 @@ test('This thread (details pane): a Bot file edit is a New chip, review, revert,
   await openBot(page, 'Band Bot')
   await openStagePanel(page, 'Details') // the thread's work item lives at the top of the details pane
   const band = page.getByRole('region', { name: 'This thread' })
-  await expect(page.locator('.chat').getByRole('region', { name: /work item/i })).toHaveCount(0) // nothing above the transcript any more
+  await expect(shownChat(page).root.getByRole('region', { name: /work item/i })).toHaveCount(0) // nothing above the transcript any more
   await send(page, 'wi edit')
   await approveIfAsked(page)
   await openStagePanel(page, 'Details') // 900px: the chat and the Stage take turns

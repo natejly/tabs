@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 // state is 'active' because that is what widgetPoster writes for deliver (it has no actions to close it); a 'done' card would render disabled.
 // A Bot's `deliver` shows the Delivered card in chat with Dev mode off (default); nothing opens by itself.
@@ -25,7 +25,7 @@ test('computer.delivered (old stored type) is a card: the row opens the file in 
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
 
-  const card = page.locator('.wg-card', { hasText: 'Delivered' })
+  const card = page.locator(`${SHOWN_CHAT} .wg-card`, { hasText: 'Delivered' })
   await expect(card).toBeVisible()
   await expect(card.locator('.wg-name')).toHaveText(name)
   for (const b of [/Save .* as/, /Reveal/]) await expect(card.getByRole('button', { name: b })).toHaveCount(1)

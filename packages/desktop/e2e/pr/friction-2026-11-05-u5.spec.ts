@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { boxOf, expect, openBotChat, test, type Box } from '../fixtures'
+import { boxOf, expect, openBotChat, test, type Box, SHOWN_CHAT } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 type Env = { url: string; token: string; fakeScript: string; app: import('@playwright/test').ElectronApplication }
@@ -41,18 +41,18 @@ test.describe('C5 hint never moves the composer; S3 Settings dots are gone', () 
     saved = { approvalModes: s.approvalModes, assistant: s.assistant, autonomyOverride: s.autonomyOverride }
     await call(env, 'PUT', '/api/settings', { ...s, autonomyOverride: true, assistant: { ...s.assistant, decide: false }, approvalModes: Object.fromEntries(Object.keys(s.approvalModes).map((k) => [k, 'needs-approval'])) })
   }
-  const compTop = async (page: Page) => (await boxOf(page.locator('.composer'))).y
+  const compTop = async (page: Page) => (await boxOf(page.locator(`${SHOWN_CHAT} .composer`))).y
   /** Opens the Bot, measures the empty composer, sends the trigger and waits for the card. */
   const pendingCard = async (page: Page, env: Env, bot: string) => {
     await askEverything(env)
     await openBot(page, bot)
-    const top0 = await compTop(page), h0 = (await boxOf(page.locator('.composer'))).height
+    const top0 = await compTop(page), h0 = (await boxOf(page.locator(`${SHOWN_CHAT} .composer`))).height
     await composer(page).fill('u5 write')
     await composer(page).press('Enter')
-    const card = page.locator('.approval.pending')
+    const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
     await expect(card).toBeVisible({ timeout: 20_000 })
     await expect(composer(page)).toHaveValue('')
-    expect((await boxOf(page.locator('.composer'))).height, 'empty composer keeps its height after the send').toBe(h0)
+    expect((await boxOf(page.locator(`${SHOWN_CHAT} .composer`))).height, 'empty composer keeps its height after the send').toBe(h0)
     return { card, top0 }
   }
 
@@ -102,16 +102,16 @@ test.describe('C5 hint never moves the composer; S3 Settings dots are gone', () 
     for (const t of ['u5 one', 'u5 two']) {
       await composer(page).fill(`${t}\n${FILLER}`)
       await composer(page).press('Enter')
-      await expect(page.locator('.assistant .md', { hasText: t }).last()).toBeVisible({ timeout: 20_000 })
+      await expect(page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: t }).last()).toBeVisible({ timeout: 20_000 })
     }
     const top0 = await compTop(page)
     await composer(page).fill('u5 write')
     await composer(page).press('Enter')
-    const card = page.locator('.approval.pending')
+    const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
     await expect(card).toBeVisible({ timeout: 20_000 })
     const approve = card.getByRole('button', { name: /^Approve/ })
     const onApprove = async () => { const b = await boxOf(approve); return approve.evaluate((el, [x, y]) => { const t = document.elementFromPoint(x!, y!); return !!t && el.contains(t) }, [b.x + b.width / 2, b.y + b.height / 2]) }
-    await expect.poll(async () => { const a = await boxOf(approve), c = await boxOf(page.locator('.composer')); return a.y + a.height <= c.y + 1 }, { message: 'card settled above the composer' }).toBe(true)
+    await expect.poll(async () => { const a = await boxOf(approve), c = await boxOf(page.locator(`${SHOWN_CHAT} .composer`)); return a.y + a.height <= c.y + 1 }, { message: 'card settled above the composer' }).toBe(true)
 
     await composer(page).pressSequentially('one line')
     const hint = page.locator('.slash-hint').filter({ hasText: HINT })
@@ -128,7 +128,7 @@ test.describe('C5 hint never moves the composer; S3 Settings dots are gone', () 
     // a tall draft grows the composer and the hint may overlap Approve visually (the old code did the same); it must never block the click (pointer-events: none)
     await composer(page).fill(Array.from({ length: 6 }, (_, i) => `draft line ${i}`).join('\n'))
     await expect(hint).toBeVisible()
-    const tb = await boxOf(hint), ta = await boxOf(approve), tc = await boxOf(page.locator('.composer'))
+    const tb = await boxOf(hint), ta = await boxOf(approve), tc = await boxOf(page.locator(`${SHOWN_CHAT} .composer`))
     console.log(`1100x640 six-line: composer top ${tc.y} (was ${top0}), Approve ${ta.y}-${ta.y + ta.height}, hint ${tb.y}-${tb.y + tb.height}, hint-Approve overlap ${hit(ta, tb)}`)
     await expect.poll(onApprove, { message: 'tall draft: Approve still receives the click' }).toBe(true)
     await composer(page).fill('')
