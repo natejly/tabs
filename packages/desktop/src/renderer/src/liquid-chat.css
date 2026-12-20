@@ -30,7 +30,7 @@ html.glass .cshell-glass.dragging .cshell-field { outline: 2px solid var(--info)
 html.glass .cshell-row { display: flex; align-items: flex-end; gap: var(--g-dock-inset); min-width: 0; }
 html.glass .cshell-lead, html.glass .cshell-trail { display: flex; align-items: center; gap: var(--g-dock-inset); flex: none; min-height: var(--g-round); }
 html.glass .cshell-field.g-capsule { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: var(--g-h-composer); padding: 4px 16px; border-radius: var(--gr-bubble); }
-html.glass .cshell.cshell .cshell-field textarea, html.glass .cshell.cshell .cshell-field textarea:hover:not(:disabled) { min-height: 22px; padding: 0; font-size: 15px; line-height: 22px; }
+html.glass .cshell.cshell .cshell-field textarea, html.glass .cshell.cshell .cshell-field textarea:hover:not(:disabled) { min-height: 22px; padding: 0; font-size: var(--t-15); line-height: 22px; }
 html.glass .cshell-field .attachments, html.glass .cshell-field .reply-chip { margin-block: 4px; }
 /* + and the trailing round buttons */
 html.glass .cshell.cshell .cshell-lead .cshell-icon.g-round, html.glass .cshell.cshell .cshell-trail .cshell-icon.g-round { width: var(--g-round); height: var(--g-round); border-radius: var(--gr-full); background-color: var(--material-control); background-image: var(--glass-sheen); color: var(--text); }
@@ -43,10 +43,10 @@ html.glass .cshell.cshell .cshell-lead .cshell-txt:hover:not(:disabled), html.gl
 /* model, effort and context: pills in a second row above the capsule's right end, only while the composer is focused, has text or a menu is open */
 html.glass .cshell-meta { display: none; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; padding-right: var(--g-dock-inset); }
 html.glass .cshell-glass:focus-within .cshell-meta:not(:empty), html.glass .cshell-glass:has(textarea:not(:placeholder-shown)) .cshell-meta:not(:empty), html.glass .cshell-glass:has(.cshell-meta [aria-expanded='true']) .cshell-meta:not(:empty) { display: flex; }
-html.glass .cshell.cshell .cshell-meta .cshell-txt, html.glass .cshell .cshell-meta .ctx-btn { height: 24px; padding: 0 12px; border-radius: var(--gr-full); background-color: var(--material-control); font-size: 12px; line-height: 16px; }
+html.glass .cshell.cshell .cshell-meta .cshell-txt, html.glass .cshell .cshell-meta .ctx-btn { height: 24px; padding: 0 12px; border-radius: var(--gr-full); background-color: var(--material-control); font-size: var(--t-12); line-height: 16px; }
 
 /* ---- owner messages: accent bubbles, white text (>= 4.5:1 by the accent derivation). Bot replies stay unbubbled on the solid panel. ---- */
-html.glass .chat .bubbles .bub-user .bubble.user, html.glass .chat .bubble.user.bubble.user { background: var(--glass-accent); color: var(--glass-on-accent); border: 0; border-radius: var(--gr-bubble); padding: 8px 16px; font-size: var(--fs-3); line-height: 1.5; box-shadow: none; }
+html.glass .chat .bubbles .bub-user .bubble.user, html.glass .chat .bubble.user.bubble.user { background: var(--glass-accent); color: var(--glass-on-accent); border: 0; border-radius: var(--gr-bubble); padding: 8px 16px; font-size: var(--t-13); line-height: var(--lh-2); box-shadow: none; }
 html.glass .chat .transcript.bubbles .bub-user.bub-tail .bubble.user { border-bottom-right-radius: var(--gr-bubble); }
 html.glass .chat .bubble.user a { color: var(--glass-on-accent); text-decoration: underline; }
 html.glass .chat .transcript.bubbles .bub-agent .assistant, html.glass[data-theme='light'] .chat .transcript.bubbles .bub-agent .assistant, html.glass[data-theme='light'] .chat .transcript.bubbles .bub-agent .assistant:has(> .md) { padding: 0; background: transparent; border-radius: 0; }

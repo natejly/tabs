@@ -1,16 +1,16 @@
 /* Owner Chrome import: sheet (also inline in first run), Settings Browser section. Scale: radius 4/8/12/16, spacing 2/4/8/12/16/24, type 11/12/13/15/17. */
 .cis { display: flex; flex-direction: column; gap: 12px; }
 .cis p { margin: 0; }
-.cis-sub { font-size: 13px; color: var(--text-2); }
-.cis-note { font-size: 12px; line-height: 1.45; color: var(--text-2); }
-.cis-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
-.cis-field select { height: 32px; border-radius: 8px; font-size: 13px; }
+.cis-sub { font-size: var(--t-13); color: var(--text-2); }
+.cis-note { font-size: var(--t-12); line-height: 1.45; color: var(--text-2); }
+.cis-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--t-12); font-weight: 400; color: var(--text-2); }
+.cis-field select { height: 32px; border-radius: 8px; font-size: var(--t-13); }
 .cis-wants { display: flex; flex-direction: column; gap: 8px; }
-.cis-want { display: flex; align-items: flex-start; gap: 12px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); font-size: 13px; }
+.cis-want { display: flex; align-items: flex-start; gap: 12px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); font-size: var(--t-13); }
 .cis-want > span { display: flex; flex-direction: column; gap: 2px; }
-.cis-s { display: block; margin-top: 2px; font-size: 12px; color: var(--text-2); } /* the Checkbox primitive wraps the label, so the old column rule on the span no longer applies: title and hint ran together */
+.cis-s { display: block; margin-top: 2px; font-size: var(--t-12); color: var(--text-2); } /* the Checkbox primitive wraps the label, so the old column rule on the span no longer applies: title and hint ran together */
 .cis-act { display: flex; justify-content: flex-end; gap: 8px; }
-.cis-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--text-3); }
+.cis-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: var(--t-13); color: var(--text-3); }
 .cis-steps li { display: flex; align-items: center; gap: 8px; min-height: 16px; }
 .cis-steps li.now { color: var(--text); }
 .cis-dot { width: 8px; height: 8px; border-radius: 50%; border: 1px solid currentColor; box-sizing: border-box; }
@@ -19,22 +19,22 @@
 .cis-bar span { display: block; height: 100%; background: var(--accent); transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform .4s var(--ease-out); }
 .cis-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
 .cis-tiles > div { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 12px; background: var(--surface-2); }
-.cis-tiles strong { font-size: 22px; font-variant-numeric: tabular-nums; }
-.cis-tiles span { font-size: 12px; color: var(--text-2); }
-.cis-line { font-size: 13px; }
+.cis-tiles strong { font-size: var(--t-22); font-variant-numeric: tabular-nums; }
+.cis-tiles span { font-size: var(--t-12); color: var(--text-2); }
+.cis-line { font-size: var(--t-13); }
 .cis :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: none; }
 
 
 .bset { display: flex; flex-direction: column; gap: 16px; }
 .bset-block { display: flex; flex-direction: column; gap: 8px; }
-.bset-block h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.bset-block h3 { margin: 0; font-size: var(--t-13); font-weight: 600; }
 .bset p { margin: 0; }
-.bset .hint { font-size: 12px; color: var(--text-2); }
+.bset .hint { font-size: var(--t-12); color: var(--text-2); }
 .bset-tiles { display: flex; flex-wrap: wrap; gap: 8px; }
 .bset-tiles > div { display: flex; flex-direction: column; gap: 2px; min-width: 96px; padding: 8px 12px; border-radius: 12px; background: var(--surface-2); }
-.bset-tiles strong { font-size: 17px; font-variant-numeric: tabular-nums; }
-.bset-tiles span { font-size: 12px; color: var(--text-2); }
-.bset-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.bset-tiles strong { font-size: var(--t-17); font-variant-numeric: tabular-nums; }
+.bset-tiles span { font-size: var(--t-12); color: var(--text-2); }
+.bset-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); font-size: var(--t-13); }
 .bset-row > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .bset-site-perms { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 6px; }
 .bset-site-perm { display: flex; align-items: center; gap: 8px; }
@@ -44,7 +44,7 @@
 
 /* First-run step 3: the sheet's body as a raised panel in the page (radius 16, spacing 24). */
 .cis-inline { width: 480px; max-width: 100%; box-sizing: border-box; padding: 24px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface-2); box-shadow: var(--shadow-2); gap: 16px; }
-.cis-title { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; }
+.cis-title { margin: 0; font-size: var(--t-17); line-height: 24px; font-weight: 600; }
 
 /* F23: the checkbox sits inline with its label (the global label rule stacks a label's children). */
 .cis-want.check { display: flex !important; align-items: flex-start; gap: 12px; }
@@ -53,4 +53,4 @@
 .cis-sites { max-height: 260px; overflow: auto; }
 .cis-site { display: flex; flex-direction: column; gap: 8px; }
 .cis-sens { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 8px; }
-.cis-sens input, .cis-field input { height: 32px; border-radius: 8px; font-size: 13px; padding: 0 8px; }
+.cis-sens input, .cis-field input { height: 32px; border-radius: 8px; font-size: var(--t-13); padding: 0 8px; }

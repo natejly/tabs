@@ -7,7 +7,7 @@
 .bs-tab.on { background: var(--tab-raised-bg); color: var(--text); }
 .bs-body { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-8) 0 var(--s-3); border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--t-13); font-weight: 500; text-align: left; cursor: pointer; border-radius: inherit; }
 .bs-ico > :is(img, svg, .bs-ft) { border-radius: 4px; }
-.bs-ft { width: 16px; height: 16px; box-sizing: border-box; display: grid; place-items: center; font: 700 6.5px/1 var(--mono); letter-spacing: 0; color: var(--tint); background: color-mix(in srgb, var(--tint) 18%, var(--surface-2)); }
+.bs-ft { width: 16px; height: 16px; box-sizing: border-box; display: grid; place-items: center; font: 700 var(--t-10)/1 var(--mono); letter-spacing: 0; color: var(--tint); background: color-mix(in srgb, var(--tint) 18%, var(--surface-2)); }
 .bs-ft.t-blue { --tint: var(--gc-blue); } .bs-ft.t-orange { --tint: var(--gc-orange); } .bs-ft.t-amber { --tint: var(--gc-amber); } .bs-ft.t-green { --tint: var(--gc-green); } .bs-ft.t-purple { --tint: var(--gc-purple); } .bs-ft.t-red { --tint: var(--gc-red); } .bs-ft.t-gray { --tint: var(--text-2); }
 .bs-ico { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
 .bs-title { flex: 1; min-width: 0; }

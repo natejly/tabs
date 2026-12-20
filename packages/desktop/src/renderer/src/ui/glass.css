@@ -133,7 +133,7 @@ html.glass .g-panel {
 /* capsule input: sidebar search, composer field, omnibox */
 html.glass .g-capsule {
   position: relative; isolation: isolate; box-sizing: border-box; min-height: var(--g-h-field); border: 0;
-  border-radius: var(--gr-full); padding-inline: 14px; color: var(--text); font: 400 13px/16px var(--font);
+  border-radius: var(--gr-full); padding-inline: 14px; color: var(--text); font: 400 var(--t-13)/16px var(--font);
   background-color: var(--material-control); background-image: var(--glass-sheen);
   box-shadow: 0 0 0 1px var(--glass-keyline);
 }
@@ -219,4 +219,4 @@ html.glass.blurred .g-surface, html.glass.blurred .g-edge { -webkit-backdrop-fil
 
 /* Settings: the Glass opacity slider and its value */
 html.glass .g-opacity { display: flex; align-items: center; gap: 10px; width: 200px; }
-html.glass .g-opacity span { min-width: 3ch; text-align: right; font: 400 13px/16px var(--font); color: var(--text-2); }
+html.glass .g-opacity span { min-width: 3ch; text-align: right; font: 400 var(--t-13)/16px var(--font); color: var(--text-2); }
