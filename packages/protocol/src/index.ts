@@ -2343,6 +2343,9 @@ export interface DesktopApi {
   canvasPage(js: string): Promise<string | null>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
+  /** Native file drag out (P25, T3 fileDrag): stage a copy under the app's folder, then call startDrag from the dragstart event. macOS and Windows only. */
+  stageDrag(key: string, name: string, data: ArrayBuffer): Promise<boolean>
+  startDrag(key: string): void
   /** Open a private copy of a Word/Excel/PowerPoint file in the OS default app and watch it for saves. Main issues the id. Desktop only. */
   openOfficeCopy(name: string, data: Uint8Array): Promise<{ id: string } | { error: string }>
   /** The copy's current bytes (undefined once closed). */
@@ -2861,6 +2864,8 @@ export interface CodeConfig {
   worktreeFolder?: string
   /** Remove a finished or merged task's worktree when nothing can be lost. Default true. */
   autoCleanup?: boolean
+  /** Clone into `<projects root>/<host>/<owner>/<repo>` instead of `<projects root>/<repo>` (T3 "Clone into host folders"). Default off. */
+  cloneHostFolders?: boolean
   /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
   autoPull?: boolean
   /** Where a session starts when nobody said (all projects; a project's own default wins). Missing = the engine's own default. */
