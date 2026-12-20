@@ -8,13 +8,13 @@ import { splashText, startupFailureDetail } from './windowLifecycleLogic'
 const readStep = (): { step: number; of: number } | null => {
   try { const j = JSON.parse(readFileSync(dataFile('upgrade-progress.json'), 'utf8')) as { step?: unknown; of?: unknown }; return typeof j.step === 'number' && typeof j.of === 'number' ? { step: j.step, of: j.of } : null } catch { return null }
 }
-const page = (text: string) => `data:text/html;charset=utf-8,${encodeURIComponent(`<meta charset=utf-8><body style="margin:0;display:grid;place-items:center;height:100vh;font:14px system-ui;color-scheme:light dark;background:Canvas;color:CanvasText;-webkit-app-region:drag;user-select:none"><p id=t>${text}</p>`)}`
+const page = (text: string) => `data:text/html;charset=utf-8,${encodeURIComponent(`<meta charset=utf-8><body style="margin:0;display:grid;place-items:center;height:100vh;font:13px system-ui;color-scheme:dark;background:transparent;color:CanvasText;-webkit-app-region:drag;user-select:none"><p id=t>${text}</p>`)}`
 
 /** A small splash while the server takes longer than 1.5 s to answer (first start, a database upgrade). Resolves to a closer. */
 export function showSplashWhenSlow(ready: Promise<unknown>): void {
   let win: BrowserWindow | null = null
   const timer = setTimeout(() => {
-    win = new BrowserWindow({ width: 320, height: 120, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, show: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true } })
+    win = new BrowserWindow({ width: 320, height: 120, frame: false, vibrancy: 'hud', visualEffectState: 'active', roundedCorners: true, hasShadow: true, backgroundColor: '#00000000', resizable: false, minimizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, show: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true } })
     void win.loadURL(page(splashText(readStep())))
     win.once('ready-to-show', () => win?.showInactive())
     const poll = setInterval(() => { if (win && !win.isDestroyed()) void win.webContents.executeJavaScript(`document.getElementById('t').textContent=${JSON.stringify(splashText(readStep()))}`).catch(() => {}) }, 400)

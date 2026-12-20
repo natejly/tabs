@@ -315,6 +315,7 @@ const api: DesktopApi = {
   taskManager: { list: () => ipcRenderer.invoke('desktop:taskList'), end: (pid) => ipcRenderer.invoke('desktop:taskEnd', pid) },
   onFullScreen: (cb) => sub('desktop:fullscreen', (on: unknown) => cb(on === true)),
   onQuitHint: (cb) => sub('desktop:quitHint', () => cb()),
+  onChromeMetrics: (cb) => sub('desktop:chromeMetrics', (m: unknown) => { const o = m as { x?: unknown; cy?: unknown; w?: unknown }; if (typeof o?.x === 'number' && typeof o.cy === 'number' && typeof o.w === 'number') cb({ x: o.x, cy: o.cy, w: o.w }) }),
   onWindowHidden: (cb) => {
     const h = () => cb()
     ipcRenderer.on('desktop:windowHidden', h)

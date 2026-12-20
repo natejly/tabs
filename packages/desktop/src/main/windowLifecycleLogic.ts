@@ -1,4 +1,5 @@
 // Pure rules for window restore, crash reload and the quit prompt (no electron imports).
+import { themeById, THEMES } from '@boathouse/protocol'
 import { t, tn } from '../shared/i18n'
 export type Rect = { x: number; y: number; width: number; height: number }
 export type SavedWindow = Partial<Rect> & { maximized?: boolean; fullScreen?: boolean }
@@ -8,11 +9,35 @@ const MIN_H = 480
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
 /** The saved bounds if they are sane and still overlap a display by at least 100 px each way; else null (use the default size, centred). */
-export function restorableBounds(saved: SavedWindow, displays: Rect[]): (Rect & { maximized: boolean }) | null {
+export function restorableBounds(saved: SavedWindow, displays: Rect[]): (Rect & { maximized: boolean; fullScreen: boolean }) | null {
   const { x, y, width, height } = saved
   if (!num(x) || !num(y) || !num(width) || !num(height) || width < MIN_W || height < MIN_H) return null
   const seen = displays.some((d) => Math.min(x + width, d.x + d.width) - Math.max(x, d.x) >= 100 && Math.min(y + height, d.y + d.height) - Math.max(y, d.y) >= 100)
-  return seen ? { x, y, width, height, maximized: saved.maximized === true } : null
+  return seen ? { x, y, width, height, maximized: saved.maximized === true, fullScreen: saved.fullScreen === true } : null
+}
+
+/** A stored or reported theme setting main understands: a built-in id or 'system'. Anything else (a custom theme arrives as its base, a stale id) follows the OS. */
+export const cleanTheme = (v: unknown): string => (typeof v === 'string' && (v === 'system' || THEMES.some((x) => x.id === v)) ? v : 'system')
+/** What nativeTheme.themeSource takes for a theme setting. */
+export const themeSourceOf = (theme: string): 'system' | 'light' | 'dark' => (theme === 'system' ? 'system' : themeById(theme).base)
+/** The colour behind a window's page: the theme's own background (the OS appearance picks Light or Dark for 'system'). */
+export const windowBgOf = (theme: string, systemDark: boolean): string => themeById(theme === 'system' ? (systemDark ? 'dark' : 'light') : theme).t.bg
+
+/** A computed CSS colour (`rgb(r, g, b)`, `rgba(r, g, b, 1)`) as #rrggbb; null for anything else, transparent or translucent (a popup page's own background is untrusted text, read back and sanitised here). */
+export function cssColorToHex(c: unknown): string | null {
+  const m = typeof c === 'string' ? /^rgba?\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*(?:[,/]\s*([\d.]+%?)\s*)?\)$/.exec(c.trim()) : null
+  if (!m) return null
+  const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? Number(m[4].slice(0, -1)) / 100 : Number(m[4])
+  const ch = [m[1], m[2], m[3]].map(Number)
+  if (!(a >= 1) || ch.some((n) => n > 255)) return null
+  return `#${ch.map((n) => n.toString(16).padStart(2, '0')).join('')}`
+}
+
+/** Closes a window the AppKit way: a full screen window leaves full screen first (hiding it in place leaves an empty Space), then hides. */
+export function hideWindow(w: { isFullScreen(): boolean; setFullScreen(on: boolean): void; once(ev: 'leave-full-screen', fn: () => void): unknown; hide(): void }): void {
+  if (!w.isFullScreen()) return w.hide()
+  w.once('leave-full-screen', () => w.hide())
+  w.setFullScreen(false)
 }
 
 /** Delay before reloading a window whose renderer died: 1 s, 2 s, 4 s, 8 s, 16 s, then give up (null). */

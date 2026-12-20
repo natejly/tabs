@@ -46,7 +46,6 @@
   "main/pageDialogs.ts#html": 3,
   "main/permHelper.ts#html": 1,
   "main/popups.ts#html": 1,
-  "main/popups.ts#names": 1,
   "main/startupWindow.ts#html": 1,
   "pages/Settings.tsx#ts": 1,
   "pages/SettingsShortcuts.tsx#ts": 1,
@@ -312,10 +311,7 @@
   "ui/primitives.css": 1
  },
  "G-13": {},
- "G-15": {
-  "main/popups.ts": 1,
-  "main/snapShot.ts": 1
- },
+ "G-15": {},
  "G-16": {
   "components/BookmarkStar.tsx": 1,
   "components/BotMessages.tsx": 1,
