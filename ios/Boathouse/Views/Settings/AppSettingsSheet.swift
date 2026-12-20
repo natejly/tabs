@@ -44,6 +44,10 @@ struct ThisPhoneSettingsView: View {
             } header: { Text("Lock screen") } footer: { Text("Unverified. Shows running Bots on the lock screen while Tabs is open. Widgets and the share sheet need a signed build with an App Group. This phone only.") }
 
             Section {
+                NavigationLink { HomeWidgetsView() } label: { Text("Home Screen widgets") }
+            }
+
+            Section {
                 Button("Stop everything", role: .destructive) { confirmStop = true }
             } footer: { Text("Stops every Bot, denies pending approvals and pauses routines. Resume on \(state.serverName.isEmpty ? "the server" : state.serverName).") }
 
