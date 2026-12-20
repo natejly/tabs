@@ -7,6 +7,7 @@ import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { endGoal, goalFromCodex, goalOf } from '../claude-code/goal.js'
 import { save } from '../claude-code/save.js'
+import { codexSkillArgs } from '../claude-code/commands.js'
 import { toCodexInput } from '../claude-code/attachmap.js'
 import { profileEnv } from '../claude-code/profiles.js'
 import { real } from '../claude-code/realpath.js'
@@ -334,7 +335,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       tmp = path.join(ctx.cfg.dataRoot, 'codex-tmp', rec.id) // private to this session, deleted with it
       fs.rmSync(tmp, { recursive: true, force: true })
       fs.mkdirSync(tmp, { recursive: true, mode: 0o700 })
-      srv = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
+      srv = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, args: codexSkillArgs(ctx.settings.get().disabledSkills ?? [], cwd), tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
       rec.pid = srv.pid
     }
     server = srv

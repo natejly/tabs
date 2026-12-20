@@ -1,4 +1,4 @@
-import { engineLabel, codeCommands, filterCommands, type CodeMentionModel, type CodeMentionPr, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeMentionModel, type CodeMentionPr, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
@@ -27,6 +27,8 @@ import { DeleteScratchDialog, TurnIntoProjectDialog } from './ScratchActions'
 import { limitUntil } from '../status'
 import { enforcesAsk } from './model'
 import { useEngineCommands } from './useCommands'
+import { SkillChips } from '../../../components/SkillChips'
+import { codeApi } from '../api'
 import { useComposerStash } from '../../../components/ComposerStash'
 import { compactChipShows, compactLabel } from './compactChip'
 
@@ -117,11 +119,20 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const reviews = useReviews(s.id) // quoted lines and comments from the diff, files and transcript
   const area = useRef<HTMLTextAreaElement>(null)
   const pickFile = useRef<HTMLInputElement>(null)
-  const found = useEngineCommands(s.scratch ? undefined : s.repoId, (s.engine ?? 'claude-code') === 'claude-code')
-  const all = codeCommands(s.engine, 'session', found, { scratch: !!s.scratch })
+  const { settings } = useApp()
+  const found = useEngineCommands(s.scratch ? undefined : s.repoId, s.engine, s.id)
+  const hiddenSkills = settings.disabledSkills ?? []
+  const listed = found.filter((f) => f.source !== 'skill' || (settings.slashSkills !== false && !hiddenSkills.includes(f.name))) // Settings > Chat: skills in the slash menu, hidden skills
+  const all = codeCommands(s.engine, 'session', listed, { scratch: !!s.scratch })
+  const skillNames = found.filter((f) => f.source === 'skill' && f.invoke !== 'agent' && !hiddenSkills.includes(f.name)).map((f) => f.name)
   const at = hush ? undefined : mentionAt(text, caret)
   const hash = hush || at ? undefined : prAt(text, caret)
-  const slashQ = hush || at || hash ? undefined : slashQuery(text)
+  const dollar = hush || at || hash ? undefined : skillAt(text, caret) // the skill picker
+  const expand = hush || at || hash || dollar ? undefined : skillExpandAt(text, caret) // `:name` pastes a skill's instructions
+  const expandHits = expand ? found.filter((f) => f.source === 'skill' && f.invoke !== 'agent' && !hiddenSkills.includes(f.name) && f.name.toLowerCase().startsWith(expand.query.toLowerCase())).slice(0, 20) : []
+  const dollarHits = dollar ? rankSkills(found, dollar.query, hiddenSkills) : []
+  const chipSkills = skillTokens(text, skillNames).map((n) => ({ name: n, description: found.find((f) => f.name === n)?.desc ?? '' }))
+  const slashQ = hush || at || hash || dollar || expand ? undefined : slashQuery(text)
   const cmds = slashQ !== undefined ? filterCommands(all, slashQ) : []
   useEffect(() => { // the @ list: the worktree's files (secrets are never in it), re-asked as the word changes
     if (!at) { setFiles(null); setSess([]); setMods([]); return }
@@ -135,12 +146,23 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     const t = setTimeout(() => void tabApi.prs(s.id, hash.query).then((r) => { if (!dead) { setPrs(r.prs); setPick(0) } }).catch(() => { if (!dead) setPrs([]) }), 150)
     return () => { dead = true; clearTimeout(t) }
   }, [hash?.query, !!hash, s.id]) // eslint-disable-line react-hooks/exhaustive-deps -- `hash` is derived from the two it names
-  const rows: Row[] = hash && prs ? prRows(prs) : at && files ? mentionRows(files, sess, mods) : slashQ !== undefined ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
-  const open = !!(hash && prs?.length) || !!(at && files) || (slashQ !== undefined && !!cmds.length)
+  const rows: Row[] = hash && prs ? prRows(prs) : at && files ? mentionRows(files, sess, mods) : dollar ? dollarHits.map((c) => ({ key: `skill:${c.name}`, label: `$${c.name}${c.label ? ` · ${c.label}` : ''}`, desc: `${c.desc}${c.invoke === 'user' ? ' (you only)' : ''}${c.scope === 'repo' ? ' · project' : ''}` })) : expand ? expandHits.map((c) => ({ key: `expand:${c.name}`, label: `:${c.name}`, desc: `Paste its instructions: ${c.desc}` })) : slashQ !== undefined ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
+  const open = !!(dollar && dollarHits.length) || !!(expand && expandHits.length) || !!(hash && prs?.length) || !!(at && files) || (slashQ !== undefined && !!cmds.length)
   const choose = (i: number) => {
     const r = rows[i]
     if (!r) return
-    if (hash && r.key.startsWith('pr:')) {
+    if (dollar && r.key.startsWith('skill:')) {
+      const word = `$${r.key.slice(6)}`
+      setText(`${text.slice(0, dollar.start)}${word} ${text.slice(caret)}`)
+      const c = dollar.start + word.length + 1
+      requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(c, c); setCaret(c) })
+    } else if (expand && r.key.startsWith('expand:')) {
+      const name = r.key.slice(7), from = expand.start, to = caret
+      void codeApi.skillBody(name, s.scratch ? undefined : s.repoId, s.engine).then((b) => {
+        setText((t) => `${t.slice(0, from)}${b.body}${t.slice(to)}`)
+        requestAnimationFrame(() => area.current?.focus())
+      }).catch((e) => att.setNotice(errText(e)))
+    } else if (hash && r.key.startsWith('pr:')) {
       const word = r.label
       setText(`${text.slice(0, hash.start)}${word} ${text.slice(caret)}`); setPrs(null)
       setPickedPrs((a) => (a.includes(Number(r.key.slice(3))) ? a : [...a, Number(r.key.slice(3))]))
@@ -157,6 +179,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(c, c); setCaret(c) })
     } else {
       const c = cmds[i]!
+      if (c.action === 'skill') { setText(`$${c.name} `); setCaret(c.name.length + 2); requestAnimationFrame(() => area.current?.focus()); return }
       if (!c.arg) { setText(''); void run(c, '', `/${c.name}`); return } // nothing to add after it: choosing it runs it
       setText(`/${r.key} `); setCaret(r.key.length + 2); requestAnimationFrame(() => area.current?.focus())
     }
@@ -174,6 +197,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     try { return await onGoal(text) } finally { goalBusy.current = false }
   }
   const run = async (c: CodeCommand, arg: string, typed: string): Promise<boolean> => {
+    if (c.action === 'skill') { setText(`$${c.name}${arg ? ` ${arg}` : ' '}`); area.current?.focus(); return false } // Codex names skills with a dollar sign
     if (c.action === 'model') { setContinueOpen(true); return true }
     if (c.action === 'mode') { setModeOpen(true); return true }
     if (c.action === 'clear') return fresh(arg)
@@ -213,7 +237,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     const cmd = resolveCommand(t, all)
     if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { setText(''); setRefs([]) } return }
     if (compactChip && compactFirst) { if (!(await onSend('/compact', false))) return; setCompactFirst(false) } // Compact and send: the summary first, the message queues behind it
-    const msg = withReviews(t, reviews), sentReviews = reviews.length
+    const msg = withReviews(skillForEngine(t, s.engine, skillNames), reviews), sentReviews = reviews.length
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
     const others = keptSessions(t, picked)
     const models = keptModels(t, pickedModels), prNums = keptPrs(t, pickedPrs)
@@ -245,10 +269,11 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     <ComposerShell
       className="ct-composer" barClass="ct-bar" dragging={dragging} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(TREE_FILE)) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); const tree = e.dataTransfer.getData(TREE_FILE); if (tree) { e.preventDefault(); setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}@${tree} `); area.current?.focus(); return } if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}
       top={<>
-      {open && <Picker rows={rows} active={pick} onPick={choose} label={hash ? 'Pull requests' : at ? 'Files, sessions and models' : 'Commands'} testid={at || hash ? 'ct-files' : 'ct-slash'} />}
+      {open && <Picker rows={rows} active={pick} onPick={choose} label={dollar || expand ? 'Skills' : hash ? 'Pull requests' : at ? 'Files, sessions and models' : 'Commands'} testid={at || hash ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}
       {pasted.chips}
+      <SkillChips variant="code" chips={chipSkills} load={async (n) => (await codeApi.skillBody(n, s.scratch ? undefined : s.repoId, s.engine)).body} />
       <AttachStrip items={att.items} onRemove={att.remove} />
       {reviews.length > 0 && <ul className="ct-att" aria-label="Review comments" data-testid="ct-reviews">
         {reviews.map((r) => <li key={r.id} className="ct-att-chip rc-chip" title={r.comment ? `${r.comment}\n\n${r.excerpt}` : r.excerpt}><span className="ct-att-name truncate"><span className="rc-ref">{refOf(r)}</span>{r.comment ? `: ${r.comment}` : ''}</span><Button size="sm" variant="ghost" icon="x" className="ct-att-x" aria-label={`Remove ${refOf(r)}`} onClick={() => removeReview(s.id, r.id)} /></li>)}
