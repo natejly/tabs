@@ -63,14 +63,30 @@
 /* File viewers: wrap, line hit, media, markdown, notebook (FileViews.tsx) */
 .fr-code { position: relative; }
 .fr-code[data-wrap] .fr-src { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
-.fr-code[data-wrap] .fr-gutter { display: none; }
 .fr-hit { position: absolute; left: 0; right: 0; height: 1.5em; background: var(--accent-soft, var(--surface-hover)); pointer-events: none; opacity: 0.6; }
 .fv-tools { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1); padding: var(--s-1) var(--s-3); border-bottom: 1px solid var(--border); }
 .fv-image { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .fv-canvas { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; padding: var(--s-3); background: var(--surface); }
 .fv-media { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: var(--s-3); background: var(--surface); }
 .fv-video { max-width: 100%; max-height: 100%; }
+.fv-mdwrap { flex: 1; min-height: 0; display: flex; position: relative; }
 .fv-md { flex: 1; min-height: 0; overflow: auto; padding: var(--s-2) var(--s-3); }
+.fv-mdwrap > .fv-md { outline: 0; }
+.fv-mdwrap > .fv-md:focus-visible { box-shadow: inset 0 0 0 2px var(--ui-focus); }
+.fv-find { position: absolute; top: var(--s-2); right: var(--s-4); z-index: 2; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md, 8px); box-shadow: var(--shadow-md, 0 4px 12px rgb(0 0 0 / 0.2)); }
+::highlight(fv-find) { background-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+::highlight(fv-find-cur) { background-color: color-mix(in srgb, var(--accent) 65%, transparent); }
+.fv-videobox { flex-direction: column; gap: var(--s-2); }
+.fv-audio { gap: var(--s-3); }
+.fv-wave { flex: 1; max-width: 640px; height: 56px; display: flex; align-items: center; gap: 2px; cursor: pointer; border-radius: var(--radius-sm, 4px); }
+.fv-wave:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.fv-wave > span { flex: 1; min-width: 1px; background: var(--text-3); border-radius: 1px; }
+.fv-wave > span[data-played] { background: var(--accent); }
+.fv-nb-html { width: 100%; height: 240px; border: 1px solid var(--border); background: #fff; resize: vertical; }
+.fr-large { flex-direction: column; flex: 1; }
+.fr-lblock { display: flex; flex: none; }
+.fr-lblock > .fr-gutter { align-self: stretch; }
+.fr-lend { flex: none; height: 1px; }
 .fv-nb { flex: 1; min-height: 0; overflow: auto; }
 .fv-nb-cell { display: grid; grid-template-columns: 4ch 1fr; gap: var(--s-1) var(--s-2); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); }
 .fv-nb-cell > :not(.fv-nb-n) { grid-column: 2; min-width: 0; }
