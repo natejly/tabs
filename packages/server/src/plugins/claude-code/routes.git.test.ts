@@ -11,7 +11,7 @@ import { fakeForge } from './forge/fakeforge.js'
 import { fakeGh, fixture } from './gitfix.js'
 import { newRec, setup } from './fakesdk.js'
 import { mem } from './memory.js'
-import { createArgv, og, porcelain } from './routes.git.js'
+import { createArgv, og, porcelain, withCounts } from './routes.git.js'
 import { codeRoutes } from './routes.js'
 import { save } from './runner.js'
 import { sessions, type Rec } from './store.js'
@@ -382,3 +382,14 @@ h('suggesting a message happens only on the owner\'s press: opening the state or
   assert.equal(x.claude.reviews.length, 1)
   assert.ok(x.claude.reviews[0]!.user.length < 9_500, 'capped')
 }, { reviewer: () => ({ subject: 'x', body: '' }) })
+
+test('changed files carry their +/- lines, a new file counting all its lines', async () => {
+  const f = fixture()
+  try {
+    fs.writeFileSync(`${f.repo}/README.md`, 'hi\nmore\nlines\n')
+    fs.writeFileSync(`${f.repo}/new.txt`, 'a\nb\n')
+    const files = porcelain(await og(f.repo, ['status', '--porcelain', '-z', '-uall']))
+    await withCounts(f.repo, files)
+    assert.deepEqual(files.map((x) => [x.path, x.add, x.del]).sort(), [['README.md', 2, 0], ['new.txt', 2, 0]])
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }) }
+})
