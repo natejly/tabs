@@ -7,6 +7,7 @@ import { CONFLICT_MSG, clearDrafts, editState, findDraft, langOf, lineRange, put
 import { AskChange } from './AskChange'
 import { MergeDiff } from './ReviewChanges'
 import { Button } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 type Range = { from: number; to: number }
 const store = (): Storage | undefined => { try { return window.localStorage } catch { return undefined } }
@@ -129,9 +130,9 @@ export function CodeEditor({ file, agentId, bar, onSaved }: { file: BotFile; age
   const bits = (
     <>
       <span className={`hint tnum vh-status${dirty ? ' unsaved' : ''}`} role="status" aria-live="polite" title={typeof status === 'object' ? status.err : undefined}>
-        {status === 'saving' ? 'Saving…' : typeof status === 'object' ? status.err : dirty ? (restored ? 'Unsaved (restored)' : 'Unsaved') : `Saved v${base}`}
+        {status === 'saving' ? t('Saving…') : typeof status === 'object' ? status.err : dirty ? (restored ? t('Unsaved (restored)') : t('Unsaved')) : `Saved v${base}`}
       </span>
-      <Button type="button" disabled={!dirty || status === 'saving' || !!theirs} tip="Save (Cmd+S)" onClick={() => void save()} variant="primary" size="sm">Save</Button>
+      <Button type="button" disabled={!dirty || status === 'saving' || !!theirs} tip="Save (Cmd+S)" onClick={() => void save()} variant="primary" size="sm">{t('Save')}</Button>
     </>
   )
   return (
@@ -141,11 +142,11 @@ export function CodeEditor({ file, agentId, bar, onSaved }: { file: BotFile; age
         <div className="editor-conflict" role="alert">
           <div className="row gap">
             <strong className="grow">{CONFLICT_MSG}</strong>
-            <Button type="button" onClick={takeTheirs} size="sm">Take the Bot's</Button>
-            <Button type="button" onClick={keepMine} variant="primary" size="sm">Keep mine</Button>
+            <Button type="button" onClick={takeTheirs} size="sm">{t('Take the Bot\'s')}</Button>
+            <Button type="button" onClick={keepMine} variant="primary" size="sm">{t('Keep mine')}</Button>
           </div>
           <MergeDiff theirs={theirs.text} mine={text} />
-          <span className="hint">− is the Bot's version (v{theirs.version}), + is yours. Keep mine saves yours on top of it.</span>
+          <span className="hint">{t('− is the Bot\'s version (v{version}), + is yours. Keep mine saves yours on top of it.', { version: theirs.version })}</span>
         </div>
       )}
       <div className="fr-wrap">

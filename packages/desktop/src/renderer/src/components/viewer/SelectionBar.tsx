@@ -6,6 +6,7 @@ import { emit } from '../../lib/bus'
 import type { Shortcut } from '../../lib/mdShortcuts'
 import { Icon } from '../icons'
 import { Button } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 /** Who "Ask about this" goes to: the file's creating Bot, else the chat's Bot. Null where there is no chat (a pop-out window). */
 export function useAskTarget(agentId?: string) {
@@ -24,12 +25,12 @@ export function useAskTarget(agentId?: string) {
 }
 
 const FORMATS: { n: Shortcut; label: string; node: React.ReactNode }[] = [
-  { n: 'bold', label: 'Bold', node: <b>B</b> },
-  { n: 'italic', label: 'Italic', node: <i>I</i> },
-  { n: 'strike', label: 'Strikethrough', node: <s>S</s> },
-  { n: 'code', label: 'Code', node: <Icon name="code" size={13} /> },
-  { n: 'link', label: 'Link', node: <Icon name="attach" size={13} /> },
-  { n: 'ul', label: 'Bulleted list', node: <Icon name="tasks" size={13} /> },
+  { n: 'bold', get label() { return t('Bold') }, node: <b>B</b> },
+  { n: 'italic', get label() { return t('Italic') }, node: <i>I</i> },
+  { n: 'strike', get label() { return t('Strikethrough') }, node: <s>S</s> },
+  { n: 'code', get label() { return t('Code') }, node: <Icon name="code" size={13} /> },
+  { n: 'link', get label() { return t('Link') }, node: <Icon name="attach" size={13} /> },
+  { n: 'ul', get label() { return t('Bulleted list') }, node: <Icon name="tasks" size={13} /> },
 ]
 
 /** Floating toolbar over a text selection inside `root`: formatting (when `format` is given, i.e. while editing) and "Ask <Bot> about this", which quotes the passage into that Bot's composer. */
@@ -56,18 +57,18 @@ export function SelectionBar({ root, agentId, format }: { root: RefObject<HTMLEl
   if (!sel || (!target && !format)) return null
   const left = Math.max(8, Math.min(sel.x, window.innerWidth - 8))
   return createPortal(
-    <div ref={bar} className="sel-bar" role="toolbar" aria-label="Selection" style={{ left, top: Math.max(8, sel.y - 8) }} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest('select')) e.preventDefault() }}>
+    <div ref={bar} className="sel-bar" role="toolbar" aria-label={t('Selection')} style={{ left, top: Math.max(8, sel.y - 8) }} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest('select')) e.preventDefault() }}>
       {format && (
-        <div className="sel-group" role="group" aria-label="Format">
-          <select className="select sm sel-text" aria-label="Text style" value="" onChange={(e) => { if (e.target.value) format(e.target.value as Shortcut) }}>
-            <option value="">Text</option><option value="h1">Heading 1</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option>
+        <div className="sel-group" role="group" aria-label={t('Format')}>
+          <select className="select sm sel-text" aria-label={t('Text style')} value="" onChange={(e) => { if (e.target.value) format(e.target.value as Shortcut) }}>
+            <option value="">{t('Text')}</option><option value="h1">{t('Heading 1')}</option><option value="h2">{t('Heading 2')}</option><option value="h3">{t('Heading 3')}</option>
           </select>
           {FORMATS.map((f) => <Button key={f.n} type="button" aria-label={f.label} onClick={() => format(f.n)} variant="ghost" size="sm" className="icon">{f.node}</Button>)}
         </div>
       )}
       {target && (
         <button type="button" className="sel-ask" style={{ background: target.color }} onClick={() => { target.ask(sel.text); setSent(true); setTimeout(() => { setSent(false); setSel(null); window.getSelection()?.removeAllRanges() }, 900) }}>
-          {sent ? 'Added to chat' : `Ask ${target.bot.name} about this`}
+          {sent ? t('Added to chat') : `Ask ${target.bot.name} about this`}
         </button>
       )}
     </div>,

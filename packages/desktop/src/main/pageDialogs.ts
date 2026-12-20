@@ -1,3 +1,4 @@
+import { t, tn } from '../shared/i18n'
 import { app, BrowserWindow, dialog, nativeTheme, shell, type WebContents } from 'electron'
 import { jsonForScript } from '@boathouse/protocol/scriptjson'
 import { join } from 'node:path'
@@ -24,7 +25,7 @@ export function installLeavePrompt(wc: WebContents, bot: boolean): void {
   wc.on('will-prevent-unload', (e) => {
     if (bot || quitState.quitting) return e.preventDefault()
     if (wc.debugger.isAttached()) return // the Page domain answers it (installJsDialogs): one prompt, not two
-    const o = { type: 'question' as const, buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1, title: 'Leave site?', message: 'Leave site?', detail: 'Changes you made may not be saved.' }
+    const o = { type: 'question' as const, buttons: [t('Leave'), t('Stay')], defaultId: 1, cancelId: 1, title: t('Leave site?'), message: t('Leave site?'), detail: t('Changes you made may not be saved.') }
     const w = winOf(wc)
     if ((w ? dialog.showMessageBoxSync(w, o) : dialog.showMessageBoxSync(o)) === 0) e.preventDefault()
   })
@@ -47,7 +48,7 @@ export function confirmExternal(wc: WebContents, url: string): void {
   if (externalAllowed(allowed(), scheme, site)) return go()
   if (asking) return // one prompt at a time: a page looping on location= must not stack dialogs
   asking = true
-  const o = { type: 'question' as const, buttons: ['Open', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Open link?', message: scheme === 'tel' ? 'Call this number?' : `Open ${name}?`, detail: url.slice(0, 200), ...(site ? { checkboxLabel: `Always allow ${site} to open ${name} links` } : {}) }
+  const o = { type: 'question' as const, buttons: [t('Open'), t('Cancel')], defaultId: 1, cancelId: 1, title: t('Open link?'), message: scheme === 'tel' ? t('Call this number?') : t('Open {name}?', { name }), detail: url.slice(0, 200), ...(site ? { checkboxLabel: t('Always allow {site} to open {name} links', { site, name }) } : {}) }
   const w = winOf(wc)
   void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).finally(() => { asking = false }).then((r) => {
     if (r.response !== 0) return
@@ -73,7 +74,7 @@ export function confirmQuit(): boolean {
   const n = activeDownloads()
   if (!n || quitState.signal) return true
   const w = BrowserWindow.getAllWindows()[0]
-  const o = { type: 'question' as const, buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Quit Tabs?', message: n === 1 ? 'A download is in progress' : `${n} downloads are in progress`, detail: 'If you quit now, the download will be cancelled.' }
+  const o = { type: 'question' as const, buttons: [t('Quit'), t('Cancel')], defaultId: 1, cancelId: 1, title: t('Quit Tabs?'), message: tn(n, 'A download is in progress', '{n} downloads are in progress'), detail: t('If you quit now, the download will be cancelled.') }
   return (w ? dialog.showMessageBoxSync(w, o) : dialog.showMessageBoxSync(o)) === 0
 }
 
@@ -114,7 +115,7 @@ export function installAuthPrompt(): void {
     e.preventDefault()
     if (isBotSession(wc.session) || !list.length) return cb()
     const shown = list.slice(0, 4)
-    const o = { type: 'question' as const, buttons: [...shown.map((c) => c.subjectName.slice(0, 60)), 'Cancel'], defaultId: shown.length, cancelId: shown.length, title: 'Select a certificate', message: 'This site asks for a certificate', detail: 'Choose the one to sign in with.' }
+    const o = { type: 'question' as const, buttons: [...shown.map((c) => c.subjectName.slice(0, 60)), t('Cancel')], defaultId: shown.length, cancelId: shown.length, title: t('Select a certificate'), message: t('This site asks for a certificate'), detail: t('Choose the one to sign in with.') }
     const w = winOf(wc)
     void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).then((r) => { const c = shown[r.response]; if (c) cb(c); else cb() }, () => cb())
   })
@@ -123,9 +124,9 @@ export function installAuthPrompt(): void {
     const a = { host: info.host + (info.port ? `:${info.port}` : ''), isProxy: info.isProxy, ...(info.realm ? { realm: info.realm } : {}) }
     if (isBotSession(wc.session)) { botAuth.set(wc.id, a); return }
     e.preventDefault()
-    void sheet(wc, 230, 'Sign in',
-      `<h1 id=t></h1><form id=f><label>Username<input type=text id=u autofocus autocomplete=off></label><label>Password<input id=p type=password autocomplete=off></label>
-<div class=row><button type=button id=c>Cancel</button><button type=submit>Sign in</button></div></form>`,
+    void sheet(wc, 230, t('Sign in'),
+      `<h1 id=t></h1><form id=f><label>${t('Username')}<input type=text id=u autofocus autocomplete=off></label><label>${t('Password')}<input id=p type=password autocomplete=off></label>
+<div class=row><button type=button id=c>${t('Cancel')}</button><button type=submit>${t('Sign in')}</button></div></form>`,
       `t.textContent=${jsonForScript(authTitle(a))};f.onsubmit=e=>{e.preventDefault();done([u.value,p.value])};c.onclick=()=>done(null)`).then((v) => {
       if (Array.isArray(v) && v.length === 2) cb(String(v[0]), String(v[1])); else cb()
     })
@@ -157,16 +158,16 @@ export function installJsDialogs(wc: WebContents, bot: boolean): void {
     const box = (o: Electron.MessageBoxOptions) => (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o))
     if (type === 'beforeunload') {
       if (quitState.quitting) return answer(true)
-      void box({ type: 'question', buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1, title: 'Leave site?', message: 'Leave site?', detail: 'Changes you made may not be saved.' }).then((r) => answer(r.response === 0), () => answer(false))
+      void box({ type: 'question', buttons: [t('Leave'), t('Stay')], defaultId: 1, cancelId: 1, title: t('Leave site?'), message: t('Leave site?'), detail: t('Changes you made may not be saved.') }).then((r) => answer(r.response === 0), () => answer(false))
       return
     }
     const g = guard.open()
     if (g.hide) return answer(false)
-    const label = 'Prevent this page from creating additional dialogs'
+    const label = t('Prevent this page from creating additional dialogs')
     if (type === 'prompt') {
       void sheet(wc, g.offer ? 270 : 240, heading,
         `<h1 id=t></h1><p id=m></p><input type=text id=v autofocus autocomplete=off>${g.offer ? `<label class=chk><input type=checkbox id=k>${label}</label>` : ''}
-<div class=row><button type=button id=c>Cancel</button><button type=button id=o>OK</button></div>`,
+<div class=row><button type=button id=c>${t('Cancel')}</button><button type=button id=o>${t('OK')}</button></div>`,
         `t.textContent=${jsonForScript(heading)};m.textContent=${jsonForScript(text)};v.value=${jsonForScript(String(p.defaultPrompt ?? '').slice(0, 1000))};v.select();
 const r=ok=>done([ok,v.value,${g.offer ? 'k.checked' : 'false'}]);o.onclick=()=>r(true);c.onclick=()=>r(false);v.onkeydown=e=>{if(e.key==='Enter')r(true)}`).then((v) => {
         const [ok, val, stop] = Array.isArray(v) ? (v as [boolean, string, boolean]) : [false, '', false]
@@ -175,7 +176,7 @@ const r=ok=>done([ok,v.value,${g.offer ? 'k.checked' : 'false'}]);o.onclick=()=>
       })
       return
     }
-    const buttons = type === 'confirm' ? ['OK', 'Cancel'] : ['OK']
+    const buttons = type === 'confirm' ? [t('OK'), t('Cancel')] : [t('OK')]
     void box({ type: 'none', buttons, defaultId: 0, cancelId: buttons.length - 1, title: heading, message: heading, detail: text, ...(g.offer ? { checkboxLabel: label } : {}) }).then((r) => {
       if (r.checkboxChecked) guard.suppress()
       answer(r.response === 0)

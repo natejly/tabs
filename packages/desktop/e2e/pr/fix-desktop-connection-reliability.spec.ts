@@ -1,4 +1,4 @@
-import { test, expect } from '../fixtures'
+import { test, expect, SHOWN_CHAT } from '../fixtures'
 
 // A failed send survives a reload as "Not sent" and Retry delivers it with the same messageId.
 test('outbox: a failed send is restored after reload and Retry delivers it', async ({ page, env, boot }, testInfo) => {
@@ -15,7 +15,7 @@ test('outbox: a failed send is restored after reload and Retry delivers it', asy
   const box = chat.getByLabel('Message', { exact: true })
   await box.fill(text)
   await box.press('Enter')
-  await expect(page.locator('.send-failed').first()).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .send-failed`).first()).toBeVisible()
 
   // the persisted copy must outlive a renderer reload
   await boot()

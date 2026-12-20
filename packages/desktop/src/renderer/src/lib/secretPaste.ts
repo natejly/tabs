@@ -57,3 +57,6 @@ export function onPastedKey(take: (value: string) => boolean): () => void {
   window.addEventListener(PASTED_KEY, h)
   return () => window.removeEventListener(PASTED_KEY, h)
 }
+
+/** True when `next` replaced `prev` with one key-shaped value in one step (a paste, not typing). */
+export const looksPastedKey = (prev: string, next: string): boolean => next.length - prev.length > 8 && detectSecrets(next).length === 1

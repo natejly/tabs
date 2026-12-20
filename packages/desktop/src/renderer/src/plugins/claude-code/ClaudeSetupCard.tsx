@@ -5,7 +5,7 @@ import { askConfirm, Banner, Button, Field, Select, Skeleton } from '../../ui'
 import { Combobox } from '../../ui/index'
 import { useCodeConfig } from '../coding/hooks'
 import { codeApi } from './api'
-import { t } from '../../../../shared/i18n'
+import { t, localeTag } from '../../../../shared/i18n'
 
 // Claude Code's own management (claude mcp, plugin, agents, doctor, auth), which the server runs for the owner.
 // The CLI's JSON is its own and changes between versions, so every reader below is defensive and pure (tested without the network).
@@ -146,7 +146,7 @@ export function authFacts(a: AuthInfo): [string, string][] {
   const when = a.expires ? new Date(a.expires) : null
   return ([
     ['Account', a.email], ['Organization', a.org], ['Plan', a.plan && cap(a.plan.replace(/[_-]+/g, ' '))], ['Signed in with', a.method],
-    ['API provider', a.provider && a.provider !== 'firstParty' ? a.provider : undefined], ['Login expires', when && !Number.isNaN(when.getTime()) ? when.toLocaleString() : a.expires],
+    ['API provider', a.provider && a.provider !== 'firstParty' ? a.provider : undefined], ['Login expires', when && !Number.isNaN(when.getTime()) ? when.toLocaleString(localeTag()) : a.expires],
   ] as [string, string | undefined][]).filter((f): f is [string, string] => !!f[1])
 }
 

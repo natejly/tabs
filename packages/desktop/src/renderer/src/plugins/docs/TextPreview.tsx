@@ -5,6 +5,7 @@ import { parseCsv } from '../../lib/csv'
 import { isBigFile } from '../../lib/fileview'
 import { Button, SegmentedControl } from '../../ui'
 import { FileBody } from './FileBody'
+import { t } from '../../../../shared/i18n'
 
 const extOf = (n: string) => /\.([a-z0-9]+)$/i.exec(n)?.[1]?.toLowerCase() ?? ''
 const LANG: Record<string, string> = { mjs: 'javascript', htm: 'html', yml: 'yaml', xml: 'xml', log: '', ini: '', toml: '', h: '', cc: '', hpp: '', cpp: '' }
@@ -36,11 +37,11 @@ export function TextPreview({ name, text, markdown, embeds, onLoadAll }: { name:
     <div className="text-preview">
       {(toggle || (onLoadAll && isCut(text))) && (
         <div className="text-preview-bar">
-          {toggle && <SegmentedControl label="View" value={source ? 'source' : 'view'} options={[{ value: 'view', label: kind === 'table' ? 'Table' : 'Rendered' }, { value: 'source', label: 'Source' }]} onChange={(v) => setSource(v === 'source')} />}
+          {toggle && <SegmentedControl label={t('View')} value={source ? 'source' : 'view'} options={[{ value: 'view', label: kind === 'table' ? 'Table' : 'Rendered' }, { value: 'source', label: t('Source') }]} onChange={(v) => setSource(v === 'source')} />}
           {onLoadAll && isCut(text) && (
             <>
-              <span className="hint">{failed ? 'Could not load the whole file.' : 'Showing only the start of this large file.'}</span>
-              <Button size="sm" variant="ghost" disabled={loading} onClick={() => { setLoading(true); setFailed(false); onLoadAll().catch(() => setFailed(true)).finally(() => setLoading(false)) }}>Load anyway</Button>
+              <span className="hint">{failed ? t('Could not load the whole file.') : t('Showing only the start of this large file.')}</span>
+              <Button size="sm" variant="ghost" disabled={loading} onClick={() => { setLoading(true); setFailed(false); onLoadAll().catch(() => setFailed(true)).finally(() => setLoading(false)) }}>{t('Load anyway')}</Button>
             </>
           )}
         </div>

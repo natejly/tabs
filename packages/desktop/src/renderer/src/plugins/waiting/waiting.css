@@ -1,7 +1,7 @@
 /* "Waiting for you": the rail bell and its list. */
 .rail-waiting .rail-count { background: var(--accent); color: var(--accent-fg); }
 .rail-waiting-label { display: none; }
-.ui-btn.rail-waiting { position: relative; width: 44px; height: 44px; padding: 0; border-radius: 14px; color: var(--text-3); }
+.ui-btn.rail-waiting { position: relative; width: 44px; height: 44px; padding: 0; border-radius: 12px; color: var(--text-3); }
 .ui-btn.rail-waiting:hover { color: var(--text); background: var(--surface-2); }
 .waiting-panel { width: 460px; max-width: calc(100vw - var(--s-6)); padding: var(--s-3); }
 .waiting-head { margin: 0 0 var(--s-2); font-size: var(--t-13); font-weight: 600; }

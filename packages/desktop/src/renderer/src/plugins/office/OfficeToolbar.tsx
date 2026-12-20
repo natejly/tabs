@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Button } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 export interface OfficeZoom {
   /** 1 = 100%; the label always shows it (with `fit` on, the scale the room works out). */
@@ -46,17 +47,17 @@ export function OfficeToolbar({ left, zoom, indicator, edit, onOpenExternal, onD
       {left}
       <span className="grow" />
       {zoom && (
-        <div className="office-zoom" role="group" aria-label="Zoom">
-          <Button type="button" variant="ghost" size="sm" icon="minus" aria-label="Zoom out" tip="Zoom out" disabled={zoom.value <= lo} onClick={() => zoom.onChange(Math.max(lo, +(zoom.value - step).toFixed(2)))} />
+        <div className="office-zoom" role="group" aria-label={t('Zoom')}>
+          <Button type="button" variant="ghost" size="sm" icon="minus" aria-label={t('Zoom out')} tip="Zoom out" disabled={zoom.value <= lo} onClick={() => zoom.onChange(Math.max(lo, +(zoom.value - step).toFixed(2)))} />
           <Button type="button" variant="ghost" size="sm" className="tnum office-zoom-pct" tip="Reset to 100%" onClick={() => zoom.onChange(1)}>{pct}</Button>
-          <Button type="button" variant="ghost" size="sm" icon="plus" aria-label="Zoom in" tip="Zoom in" disabled={zoom.value >= hi} onClick={() => zoom.onChange(Math.min(hi, +(zoom.value + step).toFixed(2)))} />
-          {zoom.onFit && <Button type="button" variant={zoom.fit ? 'secondary' : 'ghost'} size="sm" aria-pressed={!!zoom.fit} onClick={zoom.onFit}>Fit</Button>}
+          <Button type="button" variant="ghost" size="sm" icon="plus" aria-label={t('Zoom in')} tip="Zoom in" disabled={zoom.value >= hi} onClick={() => zoom.onChange(Math.min(hi, +(zoom.value + step).toFixed(2)))} />
+          {zoom.onFit && <Button type="button" variant={zoom.fit ? 'secondary' : 'ghost'} size="sm" aria-pressed={!!zoom.fit} onClick={zoom.onFit}>{t('Fit')}</Button>}
         </div>
       )}
       {indicator}
       {edit}
-      {onOpenExternal && <Button type="button" variant="ghost" size="sm" icon="expand" aria-label="Open in default app" tip="Open in default app" onClick={onOpenExternal} />}
-      {onDownload && <Button type="button" variant="ghost" size="sm" icon="download" aria-label="Download" tip="Download" onClick={onDownload} />}
+      {onOpenExternal && <Button type="button" variant="ghost" size="sm" icon="expand" aria-label={t('Open in default app')} tip="Open in default app" onClick={onOpenExternal} />}
+      {onDownload && <Button type="button" variant="ghost" size="sm" icon="download" aria-label={t('Download')} tip="Download" onClick={onDownload} />}
     </div>
   )
 }

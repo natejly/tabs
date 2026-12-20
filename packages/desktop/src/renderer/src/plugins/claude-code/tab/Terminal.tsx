@@ -20,10 +20,12 @@ const noop = () => {}
 const layouts = new Map<string, Group[]>() // session id -> its split layout, kept while the tab remounts
 
 /** One owner terminal: the live socket, typing always allowed (it is the owner's own shell; no card). Exit is shown by the strip's poll. */
-function Shell({ sessionId, sh, bot, onClose, onAgain, onHand, onCmd }: { sessionId: string; sh: ShellInfo; bot: { id: string; name: string }; onClose: () => void; onAgain?: () => void; onHand: (on: boolean) => void; onCmd: (c: TermCmd) => boolean }) {
+function Shell({ sessionId, sh, bot, onClose, onAgain, onHand, onCmd, onRestart }: { sessionId: string; sh: ShellInfo; /** Called once when the owner opens a terminal that was restored from disk. */ onRestart?: () => void; bot: { id: string; name: string }; onClose: () => void; onAgain?: () => void; onHand: (on: boolean) => void; onCmd: (c: TermCmd) => boolean }) {
   const handed = !!sh.bots?.includes(bot.id)
   const load = useCallback((after: number) => viewApi.shellTerm(sessionId, sh.id, after), [sessionId, sh.id])
   const open = useCallback(() => viewApi.shellSocket(sessionId, sh.id), [sessionId, sh.id])
+  const asked = useRef<string | null>(null)
+  useEffect(() => { if (sh.restored && !sh.readOnly && sh.kind === 'shell' && asked.current !== sh.id) { asked.current = sh.id; onRestart?.() } }, [sh.restored, sh.readOnly, sh.kind, sh.id]) // eslint-disable-line react-hooks/exhaustive-deps -- once per opened terminal; never at boot
   return (
     <div className="tv-pane" data-testid="code-shell" data-live={sh.live || undefined}>
       {sh.machineLabel && <div className="tv-where" data-testid="code-shell-where" title={t('This shell runs on that computer, in the session\'s folder')}>{sh.machineLabel}{sh.cwd ? `: ${sh.cwd}` : ''}</div>}
@@ -34,10 +36,10 @@ function Shell({ sessionId, sh, bot, onClose, onAgain, onHand, onCmd }: { sessio
           <Button size="sm" variant={handed ? 'ghost' : 'secondary'} data-testid="code-shell-hand-btn" onClick={() => onHand(!handed)}>{handed ? t('Take back') : `Hand to ${bot.name}`}</Button>
         </div>
       )}
-      <TermPane key={sh.id} label={shellLabel(sh)} sessionId={sessionId} cwd={sh.cwd} load={load} open={open} onData={sh.live && !sh.readOnly ? noop : undefined} onResize={sh.readOnly ? undefined : noop} onCmd={onCmd} />
+      <TermPane key={`${sh.id}:${sh.restored ? 'r' : ''}`} label={shellLabel(sh)} sessionId={sessionId} cwd={sh.cwd} load={load} open={open} onData={sh.live && !sh.readOnly ? noop : undefined} onResize={sh.readOnly ? undefined : noop} onCmd={onCmd} />
       {!sh.live && (
         <div className="tv-exit" role="status">
-          <span>{sh.exitCode === 0 ? t('Finished.') : sh.exitCode === null ? t('Stopped.') : `Exited with code ${sh.exitCode}.`}</span>
+          <span>{sh.restored && sh.kind === 'shell' && !sh.readOnly ? t('Restarting this terminal…') : sh.exitCode === 0 ? t('Finished.') : sh.exitCode === null ? t('Stopped.') : `Exited with code ${sh.exitCode}.`}</span>
           {onAgain && <Button size="sm" variant="secondary" icon="play" onClick={onAgain}>{t('Run again')}</Button>}
           <Button size="sm" variant="ghost" onClick={onClose}>{t('Close')}</Button>
         </div>
@@ -142,7 +144,7 @@ export default function TerminalView({ session }: TabCtx) {
             <div className="tm-split" data-dir={groupOf(groups, cur.id)?.dir ?? 'side'} data-testid="term-group">
               {(groupOf(groups, cur.id)?.ids ?? [cur.id]).map((sid) => list.find((x) => x.id === sid)).filter((x): x is ShellInfo => !!x).map((sh) => (
                 <div key={sh.id} className="tm-cell" data-active={sh.id === cur.id || undefined} onMouseDownCapture={() => { if (sh.id !== active) setActive(sh.id) }}>
-                  <Shell sessionId={id} sh={sh} bot={{ id: session.agentId, name: nameForId(app.agents, app.crews.crews, session.agentId) }} onCmd={cmd} onHand={(on) => void (on ? viewApi.handShell(id, sh.id, session.agentId) : viewApi.takeBackShell(id, sh.id, session.agentId)).then(() => shells.reload()).catch((e) => setErr(errText(e)))} onClose={() => void close(sh.id, false)} onAgain={sh.script ? () => void ask(sh.script!) : undefined} />
+                  <Shell sessionId={id} sh={sh} bot={{ id: session.agentId, name: nameForId(app.agents, app.crews.crews, session.agentId) }} onCmd={cmd} onHand={(on) => void (on ? viewApi.handShell(id, sh.id, session.agentId) : viewApi.takeBackShell(id, sh.id, session.agentId)).then(() => shells.reload()).catch((e) => setErr(errText(e)))} onRestart={() => void viewApi.respawnShell(id, sh.id).then(() => shells.reload()).catch((e) => setErr(errText(e)))} onClose={() => void close(sh.id, false)} onAgain={sh.script ? () => void ask(sh.script!) : undefined} />
                 </div>
               ))}
             </div>

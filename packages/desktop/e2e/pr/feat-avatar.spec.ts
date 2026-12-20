@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { openSettingsPage } from '../settingsNav'
 
@@ -22,7 +22,7 @@ const railAva = (page: import('@playwright/test').Page, name: string) => page.lo
 test('sidebar: the per-device pref (no Settings switch) swaps the animated rail Crewmates for still ones and back; the chat has no corner avatar', async ({ page }, info) => {
   const open = async () => { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 01'); await page.keyboard.press('Enter') }
   await open()
-  await expect(page.locator('.chat')).toBeVisible()
+  await expect(shownChat(page).root).toBeVisible()
   await expect(page.locator('.ava-wrap')).toHaveCount(0)
   const ava = railAva(page, 'Bot 01')
   await expect(ava).toBeVisible()
@@ -40,7 +40,7 @@ test('sidebar: the per-device pref (no Settings switch) swaps the animated rail 
   await expect(railAva(page, 'Bot 01')).toBeVisible()
 })
 
-const open = async (page: import('@playwright/test').Page, name: string) => { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter'); await expect(page.locator('.composer')).toBeVisible() }
+const open = async (page: import('@playwright/test').Page, name: string) => { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter'); await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible() }
 const resize = async (env: { app: import('@playwright/test').ElectronApplication }, w: number, h: number) => { await env.app.evaluate(({ BrowserWindow }, [a, b]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(a!, b!) }, [w, h]) }
 
 test('live: a pending approval shows the approval mood, the pref never touches the card, and the mood leaves approval after Not now', async ({ page, env }) => {
@@ -52,7 +52,7 @@ test('live: a pending approval shows the approval mood, the pref never touches t
     await open(page, 'Bot 11')
     const box = page.getByRole('textbox', { name: 'Message' })
     await box.fill('please do the avatar dangerous push'); await box.press('Enter')
-    const card = page.locator('.approval.pending')
+    const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
     await expect(card).toBeVisible({ timeout: 20_000 })
     const ava = railAva(page, 'Bot 11')
     await expect(ava).toHaveAttribute('aria-label', /waiting for your approval/, { timeout: 20_000 }) // the status event trails the approval card on a busy machine
