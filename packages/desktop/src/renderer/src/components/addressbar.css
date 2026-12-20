@@ -68,3 +68,8 @@
 .ab-chip button { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-3); cursor: pointer; }
 .ab-chip button:hover { background: var(--surface-hover); color: var(--text); }
 .ab-drag { display: inline-flex; flex: none; }
+[data-ui-layer].site-perm-prompt { width: 340px; }
+[data-ui-layer].site-perm-prompt .web-perm-bar { flex-direction: column; align-items: stretch; border: 0; background: none; padding: var(--s-1); }
+[data-ui-layer].site-perm-prompt .web-perm-act { flex-wrap: wrap; }
+.wtb-blocked { position: relative; color: var(--text-2); }
+.wtb-blocked::after { content: ''; position: absolute; left: 50%; top: 50%; width: 18px; height: 1.5px; background: var(--bad); transform: translate(-50%, -50%) rotate(-45deg); pointer-events: none; }
