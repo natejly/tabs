@@ -16,7 +16,7 @@ import { mem } from '../claude-code/memory.js'
 import { save } from '../claude-code/save.js'
 import { env as runnerEnv, liveQuery, resume, startSession, steer, stop } from '../claude-code/runner.js'
 import { config, saveConfig, sessions, events, type Rec } from '../claude-code/store.js'
-import { killGroup, startServer, TEST_BIN, TEST_HOME } from './cli.js'
+import { appServerArgs, killGroup, startServer, TEST_BIN, TEST_HOME } from './cli.js'
 import './index.js' // registers the engine
 import { matchListedModel } from './models.js'
 import { switchModel } from '../claude-code/modelswitch.js'
@@ -123,7 +123,7 @@ test('the thread rules are untrusted + the boathouse profile, never full access,
 interface H { ctx: Ctx; proj: string; agentId: string; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; approve(id: string, yes: boolean): Promise<void> }
 function t(name: string, fn: (x: H) => Promise<void>): void {
   test(name, async () => {
-    fs.rmSync(logFile, { force: true })
+    fs.rmSync(logFile, { force: true }); fs.rmSync(`${logFile}.mode`, { force: true })
     const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
     const proj = path.join(root, 'proj')
     fs.mkdirSync(proj)
@@ -169,7 +169,7 @@ t('a shell command reaches our approval gate; approving it runs it, output strea
   assert.deepEqual(x.get(id).context, { pct: 25, tokens: 50_000, max: 200_000 }) // last call's tokens over model_context_window
   const log = lines()
   const ts = log.find((l) => l['thread/start'])!['thread/start']
-  assert.deepEqual({ ...ts, config: undefined }, { approvalPolicy: 'untrusted', permissions: 'boathouse', cwd: x.proj, developerInstructions: OWNER_GIT_NOTE, rawEvents: true, disabled: ['plugins', 'apps', 'hooks'], tmpdir: ts.tmpdir, config: undefined })
+  assert.deepEqual({ ...ts, config: undefined }, { approvalPolicy: 'untrusted', permissions: 'boathouse', cwd: x.proj, developerInstructions: OWNER_GIT_NOTE, rawEvents: true, disabled: ['plugins', 'apps', 'hooks', 'computer_use'], tmpdir: ts.tmpdir, config: undefined })
   assert.equal(ts.sandbox, undefined)
   assert.deepEqual(owners(ts.config), { node_repl: { enabled: false }, docs: { enabled: false } })
   assert.ok(log.some((l) => l.approval === 'command' && l.decision === 'accept' && /echo hi/.test(l.command)))
@@ -282,7 +282,8 @@ t('steering starts a new turn; stop then resume continues the same Codex thread'
   assert.ok(lines().some((l) => l['thread/resume']?.cwd === x.proj))
 })
 
-t('P09: after a rewind the next resume rolls the Codex thread back (thread/rollback) by the turns after the rewound-to point', async (x) => {
+const rewound = async (x: H, mode: string): Promise<string> => {
+  fs.writeFileSync(`${logFile}.mode`, mode)
   const id = await x.start({ prompt: 'say hello' })
   await idle(x, id)
   const n = x.get(id).codexTurns!
@@ -292,8 +293,39 @@ t('P09: after a rewind the next resume rolls the Codex thread back (thread/rollb
   const before = x.get(id).turns
   await resume(x.ctx, id, 'edited message', undefined, undefined, { from: 'owner' })
   await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
-  assert.ok(lines().some((l) => l.rollback === 1))
   assert.equal(x.get(id).codexDrop, undefined)
+  return id
+}
+
+t('P09: after a rewind the next resume reverts the Codex thread (thread/revert) before the first dropped turn', async (x) => {
+  await rewound(x, '')
+  assert.ok(lines().some((l) => l.revert === 'fake-turn-3'), 'the id of the last of the 3 turns, one dropped')
+  assert.ok(!lines().some((l) => l.rollback !== undefined))
+})
+
+t('QF-L cli-02: a Codex without thread/revert falls back to thread/rollback', async (x) => {
+  await rewound(x, 'norevert')
+  assert.ok(lines().some((l) => l.rollback === 1))
+})
+
+t('QF-L cli-02: when neither rewind method exists the owner is told in the session that the conversation was not rewound', async (x) => {
+  const id = await rewound(x, 'norevert norollback')
+  assert.ok(events(x.ctx, id, 0, 300).some((e) => e.kind === 'text' && /Codex conversation was not/.test(e.text)))
+})
+
+t('QF-L cli-07: an unknown Codex notice is ignored and named once on stderr', async (x) => {
+  fs.writeFileSync(`${logFile}.mode`, 'unknownnote')
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  assert.equal(x.get(id).state, 'idle')
+  const tail = x.get(id).stderrTail ?? ''
+  assert.equal(tail.split('unknown notice').length - 1, 1)
+  assert.match(tail, /ignored an unknown notice: fake\/unknownNotice/)
+})
+
+test('QF-L cli-09: the isolated app-server also switches computer_use off', () => {
+  assert.ok(appServerArgs(true).join(' ').includes('--disable computer_use'))
+  assert.ok(!appServerArgs(false).includes('computer_use'))
 })
 
 t('attachments and /goal reach Codex in its own shapes: an image item with a data URL, thread/goal/set and thread/goal/clear (never a prompt)', async (x) => {
@@ -618,7 +650,7 @@ t('default: plugins, apps and hooks are disabled, every owner MCP server is swit
   const id = await x.start({ prompt: 'say hello' })
   await idle(x, id)
   const s = startLog()
-  assert.deepEqual(s.disabled, ['plugins', 'apps', 'hooks'])
+  assert.deepEqual(s.disabled, ['plugins', 'apps', 'hooks', 'computer_use'])
   assert.deepEqual(owners(s.config), { node_repl: { enabled: false }, docs: { enabled: false } })
   assert.equal(s.permissions, 'boathouse')
   assert.equal(s.sandbox, undefined)
@@ -635,7 +667,7 @@ t('default: plugins, apps and hooks are disabled, every owner MCP server is swit
   assert.deepEqual({ ...r.config, mcp_servers: owners(r.config) }, { ...s.config, mcp_servers: owners(s.config) }) // the resume has the same rules (its own browser host is a new one)
   assert.equal(r.permissions, 'boathouse')
   assert.equal(r.sandbox, undefined)
-  assert.deepEqual(r.disabled, ['plugins', 'apps', 'hooks'])
+  assert.deepEqual(r.disabled, ['plugins', 'apps', 'hooks', 'computer_use'])
   assert.notEqual(r.tmpdir, '/tmp')
 })
 
