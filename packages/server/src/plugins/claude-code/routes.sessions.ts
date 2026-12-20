@@ -28,7 +28,7 @@ import { addBot, removeBot } from './control.js'
 import { sessionPages } from './browsermcp.js'
 import { ownerSendWith } from './routes.attach.js'
 import { EFFORTS, switchModel } from './modelswitch.js'
-import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
+import { ownerOrPhone as ownerOrPhoneFor, ownerOrReviewPhone } from './ownerphone.js'
 import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, withdrawQueued } from './runner.js'
 import { save } from './save.js'
 import { endSession } from './endsession.js'
@@ -78,7 +78,7 @@ const Steer = z.object({
   text: z.string().max(4000).optional(), priority: z.enum(['now', 'next']).optional(), expectedTurnId: z.string().max(64).optional(),
   cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
-const ModelBody = z.object({ model: z.string().trim().min(1).max(100).optional(), effort: z.enum(EFFORTS).optional() })
+const ModelBody = z.object({ model: z.string().trim().min(1).max(100).optional(), effort: z.enum(EFFORTS).optional(), fast: z.boolean().optional(), ultrathink: z.boolean().optional() })
 const BotBody = z.object({ botId: z.string().min(1).max(100) })
 const Send = z.object({ text: z.string().max(50_000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional(), models: z.array(z.string().max(80)).max(4).optional(), prs: z.array(z.number().int().positive()).max(6).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
@@ -162,7 +162,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/sessions', async (c) => {
     const mine = sessions(ctx).list().map((s) => pub(s, machineView(ctx)))
     // Linked servers' sessions ride along (owner only), each tagged `peer`; this server's own are untouched when none are linked or one is unreachable.
-    const theirs = (c.get('principal' as never) as { kind?: string } | undefined)?.kind === 'owner' ? await peerSessions(ctx).catch(() => []) : []
+    const theirs = !ownerOrPhone(c) ? await peerSessions(ctx).catch(() => []) : [] // the home device or a paired phone (the phone is the owner away from the Mac)
     return c.json([...mine, ...theirs].sort((a, b) => b.createdAt - a.createdAt))
   })
   app.get('/api/claude-code/sessions/:id', async (c) => {
@@ -184,7 +184,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ title: s.title } satisfies CodeRenameRes)
   })
   app.post('/api/claude-code/sessions/:id/steer', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const b = await body(c, Steer)
     get(c.req.param('id'))
     await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined, b.expectedTurnId)
@@ -200,9 +200,9 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const r = await ownerSendWith(ctx, s, b)
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })
-  // Mid-session model/effort switch (modelswitch.ts): the owner's own session, so owner only. `applied`: now (the SDK took it) or next-turn.
+  // Mid-session model/effort switch (modelswitch.ts): the owner's own session, so the home device or a paired phone. `applied`: now (the SDK took it) or next-turn.
   app.post('/api/claude-code/sessions/:id/model', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const b = await body(c, ModelBody)
     return c.json(await switchModel(ctx, get(c.req.param('id')), b))
   })
@@ -227,7 +227,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // Stop the current turn, keep the session (queued messages go out next). Unconfirmed after 10 s: the step says "Not responding" and `stop` below is the force stop.
   app.post('/api/claude-code/sessions/:id/interrupt', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const s = get(c.req.param('id'))
     if (s.live && (s.state === 'running' || s.state === 'waiting')) await interrupt(ctx, s.id)
     return c.json({ ok: true })
@@ -239,12 +239,12 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // "Send now" on the queued chip: held messages, and ones already in the CLI's queue, go in now (the step in flight is cut).
   app.post('/api/claude-code/sessions/:id/send-held', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     return c.json({ ok: true, ...(await sendHeldNow(ctx, get(c.req.param('id')).id)) })
   })
   // Edit or Remove one waiting message (named by the log position of its "(queued)" row). 409 "Already sent" when the session read it meanwhile.
   app.post('/api/claude-code/sessions/:id/queued/:seq', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const seq = Number(c.req.param('seq'))
     if (!Number.isInteger(seq) || seq < 1) throw new HttpError(400, 'Bad message position')
     return c.json({ ok: true, ...(await withdrawQueued(ctx, get(c.req.param('id')).id, seq)) })
@@ -275,7 +275,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // The task's changes against the base it started from, per file with a capped patch (the card's Diff). Read-only.
   app.get('/api/claude-code/sessions/:id/diff', async (c) => {
-    const no = ownerOrPhone(c); if (no) return no
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = get(c.req.param('id'))
     const other = onOtherComputer(ctx, s) // the folder is on a paired computer: read it there, never on this disk
     if (!other && !fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone, so there is no diff to show.')
@@ -345,7 +345,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // Live transcript: replay after `after`, then push. A `snapshot` frame means the gap is too big to replay; the client pages through GET /events.
   app.get('/api/claude-code/sessions/:id/events/stream', (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const s = get(c.req.param('id'))
     const q = Number(c.req.query('after'))
     const after = Number.isFinite(q) && q > 0 ? Math.floor(q) : 0

@@ -12,6 +12,7 @@ const GUIDE = `- ctx_compress / ctx_expand / ctxtree_search: older turns are sum
 const tools: ToolDef[] = [
   {
     name: 'ctx_compress',
+    readOnly: true, // writes only the Bot's own context view; plan mode must still offer it while the fold reminder fires
     description: 'Fold a contiguous span of messages (m00012-m00040) or summary blocks (b1-b4) into one summary. Do this when a note asks, before your next action.',
     properties: {
       ranges: { type: 'array', items: { type: 'string' }, description: 'One contiguous span, like ["m00012-m00040"] or ["b1-b4"]' },
@@ -26,6 +27,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'ctx_expand',
+    readOnly: true, // writes only the Bot's own context view; plan mode must still offer it while the fold reminder fires
     description: 'Open a summary block back into what it folded. The messages were never deleted.',
     properties: { blockId: S('Block id, like b3') },
     required: ['blockId'],

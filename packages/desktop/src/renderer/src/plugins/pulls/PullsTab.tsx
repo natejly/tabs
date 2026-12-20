@@ -1,0 +1,150 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { errText } from '../../api'
+import { useApp } from '../../context'
+import { registerTabKind, type TabViewProps } from '../../lib/tabKinds'
+import { openItem } from '../../lib/stage'
+import { Button, Dialog, EmptyState, MenuTrigger, Select, Spinner, askConfirm, type MenuEntry } from '../../ui'
+import { Combobox } from '../../ui/index'
+import { Badges } from './Badges'
+import { PrDetailView } from './PrDetail'
+import { pullsApi, type Lists } from './api'
+import { DEFAULT_FILTERS, SORTS, distinct, loadViews, matches, mergeRisk, pastedPr, sameFilters, sortRows, type Filters, type Group, type Row, type SavedView } from './model'
+import './pulls.css'
+
+const VIEWS = 'tabs.pulls.views'
+const GROUPS: { id: Group; title: string }[] = [{ id: 'review', title: 'Review requested' }, { id: 'authored', title: 'Authored' }, { id: 'others', title: 'Others' }]
+const opt = (label: string, rest: string[]) => [{ value: 'any', label }, ...rest.map((v) => ({ value: v, label: v }))]
+
+/** Save-view name prompt (a free name, so a text field is right here). */
+function NameDialog({ initial, onSave, onClose }: { initial: string; onSave(name: string): void; onClose(): void }) {
+  const [name, setName] = useState(initial)
+  return (
+    <Dialog title="Save current view" size="sm" onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!name.trim()} onClick={() => onSave(name.trim())}>Save</Button></>}>
+      <input className="input" aria-label="View name" autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) onSave(name.trim()) }} />
+    </Dialog>
+  )
+}
+
+function PrRow({ r, picked, busy, run, open, onShiftDown, onEnter }: { r: Row; picked: boolean; busy: boolean; run(r: Row, a: 'merge' | 'ready' | 'close' | 'reopen'): void; open(): void; onShiftDown(): void; onEnter(): void }) {
+  return (
+    <div className="pr-row" data-picked={picked || undefined} onPointerDown={(e) => { if (e.shiftKey && r.state === 'open') { e.preventDefault(); onShiftDown() } }} onPointerEnter={onEnter}>
+      <button className="pr-main" onClick={open}>
+        <span className="pr-title"><span>{r.title}</span><Badges r={r} /></span>
+        <span className="pr-meta">{r.host === 'gitlab' ? 'GitLab ' : ''}{r.repo} #{r.number} by {r.author}{r.labels.length ? ` - ${r.labels.join(', ')}` : ''}</span>
+      </button>
+      <div className="pr-acts">
+        {!r.host && r.state === 'open' && !r.draft && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(r, 'merge')}>Merge</Button>}
+        {!r.host && r.state === 'open' && r.draft && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(r, 'ready')}>Ready</Button>}
+        {!r.host && r.state === 'open' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(r, 'close')}>Close</Button>}
+        {!r.host && r.state === 'closed' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(r, 'reopen')}>Reopen</Button>}
+      </div>
+    </div>
+  )
+}
+
+/** Pull requests across repos (GitHub through gh): grouped, filtered and sorted, with saved views, row actions and a detail page. */
+function PullsTab({ tab, setTitle }: TabViewProps) {
+  const { toast } = useApp()
+  const [data, setData] = useState<Lists | null>(null)
+  const [err, setErr] = useState('')
+  const [f, setF] = useState<Filters>(DEFAULT_FILTERS)
+  const [views, setViews] = useState(() => loadViews(localStorage.getItem(VIEWS)))
+  const [activeView, setActiveView] = useState('')
+  const [naming, setNaming] = useState(false)
+  const [open, setOpen] = useState(tab.ref.startsWith('https://') ? tab.ref : '')
+  const [busy, setBusy] = useState(false)
+  const [picked, setPicked] = useState<string[] | null>(null) // Shift-drag: rows to close
+  const dragging = useRef(false)
+  const set = (p: Partial<Filters>) => setF((x) => ({ ...x, ...p }))
+  const load = useCallback((state = f.state) => { setErr(''); pullsApi.list(state).then(setData).catch((e) => setErr(errText(e))) }, [f.state]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(f.state) }, [f.state]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!open) setTitle('Pull requests') }, [open, setTitle])
+  const all = useMemo(() => (data ? [...data.review, ...data.authored, ...data.others] : []), [data])
+  const groups = useMemo(() => GROUPS.filter((g) => f.involvement === 'all' || f.involvement === g.id).map((g) => ({ ...g, rows: sortRows((data?.[g.id] ?? []).filter((r) => matches(r, f)), f.sort, data?.me ?? '') })), [data, f])
+  const shown = groups.reduce((n, g) => n + g.rows.length, 0)
+
+  // A pasted pull request address opens it.
+  const onQuery = (q: string) => { const u = pastedPr(q); if (u) { setOpen(u); return } set({ q }) }
+
+  const saveViews = (v: SavedView[]) => { setViews(v); localStorage.setItem(VIEWS, JSON.stringify(v)) }
+  const cur = views.find((v) => v.id === activeView)
+  const viewItems: MenuEntry[] = [
+    ...views.map((v) => ({ label: v.name, checked: v.id === activeView, onSelect: () => { setActiveView(v.id); setF(v.filters) } })),
+    ...(views.length ? ['sep' as const] : []),
+    { label: 'Save current view...', onSelect: () => setNaming(true) },
+    ...(cur ? [{ label: `Update "${cur.name}"`, disabled: sameFilters(cur.filters, f), onSelect: () => saveViews(views.map((v) => (v.id === cur.id ? { ...v, filters: f } : v))) }, { label: `Delete "${cur.name}"`, danger: true, onSelect: () => { saveViews(views.filter((v) => v.id !== cur.id)); setActiveView('') } }] : []),
+  ]
+
+  const rowAction = async (r: Row, a: 'merge' | 'ready' | 'close' | 'reopen') => {
+    const title = a === 'merge' ? `${mergeRisk(r)}Merge #${r.number} (${r.title}) now?` : a === 'close' ? `Close #${r.number} (${r.title})?` : ''
+    if (title && !(await askConfirm({ title, confirmLabel: a === 'merge' ? 'Merge' : 'Close', danger: a === 'close' }))) return
+    setBusy(true)
+    try { await pullsApi.act(r.url, { action: a }); load() } catch (e) { toast(errText(e)) } finally { setBusy(false) }
+  }
+  // Shift-drag across rows closes several at once; Escape cancels.
+  useEffect(() => {
+    if (!picked) return
+    const up = async () => {
+      dragging.current = false
+      const urls = picked; setPicked(null)
+      if (urls.length && await askConfirm({ title: `Close ${urls.length} pull request${urls.length === 1 ? '' : 's'}?`, confirmLabel: 'Close', danger: true })) {
+        setBusy(true)
+        for (const u of urls) await pullsApi.act(u, { action: 'close' }).catch((e) => toast(errText(e)))
+        setBusy(false); load()
+      }
+    }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { dragging.current = false; setPicked(null) } }
+    window.addEventListener('pointerup', up, { once: true }); window.addEventListener('keydown', esc)
+    return () => { window.removeEventListener('pointerup', up); window.removeEventListener('keydown', esc) }
+  }, [picked]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (open) return <div className="pr" data-testid="pulls-page"><PrDetailView url={open} back={() => { setOpen(''); load() }} toast={toast} /></div>
+  return (
+    <div className="pr" data-testid="pulls-page">
+      {naming && <NameDialog initial={f.q || SORTS.find((s) => s.value === f.sort)!.label} onClose={() => setNaming(false)} onSave={(name) => { const v = { id: `${Date.now()}`, name, filters: f }; saveViews([...views, v]); setActiveView(v.id); setNaming(false) }} />}
+      <div className="pr-bar">
+        <input className="input grow" aria-label="Search pull requests" placeholder='Search, label:bug, author:me, is:draft, or paste a pull request address' value={f.q} onChange={(e) => onQuery(e.target.value)} />
+        <Select label="Sort" value={f.sort} options={SORTS} onChange={(v) => set({ sort: v as Filters['sort'] })} />
+        <MenuTrigger label="Saved views" items={viewItems}>{(p) => <Button size="sm" variant="secondary" {...p}>{cur ? cur.name : 'Views'}</Button>}</MenuTrigger>
+        <Button size="sm" variant="secondary" onClick={() => load()}>Refresh</Button>
+      </div>
+      <div className="pr-bar">
+        <Select label="State" value={f.state} options={[{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }, { value: 'merged', label: 'Merged' }, { value: 'all', label: 'All states' }]} onChange={(v) => set({ state: v as Filters['state'] })} />
+        <Select label="Involvement" value={f.involvement} options={[{ value: 'all', label: 'All involvement' }, ...GROUPS.map((g) => ({ value: g.id, label: g.title }))]} onChange={(v) => set({ involvement: v as Filters['involvement'] })} />
+        <Select label="Drafts" value={f.drafts} options={[{ value: 'all', label: 'Drafts and ready' }, { value: 'hide', label: 'Hide drafts' }, { value: 'only', label: 'Only drafts' }]} onChange={(v) => set({ drafts: v as Filters['drafts'] })} />
+        <Select label="Review state" value={f.review} options={[{ value: 'any', label: 'Any review state' }, { value: 'approved', label: 'Approved' }, { value: 'changes requested', label: 'Changes requested' }, { value: 'review required', label: 'Review required' }]} onChange={(v) => set({ review: v })} />
+        <Select label="Checks" value={f.checks} options={[{ value: 'any', label: 'Any checks' }, { value: 'passed', label: 'Passed' }, { value: 'failed', label: 'Failed' }, { value: 'pending', label: 'Pending' }, { value: 'none', label: 'No checks' }]} onChange={(v) => set({ checks: v })} />
+        <Combobox label="Label" value={f.label} options={opt('Any label', distinct(all, (r) => r.labels))} onChange={(v) => set({ label: v })} />
+        <Combobox label="Author" value={f.author} options={opt('Any author', distinct(all, (r) => [r.author]))} onChange={(v) => set({ author: v })} />
+        {!sameFilters(f, DEFAULT_FILTERS) && <Button size="sm" variant="ghost" onClick={() => { setF(DEFAULT_FILTERS); setActiveView('') }}>Clear</Button>}
+      </div>
+      <div className="pr-body">
+        {err ? <EmptyState title="Could not read pull requests" desc={`${err}. This needs gh signed in on this computer (or a paired computer chosen in Settings).`} />
+          : !data ? <Spinner />
+          : shown === 0 ? <EmptyState title="No pull requests" desc="Nothing matches these filters." />
+          : groups.filter((g) => g.rows.length).map((g) => (
+            <section key={g.id} className="pr-group" aria-label={g.title}>
+              <h4>{g.title} ({g.rows.length})</h4>
+              {g.rows.map((r) => (
+                <PrRow key={r.url} r={r} busy={busy} picked={!!picked?.includes(r.url)} run={(row, a) => void rowAction(row, a)} open={() => (r.host ? void window.desktop.openExternal(r.url).catch(() => {}) : setOpen(r.url))}
+                  onShiftDown={() => { dragging.current = true; setPicked([r.url]) }} onEnter={() => { if (dragging.current && r.state === 'open') setPicked((p) => (p && !p.includes(r.url) ? [...p, r.url] : p)) }} />
+              ))}
+            </section>
+          ))}
+      </div>
+    </div>
+  )
+}
+
+export function PullsLauncher({ agentId }: { agentId?: string }) {
+  if (!agentId) return null
+  return (
+    <section className="pane-section" aria-label="Pull requests" data-testid="bot-pulls">
+      <h3 className="pane-title">Pull requests</h3>
+      <p className="hint">Your pull requests across repos, with merge, ready and close as your own presses. Reads through gh on this computer.</p>
+      <Button size="sm" variant="secondary" onClick={() => openItem({ kind: 'pulls', ref: 'all', botId: agentId, title: 'Pull requests' }, { beside: true })}>Open pull requests</Button>
+    </section>
+  )
+}
+
+registerTabKind({ kind: 'pulls', icon: 'branch', title: (t) => t.title || 'Pull requests', component: PullsTab })
