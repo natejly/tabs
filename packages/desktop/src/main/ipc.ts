@@ -268,6 +268,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!l) throw new Error('Start sign-in first')
     pending = null
     if (typeof url !== 'string' || !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
+    try { const s = new URL(url).searchParams.get('state'); if (s) l.expectState(s) } catch { /* not a URL: refused above */ }
     return l.result
   })
   const delivered = createDelivered({
