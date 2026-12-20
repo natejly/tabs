@@ -13,6 +13,8 @@ export interface SettingsSchema {
     | { key: string; kind: 'toggle'; label: string; desc?: string; default: boolean; legacy?: string }
     | { key: string; kind: 'select'; label: string; desc?: string; options: { value: string; label: string }[]; default: string; legacy?: string }
     | { key: string; kind: 'number'; label: string; desc?: string; min: number; max: number; default: number; legacy?: string }
+    /** A secret (an API key): the server stores it sealed; the renderer shows a password box and never the value. */
+    | { key: string; kind: 'secret'; label: string; desc?: string; default: ''; legacy?: string }
     | { key: string; kind: 'text'; label: string; desc?: string; default: string; multiline?: boolean; legacy?: string }
   ) & { device?: boolean }>
   /** Keys hidden unless Dev mode is on. */
