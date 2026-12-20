@@ -5,7 +5,7 @@ import { bearerProtocol, wsUrl } from '../../computer/screen'
 const B = '/api/claude-code/sessions'
 const at = (id: string) => `${B}/${encodeURIComponent(id)}`
 
-export interface ShellInfo { id: string; kind: 'shell' | 'script'; title: string; script?: string; /** Set when the shell runs on another computer (through its daemon). */ machineId?: string; machineLabel?: string; cwd?: string; startedAt: number; live: boolean; exitCode: number | null; /** Claude Code is running in it now. */ claude?: true; /** Bots it was handed to. */ bots?: string[] }
+export interface ShellInfo { id: string; kind: 'shell' | 'script'; title: string; script?: string; /** Set when the shell runs on another computer (through its daemon). */ machineId?: string; machineLabel?: string; cwd?: string; startedAt: number; live: boolean; exitCode: number | null; /** The command in front in it now (its tab label); absent at a prompt. */ running?: string; /** Claude Code is running in it now. */ claude?: true; /** Bots it was handed to. */ bots?: string[] }
 export interface FileEntry { name: string; path: string; kind: 'dir' | 'file' | 'link'; size?: number; ignored?: boolean; blocked?: boolean }
 export interface Listing { path: string; entries: FileEntry[]; truncated: boolean }
 /** `version` only on a whole text file the owner may edit: a save hands it back, and the server refuses if the file changed since. */
@@ -23,6 +23,8 @@ export interface TermPage { text: string; next: number; reset: boolean; source: 
 export interface Details {
   machine: string; cwd: string; editors: { id: string; label: string }[]; live: boolean; forge?: string; folderGone: boolean
   branch?: string
+  /** Commits behind and ahead of origin (sessions on another computer only; for the others the git view says). */
+  behind?: number; ahead?: number
   /** `base` null = nothing to compare with, so these are the uncommitted changes. */
   changes?: { add: number; del: number; files: number; base: string | null }
 }
@@ -33,6 +35,7 @@ export const detailsApi = {
   get: (id: string) => req<Details>('GET', `${at(id)}/details`),
   branches: (id: string) => req<{ current: string; branches: string[]; remote?: string[] }>('GET', `${at(id)}/branches`),
   switchBranch: (id: string, name: string, create?: boolean) => req<{ branch: string }>('POST', `${at(id)}/branch`, { name, ...(create ? { create } : {}) }),
+  checkoutPr: (id: string, pr: string) => req<{ branch: string; line: string }>('POST', `${at(id)}/checkout-pr`, { pr }),
   pull: (id: string) => req<{ line: string }>('POST', `${at(id)}/pull`, {}),
   ports: async (id: string) => (await req<{ ports: ServerPort[] }>('GET', `${at(id)}/ports`)).ports,
   lineage: async (id: string) => (await req<{ items: LineageItem[] }>('GET', `${at(id)}/lineage`)).items,
