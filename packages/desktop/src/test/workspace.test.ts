@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { HEALTHY_BEAT_MS, RETRY_STEPS_MS, WATCH_OK, retryDelayMs, watchStep, relaunchArgs, startState, step, tryHome, wantsLocal, workspaceInfo, type LaunchEvent, type LaunchState } from '../main/workspace'
 
-const run = (s: LaunchState, ...evs: LaunchEvent[]) => evs.reduce(step, s)
+const run = (s: LaunchState, ...evs: LaunchEvent[]) => evs.reduce((x, e) => step(x, e), s)
 
 test('no home configured: local at once, no prompt (behaves as before remote mode)', () => {
   assert.equal(startState({ configured: false, forceLocal: false }), 'local')
@@ -83,4 +83,10 @@ test('relaunch args: the local flag is added once, and dropped when going home',
   assert.deepEqual(relaunchArgs(local, 'local'), local)
   assert.deepEqual(relaunchArgs(local, 'home'), argv)
   assert.equal(wantsLocal(argv), false)
+})
+
+test('remote only (thin client) never asks for the local server', () => {
+  assert.equal(step('probing', 'wait-elapsed', true), 'probing')
+  assert.equal(step('probing', 'wait-elapsed'), 'asking')
+  assert.equal(startState({ configured: true, forceLocal: true, remoteOnly: true }), 'probing')
 })

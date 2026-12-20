@@ -2,6 +2,7 @@ import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalT
 import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
+import { onPastedKey } from '../../lib/secretPaste'
 import { coordFromDetail, markerPercent } from '../../plugins/computer/screen'
 import { revealCard } from '../../lib/transcriptScroll'
 import { emit } from '../../lib/bus'
@@ -164,6 +165,7 @@ function RequestForm({ approval, request, busy, setBusy, setErr, dev }: { approv
   const [sites, setSites] = useState(request.sites.join(', '))
   const [tools, setTools] = useState(new Set(request.tools))
   useEffect(() => () => { setValue(''); setFv({}) }, [])
+  useEffect(() => (defs ? undefined : onPastedKey((v) => { setValue(v); return true })), [defs]) // a lone pasted key in the composer lands here
   const save = async () => {
     setBusy(true); setErr(null)
     let ok = false
@@ -495,7 +497,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
           {hasMore && (
             <details ref={more} className="approval-more" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false }}>
               <summary aria-label="More options" title="More options: always allow, make a rule"><Icon name="moreH" size={14} /><span className="approval-more-label">More</span></summary>
-              <div className="bar-pop menu">
+              <div className="bar-pop menu g-surface">
                 {showRemember && <Button disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={remember} variant="ghost">{remember}</Button>}
                 {showAlways && (
                   <Button disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={grantHint(approval, botName)} variant="ghost">

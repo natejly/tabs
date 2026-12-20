@@ -23,14 +23,14 @@ const api = {
 const plain = (line: string): string => line.replace(/^Owner /, '')
 
 /** Commit the ticked files (`only`, default every changed file) except likely secrets, with `message` or a generated one. */
-export async function gitCommit(id: string, message: string, only?: string[]): Promise<string> {
+export async function gitCommit(id: string, message: string, only?: string[], seen?: string[]): Promise<string> {
   const v = await api.view(id)
   if (v.can.commit) throw new Error(v.can.commit)
   const paths = v.changed.filter((f) => !f.secret && (!only || only.includes(f.path))).map((f) => f.path)
   if (!paths.length) throw new Error('Only files that look like secrets changed, so nothing was committed.')
   const skipped = v.changed.length - paths.length
   const msg = message || (await api.message(id, paths)).message
-  const { line } = await api.commit(id, { message: msg, paths, seen: v.changed.map((f) => f.path) })
+  const { line } = await api.commit(id, { message: msg, paths, seen: seen ?? v.changed.map((f) => f.path) }) // seen: what the owner was shown (the sheet's draft), so a file the agent wrote since is refused, not committed unseen
   return plain(line) + (skipped ? ` (${skipped} file${skipped === 1 ? '' : 's'} that look like secrets left out)` : '')
 }
 
