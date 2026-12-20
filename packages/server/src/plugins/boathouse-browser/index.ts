@@ -18,6 +18,7 @@ import { answer, ASK_PREFIX, shareable, shareSite } from './loginask.js'
 import { pruneUploads, sweepUploads } from './upload.js'
 import { CopyBody, copiedLogins, copyLogins, signOutEverywhere, signOutSite } from './copy.js'
 import { fillSignIn } from './autofill.js'
+import { listServers, stopServer, withCwd } from './servers.js'
 import { dropAllPasswords, scrubPasswords } from './vault.js'
 import { backendOf, dropBotPrefs, globalBackend, isBackend, overrideOf, preferredDevice, setOverride, setPreferredDevice } from './prefs.js'
 
@@ -38,6 +39,7 @@ const boathouseBrowser: PluginManifest = {
   settings: { fields: [
     { key: 'window', kind: 'select', label: 'Browser window', desc: 'Visible lets you watch and take over. Hidden runs in the background and cannot hand over.', options: [{ value: 'visible', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }], default: 'visible' },
     { key: 'backend', kind: 'select', label: 'Where it runs', desc: "The default for every Bot; a Bot can override it in its Browser tab. The server (cloud) runs on the server computer, keeps going when your laptop is closed, and still shows in the Browser tab. Automatic uses this app while one is connected, and the server otherwise.", options: [{ value: 'auto', label: 'Automatic' }, { value: 'app', label: "This computer's app (watch and take over)" }, { value: 'cloud', label: 'The server (cloud): runs on the server computer, keeps going when your laptop is closed' }], default: 'auto' },
+    { key: 'serverDiscovery', kind: 'select', label: 'List local dev servers', desc: 'Lists the servers listening on this computer on the New tab, with a Stop button. Turn off to stop scanning.', options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }], default: 'on' },
     { key: 'idleMinutes', kind: 'select', label: 'Close after idle (minutes)', options: opt('5', '15', '60', '240'), default: '15' },
     { key: 'maxBrowsers', kind: 'select', label: 'Browsers at once', desc: 'The least recently used one closes when this many are open.', options: opt('1', '2', '3', '4'), default: '2' },
   ] },
@@ -96,6 +98,14 @@ const boathouseBrowser: PluginManifest = {
     app.use('/api/boathouse-browser/*', ownerOnly)
     const bot = (id: string) => { const a = ctx.agents.get(id); if (a?.kind !== 'bot') throw new HttpError(404, 'No such Bot'); return a }
     const live = (id: string) => { const s = B.browsersOf(ctx).sessions.get(id); if (!s) throw new HttpError(404, "That Bot's browser is not running"); return s }
+    const scan = () => ctx.settings.pluginSetting(B.ID, 'serverDiscovery') === 'off' ? [] : listServers({ ownPort: ctx.cfg.port })
+    app.get('/api/boathouse-browser/servers', (c) => c.json({ servers: withCwd(scan()) }))
+    app.post('/api/boathouse-browser/servers/stop', async (c) => {
+      const b = z.object({ pid: z.number().int().positive(), port: z.number().int().positive() }).parse(await c.req.json())
+      const r = stopServer(b.pid, b.port, { servers: scan() })
+      if (!r.ok) throw new HttpError(409, r.reason)
+      return c.json({ ok: true })
+    })
     app.get('/api/boathouse-browser/status', async (c) => c.json({ browsers: await Promise.all([...B.browsersOf(ctx).sessions.values()].map(async (s) => ({
       agentId: s.agentId, name: ctx.agents.get(s.agentId)?.name ?? '', held: controlFor(ctx).active(s.agentId) || heldTabs(ctx, s.agentId).length > 0, url: (await B.pages(s).catch(() => []))[0]?.url ?? '', startedAt: s.startedAt }))) }))
     // A Bot's tab asked for the camera, microphone or location (desktop main holds the request): an approval card in that Bot's chat, allow-once or deny. Anything else is a deny.
