@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { Agent } from '@boathouse/protocol'
 import { notifyError, useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
@@ -7,6 +7,7 @@ import { Avatar, Button, Menu, MenuTrigger, type MenuEntry } from '../ui'
 import { Icon } from './icons'
 import { DownloadsButton } from './DownloadsButton'
 import { AddressBar, addressPlaceholder } from './AddressBar'
+import { BlockedPerms } from './SiteInfo'
 import { useAddressSuggest } from './AddressSuggest'
 import { openFromOmnibox } from '../lib/webTab'
 import type { OmniOpen } from '../lib/omniSuggest'
@@ -17,7 +18,7 @@ import './addressbar.css'
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ slim, zoom, onFind, more, blocked, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ slim, zoom, onFind, more, blocked, prompt, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, onPick, onAsk, onHand, onTakeBack }: {
   /** A pinned site's workspace: only back, forward, reload, the address, Find and the ⋯ menu (no Bot chip, point-at or downloads). */
   slim?: boolean
   /** The page is zoomed away from the default: a percent chip beside the address, its menu steps or resets. */
@@ -29,6 +30,8 @@ export function WebToolbar({ slim, zoom, onFind, more, blocked, file, botId, tab
   blocked?: { site: string; count: number; answer(a: boolean | null): void }
   /** An HTML file shown as a page: a read-only "file" chip with its name stands where the address is, and View source swaps the page for the text. */
   file?: { name: string; viewing: boolean; toggle(): void }
+  /** A pending site-permission request (Allow, Allow this time, Block): drawn under the lock icon. */
+  prompt?: ReactNode
   /** The tab's own Bot scope: a file opened from Downloads lands beside this tab. */
   botId: string
   /** The Stage item this toolbar belongs to. */
@@ -45,7 +48,7 @@ export function WebToolbar({ slim, zoom, onFind, more, blocked, file, botId, tab
   paused?: boolean
   /** The tab's session history (long-press or right-click Back / Forward lists it). */
   hist?: { list(): Promise<{ entries: { title: string; url: string }[]; index: number }>; goTo(index: number): void }
-  act: { back(): void; forward(): void; reload(): void; stop(): void; go(url: string): void }
+  act: { back(): void; forward(): void; reload(): void; stop(): void; go(url: string): void; hardReload(): void; clearCache(): void; home(): void }
   /** Point-at mode is on. */
   picking?: boolean
   onPick(): void
@@ -62,6 +65,7 @@ export function WebToolbar({ slim, zoom, onFind, more, blocked, file, botId, tab
   const go = (v: string, open: OmniOpen = 'same') => { const t = webTarget(v, settings.searchEngine); if (t) (open === 'same' || open === 'com' ? act.go(t.url) : openFromOmnibox(botId, t.url, open, tabId)) }
   const sug = useAddressSuggest({ enabled: !driver, text, setText, url, tabId, ...(settings.searchEngine ? { engine: settings.searchEngine } : {}), suggest: settings.searchSuggestions === true, input, go })
   // Long-press (or right-click) Back / Forward: the pages behind or ahead, nearest first.
+  const [reloadMenu, setReloadMenu] = useState<HTMLElement | null>(null) // right-click Reload
   const [past, setPast] = useState<{ dir: 'back' | 'fwd'; el: HTMLElement; rows: MenuEntry[] } | null>(null)
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
   const held = useRef(false)
@@ -87,10 +91,13 @@ export function WebToolbar({ slim, zoom, onFind, more, blocked, file, botId, tab
       <Button variant="ghost" icon="arrowLeft" className="wtb-back" aria-label="Back" tip="Back" disabled={!nav.back} onClick={act.back} {...(hist ? press('back') : {})} />
       <Button variant="ghost" icon="arrowRight" className="wtb-fwd" aria-label="Forward" tip="Forward" disabled={!nav.fwd} onClick={act.forward} {...(hist ? press('fwd') : {})} />
       {past && <Menu anchor={{ current: past.el } as RefObject<HTMLElement>} label={past.dir === 'back' ? 'Back history' : 'Forward history'} items={past.rows} onClose={() => setPast(null)} />}
-      <Button key={loading ? 'stop' : 'reload'} variant="ghost" className="wtb-reload" icon={loading ? 'x' : 'routines'} aria-label={loading ? 'Stop loading' : 'Reload'} tip={loading ? 'Stop loading' : 'Reload'} disabled={!url} onClick={loading ? act.stop : act.reload} />
+      <Button key={loading ? 'stop' : 'reload'} variant="ghost" className="wtb-reload" icon={loading ? 'x' : 'routines'} aria-label={loading ? 'Stop loading' : 'Reload'} tip={loading ? 'Stop loading' : 'Reload'} disabled={!url} onClick={(e) => (loading ? act.stop() : e.shiftKey ? act.hardReload() : act.reload())} onContextMenu={(e) => { e.preventDefault(); setReloadMenu(e.currentTarget) }} />
+      {reloadMenu && <Menu anchor={{ current: reloadMenu } as RefObject<HTMLElement>} label="Reload" items={[{ label: 'Reload', onSelect: act.reload }, { label: 'Hard reload', onSelect: act.hardReload }, { label: 'Empty cache and hard reload', onSelect: () => { act.clearCache(); act.hardReload() } }]} onClose={() => setReloadMenu(null)} />}
+      {!slim && <Button variant="ghost" icon="home" className="wtb-home" aria-label="Home" tip="Home (New tab)" shortcut={`${typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}⇧H`} onClick={act.home} />}
       {file
         ? <div className="wtb-file" role="group" aria-label="File page" title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />File</span><span className="wtb-file-name truncate">{file.name}</span></div>
-        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
+        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo {...(prompt ? { prompt } : {})} fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
+      {url && !file && <BlockedPerms url={url} />}
       {zoom && (
         <MenuTrigger label="Page zoom" side="bottom" align="end" items={[
           { label: 'Zoom in', icon: 'plus', onSelect: () => zoom.by('in') },

@@ -7,6 +7,7 @@ import type { PendingApproval } from '@boathouse/protocol'
 import { HAND_MIME } from '../lib/pageAttach'
 import { botStyleOf } from '../lib/botColor'
 import { emit, on, requestCodeComposer } from '../lib/bus'
+import { openDownloadsPage } from '../lib/downloadsPage'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { openNewTab } from '../lib/newTab'
 import { openBrowserWindow } from '../lib/webTab'
@@ -241,6 +242,7 @@ export function ChatStage() {
         }
         if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !e.shiftKey) { eat(); stageDispatch({ t: 'cyclePane', dir: e.code === 'BracketLeft' ? -1 : 1 }); focusPaneEl(focusedPane(stageGetNow())); return }
       }
+      if (!modal && e.ctrlKey && !e.metaKey && e.shiftKey && !e.altKey && (e.key === 'PageUp' || e.key === 'PageDown')) { eat(); if (!e.repeat) emit('strip-act', { a: e.key === 'PageUp' ? 'move-left' : 'move-right' }); return } // Ctrl+Shift+PageUp/PageDown: move the tab (Chrome)
       const wm = !modal && !e.defaultPrevented ? webMeaning(keyInput(e), MAC, inWebTab(e.target)) : null // Chrome's meaning while a web tab has focus (shared/appChords.ts); ⌘←/→ there are Back and Forward, WebTab's
       if (wm && wm.t !== 'history') {
         eat()
@@ -254,6 +256,7 @@ export function ChatStage() {
       if (mod && e.shiftKey && !e.altKey) {
         if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
         if (isKeyLetter(e, 'b') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
+        if (isKeyLetter(e, 'j') && !(['code', 'codeview'] as string[]).includes(s.items.find((i) => i.id === s.current)?.kind ?? '')) { eat(); const o = X.current.owner; if (o && !e.repeat) openDownloadsPage(o.id); return } // ⌘⇧J: the Downloads page (Chrome); a coding tab in front keeps it for its terminal view
         if (isKeyLetter(e, 't')) { eat(); if (!e.repeat) stageDispatch({ t: 'reopen', own: (i) => X.current.bots.has(i.botId) }); return }
         if (isKeyLetter(e, 's')) { eat(); if (!e.repeat) void settleOpenSession(); return } // ⌘⇧S: settle the open session and show the next
         if (isKeyLetter(e, 'i')) { eat(); const o = X.current.owner; if (o && !e.repeat) openPanel(X.current.crew ?? o.id, 'Details'); return } // a crew's Details (its members), not its first Bot's
@@ -306,7 +309,8 @@ export function ChatStage() {
       stageDispatch({ t: 'hide' })
       setTimeout(() => [...document.querySelectorAll<HTMLTextAreaElement>('.cs-chat textarea[aria-label="Message"]')].find((t) => t.offsetParent)?.focus(), 80) // the chat has just come back (and may be a different Bot's)
     })
-    return () => { window.removeEventListener('keydown', onKey, true); offClose(); offFocus() }
+    const offDl = on('open-downloads', () => { const o = X.current.owner; if (o) openDownloadsPage(o.id) })
+    return () => { window.removeEventListener('keydown', onKey, true); offClose(); offFocus(); offDl() }
   }, [close])
 
   // A page's icon dragged onto a Bot in the rail: that page's hand-off sheet opens with the Bot preselected (never a silent hand-off).

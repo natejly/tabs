@@ -43,6 +43,7 @@ import { save, saveWith } from './save.js'
 import { followWorktree } from './followwt.js'
 import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
+import { claudeExtraArgs, launchOf, type Launch } from './enginelaunch.js'
 import { canUseToolFor } from './perms.js'
 import { sessionGhToken } from './ghacct.js'
 import { closeBrowserMcp, ensureBrowserMcp, sdkEnv as bmEnv, sdkServers, writeMcpConfig, writeSdkMcpConfig } from './browsermcp.js'
@@ -953,6 +954,7 @@ function armIdleCompact(ctx: Ctx, l: Live): void {
     l.compactTimer = undefined
     if (l.done || !compactBeforeExpiry({ mode: ctx.settings.get().codeIdleCompaction, engine: s.engine, tokens: s.context?.tokens, idle: s.state === 'idle' && s.live })) return
     sayLog(ctx, s, 'Compacting the long context before its cache expires')
+    note(ctx, s, 'Compacting the context before its cache expires')
     void steer(ctx, s.id, '/compact', 'next').catch(() => undefined)
   }, Math.round(BEFORE_EXPIRY_MS * timing.retryScale))
   l.compactTimer.unref?.()
@@ -1126,6 +1128,7 @@ function pauseUntilReset(ctx: Ctx, l: Live, at: number, snooze = false): void {
   delete s.error; delete s.waiting; delete l.base
   l.snoozed = snooze
   setNotice(ctx, s, { kind: 'info', text: snooze ? `Usage limit reached. Snoozed until ${when}` : `Usage limit reached. Resumes at ${when}` })
+  note(ctx, s, `Usage limit reached. ${snooze ? 'Snoozed until' : 'Retry after'} ${when}`) // the timeline's lifecycle row (Resume now while it waits)
   ctx.audit.log('claude_code_limit_wait', s.agentId, { sessionId: s.id, resumeAt: at })
   s.step = snooze ? `Snoozed until ${when}` : `Resumes at ${when}`
   l.liftLimit = (early) => {
@@ -1289,9 +1292,11 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   try { sdkEnv = remote ? {} : eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } : { ...buildEnv(ctx, c.auth), ...(s.cc?.env ?? {}), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } } catch (e) { return failNow(ctx, s, errMsg(e)) }
   // The session's engine account: built from the record only. A removed account fails the start (never another account).
   try { const pe = remote ? undefined : profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  let launch: Launch = { env: {}, args: [] } // the owner's environment, arguments and CLI path for this engine and account (enginelaunch.ts)
+  try { if (!remote) { launch = launchOf(ctx, s); Object.assign(sdkEnv, launch.env) } } catch (e) { return failNow(ctx, s, errMsg(e)) }
   if (!remote) { const gt = sessionGhToken(ctx, s.repoId); if (gt) sdkEnv.GH_TOKEN = gt } // the repo's chosen GitHub login (ghacct.ts), when the owner set one
   let cli: string | undefined
-  if (!eng && !remote) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  if (!eng && !remote) try { cli = launch.bin ?? env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const goal = extra?.goal && !goalDelivered(s, extra.goal.id) ? extra.goal : undefined // a goal change that woke a closed session: the engine's own command as the first message, claimed once the process answers (init)
   const slashFirst = !!goal || by?.from === 'owner' && !eng && !extra && !taken && routeSlash(first, knownCommands(s), false) === 'run' // an owner's command wakes the session whole: no note, goal line, hint or contract in front of it
   let text = taken ? '' : beginTurn(ctx, s, by?.from === 'bot' ? fromLine(ctx, by, first) : first, slashFirst) // a taken-over process is mid-work already: no turn begins; a Bot's or outside agent's resume message carries its sender (the brief at create passes no `by`)
@@ -1331,6 +1336,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     if (mcpFile) delete options.mcpServers // plainClaude carried the owner's servers (with their secrets): only the file reaches the CLI
     if (s.bypassPermissions) Object.assign(options, { permissionMode: BYPASS, allowDangerouslySkipPermissions: true }) // after sdkCcOptions: the session's own mode option cannot undo it; disallowedTools (Tabs's deny list) still holds in bypass
     assertSafe(options, !!s.bypassPermissions)
+    if (!eng && !remote && launch.args.length) options.extraArgs = { ...options.extraArgs, ...claudeExtraArgs(launch.args) } // after assertSafe: the owner's own flags, already screened for bypass and permission flags (cleanArgs)
     let q: Query
     const holder: { p?: RemoteProcess } = {}
     try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
@@ -1767,6 +1773,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     else await startSession(ctx, rec, undefined, undefined, o.extra)
   } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); await undoWt(); throw e } finally { release() } // a refused start leaves no empty scratch folder
   setup.done()
+  if (wt === 'new' && madeWt && !o.scratch) note(ctx, rec, `Worktree ready: ${rec.branch ?? 'detached'} in ${rec.cwd}`)
   if (wt === 'new' && madeWt && !o.scratch) void runAutomatic(ctx, rec, 'worktree-create').catch(() => {}) // project file setup actions (off unless the repo switched them on)
   if (originOf(rec) !== 'user') note(ctx, rec, shipLine(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
