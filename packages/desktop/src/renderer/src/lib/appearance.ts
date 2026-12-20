@@ -1,4 +1,4 @@
-import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, themeById, type Settings, type ThemeDef } from '@boathouse/protocol'
+import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, resolveTheme, setCustomThemes, themeById, themeCssBlocked, type CustomTheme, type Settings, type ThemeDef } from '@boathouse/protocol'
 
 type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'htmlPreviewWidth' | 'separateFonts' | 'promptFontSize' | 'codeFontSize' | 'promptFontFamily' | 'codeFontFamily' | 'terminalFontFamily' | 'fontSmoothing' | 'codeWordWrap' | 'panelAnimation'>
 
@@ -75,8 +75,8 @@ export function typographyVars(s: Partial<Look>): Record<string, string> {
 }
 
 /** What <html> gets for a theme setting: data-theme is the light/dark base (so every dark rule covers Midnight), id (data-theme-id) the exact theme. */
-export function themeAttrs(theme: Settings['theme'], osDark: boolean = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches): { theme: 'dark' | 'light'; id: string } {
-  const def = themeById(theme === 'system' ? (osDark ? 'dark' : 'light') : theme) // System follows the OS (main points prefers-color-scheme at nativeTheme)
+export function themeAttrs(theme: Settings['theme'], osDark: boolean = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches, pair: Partial<Pick<Settings, 'themeLight' | 'themeDark'>> = {}): { theme: 'dark' | 'light'; id: string } {
+  const def = themeById(resolveTheme({ theme, ...pair }, osDark)) // System follows the OS (main points prefers-color-scheme at nativeTheme) and picks the light or dark half
   return { theme: def.base, id: def.id }
 }
 
@@ -108,22 +108,49 @@ function paint(attrs: { theme: string; id: string }, vars: Record<string, string
   applied = Object.keys(vars)
 }
 
+/** Per-theme custom CSS: one <style> after the app's own. A blocked sheet (remote loads) is never applied, whatever the setting holds. */
+function paintCss(css: string | undefined): void {
+  let el = document.getElementById('tabs-theme-css') as HTMLStyleElement | null
+  const ok = css && !themeCssBlocked(css) ? css : ''
+  if (!ok) { el?.remove(); return }
+  if (!el) { el = document.createElement('style'); el.id = 'tabs-theme-css' }
+  if (el.textContent !== ok) el.textContent = ok
+  document.head.appendChild(el) // last in <head>, so it wins ties with the app's styles
+}
+
+type LookIn = Partial<Look> & Partial<Pick<Settings, 'theme' | 'themeLight' | 'themeDark' | 'customThemes'>>
+let lastLook: LookIn | null = null
+let preview: CustomTheme | null = null
+/** Show an unsaved theme (the editor's draft) on the whole app, or null to go back to the saved look. Nothing is cached while a preview shows. */
+export function setThemePreview(draft: CustomTheme | null): void {
+  preview = draft
+  if (lastLook) applyLook(lastLook)
+  else if (!draft) paintCss(undefined)
+}
+
 /** Apply a look to <html> and remember it, so the next launch paints it before Settings loads. */
-export function applyLook(look: Partial<Look> & { theme?: Settings['theme'] }): void {
+export function applyLook(look: LookIn): void {
+  lastLook = look
+  const customs = preview ? [...(look.customThemes ?? []).filter((c) => c.id !== preview!.id), preview] : look.customThemes
+  setCustomThemes(customs)
   const flags = { wrap: look.codeWordWrap === true, rough: look.fontSmoothing === false }
   setFlags(flags)
-  const attrs = themeAttrs(look.theme ?? 'dark')
+  const attrs = preview ? { theme: preview.base as string, id: preview.id } : themeAttrs(look.theme ?? 'dark', undefined, look)
   const vars = appearanceVars(look, themeById(attrs.id))
   const glass = glassVars(look)
   paint(attrs, vars, glass)
-  try { localStorage.setItem(CACHE, JSON.stringify({ attrs, vars, glass, flags })) } catch { /* no storage */ }
+  const css = customs?.find((c) => c.id === attrs.id)?.css
+  paintCss(css)
+  if (preview) return
+  try { localStorage.setItem(CACHE, JSON.stringify({ attrs, vars, glass, flags, css })) } catch { /* no storage */ }
 }
 
 /** Run before React renders: replays the last applied look (no flash of default theme/accent on relaunch). */
 export function prepaint(): void {
   try {
-    const c = JSON.parse(localStorage.getItem(CACHE) ?? 'null') as { attrs: { theme: string; id: string }; vars: Record<string, string>; glass?: { on: boolean; vars: Record<string, string> }; flags?: Flags } | null
+    const c = JSON.parse(localStorage.getItem(CACHE) ?? 'null') as { attrs: { theme: string; id: string }; vars: Record<string, string>; glass?: { on: boolean; vars: Record<string, string> }; flags?: Flags; css?: string } | null
     if (c?.flags) setFlags(c.flags)
     if (c?.attrs?.id && c.vars) paint(c.attrs, c.vars, c.glass ?? glassVars({})) // a cache from before Liquid Glass gets the default (on)
+    if (c?.css) paintCss(c.css)
   } catch { /* no storage or corrupt: stylesheet defaults */ }
 }
