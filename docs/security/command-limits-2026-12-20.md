@@ -1,0 +1,23 @@
+# Command checks: what they catch and what they do not (2026-12-20)
+
+Every shell check in the server is a tripwire on top of approvals and the sandbox, not a sandbox. This page states the limits plainly so nobody reads a check as a guarantee.
+
+## One wrapper table
+
+`destructive.ts` holds the one table of wrapper programs (`WRAPPERS`) and the one function that strips them (`peel`). The destructive floors, the force-push, merge and repo-delete floors, the Bot computer policy, the Claude Code rules and the session "Always allow" keys all read it. A wrapper is recognised by its program name in any path spelling and any letter case (`/usr/bin/env`, `NICE`). Its flags, flag values and positional operands (`timeout --signal KILL 5`, `sudo --user root`, `flock file`, `taskset -c 0`) are removed, and what is left is judged.
+
+When the operands cannot be read (an unknown long flag, `chrt -p`, `flock -c`, `env -S` holding more than one command, a variable or glob where the program name should be), the command counts as a hit: the floors fire, the Bot policy queues it, the Claude Code rules ask, and no Always-allow key is made.
+
+## Not covered by the shell checks
+
+- Shell variable expansion (`${VAR}` as an argument), aliases, functions, here-doc bodies that a shell runs, process substitution.
+- Interpreters run with inline code or a script file (`python -c`, `node -e`, `perl`, `osascript`): the check sees the interpreter, not what it does.
+- A script file written earlier and run later.
+
+## Taint gates in the Bot computer tools
+
+`computer/tools.ts` decides whether a `box_shell` command sends data out or drives the screen by matching a word list (`curl`, `wget`, `nc`, `ssh`, `scp`, `rsync`, `git push`, `/dev/tcp`, `urllib`, `requests.post`, `fetch(`; `xdotool` and friends for the screen). After a turn has read untrusted content, a command that reaches the network another way (`python3 -c "import socket..."`, `perl`, `openssl s_client`, `socat`, `telnet`, a quoted or split program name, a script file written earlier, `node -e "require('https')..."`) is not recognised and runs without the extra card. A word list cannot be made exact here; the real limit on what such a command can reach is the box itself (its own folder and home, no Tabs data, a capability-dropped container). Treat the gate as a speed bump after prompt injection, not a wall. The only exact fix is to run tainted turns with no network, which is not built.
+
+## Host-side limits for linked computers
+
+A linked computer that hosts a Bot computer runs the commands the origin sends. The host checks only that an unsandboxed command is exactly the clone argv. Where the host has no bubblewrap, a second switch (`unsandboxed` on `PUT /api/botcomputer/host-accept`) must be on before it runs anything else, and approval cards say whether the command runs in a sandbox.
