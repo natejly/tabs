@@ -75,6 +75,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Appearance
   e('appearance.theme', 'Theme', 'general', { key: 'theme', kw: ['dark', 'light', 'colors'] }),
+  e('appearance.liquid-glass', 'Liquid Glass', 'general', { key: 'liquidGlass', kw: ['glass', 'frosted', 'transparent', 'blur', 'vibrancy', 'translucent', 'messages'] }),
+  e('appearance.glass-opacity', 'Glass opacity', 'general', { key: 'glassOpacity', cond: true, kw: ['transparency', 'opacity', 'frosted', 'glass'] }),
   e('general.search-engine', 'Search engine', 'general', { key: 'searchEngine', kw: ['instant commands', 'search destination', 'google', 'duckduckgo', 'bing', 'brave', 'browser', 'address bar', 'web'], was: ['Search destination'] }),
   e('appearance.panel-side', 'Panel side', 'general', { key: 'stageSide', kw: ['left', 'right', 'stage', 'tabs', 'panel', 'side'] }),
   e('appearance.bot-tool-calls', 'Show tool calls in Bot chats', 'general', { key: 'showBotToolCalls', kw: ['tools', 'hide', 'chat', 'commands', 'activity', 'transcript', 'compact', 'crew'], was: ['Show tool calls'] }),

@@ -177,6 +177,10 @@ export interface Settings {
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: ThemeId
+  /** Liquid Glass: frosted, reflective chrome (html.glass). Off keeps the classic look untouched. */
+  liquidGlass: boolean
+  /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
+  glassOpacity: number
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | AccentId
@@ -464,6 +468,8 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: 'medium',
   timezone: '',
   theme: 'dark',
+  liquidGlass: true,
+  glassOpacity: 80,
   fontFamily: 'system',
   density: 'default',
   accent: 'default',
@@ -1940,6 +1946,14 @@ export interface DesktopApi {
   setLocalToolPermission(p: PermissionLevel): Promise<void>
   /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); the native chrome follows the theme's light/dark base. */
   setTheme(t: Settings['theme']): Promise<void>
+  /** Reports the Liquid Glass switch; main rebuilds the quick-entry window as a native-vibrancy panel (or the plain one). */
+  setGlass?(on: boolean): Promise<void>
+  /** The page's Reduce Transparency / Increase Contrast media query changed: main re-syncs vibrancy. */
+  a11yChanged?(): void
+  /** Main's live vibrancy and contrast state (Reduce Transparency, Increase Contrast). */
+  onA11y?(cb: (s: { vibrancy: boolean; highContrast: boolean }) => void): () => void
+  /** The accent for the selected Bot row and owner bubble, already darkened for white text. */
+  onGlassAccent?(cb: (a: { fill: string; fg: string }) => void): () => void
   getDevMode(): Promise<boolean>
   setDevMode(on: boolean): Promise<void>
   /** Tells main which Bot's chat is on screen (null: not a chat view) so approvals for other chats still notify while focused. */
@@ -2702,6 +2716,8 @@ export interface CodeSession {
   continuedFrom?: CodeLink
   /** The coding session whose own agent started this one (delegate_task): its children are the records that name it here. One level deep: a child never delegates. */
   delegatedBy?: string
+  /** A JSON Schema the caller wants the worker's final message to match (typedoutput.ts). */
+  outputSchema?: Record<string, unknown>
   /** Only on the owner's single-session GET: messages the server holds for it now (queued behind the turn, or while it starts). Never stored. */
   queued?: number
   /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */
