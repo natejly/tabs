@@ -24,7 +24,8 @@ import { runScreenshots } from './screenshot'
 import { logsDir } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { installWorkspace } from './workspaceMain'
-import { lifecycle } from './state'
+import { lifecycle, state } from './state'
+import { confirmQuitRunning } from './windowLifecycle'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
 import { startUpdater } from './updater'
@@ -263,6 +264,8 @@ if (!e2e && !app.requestSingleInstanceLock()) {
       ] }))
       Menu.setApplicationMenu(menu)
     }
+    // Edit > Paste as Text (⌘⇧V): plain-text paste into the focused field (the role acts on whichever window has focus).
+    if (menu && appendToMenu(menu.items, 'editMenu', () => new MenuItem({ label: 'Paste as Text', role: 'pasteAndMatchStyle', accelerator: 'CmdOrCtrl+Shift+V' }))) Menu.setApplicationMenu(menu)
     // Help > Reveal logs: where server.log and the desktop log live, for bug reports.
     const help = menu?.items.find((i) => i.role === 'help')?.submenu
     if (menu && help) {
@@ -300,8 +303,15 @@ if (!e2e && !app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => { /* tray keeps the app alive; only Quit quits */ })
   let quitTimer: NodeJS.Timeout | undefined
+  let quitConfirmed = false
   installAuthPrompt()
   app.on('before-quit', (e) => {
+    // Running Bots: ask before quitting (not on a signal or e2e, which must not hang on a dialog).
+    if (!quitConfirmed && !quitState.signal && !e2e && state.runs.size > 0) {
+      e.preventDefault()
+      void confirmQuitRunning(mainWindow, state.runs.size).then((ok) => { if (!ok) return void (lifecycle.isQuitting = false); quitConfirmed = true; app.quit() })
+      return
+    }
     if (!confirmQuit()) { lifecycle.isQuitting = false; return e.preventDefault() } // downloads running and the owner chose Cancel
     quitState.quitting = true
     lifecycle.isQuitting = true
