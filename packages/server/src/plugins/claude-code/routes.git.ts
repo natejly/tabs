@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import { SCRATCH_WHY, type CodeForge, type CodeResult, type CodeShip } from '@boathouse/protocol'
 import type { Hono } from 'hono'
@@ -6,17 +7,19 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError, errMsg } from '../../util.js'
-import { prSystem, prTemplate, styleLine, type PrText } from './prtext.js'
+import { prSystem, prTemplate, styleLine, writerModel, type PrText } from './prtext.js'
+import { branchPlan } from './branchname.js'
+import { cancelProg, endProg, progOf, startProg, type Prog } from './gitprogress.js'
 import { untrackedLines } from './details.js'
 import { gather, measuredLine, numstat, plainFacts, prLine } from './facts.js'
 import { refreshPr } from './finish.js'
-import { env as gitEnv } from './git.js'
+import { BRANCH_NAME, env as gitEnv } from './git.js'
 import { env as cliEnv, firstLine } from './forge/cli.js'
 import { createAllowed, forgeOf } from './forge/index.js'
 import { SECRET } from './policy.js'
 import { limitLines, scrubExtra } from './scrub.js'
 import { secretReason } from './worktreefiles.js'
-import { liveRec, note, save } from './runner.js'
+import { defaultBranch, liveRec, note, save } from './runner.js'
 import { ownWorktree, resolveShip } from './ship.js'
 import { config, env as clock, repoOf, sessions, type Rec } from './store.js'
 import { childEnv } from './term.js'
@@ -40,7 +43,7 @@ const SHAPES: Pat[][] = [
   ['diff', '--numstat', '-z', '-M', 'HEAD', '--'], // per-file +/- for the changed list
   ['fetch', 'origin', REF], ['log', '-n', '1', '--format=%s'], ['diff', 'HEAD', '--stat'], ['diff', 'HEAD'], // the branch's committed diff, `<base>..HEAD` (a Bot finish scans it before pushing): fixed prefixes, no color, binaries as text and no attribute or config can change how it reads
   ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--text', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', REF, '--'], ['diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', REF, '--'],
-  
+  ['switch', '-c', REF], // a new branch from HEAD, carrying the changes: the "commit on a new branch" button
   ['push', '-u', '--no-follow-tags', 'origin', SPEC], ['push', '--no-verify', '-u', '--no-follow-tags', 'origin', SPEC],
 ]
 const tail = (a: string[], i: number): boolean => a[i] === '--' && a.length > i + 1 && a.slice(i + 1).every(pathOk)
@@ -53,10 +56,12 @@ class Refused extends Error {}
  * Git with the credential-stripped environment of every agent child (childEnv), no filesystem monitor, and, unless the repo opted in, hooks off entirely (`core.hooksPath` at nothing, which also covers post-commit and
  * prepare-commit-msg that --no-verify leaves running): a hook a worker wrote must never run with Boathouse's keys.
  */
-export async function og(cwd: string, args: string[], o: { timeout?: number; hooks?: boolean; maxBuffer?: number } = {}): Promise<string> {
+export async function og(cwd: string, args: string[], o: { timeout?: number; hooks?: boolean; maxBuffer?: number; signal?: AbortSignal; onData?: (chunk: string) => void } = {}): Promise<string> {
   if (!allowed(args)) throw new Refused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
   const cfg = ['-c', 'core.fsmonitor=false', ...(o.hooks ? [] : ['-c', 'core.hooksPath=/dev/null'])]
-  return String((await gitEnv.execFile('git', [...cfg, ...args], { cwd, timeout: o.timeout ?? 30_000, maxBuffer: o.maxBuffer ?? 8 * 1024 * 1024, env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' } as NodeJS.ProcessEnv })).stdout)
+  const run = gitEnv.execFile('git', [...cfg, ...args], { cwd, timeout: o.timeout ?? 30_000, maxBuffer: o.maxBuffer ?? 8 * 1024 * 1024, ...(o.signal ? { signal: o.signal } : {}), env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' } as NodeJS.ProcessEnv })
+  if (o.onData) { const ch = (run as unknown as { child?: ChildProcess }).child; ch?.stderr?.on('data', (d) => o.onData!(String(d))); ch?.stdout?.on('data', (d) => o.onData!(String(d))) } // the hook's and git's own words, live
+  return String((await run).stdout)
 }
 const why = (e: unknown): string => redactSecrets(String((e as { stderr?: unknown }).stderr || errMsg(e))).split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 3).join(' ').slice(0, 300) || 'it failed'
 
@@ -68,6 +73,8 @@ const MAX_FILES = 200
 export interface GitFile { path: string; status: string; /** The old name of a rename. */ from?: string; secret: boolean; /** Lines added and removed against HEAD (a new untracked text file counts all its lines); absent for a binary or an unreadable file. */ add?: number; del?: number }
 export interface CodeGitView {
   branch?: string
+  /** The branch is the base or a protected one: Commit is refused there, but "commit on a new branch" is offered. */
+  protectedBranch?: true
   base?: string
   forge: { kind: CodeForge; label: string; noun: string }
   dirty: boolean
@@ -135,7 +142,7 @@ export async function withCounts(cwd: string, files: GitFile[]): Promise<void> {
 }
 
 /** What the tab shows and what every action re-checks: measured from git now, never from the worker's word. */
-export async function gitView(ctx: Ctx, s: Rec): Promise<{ view: CodeGitView; ship: CodeShip }> {
+export async function gitView(ctx: Ctx, s: Rec, o: { newBranch?: boolean } = {}): Promise<{ view: CodeGitView; ship: CodeShip }> {
   const repo = repoOf(ctx, s.repoId)
   const forge = forgeOf(repo?.forge)
   const ship = await shipNow(s, repo?.path ?? s.cwd, repo?.forge)
@@ -176,15 +183,16 @@ export async function gitView(ctx: Ctx, s: Rec): Promise<{ view: CodeGitView; sh
   const pushUrl = await og(s.cwd, ['remote', 'get-url', '--push', 'origin']).then((x) => x.trim(), () => '')
   const fetchUrl = await og(s.cwd, ['remote', 'get-url', 'origin']).then((x) => x.trim(), () => '')
   const split = pushUrl && fetchUrl && pushUrl !== fetchUrl ? 'origin pushes to a different URL than it fetches from (pushurl or pushInsteadOf). Tabs only pushes where it fetches.' : undefined
-  const gate = prot ?? shared
+  const gate = (o.newBranch ? undefined : prot) ?? shared // a commit on a new branch leaves the protected one alone
+  const gateAll = prot ?? shared
   const can: CodeGitView['can'] = {}
   can.commit = gate ?? (all.length > MAX_FILES ? `${all.length} changed files: too many to review here. Commit from a terminal.` : dirty ? undefined : 'Nothing to commit.')
-  can.push = gate ?? split ?? (ship.mode !== 'pr' && !ship.noForge ? `${ship.why ?? 'Pushing is not possible here'}.` : behind > 0 ? `Behind origin/${branch} by ${behind} commit${behind === 1 ? '' : 's'}. Pull or rebase first.` : pushed ? 'Nothing to push: origin has everything committed.' : ahead === 0 ? 'Nothing to push: no commits on this branch yet.' : undefined)
+  can.push = gateAll ?? split ?? (ship.mode !== 'pr' && !ship.noForge ? `${ship.why ?? 'Pushing is not possible here'}.` : behind > 0 ? `Behind origin/${branch} by ${behind} commit${behind === 1 ? '' : 's'}. Pull or rebase first.` : pushed ? 'Nothing to push: origin has everything committed.' : ahead === 0 ? 'Nothing to push: no commits on this branch yet.' : undefined)
   can.pr = prot ?? (ship.mode !== 'pr' ? `${ship.why ?? `A ${forge.noun} cannot be opened here`}.` : !pushed ? (dirty && ahead === 0 ? 'Commit and push first.' : 'Push the branch first.') : pr?.state === 'open' ? `${forge.noun[0]!.toUpperCase()}${forge.noun.slice(1)} #${pr.number} is already open.` : pr?.state === 'merged' ? `${forge.noun[0]!.toUpperCase()}${forge.noun.slice(1)} #${pr.number} was merged.` : undefined)
   if (s.scratch) { can.push = can.pr = `${SCRATCH_WHY}.` } // measured from the record, never from the folder: nothing here can push, whatever remote a worker adds
   for (const k of ['commit', 'push', 'pr'] as const) if (can[k] === undefined) delete can[k]
   const next: CodeGitView['next'] = s.scratch ? (!can.commit ? 'commit' : null) : pr && !prot ? 'view' : !can.commit ? 'commit' : !can.push ? 'push' : !can.pr ? 'pr' : null
-  return { view: { ...head, branch, dirty, changed: files, changedCount: all.length, upstream, ahead, behind, pushed, ...(commitsAhead !== undefined ? { commitsAhead } : {}), ...(pr ? { pr } : {}), ...(s.result?.prNote ? { prNote: s.result.prNote } : {}), can, next }, ship }
+  return { view: { ...head, branch, ...(prot ? { protectedBranch: true as const } : {}), dirty, changed: files, changedCount: all.length, upstream, ahead, behind, pushed, ...(commitsAhead !== undefined ? { commitsAhead } : {}), ...(pr ? { pr } : {}), ...(s.result?.prNote ? { prNote: s.result.prNote } : {}), can, next }, ship }
 }
 
 /** The one create command of the forge as argv, from its allowlisted shape. Every value is the task's own or the owner's text (which never starts with `-` or `@`). */
@@ -222,6 +230,8 @@ const Commit = z.object({
   seen: z.array(z.string().min(1).max(1000)).max(MAX_FILES),
   /** The owner confirmed committing while the session is mid-turn. */
   confirmWorking: z.boolean().optional(),
+  /** Commit on a new branch of this name (made from HEAD, changes carried over) instead of the session's own. */
+  newBranch: z.string().max(100).regex(BRANCH_NAME).refine((n) => !PROTECTED.test(n), 'Pick a name that is not a protected branch').optional(),
 })
 const noLead = (t: string): boolean => !t.startsWith('-') && !t.startsWith('@') && !t.includes('\0') // a value that starts with `-` could be read by a CLI as a flag of its own (az, argparse)
 const Pr = z.object({
@@ -229,6 +239,7 @@ const Pr = z.object({
   body: z.string().max(20_000).refine(noLead, 'The description cannot start with - or @').optional(),
   draft: z.boolean().optional(),
 })
+const Named = z.object({ message: z.string().max(5000).optional() })
 const Message = z.object({ paths: z.array(z.string().max(1000)).max(MAX_FILES).optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
   const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))
@@ -264,7 +275,7 @@ export async function suggestPr(ctx: Ctx, s: Rec, view: CodeGitView): Promise<Pr
   const raw = `<changes>\n${names}\n\n${patch}\n</changes>${template ? `\n<template>\n${template}\n</template>` : ''}`
   const user = redactSecrets(ctx.vault?.scrubAll?.(raw) ?? raw)
   try {
-    const out = (await ctx.claude.review({ model: ctx.settings.lowModel(ctx.agents.get(s.agentId)), system: `${prSystem(!!template)}${styleLine(config(ctx))}`, user, schema: PR_SCHEMA, agentId: s.agentId, source: 'code-pr-text' })) as { title?: unknown; body?: unknown }
+    const out = (await ctx.claude.review({ model: writerModel(config(ctx).writerModel, ctx.settings.lowModel(ctx.agents.get(s.agentId))), system: `${prSystem(!!template)}${styleLine(config(ctx))}`, user, schema: PR_SCHEMA, agentId: s.agentId, source: 'code-pr-text' })) as { title?: unknown; body?: unknown }
     const title = typeof out?.title === 'string' ? out.title.replace(/\s+/g, ' ').trim().slice(0, 120) : ''
     if (title && !title.startsWith('-') && !title.startsWith('@')) { const body = typeof out?.body === 'string' ? out.body.trim().slice(0, 8_000) : ''; return { title, body: body.startsWith('-') || body.startsWith('@') ? ` ${body}` : body, generated: true } }
   } catch { /* fall through */ }
@@ -282,7 +293,7 @@ export async function suggestMessage(ctx: Ctx, s: Rec, view: CodeGitView, paths?
   const raw = `<changes>\n${files.slice(0, 100).map((f) => `${f.status} ${f.path}`).join('\n')}\n\n${patch}\n</changes>`
   const user = redactSecrets(ctx.vault?.scrubAll?.(raw) ?? raw)
   try {
-    const out = (await ctx.claude.review({ model: ctx.settings.lowModel(ctx.agents.get(s.agentId)), system: `${SYSTEM}${styleLine(config(ctx))}`, user, schema: SCHEMA, agentId: s.agentId, source: 'code-commit-message' })) as { subject?: unknown; body?: unknown }
+    const out = (await ctx.claude.review({ model: writerModel(config(ctx).writerModel, ctx.settings.lowModel(ctx.agents.get(s.agentId))), system: `${SYSTEM}${styleLine(config(ctx))}`, user, schema: SCHEMA, agentId: s.agentId, source: 'code-commit-message' })) as { subject?: unknown; body?: unknown }
     const subject = typeof out?.subject === 'string' ? out.subject.replace(/\s+/g, ' ').trim().slice(0, 72) : ''
     const more = typeof out?.body === 'string' ? out.body.trim().slice(0, 400) : ''
     if (subject) return { message: more ? `${subject}\n\n${more}` : subject, generated: true }
@@ -296,21 +307,21 @@ const plainLine = (r: Parameters<typeof plainFacts>[0]): string => `${plainFacts
 const said = (who: string, r: Parameters<typeof plainFacts>[0]): string => (you(who) ? plainLine(r) : measuredLine(r))
 
 /** Stage and commit exactly `picked` (the owner's ticks, or a Bot's finish after the secrets check), hooks off unless the repo opted in. */
-export async function doCommit(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, picked: GitFile[], message: string, who: string): Promise<string> {
+export async function doCommit(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, picked: GitFile[], message: string, who: string, prog?: Prog): Promise<string> {
       const spec = [...new Set(picked.flatMap((f) => [f.path, ...(f.from ? [f.from] : [])]))]
       try {
-        await og(s.cwd, ['add', '--', ...spec], { hooks: v.hooks })
-        await og(s.cwd, ['commit', ...(v.hooks ? [] : ['--no-verify']), '-m', message, '--', ...spec], { hooks: v.hooks, timeout: v.hooks ? 120_000 : 30_000 })
-      } catch (e) { throw new HttpError(409, `The commit did not go through: ${why(e)}`) }
+        await og(s.cwd, ['add', '--', ...spec], { hooks: v.hooks, ...(prog ? { signal: prog.ac.signal } : {}) })
+        await og(s.cwd, ['commit', ...(v.hooks ? [] : ['--no-verify']), '-m', message, '--', ...spec], { hooks: v.hooks, timeout: v.hooks ? 120_000 : 30_000, ...(prog ? { signal: prog.ac.signal, onData: prog.sink } : {}) })
+      } catch (e) { throw new HttpError(409, prog?.ac.signal.aborted ? 'The commit was cancelled. Nothing was committed.' : `The commit did not go through: ${why(e)}`) }
       const [sha, subject] = [(await og(s.cwd, ['rev-parse', '--short', 'HEAD']).catch(() => '')).trim(), (await og(s.cwd, ['log', '-n', '1', '--format=%s']).catch(() => '')).trim()]
       const r = await remeasure(ctx, s.id, ship, { noPr: false }) // the note about uncommitted changes is now stale: recompute it (the forge is asked only if the branch is already pushed)
       return `${you(who) ? 'You' : who} committed${sha ? ` ${sha}` : ''}${subject ? ` "${subject.slice(0, 100)}"` : ''} on ${v.branch} (${picked.length} file${picked.length === 1 ? '' : 's'}). ${said(who, r)}`
 }
 
 /** The one pinned push (#1072's shape), then a measured check that origin has the commit. */
-export async function doPush(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, who: string): Promise<string> {
+export async function doPush(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, who: string, prog?: Prog): Promise<string> {
       const spec = `refs/heads/${v.branch}:refs/heads/${v.branch}`
-      try { await og(s.cwd, ['push', ...(v.hooks ? [] : ['--no-verify']), '-u', '--no-follow-tags', 'origin', spec], { timeout: 120_000, hooks: v.hooks }) } catch (e) { throw new HttpError(409, `The push did not go through: ${why(e)}`) }
+      try { await og(s.cwd, ['push', ...(v.hooks ? [] : ['--no-verify']), '-u', '--no-follow-tags', 'origin', spec], { timeout: 120_000, hooks: v.hooks, ...(prog ? { signal: prog.ac.signal, onData: prog.sink } : {}) }) } catch (e) { throw new HttpError(409, prog?.ac.signal.aborted ? 'The push was cancelled. Commits already made are kept.' : `The push did not go through: ${why(e)}`) }
       const r = await remeasure(ctx, s.id, ship, { noPr: false })
       if (!r.pushed) throw new HttpError(409, `git finished, but origin/${v.branch} does not contain the latest commit. ${said(who, r)}`)
       return `${you(who) ? 'You' : who} pushed ${v.branch} to origin. ${said(who, r)}`
@@ -345,12 +356,14 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
     return s
   }
   /** Run one action under the same re-check the buttons use, one at a time per worktree (two sessions can share a folder). */
-  async function act(c: { json(b: unknown, s?: number): Response }, s: Rec, key: 'commit' | 'push' | 'pr', run: (v: CodeGitView, ship: CodeShip, files: GitFile[]) => Promise<string>): Promise<Response> {
+  async function act(c: { json(b: unknown, s?: number): Response }, s: Rec, key: 'commit' | 'push' | 'pr', run: (v: CodeGitView, ship: CodeShip, files: GitFile[], prog: Prog) => Promise<string>, o: { newBranch?: boolean } = {}): Promise<Response> {
     return exclusive(s, async () => {
-      const { view, ship } = await gitView(ctx, own(s.id))
+      const { view, ship } = await gitView(ctx, own(s.id), o)
       const reason = view.can[key]
       if (reason) return c.json({ error: reason, view }, 409)
-      const line = await run(view, ship, view.changed)
+      const prog = startProg(s.id, key === 'commit' ? 'Committing' : key === 'push' ? 'Pushing' : 'Opening the pull request', view.hooks && key !== 'pr' ? (key === 'commit' ? 'pre-commit' : 'pre-push') : undefined) // git does not name the hook it runs: the phase does
+      let line: string
+      try { line = await run(view, ship, view.changed, prog) } finally { endProg(s.id, prog) }
       ctx.audit.log('code_git', s.agentId, { sessionId: s.id, action: key, branch: view.branch, by: 'owner' })
       note(ctx, cur(ctx, s.id)!, line)
       return c.json({ ok: true, line, view: (await gitView(ctx, own(s.id))).view })
@@ -370,7 +383,7 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Message, true)
     const s = own(c.req.param('id'))
-    const { view } = await gitView(ctx, s)
+    const { view } = await gitView(ctx, s, { newBranch: true }) // a protected branch can still get a message for the new branch
     if (view.can.commit) throw new HttpError(409, view.can.commit)
     return c.json(await suggestMessage(ctx, s, view, b.paths))
   })
@@ -381,24 +394,44 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
     const { view } = await gitView(ctx, s)
     return c.json(await suggestPr(ctx, s, view))
   })
+  // The running action's phase, hook and last output line, polled by the sheet; and Cancel, which kills the git child (commits already made stay).
+  app.get(`${B}/progress`, (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(progOf(own(c.req.param('id')).id)) })
+  app.post(`${B}/cancel`, (c) => { const no = denyNonOwner(c); if (no) return no; return c.json({ cancelled: cancelProg(own(c.req.param('id')).id) }) })
+  // A model-chosen name for a new branch (semantic prefix when the setting asks for it). Owner only; nothing is created here.
+  app.post(`${B}/branch-name`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const b = await body(c, Named, true)
+    const s = own(c.req.param('id'))
+    const cfg = config(ctx)
+    const plan = await branchPlan(ctx, s.agentId, b.message || s.title, s.title, { ...cfg, branchNaming: cfg.branchNaming ?? 'semantic' }) // a new branch is semantic unless the owner asked for custom words
+    return c.json({ name: defaultBranch(plan.title, plan.prefix) })
+  })
   app.post(`${B}/commit`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Commit)
-    return act(c, own(c.req.param('id')), 'commit', async (v, ship, files) => {
+    return act(c, own(c.req.param('id')), 'commit', async (v0, ship, files, prog) => {
+      let v = v0
       const s = own(c.req.param('id'))
       const sameSet = (x: string[], y: string[]) => x.length === y.length && [...x].sort().every((p, i) => p === [...y].sort()[i])
       if (!sameSet(files.map((f) => f.path), b.seen)) throw new HttpError(409, 'The files changed since the dialog opened. Review the list again.')
       const picked = files.filter((f) => b.paths.includes(f.path))
       if (picked.length !== new Set(b.paths).size) throw new HttpError(409, 'A ticked file is not among the changed files. Review the list again.')
       if (v.working && !b.confirmWorking) throw new HttpError(409, 'The session is still working. Commit anyway?')
-      return doCommit(ctx, s, v, ship, picked, b.message, 'Owner')
-    })
+      if (b.newBranch) {
+        if (await og(s.cwd, ['rev-parse', '-q', '--verify', `refs/heads/${b.newBranch}`]).then(() => true, () => false)) throw new HttpError(409, `A branch named ${b.newBranch} already exists. Pick another name.`)
+        try { await og(s.cwd, ['switch', '-c', b.newBranch], { hooks: v.hooks }) } catch (e) { throw new HttpError(409, `The branch was not created: ${why(e)}`) }
+        const rec = cur(ctx, s.id)!
+        rec.branch = b.newBranch; save(ctx, rec, true) // the session follows: Push and Open PR now work on the new branch
+        v = { ...v, branch: b.newBranch }
+      }
+      return doCommit(ctx, s, v, ship, picked, b.message, 'Owner', prog)
+    }, b.newBranch ? { newBranch: true } : {})
   })
   app.post(`${B}/push`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    return act(c, own(c.req.param('id')), 'push', async (v, ship) => {
+    return act(c, own(c.req.param('id')), 'push', async (v, ship, _f, prog) => {
       const s = own(c.req.param('id'))
-      return doPush(ctx, s, v, ship, 'Owner')
+      return doPush(ctx, s, v, ship, 'Owner', prog)
     })
   })
   app.post(`${B}/pr`, async (c) => {
