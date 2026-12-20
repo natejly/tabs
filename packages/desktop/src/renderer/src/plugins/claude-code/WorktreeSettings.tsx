@@ -4,6 +4,7 @@ import { api, errText } from '../../api'
 import { schemaPatch } from '../SchemaSettings'
 import { SettingRow } from '../../pages/settingRow'
 import { Banner, Button, Select, Switch } from '../../ui'
+import { ModelField } from '../../components/ModelSelect'
 import { useCodeConfig } from '../coding/hooks'
 import { codeApi } from './api'
 import { useFolderPicker } from './FolderBrowser'
@@ -14,6 +15,7 @@ const MODES = [
   { value: 'folder', label: 'One folder for every repo' },
   { value: 'perRepo', label: 'A folder per repo' },
 ]
+const FETCH = [{ value: '1', label: 'Every minute' }, { value: '5', label: 'Every 5 minutes (default)' }, { value: '15', label: 'Every 15 minutes' }, { value: '30', label: 'Every 30 minutes' }, { value: '60', label: 'Every hour' }, { value: '0', label: 'Never' }]
 const STYLES = [
   { value: 'repo', label: "Follow the repository's recent commits (default)" },
   { value: 'conventional', label: 'Conventional Commits' },
@@ -22,11 +24,17 @@ const DELETE_MODES = [{ value: 'ask', label: 'Ask each time' }, { value: 'always
 const SUBMODULES = [{ value: 'recursive', label: 'Check out all, nested too (default)' }, { value: 'top', label: 'Top level only' }, { value: 'skip', label: 'Skip them' }]
 const KEEP = [{ value: 'uncommitted', label: 'Any uncommitted change or new file (default)' }, { value: 'files', label: 'Any local file, ignored ones too' }]
 const SCOPES = [{ value: 'inherit', label: 'Follow the general rules' }, { value: 'off', label: 'Never clean up' }, { value: 'custom', label: 'Its own rules' }]
-const WORKTREE_KEYS = ['branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'commitStyle', 'commitNotes', 'deleteWorktreeWithThread', 'cleanup', 'captureRetentionDays', 'logRetentionDays', 'worktreeSubmodules'] as const
 const REPO_KEYS = ['worktreeDir', 'cleanup', 'sparsePaths'] as const
 const OFF: CodeCleanupRules = { enabled: false }
 const bytesText = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`)
 
+const NAMING = [
+  { value: 'static', label: 'Prefix and the task title (default)' },
+  { value: 'semantic', label: 'Add feat/, fix/ ... chosen by the background model' },
+  { value: 'custom', label: 'Named by the model from my instructions' },
+]
+
+const WORKTREE_KEYS = ['writerModel', 'branchNaming', 'branchNotes', 'branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes', 'deleteWorktreeWithThread', 'cleanup', 'captureRetentionDays', 'logRetentionDays', 'worktreeSubmodules'] as const
 /** Carry the latest worktree settings into a whole-config save made from an older draft (ReposSettings), so it cannot undo them. */
 export function keepWorktree(draft: CodeConfig, cur: CodeConfig): CodeConfig {
   const out = { ...draft }
@@ -46,8 +54,10 @@ export function WorktreeSettings() {
   const { machines } = useCodeMachines()
   const folder = useFolderPicker(machines.find((m) => m.server)) // worktrees are made by the server, on its own computer
   const [prefix, setPrefix] = useState('')
+  const [bnotes, setBnotes] = useState('')
   const [notes, setNotes] = useState('')
   const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { if (config) setBnotes(config.branchNotes ?? '') }, [config?.branchNotes]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (config) setNotes(config.commitNotes ?? '') }, [config?.commitNotes]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (config) setPrefix(config.branchPrefix ?? '') }, [config?.branchPrefix]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!config) return null
@@ -109,10 +119,22 @@ export function WorktreeSettings() {
       <SettingRow setting="coding.auto-pull" label="Keep checkouts up to date" desc="Fast-forward a session's branch to origin when it is behind, but only when the checkout is clean, idle and has no commits of its own. Off by default.">
         <Switch checked={config.autoPull === true} label="Keep checkouts up to date" onChange={(v) => void save((c) => ({ ...c, autoPull: v }))} />
       </SettingRow>
+      <SettingRow setting="coding.fetch-interval" label="Fetch from origin" desc="How often Tabs fetches each open session's branch in the background, so the Pull button and the behind count stay current. Fetching only reads; nothing in the checkout changes unless Keep checkouts up to date is on.">
+        <Select label="Fetch from origin" value={String(config.fetchMinutes ?? 5)} options={FETCH} onChange={(v) => void save((c) => ({ ...c, fetchMinutes: Number(v) as CodeConfig['fetchMinutes'] }))} />
+      </SettingRow>
       <SettingRow setting="coding.commit-style" label="Commit and PR wording" desc="How the Commit dialog words the commit message and the pull request title and description it writes.">
         <div className="stack gap-2">
           <Select label="Commit and PR wording" value={config.commitStyle ?? 'repo'} options={STYLES} onChange={(v) => void save((c) => ({ ...c, commitStyle: v as CodeConfig['commitStyle'] }))} />
           <textarea className="textarea" rows={2} maxLength={500} aria-label="Extra writing instructions" placeholder="Extra instructions (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => { const v = notes.trim(); if (v !== (config.commitNotes ?? '')) void save((c) => { const { commitNotes: _n, ...rest } = c; return v ? { ...rest, commitNotes: v } : rest }) }} />
+        </div>
+      </SettingRow>
+      <SettingRow setting="coding.writer-model" label="Commit and PR writer model" desc="The model that writes commit messages, pull request text and branch names. The background model when unset.">
+        <ModelField label="Commit and PR writer model" value={config.writerModel ?? ''} none="Background model (default)" onChange={(v) => void save((c) => { const { writerModel: _w, ...rest } = c; return v ? { ...rest, writerModel: v } : rest })} />
+      </SettingRow>
+      <SettingRow setting="coding.branch-naming" label="Branch naming" desc="How a new session branch is named. A model-written name needs the background model and falls back to the prefix and title.">
+        <div className="stack gap-2">
+          <Select label="Branch naming" value={config.branchNaming ?? 'static'} options={NAMING} onChange={(v) => void save((c) => ({ ...c, branchNaming: v as CodeConfig['branchNaming'] }))} />
+          {config.branchNaming === 'custom' && <textarea className="textarea" rows={2} maxLength={500} aria-label="Branch naming instructions" placeholder="Naming instructions, for example: include the ticket number" value={bnotes} onChange={(e) => setBnotes(e.target.value)} onBlur={() => { const v = bnotes.trim(); if (v !== (config.branchNotes ?? '')) void save((c) => { const { branchNotes: _n, ...rest } = c; return v ? { ...rest, branchNotes: v } : rest }) }} />}
         </div>
       </SettingRow>
       <GlobalSetup />
