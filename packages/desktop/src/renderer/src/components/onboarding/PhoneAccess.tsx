@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { TAILSCALE_DOWNLOAD } from './cards'
 import { Button } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 const link = (
   <a href={TAILSCALE_DOWNLOAD} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(TAILSCALE_DOWNLOAD).catch(() => {}) }}>{TAILSCALE_DOWNLOAD}</a>
@@ -79,7 +80,7 @@ export function PhoneAccess({ kind, onSkip, onNext, setting }: { kind: 'step' | 
 
   const addr = (showResult ? bind.tailnetIp ?? ip : ip) ?? ''
   const line = !ready ? 'Checking…'
-    : !installed ? <>Tailscale is not installed. {link}</>
+    : !installed ? <>{t('Tailscale is not installed.')} {link}</>
     : !ip && !addr ? 'No tailnet address.'
     : showResult && restart ? `${addr} · restart required`
     : showResult && reachable !== null ? `${addr} · reachable ${reachable ? 'yes' : 'no'}`
@@ -88,16 +89,16 @@ export function PhoneAccess({ kind, onSkip, onNext, setting }: { kind: 'step' | 
   const canLeave = kind !== 'row' && ready && showResult
   const canSkip = kind !== 'row' && ready && !showResult && (!installed || !ip)
 
-  const button = canListen ? <Button disabled={busy} loading={busy} onClick={() => void listen()}>Listen on {ip}</Button>
-    : canSkip ? <Button disabled={busy} onClick={() => void leave(onSkip)}>Skip</Button>
-    : canLeave ? <Button disabled={busy} onClick={() => void leave(onNext ?? onSkip)}>Next</Button>
+  const button = canListen ? <Button disabled={busy} loading={busy} onClick={() => void listen()}>{t('Listen on {ip}', { ip })}</Button>
+    : canSkip ? <Button disabled={busy} onClick={() => void leave(onSkip)}>{t('Skip')}</Button>
+    : canLeave ? <Button disabled={busy} onClick={() => void leave(onNext ?? onSkip)}>{t('Next')}</Button>
     : null
   if (kind === 'row') {
     return (
       <div className="field" data-setting={setting}>
         <div className="row gap-3">
           <div className="grow stack">
-            <span className="item-title">Phone access (Tailscale)</span>
+            <span className="item-title">{t('Phone access (Tailscale)')}</span>
             <span className="hint">{line}</span>
             {err && <div className="error-text" role="alert">{err}</div>}
           </div>
