@@ -103,6 +103,7 @@ const api: DesktopApi = {
       forget: (origin) => ipcRenderer.invoke('web:sitePermissions:forget', origin),
     },
     clearSiteData: (origin) => ipcRenderer.invoke('web:clearSiteData', origin),
+    clearCache: () => ipcRenderer.invoke('web:clearCache'),
   },
   downloads: {
     list: () => ipcRenderer.invoke('downloads:list'),
