@@ -12,7 +12,7 @@ import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
 import { bodyLimit } from 'hono/body-limit'
-import { browserGuard, denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
+import { relayedAsPhone, browserGuard, denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { pluginHealth } from './plugins/pluginhealth.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -146,7 +146,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   app.use('*', async (c, next) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() })
   const jsonLimit = bodyLimit({ maxSize: MAX_API_BODY, onError: (c) => c.json({ error: 'Request body too large' }, 413) })
-  app.use('/api/*', (c, next) => ((c.req.header('content-type') ?? '').toLowerCase().includes('json') ? jsonLimit(c, next) : next())) // JSON only: uploads stream to disk with no cap on purpose
+  app.use('/api/*', (c, next) => (/^multipart\/form-data/i.test(c.req.header('content-type') ?? '') ? next() : jsonLimit(c, next))) // every body, whatever its Content-Type (c.req.json() ignores it); multipart uploads stream to disk and are capped in readUpload
   app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
   app.get('/health', (c) => c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...pluginHealth(ctx) } : {}) }))
@@ -161,7 +161,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   }
   const bearer = (c: Context) => c.req.header('authorization')?.replace(/^Bearer /, '')
   app.use('/api/*', async (c, next) => {
-    const p = authenticate(bearer(c))
+    const p = relayedAsPhone(authenticate(bearer(c)), c)
     if (!p) return deny(c)
     if (!scopeAllows(ctx, p, new URL(c.req.url).pathname)) { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: p.scope }); return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403) }
     pc(c).set('principal', p)
@@ -188,7 +188,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.use('/events', async (c, next) => {
     const presented = eventsToken(c)
     pc(c).set('eventsToken', presented)
-    const p = authenticate(presented)
+    const p = relayedAsPhone(authenticate(presented), c)
     if (!p) return deny(c)
     if (!scopeAllows(ctx, p, '/events')) return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
     pc(c).set('principal', p)
@@ -466,7 +466,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const j = JSON.stringify
       const r = raw as Record<string, unknown> & { assistant?: Record<string, unknown> }
       const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
-      const top = ['customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins', 'allowUnsignedPlugins', 'workflowsEnabled', 'pluginCatalog', 'allowWebhooks', 'holdWebhooks', 'routineGateScripts', 'agentSchedules', 'agentBox', 'runOn', 'instanceName', 'modelOverrides', 'usageConfig', 'usageSources', 'reviewerModel', 'fallbackModel'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
+      const top = ['customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins', 'allowUnsignedPlugins', 'workflowsEnabled', 'pluginCatalog', 'allowWebhooks', 'holdWebhooks', 'autoUpdateProviders', 'providerUpdateChecks', 'routineGateScripts', 'agentSchedules', 'agentBox', 'runOn', 'instanceName', 'modelOverrides', 'usageConfig', 'usageSources', 'reviewerModel', 'fallbackModel'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
       const rl = r.loop as Record<string, unknown> | undefined, bl = (b.loop ?? {}) as Record<string, unknown>
       const loop = !!rl && typeof rl === 'object' && ['profile', 'globalInstructions', 'maxRounds', 'subagentMaxConcurrent', 'subagentMaxRounds'].some((k) => rl[k] !== undefined && j(rl[k]) !== j(bl[k])) // prompt and round/subagent budgets
       if (top || loop || loosensSpend(r, b, ctx.plugins.list()) || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
@@ -493,7 +493,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   }
   for (const path of new Set(sub.routes.map((r) => r.path))) {
     app.use(path, async (c, next) => {
-      const p = authenticate(bearer(c))
+      const p = relayedAsPhone(authenticate(bearer(c)), c)
       if (!p) return deny(c)
       pc(c).set('principal', p)
       await actAs(p, next)

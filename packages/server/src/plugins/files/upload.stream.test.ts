@@ -12,6 +12,7 @@ import { disk } from '../../uploads/blobs.js'
 import { MB, MESSAGE_TEXT_CHARS, NATIVE_PDF_BYTES } from '../../uploads/limits.js'
 import { extractNow } from '../../uploads/parse.js'
 import { readUpload } from '../../uploads/multipart.js'
+import { discardStaged } from '../../uploads/blobs.js'
 import { hello, pdf } from '../../uploads/fixtures/make-fixtures.js'
 import { attachments, claim, content, type Attachment } from './attach.js'
 import { diskFiles } from './disk.js'
@@ -75,6 +76,14 @@ test('an aborted upload removes its temp file and leaves no row', () => withCtx(
   await assert.rejects(readUpload(Readable.from([Buffer.from(`--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="x.txt"\r\n\r\npartial`)]), CT, ctx.cfg.dataRoot), /cut off/)
   assert.deepEqual(blobs(ctx), [])
   assert.equal(diskFiles(ctx).list(a).length, 0)
+}))
+
+test('sec-5-10: an upload past the ceiling is refused while it streams and leaves no temp file', () => withCtx(async ({ ctx, a }) => {
+  await assert.rejects(readUpload(body(a, 'big.bin', 8 * MB), CT, ctx.cfg.dataRoot, 4 * MB), /too large/)
+  assert.deepEqual(blobs(ctx), [])
+  const ok = await readUpload(body(a, 'ok.bin', 2 * MB), CT, ctx.cfg.dataRoot, 4 * MB)
+  assert.ok(ok.file)
+  discardStaged(ok.file!.staged)
 }))
 
 test('a refused upload (unknown Bot, bad type) leaves no temp file', () => withCtx(async ({ ctx, a, app }) => {

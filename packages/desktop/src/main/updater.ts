@@ -7,7 +7,7 @@ import { serverToken, serverUrl } from './server'
 import { channelFrom, channelOptions, dialogFor, onWrongTrack, RELEASES, reduce } from './updaterLogic'
 
 /**
- * Auto-update from the private GitHub releases of natejly/boathouse (same repo as publish in electron-builder.config.mjs).
+ * Auto-update from the private GitHub releases of natejly/tabs (same repo as publish in electron-builder.config.mjs).
  * Off unless the packaged app has BOATHOUSE_GH_TOKEN (a read-only token) in its environment. The token lives only in memory:
  * it is handed to setFeedURL at runtime (never written to app-update.yml or the bundle), and logs are redacted. Nothing is published from here.
  * Track: Settings > About (the `updateChannel` setting; BOATHOUSE_UPDATE_CHANNEL=beta is the old switch) picks Stable (latest release, latest-mac.yml) or Nightly
@@ -40,7 +40,7 @@ function wire(): void {
   wired = true
   autoUpdater.logger = { info() {}, warn: log, error: log }
   autoUpdater.autoDownload = false
-  autoUpdater.setFeedURL({ provider: 'github', owner: 'natejly', repo: 'boathouse', private: true, token: token! })
+  autoUpdater.setFeedURL({ provider: 'github', owner: 'natejly', repo: 'tabs', private: true, token: token! })
   for (const ev of ['checking-for-update', 'update-available', 'update-not-available', 'download-progress', 'update-downloaded'] as const)
     autoUpdater.on(ev, (info: { version?: string; percent?: number }) => publish(reduce(updateStatus(), ev, info)))
   autoUpdater.on('error', (e) => { log(e.message); publish(reduce(updateStatus(), 'error', { message: redactToken(e.message, token ?? '') })) })

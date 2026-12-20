@@ -1369,7 +1369,7 @@ export interface JoinResult { name: string; url: string; ok: boolean; error?: st
 export type PairScope = 'code' | 'mesh' | 'chat' | 'files' | 'settings'
 /** What each pairing scope reaches, as Settings > Devices words it. */
 export const PAIR_SCOPE_LABELS: Record<PairScope, string> = { code: 'Coding sessions', mesh: 'Server link', chat: 'Bot chats', files: 'Files and library', settings: 'Settings' }
-export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Limits the redeemed token to one area of the server. Absent = everything its grant allows. */ scope?: PairScope; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string }
+export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Limits the redeemed token to one area of the server. Absent = everything its grant allows. */ scope?: PairScope; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string; /** The code may pair an iPhone. Only a code minted so can: the redeemer's own `platform` claim never grants phone powers. */ phone?: boolean }
 export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean }
 /** No grant field: what a code grants is decided at minting, never by the redeemer. */
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
