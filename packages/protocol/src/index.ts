@@ -227,6 +227,10 @@ export interface Settings {
   allowUnsignedPlugins: boolean
   /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
   allowWebhooks: boolean
+  /** Let a routine carry a gate script (a shell command that decides whether a timed run happens). Off by default. */
+  routineGateScripts: boolean
+  /** Let a coding session's agent create and manage scheduled tasks (schedule_task). Off by default. */
+  agentSchedules: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
   loop: LoopSettings
   /** How much of the prompt goes to memory, files and tools (Dev mode › Context). Per-Bot overrides: `Agent.context`. */
@@ -497,6 +501,8 @@ export const DEFAULT_SETTINGS: Settings = {
   pluginCatalog: '',
   allowUnsignedPlugins: false,
   allowWebhooks: true,
+  routineGateScripts: false,
+  agentSchedules: false,
   loop: DEFAULT_LOOP,
   context: DEFAULT_CONTEXT,
   crew: DEFAULT_CREW_SETTINGS,
@@ -761,8 +767,26 @@ export type RoutineTrigger =
   | { kind: 'webhook' } // the secret lives server-side
   | { kind: 'plugin'; pluginId: string; event: string; key?: string } // key narrows (e.g. a Gmail label)
 export interface RoutineResult { at: number; outcome: 'reported' | 'quiet' | 'error' | 'rejected'; text?: string; /** Set when the error has a fix the UI can offer (see NEEDS_UNATTENDED_MODEL). */ code?: string }
+/** Where a routine's run lands in a coding session: a new session each run, one session that keeps its conversation, or one session that forgets between runs. */
+export type RoutineDestination = 'new' | 'continue' | 'fresh'
+/** A routine that starts or feeds a coding session instead of prompting its Bot. */
+export interface RoutineCode {
+  repoId: string
+  engine?: CodeEngineId
+  model?: string
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  destination: RoutineDestination
+  /** The session to continue or reset. Empty until the first run for `continue` and `fresh`; the run fills it in. */
+  sessionId?: string
+  /** 'queue' (default) waits for the session's current turn; 'steer' goes into a running turn. */
+  send: 'queue' | 'steer'
+}
 export interface Routine {
   id: string
+  /** Coding-session target (see RoutineCode). Absent = the Bot runs the prompt. */
+  code?: RoutineCode
+  /** Shell command run before each timed run; the run starts only if it exits 0 within 60 s. Needs the `routineGateScripts` setting. */
+  gate?: string
   /** Set by Stop all on the routines it paused, so Resume can offer exactly those back (E29); cleared by any owner pause/resume. */
   pausedBy?: 'halt'
   agentId: string
@@ -1868,7 +1892,7 @@ export interface DaemonNeedCredentialMessage { type: 'boathouse-daemon-need-cred
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
 /** One server this computer can use. `local` is this Mac's own server (token read from server.json, so `token` is empty). */
-export interface Backend { id: string; name: string; url: string; token: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; secrets?: boolean }
+export interface Backend { id: string; name: string; url: string; token: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; secrets?: boolean; /** Joined by link and not opted in: this computer's daemon does not serve it. */ noServe?: boolean }
 /** What the renderer gets: never the token. */
 export interface BackendView { id: string; name: string; url: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; /** The backend the next launch uses. */ active: boolean; /** The backend this run is connected to (differs from `active` in the local fallback). */ running: boolean; removable: boolean }
 export type BackendStatus = Record<string, 'online' | 'offline'>
@@ -1878,7 +1902,8 @@ export type PermKind = 'mic' | 'notifications' | 'files'
 export type PermState = 'granted' | 'denied' | 'unknown'
 export type PermsStatus = Record<PermKind, PermState>
 /** What a pop-out window needs to know about its item (the main process re-validates it). */
-export interface PopOutItem { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'ui'; id: string; title: string; version?: number; kind?: string }
+/** `chat`: `id` is the Bot. `code`: `id` is the session, `kind` its Bot. `web`: `id` is the tab ref, `kind` its Bot. The other types are viewers. */
+export interface PopOutItem { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'ui' | 'chat' | 'code' | 'web'; id: string; title: string; version?: number; kind?: string }
 export type DownloadState = 'progress' | 'done' | 'failed' | 'cancelled' | 'deleted'
 /** One row of the owner's Downloads popover. No path: main keeps it. */
 export interface DownloadRow {
@@ -2718,6 +2743,8 @@ export interface CodeSession {
   continuedFrom?: CodeLink
   /** The coding session whose own agent started this one (delegate_task): its children are the records that name it here. One level deep: a child never delegates. */
   delegatedBy?: string
+  /** A JSON Schema the caller wants the worker's final message to match (typedoutput.ts). */
+  outputSchema?: Record<string, unknown>
   /** Only on the owner's single-session GET: messages the server holds for it now (queued behind the turn, or while it starts). Never stored. */
   queued?: number
   /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */

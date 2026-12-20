@@ -71,6 +71,12 @@ export function nudgeTab(ids: readonly string[], split: readonly string[] | null
   if (at < 0 || to < 0 || to >= vis.length) return null
   return { order: moveTab(ids, id, dir < 0 ? vis[to]! : (vis[to + 1] ?? null)), unsplit: false, swap: false }
 }
+/** Tab menu "Close other tabs" / "Close tabs to the right": the ids to close, in the order the strip draws them (`ids`). */
+export function tabsToClose(ids: readonly string[], id: string, which: 'others' | 'right'): string[] {
+  const at = ids.indexOf(id)
+  if (at < 0) return []
+  return which === 'right' ? ids.slice(at + 1) : ids.filter((x) => x !== id)
+}
 const ordSubs = new Set<() => void>()
 export function setOrder(ids: readonly string[]): void {
   const keep = orderNow().filter((x) => !ids.includes(x))
