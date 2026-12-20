@@ -1,0 +1,109 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { errText } from '../../api'
+import { useApp } from '../../context'
+import { registerTabKind, type TabViewProps } from '../../lib/tabKinds'
+import { openItem } from '../../lib/stage'
+import { Banner, Button, Dialog, EmptyState, MenuTrigger, Select, Spinner, type MenuEntry } from '../../ui'
+import { Combobox } from '../../ui/index'
+import { issuesApi, type ListResult, type Summary } from './api'
+import { IssueDetailView } from './IssueDetail'
+import { DEFAULT_FILTERS, INVOLVEMENT, SORTS, STATES, TRACKER_NAME, distinct, loadViews, paramsOf, pastedIssue, sameFilters, type Filters, type SavedView } from './model'
+import '../pulls/pulls.css'
+
+const VIEWS = 'tabs.issues.views'
+const opt = (label: string, rest: string[]) => [{ value: 'any', label }, ...rest.map((v) => ({ value: v, label: v }))]
+const day = (iso: string): string => iso.slice(0, 10)
+
+function NameDialog({ initial, onSave, onClose }: { initial: string; onSave(name: string): void; onClose(): void }) {
+  const [name, setName] = useState(initial)
+  return (
+    <Dialog title="Save current view" size="sm" onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!name.trim()} onClick={() => onSave(name.trim())}>Save</Button></>}>
+      <input className="input" aria-label="View name" autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) onSave(name.trim()) }} />
+    </Dialog>
+  )
+}
+
+function Row({ r, open }: { r: Summary; open(): void }) {
+  return (
+    <div className="pr-row" data-testid="issue-row">
+      <button className="pr-main" onClick={open}>
+        <span className="pr-title">
+          <span>{r.title}</span>
+          <span className="pr-badge" data-tone={r.state.category === 'open' ? 'ok' : undefined}>{r.state.name}</span>
+          {r.labels.slice(0, 4).map((l) => <span key={l.name} className="pr-badge">{l.name}</span>)}
+        </span>
+        <span className="pr-meta">{TRACKER_NAME[r.tracker]} {r.scopeTitle ?? r.scope} {r.displayKey}{r.author ? ` by ${r.author.login}` : ''}{r.assignees.length ? ` - assigned to ${r.assignees.map((a) => a.login).join(', ')}` : ''} - updated {day(r.updatedAt)}{r.commentCount ? ` - ${r.commentCount} comment${r.commentCount === 1 ? '' : 's'}` : ''}</span>
+      </button>
+    </div>
+  )
+}
+
+/** Issues across every connected tracker and the repositories of the coding projects: filtered, searched, sorted, with saved views and a detail page. */
+function IssuesTab({ tab, setTitle }: TabViewProps) {
+  const { toast } = useApp()
+  const [data, setData] = useState<ListResult | null>(null)
+  const [err, setErr] = useState('')
+  const [f, setF] = useState<Filters>(DEFAULT_FILTERS)
+  const [views, setViews] = useState(() => loadViews(localStorage.getItem(VIEWS)))
+  const [activeView, setActiveView] = useState('')
+  const [naming, setNaming] = useState(false)
+  const [open, setOpen] = useState(tab.ref.startsWith('https://') ? tab.ref : '')
+  const set = (p: Partial<Filters>) => setF((x) => ({ ...x, ...p }))
+  const key = JSON.stringify(paramsOf({ ...f, q: f.q }))
+  const load = useCallback(() => { setErr(''); setData(null); issuesApi.list(paramsOf(f)).then(setData).catch((e) => setErr(errText(e))) }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = setTimeout(load, f.q ? 300 : 0); return () => clearTimeout(t) }, [load]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!open) setTitle('Issues') }, [open, setTitle])
+  const rows = data?.entries ?? []
+  const saveViews = (v: SavedView[]) => { setViews(v); localStorage.setItem(VIEWS, JSON.stringify(v)) }
+  const cur = views.find((v) => v.id === activeView)
+  const scopes = useMemo(() => distinct(rows, (r) => [r.scope]), [rows])
+  const viewItems: MenuEntry[] = [
+    ...views.map((v) => ({ label: v.name, checked: v.id === activeView, onSelect: () => { setActiveView(v.id); setF(v.filters) } })),
+    ...(views.length ? ['sep' as const] : []),
+    { label: 'Save current view...', onSelect: () => setNaming(true) },
+    ...(cur ? [{ label: `Update "${cur.name}"`, disabled: sameFilters(cur.filters, f), onSelect: () => saveViews(views.map((v) => (v.id === cur.id ? { ...v, filters: f } : v))) }, { label: `Delete "${cur.name}"`, danger: true, onSelect: () => { saveViews(views.filter((v) => v.id !== cur.id)); setActiveView('') } }] : []),
+  ]
+  const onQuery = (q: string) => { const u = pastedIssue(q); if (u) { setOpen(u); return } set({ q }) }
+
+  if (open) return <div className="pr" data-testid="issues-page"><IssueDetailView url={open} back={() => { setOpen(''); load() }} toast={toast} /></div>
+  return (
+    <div className="pr" data-testid="issues-page">
+      {naming && <NameDialog initial={f.q || STATES.find((s) => s.value === f.state)!.label} onClose={() => setNaming(false)} onSave={(name) => { const v = { id: `${Date.now()}`, name, filters: f }; saveViews([...views, v]); setActiveView(v.id); setNaming(false) }} />}
+      <div className="pr-bar">
+        <input className="input grow" aria-label="Search issues" placeholder="Search by title, or paste an issue address" value={f.q} onChange={(e) => onQuery(e.target.value)} />
+        <Select label="Sort" value={f.sort} options={SORTS} onChange={(v) => set({ sort: v as Filters['sort'] })} />
+        <MenuTrigger label="Saved views" items={viewItems}>{(p) => <Button size="sm" variant="secondary" {...p}>{cur ? cur.name : 'Views'}</Button>}</MenuTrigger>
+        <Button size="sm" variant="secondary" onClick={load}>Refresh</Button>
+      </div>
+      <div className="pr-bar">
+        <Select label="State" value={f.state} options={STATES} onChange={(v) => set({ state: v as Filters['state'] })} />
+        <Select label="Involvement" value={f.involvement} options={INVOLVEMENT} onChange={(v) => set({ involvement: v as Filters['involvement'] })} />
+        <Select label="Tracker" value={f.tracker} options={[{ value: 'any', label: 'Any tracker' }, ...Object.entries(TRACKER_NAME).map(([value, label]) => ({ value, label }))]} onChange={(v) => set({ tracker: v as Filters['tracker'] })} />
+        <Combobox label="Project" value={f.scope} options={opt('Any project', scopes)} onChange={(v) => set({ scope: v })} />
+        <Combobox label="Label" value={f.label} options={opt('Any label', distinct(rows, (r) => r.labels.map((l) => l.name)))} onChange={(v) => set({ label: v })} />
+        <Combobox label="Assignee" value={f.assignee} options={opt('Any assignee', distinct(rows, (r) => r.assignees.map((a) => a.login)))} onChange={(v) => set({ assignee: v })} />
+        {!sameFilters(f, DEFAULT_FILTERS) && <Button size="sm" variant="ghost" onClick={() => { setF(DEFAULT_FILTERS); setActiveView('') }}>Clear</Button>}
+      </div>
+      <div className="pr-body">
+        {data?.errors.map((e) => <Banner key={`${e.tracker}:${e.scope}`} kind="error">{TRACKER_NAME[e.tracker]} {e.scope}: {e.error}</Banner>)}
+        {err ? <EmptyState title="Could not read issues" desc={err} />
+          : !data ? <Spinner />
+          : rows.length === 0 ? <EmptyState title="No issues" desc={data.errors.length ? 'Fix the sign-in above, or connect a tracker in Settings.' : 'Nothing matches these filters. Issues of your coding projects appear here; Linear, Jira and more repositories are connected in Settings.'} />
+          : rows.map((r) => <Row key={`${r.tracker}:${r.scope}:${r.key}`} r={r} open={() => setOpen(r.url)} />)}
+      </div>
+    </div>
+  )
+}
+
+export function IssuesLauncher({ agentId }: { agentId?: string }) {
+  if (!agentId) return null
+  return (
+    <section className="pane-section" aria-label="Issues" data-testid="bot-issues">
+      <h3 className="pane-title">Issues</h3>
+      <p className="hint">Issues from GitHub, GitLab, Forgejo, Azure DevOps, Linear and Jira, with edits and comments as your own presses.</p>
+      <Button size="sm" variant="secondary" onClick={() => openItem({ kind: 'issues', ref: 'all', botId: agentId, title: 'Issues' }, { beside: true })}>Open issues</Button>
+    </section>
+  )
+}
+
+registerTabKind({ kind: 'issues', icon: 'branch', title: (t) => t.title || 'Issues', component: IssuesTab })
