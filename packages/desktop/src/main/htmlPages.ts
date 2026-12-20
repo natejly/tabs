@@ -109,6 +109,7 @@ let send: (token: string) => void = () => {}
 function poll(): void {
   if (timer) return
   timer = setInterval(() => {
+    if (![...regs.values()].some((r) => r.kind === 'dir')) { clearInterval(timer); timer = undefined; return } // nothing left to watch: the poll stops
     for (const [token, r] of regs) {
       if (r.kind !== 'dir') continue
       for (const [file, was] of r.served) {
@@ -154,7 +155,12 @@ export function installHtmlPages(o: { handle: (channel: string, fn: (...args: an
     const st = await stat(r.entry).catch(() => null)
     return st && st.size <= 2_000_000 ? (await readFile(r.entry, 'utf8')) : null
   })
+  const users = new Map<string, Set<number>>() // token -> the page guests showing it: the registration goes when the last one closes
   app.on('web-contents-created', (_e, wc) => {
+    if (wc.getType() === 'webview' && isHtmlSession(wc.session)) {
+      wc.on('did-navigate', (_ev, url) => { const t = parsePageUrl(url)?.token; if (t && regs.has(t)) { const s = users.get(t) ?? new Set<number>(); s.add(wc.id); users.set(t, s) } })
+      wc.once('destroyed', () => { for (const [t, s] of users) { s.delete(wc.id); if (!s.size) { users.delete(t); const r = regs.get(t); if (r) { regs.delete(t); byKey.delete(r.key) } } } })
+    }
     wc.on('will-attach-webview', (e, prefs, params) => {
       if (params.partition !== HTML_PARTITION) return
       const p = parsePageUrl(params.src ?? '')
