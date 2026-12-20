@@ -72,7 +72,7 @@ test('tokens: last four only, sealed on disk, switch off means no token, env is 
 
 test('gateway: refuses when off, to other hosts, off-template paths; never logs the token; redirects off host are not followed', async () => {
   reset(); await save(ctx, { kind: 'tanstack', token: TOKEN })
-  const hits = fake({ '/user': { username: 'me' }, '/repos/a/b/pulls/1': (h) => h.url.includes('redir') ? new Response('', { status: 302, headers: { location: 'https://evil.test/x' } }) : new Response('{"number":1}') })
+  const hits = fake({ '/user': { username: 'me' }, '/repos/a/b/pulls/1': (h: Hit) => h.url.includes('redir') ? new Response('', { status: 302, headers: { location: 'https://evil.test/x' } }) : new Response('{"number":1}') })
   assert.equal((await forgeCall('tanstack', { path: '/user' })).status, 200)
   assert.equal(hits[0]!.auth, `Bearer ${TOKEN}`)
   await assert.rejects(forgeCall('tanstack', { path: '/user', host: 'evil.test' }), ForgeCallError)
