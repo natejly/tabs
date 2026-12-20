@@ -90,7 +90,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   const hub = new Hub()
   const tx = new Transcript(db, hub)
   const audit = new Audit(db, cfg.dataRoot)
-  const settings = new SettingsStore(db)
+  const settings = new SettingsStore(db, undefined, cfg.dataRoot)
   const usage = new Usage(db, () => settings.get())
   const trace = new Trace(cfg.dataRoot)
   const stores = new Map<string, Coll<object>>()
@@ -181,5 +181,5 @@ export async function recover(ctx: Ctx): Promise<void> {
     try { p.booted?.(ctx) } catch (e) { log.error('booted', `[booted] ${p.id}:`, { extra: errMsg(e) }) }
   }
   ctx.outputs.sweep() // L3: 7-day expiry
-  ctx.scheduler.start()
+  step('scheduler', () => ctx.scheduler.start()) // one bad routine row or a full disk must not stop the server from listening
 }

@@ -138,7 +138,7 @@ export function Settings() {
                 <Button icon="plus" onClick={() => setEditor({})}>New Bot</Button>
               </SettingRow>
             </Sec>
-            <Sec title="Time and work"><TimezoneSection save={save} /><ResumeSetting /></Sec>
+            <Sec title="Time and work"><TimezoneSection save={save} /><PowerSection save={save} /><ResumeSetting /></Sec>
             </>
           )}
           {cur === 'appearance' && <Appearance save={save} />}
@@ -242,6 +242,22 @@ function ChatSettings({ save }: { save: Save }) {
         <Switch checked={settings.showBotToolCalls !== false} label="Show tool calls in Bot chats" onChange={(v) => void save({ showBotToolCalls: v })} />
       </SettingRow>
     </Sec>
+    <Sec title="Bot replies">
+      <SettingRow setting="chat.tool-call-filter" label="Tool calls to keep" desc="With tool calls shown, keep every one or only the ones that failed (a call stays visible while it runs).">
+        <Segmented<string> label="Tool calls to keep" value={settings.toolCallFilter ?? 'all'} options={[{ value: 'all', label: 'All' }, { value: 'failures', label: 'Failures only' }]} onChange={(v) => void save({ toolCallFilter: v as SettingsT['toolCallFilter'] })} />
+      </SettingRow>
+      <SettingRow setting="chat.response-streaming" label="Response streaming" desc="Wait shows a reply once it is finished. Paragraphs shows each finished paragraph or code block as it completes (Dev mode always shows the live text).">
+        <Segmented<string> label="Response streaming" value={settings.responseStreaming ?? 'full'} options={[{ value: 'full', label: 'Wait for full reply' }, { value: 'paragraph', label: 'Finished paragraphs' }]} onChange={(v) => void save({ responseStreaming: v as SettingsT['responseStreaming'] })} />
+      </SettingRow>
+    </Sec>
+    <Sec title="Composer">
+      <SettingRow setting="chat.send-shortcut" label="Send shortcut" desc="Shift+Enter always adds a new line.">
+        <Segmented<string> label="Send shortcut" value={settings.sendShortcut ?? 'enter'} options={[{ value: 'enter', label: 'Enter' }, { value: 'modMultiline', label: '⌘/Ctrl+Enter for multi-line' }, { value: 'mod', label: 'Always ⌘/Ctrl+Enter' }]} onChange={(v) => void save({ sendShortcut: v as SettingsT['sendShortcut'] })} />
+      </SettingRow>
+      <SettingRow setting="chat.large-paste" label="Attach large pastes" desc="A paste of 32 KiB or more becomes a text file instead of filling the box. ⌘/Ctrl+Shift+V pastes it inline.">
+        <Switch checked={settings.largePasteAttach !== false} label="Attach large pastes" onChange={(v) => void save({ largePasteAttach: v })} />
+      </SettingRow>
+    </Sec>
     <Sec title="Coding sessions">
       <SettingRow setting="appearance.code-tool-calls" label="Show tool calls" desc="Show the commands and edits a Claude Code or Codex session runs. Off keeps just the messages, files and approvals.">
         <Switch checked={settings.showCodeToolCalls !== false} label="Show tool calls in coding sessions" onChange={(v) => void save({ showCodeToolCalls: v })} />
@@ -281,6 +297,20 @@ function PhoneAlertsSwitch({ save }: { save: Save }) {
 const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
 const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', LOCAL_ZONE])].sort()
 
+
+function PowerSection({ save }: { save: Save }) {
+  const { settings } = useApp()
+  return (
+    <>
+      <SettingRow setting="general.keep-awake" label="Keep this Mac awake while work runs" desc="Stops macOS suspending Tabs while a Bot or coding session is working. A closed lid still sleeps.">
+        <Switch checked={settings.keepAwake !== false} label="Keep this Mac awake while work runs" onChange={(v) => void save({ keepAwake: v })} />
+      </SettingRow>
+      <SettingRow setting="general.power-profile" label="Power profile" desc="Battery saver also pauses background indexing whenever the Mac is on battery.">
+        <Segmented<string> label="Power profile" value={settings.powerProfile ?? 'balanced'} options={[{ value: 'balanced', label: 'Balanced' }, { value: 'battery', label: 'Battery saver' }]} onChange={(v) => void save({ powerProfile: v as SettingsT['powerProfile'] })} />
+      </SettingRow>
+    </>
+  )
+}
 
 function TimezoneSection({ save }: { save: Save }) {
   const { settings, instance } = useApp()

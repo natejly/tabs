@@ -21,6 +21,8 @@ const branchArg = (a: string) => a.length <= 120 && BRANCH_NAME.test(a)
 const REF = /^(?!-)[\w./-]+$/
 type Pat = string | ((a: string) => boolean)
 const ref: Pat = (a) => REF.test(a)
+/** Diff view options: ignore whitespace, or N lines of context. */
+const flagArg: Pat = (a) => a === '-w' || /^-U\d{1,4}$/.test(a)
 const pathArg: Pat = (a) => !!a && !a.startsWith('-') && !a.includes('\0')
 /** The only git invocations the plugin can make; anything else throws before spawning. */
 const SHAPES: Pat[][] = [
@@ -44,6 +46,9 @@ const SHAPES: Pat[][] = [
   ['diff', ref, '--', pathArg], ['diff', '--no-index', '--', '/dev/null', pathArg],
   ['diff', '--no-ext-diff', '--no-textconv', ref, '--', pathArg], // one file's patch with no configured diff driver or textconv program (the review guide)
   ['diff', '--no-ext-diff', '--no-textconv', '-U99999', ref, '--', pathArg], // the whole file in one patch: the review guide compares package.json scripts before and after
+  // the Diff view's options (diffFiles) and its base picker (refsOf)
+  ['diff', flagArg, ref, '--', pathArg], ['diff', flagArg, flagArg, ref, '--', pathArg], ['diff', flagArg, '--no-index', '--', '/dev/null', pathArg], ['diff', flagArg, flagArg, '--no-index', '--', '/dev/null', pathArg],
+  ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads', 'refs/remotes'],
   ['ls-files', '--others', '--exclude-standard', '-z'],
   ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], // the @file picker: tracked and new files, never ignored ones (attach.ts)
   // diff v2: a range between two refs (checkpoints or commits), the commits list, and the hidden checkpoint refs (checkpoint.ts)
@@ -187,7 +192,7 @@ async function withPatches(files: Entry[], patchOf: (f: Entry) => Promise<string
       if (f.status !== '?' || x.code !== 1) { out.push({ ...f, error: errMsg(e).slice(0, 200) }); continue }
       patch = String(x.stdout ?? '')
     }
-    out.push(/^Binary files .* differ$/m.test(patch) ? { ...f, binary: true } : { ...f, patch: patch.length > PATCH_MAX ? patch.slice(0, PATCH_MAX) : patch })
+    out.push(/^Binary files .* differ$/m.test(patch) ? { ...f, binary: true } : patch.length > PATCH_MAX ? { ...f, patch: patch.slice(0, PATCH_MAX), cut: true } : { ...f, patch })
   }
   return out
 }
@@ -196,13 +201,23 @@ const parseNames = (raw: string): Entry[] => {
   for (let i = 0; i + 1 < ns.length; i += 2) files.push({ status: ns[i] === 'A' || ns[i] === 'D' ? (ns[i] as 'A' | 'D') : 'M', path: ns[i + 1]! })
   return files
 }
+/** What the viewer asks for: `worktree` = only uncommitted work (HEAD to the folder), otherwise merge-base to the folder; `ignoreWs` = `-w`; `context` = `-U<n>` lines around each change. */
+export interface DiffOpts { scope?: 'branch' | 'worktree'; ignoreWs?: boolean; context?: number }
+/** A ref a viewer may name: the same charset git() allows, no leading dash, so it can never read as a git option. */
+export const REF_OK = /^(?!-)[\w./-]{1,200}$/
+/** Local and remote branch names (newest first), for the Diff view's base picker. */
+export async function refsOf(cwd: string | GitRun): Promise<string[]> {
+  const out = await runner(cwd)(['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads', 'refs/remotes'])
+  return out.split('\n').filter((r) => r && !r.endsWith('/HEAD') && REF_OK.test(r)).slice(0, 300)
+}
 /** Changed files since the merge-base with `base` (committed or not), plus untracked files, each with a capped patch. */
-export async function diffFiles(cwd: string | GitRun, base: string): Promise<CodeDiffFile[]> {
+export async function diffFiles(cwd: string | GitRun, base: string, o: DiffOpts = {}): Promise<CodeDiffFile[]> {
   const g = runner(cwd)
-  const mb = (await g(['merge-base', base, 'HEAD', '--'])).trim()
-  const files = parseNames(await g(['diff', '--name-status', '--no-renames', '-z', mb, '--']))
+  const from = o.scope === 'worktree' ? 'HEAD' : (await g(['merge-base', base, 'HEAD', '--'])).trim()
+  const flags = [...(o.ignoreWs ? ['-w'] : []), ...(o.context !== undefined ? [`-U${Math.max(0, Math.min(1000, Math.trunc(o.context)))}`] : [])]
+  const files = parseNames(await g(['diff', '--name-status', '--no-renames', '-z', from, '--']))
   for (const e of (await g(['ls-files', '--others', '--exclude-standard', '-z'])).split('\0')) if (e) files.push({ status: '?', path: e })
-  return withPatches(files, (f) => (f.status === '?' ? g(['diff', '--no-index', '--', '/dev/null', f.path]) : g(['diff', mb, '--', f.path])))
+  return withPatches(files, (f) => (f.status === '?' ? g(['diff', ...flags, '--no-index', '--', '/dev/null', f.path]) : g(['diff', ...flags, from, '--', f.path])))
 }
 /** Files that differ between two refs (checkpoints or commits), each with a capped patch. */
 export async function diffRange(cwd: string | GitRun, from: string, to: string): Promise<CodeDiffFile[]> {
