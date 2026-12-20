@@ -25,7 +25,7 @@ const NAMING = [
   { value: 'semantic', label: 'Add feat/, fix/ ... chosen by the background model' },
   { value: 'custom', label: 'Named by the model from my instructions' },
 ]
-const WORKTREE_KEYS = ['writerModel', 'branchNaming', 'branchNotes', 'branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes', 'followPrTemplate', 'removeAgentCredits', 'worktreeSubmodules'] as const
+const WORKTREE_KEYS = ['writerModel', 'reviewModel', 'reviewNotes', 'branchNaming', 'branchNotes', 'branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes', 'followPrTemplate', 'removeAgentCredits', 'worktreeSubmodules'] as const
 const SUBMODULES = [{ value: 'recursive', label: 'Initialise recursively (default)' }, { value: 'top', label: 'Top level only' }, { value: 'skip', label: 'Skip' }]
 
 /** Carry the latest worktree settings into a whole-config save made from an older draft (ReposSettings), so it cannot undo them. */
@@ -44,8 +44,10 @@ export function WorktreeSettings() {
   const [prefix, setPrefix] = useState('')
   const [bnotes, setBnotes] = useState('')
   const [notes, setNotes] = useState('')
+  const [rnotes, setRnotes] = useState('')
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => { if (config) setBnotes(config.branchNotes ?? '') }, [config?.branchNotes]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (config) setRnotes(config.reviewNotes ?? '') }, [config?.reviewNotes]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (config) setNotes(config.commitNotes ?? '') }, [config?.commitNotes]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (config) setPrefix(config.branchPrefix ?? '') }, [config?.branchPrefix]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!config) return null
@@ -96,6 +98,12 @@ export function WorktreeSettings() {
       </SettingRow>
       <SettingRow setting="coding.writer-model" label="Commit and PR writer model" desc="The model that writes commit messages, pull request text and branch names. The background model when unset.">
         <ModelField label="Commit and PR writer model" value={config.writerModel ?? ''} none="Background model (default)" onChange={(v) => void save((c) => { const { writerModel: _w, ...rest } = c; return v ? { ...rest, writerModel: v } : rest })} />
+      </SettingRow>
+      <SettingRow setting="coding.review-guide" label="Review guide model and instructions" desc="The model that writes a session's review guide when you press Write guide, and extra instructions for it. The background model when unset.">
+        <div className="stack gap-2">
+          <ModelField label="Review guide model" value={config.reviewModel ?? ''} none="Background model (default)" onChange={(v) => void save((c) => { const { reviewModel: _r, ...rest } = c; return v ? { ...rest, reviewModel: v } : rest })} />
+          <textarea className="textarea" rows={2} maxLength={500} aria-label="Review guide instructions" placeholder="Extra instructions (optional), for example: focus on security" value={rnotes} onChange={(e) => setRnotes(e.target.value)} onBlur={() => { const v = rnotes.trim(); if (v !== (config.reviewNotes ?? '')) void save((c) => { const { reviewNotes: _n, ...rest } = c; return v ? { ...rest, reviewNotes: v } : rest }) }} />
+        </div>
       </SettingRow>
       <SettingRow setting="coding.branch-naming" label="Branch naming" desc="How a new session branch is named. A model-written name needs the background model and falls back to the prefix and title.">
         <div className="stack gap-2">
