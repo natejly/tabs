@@ -101,3 +101,5 @@
 .tm-run { width: 6px; height: 6px; border-radius: 50%; background: var(--accent, currentColor); flex: none; animation: tm-pulse 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .tm-run { animation: none; } }
 @keyframes tm-pulse { 50% { opacity: 0.3; } }
+.fr-mark { position: absolute; left: 0; width: 3px; background: var(--accent); pointer-events: none; }
+.tv-quote { position: absolute; right: var(--s-3); bottom: var(--s-3); z-index: 2; }
