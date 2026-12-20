@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { seal } from './secrets.js'
@@ -53,6 +53,8 @@ const usageConfig = z.object({
   filter: z.object({ mode: z.enum(['off', 'include', 'exclude']), models: z.array(modelId).max(500) }).strict(),
   retentionDays: z.number().int().min(0).max(3650),
 }).partial().strict()
+/** A font-family list the stylesheet can take as-is: names, commas, quotes; no braces, semicolons or url(). */
+const cssFamily = (f: string) => /^[\w .,'"-]*$/.test(f)
 const knownZone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true } catch { return false } }
 const patchSchema = z
   .object({
@@ -71,10 +73,31 @@ const patchSchema = z
     density: z.enum(['compact', 'default', 'comfortable']),
     accent: z.enum(['default', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
     radius: z.enum(['default', 'sharp', 'round']),
-    chatWidth: z.enum(['narrow', 'default', 'wide']),
+    chatWidth: z.enum(['narrow', 'default', 'wide', 'full']),
+    htmlPreviewWidth: z.enum(['chat', 'wide', 'full']),
+    timestampFormat: z.enum(['system', '12h', '24h']),
+    usageShows: z.enum(['used', 'remaining']),
+    screenReaderAnnouncements: z.enum(['status', 'messages', 'everything']),
+    screenReaderWindowTitle: z.boolean(),
+    separateFonts: z.boolean(),
+    promptFontSize: z.number().int().min(12).max(20),
+    codeFontSize: z.number().int().min(10).max(18),
+    promptFontFamily: z.string().trim().max(200).refine(cssFamily, 'Use a font name'),
+    codeFontFamily: z.string().trim().max(200).refine(cssFamily, 'Use a font name'),
+    terminalFontFamily: z.string().trim().max(200).refine(cssFamily, 'Use a font name'),
+    fontSmoothing: z.boolean(),
+    codeWordWrap: z.boolean(),
+    confirmDelete: z.boolean(),
+    envBadge: z.enum(['pill', 'artwork', 'none']),
+    sharedPanelWidth: z.boolean(),
     stageSide: z.enum(['right', 'left']),
     liquidGlass: z.boolean(),
     glassOpacity: z.number().int().min(40).max(100),
+    panelAnimation: z.number().int().min(0).max(400),
+    voiceStreaming: z.boolean(),
+    voiceDevice: z.enum(VOICE_DEVICES),
+    voiceIdleUnload: z.enum(VOICE_IDLE_UNLOADS),
+    voiceLanguage: z.string().refine((l) => VOICE_LANGUAGES.some(([id]) => id === l), 'Unknown language'),
     keepAwake: z.boolean(),
     warnBeforeQuit: z.boolean(),
     powerProfile: z.enum(['balanced', 'performance', 'battery']),
@@ -338,6 +361,11 @@ export class SettingsStore {
       stageSide: s.stageSide === 'left' ? 'left' : 'right',
       liquidGlass: s.liquidGlass !== false,
       glassOpacity: Math.min(100, Math.max(40, Math.round(Number(s.glassOpacity) || DEFAULT_SETTINGS.glassOpacity))),
+      panelAnimation: Number.isFinite(Number(s.panelAnimation)) && s.panelAnimation !== undefined ? Math.min(400, Math.max(0, Math.round(Number(s.panelAnimation)))) : DEFAULT_SETTINGS.panelAnimation,
+      voiceStreaming: s.voiceStreaming !== false,
+      voiceDevice: VOICE_DEVICES.find((v) => v === s.voiceDevice) ?? DEFAULT_SETTINGS.voiceDevice,
+      voiceIdleUnload: VOICE_IDLE_UNLOADS.find((v) => v === s.voiceIdleUnload) ?? DEFAULT_SETTINGS.voiceIdleUnload,
+      voiceLanguage: VOICE_LANGUAGES.find(([id]) => id === s.voiceLanguage)?.[0] ?? DEFAULT_SETTINGS.voiceLanguage,
       keepAwake: s.keepAwake !== false,
       warnBeforeQuit: s.warnBeforeQuit !== false,
       powerProfile: s.powerProfile === 'battery' || s.powerProfile === 'performance' ? s.powerProfile : 'balanced',

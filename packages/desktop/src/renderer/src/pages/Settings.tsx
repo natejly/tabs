@@ -13,6 +13,7 @@ import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
 import { ErrorBanner, Sec, type Save, type SettingsBlock } from './common'
 import { SettingRow } from './settingRow'
+import { DisplaySections, ScreenReaderSection } from './SettingsDisplay'
 import { HiddenSkills } from '../components/HiddenSkills'
 import { LimitsPage, LocalModels, ModelDefaults, ModelEngines, ModelsAdvanced, ProvidersSec, BackendsSection } from './SettingsAdvanced'
 import { CapabilityEngines, EnginesPage } from './SettingsEngines'
@@ -32,6 +33,7 @@ import { ShortcutsPage } from './SettingsShortcuts'
 import { AboutPage } from './SettingsAbout'
 import { LabsPage } from './SettingsLabs'
 import { RecentErrors } from './RecentErrors'
+import { FOOTER_LINKS, setFooterHidden, useFooterHidden } from '../lib/railFooter'
 import { HealthPage } from './Health'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { MemoryTuning } from '../plugins/memory/SettingsMemory'
@@ -43,7 +45,7 @@ const BLOCKS: SettingsBlock[] = Object.values(import.meta.glob<{ settingsPages: 
 
 /** Core owns the page list, labels and order; plugins only add blocks to a page. */
 const ICONS: Record<SettingsPage, IconName> = {
-  general: 'settings', appearance: 'pick', chat: 'chat', backends: 'laptop', models: 'sparkle', tools: 'plug', safety: 'lock', connections: 'apps', shortcuts: 'key', advanced: 'tool', labs: 'asterisk', about: 'info', archive: 'folder',
+  general: 'settings', appearance: 'pick', chat: 'chat', backends: 'laptop', models: 'sparkle', tools: 'plug', safety: 'lock', connections: 'apps', shortcuts: 'key', voice: 'mic', archive: 'folder', advanced: 'tool', labs: 'asterisk', about: 'info',
   'advanced/tuning': 'activity', 'advanced/engines': 'terminal', 'advanced/server': 'globe',
 }
 const CORE_PAGES = Object.fromEntries(SETTINGS_PAGES.map((id) => [id, { label: SETTINGS_PAGE_LABELS[id], icon: ICONS[id] }])) as Record<SettingsPage, { label: string; icon: IconName }>
@@ -68,7 +70,7 @@ function RestoreDefaults() {
 }
 
 export function Settings() {
-  const { patchSettings, devMode, page, setPage, setView, setEditor } = useApp()
+  const { settings, patchSettings, devMode, page, setPage, setView, setEditor } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [appOpen, setAppOpen] = useState(false)
   const [usage, setUsage] = useState(false)
@@ -141,6 +143,11 @@ export function Settings() {
               </SettingRow>
             </Sec>
             <Sec title="Time and work"><TimezoneSection save={save} /><PowerSection save={save} /><ResumeSetting /><ServiceSetting /></Sec>
+            <Sec title="Confirmations">
+              <SettingRow setting="general.confirm-delete" label="Confirm before deleting" desc="Ask before a Bot or crew is deleted from the sidebar menu. Off deletes at once.">
+                <Switch checked={settings.confirmDelete !== false} label="Confirm before deleting" onChange={(v) => void save({ confirmDelete: v })} />
+              </SettingRow>
+            </Sec>
             </>
           )}
           {cur === 'appearance' && <Appearance save={save} />}
@@ -153,6 +160,7 @@ export function Settings() {
             : <><ModelDefaults save={save} /><ProvidersSec /><LocalModels /><CodingAgents /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
           {cur === 'backends' && <BackendsSection setting="health.server" />}
           {cur === 'tools' && blocks}
+          {cur === 'voice' && blocks}
           {cur === 'safety' && <SafetyPage save={save} />}
           {cur === 'connections' && (
             <>
@@ -205,6 +213,12 @@ function Appearance({ save }: { save: Save }) {
           <span className="g-opacity"><input type="range" min={40} max={100} step={5} value={settings.glassOpacity ?? 80} aria-label="Glass opacity" onChange={(e) => void save({ glassOpacity: Number(e.target.value) })} /><span aria-hidden>{settings.glassOpacity ?? 80}</span></span>
         </SettingRow>
       )}
+      <SettingRow setting="appearance.panel-animation" label="Panel animations" desc="How long the sidebar and tabs take to slide in and out, in milliseconds. 0 turns them off. Reduce Motion in System Settings always wins.">
+        <span className="g-opacity"><input type="range" min={0} max={400} step={50} value={settings.panelAnimation ?? 200} aria-label="Panel animations" onChange={(e) => void save({ panelAnimation: Number(e.target.value) })} /><span aria-hidden>{settings.panelAnimation ?? 200} ms</span></span>
+      </SettingRow>
+      <SettingRow setting="appearance.sidebar-links" label="Sidebar links" desc="Shortcuts at the foot of the sidebar. Settings always stays. Kept per computer.">
+        <SidebarLinkSwitches />
+      </SettingRow>
       <SettingRow setting="appearance.panel-side" label="Panel side" desc="Where the ⌘I tabs sit: on the left of the chat, or on the right.">
         <Segmented label="Panel side" value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} onChange={(v) => void save({ stageSide: v })} />
       </SettingRow>
@@ -232,6 +246,7 @@ function Appearance({ save }: { save: Save }) {
         <Segmented<string> label="Text size" value={settings.density ?? 'default'} options={[{ value: 'compact', label: 'Small' }, { value: 'default', label: 'Default' }, { value: 'comfortable', label: 'Large' }]} onChange={(v) => void save({ density: v as SettingsT['density'] })} />
       </SettingRow>
     </Sec>
+    <DisplaySections save={save} />
     </>
   )
 }
@@ -254,6 +269,7 @@ function ChatSettings({ save }: { save: Save }) {
         <Segmented<string> label="Response streaming" value={settings.responseStreaming ?? 'full'} options={[{ value: 'full', label: 'Wait for full reply' }, { value: 'paragraph', label: 'Finished paragraphs' }]} onChange={(v) => void save({ responseStreaming: v as SettingsT['responseStreaming'] })} />
       </SettingRow>
     </Sec>
+    <ScreenReaderSection save={save} />
     <Sec title="Composer">
       <SettingRow setting="chat.send-shortcut" label="Send shortcut" desc="Shift+Enter always adds a new line.">
         <Segmented<string> label="Send shortcut" value={settings.sendShortcut ?? 'enter'} options={[{ value: 'enter', label: 'Enter' }, { value: 'modMultiline', label: '⌘/Ctrl+Enter for multi-line' }, { value: 'mod', label: 'Always ⌘/Ctrl+Enter' }]} onChange={(v) => void save({ sendShortcut: v as SettingsT['sendShortcut'] })} />
@@ -405,5 +421,15 @@ function DashboardStyle({ save }: { save: Save }) {
         )}
       </SettingRow>
     </>
+  )
+}
+
+/** Per-computer switches for the sidebar's footer links (Pull requests, Issues, Usage). Settings itself always stays. */
+function SidebarLinkSwitches() {
+  const hidden = useFooterHidden()
+  return (
+    <span className="sidebar-links">
+      {FOOTER_LINKS.map((l) => <Switch key={l.id} checked={!hidden.includes(l.id)} label={l.label} showLabel onChange={(v) => setFooterHidden(l.id, !v)} />)}
+    </span>
   )
 }

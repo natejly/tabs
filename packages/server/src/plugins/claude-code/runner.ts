@@ -27,6 +27,8 @@ import { engineFor, pickEngine, registeredEngine } from './engines.js'
 import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
 import { runAutomatic } from './projectactions.js'
+import { fastOpt } from './fastcheckout.js'
+import { layoutRefusal, makeLayoutWorktree } from './wtlayout.js'
 import { NO_EXEC, REF_OK, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { readProjectFile } from './projectfile.js'
 import { beginSetup, cancelled, nestedRefusal, prepareWorktree, queueSetupActions, type Setup } from './wtsetup.js'
@@ -951,6 +953,7 @@ function armIdleCompact(ctx: Ctx, l: Live): void {
     l.compactTimer = undefined
     if (l.done || !compactBeforeExpiry({ mode: ctx.settings.get().codeIdleCompaction, engine: s.engine, tokens: s.context?.tokens, idle: s.state === 'idle' && s.live })) return
     sayLog(ctx, s, 'Compacting the long context before its cache expires')
+    note(ctx, s, 'Compacting the context before its cache expires')
     void steer(ctx, s.id, '/compact', 'next').catch(() => undefined)
   }, Math.round(BEFORE_EXPIRY_MS * timing.retryScale))
   l.compactTimer.unref?.()
@@ -1124,6 +1127,7 @@ function pauseUntilReset(ctx: Ctx, l: Live, at: number, snooze = false): void {
   delete s.error; delete s.waiting; delete l.base
   l.snoozed = snooze
   setNotice(ctx, s, { kind: 'info', text: snooze ? `Usage limit reached. Snoozed until ${when}` : `Usage limit reached. Resumes at ${when}` })
+  note(ctx, s, `Usage limit reached. ${snooze ? 'Snoozed until' : 'Retry after'} ${when}`) // the timeline's lifecycle row (Resume now while it waits)
   ctx.audit.log('claude_code_limit_wait', s.agentId, { sessionId: s.id, resumeAt: at })
   s.step = snooze ? `Snoozed until ${when}` : `Resumes at ${when}`
   l.liftLimit = (early) => {
@@ -1727,7 +1731,9 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
       const rb = await resolveBase(repo.path, o.base ?? repo.base, setup.signal)
       const plan = o.branch?.trim() ? undefined : await branchPlan(ctx, o.agentId, o.prompt, title, config(ctx))
       setup.stage('checkout', `git worktree add ${rb.ref}`)
-      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(plan!.title, plan!.prefix), o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)), signal: setup.signal }, false, id)
+      const name = o.branch?.trim() || defaultBranch(plan!.title, plan!.prefix)
+      if (o.tainted && layoutRefusal(repo)) throw new HttpError(403, 'This project builds its worktrees with its own layout command, which a session that read untrusted content cannot start.')
+      const made = (await makeLayoutWorktree(repo, { branch: name, base: o.startRef ?? rb.ref, parent: worktreeParent(repo, config(ctx)), signal: setup.signal, lockFor: id })) ?? await addWorktree(repo.path, name, o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)), signal: setup.signal, ...fastOpt(ctx, repo) }, false, id)
       cwd = made.path
       branch = made.branch
       madeWt = made.path
@@ -1763,6 +1769,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     else await startSession(ctx, rec, undefined, undefined, o.extra)
   } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); await undoWt(); throw e } finally { release() } // a refused start leaves no empty scratch folder
   setup.done()
+  if (wt === 'new' && madeWt && !o.scratch) note(ctx, rec, `Worktree ready: ${rec.branch ?? 'detached'} in ${rec.cwd}`)
   if (wt === 'new' && madeWt && !o.scratch) void runAutomatic(ctx, rec, 'worktree-create').catch(() => {}) // project file setup actions (off unless the repo switched them on)
   if (originOf(rec) !== 'user') note(ctx, rec, shipLine(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
