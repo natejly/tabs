@@ -10,6 +10,7 @@ import { repairStreamingMarkdown } from '../lib/streamRepair'
 import { splitMarkdown, blockStartLine, hasRawHtml } from '../lib/splitMarkdown'
 import { isHtmlPreview, prepEmbeds } from '../lib/embeds'
 import { emit } from '../lib/bus'
+import { codeWrapDefault } from '../lib/codeWrap'
 import { parseConnectLink } from '../lib/connect'
 import { parseMeetingLink } from '../plugins/meetings/lib/text'
 import { tokenizeMentions } from '../lib/mentions'
@@ -19,7 +20,6 @@ import { MermaidBlock } from './MermaidBlock'
 import { EmbedCtx, HtmlPreview, MdImg, type Embeds } from './MdEmbed'
 import { Button, ContextMenu, MenuTrigger, type MenuEntry, type MenuItem } from '../ui'
 import { ALERTS, fragmentToMarkdown, gridCsv, gridHtml, gridMarkdown, gridPng, gridText, headingSlug, insightToAlert, parseAlert, parseCitation, parseThreadLink, splitTemplates, templatePrompt, TEMPLATE_KINDS, type ArtifactTemplate, type Grid } from '../lib/mdActions'
-import { useAppOptional } from '../context'
 import { parseFileLink, relativeTo } from '../../../shared/fileLink'
 import { FileLinkCtx, MEDIA, OutsideFile } from './fileLinkEnv'
 import { openIn } from '../lib/editorPref'
@@ -135,7 +135,7 @@ const SHELL_LANGS = new Set(['sh', 'bash', 'zsh', 'shell', 'shellscript', 'conso
 export function CodeBlock({ lang, code, saveTo, plain }: { lang: string; code: string; saveTo?: string; /** No rendered preview of a markdown fence (it would load images and icons). */ plain?: boolean }) {
   const [copied, setCopied] = useState(false)
   const [, bump] = useState(0)
-  const [wrap, setWrap] = useState(useAppOptional()?.settings.wordWrap !== false)
+  const [wrap, setWrap] = useState(codeWrapDefault)
   const [preview, setPreview] = useState(true)
   const runIn = useContext(RunCtx)
   const isMd = !plain && (lang === 'markdown' || lang === 'md')

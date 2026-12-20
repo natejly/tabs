@@ -53,6 +53,8 @@ const usageConfig = z.object({
   filter: z.object({ mode: z.enum(['off', 'include', 'exclude']), models: z.array(modelId).max(500) }).strict(),
   retentionDays: z.number().int().min(0).max(3650),
 }).partial().strict()
+/** A font-family list the stylesheet can take as-is: names, commas, quotes; no braces, semicolons or url(). */
+const cssFamily = (f: string) => /^[\w .,'"-]*$/.test(f)
 const knownZone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true } catch { return false } }
 const patchSchema = z
   .object({
@@ -71,7 +73,23 @@ const patchSchema = z
     density: z.enum(['compact', 'default', 'comfortable']),
     accent: z.enum(['default', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
     radius: z.enum(['default', 'sharp', 'round']),
-    chatWidth: z.enum(['narrow', 'default', 'wide']),
+    chatWidth: z.enum(['narrow', 'default', 'wide', 'full']),
+    htmlPreviewWidth: z.enum(['chat', 'wide', 'full']),
+    timestampFormat: z.enum(['system', '12h', '24h']),
+    usageShows: z.enum(['used', 'remaining']),
+    screenReaderAnnouncements: z.enum(['status', 'messages', 'everything']),
+    screenReaderWindowTitle: z.boolean(),
+    separateFonts: z.boolean(),
+    promptFontSize: z.number().int().min(12).max(20),
+    codeFontSize: z.number().int().min(10).max(18),
+    promptFontFamily: z.string().trim().max(200).refine(cssFamily, 'Use a font name'),
+    codeFontFamily: z.string().trim().max(200).refine(cssFamily, 'Use a font name'),
+    terminalFontFamily: z.string().trim().max(200).refine(cssFamily, 'Use a font name'),
+    fontSmoothing: z.boolean(),
+    codeWordWrap: z.boolean(),
+    confirmDelete: z.boolean(),
+    envBadge: z.enum(['pill', 'artwork', 'none']),
+    sharedPanelWidth: z.boolean(),
     stageSide: z.enum(['right', 'left']),
     liquidGlass: z.boolean(),
     glassOpacity: z.number().int().min(40).max(100),
@@ -98,8 +116,6 @@ const patchSchema = z
     followUpDefault: z.enum(['steer', 'queue']),
     subagentClick: z.enum(['tab', 'main']),
     resizeImages: z.boolean(),
-    wordWrap: z.boolean(),
-    timestampFormat: z.enum(['locale', '12h', '24h']),
     slashSkills: z.boolean(),
     disabledSkills: z.array(z.string().regex(/^[A-Za-z0-9][\w:.-]{0,63}$/)).max(200).transform((a) => [...new Set(a)]),
     openAtLastMessage: z.boolean(),

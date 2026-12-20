@@ -6,8 +6,7 @@ import { emit, reportChatError } from '../../lib/bus'
 import { answerText, quoteOf } from '../../lib/replies'
 import { Icon } from '../icons'
 import { Button, Menu, Popover, Tip } from '../../ui'
-import { useAppOptional } from '../../context'
-import { fmtClock } from '../../lib/mdActions'
+import { clock } from '../../lib/timeFormat'
 import { msgTime } from '../../lib/msgTime'
 import { useReadAloud } from '../../lib/readAloud'
 
@@ -107,7 +106,6 @@ export function ReactionBar({ entry, reactions: server, quote, saveTo }: { entry
   useEffect(() => () => clearTimeout(copiedT.current), [])
   const emojiBtn = useRef<HTMLButtonElement>(null)
   const moreBtn = useRef<HTMLButtonElement>(null)
-  const fmt = useAppOptional()?.settings.timestampFormat
   const aloud = useReadAloud(entry.entryId)
   const react = (emoji: ReactionEmoji) => {
     const on = !reactions?.some((r) => r.emoji === emoji && r.by === 'owner')
@@ -134,7 +132,7 @@ export function ReactionBar({ entry, reactions: server, quote, saveTo }: { entry
         <button ref={emojiBtn} type="button" aria-label="Add reaction" aria-haspopup="true" aria-expanded={open === 'emoji'} onClick={() => toggle('emoji')}><Icon name="smile" size={14} /></button>
         <button type="button" className="reply-btn" aria-label="Reply" onClick={() => emit('reply-to', { agentId: entry.agentId, entryId: entry.entryId, quote })}><Icon name="reply" size={14} /></button>
         <button ref={moreBtn} type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={open === 'more'} onClick={() => toggle('more')}><Icon name="moreH" size={14} /></button>
-        {entry.createdAt > 0 && <time className="reaction-time hint" dateTime={new Date(entry.createdAt).toISOString()} title={msgTime(entry.createdAt)}>{fmtClock(entry.createdAt, fmt)}</time>}
+        {entry.createdAt > 0 && <time className="reaction-time hint" dateTime={new Date(entry.createdAt).toISOString()} title={msgTime(entry.createdAt)}>{clock(entry.createdAt)}</time>}
         {open === 'emoji' && (
           <Popover anchor={emojiBtn} onClose={() => setOpen(null)} side="bottom" align="end" role="group" label="Reactions" className="reaction-emoji-picker">
             {REACTION_EMOJI.map((e) => (
