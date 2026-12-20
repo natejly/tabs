@@ -183,7 +183,7 @@ function sh0(d: string) { execFileSync('git', ['-C', d, 'init', '-q'], { stdio: 
 
 function app(kind: string | undefined, cwd = wt, halted = false) {
   const rec = { id: 's1', agentId: 'a1', cwd, repoId: 'r' }
-  const ctx = { cfg: { dataRoot: data }, store: () => ({ get: (id: string) => (id === 's1' ? rec : undefined), list: () => [rec] }), settings: { get: () => ({ halted }) }, agents: { get: (id: string) => (id === 'bot1' ? { id } : undefined) }, plugins: { isOff: () => false } } as unknown as Ctx
+  const ctx = { cfg: { dataRoot: data }, store: () => ({ get: (id: string) => (id === 's1' ? rec : undefined), list: () => [rec] }), settings: { get: () => ({ halted }), pluginSetting: () => false }, agents: { get: (id: string) => (id === 'bot1' ? { id } : undefined) }, plugins: { isOff: () => false } } as unknown as Ctx
   const a = new Hono()
   a.use('*', async (cx, next) => { if (kind) (cx as unknown as { set(k: string, v: unknown): void }).set('principal', { kind }); await next() })
   a.onError((e, cx) => cx.json({ error: e.message }, (e as { status?: 400 }).status ?? 500))

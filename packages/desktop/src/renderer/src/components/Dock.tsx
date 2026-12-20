@@ -72,7 +72,7 @@ function DockPop({ s, now, anchor, onClose }: { s: DockSession; now: number; anc
   }, [onClose])
   const Detail = s.Detail, Settings = s.Settings
   return (
-    <div ref={ref} className="dock-pop" role="dialog" aria-label={s.label} style={{ right: anchor.right, top }}
+    <div ref={ref} className="dock-pop g-surface" role="dialog" aria-label={s.label} style={{ right: anchor.right, top }}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(true) } }}
       onBlur={(e) => { const t = e.relatedTarget as Element | null; if (t && !ref.current?.contains(t) && !t.closest('.dock')) onClose(false) }}>
       <div className="dock-head">
