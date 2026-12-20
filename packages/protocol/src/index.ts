@@ -222,6 +222,8 @@ export interface Settings {
   toolCallFilter: 'all' | 'failures' | 'zen'
   /** While a turn runs, Enter hands the message to it (steer) or waits for the turn's end (queue). */
   followUpDefault: 'steer' | 'queue'
+  /** Clicking a subagent in a coding transcript opens its timeline as a tab beside the session (`tab`) or expands it in place (`main`); ⌘/Ctrl-click or middle-click does the other. */
+  subagentClick: 'tab' | 'main'
   /** Images are shrunk to 2000 px before they are sent; off keeps originals up to 10 MB. */
   resizeImages: boolean
   /** Installed skills of the Bot show in the slash menu. */
@@ -557,6 +559,7 @@ export const DEFAULT_SETTINGS: Settings = {
   toolCallFilter: 'all',
   sendShortcut: 'enter',
   followUpDefault: 'steer',
+  subagentClick: 'tab',
   resizeImages: true,
   slashSkills: true,
   openAtLastMessage: false,
@@ -1725,11 +1728,13 @@ export interface SseChannelMap {
   settings: Settings
   /** A coding session reached a state worth a notification (codeNote.ts): one per change, gated by Settings → Coding. */
   codenote: CodeNote
+  /** A coding session's branch state changed (commits ahead/behind origin, changed files): the Details panel re-reads git. Transient. */
+  codegit: { sessionId: string; branch: string; ahead: number; behind: number; dirty: number }
   /** Transient (never stored): a passing status line (noticeClass.ts) the desktop shows as a toast instead of a chat row. */
   notice: NoticeEvent
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'notice']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote', 'codegit', 'notice']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -2758,6 +2763,8 @@ export interface CodeConfig {
   autoCleanup?: boolean
   /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
   autoPull?: boolean
+  /** Minutes between background fetches of each open session's folder (so "behind" stays fresh): 1, 5 (default), 15, 30, 60, or 0 for never. */
+  fetchMinutes?: number
   /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */
   commitStyle?: 'repo' | 'conventional'
   /** Extra writing instructions for those messages (max 500 characters). */
@@ -2915,6 +2922,10 @@ export interface CodeSession {
   queued?: number
   /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */
   forkedFrom?: CodeLink & { turn?: number }
+  /** A side chat (sidechat.ts): the session it was asked from. It shares that session's folder, starts from its record, is hidden from the sessions list and is listed in the parent's Lineage. */
+  sideOf?: CodeLink
+  /** When this fork or side chat's reply was last merged back into the session it came from. */
+  mergedBackAt?: number
   /** A scratch session (codeScratch.ts): `cwd` is a fresh git-init'd folder with no remote and no project; `repoId` is SCRATCH_REPO. Gone once turned into a project. */
   scratch?: true
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
