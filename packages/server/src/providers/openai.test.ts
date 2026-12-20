@@ -143,8 +143,8 @@ test('stream: plan-paid completed with empty output takes items from output_item
 test('errors: http error carries the provider message; missing key throws', async () => {
   const f = (async () => new Response(JSON.stringify({ error: { message: 'Incorrect API key' } }), { status: 401 })) as unknown as typeof fetch
   await assert.rejects(createOpenAI({ key: () => 'bad', fetch: f }).stream(req(), { start() {}, delta() {} }), (e: any) => e.status === 401 && /Incorrect API key/.test(e.message))
-  await assert.rejects(createOpenAI({ key: () => undefined }).stream(req({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA' } }] }] as TurnRequest['messages'] }), { start() {}, delta() {} }), /No OpenAI API key/) // no plan, no key: the same readable message for images as for text
-  await assert.rejects(createOpenAI({ key: () => undefined }).stream(req({ messages: [{ role: 'user', content: 'hi' }] as TurnRequest['messages'] }), { start() {}, delta() {} }), /No OpenAI API key/)
+  await assert.rejects(createOpenAI({ key: () => undefined }).stream(req({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA' } }] }] as TurnRequest['messages'] }), { start() {}, delta() {} }), /Sign in with ChatGPT/) // no plan, no key: the same readable message for images as for text
+  await assert.rejects(createOpenAI({ key: () => undefined }).stream(req({ messages: [{ role: 'user', content: 'hi' }] as TurnRequest['messages'] }), { start() {}, delta() {} }), /Sign in with ChatGPT/)
 })
 
 test('review: json_schema format, parsed, usage reported', async () => {
@@ -209,4 +209,16 @@ test('review: pins low reasoning effort on reasoning models only', async () => {
   assert.deepEqual(bodies[0].reasoning, { effort: 'low' })
   assert.equal(bodies[1].reasoning, undefined)
   assert.equal(bodies[0].max_output_tokens, undefined)
+})
+
+test('encrypted reasoning is requested, kept on the message and replayed for the same model only', () => {
+  const r = { id: 'r', model: 'gpt-6.1-terra', output: [{ type: 'reasoning', id: 'rs_1', encrypted_content: 'ENC', summary: [] }, { type: 'function_call', call_id: 'c1', name: 'bash', arguments: '{}' }] }
+  const m = fromResponse(r, 'gpt-6.1-terra') as any
+  assert.equal(m.content[0].type, 'redacted_thinking')
+  const msgs = [{ role: 'user', content: 'go' }, { role: 'assistant', content: m.content }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'ok' }] }] as unknown as Msg[]
+  const body = toResponsesRequest(req({ model: 'openai:gpt-6.1-terra', messages: msgs }), 'gpt-6.1-terra') as any
+  assert.deepEqual(body.include, ['reasoning.encrypted_content'])
+  assert.deepEqual(body.input.map((i: any) => i.type ?? i.role), ['user', 'reasoning', 'function_call', 'function_call_output'])
+  const other = toResponsesRequest(req({ model: 'openai:gpt-6.1-sol', messages: msgs }), 'gpt-6.1-sol') as any
+  assert.ok(!other.input.some((i: any) => i.type === 'reasoning'))
 })
