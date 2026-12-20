@@ -5,7 +5,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { IntegrityError, ensureRuntime, fileHash, treeHash, verifyRuntime, runtimeDir, inputsHash, type SandboxLock, type RuntimeDeps } from './runtime.js'
+import { IntegrityError, searchDirs, ensureRuntime, fileHash, treeHash, verifyRuntime, runtimeDir, inputsHash, type SandboxLock, type RuntimeDeps } from './runtime.js'
 import { prepareOutDir, runSandboxed } from './sandbox.js'
 
 // The runner's file timeout sends SIGTERM; without this the 'exit' hook that reaps sandbox groups wouldn't run.
@@ -435,4 +435,10 @@ attempt('sysv shmget', lambda: libc.shmget(4321, 100, 0o1666 | 512) if libc.shmg
 attempt('sysv semget', lambda: libc.semget(4321, 1, 0o1666 | 512) if libc.semget(4321, 1, 0o1666 | 512) != -1 else (_ for _ in ()).throw(PermissionError()))
 print(json.dumps(res))`))
   for (const [k, v] of Object.entries(r)) assert.ok(!v.startsWith('ALLOWED'), `${k}: ${v}`)
+})
+
+test('toolchain lookup includes the install dirs a Finder-launched app lacks from PATH', () => {
+  const old = process.env.PATH, oldB = process.env.BOATHOUSE_BIN_DIRS
+  process.env.PATH = '/usr/bin:/bin'; process.env.BOATHOUSE_BIN_DIRS = '/opt/homebrew/bin'
+  try { const d = searchDirs(); assert.ok(d.includes('/usr/bin') && d.includes('/opt/homebrew/bin')) } finally { process.env.PATH = old; if (oldB === undefined) delete process.env.BOATHOUSE_BIN_DIRS; else process.env.BOATHOUSE_BIN_DIRS = oldB }
 })
