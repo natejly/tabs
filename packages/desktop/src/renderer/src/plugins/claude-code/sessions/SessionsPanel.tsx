@@ -1,4 +1,5 @@
 import type { Agent, CodeSearchHit, CodeSession } from '@boathouse/protocol'
+import { prHint } from '../tab/prState'
 import { engineLabel } from '@boathouse/protocol'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { notifyError, useApp } from '../../../context'
@@ -77,7 +78,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           <span className={`cs-dot ${dotClass(s)}`} aria-hidden="true" />
           <span className="ss-main">
             <span className="truncate item-title" title={s.title}>{s.title}</span>
-            <span className="hint truncate">{[s.delegatedBy ? 'Helper' : '', stateLabel(s), s.peer ? `${s.peer.label}${s.peer.online ? '' : ' (offline)'}` : '', s.peer ? s.cwd.split('/').filter(Boolean).pop() : label(s.repoId), s.branch, (s.engine ?? 'claude-code') === 'claude-code' ? '' : engineLabel(s), formatRelative(s.endedAt ?? s.startedAt ?? s.createdAt, now)].filter(Boolean).join(' · ')}</span>{/* Claude Code is the usual engine: only another one is named */}
+            <span className="hint truncate">{[s.delegatedBy ? 'Helper' : '', stateLabel(s), s.peer ? `${s.peer.label}${s.peer.online ? '' : ' (offline)'}` : '', s.peer ? s.cwd.split('/').filter(Boolean).pop() : label(s.repoId), s.branch, prHint(s), (s.engine ?? 'claude-code') === 'claude-code' ? '' : engineLabel(s), formatRelative(s.endedAt ?? s.startedAt ?? s.createdAt, now)].filter(Boolean).join(' · ')}</span>{/* Claude Code is the usual engine: only another one is named */}
           </span>
           {s.pinnedAt && <span className="ss-pinned" aria-label="Pinned"><Icon name="pin" size={13} /></span>}
         </Button>
