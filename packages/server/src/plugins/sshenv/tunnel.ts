@@ -4,6 +4,7 @@ import net from 'node:net'
 import { RELAY_SECRET_HEADER, relaySecret } from '../../auth.js'
 import type { Target } from './hosts.js'
 import { baseArgs, targetArg } from './ssh.js'
+import { hostIsLoopbackAny } from '../../localHost.js'
 
 // How a host without Tailscale reaches this server: a reverse tunnel (`ssh -R`) ends at a small relay here, and the relay adds a forwarding header to every request. The server treats a request with that header as
 // remote (bearer token and pairing code required), never as the owner's own Mac, so someone on the SSH host who finds the tunnel port gets nothing a stranger on the network would not.
@@ -17,6 +18,7 @@ const IDENTITY = /^(tailscale-|x-forwarded-|x-tabs-|x-real-ip$|forwarded$|via$)/
 export function startRelay(port: number): Promise<{ server: http.Server; port: number; close(): void }> {
   const headers = (h: http.IncomingHttpHeaders) => ({ ...Object.fromEntries(Object.entries(h).filter(([k]) => !IDENTITY.test(k))), [RELAY_HEADER]: RELAY_ADDR, [RELAY_SECRET_HEADER]: relaySecret(), host: `127.0.0.1:${port}` })
   const server = http.createServer((req, res) => {
+    if (!hostIsLoopbackAny(req.headers.host)) return void res.writeHead(421).end() // DNS rebinding: a page on another name that resolves here is not a client of the tunnel
     const up = http.request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: headers(req.headers) }, (r) => { res.writeHead(r.statusCode ?? 502, r.headers); r.pipe(res) })
     up.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end() })
     req.pipe(up)
@@ -24,6 +26,7 @@ export function startRelay(port: number): Promise<{ server: http.Server; port: n
   const socks = new Set<net.Socket>()
   server.on('connection', (s) => { socks.add(s); s.once('close', () => socks.delete(s)) })
   server.on('upgrade', (req, sock, head) => {
+    if (!hostIsLoopbackAny(req.headers.host)) return void sock.destroy()
     const up = net.connect(port, '127.0.0.1', () => {
       const h = headers(req.headers)
       up.write(`${req.method} ${req.url} HTTP/1.1\r\n${Object.entries(h).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join('\r\n')}\r\n\r\n`)
