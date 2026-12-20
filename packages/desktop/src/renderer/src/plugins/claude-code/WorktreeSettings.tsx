@@ -22,7 +22,7 @@ const STYLES = [
 ]
 const DELETE_MODES = [{ value: 'ask', label: 'Ask each time' }, { value: 'always', label: 'Remove it' }, { value: 'never', label: 'Keep it' }]
 const SUBMODULES = [{ value: 'recursive', label: 'Check out all, nested too (default)' }, { value: 'top', label: 'Top level only' }, { value: 'skip', label: 'Skip them' }]
-const KEEP = [{ value: 'uncommitted', label: 'Any uncommitted change or new file (default)' }, { value: 'files', label: 'Any local file, ignored ones too' }]
+const KEEP = [{ value: 'uncommitted', label: 'Any uncommitted change or new file (default)' }, { value: 'files', label: 'Any local file, ignored ones too' }, { value: 'tracked', label: 'Only edited tracked files (new untracked files are deleted)' }]
 const SCOPES = [{ value: 'inherit', label: 'Follow the general rules' }, { value: 'off', label: 'Never clean up' }, { value: 'custom', label: 'Its own rules' }]
 const REPO_KEYS = ['worktreeDir', 'cleanup', 'sparsePaths'] as const
 const OFF: CodeCleanupRules = { enabled: false }

@@ -8,8 +8,8 @@ import { test } from 'node:test'
 import { addWorktree, git, GitRefused, SPARSE_PATH, worktreeParent } from './git.js'
 import { fixture } from './gitfix.js'
 import { handoffRefusal } from './wttools.js'
-import { matchRule, rulesFor, sweepOld } from './wtcleanup.js'
-import { beginSetup, nestedRefusal, prepareWorktree, viewOf } from './wtsetup.js'
+import { dropFiles, matchRule, rulesFor, sweepOld, untrackedOnly } from './wtcleanup.js'
+import { beginSetup, nestedRefusal, prepareWorktree, queueSetupActions, setupView, viewOf } from './wtsetup.js'
 
 const DAY = 86_400_000
 const ctx = {} as never
@@ -77,7 +77,7 @@ test('a cancelled setup throws at the next stage and the view says so', () => {
   s.skip('submodules')
   s.signal.dispatchEvent(new Event('abort')) // not a real abort: stage() must keep working
   s.stage('checkout')
-  const run = { stages: new Map([['check', 'done'], ['fetch', 'done'], ['checkout', 'running'], ['submodules', 'skipped'], ['sparse', 'skipped'], ['start', 'pending']]), ac: new AbortController() } as never
+  const run = { stages: new Map([['check', 'done'], ['fetch', 'done'], ['checkout', 'running'], ['submodules', 'skipped'], ['sparse', 'skipped'], ['script', 'skipped'], ['start', 'pending']]), ac: new AbortController() } as never
   const v = viewOf(run)
   assert.equal(v.percent, 50) // 2 done of 4 that run
   ;(run as { ac: AbortController }).ac.abort()
@@ -103,4 +103,29 @@ test('handoffRefusal: only a session in a shared checkout of a git repo may move
   assert.match(handoffRefusal({ ...(base as object), remote: true } as never, '/r', false)!, /no git/)
   assert.match(handoffRefusal(base, '/r', true)!, /Another session/)
   assert.match(handoffRefusal({ cwd: '/r/.claude/worktrees/x', branch: 'x', madeWt: '/r/.claude/worktrees/x' } as never, '/r', false)!, /already/)
+})
+
+test('queued on-create actions show as a setup stage, none skips it', () => {
+  const c = {} as never
+  const a = beginSetup(c, 'abcdefgh-2'); queueSetupActions(['Install deps'], a)
+  const va = setupView(c, 'abcdefgh-2')!
+  assert.equal(va.stages.find((x) => x.id === 'script')!.state, 'running')
+  assert.match(va.tail!, /Install deps/)
+  const b = beginSetup(c, 'abcdefgh-3'); queueSetupActions([], b)
+  assert.equal(setupView(c, 'abcdefgh-3')!.stages.find((x) => x.id === 'script')!.state, 'skipped')
+})
+
+test("keep level 'tracked': new files alone are droppable, an edited tracked file is not", async () => {
+  const f = fixture({ remote: false })
+  try {
+    fs.writeFileSync(path.join(f.repo, 'new.txt'), 'n'); fs.mkdirSync(path.join(f.repo, 'sub')); fs.writeFileSync(path.join(f.repo, 'sub', 'a.txt'), 'a')
+    const loose = await untrackedOnly(f.repo)
+    assert.deepEqual(loose!.sort(), ['new.txt', 'sub/a.txt'])
+    dropFiles(f.repo, [...loose!, '../escape.txt'])
+    assert.equal(fs.existsSync(path.join(f.repo, 'new.txt')), false)
+    assert.equal(await untrackedOnly(f.repo), undefined) // clean now: nothing to say
+    const tracked = fs.readdirSync(f.repo).find((n) => !n.startsWith('.') && fs.statSync(path.join(f.repo, n)).isFile())!
+    fs.appendFileSync(path.join(f.repo, tracked), 'edit'); fs.writeFileSync(path.join(f.repo, 'again.txt'), 'x')
+    assert.equal(await untrackedOnly(f.repo), undefined)
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }) }
 })
