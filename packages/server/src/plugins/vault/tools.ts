@@ -1,6 +1,6 @@
 import { presentVaultHttp } from './present.js'
 import type { Ctx } from '../../ctx.js'
-import { S, str, type ToolDef } from '../../tools/types.js'
+import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { vaultFetch } from './http.js'
 import type { CdpClient } from '../../slots.js'
 import { elementCenter } from '../computer/pagemap.js'
@@ -80,6 +80,29 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is st
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
 
+/** Ask the owner to save a secret into a private card (a Bot's vault_request, a coding session's request_secret). The value never passes through here. */
+export async function requestSecret(c: Pick<ToolCtx, 'ctx' | 't' | 'toolUseId' | 'toolEntryId' | 'signal' | 'source'>, i: Record<string, unknown>): Promise<string> {
+  const name = str(i.name, 'name')
+  if (!SLUG.test(name)) throw new Error('name must be 1 to 40 characters: a-z, 0-9, - or _')
+  if (byName(c.ctx, name)) throw new Error(`A secret named "${name}" already exists`)
+  const kind = KINDS.find((k) => k === i.kind) ?? 'other'
+  const note = typeof i.note === 'string' ? i.note.slice(0, 500) : ''
+  const tools = strs(i.tools).slice(0, 20), sites = strs(i.sites).slice(0, 20)
+  const rec = { agentId: c.t.tAgentId, name, kind, note, tools, sites, saved: false }
+  let id = ''
+  const g = await c.ctx.gate.ask({
+    t: c.t, surface: 'outbound', toolName: 'vault_request', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId,
+    input: { name, kind, note, tools, sites }, summary: `Save "${name}"`, detail: `${note}\nTools: ${tools.join(', ') || 'none'}\nSites: ${sites.join(', ') || 'any'}\n(you type the value on this card; the Bot never sees it)`,
+    signal: c.signal, source: c.source, strict: true, title: 'Bot wants to save a secret',
+    card: { vault: { secret: name, request: { kind, note, tools, sites } } }, secret: true,
+    onAsk: (a) => { id = a; requests.set(a, rec) },
+  })
+  requests.delete(id)
+  if (!g.ok && g.steered) return g.reason
+  if (!g.ok || !rec.saved) return 'Owner declined'
+  return `Saved as {{vault:${name}}}`
+}
+
 export const vaultToolDefs: ToolDef[] = [
   {
     name: 'vault_list',
@@ -105,27 +128,7 @@ export const vaultToolDefs: ToolDef[] = [
     },
     required: ['name', 'kind', 'note'],
     summary: (i) => `Ask to save secret "${i.name}"`,
-    async run(i, c) {
-      const name = str(i.name, 'name')
-      if (!SLUG.test(name)) throw new Error('name must be 1 to 40 characters: a-z, 0-9, - or _')
-      if (byName(c.ctx, name)) throw new Error(`A secret named "${name}" already exists`)
-      const kind = KINDS.find((k) => k === i.kind) ?? 'other'
-      const note = typeof i.note === 'string' ? i.note.slice(0, 500) : ''
-      const tools = strs(i.tools).slice(0, 20), sites = strs(i.sites).slice(0, 20)
-      const rec = { agentId: c.t.tAgentId, name, kind, note, tools, sites, saved: false }
-      let id = ''
-      const g = await c.ctx.gate.ask({
-        t: c.t, surface: 'outbound', toolName: 'vault_request', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId,
-        input: { name, kind, note, tools, sites }, summary: `Save "${name}"`, detail: `${note}\nTools: ${tools.join(', ') || 'none'}\nSites: ${sites.join(', ') || 'any'}\n(you type the value on this card; the Bot never sees it)`,
-        signal: c.signal, source: c.source, strict: true, title: 'Bot wants to save a secret',
-        card: { vault: { secret: name, request: { kind, note, tools, sites } } }, secret: true,
-        onAsk: (a) => { id = a; requests.set(a, rec) },
-      })
-      requests.delete(id)
-      if (!g.ok && g.steered) return g.reason
-      if (!g.ok || !rec.saved) return 'Owner declined'
-      return `Saved as {{vault:${name}}}`
-    },
+    run: (i, c) => requestSecret(c, i),
   },
   {
     name: 'vault_http',
