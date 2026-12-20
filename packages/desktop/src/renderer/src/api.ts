@@ -279,6 +279,8 @@ export const api = {
       breakdown: u?.breakdown,
     }
   },
+  dbStorage: () => req<{ bytes: number; walBytes: number; reclaimableBytes: number; suggested: boolean; freeDiskBytes: number }>('GET', '/api/tabscli/db'),
+  dbReclaim: () => req<{ reclaimedBytes: number }>('POST', '/api/tabscli/db/reclaim', {}),
   usageRange: (range: UsageRange) => req<UsageRangeResponse>('GET', `/api/usage/range${q({ range })}`),
   stopAll: async (): Promise<void> => {
     if (window.desktop.stopAll) await window.desktop.stopAll()
