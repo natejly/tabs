@@ -76,6 +76,7 @@ const patchSchema = z
     sendShortcut: z.enum(['enter', 'modMultiline', 'mod']),
     responseStreaming: z.enum(['full', 'paragraph']),
     largePasteAttach: z.boolean(),
+    secretPasteGuard: z.boolean(),
     showBotNames: z.boolean(),
     docDiffs: z.boolean(),
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
@@ -287,7 +288,7 @@ export class SettingsStore {
       ...DEFAULT_SETTINGS,
       ...s,
       model: normModel(s.model || DEFAULT_SETTINGS.model), // bare ids are anthropic's
-      reviewerModel: normModel(s.reviewerModel || DEFAULT_SETTINGS.reviewerModel),
+      reviewerModel: !s.reviewerModel || s.reviewerModel === REVIEWER_MODEL ? REVIEWER_MODEL : normModel(s.reviewerModel),
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview, ...d?.autoReview },
       approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes, ...d?.approvalModes },
       budget: { ...DEFAULT_SETTINGS.budget, ...s.budget },
@@ -328,11 +329,13 @@ export class SettingsStore {
   /** Boot-time, idempotent: stored OpenAI ids that are no longer offered move to the OpenAI default; old cheap picks (reviewer, activity line) to the OpenAI background model. */
   migrateOpenAiModels(): void {
     const raw = kvGet(this.db, 'settings')
+    const legacyAuto = !kvGet(this.db, 'reviewerAutoSentinel') // once: Automatic used to be stored as Haiku 5.5's own id, so that id then meant "unset"
+    if (legacyAuto) kvSet(this.db, 'reviewerAutoSentinel', '1')
     if (!raw) return
     const s = JSON.parse(raw) as Partial<Settings>
     const next = { ...s }
     if (s.model) next.model = migrateOpenAi(normModel(s.model))
-    if (s.reviewerModel) next.reviewerModel = migrateOpenAi(normModel(s.reviewerModel), true)
+    if (s.reviewerModel) next.reviewerModel = s.reviewerModel === REVIEWER_MODEL ? s.reviewerModel : legacyAuto && normModel(s.reviewerModel) === 'claude-cli:claude-haiku-5-5' ? REVIEWER_MODEL : migrateOpenAi(normModel(s.reviewerModel), true)
     if (JSON.stringify(next) !== JSON.stringify(s)) kvSet(this.db, 'settings', JSON.stringify(next))
   }
 
