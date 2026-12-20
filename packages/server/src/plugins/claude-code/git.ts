@@ -203,6 +203,14 @@ export const mergeBase = async (cwd: string, base: string): Promise<string> => (
 export type GitRun = (args: string[]) => Promise<string>
 const runner = (cwd: string | GitRun): GitRun => (typeof cwd === 'string' ? (a) => git(cwd, a) : cwd)
 const PATCH_MAX = 200 * 1024
+/** A patch cut at the cap ends on a whole line, never mid-line (a half line reads as a change that is not there). */
+export function cutAtLine(patch: string, max: number): string { const head = patch.slice(0, max), nl = head.lastIndexOf('\n'); return nl > 0 ? head.slice(0, nl + 1) : head }
+/** +/- lines of a whole patch, counted before the cut so a cut file's totals are still true. */
+export function countLines(patch: string): { add: number; del: number } {
+  let add = 0, del = 0
+  for (const l of patch.split('\n')) { if (l.startsWith('+') && !l.startsWith('+++')) add++; else if (l.startsWith('-') && !l.startsWith('---')) del++ }
+  return { add, del }
+}
 type Entry = { path: string; status: CodeDiffFile['status'] }
 /** Each entry with its capped patch; a failing file is marked, not fatal. `patchOf` throws like git does (--no-index exits 1 when the files differ). */
 async function withPatches(files: Entry[], patchOf: (f: Entry) => Promise<string>, max = PATCH_MAX): Promise<CodeDiffFile[]> {
@@ -216,7 +224,7 @@ async function withPatches(files: Entry[], patchOf: (f: Entry) => Promise<string
       if (f.status !== '?' || x.code !== 1) { out.push({ ...f, error: errMsg(e).slice(0, 200) }); continue }
       patch = String(x.stdout ?? '')
     }
-    out.push(/^Binary files .* differ$/m.test(patch) ? { ...f, binary: true } : patch.length > max ? { ...f, patch: patch.slice(0, max), cut: true } : { ...f, patch })
+    out.push(/^Binary files .* differ$/m.test(patch) ? { ...f, binary: true } : patch.length > max ? { ...f, patch: cutAtLine(patch, max), cut: true, ...countLines(patch) } : { ...f, patch })
   }
   return out
 }
