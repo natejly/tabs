@@ -207,6 +207,16 @@ export interface Settings {
   voiceIdleUnload: VoiceIdleUnload
   /** Voice page: the dictation language, `auto` to detect it (the English-only models always use English). */
   voiceLanguage: string
+  /** Voice page, Talk mode: listen all the time (hands-free) or only while the push-to-talk key is held. */
+  talkListen: TalkListen
+  /** Voice page, Talk mode: the macOS voice that reads replies; '' picks the most natural installed one. */
+  talkVoice: string
+  /** Voice page, Talk mode: spoken words per minute (TALK_WPM_MIN..TALK_WPM_MAX). */
+  talkWpm: number
+  /** Voice page, Talk mode: the longest pause (ms) that still counts as part of one turn. */
+  talkSilenceMs: number
+  /** Voice page, Talk mode: start a call when you say "Hey Tabby" (on-device recognition, macOS only). */
+  talkWake: boolean
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | AccentId
@@ -644,6 +654,11 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceDevice: 'auto',
   voiceIdleUnload: '10m',
   voiceLanguage: 'auto',
+  talkListen: 'always',
+  talkVoice: '',
+  talkWpm: 160,
+  talkSilenceMs: 700,
+  talkWake: false,
   fontFamily: 'system',
   density: 'default',
   accent: 'default',
@@ -2103,6 +2118,10 @@ export const MAX_FILE_BYTES = 100 * 1024 * 1024
 // ---- 3. Daemon local settings / state ----
 export interface LocalSettings {
   localToolPermission: PermissionLevel
+  /** Desktop only: Dictate anywhere, instant commands and Apple speech (each validated on read; see main/dictationLogic.ts and main/commands.ts). */
+  dictation?: DictationPrefs
+  commands?: CommandPrefs
+  appleSpeech?: AppleSpeechPrefs
   localToolPermissionCeiling?: PermissionLevel
   localRoot?: string
   halted?: boolean
@@ -2141,6 +2160,51 @@ export const VOICE_IDLE_UNLOADS = ['never', 'now', '2m', '5m', '10m', '15m', '1h
 export type VoiceIdleUnload = (typeof VOICE_IDLE_UNLOADS)[number]
 /** Dictation languages the Voice page offers (whisper's ISO codes; `auto` detects). */
 export const VOICE_LANGUAGES = [['auto', 'Auto-detect'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['nl', 'Dutch'], ['pl', 'Polish'], ['ru', 'Russian'], ['uk', 'Ukrainian'], ['tr', 'Turkish'], ['ar', 'Arabic'], ['hi', 'Hindi'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese'], ['sv', 'Swedish'], ['da', 'Danish'], ['fi', 'Finnish'], ['no', 'Norwegian'], ['cs', 'Czech'], ['el', 'Greek'], ['he', 'Hebrew'], ['id', 'Indonesian'], ['vi', 'Vietnamese']] as const
+export const TALK_LISTENS = ['always', 'ptt'] as const
+export type TalkListen = (typeof TALK_LISTENS)[number]
+/** Spoken speed of Talk mode, in words per minute (macOS `say -r`). 160 is conversational. */
+export const NATURAL_WPM = 160
+export const TALK_WPM_MIN = 120
+export const TALK_WPM_MAX = 220
+export const TALK_SILENCE_MIN = 300
+export const TALK_SILENCE_MAX = 2000
+/** OpenAI `speed` that matches a words-per-minute rate (1.0 is slower than conversation). */
+export const speechSpeed = (wpm: number): number => Math.round(Math.min(4, Math.max(0.25, wpm / 120)) * 100) / 100
+/** What the Talk card shows: the call's phase, the mic, and the last few lines. */
+export interface VoiceOverlayState {
+  active: boolean
+  agentId: string | null
+  listen: TalkListen
+  muted: boolean
+  phase: 'listening' | 'thinking' | 'speaking'
+  /** The sentence being spoken now. */
+  caption?: string
+  lines: { id: number; who: 'user' | 'assistant' | 'status'; text: string }[]
+}
+/** Apple's on-device speech (macOS 26 and later, desktop only). One helper call each: list the locales, prepare one (the first use downloads the model), transcribe 16 kHz audio. */
+export type AppleSpeechResult = { ok: true; value: string } | { ok: false; code: 'unavailable' | 'unsupported-locale' | 'failed' }
+/** This device's choice of Apple speech for dictation (desktop local settings, never on the server). `locale` is a BCP-47 tag; '' follows the Voice language. */
+export interface AppleSpeechPrefs { on: boolean; locale: string }
+export const DEFAULT_APPLE_SPEECH: AppleSpeechPrefs = { on: false, locale: '' }
+/** One line from the on-device recogniser helper (Dictate anywhere and instant commands). */
+export type AppleSttEvent = { t: 'ready' } | { t: 'partial'; text: string } | { t: 'final'; text: string } | { t: 'done' } | { t: 'error'; message: string } | { t: 'exit' }
+/** Dictate anywhere (desktop, macOS). Off by default; the shortcut is registered only while on. */
+export interface DictationPrefs { on: boolean; shortcut: string }
+export const DEFAULT_DICTATION: DictationPrefs = { on: false, shortcut: 'Control+Option+D' }
+/** Instant voice commands (desktop). A closed list: it grows only by code review and is deliberately not a setting. */
+export const INSTANT_COMMAND_KINDS = ['open-app', 'window', 'media', 'search'] as const
+export type InstantCommandKind = (typeof INSTANT_COMMAND_KINDS)[number]
+export const WINDOW_POSITIONS = ['left', 'right', 'top', 'bottom', 'center', 'maximize', 'next-display'] as const
+export type WindowPosition = (typeof WINDOW_POSITIONS)[number]
+export const MEDIA_KEYS = ['play-pause', 'next', 'previous', 'volume-up', 'volume-down', 'mute'] as const
+export type MediaKey = (typeof MEDIA_KEYS)[number]
+/** Backstop only: a transcript with any of these whole words is never matched. The closed grammar is the real limit. */
+export const INSTANT_COMMAND_DENY_WORDS: readonly string[] = [
+  'send', 'sends', 'sending', 'sent', 'forward', 'reply', 'tweet', 'post', 'publish', 'share', 'submit', 'email', 'text', 'message',
+  'pay', 'pays', 'paid', 'paying', 'payment', 'buy', 'buys', 'bought', 'buying', 'purchase', 'purchased', 'order', 'ordering', 'checkout', 'venmo', 'zelle', 'wire', 'transfer',
+  'delete', 'deletes', 'deleted', 'deleting', 'remove', 'erase', 'trash', 'wipe', 'destroy', 'purge', 'rm', 'uninstall',
+  'quit', 'close', 'kill', 'run', 'execute', 'type', 'shutdown',
+]
 /** `GET /api/voice`: can the composer dictate, and how. */
 export interface VoiceInfo {
   dictation: { available: boolean; reason?: 'no_key' | 'not_installed' }
@@ -2148,6 +2212,8 @@ export interface VoiceInfo {
   local: LocalWhisperStatus
   streaming: boolean
   language: string
+  /** Spoken replies: OpenAI speech when a key exists (`POST /api/voice/speak`), else this Mac's voice. */
+  tts?: { engine: 'openai' | 'local'; voices: string[] }
 }
 /** A model file already on this Mac that "Use existing" can link. */
 export interface ExistingModel { id: string; path: string; mb: number; source: string }
@@ -2195,6 +2261,19 @@ export const SEARCH_ENGINES = [
   { id: 'custom', label: 'Custom', host: '', url: '' },
 ] as const
 export type SearchEngineId = (typeof SEARCH_ENGINES)[number]['id']
+/** The engines an instant command may search with: the named ones (a custom address is never used by voice). */
+export type CommandSearchId = Exclude<SearchEngineId, 'custom'>
+export const COMMAND_SEARCH_ENGINES = SEARCH_ENGINES.filter((e): e is Exclude<(typeof SEARCH_ENGINES)[number], { id: 'custom' }> => e.id !== 'custom')
+/** The only targets an audit row may carry, per kind, so the server stores nothing free-form. `open-app` is one fixed token: app names are not a finite list. */
+export const INSTANT_COMMAND_TARGETS: Record<InstantCommandKind, readonly string[]> = {
+  'open-app': ['app'],
+  window: WINDOW_POSITIONS,
+  media: MEDIA_KEYS,
+  search: COMMAND_SEARCH_ENGINES.map((e) => e.id),
+}
+/** `search: 'off'` lets a search phrase fall through: nothing leaves the Mac until the owner picks an engine. */
+export interface CommandPrefs { on: boolean; search: CommandSearchId | 'off' }
+export const DEFAULT_COMMAND_PREFS: CommandPrefs = { on: false, search: 'off' }
 /** A custom search address: http(s), a host, and `%s` where the query goes. */
 export const validSearchTemplate = (t: string): boolean => { try { const u = new URL(t.replace('%s', 'x')); return /^https?:$/.test(u.protocol) && !!u.hostname && t.includes('%s') } catch { return false } }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
@@ -2368,6 +2447,7 @@ export interface DesktopApi {
     /** A page tried to open a popup or window with no click behind it and was blocked (main/popups.ts). `count` 0 = clear the chip (the tab navigated or it was answered). */
     onPopupBlocked(cb: (e: { guestId: number; site: string; count: number }) => void): () => void
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
+    certProceed(guestId: number, url: string): Promise<boolean>
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
     /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
     onNav(cb: (dir: string) => void): () => void
@@ -2650,7 +2730,55 @@ export interface DesktopApi {
     /** Prompt, then return a one-shot {nonce, proof} for loosening a Touch ID secret (no value is fetched). */
     authorize(secretId: string, reason: string): Promise<{ nonce: string; proof: string }>
   }
+  /** Talk mode (macOS): the microphone permission, this Mac's voice, and the fn push-to-talk and "Hey Tabby" helpers. Absent where the desktop build has no voice. */
+  talk?: {
+    micStatus(): Promise<string>
+    askMic(): Promise<boolean>
+    openMicSettings(): Promise<void>
+    openInputSettings(): Promise<void>
+    /** Speak on this Mac's speakers (the fallback when the page cannot play the audio itself). Resolves when done or stopped. */
+    say(text: string, o?: { voice?: string; wpm?: number }): Promise<void>
+    /** The same speech as 16-bit WAV bytes, so the page plays it and the echo canceller can subtract it from the mic. Null when unavailable. */
+    sayAudio(text: string, o?: { voice?: string; wpm?: number }): Promise<Uint8Array | null>
+    stopSaying(): Promise<void>
+    listVoices(): Promise<{ name: string; lang: string }[]>
+    /** `fn` when the helper sees the fn (Globe) key, else the fallback shortcut toggles. */
+    pttMode(): Promise<'fn' | 'shortcut'>
+    /** Open or close the fn push-to-talk helper (it asks for Input Monitoring, so only while a push-to-talk call is open). */
+    setPtt(on: boolean): Promise<void>
+    /** Arm or stop the on-device "Hey Tabby" listener. */
+    setWake(on: boolean): Promise<void>
+    onPtt(cb: (phase: 'down' | 'up') => void): () => void
+    onWake(cb: () => void): () => void
+    onWakeState(cb: (s: { armed: boolean; reason?: string }) => void): () => void
+  }
   meetings?: MeetingsDesktopApi
+  /** Apple's on-device speech (macOS 26+). `available` is empty when the helper or the OS is missing. */
+  appleSpeech?: {
+    available(): Promise<string[]>
+    prepare(locale: string): Promise<AppleSpeechResult>
+    /** A 16 kHz mono 16-bit WAV (at most five minutes). */
+    transcribe(locale: string, pcm: Uint8Array): Promise<AppleSpeechResult>
+    getSettings(): Promise<AppleSpeechPrefs>
+    setSettings(patch: Partial<AppleSpeechPrefs>): Promise<AppleSpeechPrefs>
+  }
+  /** Restarts Chromium's audio service when the microphone sticks. Resolves false when there was nothing to restart. */
+  restartAudioService?(): Promise<boolean>
+  /** Instant commands. Settings and status only: no channel here runs a command or reaches the act helper. */
+  commands?: {
+    getSettings(): Promise<CommandPrefs>
+    setSettings(patch: Partial<CommandPrefs>): Promise<CommandPrefs>
+    status(): Promise<{ accessibility: boolean | null }>
+    openAccessibility(): Promise<void>
+    /** A live call hears the speech already, so a hold during one never runs a command. Can only block. */
+    callActive(active: boolean): Promise<void>
+  }
+  /** Dictate anywhere. Insertion happens in the main process; no text or insert call crosses to the renderer. */
+  dictation?: {
+    getSettings(): Promise<DictationPrefs>
+    setSettings(patch: Partial<DictationPrefs>): Promise<{ ok: true; settings: DictationPrefs } | { ok: false; error: string; settings: DictationPrefs }>
+    openAccessibility(): Promise<void>
+  }
   /** Ask the main process to re-read which plugins are enabled. */
   pluginsRefresh?(): Promise<void>
   /** SnapShots: capture another app's frontmost window into the active draft. Desktop only. */
@@ -3575,3 +3703,4 @@ export interface CodeBrowseRes { path: string; parent?: string; home: string; di
 export interface CodePeer { id: string; name: string; url: string; online: boolean; pairedAt: number; lastOkAt?: number; error?: string; /** The computer that server runs on. */ machineId?: string; machineLabel?: string; sessions?: number }
 export * from './sseDelta.js'
 export * from './browsersources.js'
+export * from './voice/prose.js'
