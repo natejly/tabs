@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { ScopedBot, useApp } from '../context'
 import { registerTabKind, type TabCloseEnv, type TabViewProps } from '../lib/tabKinds'
-import { replaceItem, type StageItem } from '../lib/stage'
+import { replaceItem, stageGet, type StageItem } from '../lib/stage'
 import { forgetFileSource } from '../lib/htmlPage'
 import { forgetWeb, handedSiteOf, isHanded, markHanded, newWebTab } from '../lib/webTab'
 import { takeBack as takeBackLogin } from '../lib/handOff'
@@ -97,7 +97,7 @@ registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'newtab', icon: 'globe', title: () => 'New tab', component: NewTabTab })
 registerTabKind({ kind: 'preview', icon: (t) => (t.item?.kind === 'file' ? 'file' : 'globe'), title: (t) => t.title || (t.item?.kind === 'file' ? 'Preview' : previewLabel(t.ref)), component: Preview })
 registerTabKind({ kind: 'dlview', icon: (t) => fileIconOf(t.title || ''), title: (t) => t.title || 'Download', component: Download })
-registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New page', component: Web, onClose: (t) => { forgetWeb(t.ref); forgetFileSource(t.ref) } })
+registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New page', component: Web, onClose: (t) => { if (!stageGet().closed.some((c) => c.id === t.id)) { forgetWeb(t.ref); forgetFileSource(t.ref) } } }) // a page in Recently closed keeps its address, so reopening (even after a restart) loads it
 /** Closing the page a Bot is working in stops that run: ask first ("Stop Kite?"). Any other Bot tab closes plainly. */
 async function confirmDriven(t: StageItem, env: TabCloseEnv): Promise<boolean> {
   const bot = env.agents.find((a) => a.id === t.botId), st = feedStateOf(t.botId), e = botWebEntry(t.ref)

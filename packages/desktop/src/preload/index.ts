@@ -26,6 +26,7 @@ const api: DesktopApi = {
   onGlassAccent: (cb) => sub('desktop:glassAccent', cb),
   getDevMode: () => ipcRenderer.invoke('desktop:getDevMode'),
   appVersion: () => ipcRenderer.invoke('desktop:appVersion'),
+  cliCommand: { status: () => ipcRenderer.invoke('desktop:cliStatus'), install: () => ipcRenderer.invoke('desktop:cliInstall'), uninstall: () => ipcRenderer.invoke('desktop:cliUninstall'), addToPath: () => ipcRenderer.invoke('desktop:cliAddToPath') },
   setDevMode: (v) => ipcRenderer.invoke('desktop:setDevMode', v),
   getRemoteOnly: () => ipcRenderer.invoke('desktop:getRemoteOnly'),
   setRemoteOnly: (v) => ipcRenderer.invoke('desktop:setRemoteOnly', v),
@@ -103,7 +104,8 @@ const api: DesktopApi = {
       set: (origin, kind, value) => ipcRenderer.invoke('web:sitePermissions:set', origin, kind, value),
       forget: (origin) => ipcRenderer.invoke('web:sitePermissions:forget', origin),
     },
-    clearSiteData: (origin) => ipcRenderer.invoke('web:clearSiteData', origin),
+    clearSiteData: (origin, profile) => ipcRenderer.invoke('web:clearSiteData', origin, profile),
+    clearCache: (profile) => ipcRenderer.invoke('web:clearCache', profile),
   },
   downloads: {
     list: () => ipcRenderer.invoke('downloads:list'),
@@ -137,7 +139,7 @@ const api: DesktopApi = {
   chromeOwner: {
     sources: () => ipcRenderer.invoke('chromeOwner:sources'),
     profiles: (source) => ipcRenderer.invoke('chromeOwner:profiles', source),
-    run: (profile, want, source) => ipcRenderer.invoke('chromeOwner:run', profile, want, source),
+    run: (profile, want, source, into) => ipcRenderer.invoke('chromeOwner:run', profile, want, source, into),
     onProgress: (cb) => sub('chromeOwner:progress', cb),
     status: () => ipcRenderer.invoke('chromeOwner:status'),
     removeAll: () => ipcRenderer.invoke('chromeOwner:removeAll'),
@@ -234,6 +236,11 @@ const api: DesktopApi = {
       resize: (h) => ipcRenderer.invoke('quick:resize', h),
       openMain: (agentId) => ipcRenderer.invoke('quick:openMain', agentId),
     },
+  },
+  webProfiles: {
+    list: () => ipcRenderer.invoke('webProfiles:list'), add: (n) => ipcRenderer.invoke('webProfiles:add', n), rename: (id, n) => ipcRenderer.invoke('webProfiles:rename', id, n),
+    setDefault: (id) => ipcRenderer.invoke('webProfiles:setDefault', id), remove: (id) => ipcRenderer.invoke('webProfiles:remove', id), clear: (id) => ipcRenderer.invoke('webProfiles:clear', id),
+    onChange: (cb) => sub('webProfiles:changed', cb),
   },
   popOut: (item) => ipcRenderer.invoke('desktop:popOut', item),
   dock: (item) => ipcRenderer.invoke('desktop:dock', item),

@@ -24,11 +24,14 @@ import { pluginDesktops } from './plugins/registry'
 import { botColorOf, botStyle } from './lib/botColor'
 import { POP_APP } from './lib/popScope'
 import { clearHelp, useHelpLine } from './lib/helpme'
+import { RailEdge, RailSheet } from './components/RailResizer'
 import { initRail, toggleRail, useRailHidden } from './lib/railHidden'
 import { useForwardedKeys } from './lib/forwardedKeys'
 import { Icon } from './components/icons'
 import { unreadTitle, useCodeUnread } from './lib/codeUnread'
 import { BotWebHost } from './components/BotWebHost'
+import { titleWithStatus, useThreadStatus } from './lib/screenReader'
+import { EnvBadge } from './components/EnvBadge'
 import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, Button } from './ui'
 
 function HelpNote() {
@@ -79,7 +82,10 @@ function Shell() {
   const chatName = view === 'chat' ? (selectedCrew?.name ?? selected?.name) : undefined
   const [codeUnread, setCodeUnread] = useState(0)
   useCodeUnread(POP_APP ? null : view, setCodeUnread) // a pop-out window leaves the badge to the main one
-  useEffect(() => { document.title = unreadTitle(chatName ? `${chatName} - Tabs` : 'Tabs', codeUnread) }, [chatName, codeUnread]) // the title carries the unread coding sessions
+  const { settings } = useApp()
+  const live = useThreadStatus()
+  const srStatus = live && (selectedCrew ?? selected) && live.agentId === (selectedCrew ?? selected)!.id ? live.status : undefined
+  useEffect(() => { document.title = unreadTitle(titleWithStatus(chatName ? `${chatName} - Tabs` : 'Tabs', chatName, srStatus, settings.screenReaderWindowTitle === true), codeUnread) }, [chatName, codeUnread, srStatus, settings.screenReaderWindowTitle]) // the title carries the unread coding sessions, and (Settings > Chat > Screen reader) the open chat's status
   // An unfocused window pauses every CSS animation (html.blurred in styles.css): idle avatars otherwise burn CPU and GPU in the background.
   useEffect(() => {
     const el = document.documentElement
@@ -100,10 +106,13 @@ function Shell() {
   return (
     <div className="app" data-site={view === 'site' || undefined} data-offline={offline || undefined} style={botVars}>
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); emit('focus-composer') }}>Skip to chat</a>
+      {!POP_APP && <EnvBadge />}
       <div id="a11y-live" className="sr-only" role="status" aria-live="polite" />
       <div className="window-row"><div id="top-rail-slot" />{POP_APP ? <PopDock /> : <RailReveal hidden={railOff} />}</div> {/* the toggle follows the rail in the DOM: Chromium resolves overlapping app regions in tree order, and the rail (drag) spans under the toggle, so before it the toggle was a dead zone to a real mouse (CDP clicks ignore app regions) */}
       <div className="app-body">
       {!POP_APP && <Sidebar />}
+      {!POP_APP && <RailSheet />}
+      {!POP_APP && <RailEdge />}
       <main className="main">
         <div className="main-drag" />
         {authExpired && <Banner kind="error" className="auth-expired-banner" retryLabel="Pair again" onRetry={() => navigate('settings:backends')}>Sign-in expired. This computer was signed out of the server; pair it again to reconnect.</Banner>}
