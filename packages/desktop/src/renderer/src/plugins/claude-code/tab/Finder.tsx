@@ -28,11 +28,27 @@ export function Finder({ id, mode, onClose, onPick, fromPalette }: { id: string;
     setErr(null)
     if (mode === 'text' && !q) { setRes(null); setBusy(false); return }
     setBusy(true)
+    let job: string | undefined
     const t = setTimeout(() => {
-      const run = mode === 'file' ? viewApi.find(id, q).then((f) => live && setFiles(f)) : viewApi.grep(id, q, o).then((r) => live && setRes(r))
+      const text = async () => { // the first slice arrives within ~250 ms; the rest keeps filling in until the search is done
+        let r = await viewApi.grep(id, q, o)
+        job = r.job
+        if (!live) return
+        let hits = r.hits
+        setRes({ hits, files: r.files, truncated: r.truncated })
+        while (!r.done && live) {
+          setBusy(false)
+          r = await viewApi.grepMore(id, r.job, r.next)
+          if (!live) return
+          hits = hits.concat(r.hits)
+          setRes({ hits, files: r.files, truncated: r.truncated })
+        }
+        if (r.error) setErr(r.error)
+      }
+      const run = mode === 'file' ? viewApi.find(id, q).then((f) => live && setFiles(f)) : text()
       run.then(() => live && setAt(0), (e) => live && setErr(errText(e))).finally(() => live && setBusy(false))
     }, 150)
-    return () => { live = false; clearTimeout(t) }
+    return () => { live = false; clearTimeout(t); if (job) void viewApi.grepCancel(id, job).catch(() => {}) }
   }, [id, mode, q, o])
   const n = mode === 'file' ? files.length : res?.hits.length ?? 0
   const pick = (i: number) => { if (mode === 'file') { const f = files[i]; if (f) onPick(f.path) } else { const h = res?.hits[i]; if (h) onPick(h.path, h.line) } }

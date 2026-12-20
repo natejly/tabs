@@ -16,6 +16,8 @@
 .fv-row[data-kind='dir'] { color: var(--text); }
 .fv-row[data-ignored] { opacity: 0.55; }
 .fv-row[data-selected] { background: var(--surface-hover); color: var(--text); }
+.fv-row[data-multi], .fv-row[data-multi]:hover { background: var(--accent-soft); color: var(--text); } /* rows picked with Shift or Cmd click */
+.fv-scope { min-width: 0; max-width: 100%; font-weight: 600; }
 .fv-row:disabled { opacity: 0.5; }
 .fv-chev { flex: none; display: grid; place-items: center; width: 12px; }
 .fv-row[aria-expanded='true'] .fv-chev svg { transform: rotate(90deg); }
