@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
+import { seal } from './secrets.js'
 import { kvGet, kvSet, type DB } from './db.js'
 import { isBuiltin, isCliChat, migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
 import { customProvider as configuredCustomProvider, setModelConfig } from './providers/registry.js'
@@ -154,7 +155,8 @@ const badValue = (f: Field, v: unknown): string | undefined =>
 export class SettingsStore {
   /** Plugin-declared settings (registerPluginSchemas); empty until boot wires them. */
   private schemas = new Map<string, SettingsSchema>()
-  constructor(private db: DB, osDark: () => boolean = osIsDark) {
+  /** `sealRoot`: the data root whose secrets.key seals `secret` fields on write. */
+  constructor(private db: DB, osDark: () => boolean = osIsDark, private sealRoot?: string) {
     // Only Light and Dark remain: any stored theme becomes one of them once ('system' = the OS appearance now, then fixed).
     if (!kvGet(db, 'settings_theme_two_migrated')) {
       const raw = kvGet(db, 'settings')
@@ -371,7 +373,8 @@ export class SettingsStore {
       const pv = pp?.[id]?.[f.key], fv = f.legacy ? (p as Record<string, unknown>)[f.legacy] : undefined
       const curV = f.legacy ? (cur as unknown as Record<string, unknown>)[f.legacy] : plugins[id]?.[f.key]
       if (by !== 'owner' && !f.device && ((pv !== undefined && pv !== curV) || (fv !== undefined && fv !== curV))) throw new HttpError(403, 'Only the home device can do that')
-      const v = pv !== undefined && pv !== curV ? pv : fv ?? pv // a changed plugins value wins over a stale PUT-back of the flat key
+      let v = pv !== undefined && pv !== curV ? pv : fv ?? pv // a changed plugins value wins over a stale PUT-back of the flat key
+      if (f.kind === 'secret' && typeof v === 'string' && v && !v.startsWith('v1:') && this.sealRoot) v = seal(this.sealRoot, v) // a PUT-back of the stored value is already sealed
       if (v === undefined) { if (f.legacy && plugins[id]?.[f.key] !== undefined) plugins[id][f.key] = curV; continue } // resync a plugins copy left stale by an older build
       plugins[id] = { ...plugins[id], [f.key]: v }
       if (f.legacy) flatNext[f.legacy] = v
