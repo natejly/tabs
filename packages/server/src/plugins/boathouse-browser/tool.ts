@@ -584,7 +584,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           const who = holds(ctx, id, t.targetId) ? 'the owner (Take over)' : softHeld(ctx, id, t.targetId) ? 'the owner (using it right now)' : 'nobody'
           return guard(ctx, site, [`url: ${info?.url ?? ''}`, `title: ${info?.title ?? ''}`, `loading: ${st.loading ? 'yes' : 'no'}`,
             `dialog: ${st.dialog ? `${st.dialog.type} ${JSON.stringify(st.dialog.message)} (answer it with dialog)` : 'none'}`, `file chooser: ${st.chooser ? `open${st.chooser.multiple ? ' (several files)' : ''} (answer it with upload on the file input)` : 'none'}`,
-            `size: ${st.dialog ? 'not read while a dialog is open' : await B.viewport(s, t.targetId).catch(() => 'unknown')}`, `held by: ${who}${handed ? "; this is the owner's own tab, handed to you" : ''}`].join('\n'))
+            ...(st.auth ? [`sign-in: ${st.auth}`] : []), `size: ${st.dialog ? 'not read while a dialog is open' : await B.viewport(s, t.targetId).catch(() => 'unknown')}`, `held by: ${who}${handed ? "; this is the owner's own tab, handed to you" : ''}`].join('\n'))
         }
         case 'dialog': {
           const accept = args.accept === true
