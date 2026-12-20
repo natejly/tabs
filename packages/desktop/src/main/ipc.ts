@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { app, dialog, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, Notification, ipcMain, nativeImage, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
 import { openInEditor } from './openInEditor'
@@ -265,6 +265,21 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:closeOfficeCopy', (id) => office.close(id))
   handle('desktop:openInEditor', (file, editor, pos) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f), openApp: (a, f) => new Promise((ok) => execFile('/usr/bin/open', ['-a', a, f], (err) => ok(!err))), roots: [homedir(), tmpdir()] }, editor, pos))
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
+  // Native drag out of a Library file (macOS and Windows). The file is staged first; the drag starts from the dragstart event.
+  const dragIcons = new Map<string, Electron.NativeImage>()
+  handle('desktop:stageDrag', async (key, name, data) => {
+    if (process.platform !== 'darwin' && process.platform !== 'win32') return false
+    await delivered.stage(key, name, data)
+    const f = delivered.staged(key)
+    if (f) dragIcons.set(String(key), await app.getFileIcon(f, { size: 'normal' }).catch(() => nativeImage.createEmpty()))
+    return !!f
+  })
+  ipcMain.on('desktop:startDrag', (event, key) => {
+    const win = getWindow()
+    if (!win || event.sender !== win.webContents) return
+    const file = delivered.staged(key)
+    if (file) event.sender.startDrag({ file, icon: dragIcons.get(String(key)) ?? nativeImage.createEmpty() })
+  })
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
