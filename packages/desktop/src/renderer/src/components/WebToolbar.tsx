@@ -83,7 +83,7 @@ export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, f
   const pending = !!upd && (upd.phase === 'available' || upd.phase === 'downloading' || upd.phase === 'ready')
   const [reloadMenu, setReloadMenu] = useState<HTMLElement | null>(null) // right-click Reload
   const [past, setPast] = useState<{ dir: 'back' | 'fwd'; el: HTMLElement; rows: MenuEntry[] } | null>(null)
-  const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const holdT = useRef<ReturnType<typeof setTimeout> | null>(null)
   const held = useRef(false)
   const openPast = (dir: 'back' | 'fwd', el: HTMLElement) => {
     void hist?.list().then(({ entries, index }) => {
@@ -92,9 +92,9 @@ export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, f
     }).catch(() => {})
   }
   const press = (dir: 'back' | 'fwd') => ({
-    onPointerDown: (e: React.PointerEvent<HTMLElement>) => { if (e.button !== 0) return; held.current = false; const el = e.currentTarget; hold.current = setTimeout(() => { held.current = true; openPast(dir, el) }, 500) },
-    onPointerUp: () => { if (hold.current) clearTimeout(hold.current) },
-    onPointerLeave: () => { if (hold.current) clearTimeout(hold.current) },
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => { if (e.button !== 0) return; held.current = false; const el = e.currentTarget; holdT.current = setTimeout(() => { held.current = true; openPast(dir, el) }, 500) },
+    onPointerUp: () => { if (holdT.current) clearTimeout(holdT.current) },
+    onPointerLeave: () => { if (holdT.current) clearTimeout(holdT.current) },
     onContextMenu: (e: React.MouseEvent<HTMLElement>) => { e.preventDefault(); openPast(dir, e.currentTarget) },
     onClickCapture: (e: React.MouseEvent) => { if (held.current) { held.current = false; e.stopPropagation() } }, // the release after a long press is not a click
   })

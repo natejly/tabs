@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
 // Real server, fake engine. The notification channel, the setting, the main-process banner path and the tab's keys are the production ones.
@@ -46,8 +46,8 @@ async function startTwo(page: Page, env: Env, tag: string): Promise<{ a: any; b:
   await showChat(page) // the previous test may leave the Stage over the chat at 900px, which hides the composer openBotChat waits for
   await openBotChat(page, 'Throwaway')
   await showChat(page)
-  const box = page.locator('.composer textarea')
-  const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
+  const box = shownChat(page).box
+  const approveChat = async () => { const b = page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
   for (const t of ['alpha', 'bravo']) {
     await showChat(page)
     await box.fill(`zz-${tag}${t}`); await box.press('Enter')
@@ -59,9 +59,9 @@ async function startTwo(page: Page, env: Env, tag: string): Promise<{ a: any; b:
 }
 async function startOne(page: Page, env: Env, name: string): Promise<any> {
   await showChat(page)
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(`zz-${name}`); await box.press('Enter')
-  await expect.poll(async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }); return !!(await byTitle(env, name)) }, { timeout: 40_000 }).toBe(true)
+  await expect.poll(async () => { const b = page.locator(`${SHOWN_CHAT} .approval.pending`).getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }); return !!(await byTitle(env, name)) }, { timeout: 40_000 }).toBe(true)
   return byTitle(env, name)
 }
 const steer = async (env: Env, id: string, text: string) => { // a finished session is resumed with the text, a live one steered

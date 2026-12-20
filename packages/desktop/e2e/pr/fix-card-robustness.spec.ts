@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 const SHOTS = process.env.CARD_SHOTS // optional: where to drop screenshots to look at
 const shot = async (loc: { screenshot(o: { path: string }): Promise<unknown> }, name: string, theme: string) => {
@@ -75,7 +75,7 @@ test('a short canvas card is sized to its content, not 70% of the window', async
     const box = page.getByRole('textbox', { name: 'Message' })
     await box.fill('make the tiny canvas')
     await box.press('Enter')
-    const card = page.locator('.transcript .canvas-card:has(iframe)').first()
+    const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
     await expect(card).toBeVisible({ timeout: 30_000 })
     await expect(page.frameLocator('.transcript .canvas-card iframe').getByText('one line')).toBeVisible({ timeout: 15_000 })
     const vh = await page.evaluate(() => window.innerHeight)
@@ -93,7 +93,7 @@ test('approval with no presentation: plain words up front, raw detail one click 
   await openWith(page, env, (s, at) => [
     base(s, env.throwaway, 1, at, 'ap1', { kind: 'approval', approvalId: 'ap-e2e', toolUseId: 'tu', surface: 'writes', title: 'Write a file?', summary: 'Write notes.txt in the Bot computer', detail: '{"path":"notes.txt","content":"RAW-DETAIL-MARKER"}', status: 'pending', expiresAt: Date.now() + 3_600_000 }),
   ])
-  const card = page.locator('.approval.pending')
+  const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
   await expect(card.getByText('Write notes.txt in the Bot computer')).toBeVisible()
   await expect(card.getByText('RAW-DETAIL-MARKER')).toBeHidden()
   await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()

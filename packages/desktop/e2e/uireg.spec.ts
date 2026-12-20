@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, expectInside, test } from './fixtures'
+import { expect, expectInside, test, shownChat, SHOWN_CHAT } from './fixtures'
 import { openStagePanel, panelNames } from './stage'
 
 /** Cmd-K, sidebar icons, the shimmer status indicator, the Details panel, and the chat composer. */
@@ -17,11 +17,11 @@ const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(shownChat(page).box).toBeVisible()
 }
 
 const send = async (page: Page, text: string) => {
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill(text)
   await box.press('Enter')
 }
@@ -57,9 +57,9 @@ test('status indicator: shimmer text while active, no boat animation', async ({ 
   let sawDots = false
   while (Date.now() < deadline) {
     const s = await page.evaluate((token) => ({
-      shimmer: !!document.querySelector('.typing-row .activity-line.shimmer'),
-      dots: !!document.querySelector('.typing-row .typing-bubble'),
-      reply: [...document.querySelectorAll('.assistant .md')].some((el) => (el.textContent ?? '').includes(token)),
+      shimmer: !!document.querySelector('.cs-chat .chat:not([hidden] *) .typing-row .activity-line.shimmer'),
+      dots: !!document.querySelector('.cs-chat .chat:not([hidden] *) .typing-row .typing-bubble'),
+      reply: [...document.querySelectorAll('.cs-chat .chat:not([hidden] *) .assistant .md')].some((el) => (el.textContent ?? '').includes(token)),
       boat: !!document.querySelector('.working-mark'),
     }), 'shimmer-probe-status')
     if (s.shimmer) sawShimmer = true
@@ -103,7 +103,7 @@ test('details: no memories or add buttons; todo list and subagents stay', async 
 
 test('composer: no mic button, Send and attach stay inside the window', async ({ page }) => {
   await openBot(page, 'Bot 01')
-  const composer = page.locator('.composer')
+  const composer = page.locator(`${SHOWN_CHAT} .composer`)
   await expect(composer.getByRole('button', { name: /hands-free voice|microphone|dictate|\bmic\b/i })).toHaveCount(0)
   const send = composer.getByRole('button', { name: 'Send', exact: true })
   await expect(send).toBeVisible()
