@@ -188,8 +188,8 @@ export function readRange(c: Confine, rel: string, offset: number, len = MAX_RAN
 }
 
 /** The bytes of an image, video or audio file (by extension) up to MAX_RAW, with its content type. */
-export function readRaw(c: Confine, rel: string): { bytes: Buffer; mime: string } {
-  const mime = MEDIA_MIME[path.extname(rel).slice(1).toLowerCase()]
+export function readRaw(c: Confine, rel: string, anyType = false): { bytes: Buffer; mime: string } {
+  const mime = MEDIA_MIME[path.extname(rel).slice(1).toLowerCase()] ?? (anyType ? 'application/octet-stream' : undefined) // anyType: a download of any file the tree may read
   if (!mime) throw new FileRefused(400, 'No preview for this kind of file')
   const { fd, size } = openChecked(c, rel, fs.constants.O_RDONLY)
   try {
