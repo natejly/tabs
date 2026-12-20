@@ -59,7 +59,16 @@ test('web: choosing brave without a key makes the web plugin needs_connection wi
   const s = setup(undefined, { search: 'brave' })
   const st = s.ctx.plugins.status(s.ctx.plugins.get('web')!)
   assert.equal(st.state, 'needs_connection')
-  assert.match((st as { hint: string }).hint, /Add BRAVE_API_KEY to the server's \.env to use Brave Search/)
+  assert.match((st as { hint: string }).hint, /Add a Brave Search API key in Settings/)
   assert.deepEqual(names(s.ctx, s.agent, 'anthropic'), { defs: [], server: [] })
+  s.done()
+})
+test('web: a Brave key saved in Settings is stored sealed and enables local search', () => {
+  const s = setup(undefined)
+  s.ctx.plugins.get('web')!.booted!(s.ctx)
+  s.ctx.settings.put({ plugins: { web: { braveKey: 'BSA-secret' } } }, 'owner')
+  const stored = s.ctx.settings.pluginSetting('web', 'braveKey') as string
+  assert.ok(stored.startsWith('v1:') && !stored.includes('BSA-secret'))
+  assert.deepEqual(names(s.ctx, s.agent, 'fireworks').defs.sort(), ['web_fetch', 'web_search'])
   s.done()
 })
