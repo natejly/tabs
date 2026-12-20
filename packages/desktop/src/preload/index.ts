@@ -212,6 +212,7 @@ const api: DesktopApi = {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
   },
   onFullScreen: (cb) => sub('desktop:fullscreen', (on: unknown) => cb(on === true)),
+  onQuitHint: (cb) => sub('desktop:quitHint', () => cb()),
   onWindowHidden: (cb) => {
     const h = () => cb()
     ipcRenderer.on('desktop:windowHidden', h)
