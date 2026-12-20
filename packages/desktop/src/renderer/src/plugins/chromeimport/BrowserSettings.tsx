@@ -93,6 +93,17 @@ export function BrowserSettings() {
           </select>
         )}
       </SettingRow>
+      <SettingRow setting="general.browser-recording-fps" label="Screen recording frame rate" desc="How smooth a recording of a Browser tab is: hold Shift and click Capture screenshot in the tab menu, or choose Record screen. Saved as MP4 (WebM where MP4 is not available), up to 50 MiB.">
+        {(id) => (
+          <select id={id} value={settings.browserRecordingFps ?? 30} onChange={(e) => void patchSettings({ browserRecordingFps: Number(e.target.value) === 60 ? 60 : 30 }).catch(notifyError)}>
+            <option value={30}>30 frames per second</option>
+            <option value={60}>60 frames per second</option>
+          </select>
+        )}
+      </SettingRow>
+      <SettingRow setting="general.browser-recording-overlays" label="Show keys and clicks in recordings" desc="Draw the keys you press and where you click on your own recordings. Nothing typed in a password field is ever drawn. A Bot's recording always shows its cursor.">
+        {(id) => <Switch id={id} checked={settings.browserRecordingOverlays === true} onChange={(on) => void patchSettings({ browserRecordingOverlays: on }).catch(notifyError)} label="Show keys and clicks in recordings" />}
+      </SettingRow>
       <SettingRow setting="general.open-links-in" label="Open links in" desc="Where a link in chat or a terminal opens. Alt-click or middle-click uses the other one. Links from other apps always open as a Browser tab.">
         {(id) => (
           <select id={id} value={settings.openLinksIn ?? 'tab'} onChange={(e) => void patchSettings({ openLinksIn: e.target.value as SettingsT['openLinksIn'] }).catch(notifyError)}>

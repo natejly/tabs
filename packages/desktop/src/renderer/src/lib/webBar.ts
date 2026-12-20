@@ -12,6 +12,8 @@ export interface WebBar {
   /** The device toolbar is open, and the tab's colour scheme override. */
   device: boolean
   appearance: 'system' | 'light' | 'dark'
+  /** The tab is being recorded to a video file. */
+  recording: boolean
   /** The page's zoom in percent (100 = actual size). */
   zoom: number
   saved: { id: string; label: string; host: string }[]
@@ -23,7 +25,7 @@ export interface WebBar {
     /** The toolbar Bot chip's two actions; in Full the rail's Bot chip carries them in its menu. */
     ask(): void; hand(): void
     zoom(op: 'in' | 'out' | 'reset'): void
-    toggleDevice(): void; capture(): void; setAppearance(m: 'system' | 'light' | 'dark'): void
+    toggleDevice(): void; capture(): void; record(): void; setAppearance(m: 'system' | 'light' | 'dark'): void
   }
 }
 const bars = new Map<string, WebBar>()
@@ -50,7 +52,8 @@ export const webMoreItems = (bar: WebBar): MenuEntry[] => [
   ...(bar.file ? [{ label: 'View source', icon: 'code', onSelect: bar.file.source } as MenuEntry] : []),
   ...(bar.file ? [] : [{ label: 'Print…', icon: 'file', disabled: !bar.url, onSelect: bar.act.print } as MenuEntry, { label: 'Hard reload', icon: 'routines', shortcut: `${MOD}⇧R`, disabled: !bar.url, onSelect: bar.act.hardReload } as MenuEntry, { label: 'Clear cookies and site data', icon: 'x', disabled: !bar.url, onSelect: bar.act.clearCookies } as MenuEntry, { label: 'Clear cache', icon: 'x', onSelect: bar.act.clearCache } as MenuEntry, { label: 'View page source', icon: 'code', disabled: !bar.url, onSelect: bar.act.viewSource } as MenuEntry]),
   ...(bar.file ? [] : [
-    { label: 'Capture screenshot', icon: 'image', disabled: !bar.url, onSelect: bar.act.capture } as MenuEntry,
+    { label: 'Capture screenshot', icon: 'image', desc: 'Shift-click to record the tab instead', disabled: !bar.url, onSelect: bar.act.capture } as MenuEntry,
+    { label: bar.recording ? 'Stop recording' : 'Record screen', icon: 'image', disabled: !bar.url && !bar.recording, onSelect: bar.act.record } as MenuEntry,
     { label: 'Device toolbar', icon: 'laptop', checked: bar.device, onSelect: bar.act.toggleDevice } as MenuEntry,
     { label: 'Appearance', icon: 'canvas', sub: (['system', 'light', 'dark'] as const).map((m): MenuEntry => ({ label: m[0]!.toUpperCase() + m.slice(1), checked: bar.appearance === m, onSelect: () => bar.act.setAppearance(m) })) } as MenuEntry,
   ]),

@@ -19,6 +19,7 @@ import { presentTense } from '../lib/browserTabs'
 import { itemId, openItem, stageDispatch, useStage } from '../lib/stage'
 import { noteOwnerInput, useOwnerDriving } from '../lib/ownerDriving'
 import { openWebTab } from '../lib/webTab'
+import { listenRecording } from '../lib/tabRecorder'
 import './botweb.css'
 
 interface Webview extends HTMLElement { capturePage(): Promise<{ toDataURL(): string }>; getURL(): string; getTitle(): string; getWebContentsId(): number; goBack(): void; goForward(): void; reload(): void; canGoBack(): boolean; canGoForward(): boolean }
@@ -182,6 +183,10 @@ export function LayerPortal({ anchor, align = 'right', children }: { anchor: HTM
  */
 export function BotWebHost() {
   const { entries } = useBotWeb()
+  const { settings } = useApp()
+  const recPrefs = useRef({ fps: 30 as 30 | 60, overlays: false })
+  recPrefs.current = { fps: settings.browserRecordingFps === 60 ? 60 : 30, overlays: settings.browserRecordingOverlays === true }
+  useEffect(() => listenRecording(() => recPrefs.current), []) // a Bot's recording_start / recording_stop, and the input of any tab being recorded
   const wb = useStage()
   const layer = useRef<HTMLDivElement>(null)
   const [el, setEl] = useState<HTMLDivElement | null>(null)
