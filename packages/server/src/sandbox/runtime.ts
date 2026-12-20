@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { log } from '../log.js'
 import { resourcePath } from '../resources.js'
+import { binDirs } from '../plugins/computer/backend.js'
 
 /**
  * App-managed, pinned toolchain for sandboxed scripts at `<dataRoot>/runtimes/deck` (the dir and `deck.lock.json` keep the name from when only decks
@@ -44,8 +45,14 @@ const LOCK = 'deck.lock.json'
 const defExec: NonNullable<RuntimeDeps['exec']> = (cmd, args, o) => new Promise((res, rej) => {
   execFile(cmd, args, { cwd: o.cwd, env: o.env, timeout: o.timeoutMs ?? 600_000, maxBuffer: 16 << 20 }, (e, stdout, stderr) => e ? rej(new Error(`${cmd} ${args.slice(0, 3).join(' ')} failed: ${String(stderr || e.message).slice(-500)}`)) : res({ stdout }))
 })
+/** PATH plus the usual install dirs (a Finder-launched app has /usr/bin:/bin only) and the newest nvm node. */
+export const searchDirs = (): string[] => {
+  let nvm: string[] = []
+  try { const v = path.join(os.homedir(), '.nvm', 'versions', 'node'); nvm = fs.readdirSync(v).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).reverse().slice(0, 1).map((n) => path.join(v, n, 'bin')) } catch { /* no nvm */ }
+  return [...(process.env.PATH ?? '').split(path.delimiter), ...binDirs(), ...nvm].filter(Boolean)
+}
 const defWhich = (name: string): string | null => {
-  for (const d of (process.env.PATH ?? '').split(path.delimiter)) { const p = path.join(d, name); try { fs.accessSync(p, fs.constants.X_OK); if (fs.statSync(p).isFile()) return p } catch { /* next */ } }
+  for (const d of searchDirs()) { const p = path.join(d, name); try { fs.accessSync(p, fs.constants.X_OK); if (fs.statSync(p).isFile()) return p } catch { /* next */ } }
   return null
 }
 const defFindSoffice = (): string | null => {
@@ -105,7 +112,7 @@ async function install(rt: string, deps: Required<RuntimeDeps>): Promise<void> {
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 })
   const stage = `${rt}.staging-${randomBytes(4).toString('hex')}`
   const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'deck-install-'))
-  const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: tmp, TMPDIR: tmp, PYTHONDONTWRITEBYTECODE: '1', PIP_DISABLE_PIP_VERSION_CHECK: '1', PIP_NO_CACHE_DIR: '1', npm_config_cache: path.join(tmp, 'npm'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' }
+  const env = { PATH: searchDirs().join(path.delimiter) || '/usr/bin:/bin', HOME: tmp, TMPDIR: tmp, PYTHONDONTWRITEBYTECODE: '1', PIP_DISABLE_PIP_VERSION_CHECK: '1', PIP_NO_CACHE_DIR: '1', npm_config_cache: path.join(tmp, 'npm'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' }
   const py = deps.which('python3'), node = deps.which('node'), npm = deps.which('npm')
   let swapped = false
   try {

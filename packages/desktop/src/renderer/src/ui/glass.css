@@ -1,0 +1,217 @@
+/* Liquid Glass: tokens, materials and primitives (package G1a). Docs: docs/ui/REFERENCE.md, section Materials.
+ * Every selector starts with html.glass, so with the Liquid Glass switch off nothing here applies.
+ * Fills are alphas at opacity 80 and scale with --glass-k (the Glass opacity slider, --glass-p 40..100).
+ * Blur lives only on .g-surface and .g-edge (at most 3 layers on screen, none animating). The rim is ::after on every .g-* primitive. */
+
+/* ---------- scalars, radii, sizes (all themes) ---------- */
+html.glass {
+  --glass-k: calc(var(--glass-p, 80) / 80);
+  --glass-boost: 0;
+  --glass-overlay-a: calc(.80 + .125 * var(--glass-p, 80) / 100);
+  --glass-accent: var(--glass-sys-accent, #0b6cdb);
+  --glass-on-accent: var(--glass-sys-on-accent, #ffffff);
+  --gr-1: 6px;
+  --gr-2: 8px;
+  --gr-3: 10px;
+  --gr-4: 14px;
+  --gr-5: 20px;
+  --gr-bubble: 18px;
+  --gr-full: 999px;
+  --g-sidebar-w: 304px;
+  --g-row-h: 78px;
+  --g-av: 38px;
+  --g-h-field: 36px;
+  --g-h-bar: 35px;
+  --g-h-composer: 30px;
+  --g-round-lg: 35px;
+  --g-round: 30px;
+  --g-round-bar: 32px;
+  --g-inset: 8px;
+  --g-dock-inset: 10px;
+}
+
+/* ---------- materials per theme: dark (default), light, midnight ---------- */
+html.glass {
+  --material-sidebar: rgb(22 22 30 / max(.30, calc(var(--glass-k) * .40)));
+  --material-sidebar-blur: 0px;
+  --material-sidebar-saturate: 1;
+  --material-chrome: rgb(23 23 23 / calc(var(--glass-k) * .62));
+  --material-chrome-blur: 20px;
+  --material-chrome-saturate: 1.6;
+  --material-control: rgb(255 255 255 / calc(var(--glass-k) * .13 + var(--glass-boost)));
+  --material-control-hover: rgb(255 255 255 / calc(var(--glass-k) * .19 + var(--glass-boost)));
+  --material-control-blur: 0px;
+  --material-control-saturate: 1;
+  --material-overlay: rgb(37 37 37 / var(--glass-overlay-a));
+  --material-overlay-blur: 28px;
+  --material-overlay-saturate: 1.8;
+  --glass-rim-top: rgb(255 255 255 / .34);
+  --glass-rim-bottom: rgb(255 255 255 / .24);
+  --glass-sheen: linear-gradient(180deg, rgb(255 255 255 / .08) 0, rgb(255 255 255 / 0) 22%, rgb(0 0 0 / .03) 55%, rgb(255 255 255 / .07) 100%);
+  --glass-keyline: rgb(0 0 0 / .40);
+  --glass-shadow: 0 1px 2px rgb(0 0 0 / .25), 0 6px 16px rgb(0 0 0 / .22);
+  --glass-shadow-pop: 0 10px 30px rgb(0 0 0 / .38), 0 2px 6px rgb(0 0 0 / .20);
+  --glass-sep: rgb(255 255 255 / .11);
+  --g-bg-rgb: 23 23 23;
+  --glass-rim: linear-gradient(180deg, var(--glass-rim-top) 0%, color-mix(in srgb, var(--glass-rim-top) 30%, transparent) 28%, transparent 50%, transparent 68%, var(--glass-rim-bottom) 100%);
+}
+html.glass[data-theme='light'] {
+  --material-sidebar: rgb(246 246 248 / max(.34, calc(var(--glass-k) * .46)));
+  --material-sidebar-blur: 0px;
+  --material-sidebar-saturate: 1;
+  --material-chrome: rgb(255 255 255 / calc(var(--glass-k) * .70));
+  --material-chrome-blur: 20px;
+  --material-chrome-saturate: 1.6;
+  --material-control: rgb(255 255 255 / calc(var(--glass-k) * .60 + var(--glass-boost)));
+  --material-control-hover: rgb(255 255 255 / calc(var(--glass-k) * .78 + var(--glass-boost)));
+  --material-control-blur: 0px;
+  --material-control-saturate: 1;
+  --material-overlay: rgb(246 244 240 / var(--glass-overlay-a));
+  --material-overlay-blur: 28px;
+  --material-overlay-saturate: 1.8;
+  --glass-rim-top: rgb(255 255 255 / .95);
+  --glass-rim-bottom: rgb(255 255 255 / .60);
+  --glass-sheen: linear-gradient(180deg, rgb(255 255 255 / .55) 0, rgb(255 255 255 / 0) 30%, rgb(20 22 26 / .02) 70%, rgb(255 255 255 / .30) 100%);
+  --glass-keyline: rgb(20 22 26 / .14);
+  --glass-shadow: 0 1px 2px rgb(20 22 26 / .08), 0 6px 16px rgb(20 22 26 / .10);
+  --glass-shadow-pop: 0 10px 30px rgb(20 22 26 / .16), 0 2px 6px rgb(20 22 26 / .08);
+  --glass-sep: rgb(20 22 26 / .10);
+  --g-bg-rgb: 255 255 255;
+  --glass-rim: linear-gradient(180deg, var(--glass-rim-top) 0%, color-mix(in srgb, var(--glass-rim-top) 30%, transparent) 28%, transparent 50%, transparent 68%, var(--glass-rim-bottom) 100%);
+}
+html.glass[data-theme-id='midnight'] {
+  --material-sidebar: rgb(0 0 0 / max(.55, min(1, calc(var(--glass-k) * .85))));
+  --material-sidebar-blur: 0px;
+  --material-sidebar-saturate: 1;
+  --material-chrome: rgb(10 10 10 / calc(var(--glass-k) * .72));
+  --material-chrome-blur: 20px;
+  --material-chrome-saturate: 1.4;
+  --material-control: rgb(255 255 255 / calc(var(--glass-k) * .10 + var(--glass-boost)));
+  --material-control-hover: rgb(255 255 255 / calc(var(--glass-k) * .15 + var(--glass-boost)));
+  --material-control-blur: 0px;
+  --material-control-saturate: 1;
+  --material-overlay: rgb(20 20 20 / var(--glass-overlay-a));
+  --material-overlay-blur: 28px;
+  --material-overlay-saturate: 1.5;
+  --glass-rim-top: rgb(255 255 255 / .26);
+  --glass-rim-bottom: rgb(255 255 255 / .16);
+  --glass-sheen: linear-gradient(180deg, rgb(255 255 255 / .05) 0, rgb(255 255 255 / 0) 22%, rgb(0 0 0 / .04) 55%, rgb(255 255 255 / .05) 100%);
+  --glass-keyline: rgb(0 0 0 / .55);
+  --glass-shadow: 0 1px 2px rgb(0 0 0 / .40), 0 6px 16px rgb(0 0 0 / .35);
+  --glass-shadow-pop: 0 10px 30px rgb(0 0 0 / .55), 0 2px 6px rgb(0 0 0 / .30);
+  --glass-sep: rgb(255 255 255 / .09);
+  --g-bg-rgb: 10 10 10;
+  --glass-rim: linear-gradient(180deg, var(--glass-rim-top) 0%, color-mix(in srgb, var(--glass-rim-top) 30%, transparent) 28%, transparent 50%, transparent 68%, var(--glass-rim-bottom) 100%);
+}
+
+/* Off macOS there is nothing behind the window: fills run about 10 points more opaque and the sidebar is the solid frame colour. */
+html.glass:not(.vibrant) { --glass-boost: .10; --material-sidebar: var(--glass-rail-bg); }
+@media (max-width: 1100px) { html.glass { --g-sidebar-w: 264px; } }
+
+/* ---------- the window and sidebar get their material ---------- */
+html.glass .rail { background: var(--material-sidebar); }
+
+/* ---------- rim: a 1px gradient ring cut out with a mask, so the translucent fill under it is untouched ---------- */
+html.glass .g-rim { position: relative; isolation: isolate; box-shadow: 0 0 0 1px var(--glass-keyline); }
+html.glass .g-rim::after, html.glass .g-panel::after, html.glass .g-capsule::after, html.glass .g-round::after, html.glass .g-bar::after, html.glass .g-surface::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1;
+}
+html.glass .g-sheen { background-image: var(--glass-sheen); }
+
+/* ---------- primitives ---------- */
+/* panel: a floating tile on the content area */
+html.glass .g-panel {
+  position: relative; isolation: isolate; border-radius: var(--gr-4);
+  background-color: var(--material-chrome); background-image: var(--glass-sheen);
+  box-shadow: 0 0 0 1px var(--glass-keyline), var(--glass-shadow);
+}
+
+/* capsule input: sidebar search, composer field, omnibox */
+html.glass .g-capsule {
+  position: relative; isolation: isolate; box-sizing: border-box; min-height: var(--g-h-field); border: 0;
+  border-radius: var(--gr-full); padding-inline: 14px; color: var(--text); font: 400 13px/16px var(--font);
+  background-color: var(--material-control); background-image: var(--glass-sheen);
+  box-shadow: 0 0 0 1px var(--glass-keyline);
+}
+html.glass .g-capsule:hover { background-color: var(--material-control-hover); }
+html.glass .g-capsule:focus-within { outline: 2px solid var(--info); outline-offset: 1px; }
+html.glass .g-capsule input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), html.glass .g-capsule textarea { /* same :not() chain as styles.css so the field's own border and radius lose */
+  background: transparent; border: 0; box-shadow: none; outline: 0; color: inherit; font: inherit; padding: 0; min-width: 0; min-height: 0; border-radius: 0; }
+html.glass .g-capsule ::placeholder { color: var(--text-3); }
+
+/* round button: .lg 35, default 30, .bar 32 */
+html.glass .g-round {
+  position: relative; isolation: isolate; box-sizing: border-box; display: inline-grid; place-items: center; flex: none;
+  width: var(--g-round); height: var(--g-round); padding: 0; border: 0; border-radius: var(--gr-full); color: var(--text);
+  background-color: var(--material-control); background-image: var(--glass-sheen);
+  box-shadow: 0 0 0 1px var(--glass-keyline);
+  transition: background-color var(--dur-hover) var(--ease-out), scale var(--dur-btn-release) var(--spring-snappy);
+}
+html.glass .g-round:hover:not(:disabled) { background-color: var(--material-control-hover); }
+html.glass .g-round:active:not(:disabled) { scale: .94; }
+html.glass .g-round.lg { width: var(--g-round-lg); height: var(--g-round-lg); }
+html.glass .g-round.bar { width: var(--g-round-bar); height: var(--g-round-bar); }
+html.glass .g-round.accent { background-color: var(--glass-accent); background-image: var(--glass-sheen); color: var(--glass-on-accent); }
+html.glass .g-round svg { width: 16px; height: 16px; }
+html.glass .g-round:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+
+/* bar: a full-width floating capsule (chat header, floating toolbars). No blur of its own: it sits on a .g-edge strip. */
+html.glass .g-bar {
+  position: relative; isolation: isolate; box-sizing: border-box; display: flex; align-items: center; gap: 8px;
+  height: var(--g-h-bar); padding-inline: 12px; border-radius: var(--gr-full);
+  background-color: var(--material-control); background-image: var(--glass-sheen);
+  box-shadow: 0 0 0 1px var(--glass-keyline), var(--glass-shadow);
+}
+
+/* surface: menus, popovers, palette, dialogs, toasts. The only overlay-tier blur. */
+html.glass .g-surface {
+  position: relative; isolation: isolate; border-radius: var(--gr-4);
+  background-color: var(--material-overlay); background-image: var(--glass-sheen);
+  -webkit-backdrop-filter: blur(var(--material-overlay-blur)) saturate(var(--material-overlay-saturate));
+  backdrop-filter: blur(var(--material-overlay-blur)) saturate(var(--material-overlay-saturate));
+  border: 0; box-shadow: 0 0 0 1px var(--glass-keyline), var(--glass-shadow-pop);
+}
+html.glass .g-surface.xl { border-radius: var(--gr-5); }
+html.glass .g-surface.toast { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: rgb(var(--g-bg-rgb) / .92); } /* toasts never blur (budget) */
+
+/* scroll edge: a blurred strip with a masked fade over the transcript (top and bottom of a chat). Never animated, never under an opacity ancestor. */
+html.glass .g-edge {
+  position: absolute; left: 0; right: 0; z-index: 4; pointer-events: none;
+  -webkit-backdrop-filter: blur(var(--material-chrome-blur)) saturate(var(--material-chrome-saturate));
+  backdrop-filter: blur(var(--material-chrome-blur)) saturate(var(--material-chrome-saturate));
+}
+html.glass .g-edge.top { top: 0; height: calc(var(--g-h-bar) + var(--g-inset) + 28px);
+  background: linear-gradient(to bottom, rgb(var(--g-bg-rgb) / calc(.80 * var(--glass-k) + var(--glass-boost))), rgb(var(--g-bg-rgb) / 0));
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 55%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0, #000 55%, transparent 100%); }
+html.glass .g-edge.bottom { bottom: 0; height: var(--g-edge-bottom-h, 96px);
+  background: linear-gradient(to top, rgb(var(--g-bg-rgb) / calc(.80 * var(--glass-k) + var(--glass-boost))), rgb(var(--g-bg-rgb) / 0));
+  -webkit-mask-image: linear-gradient(to top, #000 0, #000 55%, transparent 100%); mask-image: linear-gradient(to top, #000 0, #000 55%, transparent 100%); }
+
+/* ---------- fallbacks ---------- */
+/* Reduce Transparency (live via main, or the media query before main's message arrives): solid fills, no blur, no sheen. The rim stays: it is a hairline. */
+html.glass.glass-solid .g-surface, html.glass.glass-solid .g-edge, html.glass.glass-solid .g-panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.glass.glass-solid[data-theme] { --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); --material-sidebar: var(--glass-rail-bg); --glass-sheen: none; }
+html.glass.glass-solid .g-edge { display: none; }
+@media (prefers-reduced-transparency: reduce) {
+  html.glass .g-surface, html.glass .g-edge, html.glass .g-panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html.glass[data-theme] { --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); --material-sidebar: var(--glass-rail-bg); --glass-sheen: none; }
+  html.glass .g-edge { display: none; }
+}
+/* Increase Contrast: opaque fills, a solid control border for the rim, no sheen or blur, a stronger focus ring. */
+html.glass.hi-contrast[data-theme] { --glass-rim: linear-gradient(var(--control-border), var(--control-border)); --glass-sheen: none; --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); }
+html.glass.hi-contrast .g-surface, html.glass.hi-contrast .g-edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.glass.hi-contrast .g-capsule:focus-within, html.glass.hi-contrast .g-round:focus-visible { outline: 3px solid var(--text); }
+@media (prefers-contrast: more) {
+  html.glass[data-theme] { --glass-rim: linear-gradient(var(--control-border), var(--control-border)); --glass-sheen: none; --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); }
+  html.glass .g-surface, html.glass .g-edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html.glass .g-capsule:focus-within, html.glass .g-round:focus-visible { outline: 3px solid var(--text); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { html.glass .g-surface, html.glass .g-edge { background-color: var(--surface-2); } }
+/* An unfocused window composites no blur. */
+html.glass.blurred .g-surface, html.glass.blurred .g-edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (prefers-reduced-motion: reduce) { html.glass .g-round { transition: none; } html.glass .g-round:active:not(:disabled) { scale: 1; } }
+
+/* Settings: the Glass opacity slider and its value */
+html.glass .g-opacity { display: flex; align-items: center; gap: 10px; width: 200px; }
+html.glass .g-opacity span { min-width: 3ch; text-align: right; font: 400 13px/16px var(--font); color: var(--text-2); }

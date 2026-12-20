@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { viewPr } from './forge/index.js'
+import { prInRepo, viewPr } from './forge/index.js'
 import { gather } from './facts.js'
 import { BRANCH_NAME, git, removeWorktree } from './git.js'
 import { ownWorktree } from './ship.js'
@@ -55,6 +55,7 @@ export async function refreshPr(ctx: Ctx, id: string): Promise<void> {
   }
   delete fresh.result.lastPollError
   if (fresh.branch && got.pr.head && got.pr.head !== fresh.branch) return save(ctx, fresh)
+  if (!(await prInRepo(got.pr.url, fs.existsSync(s.cwd) ? s.cwd : repoOf(ctx, s.repoId)?.path))) return save(ctx, fresh) // a PR in another repository is not this task's
   const was = fresh.result.pr?.state
   fresh.result.pr = { url: got.pr.url, number: got.pr.number, state: got.pr.state, draft: got.pr.draft, checks: got.pr.checks, verifiedAt: clock.now() }
   fresh.result.reviewOn = 'pr'

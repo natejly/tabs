@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ACCENTS, THEMES, themeById } from '@boathouse/protocol'
-import { appearanceVars, themeAttrs, themeVars } from '../renderer/src/lib/appearance'
+import { appearanceVars, glassVars, themeAttrs, themeVars } from '../renderer/src/lib/appearance'
 
 const dark = themeById('dark'), light = themeById('light')
 
@@ -70,4 +70,13 @@ test('Midnight: dark base, its own frame and Stage steps, tokens painted over th
   assert.equal(v['--stage-surface'], '#181818')
   assert.ok(!('--bg-sunk' in themeVars(light)) && !('--stage-bg' in themeVars(light)), 'light keeps the stylesheet values')
   assert.equal(themeVars(dark)['--stage-bg'], '#202020', 'default dark keeps its Stage greys')
+})
+
+test('glassVars: on by default at 80, clamped, off emits nothing, and appearanceVars never carries it', () => {
+  assert.deepEqual(glassVars({}), { on: true, vars: { '--glass-p': '80' } })
+  assert.equal(glassVars({ liquidGlass: true, glassOpacity: 10 }).vars['--glass-p'], '40')
+  assert.equal(glassVars({ glassOpacity: 999 }).vars['--glass-p'], '100')
+  assert.deepEqual(glassVars({ liquidGlass: false, glassOpacity: 60 }), { on: false, vars: {} })
+  assert.equal(glassVars({ accent: 'green' }).vars['--glass-accent'], ACCENTS.green.l[0])
+  assert.ok(!Object.keys(appearanceVars({}, dark)).some((k) => k.startsWith('--glass-p')))
 })
