@@ -98,7 +98,7 @@ function PullsTab({ tab, setTitle }: TabViewProps) {
     return () => { window.removeEventListener('pointerup', up); window.removeEventListener('keydown', esc) }
   }, [picked]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (open) return <div className="pr" data-testid="pulls-page"><PrDetailView url={open} back={() => { setOpen(''); load() }} toast={toast} /></div>
+  if (open) return <div className="pr" data-testid="pulls-page"><PrDetailView url={open} go={setOpen} back={() => { setOpen(''); load() }} toast={toast} /></div>
   return (
     <div className="pr" data-testid="pulls-page">
       {naming && <NameDialog initial={f.q || SORTS.find((s) => s.value === f.sort)!.label} onClose={() => setNaming(false)} onSave={(name) => { const v = { id: `${Date.now()}`, name, filters: f }; saveViews([...views, v]); setActiveView(v.id); setNaming(false) }} />}
