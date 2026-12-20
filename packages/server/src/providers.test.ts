@@ -88,7 +88,7 @@ test('reviewer: its provider has no key -> approvals fail closed to "ask"', asyn
   ctx.settings.put({ reviewerModel: 'openai:gpt-5-mini' }, 'owner')
   const r = await autoReview(ctx, { surface: 'box_shell', toolName: 'box_shell', input: {}, ownerMessages: [], botInstructions: '' })
   assert.equal(r.verdict, 'ask')
-  assert.match(r.reason, /No OpenAI API key/)
+  assert.match(r.reason, /Sign in with ChatGPT/)
   cleanup()
 })
 
