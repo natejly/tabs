@@ -20,6 +20,7 @@ import { Menu, type MenuEntry } from '../ui/Menu'
 import { consumeComposerFocus, emit, on } from '../lib/bus'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { Icon, type IconName } from './icons'
+import { AddProjectDialog, type AddProjectMode } from './AddProjectDialog'
 import { CcOptionsToggle, CcStartOptions, checkCc, EMPTY_CC, toCcOptions, useCcCaps, type CcForm } from './CcStartOptions'
 import { scoped } from '../lib/workspace'
 import type { OpenItem } from '../lib/stage'
@@ -173,6 +174,8 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const [prefs, setPrefs] = useState<Prefs>(load)
   const [picked, setPicked] = useState<CodeMode | undefined>() // this box's own pick; a repo change drops it so a trusted project can default to Act
   const [pickedWs, setWorkspace] = useState<'new' | 'current' | undefined>(undefined) // undefined = the engine's own default
+  const [pickedWt, setPickedWt] = useState<string | undefined>(undefined) // an existing worktree's path: start there instead of making one
+  const [wts, setWts] = useState<{ path: string; branch?: string }[]>([])
   const [withBot, setWithBot] = useState('none') // "With: <Bot>": nobody unless the owner picks one; not remembered
   const [text, setText] = useState('')
   const [caret, setCaret] = useState(0)
@@ -220,6 +223,14 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const focusBox = useCallback(() => { want.current = true; if (box.current) { box.current.focus(); want.current = false } }, [])
   useEffect(() => { if (consumeComposerFocus()) want.current = true; return on('code-compose', () => { setPrefs(load()); consumeComposerFocus(); focusBox() }) }, [focusBox])
   useEffect(() => { if (repos && engines && want.current) focusBox() }, [repos, engines, focusBox])
+  const repoIdNow = prefs.repoId === SCRATCH ? undefined : (repos?.find((r) => r.id === prefs.repoId) ?? repos?.[0])?.id
+  useEffect(() => { // the repo's other worktrees (the first row is the checkout itself): offered under Workspace
+    setPickedWt(undefined); setWts([])
+    if (!repoIdNow) return
+    let live = true
+    void codeApi.worktrees(repoIdNow).then((l) => { if (live) setWts(l.slice(1)) }).catch(() => undefined)
+    return () => { live = false }
+  }, [repoIdNow])
   const ready = useMemo(() => (engines ?? []).filter((e) => e.ready), [engines])
   const scratch = prefs.repoId === SCRATCH && (!machine || machine.server) // a scratch folder is made on the server's computer
   const repo: CodeRepo | undefined = scratch ? undefined : repos?.find((r) => r.id === prefs.repoId) ?? repos?.[0]
@@ -230,6 +241,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const ccBad = Object.keys(ccErrs).length > 0
   const continuing = ccOn && cc.continueLatest && !scratch // the latest conversation lives in the checkout itself (the server refuses a new worktree)
   const workspace = away ? 'current' : effectiveWorkspace(repo, continuing ? 'current' : pickedWs ?? engine?.defaultWorkspace ?? 'current')
+  const existingWt = away || continuing ? undefined : wts.find((w) => w.path === pickedWt)
   const lastModel = engine ? prefs.models?.[engine.id] : undefined
   const model = engine ? (engine.models.find((m) => m.id === lastModel) ?? engine.models.find((m) => m.isDefault) ?? engine.models[0])?.id : undefined
   const effortPref = engine ? prefs.efforts?.[engine.id] : undefined
@@ -250,6 +262,19 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     if (!p) return
     try { const out = await codeApi.addRepo(p, machineId); setCfg(out); set({ repoId: out.repoId }); setErr(null) } catch (e) { setErr(errText(e)) }
   }, [folder.pick, machineId]) // eslint-disable-line react-hooks/exhaustive-deps -- set only reads state through setPrefs
+  const [dlg, setDlg] = useState<AddProjectMode | null>(null)
+  const initGit = async (r: CodeRepo) => { try { setCfg(await codeApi.initRepo(r.id)); setErr(null) } catch (e) { setErr(errText(e)) } }
+  // Folders dropped from the OS become projects (the server's own computer only); files fall through to attachments.
+  const dropFolders = (e: React.DragEvent): File[] => {
+    const rest: File[] = []
+    Array.from(e.dataTransfer.items).forEach((it) => {
+      const f = it.getAsFile(); if (!f) return
+      const dir = it.webkitGetAsEntry?.()?.isDirectory ? window.desktop.pathForFile(f) : ''
+      if (!dir) { rest.push(f); return }
+      codeApi.addRepo(dir).then((out) => { setCfg(out); set({ repoId: out.repoId }); setErr(null) }).catch((x) => setErr(errText(x)))
+    })
+    return rest
+  }
   const trust = async (r: CodeRepo) => {
     if (!r.trusted && !(await askConfirm({ title: `Trust ${r.label}?`, body: 'Sessions you start in this project begin at Act on its own: they run without asking, except sending as you, payments, force pushes and saved secrets. You can change a session\'s mode any time, or turn this off here or in Settings.', confirmLabel: 'Trust' }))) return
     if (!cfg) return
@@ -290,7 +315,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     const ccOpts = ccOn ? toCcOptions(cc) : undefined
     setBusy(true); setErr(null)
     try {
-      const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(ccOpts ? { cc: ccOpts } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : { workspace }), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(att.ids.length ? { stage: stage.current, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
+      const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(ccOpts ? { cc: ccOpts } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : existingWt ? { workspace: 'current' as const, worktreePath: existingWt.path } : { workspace }), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(att.ids.length ? { stage: stage.current, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
       set({ repoId: repo?.id ?? SCRATCH, engine: engine.id, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
       onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
       setText(''); setPlan(false); setBusy(false); att.clear(); att.setNotice(null); stage.current = newStage() // the files went with the session
@@ -346,6 +371,11 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     ...repos.map((r): MenuEntry => ({ label: r.label, ...(isPlainFolder(r) ? { desc: 'Not a git folder' } : {}), checked: !scratch && r.id === repo?.id, onSelect: () => set({ repoId: r.id }) })),
     'sep',
     { label: 'Choose a folder…', icon: 'plus', onSelect: () => void addRepo() },
+    ...(!machine || machine.server ? [
+      { label: 'Clone from URL…', onSelect: () => setDlg('clone') } satisfies MenuEntry,
+      { label: 'New project…', desc: 'A git folder with a README and first commit', onSelect: () => setDlg('create') } satisfies MenuEntry,
+      ...(repo && !scratch ? [isPlainFolder(repo) ? { label: 'Initialize Git', desc: `In ${repo.label}`, onSelect: () => void initGit(repo) } satisfies MenuEntry : { label: 'Publish to GitHub…', desc: `Create a repository for ${repo.label}`, onSelect: () => setDlg('publish') } satisfies MenuEntry] : []),
+    ] : []),
     ...(repo ? ['sep' as const, { label: 'Trust this project', desc: 'New sessions here start at Act on its own', checked: !!repo.trusted, onSelect: () => void trust(repo) } satisfies MenuEntry] : []),
   ]
   const whereItems: MenuEntry[] = scratch
@@ -353,7 +383,8 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     : away ? [{ label: 'Current folder', desc: `Runs in the folder itself on ${machine.label}: a worktree is made on the server only`, checked: true, onSelect: () => undefined }]
     : plain ? [{ label: 'Current folder', desc: PLAIN_NOTE, checked: true, onSelect: () => undefined }] // a plain folder has no worktree option
     : continuing ? [{ label: 'Current checkout', desc: 'Continuing the most recent conversation runs where it was', checked: true, onSelect: () => undefined }]
-    : WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Start in the repo folder; Claude Code makes its own worktree to edit', checked: w.value === workspace, onSelect: () => setWorkspace(w.value as 'new' | 'current') }))
+    : [...WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Start in the repo folder; Claude Code makes its own worktree to edit', checked: !existingWt && w.value === workspace, onSelect: () => { setPickedWt(undefined); setWorkspace(w.value as 'new' | 'current') } })),
+      ...(wts.length ? ['sep' as const, ...wts.map((w): MenuEntry => ({ label: w.branch ? `On ${w.branch}` : `In ${w.path.split('/').pop()}`, desc: `The existing worktree ${w.path}`, checked: existingWt?.path === w.path, onSelect: () => setPickedWt(w.path) }))] : [])]
   const plusItems: MenuEntry[] = [
     { label: 'Attach files…', desc: 'Pictures, PDFs and text files', icon: 'attach', onSelect: () => pickFile.current?.click() },
     { label: 'Mention a file or project', shortcut: '@', onSelect: () => insertAt('@') },
@@ -367,14 +398,15 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     <div className="ncs" data-testid="ncs" onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey) e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); (e.target as HTMLElement).blur() } }}>
       <div className="ncs-context">
         <CtxChip name={`Project: ${scratch ? 'No Repo' : repo?.label ?? 'No Repo'}`} text={scratch || !repo ? 'No Repo' : repo.label} items={repoItems} />
-        <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : plain ? 'Current folder' : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
+        <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : plain ? 'Current folder' : existingWt ? (existingWt.branch ? `On ${existingWt.branch}` : 'Existing worktree') : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
         {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label="Plan first is on. Turn off" tip="Plan first, then wait for your approval. Click to turn off" onClick={() => setPlan(false)}>Plan first<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">With {bots.find((a) => a.id === withBot)?.name ?? 'a Bot'}</span>}
         <span className="grow" />
         <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { setPickedMachine(id); void codeApi.setMachine(id).catch(() => undefined) }} />
       </div>
-      <div className="ncs-card" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
+      <div className="ncs-card" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const files = !machine || machine.server ? dropFolders(e) : Array.from(e.dataTransfer.files); if (files.length) take(files) }}>
         {folder.dialog}
+        {dlg && <AddProjectDialog mode={dlg} repoId={repo?.id} onClose={() => setDlg(null)} onDone={(out) => { setDlg(null); if (out) { setCfg(out); set({ repoId: out.repoId }) } setErr(null) }} />}
         {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and projects' : 'Commands'} testid={at ? 'ncs-files' : 'ncs-slash'} />}
         <textarea ref={box} aria-label="Coding request" rows={2} value={text} maxLength={50_000} placeholder="Plan, Build, / for skills, @ for context" disabled={busy}
           onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart) }}
