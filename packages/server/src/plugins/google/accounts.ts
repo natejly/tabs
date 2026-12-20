@@ -29,7 +29,7 @@ const list = (rows: Account[]) => rows.map(choice).join(', ')
 function usable(ctx: Ctx, agentId: string): { rows: Account[]; ok: Account[] } {
   const rows = allowedFor(ctx, agentId)
   const ok = rows.filter((a) => !a.invalid)
-  if (!ok.length) throw new Error(rows.length ? rows.map(relogin).join(' ') : accounts(ctx).list().length ? 'The owner has not allowed this Bot to use any Google account (${SETTINGS_PATHS.google}).' : 'Google is not connected.')
+  if (!ok.length) throw new Error(rows.length ? rows.map(relogin).join(' ') : accounts(ctx).list().length ? `The owner has not allowed this Bot to use any Google account (${SETTINGS_PATHS.google}).` : 'Google is not connected.')
   return { rows, ok }
 }
 
@@ -76,9 +76,10 @@ export function pickConnected(ctx: Ctx, want: unknown): Account {
 
 const dto = (a: Account) => ({ id: a.id, email: a.email, ...(a.label ? { label: a.label } : {}), color: a.color, invalid: !!a.invalid, connectedAt: a.connectedAt, holdSeconds: a.holdSeconds ?? 90, perms: permsOf(a), needsGrant: needsGrant(a) })
 
+export const NET_TIMEOUT_MS = 15_000
 const revoke = async (ctx: Ctx, a: Account): Promise<void> => {
   try {
-    await net.fetch(REVOKE_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: open(ctx.cfg.dataRoot, a.refresh) }).toString() })
+    await net.fetch(REVOKE_URL, { method: 'POST', signal: AbortSignal.timeout(NET_TIMEOUT_MS), headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: open(ctx.cfg.dataRoot, a.refresh) }).toString() })
   } catch { /* offline or already revoked: the token is forgotten either way */ }
 }
 
