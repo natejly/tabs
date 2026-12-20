@@ -10,6 +10,8 @@ import { claudeCli, engineChanged } from './clistate.js'
 import { addBot } from './control.js'
 import { registeredEngine, type EngineStatus } from './engines.js'
 import { SCRATCH_REPO } from '@boathouse/protocol'
+import { REF_OK } from './git.js'
+import { beginSetup, SETUP_ID } from './wtsetup.js'
 import { create, defaultWorkspace, liveRec, save } from './runner.js'
 import { approveSkipped } from './prompts.js'
 import { redactSecrets } from '../../redact.js'
@@ -103,6 +105,7 @@ const Start = z.object({
   /** Claude Code's own options for this session (codeClaude.ts CodeCcOptions; ccopts.ts checks them). */ cc: z.unknown().optional(),
   /** Check this pull request out (address, #42, or gh pr checkout 42): its branch, in a new worktree or the current folder (prcheckout.ts). */ pr: z.string().trim().min(1).max(300).optional(),
   workspace: z.enum(['new', 'current']).optional(), worktreePath: z.string().min(1).max(1000).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().max(50_000).default(''), botId: z.string().min(1).max(100).optional(),
+  base: z.string().regex(REF_OK).optional(), setupId: z.string().regex(SETUP_ID).optional(),
   /** Files uploaded from the start page under `stage` (routes.attach.ts start-attachments). */ stage: z.string().regex(STAGE).optional(), attachments: z.array(z.string().max(64)).max(6).optional(),
 })
 
@@ -143,7 +146,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (b.pr && b.worktreePath) throw new HttpError(400, 'Pick a new worktree or the current folder for a pull request, not an existing worktree.')
     const pr = b.pr && repo ? await preparePr(repo.path, b.pr) : undefined
     if (pr && repo && b.workspace === 'current') await git(repo.path, ['switch', '-c', pr.branch, pr.startRef]).catch((e) => { throw new HttpError(409, `Could not switch this folder to the pull request: ${String(e instanceof Error ? e.message : e).split('\n')[0]!.slice(0, 200)}`) })
-    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(pr ? { worktree: b.workspace === 'current' ? 'none' : 'new', ...(b.workspace === 'current' ? {} : { branch: pr.branch, startRef: pr.startRef }), title: `PR #${pr.number}: ${pr.title}`.slice(0, 200) } : b.scratch ? { scratch: true } : b.worktreePath ? { worktree: b.worktreePath } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}), ...(cc ? { cc } : {}) })
+    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(pr ? { worktree: b.workspace === 'current' ? 'none' : 'new', ...(b.workspace === 'current' ? {} : { branch: pr.branch, startRef: pr.startRef }), title: `PR #${pr.number}: ${pr.title}`.slice(0, 200) } : b.scratch ? { scratch: true } : b.worktreePath ? { worktree: b.worktreePath } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}), ...(cc ? { cc } : {}), ...(b.base ? { base: b.base } : {}), setup: beginSetup(ctx, b.setupId) })
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
     const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
     if (pr) try { linkPr(ctx, rec.id, pr.url) } catch { /* the session still starts; the link is a convenience */ }
