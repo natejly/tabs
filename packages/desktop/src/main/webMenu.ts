@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, Menu, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { BrowserWindow, clipboard, dialog, Menu, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { searchUrl } from '../shared/webUrl'
 import { serverToken, serverUrl } from './server'
 import { isDevToolsKey, webMenuItems, type MenuItem } from './webMenuLogic'
@@ -18,6 +18,21 @@ export const toggleDevTools = (wc: WebContents): void => { if (wc.isDevToolsOpen
 const driven = new WeakMap<WebContents, number>()
 const ownerHere = (wc: WebContents, bot: boolean): boolean => !bot || Date.now() - (driven.get(wc) ?? 0) > 1500
 
+/** Runs `body` (with `e` the media element under the pointer) in the page; a user gesture, since picture in picture needs one. */
+const media = (wc: WebContents, p: { x: number; y: number }, body: string): void => { void wc.executeJavaScript(`(()=>{const e=document.elementFromPoint(${p.x | 0},${p.y | 0});if(e&&e.tagName&&/^(VIDEO|AUDIO)$/.test(e.tagName))return ${body}})()`, true).catch(() => undefined) }
+
+/** The app's own windows (chat composer, Settings fields): spelling suggestions and Cut/Copy/Paste on an editable field or a selection, nothing on blank space. Reuses the page menu with the Bot rules (no tabs, no search) and no Inspect. */
+export function installAppTextMenu(wc: WebContents): void {
+  wc.on('context-menu', (_e, p) => {
+    const win = BrowserWindow.fromWebContents(wc)
+    if (!win || (!p.isEditable && !p.selectionText.trim())) return
+    const items = webMenuItems(p, { bot: true, canGoBack: false, canGoForward: false }).filter((i) => !['inspect', 'print', 'save-page'].includes(i.id))
+    const tail = items.length && items[items.length - 1]!.separator ? items.slice(0, -1) : items
+    const act: Record<string, () => void> = { copy: () => wc.copy(), cut: () => wc.cut(), paste: () => wc.paste(), 'paste-plain': () => wc.pasteAndMatchStyle(), undo: () => wc.undo(), redo: () => wc.redo(), 'select-all': () => wc.selectAll(), 'add-dict': () => { wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) } }
+    Menu.buildFromTemplate(tail.map((i): MenuItemConstructorOptions => i.separator ? { type: 'separator' } : { label: i.id === 'paste-plain' ? 'Paste as text' : i.label, enabled: i.enabled !== false, click: () => (i.id.startsWith('spell:') ? wc.replaceMisspelling(p.dictionarySuggestions[Number(i.id.slice(6))]!) : act[i.id]?.()) })).popup({ window: win })
+  })
+}
+
 /** Right-click menu and the DevTools shortcut for one Browser-tab guest (owner or Bot). Called once per guest from web.ts. */
 export function installWebMenu(wc: WebContents, bot: boolean): void {
   if (bot) {
@@ -30,14 +45,18 @@ export function installWebMenu(wc: WebContents, bot: boolean): void {
     const items = webMenuItems(p, { bot, canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward() })
     const open = (url: string, background = false) => { if (!host!.isDestroyed()) host!.send('web:open', { guestId: wc.id, url, ...(background ? { background: true } : {}) }) }
     const run: Record<string, () => void> = {
-      'open-link': () => open(p.linkURL, true), // Chrome: "Open link in new tab" opens behind the current one 'copy-link': () => clipboard.writeText(p.linkURL),
+      'open-link': () => open(p.linkURL, true), // Chrome: "Open link in new tab" opens behind the current one
+      'copy-link': () => clipboard.writeText(p.linkURL), 'save-link': () => wc.downloadURL(p.linkURL), 'save-image': () => wc.downloadURL(p.srcURL), 'save-media': () => wc.downloadURL(p.srcURL),
+      'copy-media-url': () => clipboard.writeText(p.srcURL), 'open-media': () => open(p.srcURL, true), 'go-url': () => open(p.selectionText.trim()), 'add-dict': () => { wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) },
+      loop: () => media(wc, p, 'e.loop=!e.loop'), controls: () => media(wc, p, 'e.controls=!e.controls'), pip: () => media(wc, p, 'document.pictureInPictureElement?document.exitPictureInPicture():e.requestPictureInPicture()'),
+      'save-page': () => { void dialog.showSaveDialog(win, { defaultPath: `${(wc.getTitle() || 'page').replace(/[\\/:*?"<>|]/g, '_')}.html` }).then((r) => { if (!r.canceled && r.filePath) void wc.savePage(r.filePath, 'HTMLComplete').catch(() => undefined) }) },
       'open-image': () => open(p.srcURL, true), 'copy-image': () => wc.copyImageAt(p.x, p.y), 'copy-image-url': () => clipboard.writeText(p.srcURL),
       copy: () => wc.copy(), cut: () => wc.cut(), paste: () => wc.paste(), 'paste-plain': () => wc.pasteAndMatchStyle(), undo: () => wc.undo(), redo: () => wc.redo(), 'select-all': () => wc.selectAll(),
       search: () => { void engine().then((e) => open(searchUrl(p.selectionText.trim(), e as never))) },
       back: () => wc.navigationHistory.goBack(), forward: () => wc.navigationHistory.goForward(), reload: () => wc.reload(),
       print: () => wc.print(), inspect: () => { showDevTools(wc); wc.inspectElement(p.x, p.y) },
     }
-    const tpl = (i: MenuItem): MenuItemConstructorOptions => i.separator ? { type: 'separator' } : { label: i.label, enabled: i.enabled !== false, click: () => (i.id.startsWith('spell:') ? wc.replaceMisspelling(p.dictionarySuggestions[Number(i.id.slice(6))]!) : run[i.id]?.()) }
+    const tpl = (i: MenuItem): MenuItemConstructorOptions => i.separator ? { type: 'separator' } : { label: i.label, enabled: i.enabled !== false, ...(i.checked !== undefined ? { type: 'checkbox' as const, checked: i.checked } : {}), click: () => (i.id.startsWith('spell:') ? wc.replaceMisspelling(p.dictionarySuggestions[Number(i.id.slice(6))]!) : run[i.id]?.()) }
     Menu.buildFromTemplate(items.map(tpl)).popup({ window: win })
   })
   wc.on('before-input-event', (e, input) => { if (isDevToolsKey(input, process.platform === 'darwin') && ownerHere(wc, bot)) { e.preventDefault(); toggleDevTools(wc) } })
