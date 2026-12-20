@@ -46,7 +46,7 @@ test('accepting changes re-checks the host too', async () => {
   cleanups.push(f.close)
   const s = await pkgServer(f.url, { hash: 'h0', pending: { hash: 'h1', tools: [] } })
   netGuard.publicOnly = true
-  await assert.rejects(acceptChanges(s.ctx, s.id), /private or local/)
+  await assert.rejects(acceptChanges(s.ctx, s.id, 'h1'), /private or local/)
   assert.deepEqual(hits, [])
 })
 
@@ -59,7 +59,7 @@ test('a redirect from a package server is not followed (first connect and accept
   assert.ok(hits.length > 0 && hits.every((h) => h.startsWith('outer')), hits.join(','))
   hits.length = 0
   servers(s.ctx).put({ ...servers(s.ctx).get(s.id)!, hash: 'h0', pending: { hash: 'h1', tools: [] } })
-  await assert.rejects(acceptChanges(s.ctx, s.id))
+  await assert.rejects(acceptChanges(s.ctx, s.id, 'h1'))
   assert.ok(hits.length > 0 && hits.every((h) => h.startsWith('outer')), hits.join(','))
 })
 
