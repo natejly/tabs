@@ -7,7 +7,7 @@ export async function signIn(id: string, loginHint?: string, accountId?: string)
     listen: () => window.desktop.oauthListen(),
     start: async (redirectUri) => hint((await api.connectApp(id, { step: 'start', redirectUri, ...(accountId ? { accountId } : {}) })) as { url: string }, loginHint),
     open: (url) => window.desktop.oauthResult(url),
-    finish: (code, state) => api.connectApp(id, { step: 'finish', code, state }),
+    finish: (code, state, x) => { if (x.error) throw new Error(`Sign-in failed: ${x.error}`); return api.connectApp(id, { step: 'finish', code, state }) },
   })
 }
 
