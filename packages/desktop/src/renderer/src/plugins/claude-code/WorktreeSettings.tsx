@@ -19,7 +19,7 @@ const STYLES = [
   { value: 'repo', label: "Follow the repository's recent commits (default)" },
   { value: 'conventional', label: 'Conventional Commits' },
 ]
-const WORKTREE_KEYS = ['branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes'] as const
+const WORKTREE_KEYS = ['branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'cloneHostFolders', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes'] as const
 
 /** Carry the latest worktree settings into a whole-config save made from an older draft (ReposSettings), so it cannot undo them. */
 export function keepWorktree(draft: CodeConfig, cur: CodeConfig): CodeConfig {
@@ -72,6 +72,9 @@ export function WorktreeSettings() {
       </SettingRow>
       <SettingRow setting="coding.worktree-cleanup" label="Clean up finished worktrees" desc="Remove a session's worktree once its pull request is merged or closed. Uncommitted or unpushed work is never removed.">
         <Switch checked={config.autoCleanup !== false} label="Clean up finished worktrees" onChange={(v) => void save((c) => ({ ...c, autoCleanup: v }))} />
+      </SettingRow>
+      <SettingRow setting="coding.clone-host-folders" label="Clone into host folders" desc="Put cloned projects in host/owner/repo folders under the projects folder, like github.com/owner/repo, instead of one flat folder. Off by default.">
+        <Switch checked={config.cloneHostFolders === true} label="Clone into host folders" onChange={(v) => void save((c) => ({ ...c, cloneHostFolders: v }))} />
       </SettingRow>
       <SettingRow setting="coding.auto-pull" label="Keep checkouts up to date" desc="Fast-forward a session's branch to origin when it is behind, but only when the checkout is clean, idle and has no commits of its own. Off by default.">
         <Switch checked={config.autoPull === true} label="Keep checkouts up to date" onChange={(v) => void save((c) => ({ ...c, autoPull: v }))} />

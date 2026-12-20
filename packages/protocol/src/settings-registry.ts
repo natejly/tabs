@@ -263,6 +263,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.branch-prefix', 'Branch prefix', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'branch name', 'session branches', 'git', 'coding'] }),
   e('coding.worktree-location', 'Worktree location', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'folder', 'directory', 'per repo', 'git', 'coding'] }),
   e('coding.worktree-cleanup', 'Clean up finished worktrees', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'remove', 'merged', 'delete', 'git', 'coding'] }),
+  e('coding.clone-host-folders', 'Clone into host folders', 'connections', { g: 'detail', cond: true, kw: ['clone', 'ghq', 'host', 'owner', 'folder layout', 'projects', 'git', 'coding'] }),
   e('coding.auto-pull', 'Keep checkouts up to date', 'connections', { g: 'detail', cond: true, kw: ['pull', 'fast-forward', 'fetch', 'behind', 'sync', 'git', 'coding'] }),
   e('coding.fetch-interval', 'Fetch from origin', 'connections', { g: 'detail', cond: true, kw: ['fetch', 'interval', 'minutes', 'behind', 'refresh', 'git', 'coding'] }),
   e('coding.commit-style', 'Commit and PR wording', 'connections', { g: 'detail', cond: true, kw: ['commit', 'message', 'pull request', 'conventional', 'template', 'writer', 'git', 'coding'] }),
