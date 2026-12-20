@@ -76,14 +76,39 @@ export function readInstalled(ctx: Ctx, id: string): Extract<Validated, { ok: tr
 }
 /** Pin check: the files on disk still hash to what the owner approved. */
 export function intact(ctx: Ctx, row: Installed): boolean {
-  let ok = false
-  try { ok = contentHash(readDir(dirOf(ctx, row.id))) === row.sha256 } catch { /* missing or unreadable: not intact */ }
   const k = `${ctx.cfg.dataRoot}|${row.id}|${row.sha256}`
+  // status(), the prompt build and the app list ask this many times a turn: re-hash only when a file's size, change time or inode (or the file list) differs from the last check
+  let ok = false
+  let sig: string | undefined
+  try { sig = diskSig(dirOf(ctx, row.id)) } catch { /* missing: not intact */ }
+  const hit = sig === undefined ? undefined : checked.get(k)
+  if (hit && hit.sig === sig) ok = hit.ok
+  else {
+    try { ok = contentHash(readDir(dirOf(ctx, row.id))) === row.sha256 } catch { /* missing or unreadable: not intact */ }
+    if (sig !== undefined) checked.set(k, { sig, ok })
+  }
   if (ok) broken.delete(k)
   else if (!broken.has(k)) { broken.add(k); ctx.audit.log('pkg_integrity_failed', undefined, { id: row.id, version: row.version, sha256: row.sha256 }) } // once per flip, not per status() call
   return ok
 }
 const broken = new Set<string>()
+const checked = new Map<string, { sig: string; ok: boolean }>()
+/** Every directory and file with its size, change time (ctime moves on any write, and cannot be set back) and inode: what the last hash was taken over. */
+function diskSig(dir: string): string {
+  const parts: string[] = []
+  const walk = (rel: string): void => {
+    const d = path.join(dir, rel)
+    const st = fs.statSync(d)
+    parts.push(`${rel}/|${st.ctimeMs}|${st.mtimeMs}|${st.ino}`)
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name
+      if (e.isDirectory()) walk(r)
+      else if (e.isFile()) { const f = fs.statSync(path.join(dir, r)); parts.push(`${r}|${f.size}|${f.ctimeMs}|${f.mtimeMs}|${f.ino}`) }
+    }
+  }
+  walk('')
+  return parts.join('\n')
+}
 
 // ---- staging ----
 /** Drop expired (or, at boot, all) staged packages and anything half-swapped. */
@@ -191,7 +216,7 @@ export async function install(ctx: Ctx, token: string, echoed: unknown): Promise
       ...(sv.tools ? { outputTokens: Object.fromEntries(Object.entries(sv.tools).flatMap(([k, t]) => (t.output_token_limit ? [[k, t.output_token_limit]] : []))) } : {}),
     }
     const k = Object.keys(knobs).length ? { knobs } : { knobs: undefined }
-    const base: McpServer = ex && ex.url === sv.url ? { ...ex, name: sv.name, auth: sv.auth, transport: undefined, stdio: undefined, ...k } : { id, name: sv.name, url: sv.url, hash: '', tools: [], source, auth: sv.auth, ...k }
+    const base: McpServer = ex && ex.url === sv.url ? { ...ex, name: sv.name, auth: sv.auth, authHeader: sv.auth_header, transport: undefined, stdio: undefined, ...k } : { id, name: sv.name, url: sv.url, hash: '', tools: [], source, auth: sv.auth, ...(sv.auth_header ? { authHeader: sv.auth_header } : {}), ...k }
     if (ex && ex.url !== sv.url) { await closeSession(ctx, id); await ctx.plugins.purgeSource(`mcp:${id}`) }
     servers(ctx).put(base)
     ctx.plugins.register(manifestFor(ctx, base))
