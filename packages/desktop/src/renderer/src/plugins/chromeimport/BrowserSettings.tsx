@@ -6,6 +6,7 @@ import { formatRelative } from '../../lib/format'
 import { SettingRow } from '../../pages/settingRow'
 import { Select, Switch, type SelectOption } from '../../ui'
 import { ZOOM_PERCENTS } from '../../../../shared/webZoom'
+import { DEVICES } from '../../../../shared/devices'
 import { KIND_LABEL } from '../../../../shared/sitePermLabels'
 import { BotTabsOn } from '../boathouse-browser/BotTabsOn'
 import { ChromeImportSheet } from './ChromeImportSheet'
@@ -83,6 +84,9 @@ export function BrowserSettings() {
       <SettingRow setting="general.show-full-urls" label="Always show full URLs" desc="Keep the whole address, with https:// and the path, in the address bar. Off shows the site name only until you click it.">
         {(id) => <Switch id={id} checked={settings.showFullUrls === true} onChange={(on) => void patchSettings({ showFullUrls: on }).catch(notifyError)} label="Always show full URLs" />}
       </SettingRow>
+      <SettingRow setting="general.auto-float-preview" label="Auto-show floating preview" desc="A page a Bot opens floats over the chat as a small player you can drag and resize, and hiding the Stage floats its front browser tab. Off keeps pages in the Stage.">
+        {(id) => <Switch id={id} checked={settings.autoFloatPreview === true} onChange={(on) => void patchSettings({ autoFloatPreview: on }).catch(notifyError)} label="Auto-show floating preview" />}
+      </SettingRow>
       <SettingRow setting="general.show-bookmarks-bar" label="Always show bookmarks bar" desc="Keep your bookmarks bar under the address bar of every Browser tab. Off shows it on the New tab page only. Cmd+Shift+B toggles it from a Browser tab.">
         {(id) => <Switch id={id} checked={settings.showBookmarksBar === true} onChange={(on) => void patchSettings({ showBookmarksBar: on }).catch(notifyError)} label="Always show bookmarks bar" />}
       </SettingRow>
@@ -104,6 +108,28 @@ export function BrowserSettings() {
       <SettingRow setting="general.browser-recording-overlays" label="Show keys and clicks in recordings" desc="Draw the keys you press and where you click on your own recordings. Nothing typed in a password field is ever drawn. A Bot's recording always shows its cursor.">
         {(id) => <Switch id={id} checked={settings.browserRecordingOverlays === true} onChange={(on) => void patchSettings({ browserRecordingOverlays: on }).catch(notifyError)} label="Show keys and clicks in recordings" />}
       </SettingRow>
+      <SettingRow setting="general.browser-device" label="Default device size" desc="What a new Browser tab's device toolbar starts as. Fill leaves the page at the size of the tab.">
+        {(id) => (
+          <select id={id} value={settings.browserDevice ?? 'fill'} onChange={(e) => void patchSettings({ browserDevice: e.target.value }).catch(notifyError)}>
+            <option value="fill">Fill (no device toolbar)</option>
+            {DEVICES.map((d) => <option key={d.name} value={d.name}>{d.name} ({d.w} × {d.h})</option>)}
+          </select>
+        )}
+      </SettingRow>
+      <SettingRow setting="general.browser-appearance" label="Default page appearance" desc="The colour scheme pages see in a new Browser tab (prefers-color-scheme). The tab menu can change it for one tab.">
+        {(id) => (
+          <select id={id} value={settings.browserAppearance ?? 'system'} onChange={(e) => void patchSettings({ browserAppearance: e.target.value as SettingsT['browserAppearance'] }).catch(notifyError)}>
+            <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+          </select>
+        )}
+      </SettingRow>
+      <SettingRow setting="general.browser-artifacts-days" label="Keep page captures for" desc="Screenshots saved from a Browser tab are deleted after this long, checked each time you capture one.">
+        {(id) => (
+          <select id={id} value={settings.browserArtifactsAfterDays ?? 30} onChange={(e) => void patchSettings({ browserArtifactsAfterDays: Number(e.target.value) }).catch(notifyError)}>
+            {[1, 7, 14, 30, 90, 365].map((n) => <option key={n} value={n}>{n === 1 ? '1 day' : `${n} days`}</option>)}
+          </select>
+        )}
+      </SettingRow>
       <SettingRow setting="general.open-links-in" label="Open links in" desc="Where a link in chat or a terminal opens. Alt-click or middle-click uses the other one. Links from other apps always open as a Browser tab.">
         {(id) => (
           <select id={id} value={settings.openLinksIn ?? 'tab'} onChange={(e) => void patchSettings({ openLinksIn: e.target.value as SettingsT['openLinksIn'] }).catch(notifyError)}>
@@ -113,6 +139,7 @@ export function BrowserSettings() {
         )}
       </SettingRow>
       <DefaultBrowserRow />
+      <PasskeysRow />
       <BotTabsOn />
       <ProfilesBlock />
       <div className="bset-block">
@@ -215,6 +242,19 @@ function DefaultBrowserRow() {
   return (
     <SettingRow setting="general.default-browser" label="Default web browser" desc={on ? 'Tabs is your default browser. Links from other apps open as a Browser tab on your open chat.' : 'Make Tabs the browser that opens links from other apps and local HTML files. macOS asks you to confirm. Pick another browser in System Settings to undo.'}>
       {() => on ? <span className="hint">On</span> : <Button type="button" size="sm" onClick={() => void api.setDefault().then(() => api.isDefault()).then((v) => { setOn(v); if (!v) toast('Choose Tabs in the macOS prompt, or in System Settings > Desktop & Dock') }).catch(() => toast('Could not ask macOS'))}>Make default</Button>}
+    </SettingRow>
+  )
+}
+
+const PASSKEY_WORDS = { available: 'Available: this Mac can use Touch ID for passkeys.', unavailable: 'Not available. Passkeys with Touch ID need a signed build of Tabs; a security key may still work.', unsupported: 'This page cannot use passkeys.', 'no-tab': 'Open a Browser tab on an https site, then check.' } as const
+/** Whether pages in Browser tabs can sign in with a passkey. Unverified on a signed build: the answer is the page's own (WebAuthn availability), nothing is created. */
+function PasskeysRow() {
+  const web = window.desktop?.web
+  const [res, setRes] = useState<keyof typeof PASSKEY_WORDS | null>(null)
+  if (!web?.passkeyStatus) return null
+  return (
+    <SettingRow setting="general.passkeys" label="Passkeys" desc={res ? PASSKEY_WORDS[res] : 'Check whether sites in Browser tabs can sign in with a passkey (Touch ID). Unverified until a signed build.'}>
+      {() => <Button type="button" size="sm" onClick={() => void web.passkeyStatus().then(setRes).catch(() => setRes('unavailable'))}>Check</Button>}
     </SettingRow>
   )
 }

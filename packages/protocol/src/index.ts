@@ -187,6 +187,9 @@ export interface Settings {
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: ThemeSetting
+  /** The themes System mode uses: the light one while the OS is light, the dark one while it is dark (a theme with that base). */
+  themeLight: string
+  themeDark: string
   /** Liquid Glass: frosted, reflective chrome (html.glass). Off keeps the classic look untouched. */
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
@@ -256,6 +259,8 @@ export interface Settings {
   searchSuggestions: boolean
   /** Always show full URLs: the address bar keeps the scheme, host and path when idle (Chrome's option of that name). */
   showFullUrls: boolean
+  /** Floating preview: a page a Bot opens floats over the chat as a mini player, and hiding the Stage floats its front browser tab. Off by default. */
+  autoFloatPreview: boolean
   /** Always show the bookmarks bar under the toolbar of Browser tabs (Chrome's Cmd+Shift+B). Off: the bar shows on the New tab page only. */
   showBookmarksBar: boolean
   /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
@@ -263,6 +268,12 @@ export interface Settings {
   /** Browser tab screen recording (the owner's, and a Bot's recording_start): frames per second, and whether the owner's recordings draw pressed keys (never in password fields) and mouse presses. */
   browserRecordingFps: 30 | 60
   browserRecordingOverlays: boolean
+  /** What a new Browser tab's device toolbar starts as: 'fill' (no toolbar) or a preset's name (shared/devices.ts in the desktop app). */
+  browserDevice: string
+  /** The colour scheme a Browser tab's pages see until the tab menu says otherwise. */
+  browserAppearance: 'system' | 'light' | 'dark'
+  /** Saved page captures (browser-artifacts) older than this many days are deleted on the next capture. */
+  browserArtifactsAfterDays: number
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   /** Tool-call rows in Bot and Crew chats. Off hides them; messages, media, errors and approvals always show. */
@@ -606,6 +617,8 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: 'medium',
   timezone: '',
   theme: 'dark',
+  themeLight: 'light',
+  themeDark: 'dark',
   liquidGlass: true,
   glassOpacity: 80,
   panelAnimation: 200,
@@ -644,10 +657,14 @@ export const DEFAULT_SETTINGS: Settings = {
   searchTemplate: '',
   searchSuggestions: false,
   showFullUrls: false,
+  autoFloatPreview: false,
   showBookmarksBar: false,
   browserZoom: 100,
   browserRecordingFps: 30,
   browserRecordingOverlays: false,
+  browserDevice: 'fill',
+  browserAppearance: 'system',
+  browserArtifactsAfterDays: 30,
   messageBubbles: 'on',
   showBotToolCalls: true,
   showCodeToolCalls: true,
@@ -2299,11 +2316,12 @@ export interface DesktopApi {
     dev(guestId: number, k: 'console' | 'source'): Promise<void>
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
     /** Save the whole page as a PNG under browser-artifacts; its path, or null. */
-    capture(guestId: number): Promise<string | null>
+    /** Saves the page as a PNG in browser-artifacts (older ones past `keepDays` are deleted first); the file and the picture back, null when the page cannot be captured. */
+    capture(guestId: number, keepDays?: number): Promise<{ file: string; png: string } | null>
     /** Screen recording (main/webRecording.ts). `recBegin` starts watching input on a tab and gives its page size in CSS pixels (null: not a recordable tab); `recFrame` is one JPEG of the page; `recSave` writes the finished file under browser-artifacts (null: refused, over 50 MiB or not mp4/webm); `recEnd` stops watching. */
     recBegin(guestId: number, input: boolean): Promise<{ w: number; h: number } | null>
     recFrame(guestId: number, maxW: number): Promise<Uint8Array | null>
-    recSave(bytes: Uint8Array, ext: 'mp4' | 'webm'): Promise<string | null>
+    recSave(bytes: Uint8Array, ext: 'mp4' | 'webm', keepDays?: number): Promise<string | null>
     recEnd(guestId: number): Promise<void>
     /** Input on a tab being recorded (owner presses and keys, a Bot's cursor target), in the page's CSS pixels. */
     onRecInput(cb: (e: { guestId: number; k: 'mouse' | 'glide'; x: number; y: number } | { guestId: number; k: 'key'; label: string }) => void): () => void
@@ -2359,6 +2377,8 @@ export interface DesktopApi {
     clearSiteData(origin: string, profile?: string): Promise<void>
     /** Empties a profile's HTTP cache (all sites: Chromium keeps one cache per profile). */
     clearCache(profile?: string): Promise<void>
+    /** Asks an open Browser tab whether Chromium offers a passkey platform authenticator (Touch ID needs a signed build). 'no-tab' when no https tab is open to ask. */
+    passkeyStatus(): Promise<'available' | 'unavailable' | 'unsupported' | 'no-tab'>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
   }
   /** Browser profiles (main/webProfiles.ts): the named ones and which one new tabs open in. Default and Private are built in and not in `list`. */

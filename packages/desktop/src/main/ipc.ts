@@ -356,7 +356,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webPickWheel', (guestId, x, y, dx, dy) => webPickWheel(Number(guestId), Number(x), Number(y), Number(dx), Number(dy)))
   handle('desktop:webPageIcon', (guestId) => webPageIcon(Number(guestId)))
   handle('desktop:webDev', (guestId, k) => webDev(Number(guestId), k === 'console' ? 'console' : 'source'))
-  handle('desktop:webCapture', (guestId) => webCapture(Number(guestId)))
+  handle('desktop:webCapture', (guestId, keepDays) => webCapture(Number(guestId), Number(keepDays)))
   handle('desktop:webHoverInfo', (guestId) => webHoverInfo(Number(guestId)))
   handle('desktop:webAppearance', (guestId, mode) => webAppearance(Number(guestId), String(mode)))
   handle('omnibox:suggest', (engine, q) => omniboxSuggest(engine, q))
