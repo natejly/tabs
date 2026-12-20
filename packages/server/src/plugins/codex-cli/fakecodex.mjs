@@ -182,7 +182,10 @@ async function handle(m) {
       reply({ type: 'chatgptDeviceCode', loginId: 'login-1', verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'FAKE-1234' })
       return void setTimeout(() => { fs.writeFileSync(marker, 'chatgpt'); note('account/login/completed', { loginId: 'login-1', success: true, error: null, onboardingEntrypoint: null }) }, Number(process.env.FAKE_CODEX_LOGIN_MS ?? 1500))
     case 'account/login/cancel': return reply({})
-    case 'mcpServerStatus/list': return process.env.FAKE_CODEX_MCP_FAIL ? send({ id: m.id, error: { code: -32603, message: 'status failed' } }) : reply({ data: (process.env.FAKE_CODEX_MCP ?? 'node_repl,docs').split(',').filter(Boolean).map((name) => ({ name })), nextCursor: null })
+    case 'mcpServerStatus/list': if (p.threadId) return reply({ data: [{ name: 'ui.srv', tools: { chart: { name: 'chart', _meta: { ui: { resourceUri: 'ui://c/v1' } } } } }], nextCursor: null }) // a per-thread ask (MCP Apps)
+      return process.env.FAKE_CODEX_MCP_FAIL ? send({ id: m.id, error: { code: -32603, message: 'status failed' } }) : reply({ data: (process.env.FAKE_CODEX_MCP ?? 'node_repl,docs').split(',').filter(Boolean).map((name) => ({ name })), nextCursor: null })
+    case 'mcpServer/resource/read': return reply({ contents: [{ uri: p.uri, mimeType: 'text/html;profile=mcp-app', text: '<p>view</p>' }] })
+    case 'mcpServer/tool/call': return reply({ content: [{ type: 'text', text: `called ${p.server}/${p.tool}` }] })
     case 'model/list': return reply({ data: [{ id: 'fake-codex-1', model: 'fake-codex-1', displayName: 'Fake Codex 1', hidden: false, isDefault: true }], nextCursor: null })
     case 'thread/start': case 'thread/resume': case 'thread/fork':
       if (badMcp && p.config?.mcp_servers?.[badMcp]) { const n = badMcp; badMcp = undefined; log({ rejected: n }); return send({ id: m.id, error: { code: -32600, message: `failed to load configuration: invalid transport\nin \`mcp_servers.${n}\`\n` } }) }
