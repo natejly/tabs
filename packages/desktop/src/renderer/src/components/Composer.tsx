@@ -1,5 +1,6 @@
 import { rankSkills, SETTINGS_PATHS, skillAt, skillExpandAt, skillTokens, type EngineCommand } from '@boathouse/protocol'
 import { SkillChips } from './SkillChips'
+import { ComposerField, type FieldHandle } from './composer/ComposerField'
 import { enterSends, folderPathText, pasteBecomesFile, promptLengthError, recallStep, redirectsToComposer } from '../lib/composerPrefs'
 import { isRemoteServer } from '../plugins/claude-code/FolderBrowser'
 import type { AttachmentRef, Entry, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
@@ -109,7 +110,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const inflight = useRef(0) // sends in flight; a steered send waits on the server's triage, and Enter must not be swallowed meanwhile
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
-  const area = useRef<HTMLTextAreaElement>(null)
+  const area = useRef<FieldHandle>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const wrap = useRef<HTMLDivElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
@@ -307,7 +308,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   }, [text])
   useLayoutEffect(() => {
     const el = area.current
-    if (!el || NATIVE_AUTOSIZE) return
+    if (!el || NATIVE_AUTOSIZE || !(el instanceof HTMLTextAreaElement)) return
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`
   }, [text])
@@ -672,11 +673,11 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
           )}
         </>}
       >
-          <textarea
-            ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
+          <ComposerField
+            ref={area} rich={settings.richComposer === true} ariaLabel="Message" ariaControls={popup ? listId : undefined} ariaActivedescendant={popup && items[idx] ? `slash-${idx}` : undefined} value={text} disabled={halted}
             placeholder={halted ? 'Stopped' : `Message ${agentName.length > 36 ? agentName.slice(0, 35).trimEnd() : agentName}${busy ? `: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : ''}`}
-            onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); if (e.target.value) warm() }}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onText={(v, c) => { setText(v); setCaret(c); if (v) warm() }}
+            onCaret={setCaret}
             onFocus={warm}
             onPaste={(e) => {
               const files = [...e.clipboardData.files]
@@ -687,7 +688,6 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
               if (files.length) { e.preventDefault(); void addFiles(files); return }
               pasted.paste(e, inline)
             }}
-            data-dictate
             onKeyDown={(e) => {
               const dk = dictOn ? dictateShortcut(e, mac, getDictation().target === agentId) : null
               if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', agentId); return }
