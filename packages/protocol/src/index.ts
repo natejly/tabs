@@ -2826,6 +2826,10 @@ export interface CodeConfig {
   worktreeSubmodules?: 'recursive' | 'top' | 'skip'
   /** The model that writes commit messages and PR text, `<provider>:<id>`. Default: the background model. */
   writerModel?: string
+  /** The model that writes the review guide narrative, `<provider>:<id>`. Default: the background model. */
+  reviewModel?: string
+  /** Extra instructions for the review guide (max 500 characters). */
+  reviewNotes?: string
   /** How a new task branch is named: 'static' (default) prefix + title, 'semantic' the background model adds feat/ or fix/, 'custom' it names the branch by `branchNotes`. */
   branchNaming?: 'static' | 'semantic' | 'custom'
   /** Naming instructions for 'custom' (max 500 characters). */
