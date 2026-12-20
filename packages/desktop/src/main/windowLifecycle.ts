@@ -2,6 +2,7 @@ import { app, dialog, screen, type BrowserWindow, type MenuItemConstructorOption
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { isCrashReason, makeQuitGate, quitPrompt, reloadDelay, restorableBounds, type SavedWindow } from './windowLifecycleLogic'
+import { t } from '../shared/i18n'
 
 const file = () => dataFile('window-state.json')
 
@@ -41,7 +42,7 @@ export function reloadOnCrash(win: BrowserWindow): void {
 export async function confirmQuitRunning(win: BrowserWindow | null, running: number): Promise<boolean> {
   if (running === 0) return true
   const { message, detail } = quitPrompt(running)
-  const ask = { type: 'warning' as const, message, detail, buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1 }
+  const ask = { type: 'warning' as const, message, detail, buttons: [t('Quit'), t('Cancel')], defaultId: 1, cancelId: 1 }
   const r = win && !win.isDestroyed() && win.isVisible() ? await dialog.showMessageBox(win, ask) : await dialog.showMessageBox(ask)
   return r.response === 0
 }

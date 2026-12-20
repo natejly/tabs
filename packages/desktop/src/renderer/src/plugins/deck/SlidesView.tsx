@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, errText, type SlidesDoc } from '../../api'
 import { slideBlocks } from '../../lib/slides'
 import { Skeleton } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 type Slide = SlidesDoc['slides'][number]
 
@@ -21,11 +22,11 @@ function SlideCard({ s, n }: { s: Slide; n: number }) {
     <article ref={ref} className="slide-card" aria-label={`Slide ${n}`}>
       <span className="slide-num tnum">{n}</span>
       {near && <>
-        <h3 className="slide-title">{s.title || <span className="hint">Untitled slide</span>}</h3>
+        <h3 className="slide-title">{s.title || <span className="hint">{t('Untitled slide')}</span>}</h3>
         {slideBlocks(s.text).map((b, i) => 'p' in b
           ? <p key={i}>{b.p}</p>
           : <table key={i} className="slide-table"><tbody>{b.table.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k}>{c}</td>)}</tr>)}</tbody></table>)}
-        {s.notes && <details className="slide-notes"><summary>Notes</summary><p className="pre-wrap">{s.notes}</p></details>}
+        {s.notes && <details className="slide-notes"><summary>{t('Notes')}</summary><p className="pre-wrap">{s.notes}</p></details>}
       </>}
     </article>
   )
@@ -53,10 +54,10 @@ export default function SlidesView({ path, thumb }: { path: string; thumb: { typ
   return (
     <div className="slides-view">
       {doc.warnings.map((w) => <div key={w} className="sheet-banner hint" role="status">{w[0]!.toUpperCase() + w.slice(1)}</div>)}
-      {doc.total > doc.slides.length && <div className="sheet-banner hint" role="status">Showing {doc.slides.length} of {doc.total} slides</div>}
+      {doc.total > doc.slides.length && <div className="sheet-banner hint" role="status">{t('Showing {length} of {total} slides', { length: doc.slides.length, total: doc.total })}</div>}
       <div className="slides-list">
-        {pic && <img className="slide-pic" src={pic} alt="First slide" />}
-        {doc.slides.length === 0 && <p className="hint">This presentation has no slides.</p>}
+        {pic && <img className="slide-pic" src={pic} alt={t('First slide')} />}
+        {doc.slides.length === 0 && <p className="hint">{t('This presentation has no slides.')}</p>}
         {doc.slides.map((s, i) => <SlideCard key={i} s={s} n={i + 1} />)}
       </div>
     </div>

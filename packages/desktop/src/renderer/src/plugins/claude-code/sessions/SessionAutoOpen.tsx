@@ -6,7 +6,7 @@ import { currentItem, openItem, stageGet } from '../../../lib/stage'
 import { codeviewSession } from '../../../lib/codeNote'
 import { pickAutoOpen, pickProactive, type Seen } from './autoOpen'
 import { proactiveOn } from './proactive'
-import { t } from '../../../../../shared/i18n'
+import { t, t as tl } from '../../../../../shared/i18n'
 
 /** Sessions whose tab this window already opened: a reload or replay must not pull the tab back. */
 const opened = new Set<string>()
@@ -34,7 +34,7 @@ export function SessionAutoOpen() {
       for (const s of pickAutoOpen(list, selectedId, opened, Date.now())) {
         const item = { type: 'code' as const, id: s.id, title: s.title }
         openTab(item, selectedId, { focus: false })
-        showToast(`Started ${s.title}`, { id: `code-started:${s.id}`, action: { label: t('Open'), run: () => openTab(item, selectedId) } })
+        showToast(`Started ${s.title}`, { id: `code-started:${s.id}`, action: { label: tl('Open'), run: () => openTab(item, selectedId) } })
       }
     }).catch(() => undefined)
     tick()

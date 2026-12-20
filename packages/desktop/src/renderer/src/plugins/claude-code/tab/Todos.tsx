@@ -5,7 +5,7 @@ import { Button } from '../../../ui'
 import { Collapse } from '../../../components/entries/Collapse'
 import { visible } from './clean'
 import { todoSummary, type Todo } from './model'
-import { t } from '../../../../../shared/i18n'
+import { t, t as tl } from '../../../../../shared/i18n'
 
 /** The engine's todo or plan progress as one compact line above the composer (T3's style) that opens into the checklist. Updates as the engine rewrites it. */
 export function Todos({ todos }: { todos: Todo[] }) {
@@ -25,7 +25,7 @@ export function Todos({ todos }: { todos: Todo[] }) {
             <li key={i} className={t.status}>
               <span className="ct-todo-box" aria-hidden="true">{t.status === 'completed' && <Icon name="check" size={10} />}</span>
               <span className="ct-todo-text">{visible(t.content)}</span>
-              <span className="sr-only">{t.status === 'completed' ? 'done' : t.status === 'in_progress' ? t('in progress') : t('to do')}</span>
+              <span className="sr-only">{t.status === 'completed' ? 'done' : t.status === 'in_progress' ? tl('in progress') : tl('to do')}</span>
             </li>
           ))}
         </ul>

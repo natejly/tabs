@@ -1,6 +1,7 @@
 import type { DesktopUpdateStatus, ProviderUpdateRow, ProviderUpdateState } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { localeTag } from '../../../shared/i18n'
 
 /** One line for the About page under "Check for updates". */
 export function updateLine(s: DesktopUpdateStatus | null): string {
@@ -13,7 +14,7 @@ export function updateLine(s: DesktopUpdateStatus | null): string {
     case 'ready': return `Tabs ${s.next ?? 'update'} is ready. Restart to install it.`
     case 'manual': return s.manual === 'unpackaged' ? 'This is a development build; it does not update itself.' : s.manual === 'track' ? 'This prerelease build has nothing newer on the Stable track yet.' : 'No update feed is set up for this copy. Get new builds from the releases page.'
     case 'error': return `Could not check: ${s.error ?? 'unknown error'}`
-    default: return s.checkedAt ? `Last checked ${new Date(s.checkedAt).toLocaleTimeString()}.` : 'Not checked yet.'
+    default: return s.checkedAt ? `Last checked ${new Date(s.checkedAt).toLocaleTimeString(localeTag())}.` : 'Not checked yet.'
   }
 }
 

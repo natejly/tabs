@@ -2,6 +2,7 @@ import { createElement, useEffect, useMemo, useState, type ReactNode } from 'rea
 import { api, errText } from '../../api'
 import { Skeleton } from '../../ui'
 import { FileBody } from './FileBody'
+import { t } from '../../../../shared/i18n'
 
 const TAGS = new Set('p h1 h2 h3 h4 h5 h6 strong em u s sub sup br ul ol li table thead tbody tr th td blockquote a img'.split(' '))
 const IMG = /^data:image\/(png|jpeg|gif|webp);base64,/
@@ -42,7 +43,7 @@ export default function DocxView({ path, text }: { path: string; text: string })
   if (!doc && !err) return <Skeleton lines={6} />
   if (err || !doc || doc.truncated || !doc.html) {
     return <>
-      <div className="sheet-banner hint" role="status">{err ? `Showing plain text (${err})` : 'This document is too large to lay out; showing plain text'}</div>
+      <div className="sheet-banner hint" role="status">{err ? `Showing plain text (${err})` : t('This document is too large to lay out; showing plain text')}</div>
       <FileBody text={text} markdown={false} />
     </>
   }
