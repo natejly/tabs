@@ -69,4 +69,10 @@
 .cd-headrow { display: flex; align-items: center; gap: var(--s-1); position: sticky; top: 0; z-index: 1; background: var(--surface); border-radius: var(--radius-md); }
 .cd-headrow > .cd-head.ui-btn { flex: 1; min-width: 0; width: auto; position: static; }
 .cd-hidden { display: flex; align-items: center; gap: var(--s-2); }
+
+/* Pull request review: the add-comment button sits in the line's gutter, threads and drafts hang under their line. */
+.cd-line { position: relative; }
+.cd-add { position: absolute; left: 0; top: 0; opacity: 0; min-height: 0; padding: 0 2px; }
+.cd-line:hover .cd-add, .cd-add:focus-visible { opacity: 1; }
+.cd-ext { white-space: normal; padding: var(--s-2) var(--s-3); border-block: 1px solid var(--border); background: var(--surface-2, var(--surface)); font-family: var(--font-sans, inherit); position: sticky; left: 0; max-width: 80ch; }
 .cd-img { padding: var(--s-2); max-height: 60vh; overflow: auto; }
