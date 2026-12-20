@@ -68,3 +68,8 @@ html.glass.hi-contrast .top-rail .bs-tab.on, html.glass.hi-contrast .ui-tab[aria
 @media (prefers-contrast: more) {
   html.glass .top-rail .bs-tab.on, html.glass .ui-tab[aria-selected='true'], html.glass .xl-tab.on { outline: 3px solid var(--text); outline-offset: -2px; }
 }
+/* the focus ring wins over the contrast outline on a focused selected tab */
+html.glass.hi-contrast .top-rail .bs-tab.on:focus-within:has(:focus-visible), html.glass.hi-contrast .ui-tab[aria-selected='true']:focus-visible, html.glass.hi-contrast .xl-tab.on:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
+@media (prefers-contrast: more) {
+  html.glass .top-rail .bs-tab.on:focus-within:has(:focus-visible), html.glass .ui-tab[aria-selected='true']:focus-visible, html.glass .xl-tab.on:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
+}

@@ -39,3 +39,8 @@ test('focus ring, Increase Contrast outline, and Reduce Transparency fallback ex
 test('glass off: the non-glass tab stylesheets carry no glass rules', () => {
   for (const f of ['components/toprail.css', 'components/browserstrip.css', 'ui/primitives.css']) assert.doesNotMatch(readFileSync(url(f), 'utf8'), /html\.glass/, f)
 })
+
+test('a focused selected tab shows the focus ring, not the contrast outline', () => {
+  for (const sel of ['hi-contrast .top-rail .bs-tab.on:focus-within:has(:focus-visible)', "hi-contrast .ui-tab[aria-selected='true']:focus-visible", 'hi-contrast .xl-tab.on:focus-visible']) assert.ok(rulesFor(sel).some((r) => /--focus-ring-color/.test(r.body)), sel)
+  assert.ok(rulesFor('.xl-tab.on:focus-visible').filter((r) => /--focus-ring-color/.test(r.body)).length >= 2, 'also under prefers-contrast: more')
+})
