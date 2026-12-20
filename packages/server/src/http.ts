@@ -261,6 +261,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (!a) throw new HttpError(404, 'No such agent')
     if (a.isMain) throw new HttpError(400, 'The main Bot cannot be deleted')
     ctx.loop.interrupt(id)
+    // Per-chat state (taint latch, loaded tools, request-time clears) of every session the Bot ran, read before the plugins drop its entries.
+    for (const sid of new Set([a.currentSessionId, ...(ctx.db.prepare('SELECT DISTINCT session_id s FROM entries WHERE agent_id=?').all(id) as { s: string }[]).map((r) => r.s)])) ctx.loop.forgetChat(id, sid)
     for (const r of ctx.scheduler.list(id)) ctx.scheduler.remove(r.id)
     for (const p of ctx.plugins.list()) {
       try { await p.onAgentDelete?.(ctx, id) } catch (e) { log.error('plugin', `[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
