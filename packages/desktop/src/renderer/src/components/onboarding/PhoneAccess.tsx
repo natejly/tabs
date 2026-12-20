@@ -80,7 +80,7 @@ export function PhoneAccess({ kind, onSkip, onNext, setting }: { kind: 'step' | 
 
   const addr = (showResult ? bind.tailnetIp ?? ip : ip) ?? ''
   const line = !ready ? 'Checking…'
-    : !installed ? <>{t('Tailscale is not installed. {link}', { link })}</>
+    : !installed ? <>{t('Tailscale is not installed.')} {link}</>
     : !ip && !addr ? 'No tailnet address.'
     : showResult && restart ? `${addr} · restart required`
     : showResult && reachable !== null ? `${addr} · reachable ${reachable ? 'yes' : 'no'}`

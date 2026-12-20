@@ -92,3 +92,6 @@ export function regexFilter(pattern: string, flags: string, items: string[]): st
   } catch { throw new Error('invalid pattern') }
 }
 export const regexTest = (pattern: string, flags: string, text: string): boolean => regexFilter(pattern, flags, [text]).length > 0
+
+/** Active routines one Bot may hold (routine tools, watches and coding-session schedules share it). */
+export const MAX_ACTIVE_ROUTINES = 50

@@ -9,7 +9,8 @@ import { itemFor, openItem } from '../lib/stage'
 import { formatRelative } from '../lib/format'
 import { useState } from 'react'
 import { useNow, Button } from '../ui'
-import { t, t as tl } from '../../../shared/i18n'
+import { t } from '../../../shared/i18n'
+import { t as tr } from '../../../shared/i18n'
 
 const STATE_WORD: Record<string, string> = { queued: 'Queued', running: 'Running', waiting: 'Needs you', idle: 'Idle', stopped: 'Stopped', failed: 'Failed', ended: 'Ended' }
 
@@ -53,10 +54,10 @@ export function CodingSessions({ agentId }: { agentId: string }) {
           <Button variant="ghost" className="pane-row grow" data-session={t.id} onClick={(e) => openItem(itemFor({ type: 'code', id: `task:${t.id}`, title: t.title }, agentId), e.metaKey || e.ctrlKey ? { beside: true } : {})}>
             <span className={`cs-dot ${t.status === 'running' ? 'running' : t.status === 'failed' ? 'failed' : 'ended'}`} aria-hidden="true" />
             <span className="grow truncate item-title" title={t.title}>{t.title}</span>
-            <span className="hint">{t.status === 'running' ? tl('Running') : t.status === 'done' ? tl('Ended') : t.status}</span>
+            <span className="hint">{t.status === 'running' ? tr('Running') : t.status === 'done' ? tr('Ended') : t.status}</span>
             <span className="hint">{formatRelative(t.startedAt, now)}</span>
           </Button>
-          {t.status === 'running' && <Button type="button" onClick={() => api.cancelTask(t.id).catch(setErr)} size="sm">{tl('Cancel')}</Button>}
+          {t.status === 'running' && <Button type="button" onClick={() => api.cancelTask(t.id).catch(setErr)} size="sm">{tr('Cancel')}</Button>}
         </div>
       </li>) })),
   ].sort((a, b) => Number(b.live) - Number(a.live) || b.at - a.at)

@@ -4,7 +4,7 @@ import { useApp } from '../../../context'
 import { openItem, stageGet } from '../../../lib/stage'
 import { tabKindOf, useTabMeta } from '../../../lib/tabKinds'
 import { openView } from './CodeSessionTab'
-import { openSubagentTab } from './subagentTab'
+import { openSubagentTab } from './subagentRef'
 import { surfaceRows, panelSurfaces, type SurfaceEnv } from './surfaces'
 import { t } from '../../../../../shared/i18n'
 

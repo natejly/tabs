@@ -51,6 +51,7 @@ import { hereMachineId } from './plugins/claude-code/FolderBrowser'
 import { showError, showToast, ToastLayer } from './lib/toast'
 import { ingestSnapShot } from './lib/snapShot'
 import { applyLive, chatKey } from './lib/chatCache'
+import { setUiPrefs } from './lib/uiPrefs'
 import { replacePreviews, setPreview } from './lib/previews'
 import { planEntryToast, planNoticeEvent, type ToastPlan } from './lib/chatToasts'
 import { t as tl } from '../../shared/i18n'
@@ -252,6 +253,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const settingsRef = useRef(settings)
   const patchRef = useRef<(patch: Partial<Settings>) => Promise<void>>(async () => {}) // the ⌘⌥⇧A mode cycle runs before patchSettings is defined
   settingsRef.current = settings
+  setUiPrefs(settings)
   setSearchTemplate(settings.searchTemplate) // the Custom search engine's address (shared/webUrl)
   const missed = useRef(false) // an event/refetch was skipped while patching; resync once the patches settle
   const patching = useRef(0) // in-flight patchSettings calls; a `settings` event or refetch landing meanwhile would clobber the optimistic state
@@ -318,7 +320,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const on = () => applyLook(settings)
     mq.addEventListener('change', on)
     return () => mq.removeEventListener('change', on)
-  }, [ready, settings.theme, settings.liquidGlass, settings.glassOpacity, settings.panelAnimation, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth, settings.htmlPreviewWidth, settings.separateFonts, settings.promptFontSize, settings.codeFontSize, settings.promptFontFamily, settings.codeFontFamily, settings.terminalFontFamily, settings.fontSmoothing, settings.codeWordWrap, settings.customThemes, settings.themeLight, settings.themeDark])
+  }, [ready, settings.theme, settings.liquidGlass, settings.glassOpacity, settings.contrast, settings.panelAnimation, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth, settings.htmlPreviewWidth, settings.separateFonts, settings.promptFontSize, settings.codeFontSize, settings.promptFontFamily, settings.codeFontFamily, settings.terminalFontFamily, settings.fontSmoothing, settings.codeWordWrap, settings.customThemes, settings.themeLight, settings.themeDark])
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings()
