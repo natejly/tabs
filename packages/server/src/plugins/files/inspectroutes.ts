@@ -26,19 +26,25 @@ const tries = new Map<string, number[]>()
 export function passwordLocked(key: string, now = Date.now()): void {
   if ((tries.get(key) ?? []).filter((t) => now - t < 60_000).length >= 10) throw new HttpError(429, 'Too many password attempts. Wait a minute and try again.')
 }
-/** Records one WRONG password (and refuses past the limit). Reads made with a password that already worked are never counted. */
-export function passwordAttempt(key: string, now = Date.now()): void {
+/** Reserves one password attempt (refused past the limit). Callers refund it with `refundAttempt` when the password turns out right. */
+export function passwordAttempt(key: string, now = Date.now()): number {
   passwordLocked(key, now)
   const recent = (tries.get(key) ?? []).filter((t) => now - t < 60_000)
   tries.set(key, [...recent, now])
   if (tries.size > 500) for (const [k, v] of tries) if (now - v[v.length - 1]! >= 60_000) tries.delete(k)
+  return now
+}
+function refundAttempt(key: string, stamp: number): void {
+  const v = tries.get(key) ?? []
+  const i = v.indexOf(stamp)
+  if (i >= 0) tries.set(key, [...v.slice(0, i), ...v.slice(i + 1)])
 }
 
-/** Runs `f` (a read that carries a password): refused while the file is locked out, and only a wrong password counts toward the limit. */
+/** Runs `f` (a read that carries a password). The attempt is reserved BEFORE the slow work, so parallel guesses cannot all pass the check; it is given back unless the password was wrong. */
 export async function guessing<T>(key: string, password: unknown, f: () => Promise<T>): Promise<T> {
   if (typeof password !== 'string') return f()
-  passwordLocked(key)
-  try { return await f() } catch (e) { if (e instanceof PasswordError && e.incorrect) passwordAttempt(key); throw e }
+  const stamp = passwordAttempt(key)
+  try { const r = await f(); refundAttempt(key, stamp); return r } catch (e) { if (!(e instanceof PasswordError && e.incorrect)) refundAttempt(key, stamp); throw e }
 }
 
 export function inspectRoutes(app: Hono, ctx: Ctx): void {

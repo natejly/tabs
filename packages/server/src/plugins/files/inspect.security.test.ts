@@ -153,4 +153,11 @@ describe('only wrong passwords count (sec-9-15)', () => {
     for (let i = 0; i < 10; i++) await assert.rejects(guessing('files/bad', 'nope', bad), PasswordError)
     await assert.rejects(guessing('files/bad', 'nope', ok), (e: { status?: number }) => e.status === 429)
   })
+  it('20 parallel wrong guesses: at most 10 reach the worker', async () => {
+    let ran = 0
+    const bad = async () => { ran++; await new Promise((r) => setTimeout(r, 20)); throw new PasswordError(true) }
+    const r = await Promise.allSettled(Array.from({ length: 20 }, () => guessing('files/burst', 'x', bad)))
+    assert.ok(ran <= 10, `${ran} reached the worker`)
+    assert.equal(r.filter((x) => x.status === 'rejected' && (x.reason as { status?: number }).status === 429).length, 20 - ran)
+  })
 })
