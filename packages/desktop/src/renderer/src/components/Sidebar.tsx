@@ -2,7 +2,12 @@ import { isFileRef } from '../lib/htmlPage'
 import { CREW_COLORS, MATE_COLORS, mateFor, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
 import { prefetchChat } from '../lib/chatCache'
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
-import { RAIL_MIN } from '../../../main/frame'
+import { RailResizer } from './RailResizer'
+import { hasFiles } from '../lib/drop'
+import { hasFolder, stashDrop } from '../lib/railDrop'
+import { FOOTER_LINKS, useFooterHidden, setFooterHidden, type FooterLinkId } from '../lib/railFooter'
+import { tabKindOf } from '../lib/tabKinds'
+import { openItem } from '../lib/stage'
 import { api, errText } from '../api'
 import { notifyError, useApp, type View } from '../context'
 import { emit, on } from '../lib/bus'
@@ -52,6 +57,7 @@ const FOOT: { view: View; label: string; icon: 'library' | 'gear' }[] = [
 type TileProps = {
   label: string; /** aria-description: label overrides the children's name, so state text goes here. */ description?: string; tip?: ReactNode; active?: boolean; className?: string; style?: CSSProperties; id?: string; list?: 'pins' | 'rail' | 'sites'; main?: boolean; shortcut?: string; /** Show Bot names: the name under the icon, inside the tile so the selected tint wraps both. */ caption?: string; /** Liquid Glass: the Messages-style row's text column. Ignored while the option is off. */ row?: { name: string; preview?: string; time?: string }
   onClick(): void; onContextMenu?(e: React.MouseEvent): void; onHover?(on: boolean): void; children: ReactNode
+  /** Files dropped from Finder on this row: open it and attach them to its composer. */ onFiles?(files: File[]): void
   drag?: { start(): void; end(): void; over(e: DragEvent, el: HTMLElement): void; drop(e: DragEvent, el: HTMLElement): void; mark?: string }
 }
 /** Marks a sidebar Bot/crew drag (rail tile or wide row). */
@@ -59,16 +65,21 @@ const startDrag = (e: DragEvent, id: string) => { e.dataTransfer.effectAllowed =
 /** The main Bot cannot be reordered: a drag source only (no reorder state, no drop target). */
 const MAIN_DRAG: NonNullable<TileProps['drag']> = { start() {}, end() {}, over() {}, drop() {} }
 /** Icon tile with a shared tooltip; optionally a drag source and drop target. */
-function Tile({ label, description, tip = label, active, className = '', style, id, list, main, shortcut, caption, row, onClick, onContextMenu, onHover, children, drag }: TileProps) {
+function Tile({ label, description, tip = label, active, className = '', style, id, list, main, shortcut, caption, row, onClick, onContextMenu, onHover, children, drag, onFiles }: TileProps) {
   const glass = useGlass()
+  const [fileOver, setFileOver] = useState(false)
   const asRow = glass && !!row
   const btn = (
       <button
         className={`${asRow ? 'rail-row' : 'rail-tile'} ${className}${caption && !asRow ? ' captioned' : ''}${active ? ' active' : ''}`} aria-label={label} aria-description={description} aria-current={active ? 'page' : undefined} style={style}
         data-nav-item="" data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
         onClick={onClick} onContextMenu={onContextMenu} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
+        data-filedrop={fileOver || undefined}
         draggable={!!drag} onDragStart={drag && ((e) => { startDrag(e, id ?? ''); drag.start() })}
-        onDragEnd={drag?.end} onDragOver={drag && ((e) => drag.over(e, e.currentTarget))} onDrop={drag && ((e) => drag.drop(e, e.currentTarget))}
+        onDragEnd={drag?.end}
+        onDragOver={(drag || onFiles) ? ((e) => { if (onFiles && hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setFileOver(true) } else drag?.over(e, e.currentTarget) }) : undefined}
+        onDragLeave={onFiles ? (() => setFileOver(false)) : undefined}
+        onDrop={(drag || onFiles) ? ((e) => { setFileOver(false); const fs = Array.from(e.dataTransfer.files); if (onFiles && hasFiles(e.dataTransfer) && fs.length && !hasFolder(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); onFiles(fs) } else drag?.drop(e, e.currentTarget) }) : undefined}
       >
         {asRow ? <>
           <span className="rail-row-av">{children}</span>
@@ -88,6 +99,7 @@ type Menu =
   | { kind: 'agent'; agent: Agent; x: number; y: number; confirm: boolean; del?: boolean }
   | { kind: 'crew'; crew: Crew; x: number; y: number; confirm: 'delete' | null; files?: number }
   | { kind: 'site'; pin: PinnedSite; x: number; y: number }
+  | { kind: 'footer'; id: FooterLinkId; x: number; y: number }
 
 /** Small inline popover to rename a crew, anchored to a rail tile. Saves on blur. */
 function NamePop({ anchor, label, initial, saveOnBlur, onSubmit, onDone }: {
@@ -273,12 +285,14 @@ export function Sidebar() {
     const last = glass ? mainPreview(threadsOf(a.id)) : null
     const hex = MATE_COLORS[mateFor(a.id, a.avatar, a.isMain).color]
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names ? a.name : undefined} row={{ name: a.name, preview: a.status === 'idle' ? (last?.text ?? a.role ?? '') : rowWords(st, a.status) ?? agentStatusLabel(a.status), time: railTime(last?.at ?? a.lastActiveAt, now) }} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}${entering.has(a.id) ? ' enter' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)}>
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names ? a.name : undefined} row={{ name: a.name, preview: a.status === 'idle' ? (last?.text ?? a.role ?? '') : rowWords(st, a.status) ?? agentStatusLabel(a.status), time: railTime(last?.at ?? a.lastActiveAt, now) }} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}${entering.has(a.id) ? ' enter' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)} onFiles={(fs) => dropOn(a.id, fs)}>
         <PluginPanels slot="rail-avatar" agentId={a.id} fallback={face(a)} />
         {bubble(railBubble(a, pending[a.id], (unread.has(a.id) || !!a.markedUnread) && !active), hex)}
       </Tile>
     )
   }
+  /** Files dropped on a Bot or crew row: open its chat and hand the files to its composer. */
+  const dropOn = (id: string, files: File[]) => { stashDrop(id, files); setView('chat'); select(id); setTimeout(() => emit('attach-files', id), 60) }
   const siteCtx = (p: PinnedSite) => (e: React.MouseEvent) => { e.preventDefault(); setMenu({ kind: 'site', pin: p, x: e.clientX, y: e.clientY }) }
   const siteDrag = (p: PinnedSite): TileProps['drag'] => ({
     start: () => { setTimeout(() => setPinDrag(p.id)) },
@@ -320,7 +334,7 @@ export function Sidebar() {
     const active = view === 'chat' && selectedId === c.id
     return (
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
-        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} row={{ name: c.name, preview: `${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`, time: '' }} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)}>
+        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} row={{ name: c.name, preview: `${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`, time: '' }} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)} onFiles={(fs) => dropOn(c.id, fs)}>
           <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={glass ? 38 : RAIL_FOLDER_AV} /></span>
           {bubble(unread.has(c.id) && !active ? 'dot' : null, 'var(--accent)')} {/* --sec can be near the dark rail ground; the accent reads in both themes */}
         </Tile>
@@ -475,9 +489,18 @@ export function Sidebar() {
   const navBtn = (n: (typeof FOOT)[number]) => (
     <Tile key={n.label} shortcut={n.view === 'settings' ? 'settings' : n.view === 'library' ? 'files' : undefined} label={n.label} active={view === n.view} row={{ name: n.label }} className="rail-nav-row" onClick={() => setView(n.view)}><DuoIcon name={n.icon} /></Tile>
   )
+  const footerHidden = useFooterHidden()
+  const footerAll: { id: FooterLinkId; label: string; icon: 'pr' | 'issue' | 'usage'; open(): void }[] = [
+    { id: 'prs', label: 'Pull requests', icon: 'pr', open: () => { const id = ownerId; if (!id) return; setView('chat'); select(id); setTimeout(() => openItem({ kind: 'pulls', ref: 'all', botId: id, title: 'Pull requests' }, { beside: true }), 60) } },
+    // Issues is its own package (P79): the link shows once that page registers its tab kind.
+    ...(tabKindOf('issues') ? [{ id: 'issues' as const, label: 'Issues', icon: 'issue' as const, open: () => { const id = ownerId; if (!id) return; setView('chat'); select(id); setTimeout(() => openItem({ kind: 'issues', ref: 'all', botId: id, title: 'Issues' }, { beside: true }), 60) } }] : []),
+    { id: 'usage', label: 'Usage', icon: 'usage', open: () => navigate('usage') },
+  ]
+  const footer = footerAll.filter((l) => !footerHidden.includes(l.id))
   const shownPins = model.pinned.length > 0 || !!dragId
   return (
-    <nav className="rail" aria-label="Main" style={glass ? undefined : { width: RAIL_MIN }} {...sidebarFolderDrop({ botId: selectedId ?? agents[0]?.id, open: (b) => { select(b); navigate('chat') }, say })}>
+    <nav className="rail" aria-label="Main" {...sidebarFolderDrop({ botId: selectedId ?? agents[0]?.id, open: (b) => { select(b); navigate('chat') }, say })}>
+      <RailResizer />
       {glass && (
         <div className="rail-glass-head">
           <button className="g-round lg rail-new" aria-label="New Bot" title="New Bot" onClick={() => setEditor({})}><Icon name="plus" size={16} /></button>
@@ -529,9 +552,12 @@ export function Sidebar() {
         {navBtn(FOOT[0]!)}
         {!glass && <Tile id="more" shortcut="new" label="Search" tip={`Search · ${kbd}`} onClick={() => emit('omnibox')}><DuoIcon name="search" /></Tile>}
         {navBtn(FOOT[1]!)}
+        {footer.map((l) => (
+          <Tile key={l.id} label={l.label} active={false} row={{ name: l.label }} className="rail-nav-row" onClick={l.open} onContextMenu={(e) => { e.preventDefault(); setMenu({ kind: 'footer', id: l.id, x: e.clientX, y: e.clientY }) }}><DuoIcon name={l.icon} /></Tile>
+        ))}
         <PluginPanels slot="rail-nav" />
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : menu.kind === 'site' ? siteMenu(menu) : crewMenu(menu)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : menu.kind === 'site' ? siteMenu(menu) : menu.kind === 'footer' ? [{ label: `Hide ${FOOTER_LINKS.find((l) => l.id === menu.id)?.label ?? 'link'}`, icon: 'x', onSelect: () => setFooterHidden(menu.id, true) }] : crewMenu(menu)} />}
       {renamingCrew && (
         <NamePop anchor={renamingCrew.id} label="Crew name" initial={renamingCrew.name} saveOnBlur onDone={() => setRenaming(null)}
           onSubmit={(n) => { void api.updateCrew(renamingCrew.id, { name: n }).catch(notifyError) }} />

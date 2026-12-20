@@ -32,6 +32,7 @@ import { ShortcutsPage } from './SettingsShortcuts'
 import { AboutPage } from './SettingsAbout'
 import { LabsPage } from './SettingsLabs'
 import { RecentErrors } from './RecentErrors'
+import { FOOTER_LINKS, setFooterHidden, useFooterHidden } from '../lib/railFooter'
 import { HealthPage } from './Health'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { MemoryTuning } from '../plugins/memory/SettingsMemory'
@@ -206,6 +207,12 @@ function Appearance({ save }: { save: Save }) {
           <span className="g-opacity"><input type="range" min={40} max={100} step={5} value={settings.glassOpacity ?? 80} aria-label="Glass opacity" onChange={(e) => void save({ glassOpacity: Number(e.target.value) })} /><span aria-hidden>{settings.glassOpacity ?? 80}</span></span>
         </SettingRow>
       )}
+      <SettingRow setting="appearance.panel-animation" label="Panel animations" desc="How long the sidebar and tabs take to slide in and out, in milliseconds. 0 turns them off. Reduce Motion in System Settings always wins.">
+        <span className="g-opacity"><input type="range" min={0} max={400} step={50} value={settings.panelAnimation ?? 200} aria-label="Panel animations" onChange={(e) => void save({ panelAnimation: Number(e.target.value) })} /><span aria-hidden>{settings.panelAnimation ?? 200} ms</span></span>
+      </SettingRow>
+      <SettingRow setting="appearance.sidebar-links" label="Sidebar links" desc="Shortcuts at the foot of the sidebar. Settings always stays. Kept per computer.">
+        <SidebarLinkSwitches />
+      </SettingRow>
       <SettingRow setting="appearance.panel-side" label="Panel side" desc="Where the ⌘I tabs sit: on the left of the chat, or on the right.">
         <Segmented label="Panel side" value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} onChange={(v) => void save({ stageSide: v })} />
       </SettingRow>
@@ -414,5 +421,15 @@ function DashboardStyle({ save }: { save: Save }) {
         )}
       </SettingRow>
     </>
+  )
+}
+
+/** Per-computer switches for the sidebar's footer links (Pull requests, Issues, Usage). Settings itself always stays. */
+function SidebarLinkSwitches() {
+  const hidden = useFooterHidden()
+  return (
+    <span className="sidebar-links">
+      {FOOTER_LINKS.map((l) => <Switch key={l.id} checked={!hidden.includes(l.id)} label={l.label} showLabel onChange={(v) => setFooterHidden(l.id, !v)} />)}
+    </span>
   )
 }
