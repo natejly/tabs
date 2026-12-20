@@ -2,6 +2,7 @@ import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalT
 import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
+import { onPastedKey } from '../../lib/secretPaste'
 import { coordFromDetail, markerPercent } from '../../plugins/computer/screen'
 import { revealCard } from '../../lib/transcriptScroll'
 import { emit } from '../../lib/bus'
@@ -164,6 +165,7 @@ function RequestForm({ approval, request, busy, setBusy, setErr, dev }: { approv
   const [sites, setSites] = useState(request.sites.join(', '))
   const [tools, setTools] = useState(new Set(request.tools))
   useEffect(() => () => { setValue(''); setFv({}) }, [])
+  useEffect(() => (defs ? undefined : onPastedKey((v) => { setValue(v); return true })), [defs]) // a lone pasted key in the composer lands here
   const save = async () => {
     setBusy(true); setErr(null)
     let ok = false
