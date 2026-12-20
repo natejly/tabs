@@ -12,6 +12,7 @@ import { moreEntries, rowsForMore } from './plugins'
 import { useDesktopPlugins } from './useDesktopPlugins'
 import { BOT_TEMPLATES } from './templates'
 import { openAppNext } from './tour'
+import { requestWorkflows } from './workflowsNav'
 import { shortcutLabel } from './shortcuts'
 import { useWebProfiles } from './webProfiles'
 import { popOutFront } from './popFront'
@@ -79,6 +80,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     add('layout-full', 'Layout: Full', 'layout:full', { keywords: 'fullscreen expand stage tabs panel', shortcut: `${MOD}O` })
     add('panel-side', 'Switch panel side', 'panel-side', { keywords: 'stage left right move swap layout' })
     if (window.desktop.listBackends) add(SWITCH_BACKEND.id, SWITCH_BACKEND.label, SWITCH_BACKEND.run, { keywords: SWITCH_BACKEND.keywords })
+    if (settings.workflowsEnabled === true) add('open-workflows', 'Open workflows', 'open-workflows', { keywords: 'durable runs needs you definitions labs automation' })
     add('shortcuts', 'Keyboard shortcuts', 'shortcuts', { shortcut: '?' })
     for (const t of BOT_TEMPLATES) add(`tpl-${t.id}`, `Template: ${t.label}`, `template:${t.id}`, { create: true, keywords: 'template new bot' })
     for (const a of plug) add(`plug-${a.id}`, a.label, `plugin:${a.id}`, { ...(a.detail ? { detail: a.detail } : {}), ...(a.keywords ? { keywords: a.keywords } : {}), ...(a.drill ? { drill: a.drill } : {}) })
@@ -94,7 +96,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     // Archived or hidden Bots come back when picked, but only once the query names them.
     if (textQ) for (const a of agents.filter((x) => x.archived || x.hidden)) add(`restore-${a.id}`, a.name, `restore:${a.id}`, { detail: a.archived ? 'Archived' : 'Hidden' })
     return out
-  }, [open, resumeSetup, pluginRows, plug, plugins.enabled, plugins.more, selected, routines, crews.crews, agents, halted, devMode, textQ, webProfiles])
+  }, [open, resumeSetup, pluginRows, plug, plugins.enabled, plugins.more, selected, routines, crews.crews, agents, halted, devMode, textQ, webProfiles, settings.workflowsEnabled])
   const run = (c: OCommand) => {
     const cmd = c.run
     const anyBot = selected ?? agents.find((a) => !a.archived)
@@ -128,6 +130,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     else if (cmd === 'panel-side') void patchSettings({ stageSide: settings.stageSide === 'left' ? 'right' : 'left' }).catch(notifyError).finally(() => setTimeout(() => emit('focus-composer'), 60)) // the palette closes onto nothing: put focus back in the chat // same setter as Settings > Panel side; unset means right
     else if (cmd.startsWith('layout:')) setLayout(cmd.slice(7) as Layout)
     else if (cmd.startsWith('code-finder:')) setTimeout(() => emit('code:finder', { mode: cmd.slice(12) }), 0) // after the palette has closed
+    else if (cmd === 'open-workflows') { requestWorkflows(); navigate('settings:labs') }
     else if (cmd === 'shortcuts') emit('cheatsheet')
     else if (cmd === 'toggle-rail') toggleRail(true)
     else if (cmd.startsWith('template:')) {
