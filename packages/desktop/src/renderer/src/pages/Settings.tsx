@@ -13,6 +13,7 @@ import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
 import { ErrorBanner, Sec, type Save, type SettingsBlock } from './common'
 import { SettingRow } from './settingRow'
+import { HiddenSkills } from '../components/HiddenSkills'
 import { LimitsPage, LocalModels, ModelDefaults, ModelEngines, ModelsAdvanced, ProvidersSec, BackendsSection } from './SettingsAdvanced'
 import { CapabilityEngines, EnginesPage } from './SettingsEngines'
 import { AppViewBlock } from '../components/apps/AppViewBlock'
@@ -258,11 +259,17 @@ function ChatSettings({ save }: { save: Save }) {
       <SettingRow setting="chat.follow-up" label="Follow-ups while a reply runs" desc="Steer hands a message you send to the running turn at its next step. Queue waits for the turn to finish. Applies to Enter; the buttons next to Send always say what they do.">
         <Segmented<string> label="Follow-ups while a reply runs" value={settings.followUpDefault ?? 'steer'} options={[{ value: 'steer', label: 'Steer' }, { value: 'queue', label: 'Queue' }]} onChange={(v) => void save({ followUpDefault: v as SettingsT['followUpDefault'] })} />
       </SettingRow>
+      <SettingRow setting="chat.subagent-click" label="Opening subagents" desc="Clicking a subagent in a coding session opens its timeline as a tab beside the session, or expands it in place. ⌘/Ctrl-click or middle-click does the other.">
+        <Segmented<string> label="Opening subagents" value={settings.subagentClick ?? 'tab'} options={[{ value: 'tab', label: 'In a tab' }, { value: 'main', label: 'In place' }]} onChange={(v) => void save({ subagentClick: v as SettingsT['subagentClick'] })} />
+      </SettingRow>
       <SettingRow setting="chat.resize-images" label="Resize images" desc="Shrink attached images to 2000 px on the long edge. Off keeps the originals, up to 10 MB each.">
         <Switch checked={settings.resizeImages !== false} label="Resize images" onChange={(v) => void save({ resizeImages: v })} />
       </SettingRow>
       <SettingRow setting="chat.slash-skills" label="Skills in the slash menu" desc="Type / to see the Bot's installed skills next to the commands. Picking one writes a line asking the Bot to use it.">
         <Switch checked={settings.slashSkills !== false} label="Skills in the slash menu" onChange={(v) => void save({ slashSkills: v })} />
+      </SettingRow>
+      <SettingRow setting="chat.hidden-skills" label="Hidden skills" desc="Kept out of the $ and / menus, and hidden from Claude Code, Codex and your Bots. Remove a name to show the skill again.">
+        <HiddenSkills hidden={settings.disabledSkills ?? []} save={(next) => void save({ disabledSkills: next })} />
       </SettingRow>
       <SettingRow setting="chat.open-last-message" label="Open chats at your last message" desc="A chat opens with your last message at the top instead of at the newest reply.">
         <Switch checked={settings.openAtLastMessage === true} label="Open chats at your last message" onChange={(v) => void save({ openAtLastMessage: v })} />

@@ -48,6 +48,7 @@ import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { resumeAtOptions } from './rewind.js'
 import { placeholderTitle, nameSession } from './autotitle.js'
+import { branchPlan } from './branchname.js'
 import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { phaseOf } from './phase.js'
 import { addEvent, codeBus, config, env as clock, staleMs, events, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
@@ -356,7 +357,8 @@ export function assertSafe(o: Options, bypass = false): void {
   if (o.settings && typeof o.settings === 'object' && settingsGrantBypass(o.settings)) throw new Error('settings may not turn on bypassPermissions or auto mode')
 }
 /** Tabs's fixed deny list plus the owner's own (Settings), on both paths. */
-export const denyRules = (ctx: Ctx): string[] => [...DENY_RULES, ...(config(ctx).denyRules ?? [])]
+/** `disabledSkills` (Settings > Chat) also hides each skill from the agent: Claude Code's own `Skill(name)` deny rule. */
+export const denyRules = (ctx: Ctx): string[] => [...DENY_RULES, ...(config(ctx).denyRules ?? []), ...(ctx.settings.get().disabledSkills ?? []).map((n) => `Skill(${n})`)]
 /** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named. Claude Code uses the CLI login only. */
 /** `env -i` drops the TERM tmux sets, and the app has no locale when launched from Finder: without these the TUI renders plain, colorless and without box drawing. */
 export function ttyEnv(e: Record<string, string | undefined>): Record<string, string | undefined> {
@@ -1708,7 +1710,8 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     } else if (repo && wt === 'new') {
       // From the freshly fetched remote base, never the checkout's HEAD; a failed fetch (offline) is recorded as stale, not hidden.
       const rb = await resolveBase(repo.path, repo.base)
-      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title, config(ctx).branchPrefix), o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)) }, false, id)
+      const plan = o.branch?.trim() ? undefined : await branchPlan(ctx, o.agentId, o.prompt, title, config(ctx))
+      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(plan!.title, plan!.prefix), o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)) }, false, id)
       cwd = made.path
       branch = made.branch
       madeWt = made.path
