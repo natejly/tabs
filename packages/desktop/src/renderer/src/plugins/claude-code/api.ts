@@ -1,4 +1,4 @@
-import type { CodeCleanupReport, CodeLayoutView, CodeSetupView, EngineLaunch, LaunchEngine } from '@boathouse/protocol'
+import type { CodeCleanupReport, CodeLayoutView, CodeProjectRepos, CodeScanCandidate, CodeSessionRepo, CodeSessionRepos, CodeSetupView, EngineLaunch, LaunchEngine } from '@boathouse/protocol'
 import type { CodeEngineId, CodeProjectDefaults, ProjectRow, CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
@@ -37,6 +37,13 @@ export const codeApi = {
   putProjectDefaults: (repo: string, d: CodeProjectDefaults) => req<ProjectDefaultsView>('PUT', `${B}/repos/${encodeURIComponent(repo)}/defaults`, d),
   putEnvDefaults: (d: { model?: string; fallbackModel?: string; workspace?: 'new' | 'current' | '' }) => req<ProjectDefaultsView>('PUT', `${B}/project-defaults/env`, d),
   /** What a project file's worktreeLayout asks and whether its exact commands are approved (owner only). */
+  /** Multi-repository projects: what a project covers, tracked folders, and a session's own repositories. */
+  repositories: (repo: string) => req<CodeProjectRepos>('GET', `${B}/repos/${encodeURIComponent(repo)}/repositories`),
+  scanFolders: (repo: string, path: string) => req<{ candidates: CodeScanCandidate[] }>('POST', `${B}/repos/${encodeURIComponent(repo)}/folders/scan`, { path }),
+  trackFolders: (repo: string, paths: string[]) => req<CodeProjectRepos>('POST', `${B}/repos/${encodeURIComponent(repo)}/folders`, { paths }),
+  untrackFolder: (repo: string, path: string) => req<CodeProjectRepos>('DELETE', `${B}/repos/${encodeURIComponent(repo)}/folders`, { path }),
+  sessionRepos: (id: string) => req<CodeSessionRepos>('GET', `${B}/sessions/${encodeURIComponent(id)}/repos`),
+  addSessionRepo: (id: string, path: string) => req<{ repos: CodeSessionRepo[] }>('POST', `${B}/sessions/${encodeURIComponent(id)}/repos`, { path }),
   layout: (repo: string) => req<CodeLayoutView>('GET', `${B}/repos/${encodeURIComponent(repo)}/layout`),
   approveLayout: (repo: string, cmds: { create?: string; remove?: string }) => req<CodeLayoutView>('POST', `${B}/repos/${encodeURIComponent(repo)}/layout/approve`, cmds),
   revokeLayout: (repo: string) => req<CodeLayoutView>('DELETE', `${B}/repos/${encodeURIComponent(repo)}/layout/approve`),

@@ -104,6 +104,8 @@ const CLASS: Record<string, Class> = {
   'PUT /api/apps/notify': 'owner',
   'PUT /api/bind': 'owner',
   'POST /api/boathouse-browser/:id/control': 'owner',
+  'POST /api/boathouse-browser/setup': 'owner', // download Chromium on the server computer (tabs browser setup)
+  'POST /api/boathouse-browser/:id/chooser': 'mixed', // a file for a streamed tab's file chooser: the owner, or a paired phone while both phone switches are on (P77)
   'POST /api/boathouse-browser/logins/copy': 'owner', // copy logins from the owner's computer to Bots (the app posts on the owner's click)
   'POST /api/boathouse-browser/logins/sign-out-all': 'owner',
   'DELETE /api/boathouse-browser/:id/copied/:site': 'owner', // sign a Bot out of a copied login
@@ -583,7 +585,7 @@ test('device-OK routes stay open: routines, files, memories, crews, approvals de
 const WS: Record<string, 'owner' | 'view-only' | 'device'> = {
   '^\\/api\\/agents\\/([^/]+)\\/display\\/ws$': 'view-only', // RfbClientFilter lets input through only for the owner (display.ts canType)
   '^\\/api\\/coding\\/terminals\\/([^/]+)\\/ws$': 'view-only', // termroutes.ts: principal.kind === 'owner' drives; iOS Terminal.swift:135 watches
-  '^\\/api\\/claude-code\\/sessions\\/([^/]+)\\/shells\\/([^/]+)\\/ws$': 'owner', // viewroutes.ts: refused for any non-owner principal, a phone cannot watch
+  '^\\/api\\/claude-code\\/sessions\\/([^/]+)\\/shells\\/([^/]+)\\/ws$': 'view-only', // viewroutes.ts: a non-owner is refused unless the owner turned on "Share terminals with a paired phone" (watch only; typing needs a second switch, sharedterm.ts)
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/ws$': 'owner',
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/peek$': 'owner',
   '^\\/api\\/boathouse-browser\\/relay$': 'owner',
@@ -607,6 +609,7 @@ const MIXED_PROOF: Record<string, string> = {
   'PUT /api/apps/imessage/recipients/:id': 'plugins/imessage/ownerwrites.test.ts', 'PATCH /api/apps/google/accounts/:id': 'plugins/imessage/ownerwrites.test.ts',
   'POST /api/claude-code/sessions/:id/send': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'POST /api/claude-code/sessions/:id/interrupt': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/send-held': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/model': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/steer': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/queued/:seq': 'plugins/claude-code ownerOrPhone (P05a): a non-phone device is refused', 'POST /api/claude-code/sessions/:id/bots': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'DELETE /api/claude-code/sessions/:id/bots/:botId': 'plugins/claude-code ownerOrPhone: a non-phone device is refused',
   'POST /api/claude-code/sessions/:id/attachments': 'plugins/claude-code/attachroutes.test.ts (phone: same caps; side-panel device 403)', 'DELETE /api/claude-code/sessions/:id/attachments/:aid': 'plugins/claude-code/attachroutes.test.ts', 'PUT /api/claude-code/sessions/:id/goal': 'plugins/claude-code/attachroutes.test.ts (side-panel device 403)',
+  'POST /api/boathouse-browser/:id/chooser': 'plugins/boathouse-browser/stream.test.ts (phone: watch and drive switches; other devices refused)',
   'POST /api/widgets/:entryId/action': 'ownergate.test.ts (widget action ownerOnly)', 'DELETE /api/devices/:id': 'plugins/devices (notPhone, home machine refused)',
 }
 test('every mixed route names its proof', () => {

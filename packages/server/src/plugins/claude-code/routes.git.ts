@@ -1,4 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import fs from 'node:fs'
 import { SCRATCH_WHY, type CodeForge, type CodeResult, type CodeShip } from '@boathouse/protocol'
 import type { Hono } from 'hono'
@@ -101,7 +102,10 @@ export interface CodeGitView {
   next: 'commit' | 'push' | 'pr' | 'view' | null
 }
 
-const cur = (ctx: Ctx, id: string): Rec | undefined => liveRec(ctx, id) ?? sessions(ctx).get(id)
+/** A multi-repository session's other repositories (repogit.ts) run these same actions on a stand-in record: `cur` returns it, a measurement is kept on that repository and a new branch is theirs, never the session's. */
+export const gitScope = new AsyncLocalStorage<{ id: string; rec: () => Rec | undefined; keep: (r: CodeResult) => void; branch: (b: string) => void; refresh: () => Promise<void> }>()
+const cur = (ctx: Ctx, id: string): Rec | undefined => { const sc = gitScope.getStore(); return sc && sc.id === id ? sc.rec() : liveRec(ctx, id) ?? sessions(ctx).get(id) }
+const refresh = (ctx: Ctx, id: string): Promise<void> => { const sc = gitScope.getStore(); return sc && sc.id === id ? sc.refresh() : refreshPr(ctx, id) }
 const busy = new Set<string>()
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
 /** One git action at a time per folder (two sessions can share one). */
@@ -217,6 +221,8 @@ async function remeasure(ctx: Ctx, id: string, ship: CodeShip, o: { noPr: boolea
   const keep = c.result?.message
   const r = await gather({ cwd: c.cwd, branch: c.branch, ship, prev: c.result, now: clock.now(), fallbackBase: repoOf(ctx, c.repoId)?.base, noPr: o.noPr, ...(o.message !== undefined ? { message: o.message } : {}) })
   if (o.message !== undefined) { if (keep === undefined) delete r.message; else r.message = keep } // the CLI's output is a claim to check, not the worker's final message
+  const sc = gitScope.getStore()
+  if (sc && sc.id === id) { sc.keep(r); return r }
   const d = cur(ctx, id)! // the record may have moved during the awaits
   d.result = r
   save(ctx, d, true)
@@ -332,7 +338,7 @@ export async function doPush(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, w
 export async function doPr(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, b: { title: string; body?: string; draft?: boolean }, who: string): Promise<string> {
       const kind = ship.forge ?? repoOf(ctx, s.repoId)?.forge
       const f = forgeOf(kind)
-      await refreshPr(ctx, s.id).catch(() => {}) // one that already exists (opened outside the tab) is a fact, not something to create twice
+      await refresh(ctx, s.id).catch(() => {}) // one that already exists (opened outside the tab) is a fact, not something to create twice
       const have = cur(ctx, s.id)?.result?.pr
       if (have?.state === 'open') throw new HttpError(409, `${f.noun[0]!.toUpperCase()}${f.noun.slice(1)} #${have.number} is already open: ${have.url}`)
       const base = baseName(ship.base ?? s.ship?.base)
@@ -348,8 +354,8 @@ export async function doPr(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, b: 
       return `${who} ran the ${f.noun} command, but Tabs could not confirm it: ${r.prNote ?? 'the forge was not reachable'}${r.claimedPrUrl ? ` (it printed ${r.claimedPrUrl})` : ''}`
 }
 
-export function gitRoutes(app: Hono, ctx: Ctx): void {
-  const B = '/api/claude-code/sessions/:id/git'
+/** `B` is where the routes live: the session's own, or one repository of its task folder (repogit.ts wraps the second in a gitScope). */
+export function gitRoutes(app: Hono, ctx: Ctx, B = '/api/claude-code/sessions/:id/git'): void {
   const own = (id: string): Rec => {
     const s = cur(ctx, id)
     if (!s) throw new HttpError(404, 'No such session')
@@ -374,8 +380,8 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
   // State for the split button. `?pr=1` also asks the forge about the PR first (a network call, so only on open and after an action).
   app.get(`${B}`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const s = own(c.req.param('id'))
-    if (c.req.query('pr') === '1') await refreshPr(ctx, s.id).catch(() => {})
+    const s = own(c.req.param('id')!)
+    if (c.req.query('pr') === '1') await refresh(ctx, s.id).catch(() => {})
     if (c.req.query('fetch') === '1' && fs.existsSync(s.cwd) && s.branch && !busy.has(real(s.cwd))) await og(s.cwd, ['fetch', 'origin', s.branch], { timeout: 8000 }).catch(() => {}) // so "behind" is current; offline just keeps the last fetch
     return c.json((await gitView(ctx, own(s.id))).view)
   })
@@ -383,7 +389,7 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
   app.post(`${B}/message`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Message, true)
-    const s = own(c.req.param('id'))
+    const s = own(c.req.param('id')!)
     const { view } = await gitView(ctx, s, { newBranch: true }) // a protected branch can still get a message for the new branch
     if (view.can.commit) throw new HttpError(409, view.can.commit)
     return c.json(await suggestMessage(ctx, s, view, b.paths))
@@ -391,18 +397,18 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
   // A suggested PR title and description (background model; the repo's PR template filled in when it has one). Owner only, on the press of "Write with AI"; nothing is opened here.
   app.post(`${B}/pr-text`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const s = own(c.req.param('id'))
+    const s = own(c.req.param('id')!)
     const { view } = await gitView(ctx, s)
     return c.json(await suggestPr(ctx, s, view))
   })
   // The running action's phase, hook and last output line, polled by the sheet; and Cancel, which kills the git child (commits already made stay).
-  app.get(`${B}/progress`, (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(progOf(own(c.req.param('id')).id)) })
-  app.post(`${B}/cancel`, (c) => { const no = denyNonOwner(c); if (no) return no; return c.json({ cancelled: cancelProg(own(c.req.param('id')).id) }) })
+  app.get(`${B}/progress`, (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(progOf(own(c.req.param('id')!).id)) })
+  app.post(`${B}/cancel`, (c) => { const no = denyNonOwner(c); if (no) return no; return c.json({ cancelled: cancelProg(own(c.req.param('id')!).id) }) })
   // A model-chosen name for a new branch (semantic prefix when the setting asks for it). Owner only; nothing is created here.
   app.post(`${B}/branch-name`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Named, true)
-    const s = own(c.req.param('id'))
+    const s = own(c.req.param('id')!)
     const cfg = config(ctx)
     const plan = await branchPlan(ctx, s.agentId, b.message || s.title, s.title, { ...cfg, branchNaming: cfg.branchNaming ?? 'semantic' }) // a new branch is semantic unless the owner asked for custom words
     return c.json({ name: defaultBranch(plan.title, plan.prefix) })
@@ -410,9 +416,9 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
   app.post(`${B}/commit`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Commit)
-    return act(c, own(c.req.param('id')), 'commit', async (v0, ship, files, prog) => {
+    return act(c, own(c.req.param('id')!), 'commit', async (v0, ship, files, prog) => {
       let v = v0
-      const s = own(c.req.param('id'))
+      const s = own(c.req.param('id')!)
       const sameSet = (x: string[], y: string[]) => x.length === y.length && [...x].sort().every((p, i) => p === [...y].sort()[i])
       if (!sameSet(files.map((f) => f.path), b.seen)) throw new HttpError(409, 'The files changed since the dialog opened. Review the list again.')
       const picked = files.filter((f) => b.paths.includes(f.path))
@@ -421,8 +427,9 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
       if (b.newBranch) {
         if (await og(s.cwd, ['rev-parse', '-q', '--verify', `refs/heads/${b.newBranch}`]).then(() => true, () => false)) throw new HttpError(409, `A branch named ${b.newBranch} already exists. Pick another name.`)
         try { await og(s.cwd, ['switch', '-c', b.newBranch], { hooks: v.hooks }) } catch (e) { throw new HttpError(409, `The branch was not created: ${why(e)}`) }
-        const rec = cur(ctx, s.id)!
-        rec.branch = b.newBranch; save(ctx, rec, true) // the session follows: Push and Open PR now work on the new branch
+        const sc = gitScope.getStore()
+        if (sc && sc.id === s.id) sc.branch(b.newBranch)
+        else { const rec = cur(ctx, s.id)!; rec.branch = b.newBranch; save(ctx, rec, true) } // the session follows: Push and Open PR now work on the new branch
         v = { ...v, branch: b.newBranch }
       }
       return doCommit(ctx, s, v, ship, picked, b.message, 'Owner', prog)
@@ -430,16 +437,16 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
   })
   app.post(`${B}/push`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    return act(c, own(c.req.param('id')), 'push', async (v, ship, _f, prog) => {
-      const s = own(c.req.param('id'))
+    return act(c, own(c.req.param('id')!), 'push', async (v, ship, _f, prog) => {
+      const s = own(c.req.param('id')!)
       return doPush(ctx, s, v, ship, 'Owner', prog)
     })
   })
   app.post(`${B}/pr`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Pr)
-    return act(c, own(c.req.param('id')), 'pr', async (v, ship) => {
-      const s = own(c.req.param('id'))
+    return act(c, own(c.req.param('id')!), 'pr', async (v, ship) => {
+      const s = own(c.req.param('id')!)
       return doPr(ctx, s, v, ship, b, 'Owner')
     })
   })
