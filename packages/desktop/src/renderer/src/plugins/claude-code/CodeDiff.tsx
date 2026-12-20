@@ -21,6 +21,8 @@ import { covers, useMarks } from './tab/reviewComments'
 import { codeApi, type UndoPlan } from './api'
 import './diff.css'
 import { buildTree, diffSummary, firstChangedLine, isTestFile, matchLines, parsePatch, patchHash, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
+import { codeWrapDefault } from '../../lib/codeWrap'
+import { clock } from '../../lib/timeFormat'
 
 type Parsed = ReturnType<typeof parsePatch>
 type Layout = 'stacked' | 'split'
@@ -248,7 +250,7 @@ function View({ sid, load, k, live, empty, hideTests, setHideTests, layoutDef, s
   return <Marks sid={sid}><Files sid={sid} data={data} empty={empty} hideTests={hideTests} setHideTests={setHideTests} layoutDef={layoutDef} session={session} goto={goto} loadFile={async (path) => (await load(path)).files[0]} /></Marks>
 }
 
-const when = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const when = (ms: number) => clock(ms)
 
 type Opt = { value: string; label: string }
 /** A Select, or a searchable Combobox from 9 options up. */
@@ -370,7 +372,7 @@ export function CodeDiff({ id, title, agentId }: { id: string; title?: string; a
     return on('code:open-diff', (d) => { if ((d as { sessionId?: string } | undefined)?.sessionId === id) take() })
   }, [id])
   const [refs, setRefs] = useState<string[]>([])
-  const [wrap, setWrap] = usePref<'on' | 'off'>('boathouse.diff.wrap', dflt.diffWrap === true ? 'on' : 'off', ['on', 'off'])
+  const [wrap, setWrap] = usePref<'on' | 'off'>('boathouse.diff.wrap', dflt.diffWrap === true || codeWrapDefault() ? 'on' : 'off', ['on', 'off'])
   const [ws, setWs] = usePref<'on' | 'off'>('boathouse.diff.ignoreWs', dflt.diffIgnoreWs === true ? 'on' : 'off', ['on', 'off'])
   const [ctxN, setCtxN] = usePref<'3' | '10' | '25' | '100'>('boathouse.diff.context', (['10', '25', '100'] as const).find((x) => x === dflt.diffContext) ?? '3', ['3', '10', '25', '100'])
   const [cb, setCb] = usePref<'on' | 'off'>('boathouse.diff.colorblind', dflt.diffColorblind === true ? 'on' : 'off', ['on', 'off'])
