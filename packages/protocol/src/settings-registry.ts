@@ -117,6 +117,23 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('appearance.accent', 'Accent', 'appearance', { key: 'accent', kw: ['color', 'highlight'] }),
   e('appearance.font', 'Font', 'appearance', { key: 'fontFamily', kw: ['typeface', 'serif', 'mono'] }),
   e('appearance.text-size', 'Text size', 'appearance', { key: 'density', kw: ['density', 'compact', 'comfortable'] }),
+  e('appearance.chat-width', 'Chat width', 'appearance', { key: 'chatWidth', kw: ['column', 'narrow', 'comfortable', 'wide', 'full', 'transcript', 'layout'] }),
+  e('appearance.html-preview-width', 'HTML preview width', 'appearance', { key: 'htmlPreviewWidth', kw: ['preview', 'html', 'page', 'card', 'wide', 'full', 'match chat'] }),
+  e('appearance.timestamp-format', 'Time format', 'appearance', { key: 'timestampFormat', kw: ['clock', '12-hour', '24-hour', 'am pm', 'timestamp', 'time', 'locale'] }),
+  e('appearance.usage-shows', 'Usage bars show', 'appearance', { key: 'usageShows', kw: ['plan', 'limits', 'remaining', 'left', 'used', 'consumed', 'quota', 'percent'] }),
+  e('appearance.separate-fonts', 'Separate fonts', 'appearance', { key: 'separateFonts', kw: ['typography', 'monospace', 'prompt', 'code', 'terminal', 'font family'] }),
+  e('appearance.prompt-font-size', 'Prompt text size', 'appearance', { key: 'promptFontSize', kw: ['composer', 'input', 'font size', 'typography', 'message box'] }),
+  e('appearance.prompt-font-family', 'Prompt font', 'appearance', { key: 'promptFontFamily', cond: true, kw: ['composer', 'input', 'font family', 'typography'] }),
+  e('appearance.code-font-size', 'Code text size', 'appearance', { key: 'codeFontSize', kw: ['code blocks', 'diff', 'file preview', 'font size', 'typography', 'monospace'] }),
+  e('appearance.code-font-family', 'Code font', 'appearance', { key: 'codeFontFamily', kw: ['monospace', 'code blocks', 'diff', 'font family', 'typography', 'terminal'] }),
+  e('appearance.terminal-font-family', 'Terminal font', 'appearance', { key: 'terminalFontFamily', cond: true, kw: ['monospace', 'shell', 'font family', 'typography'] }),
+  e('appearance.font-smoothing', 'Smooth text', 'appearance', { key: 'fontSmoothing', kw: ['antialiasing', 'font smoothing', 'thin', 'crisp', 'macos'] }),
+  e('appearance.code-word-wrap', 'Wrap long code lines', 'appearance', { key: 'codeWordWrap', kw: ['word wrap', 'code blocks', 'diff', 'file preview', 'horizontal scroll'] }),
+  e('general.confirm-delete', 'Confirm before deleting', 'general', { key: 'confirmDelete', kw: ['delete', 'bot', 'crew', 'ask first', 'confirmation', 'prompt', 'remove'] }),
+  e('appearance.env-badge', 'Dev and Nightly marker', 'appearance', { key: 'envBadge', kw: ['development build', 'nightly', 'version pill', 'artwork', 'icon', 'environment'] }),
+  e('appearance.shared-panel-width', 'One panel width for all Bots', 'appearance', { key: 'sharedPanelWidth', kw: ['side panel', 'stage', 'resize', 'width', 'every bot'] }),
+  e('chat.screen-reader', 'Screen reader announcements', 'chat', { key: 'screenReaderAnnouncements', kw: ['accessibility', 'voiceover', 'nvda', 'live region', 'aria', 'status', 'announce', 'steps'] }),
+  e('chat.screen-reader-title', 'Screen reader window title', 'chat', { key: 'screenReaderWindowTitle', kw: ['accessibility', 'voiceover', 'window title', 'status', 'needs approval', 'taskbar'] }),
   e('appearance.dashboard-style', 'Style of pages a Bot builds', 'advanced', { key: 'dashboardStyle', kw: ['pages', 'generated ui'], was: ['Dashboard style'] }),
 
   // About (version and licenses)
@@ -353,7 +370,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 export interface RemovedSetting { label: string; was: string[]; where: string }
 export const REMOVED_SETTINGS: readonly RemovedSetting[] = [
   { label: 'Agent loop and crew limits, coding session limits', was: ['max steps', 'rounds', 'subagent', 'parallel subagents', 'job stall', 'cost cap', 'bot-started chats', 'bot-to-bot', 'per hour', 'budget per session', 'idle sessions', 'silent session', 'minutes per turn', 'concurrent sessions'], where: 'Removed: these limits are fixed in code' },
-  { label: 'Corner radius, chat width, message bubbles', was: ['corner radius', 'radius', 'round', 'sharp', 'chat width', 'narrow', 'wide', 'message bubbles', 'bubbles'], where: 'Removed: one fixed look' },
+  { label: 'Corner radius, message bubbles', was: ['corner radius', 'radius', 'round', 'sharp', 'message bubbles', 'bubbles'], where: 'Removed: one fixed look' },
   { label: 'Show Bot edits in documents', was: ['doc diffs', 'document diffs', 'bot edits', 'changes'], where: 'Removed: always on, every edit has Undo' },
   { label: 'Describe your style', was: ['style prompt', 'custom style', 'dashboard style prompt'], where: 'Removed: tell the Bot in chat' },
   { label: 'Animated avatar', was: ['avatar', 'presence', 'motion'], where: 'Removed: avatars are always animated' },
