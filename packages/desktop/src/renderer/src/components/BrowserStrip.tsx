@@ -8,7 +8,7 @@ import { HAND_MIME, PAGE_MIME } from '../lib/pageAttach'
 import { usePendingApprovals } from '../lib/botApprovals'
 import { pendingForTab, useBrowserStates } from '../lib/browserStates'
 import { feedStateOf, useBrowserFeed } from '../lib/browserFeed'
-import { groupTabs, tabsToClose, isBotPage, ownerLine, lit, nudgeTab, orderSnapshot, planTabDrop, isFresh, FRESH_MS, setOrder, sortByOrder, stripTabs, subscribeOrder } from '../lib/browserTabs'
+import { groupTabs, tabsToClose, isBotPage, ownerLine, lit, nudgeTab, orderSnapshot, planTabDrop, isFresh, FRESH_MS, setOrder, sortByOrder, stripTabs, subscribeOrder, isPinnedTab, setPinnedTab, subscribePinnedTabs, pinnedTabsVersion, pinnedTabSet, pinnedFirst } from '../lib/browserTabs'
 import { drivenBy, isDriven, useDriven } from '../lib/drivenTabs'
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
 import { itemId, openItem, stageDispatch, stageGet, useStage, useUnseenTabs, type StageItem } from '../lib/stage'
@@ -40,10 +40,11 @@ export function useStripTabs(bots: ReadonlySet<string>): { tabs: StageItem[]; ac
   const ord = useSyncExternalStore(subscribeOrder, orderSnapshot)
   const dv = useDriven()
   const pins = usePinnedSites()
+  const pv = useSyncExternalStore(subscribePinnedTabs, pinnedTabsVersion)
   return useMemo(() => {
-    const tabs = groupTabs(sortByOrder(stripTabs(st.items, bots, isHanded, (i) => i.kind === 'web' && !isDriven(i.id) && pins.some((p) => pinItemId(p.id) === i.id)), ord), (t) => isDriven(t.id))
+    const tabs = pinnedFirst(groupTabs(sortByOrder(stripTabs(st.items, bots, isHanded, (i) => i.kind === 'web' && !isDriven(i.id) && pins.some((p) => pinItemId(p.id) === i.id)), ord), (t) => isDriven(t.id)), pinnedTabSet())
     return { tabs, active: lit(st.current, st.items, tabs, (b) => { const k = botWebKeyOfTab(b, feedStateOf(b)?.tabId); return k ? itemId('botweb', k) : undefined }) }
-  }, [st.items, st.current, bots, ord, dv, pins])
+  }, [st.items, st.current, bots, ord, dv, pins, pv])
 }
 
 /** A file tab's icon: a rounded square tinted by type (the Library's colours), PDF spelled out. */
@@ -106,7 +107,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   useEffect(() => { if (!fresh) return; const t = setTimeout(() => setFresh(false), FRESH_MS); return () => clearTimeout(t) }, [fresh])
   const [mark, setMark] = useState<'before' | 'after' | null>(null) // the drop indicator: which edge the dragged tab would land on
   return (
-    <div className={`bs-tab bot-scope${on ? ' on' : ''}${peer ? ' peer' : ''}`} style={botStyleOf(bot)} data-tab-id={item.id} data-fresh={fresh || undefined} data-drop={mark ?? undefined} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined} data-new={isNew || undefined}
+    <div className={`bs-tab bot-scope${on ? ' on' : ''}${peer ? ' peer' : ''}`} data-pinned={isPinnedTab(item.id) || undefined} style={botStyleOf(bot)} data-tab-id={item.id} data-fresh={fresh || undefined} data-drop={mark ?? undefined} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined} data-new={isNew || undefined}
       onContextMenu={(e) => { e.preventDefault(); onMenu(e.currentTarget) }} onDoubleClick={item.preview ? () => stageDispatch({ t: 'pin', id: item.id }) : undefined}
       draggable onDragStart={(e) => { e.dataTransfer.setData(BS_MIME, item.id); e.dataTransfer.setData(PAGE_MIME, item.id); if (item.kind === 'web') e.dataTransfer.setData(HAND_MIME, item.id); e.dataTransfer.effectAllowed = 'copyMove' }}
       onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; const r = e.currentTarget.getBoundingClientRect(); setMark(e.clientX > r.left + r.width / 2 ? 'after' : 'before') } }}
@@ -119,7 +120,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button>
       {(lv.audible || lv.muted) && lv.mute && <button type="button" className="bs-aud" data-muted={lv.muted || undefined} aria-pressed={lv.muted} aria-label={lv.muted ? `Unmute ${title}` : `Mute ${title}`} title={lv.muted ? 'Unmute tab' : 'Mute tab'} onClick={lv.mute}><Icon name="speaker" size={12} /></button>}
-      <button type="button" className="bs-x" aria-label={`Close tab ${title}`} tabIndex={on ? 0 : -1} onClick={onClose}><Icon name="x" size={10} /></button>
+      {!isPinnedTab(item.id) && <button type="button" className="bs-x" aria-label={`Close tab ${title}`} tabIndex={on ? 0 : -1} onClick={onClose}><Icon name="x" size={10} /></button>}
       <span className="bs-hit" aria-hidden="true" />
       {unread[item.id] && <span className="bs-ud" role="img" aria-label="Unread" />}
       {isNew && !unread[item.id] && !on && <span className="bs-new" role="img" aria-label="New tab" />}
@@ -207,7 +208,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
         <div className="bs-bot-list" role="tablist" aria-label="Bot browser tabs" onWheel={wheelX}>{row(theirs, true)}</div>
       </div>}
       {end}
-      {menu && <TabMenu tab={tabs.find((t) => t.id === menu.id)} anchor={menu.el} bots={agents.filter((a) => a.kind === 'bot' && !a.archived && !a.hidden)} onClose={() => setMenu(null)} onCloseTab={() => close(menu.id)} onCloseMany={(which) => tabsToClose(ids, menu.id, which).forEach(close)} />}
+      {menu && <TabMenu tab={tabs.find((t) => t.id === menu.id)} anchor={menu.el} bots={agents.filter((a) => a.kind === 'bot' && !a.archived && !a.hidden)} onClose={() => setMenu(null)} onCloseTab={() => close(menu.id)} onCloseMany={(which) => tabsToClose(ids, menu.id, which, pinnedTabSet()).forEach(close)} />}
     </div>
   )
 }
@@ -282,6 +283,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onCloseMany }: { tab?
           </>}
         </>}
         {mode && bots.some((b) => b.id !== tab.botId) && entry({ label: 'Send to…', run: () => setSub('send') })}
+        {tab.kind === 'web' && !isFileRef(tab.ref) && entry({ label: isPinnedTab(tab.id) ? 'Unpin tab' : 'Pin tab', run: () => { onClose(); setPinnedTab(tab.id, !isPinnedTab(tab.id)) } })}
         {tab.kind === 'web' && !isFileRef(tab.ref) && webUrlOf(tab.ref) && !isPinned(tab.ref) && entry({ label: 'Pin to sidebar', run: () => { onClose(); if (!pinTab(tab)) toast('Could not pin this page') } })}
         {window.desktop?.popOut && ((tab.kind === 'web' && !isFileRef(tab.ref)) || tab.kind === 'code') && entry({ label: 'Open in new window', run: () => { onClose(); popOutApp({ type: tab.kind as 'web' | 'code', id: tab.ref, kind: tab.botId, title: tab.title }, { onOpen: onCloseTab }) } })}
         {tab.preview && entry({ label: 'Keep open', run: () => { onClose(); stageDispatch({ t: 'pin', id: tab.id }) } })}
