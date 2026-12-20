@@ -112,6 +112,7 @@ export function registerSitePermsIpc(handle: IpcHandle): void {
   handle('web:sitePermissions:get', () => getSitePermissions())
   handle('web:sitePermissions:set', (origin, kind, value) => setSitePermissions(setSitePerm(getSitePermissions(), String(origin), String(kind), String(value))))
   handle('web:clearSiteData', async (origin) => { const u = new URL(String(origin)); if (u.protocol === 'http:' || u.protocol === 'https:') await session.fromPartition(WEB_PARTITION).clearStorageData({ origin: u.origin }) })
+  handle('web:clearCache', async () => { await session.fromPartition(WEB_PARTITION).clearCache() })
   handle('web:sitePermissions:forget', (origin) => setSitePermissions(forgetSite(getSitePermissions(), String(origin))))
 }
 

@@ -118,7 +118,8 @@ export function installWebGuard(appUrls: () => string[]): void {
       wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
     }
     wc.on('before-input-event', (e, input) => {
-      if (!forwardsKey(input, process.platform === 'darwin', !isBotSession(wc.session))) return
+      const stopKey = input.type === 'keyDown' && input.key === 'Escape' && !input.shift && !input.alt && !input.control && !input.meta && !isBotSession(wc.session) && wc.isLoading() // Esc stops a load, as Chrome (only while one runs, so a page keeps Esc otherwise)
+      if (!stopKey && !forwardsKey(input, process.platform === 'darwin', !isBotSession(wc.session))) return
       if (editing.has(wc.id) && !input.shift && !input.alt && /^([iuk]|Arrow(Left|Right))$/i.test(input.key)) return // ⌘I/U/K are italic, underline and link in a rich-text field, ⌘←/→ move the caret: the page keeps them while a field has focus
       const host: WebContents | null = wc.hostWebContents
       if (!host || host.isDestroyed()) return

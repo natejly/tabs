@@ -276,6 +276,21 @@ if (!e2e && !app.requestSingleInstanceLock()) {
       ] }))
       Menu.setApplicationMenu(menu)
     }
+    // Tab menu (Chrome's): acts on the front tab through the strip (BrowserStrip.tsx act); accelerators are display only (the renderer owns the keys).
+    if (menu) {
+      const tab = (a: string) => () => mainWindow?.webContents.send('web:nav', `tab:${a}`)
+      const t = (label: string, a: string, accelerator?: string) => ({ label, click: tab(a), ...(accelerator ? { accelerator, registerAccelerator: false } : {}) })
+      const at = menu.items.findIndex((i) => i.label === 'History')
+      menu.insert(at < 0 ? menu.items.length : at, new MenuItem({ label: 'Tab', submenu: [
+        t('New Tab', 'new', 'CmdOrCtrl+T'), t('New Tab to the Right', 'new-right'), t('Reopen Closed Tab', 'reopen', 'CmdOrCtrl+Shift+T'),
+        { type: 'separator' }, t('Duplicate Tab', 'duplicate'), t('Pin Tab', 'pin'), t('Mute Site', 'mute'), t('Reload Tab', 'reload'), t('Hard Reload Tab', 'hard-reload'),
+        { type: 'separator' }, t('Select Next Tab', 'next', 'CmdOrCtrl+Shift+]'), t('Select Previous Tab', 'prev', 'CmdOrCtrl+Shift+['), t('Move Tab Left', 'move-left', 'Ctrl+Shift+PageUp'), t('Move Tab Right', 'move-right', 'Ctrl+Shift+PageDown'),
+        { type: 'separator' }, t('Close Tab', 'close', 'CmdOrCtrl+W'), t('Close Other Tabs', 'close-others'), t('Close Tabs to the Right', 'close-right'),
+        { type: 'separator' }, t('Clear Cookies for This Site', 'clear-cookies'), t('Clear Cache', 'clear-cache'),
+        { type: 'separator' }, { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'home') },
+      ] }))
+      Menu.setApplicationMenu(menu)
+    }
     // Chrome's File / View / Help / app-menu items. Page actions go to the front Browser tab over web:nav (WebTab.tsx); accelerators are display only (the renderer or the guest owns the keys).
     const web = (d: string) => () => mainWindow?.webContents.send('web:nav', d)
     const item = (label: string, click: () => void, accelerator?: string) => () => new MenuItem({ label, click, ...(accelerator ? { accelerator, registerAccelerator: false } : {}) })
