@@ -3,7 +3,7 @@ import type { CodeLinkedPr } from '@boathouse/protocol'
 import { effective, chordOf } from '../../../../../shared/keybindings'
 import { errText } from '../../../api'
 import { useApp } from '../../../context'
-import { on } from '../../../lib/bus'
+import { emit, on } from '../../../lib/bus'
 import { Banner, Button, Dialog } from '../../../ui'
 import { codeApi } from '../api'
 import { copyPr, currentSessionId, pinMany } from './actions'
@@ -48,11 +48,12 @@ export function SessionKeys() {
     const k = chordOf(e, MAC)
     if (!k) return
     const eff = effective(rules.current)
-    const id = (['pinthread', 'copypr', 'copyprnum'] as const).find((c) => eff[c]?.key === k)
+    const id = (['pinthread', 'copypr', 'copyprnum', 'openeditor'] as const).find((c) => eff[c]?.key === k)
     const sid = id && currentSessionId()
     if (!id || !sid) return
     e.preventDefault()
     if (id === 'pinthread') void codeApi.sessions().then((l) => { const s = l.find((x) => x.id === sid); return s && pinMany([s], !s.pinnedAt, () => undefined) })
+    else if (id === 'openeditor') emit('code:open-editor', { sessionId: sid })
     else void copyPr(sid, id === 'copypr' ? 'url' : 'number')
   }, [])
   useEffect(() => { window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [onKey])
