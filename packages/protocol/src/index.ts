@@ -409,6 +409,8 @@ export interface Settings {
   healthDigest: HealthDigestSettings
   /** Diagnostics > OpenTelemetry export: OTLP/HTTP endpoints (empty = that signal is not sent). Read at server start; environment variables win. */
   telemetry: TelemetrySettings
+  /** Usage > Limits: outside quota sources and banked reset credits. Both off by default; unverified against the real services. */
+  usageSources: UsageSourcesSettings
   /** Usage page: price overrides, model aliases, model filter, history retention. */
   usageConfig: UsageConfig
   /** Owner-defined OpenAI-compatible providers. Written only by the owner (providers routes); keys live sealed, never here. */
@@ -422,6 +424,8 @@ export interface Settings {
 }
 export interface HealthDigestSettings { enabled: boolean; threshold: number }
 export const DEFAULT_HEALTH_DIGEST: HealthDigestSettings = { enabled: false, threshold: 5 }
+export interface UsageSourcesSettings { enabled: boolean; resetCredits: boolean }
+export const DEFAULT_USAGE_SOURCES: UsageSourcesSettings = { enabled: false, resetCredits: false }
 export interface TelemetrySettings { tracesUrl: string; metricsUrl: string; logsUrl: string }
 export const DEFAULT_TELEMETRY: TelemetrySettings = { tracesUrl: '', metricsUrl: '', logsUrl: '' }
 /** Usage page settings: price overrides (USD per 1M tokens), alias model ids merged into another model's totals, a model include/exclude filter, and how long the per-call ledger is kept. */
@@ -762,6 +766,7 @@ export const DEFAULT_SETTINGS: Settings = {
   rerank: false,
   healthDigest: DEFAULT_HEALTH_DIGEST,
   telemetry: DEFAULT_TELEMETRY,
+  usageSources: DEFAULT_USAGE_SOURCES,
   usageConfig: DEFAULT_USAGE_CONFIG,
   customProviders: [],
   modelOverrides: {},
@@ -1816,7 +1821,30 @@ export interface UsageRangeResponse {
   speed: { key: string; usd: number; calls: number; tokens: number }[]
 }
 /** One subscription window pooled in Limits. `percent` is used 0-100; `resetsAt` is epoch ms. */
-export interface UsageLimitAccount { provider: 'claude' | 'codex' | 'cursor' | 'grok'; account?: string; plan?: string; windows: PlanWindow[]; checkedAt: number; /** True when the numbers come from parsing a CLI's text output that has not been checked against the real CLI. */ unverified?: boolean }
+/** Reset credits banked on a plan (Claude and Codex). `options` is present when the resets differ in what they refill; redeem one by its `creditId`. */
+export interface UsageResetCredits { availableCount: number; nextExpiresAt?: number; nextCreditId?: string; options?: { creditId: string; label: string; description: string; availableCount: number; expiresAt?: number }[] }
+export interface UsageLimitAccount {
+  provider: 'claude' | 'codex' | 'cursor' | 'grok' | 'http'; account?: string; plan?: string; windows: PlanWindow[]; checkedAt: number
+  /** True when the numbers come from parsing a CLI's text output, or an outside source, that has not been checked against the real thing. */
+  unverified?: boolean
+  /** Banked reset credits, when Settings > Models > Usage allows reading them. */
+  resetCredits?: UsageResetCredits
+  /** Which outside source reported the account (Usage sources), and the id the source gave it. Missing for the local plan. */
+  source?: { id: string; label: string; accountId: string }
+  /** The engine account the windows belong to, `<engine>:<profile id>` (a Details card shows them for sessions on it). */
+  profile?: string
+  /** A source that could not be read keeps its last reading; this says why it is old. */
+  stale?: string
+}
+export interface UsageLimitsResponse { accounts: UsageLimitAccount[]; /** Outside sources that failed with nothing to show. */ notices?: string[] }
+export type UsageSourceKind = 'http' | 'cliproxy'
+/** One outside quota source as the owner sees it. The bearer token or management key is sealed and never listed. */
+export interface UsageSourceView { id: string; kind: UsageSourceKind; label: string; url: string; hasKey: boolean; /** `<engine>:<profile id>` the windows belong to. */ profile?: string; checkedAt?: number; accounts?: number; error?: string; unreadProviders?: string[] }
+export interface UsageSourcesResponse { sources: UsageSourceView[] }
+export type UsageResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRedeemed'
+export interface UsageResetResult { outcome: UsageResetOutcome; warning?: string }
+/** What "Use reset" sends: a plan on this computer (provider), or a hub account (sourceId + accountId). */
+export interface UsageResetRequest { provider: 'claude' | 'codex'; creditId?: string; sourceId?: string; accountId?: string }
 export interface UsageLimitsResponse { accounts: UsageLimitAccount[] }
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
 export interface CredentialRequest { machineId: string; label: string }
