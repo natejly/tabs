@@ -81,18 +81,23 @@ export function createPluginHost() {
     const d = defs.get(id)
     if (!d || on === enabled.has(id)) return
     if (on) {
+      // The plugin is recorded before its hooks run and each stop is kept as it arrives, so a hook that throws leaves nothing unstoppable and never aborts the sync of the others.
       const bag: Stop[] = []
-      for (const k of HOOKS) {
-        const stop = d[k]?.()
-        if (stop) bag.push(stop)
-      }
       stops.set(id, bag)
       enabled.add(id)
+      for (const k of HOOKS) {
+        try {
+          const stop = d[k]?.()
+          if (stop) bag.push(stop)
+        } catch (e) { console.error(`[plugin ${id}] ${k} failed:`, e) }
+      }
     } else {
       const bag = stops.get(id) ?? []
       stops.delete(id)
       enabled.delete(id)
-      for (let i = bag.length - 1; i >= 0; i--) bag[i]!()
+      for (let i = bag.length - 1; i >= 0; i--) {
+        try { bag[i]!() } catch (e) { console.error(`[plugin ${id}] stop failed:`, e) }
+      }
     }
     publish()
   }

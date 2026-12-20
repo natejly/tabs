@@ -23,6 +23,7 @@ import { HALTED, liveRec, save } from './runner.js'
 import type { Rec } from './store.js'
 import { AGENT_MCP_READ, AGENT_MCP_TOOLS, agentAddOn, agentMcpTools, callAgentRead, callAgentWrite } from '../code-mcp/agentadd.js'
 import { callHandoff, callWtRead, WT_READS, WT_TOOLS, WT_WRITE, wtTools } from './wttools.js'
+import { scrubByPlugins } from '../scrubhooks.js'
 
 /**
  * The Boathouse browser inside a Claude Code session (SDK and TUI): one loopback MCP host per live session, one tool, `boathouse_browser`, restricted to ALLOWED.
@@ -243,8 +244,7 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
   const t = { ...base, mSessionId: `code:${rec.id}` }
   const scrub = (x: string): string => {
     x = ctx.vault?.scrubAll?.(x) ?? x
-    for (const m of ctx.plugins.list()) if (m.scrubToolResult) try { x = m.scrubToolResult(ctx, agent, NAME, x) } catch { /* a plugin's scrub never fails a call */ }
-    return x
+    return scrubByPlugins(ctx, agent, NAME, x) // fails closed
   }
   const fail = (x: string): McpResult => errResult(scrub(x))
   const act = args.action
