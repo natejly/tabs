@@ -4,6 +4,7 @@ import { api, ApiError, errText } from '../../api'
 import { displayName, viewerFor } from '../../lib/uploads'
 import { pushedFor } from '../../lib/fileview'
 import { useApp } from '../../context'
+import { inspectKind } from '../../lib/inspect'
 import { fileViewerKind, type ViewerKind } from '../../lib/viewerHeader'
 import type { MenuItem } from '../../ui'
 import type { ViewerProps } from '../../components/Viewer'
@@ -19,6 +20,7 @@ const ImageView = lazy(() => import('./ImageView'))
 const SlidesView = lazy(() => import('../deck/SlidesView'))
 const DocxView = lazy(() => import('./DocxView'))
 const LegacyQuick = lazy(() => import('../office/QuickPreview').then((m) => ({ default: m.LegacyQuick })))
+const InspectView = lazy(() => import('./InspectView'))
 const LEGACY = /\.(doc|xls|ppt|rtf|odt|ods|odp)$/i
 
 interface Loaded { name: string; kind: UploadKind | BotFile['kind']; size: number; version?: number; agentId?: string; updatedAt?: number; author?: string; ownerKind?: BotFile['ownerKind']; path?: string; pages?: number; text: string; blob?: string; base: string; grid: string; mediaType?: string; sheets?: string[] }
@@ -82,6 +84,7 @@ export default function FileViewer({ item, ...host }: ViewerProps) {
     : view === 'slides' ? <SlidesView path={`${f.base}/slides`} thumb={{ type: isAtt ? 'attachment' : 'file', id: item.id, version: isAtt ? undefined : item.version }} />
     : view === 'docx' ? <DocxView path={`${f.base}/docx`} text={f.text} />
     : view === 'image' ? <ImageView load={loadBlob} mediaType={f.mediaType ?? 'image/png'} name={displayName(f.name)} />
+    : f.kind === 'other' && f.blob && inspectKind(f.name) ? <InspectView kind={inspectKind(f.name)!} base={f.base} name={displayName(f.name)} load={loadBlob} />
     : f.kind === 'other' && !isAtt && LEGACY.test(f.name) ? <LegacyQuick id={item.id} name={displayName(f.name)} />
     : f.kind === 'other' ? <p className="hint pad">No preview for this kind of file. Use Download to save it.</p>
     : <FileBody text={f.text} markdown={f.kind === 'md' || (f.kind === 'text' && /\.md$/i.test(f.name))} embeds={f.agentId && !isAtt ? { agentId: f.agentId, ownerKind: f.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(f) } : undefined} />
