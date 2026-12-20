@@ -38,6 +38,7 @@ import { PluginPanels } from './PluginSurfaces'
 import { emptyCopy } from '../plugins/waiting/waiting'
 import './stagepanels.css'
 import { useViewActive } from './KeepAlive'
+import { t } from '../../../shared/i18n'
 
 const BotEditor = lazy(() => import('./BotEditor').then((m) => ({ default: m.BotEditor })))
 
@@ -68,7 +69,7 @@ export function StagePanel({ tab }: { tab: StageItem }) {
       : name === 'Sessions' ? <SessionsPanel agent={agent} />
       : null
   }
-  return <div className="stage-panel" role="region" aria-label={name}>{body ?? <EmptyState title="Nothing here" desc="This panel is only for a Bot." />}</div>
+  return <div className="stage-panel" role="region" aria-label={name}>{body ?? <EmptyState title={t('Nothing here')} desc={t('This panel is only for a Bot.')} />}</div>
 }
 
 type FolderState = { initialOpen?: string[]; onOpenChange(o: string[]): void }
@@ -80,7 +81,7 @@ function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem)
     <>
       {members.length > 0 && (
         <section className="pane-section">
-          <h3 className="pane-title">Members</h3>
+          <h3 className="pane-title">{t('Members')}</h3>
           <ul className="list compact">
             {members.map((a) => (
               <li key={a.id} className="item-col">
@@ -95,11 +96,11 @@ function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem)
         </section>
       )}
       <section className="pane-section">
-        <h3 className="pane-title">Purpose</h3>
-        {crew.instructions.trim() ? <pre className="pane-instructions">{crew.instructions}</pre> : <EmptyState title="No purpose yet" />}
+        <h3 className="pane-title">{t('Purpose')}</h3>
+        {crew.instructions.trim() ? <pre className="pane-instructions">{crew.instructions}</pre> : <EmptyState title={t('No purpose yet')} />}
       </section>
       <section className="pane-section">
-        <h3 className="pane-title">Files</h3>
+        <h3 className="pane-title">{t('Files')}</h3>
         <BotFiles section={crew} viewOnly onView={onView} {...fo} />
       </section>
       <RoutineList routines={mine} pane addFor={crew.id} />
@@ -108,7 +109,7 @@ function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem)
 }
 
 function CrewLibrary({ crew, onView }: { crew: Crew; onView(item: PanelItem): void }) {
-  return <section className="pane-section"><h3 className="pane-title">Shared files</h3><BotFiles section={crew} viewOnly onView={onView} /></section>
+  return <section className="pane-section"><h3 className="pane-title">{t('Shared files')}</h3><BotFiles section={crew} viewOnly onView={onView} /></section>
 }
 
 function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem[]; thread?: ChatInfo['thread']; onTab?: (t: PanelName) => void }) {
@@ -136,28 +137,28 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
       <ChatActions agent={agent} sessionId={thread?.sessionId ?? agent.currentSessionId} />
       {plan && showPlan && (
         <section className="pane-section">
-          <h3 className="pane-title">Todo</h3>
+          <h3 className="pane-title">{t('Todo')}</h3>
           <PlanCard todos={plan} dev={devMode} />
         </section>
       )}
       <SubagentCards tasks={work} now={now} sessionId={thread?.sessionId} onOpen={(t) => openItem({ kind: 'subagent', ref: t.id, botId: agent.id, title: t.title }, modClick ? { beside: true } : {})} onStop={(t) => { api.cancelTask(t.id).catch(notifyError) }} />
       <BackgroundWorkers agentId={agent.id} variant="pane" onOpen={() => onTab?.('Computer')} />
       {coding.length > 0 && (
-        <section className="pane-section" aria-label="Coding sessions">
-          <h3 className="pane-title">Coding · {coding.length} running</h3>
+        <section className="pane-section" aria-label={t('Coding sessions')}>
+          <h3 className="pane-title">{t('Coding · {length} running', { length: coding.length })}</h3>
           {coding.map((r) => <Button key={r.id} variant="ghost" className="pane-row" onClick={() => openSession(r, agent.id)}><span className="grow truncate">{r.title}{r.engine ? ` · ${r.engine}` : ''}</span><Icon name="chevron" size={14} /></Button>)}
         </section>
       )}
       {showTasks && (
         <section className="pane-section">
-          <h3 className="pane-title">Tasks</h3>
+          <h3 className="pane-title">{t('Tasks')}</h3>
           <TaskList tasks={jobs} />
         </section>
       )}
       <RoutineList routines={mine} pane addFor={agent.id} />
       {meetings > 0 && (
-        <section className="pane-section" aria-label="More">
-          {meetings > 0 && <Button variant="ghost" className="pane-row" onClick={() => onTab?.('Meetings')}><span className="grow">Meetings · {meetings}</span><Icon name="chevron" size={14} /></Button>}
+        <section className="pane-section" aria-label={t('More')}>
+          {meetings > 0 && <Button variant="ghost" className="pane-row" onClick={() => onTab?.('Meetings')}><span className="grow">{t('Meetings · {meetings}', { meetings })}</span><Icon name="chevron" size={14} /></Button>}
         </section>
       )}
       {!showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings === 0 && !hasSubagents && coding.length === 0 && <EmptyState {...emptyCopy(agent.status === 'waiting')} action={<AddRoutine agentId={agent.id} variant="primary" size="md" />} />}
@@ -172,12 +173,12 @@ function ChatActions({ agent, sessionId }: { agent: Agent; sessionId: string }) 
   const old = oldThreads(useThreads(agent.id, sessionId))
   const current = sessionId === agent.currentSessionId // an old thread is read-only: nothing to start fresh in
   return (
-    <section className="pane-section" aria-label="Chat" data-testid="details-chat">
-      {current && <Button variant="ghost" className="pane-row" onClick={() => { api.freshSession(agent.id).catch(notifyError) }}><Icon name="newchat" size={14} /><span className="grow">Start fresh</span></Button>}
-      <Button variant="ghost" className="pane-row" onClick={() => aimSettings(agent.id)}><Icon name="edit" size={14} /><span className="grow">Bot settings</span></Button>
+    <section className="pane-section" aria-label={t('Chat')} data-testid="details-chat">
+      {current && <Button variant="ghost" className="pane-row" onClick={() => { api.freshSession(agent.id).catch(notifyError) }}><Icon name="newchat" size={14} /><span className="grow">{t('Start fresh')}</span></Button>}
+      <Button variant="ghost" className="pane-row" onClick={() => aimSettings(agent.id)}><Icon name="edit" size={14} /><span className="grow">{t('Bot settings')}</span></Button>
       {old.length > 0 && (
         <>
-          <h3 className="pane-title">Past threads</h3>
+          <h3 className="pane-title">{t('Past threads')}</h3>
           {old.slice(0, 30).map((t) => <Button key={t.id} variant="ghost" className="pane-row" onClick={() => openItem({ kind: 'history', ref: t.id, botId: agent.id, title: t.title })}><span className="grow truncate">{threadTitle(t)}</span><span className="hint">{formatRelative(t.lastActivityAt, Date.now())}</span></Button>)}
         </>
       )}
@@ -188,13 +189,13 @@ function ChatActions({ agent, sessionId }: { agent: Agent; sessionId: string }) 
 function Meetings({ agent }: { agent: Agent }) {
   const rec = useRecorder()
   const m = rec.meeting
-  if (!m || m.agentId !== agent.id || rec.phase === 'idle') return <p className="hint">No meeting.</p>
+  if (!m || m.agentId !== agent.id || rec.phase === 'idle') return <p className="hint">{t('No meeting.')}</p>
   const state = rec.phase === 'recording' ? 'Recording' : rec.phase === 'processing' ? 'Writing notes' : 'Starting'
   return (
     <section className="pane-section">
       <h3 className="pane-title">{m.title}</h3>
       <p className="hint">{state}</p>
-      <Button size="sm" onClick={() => openItem(itemFor({ type: 'meeting', id: m.id, title: m.title }, agent.id), modClick ? { beside: true } : {})}>Open</Button>
+      <Button size="sm" onClick={() => openItem(itemFor({ type: 'meeting', id: m.id, title: m.title }, agent.id), modClick ? { beside: true } : {})}>{t('Open')}</Button>
     </section>
   )
 }
@@ -206,10 +207,10 @@ function Library({ agent }: { agent: Agent }) {
       {devMode && (
         <section className="pane-section">
           <div className="row gap">
-            <h3 className="pane-title grow">Instructions</h3>
-            <Button size="sm" onClick={() => setEditor({ agent })}>Edit</Button>
+            <h3 className="pane-title grow">{t('Instructions')}</h3>
+            <Button size="sm" onClick={() => setEditor({ agent })}>{t('Edit')}</Button>
           </div>
-          {agent.instructions.trim() ? <pre className="pane-instructions">{agent.instructions}</pre> : <EmptyState title="No instructions" />}
+          {agent.instructions.trim() ? <pre className="pane-instructions">{agent.instructions}</pre> : <EmptyState title={t('No instructions')} />}
         </section>
       )}
       <LibraryPane agent={agent} />
@@ -231,23 +232,23 @@ function ComputerTab({ agent }: { agent: Agent }) {
           <li className="item-col pane-tile">
             <Button variant="ghost" className="pane-row" data-testid="computer-screen-row" onClick={(e) => openItem(computerItem(agent), e.metaKey || e.ctrlKey ? { beside: true } : {})}>
               <span className={`cs-dot ${box.state === 'running' ? 'running' : 'ended'}`} aria-hidden="true" />
-              <span className="grow truncate item-title">{agent.name}'s screen</span>
-              <span className="hint">{box.state === 'running' ? 'Running' : 'Stopped'}</span>
+              <span className="grow truncate item-title">{t('{name}\'s screen', { name: agent.name })}</span>
+              <span className="hint">{box.state === 'running' ? t('Running') : t('Stopped')}</span>
             </Button>
           </li>
         </ul>
       )}
       {hasBox && (
-        <section className="cs-screen" aria-label="Live screen">
+        <section className="cs-screen" aria-label={t('Live screen')}>
           <div className="cs-screen-bar">
-            <h3 className="pane-title grow">{agent.name}'s computer</h3>
-            <Button variant="ghost" className="icon" aria-expanded={shown} aria-label={shown ? 'Collapse the screen' : 'Expand the screen'} onClick={() => setShown((v) => !v)}><span className="cs-collapse"><Icon name="chevron" size={16} /></span></Button>
+            <h3 className="pane-title grow">{t('{name}\'s computer', { name: agent.name })}</h3>
+            <Button variant="ghost" className="icon" aria-expanded={shown} aria-label={shown ? t('Collapse the screen') : t('Expand the screen')} onClick={() => setShown((v) => !v)}><span className="cs-collapse"><Icon name="chevron" size={16} /></span></Button>
           </div>
           {shown && <Computer agent={agent} />}
         </section>
       )}
       <CodingSessions agentId={agent.id} />
-      {!hasBox && !sessions.length && !shells.length && <EmptyState title="No computer or coding sessions yet." />}
+      {!hasBox && !sessions.length && !shells.length && <EmptyState title={t('No computer or coding sessions yet.')} />}
     </>
   )
 }
@@ -266,7 +267,7 @@ function Computer({ agent }: { agent: Agent }) {
   const reset = async () => {
     const snapAt = await api.computerBoxes().then((bs) => bs.find((b) => b.agentId === agent.id)?.snapshotAt).catch(() => undefined)
     const c = resetCopy(snapAt)
-    if (!(await askConfirm({ title: "Reset this Bot's computer?", body: `${c.text} Installed programs and saved site logins are erased. Files in the Library stay.`, confirmLabel: 'Reset computer', danger: true }))) return
+    if (!(await askConfirm({ title: t('Reset this Bot\'s computer?'), body: `${c.text} Installed programs and saved site logins are erased. Files in the Library stay.`, confirmLabel: t('Reset computer'), danger: true }))) return
     setBusy('reset')
     try { await api.boxAct(agent.id, 'restore', { wipe: c.wipe }); await loadBox() } catch { setErr(new Error(BOX_RESET_FAIL)) } finally { setBusy(null) }
   }
@@ -283,15 +284,15 @@ function Computer({ agent }: { agent: Agent }) {
       <div className="card">
         {!box ? <Skeleton lines={2} /> : (
           <>
-            {state === 'absent' && <div className="hint">Not created yet</div>}
-            {state === 'unavailable' && <div className="hint">Unavailable</div>}
+            {state === 'absent' && <div className="hint">{t('Not created yet')}</div>}
+            {state === 'unavailable' && <div className="hint">{t('Unavailable')}</div>}
             {devMode && <div className="hint mono truncate">{box.label || box.provider}</div>}
           </>
         )}
         <div className="row gap">
-          {state === 'running' && <Button size="sm" disabled={busy !== null} loading={busy === 'stop'} onClick={() => void run('stop')}>Stop</Button>}
-          {state === 'stopped' && <Button size="sm" variant="primary" disabled={busy !== null} loading={busy === 'start'} onClick={() => void run('start')}>Start</Button>}
-          <Button size="sm" className="btn-danger-outline" disabled={busy !== null || !box || state === 'unavailable' || state === 'absent'} loading={busy === 'reset'} onClick={() => void reset()}>Reset</Button>
+          {state === 'running' && <Button size="sm" disabled={busy !== null} loading={busy === 'stop'} onClick={() => void run('stop')}>{t('Stop')}</Button>}
+          {state === 'stopped' && <Button size="sm" variant="primary" disabled={busy !== null} loading={busy === 'start'} onClick={() => void run('start')}>{t('Start')}</Button>}
+          <Button size="sm" className="btn-danger-outline" disabled={busy !== null || !box || state === 'unavailable' || state === 'absent'} loading={busy === 'reset'} onClick={() => void reset()}>{t('Reset')}</Button>
         </div>
       </div>
     </section>

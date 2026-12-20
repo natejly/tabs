@@ -7,6 +7,7 @@ import { BAR, fitBar, kids } from '../../../shared/bookmarks'
 import { Menu, MenuTrigger, type MenuEntry } from '../ui'
 import { Favicon } from './Favicon'
 import { Icon } from './icons'
+import { t } from '../../../shared/i18n'
 import './bookmarksbar.css'
 
 export type BookmarkOpen = 'same' | 'tab' | 'background'
@@ -17,7 +18,7 @@ export function entriesOf(items: Bookmark[], parent: string, open: (url: string,
   const rows = kids(items, parent).slice(0, 60).map((b): MenuEntry => b.kind === 'folder'
     ? { label: b.title || 'Folder', icon: 'folder', sub: depth < 6 ? entriesOf(items, b.id, open, depth + 1) : [] }
     : { label: b.title || b.url || 'Untitled', icon: 'globe', onSelect: () => open(b.url!, 'same') })
-  return rows.length ? rows : [{ label: '(empty)', disabled: true, onSelect: () => {} }]
+  return rows.length ? rows : [{ label: t('(empty)'), disabled: true, onSelect: () => {} }]
 }
 
 /**
@@ -46,10 +47,10 @@ export function BookmarksBar({ open, className }: { open(url: string, how: Bookm
 
   const how = (e: MouseEvent): BookmarkOpen => (e.metaKey || e.ctrlKey ? (e.shiftKey ? 'tab' : 'background') : e.shiftKey ? 'tab' : 'same')
   const menu = (b: Bookmark): MenuEntry[] => [
-    ...(b.kind === 'url' ? [{ label: 'Open in new tab', icon: 'globe', onSelect: () => open(b.url!, 'tab') } as MenuEntry, { label: 'Open in background tab', onSelect: () => open(b.url!, 'background') } as MenuEntry] : [{ label: 'Open all', onSelect: () => kids(items, b.id).forEach((c) => { if (c.url) open(c.url, 'background') }) } as MenuEntry]),
-    'sep', { label: 'Edit…', icon: 'edit', onSelect: () => emit('bookmarks', { act: 'edit', id: b.id }) },
-    { label: 'Delete', icon: 'trash', danger: true, onSelect: () => void removeBookmark(b.id).catch(notifyError) },
-    'sep', { label: 'Show bookmark manager', onSelect: () => emit('bookmarks', { act: 'manager' }) },
+    ...(b.kind === 'url' ? [{ label: t('Open in new tab'), icon: 'globe', onSelect: () => open(b.url!, 'tab') } as MenuEntry, { label: t('Open in background tab'), onSelect: () => open(b.url!, 'background') } as MenuEntry] : [{ label: t('Open all'), onSelect: () => kids(items, b.id).forEach((c) => { if (c.url) open(c.url, 'background') }) } as MenuEntry]),
+    'sep', { label: t('Edit…'), icon: 'edit', onSelect: () => emit('bookmarks', { act: 'edit', id: b.id }) },
+    { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => void removeBookmark(b.id).catch(notifyError) },
+    'sep', { label: t('Show bookmark manager'), onSelect: () => emit('bookmarks', { act: 'manager' }) },
   ]
   const onDragOver = (e: DragEvent, b?: Bookmark) => {
     if (!e.dataTransfer.types.includes(DRAG) && !e.dataTransfer.types.includes('text/uri-list')) return
@@ -82,15 +83,15 @@ export function BookmarksBar({ open, className }: { open(url: string, how: Bookm
   const rest = bar.slice(fit)
   const other = kids(items, 'other')
   return (
-    <div className={`bmbar${className ? ` ${className}` : ''}`} role="toolbar" aria-label="Bookmarks" data-testid="bookmarks-bar" onDragOver={(e) => onDragOver(e)} onDrop={(e) => onDrop(e)} onDragLeave={() => setDrop(null)}>
+    <div className={`bmbar${className ? ` ${className}` : ''}`} role="toolbar" aria-label={t('Bookmarks')} data-testid="bookmarks-bar" onDragOver={(e) => onDragOver(e)} onDrop={(e) => onDrop(e)} onDragLeave={() => setDrop(null)}>
       <div className="bmbar-items" ref={wrap}>
         {bar.map((b, i) => btn(b, i >= fit))}
-        {!bar.length && loaded && <span className="bmbar-hint">For quick access, place your bookmarks here on the bookmarks bar.</span>}
+        {!bar.length && loaded && <span className="bmbar-hint">{t('For quick access, place your bookmarks here on the bookmarks bar.')}</span>}
         {drop === 'end' && <span className="bmbar-drop" aria-hidden="true" />}
       </div>
-      {rest.length > 0 && <MenuTrigger label="More bookmarks" items={entriesOfList(items, rest, open)} side="bottom" align="end">{(p) => <button type="button" className="bmbar-btn bmbar-more" aria-label="More bookmarks" {...p}><Icon name="chevronDown" size={16} /></button>}</MenuTrigger>}
+      {rest.length > 0 && <MenuTrigger label={t('More bookmarks')} items={entriesOfList(items, rest, open)} side="bottom" align="end">{(p) => <button type="button" className="bmbar-btn bmbar-more" aria-label={t('More bookmarks')} {...p}><Icon name="chevronDown" size={16} /></button>}</MenuTrigger>}
       <span className="bmbar-sep" role="separator" aria-hidden="true" />
-      <MenuTrigger label="Other bookmarks" items={entriesOf(items, 'other', open)} side="bottom" align="end">{(p) => <button type="button" className="bmbar-btn bmbar-other" {...p}><span className="bmbar-ico"><Icon name="folder" size={16} /></span><span className="bmbar-t">Other bookmarks</span></button>}</MenuTrigger>
+      <MenuTrigger label={t('Other bookmarks')} items={entriesOf(items, 'other', open)} side="bottom" align="end">{(p) => <button type="button" className="bmbar-btn bmbar-other" {...p}><span className="bmbar-ico"><Icon name="folder" size={16} /></span><span className="bmbar-t">{t('Other bookmarks')}</span></button>}</MenuTrigger>
       {ctx && <Menu anchor={{ x: ctx.x, y: ctx.y }} items={menu(ctx.b)} label={ctx.b.title} onClose={() => setCtx(null)} />}
     </div>
   )

@@ -5,6 +5,7 @@ import { downloadName } from './webGuard'
 import { BLOCKED, BotNotes, downloadNote } from '../shared/botNotes'
 import { serverToken, serverUrl } from './server'
 import { MAX_PENDING_PROMPTS, addBotDownload, botDownloadPrompt, botDownloadRefusal, type BotDownload } from '../shared/botDownloads'
+import { t } from '../shared/i18n'
 
 /**
  * A Bot's page offers a file: the owner is asked once per download (file, site, size). Yes saves it under userData/bot-downloads/<agentId> and never opens it; the Bot reads the finished
@@ -64,6 +65,6 @@ async function askOwner(agentId: string, name: string, host: string, total: numb
   } catch { /* no server: ask here */ }
   const { message, detail } = botDownloadPrompt(name, host, total)
   const parent = (wc?.hostWebContents && BrowserWindow.fromWebContents(wc.hostWebContents)) || BrowserWindow.getAllWindows()[0]
-  const o = { type: 'question' as const, buttons: ['Save', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Bot download', message, detail }
+  const o = { type: 'question' as const, buttons: [t('Save'), t('Cancel')], defaultId: 1, cancelId: 1, title: t('Bot download'), message, detail }
   return (await (parent ? dialog.showMessageBox(parent, o) : dialog.showMessageBox(o))).response === 0
 }
