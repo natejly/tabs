@@ -21,3 +21,6 @@ export function runsOf<T extends { seq: number }>(items: T[], ranges: Void[]): {
 
 /** The rewind point a turn divider (a `turn` row at `seq`) sits on: the first point that ended at or after it. */
 export const pointFor = (seq: number, points: Point[]): Point | undefined => [...points].sort((a, b) => a.seq - b.seq).find((p) => p.seq >= seq)
+
+/** The rewind point just before an owner message at `seq`: the latest turn that ended before it ("Edit from here"). */
+export const pointBefore = (seq: number, points: Point[]): Point | undefined => [...points].sort((a, b) => b.seq - a.seq).find((p) => p.seq < seq)

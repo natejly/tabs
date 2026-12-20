@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { parsePopItem } from '../renderer/src/lib/popout'
 import type { DesktopApi, OverlaySettings } from '@boathouse/protocol'
 
@@ -145,6 +145,7 @@ const api: DesktopApi = {
   perms: { status: () => ipcRenderer.invoke('perms:status'), ask: (k) => ipcRenderer.invoke('perms:ask', k) },
   openPrivacyPane: (pane) => ipcRenderer.invoke('desktop:openPrivacyPane', pane),
   pickFolder: () => ipcRenderer.invoke('desktop:pickFolder'),
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file) } catch { return '' } },
   pickPackage: () => ipcRenderer.invoke('desktop:pickPackage'),
   oauthListen: () => ipcRenderer.invoke('desktop:oauthListen'),
   oauthResult: (url) => ipcRenderer.invoke('desktop:oauthResult', url),
