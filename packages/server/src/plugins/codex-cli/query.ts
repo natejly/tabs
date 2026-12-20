@@ -267,6 +267,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     turnCfg.set({ ...(model ? { model } : {}), ...(c.effort ? { effort: c.effort } : {}), ...(c.serviceTier ? { serviceTier: c.serviceTier } : {}) })
   }
 
+  const unseen = new Set<string>()
   function onNote({ method, params: d }: Notification): void {
     if (method === 'rawResponseItem/completed' && typeof d.turnId === 'string') { // before the thread filter: a sub-agent's turn is judged by its own calls too
       const r = raw.get(d.turnId) ?? { seen: false, escalated: false }
@@ -325,6 +326,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         else result({ subtype: 'success' })
         break
       }
+      default: // a notice this build does not know: dropped, but named once per run so protocol drift is visible
+        if (!unseen.has(method)) { unseen.add(method); if (unseen.size === 1) options.stderr?.(`Codex: ignored an unknown notice: ${method}\n`) }
     }
   }
 
@@ -413,7 +416,23 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     else if (rec.codexDrop && !rec.forkOnResume) { // a rewind: cut the later turns out of the thread itself, not just the files
       const n = rec.codexDrop
       delete rec.codexDrop
-      await rpc!.request('thread/rollback', { threadId: tid, numTurns: n }).then(() => { rec.codexTurns = Math.max(0, (rec.codexTurns ?? n) - n) }, (e) => options.stderr?.(`Codex: the conversation was not rolled back: ${errMsg(e)}\n`))
+      // Codex 0.172 removed `thread/rollback`; `thread/revert` takes the id of the first turn to drop. Read the turns, revert, and fall back to the old method only when Codex does not know the new one.
+      const gone = (e: unknown): boolean => e instanceof RpcError && e.code === -32601
+      const revert = async (): Promise<void> => {
+        try {
+          const turns = (await rpc!.request<{ thread?: { turns?: { id?: string }[] } }>('thread/read', { threadId: tid, includeTurns: true })).thread?.turns ?? []
+          const before = turns[turns.length - n]?.id
+          if (!before) throw new Error('Codex has fewer turns than expected')
+          await rpc!.request('thread/revert', { threadId: tid, beforeTurnId: before })
+        } catch (e) {
+          if (!gone(e)) throw e
+          await rpc!.request('thread/rollback', { threadId: tid, numTurns: n })
+        }
+      }
+      await revert().then(() => { rec.codexTurns = Math.max(0, (rec.codexTurns ?? n) - n) }, (e) => {
+        options.stderr?.(`Codex: the conversation was not rolled back: ${errMsg(e)}\n`)
+        assistant({ type: 'text', text: 'The files were rewound, but the Codex conversation was not: Codex could not drop the later turns, so it still remembers them.' })
+      })
     }
     msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
     for await (const m of prompt) {
