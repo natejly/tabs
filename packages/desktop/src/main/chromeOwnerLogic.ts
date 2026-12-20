@@ -18,7 +18,7 @@ export const emptyStore = (): OwnerStore => ({ importedAt: 0, cookies: [], login
 export function cleanStore(raw: unknown): OwnerStore {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const rows = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : [])
-  const site = (x: Record<string, unknown>): OwnerSite | null => (typeof x.url === 'string' && x.url ? { kind: x.kind === 'bookmark' ? 'bookmark' : 'visited', title: typeof x.title === 'string' ? x.title : String(x.url), url: x.url, at: Number(x.at) || 0, ...(x.bar ? { bar: true } : {}) } : null)
+  const site = (x: Record<string, unknown>): OwnerSite | null => (typeof x.url === 'string' && x.url ? { kind: x.kind === 'bookmark' ? 'bookmark' : 'visited', title: typeof x.title === 'string' ? x.title : String(x.url), url: x.url, at: Number(x.at) || 0, ...(x.bar ? { bar: true } : {}), ...(typeof x.path === 'string' ? { path: x.path.slice(0, 500) } : {}) } : null)
   const bookmarks = rows(r.bookmarks).flatMap((x) => { const s = site(x); return s ? [s] : [] })
   const history = rows(r.history).flatMap((x): HistoryRow[] => { const s = site(x); return s ? [{ ...s, visits: Math.max(1, Number(x.visits) || 1), ...(x.imported ? { imported: true } : {}), ...(Array.isArray(x.botIds) ? { botIds: x.botIds.filter((b): b is string => typeof b === 'string').slice(0, 20) } : {}) }] : [] })
   const logins = rows(r.logins).filter((x): x is Record<string, unknown> & OwnerLogin => ['id', 'origin', 'username', 'password'].every((k) => typeof x[k] === 'string'))
@@ -93,14 +93,15 @@ export function loginsFromRows(rows: Row[], key: Buffer): OwnerLogin[] {
 /** Chrome's Bookmarks file (bar, other, mobile) flattened to rows, folders skipped, web addresses only. A direct child of the bookmarks bar is flagged `bar` (Chrome's favorites). */
 export function bookmarksOf(json: string): OwnerSite[] {
   const out: OwnerSite[] = []
-  const walk = (n: any, bar: boolean): void => {
+  const walk = (n: any, bar: boolean, path: string[]): void => {
     if (!n || out.length >= CAPS.bookmarks) return
-    if (n.type === 'url' && isWebUrl(String(n.url ?? ''))) out.push({ kind: 'bookmark', title: str(n.name || n.url, 200), url: str(n.url, 2000), at: Math.max(0, Math.round(num(n.date_added) / 1000 - WIN_EPOCH_S * 1000)), ...(bar ? { bar: true } : {}) })
-    for (const c of Array.isArray(n.children) ? n.children : []) walk(c, false)
+    if (n.type === 'url' && isWebUrl(String(n.url ?? ''))) out.push({ kind: 'bookmark', title: str(n.name || n.url, 200), url: str(n.url, 2000), at: Math.max(0, Math.round(num(n.date_added) / 1000 - WIN_EPOCH_S * 1000)), ...(bar ? { bar: true } : {}), path: path.join('/').slice(0, 500) })
+    const into = n.type === 'folder' && n.name ? [...path, str(n.name, 80).replace(/\//g, '-')] : path
+    for (const c of Array.isArray(n.children) ? n.children : []) walk(c, false, into)
   }
   try {
     const roots = (JSON.parse(json) as { roots?: Record<string, any> }).roots ?? {}
-    for (const [k, r] of Object.entries(roots)) for (const c of k === 'bookmark_bar' && Array.isArray(r?.children) ? r.children : [r]) walk(c, k === 'bookmark_bar')
+    for (const [k, r] of Object.entries(roots)) for (const c of Array.isArray(r?.children) ? r.children : []) walk(c, k === 'bookmark_bar', [k === 'bookmark_bar' ? 'bar' : 'other']) // a root's own name ("Other bookmarks") is not a folder of ours
   } catch { /* unreadable: none */ }
   return out
 }
