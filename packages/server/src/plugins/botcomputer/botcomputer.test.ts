@@ -402,14 +402,35 @@ test('noSandbox: only the exact clone argv runs outside the sandbox, with no she
   } finally { s.cleanup() }
 })
 
+test('policy: leading redirects, bundled shell flags and built program names do not hide the program', () => {
+  const s = setup()
+  try {
+    const kind = (cmd: string, a: Autonomy = 'full') => { const r = v(s, cmd, a); return r.v === 'run' ? 'run' : `${r.v}:${'kind' in r ? r.kind : ''}` }
+    for (const c of ['2>&1 sudo ls', '>&2 sudo ls', '&>/dev/null sudo ls', '>f sudo ls', '> f sudo ls', '</dev/null sudo ls', '2>/dev/null sudo ls', 'env 2>&1 sudo ls', 'ls & 2>&1 sudo ls']) assert.equal(v(s, c, 'full').v, 'deny', c)
+    assert.equal(kind('2>&1 ls'), 'run')
+    assert.equal(v(s, '>/etc/zz ls', 'full').v, 'deny', 'a leading redirect target is still a path check')
+    for (const c of ['bash -lc "sudo ls"', 'sh -xc "ls"', '/bin/zsh -ec ls', 'bash -c -- ls']) assert.equal(kind(c), 'queue:untrusted_code', c)
+    for (const c of ['sudo${IFS}ls', '$0 ls', '/usr/bin/s?do ls', '/usr/bin/su* ls', '{sudo,ls}', '/usr/bin/[s]udo ls']) {
+      assert.equal(kind(c), 'queue:untrusted_code', c)
+      assert.equal(v(s, c, 'report').v, 'deny', c)
+    }
+    assert.equal(kind('[ -f x ]'), 'run')
+    assert.notEqual(kind('ssh host ls'), 'run', 'ssh is an opaque runner')
+  } finally { s.cleanup() }
+})
+
 test('approval card: the whole command is shown, a command too long for the card is refused, and the card says where it runs', () => {
   const s = setup()
   try {
     const q = (command: string) => queueAction(s.ctx, { agentId: s.bot.id, kind: 'shell', command, cwd: '/tmp', risk: 'other', why: 'test', title: 't', tainted: false })
     const long = `echo ${'a'.repeat(700)}; rm -rf /tmp/zzz-tail-marker`
-    const item = actionItem(s.ctx, q(long))
+    const rec = q(long)
+    assert.ok(actionItem(s.ctx, rec).summary.includes('zzz-tail-marker'))
+    const item = s.ctx.inbox.get(`botaction:${rec.id}`)! // the published card, after the inbox's own cut
     assert.ok(item.summary.includes('zzz-tail-marker'), 'the tail the old 300-character cut hid is on the card')
     assert.match(item.summary, /outside the sandbox/)
+    const big = s.ctx.inbox.get(`botaction:${q(`echo ${'c'.repeat(CARD_MAX - 15)}; echo end`).id}`)!
+    assert.match(big.summary, /outside the sandbox/, 'a command at the cap keeps the where-it-runs note')
     const max = q(`echo ${'b'.repeat(CARD_MAX - 5)}`)
     assert.equal(max.command.length, CARD_MAX)
     assert.throws(() => q(`echo ${'b'.repeat(CARD_MAX)}`), /not queued/)

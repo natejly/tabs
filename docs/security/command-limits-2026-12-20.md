@@ -8,7 +8,11 @@ Every shell check in the server is a tripwire on top of approvals and the sandbo
 
 When the operands cannot be read (an unknown long flag, `chrt -p`, `flock -c`, `env -S` holding more than one command, a variable or glob where the program name should be), the command counts as a hit: the floors fire, the Bot policy queues it, the Claude Code rules ask, and no Always-allow key is made.
 
+Redirect words (`2>&1`, `>&2`, `&>f`, `>f`) in front of a command are dropped before the program is read, in the floors and in the Bot policy. In the Bot policy a program word holding `$ * ? [ {` (`sudo${IFS}ls`, `/usr/bin/s?do`) is queued (denied in report mode), and a shell with any bundled `-c` flag (`bash -lc`, `sh -xc`) is queued. `ssh`, like `su`, is an opaque runner; `gxargs`, `gtime` and `gcommand` are their wrappers. Approval cards for Bot commands carry up to 5000 characters, so the whole command and the where-it-runs note stay on the card.
+
 ## Not covered by the shell checks
+
+- A command piped into a shell (`echo x | sh`) is outside the floors; the Bot policy queues it, the others do not see it.
 
 - Shell variable expansion (`${VAR}` as an argument), aliases, functions, here-doc bodies that a shell runs, process substitution.
 - Interpreters run with inline code or a script file (`python -c`, `node -e`, `perl`, `osascript`): the check sees the interpreter, not what it does.

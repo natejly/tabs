@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
-import { dropKeywords, peel, WRAPPERS } from '../../destructive.js'
+import { dropKeywords, peel, SHELL_NAMES, shellScript, WRAPPERS } from '../../destructive.js'
 import { real } from '../claude-code/realpath.js'
 import { under } from '../claude-code/secretpaths.js'
 import { botRoot, homeOf, ownerSecret } from './home.js'
@@ -43,6 +43,7 @@ export function segments(cmd: string): string[][] {
     if (q) { if (c === q) q = ''; else if (c === '\\' && q === '"' && i + 1 < cmd.length) tok += cmd[++i]; else tok += c; continue }
     if (c === '"' || c === "'") { q = c; has = true; continue }
     if (c === '\\' && i + 1 < cmd.length) { tok += cmd[++i]; has = true; continue }
+    if (c === '&' && ((has && /[<>]$/.test(tok)) || cmd[i + 1] === '>') && cmd[i + 1] !== '&') { tok += c; has = true; continue } // `2>&1`, `>&2`, `&>f` are redirect words, not a background `&`
     if (c === ';' || c === '|' || c === '&' || c === '\n' || c === '(' || c === ')') { end(); continue }
     if (/\s/.test(c)) { push(); continue }
     tok += c; has = true
@@ -51,6 +52,9 @@ export function segments(cmd: string): string[][] {
   return out
 }
 
+/** A redirect word (`>f`, `2>&1`, `&>f`, `</dev/null`) or a bare operator (`>`, `2>>`) whose target is the next word. */
+const REDIR = /^(?:\d*|&)[<>]/
+const REDIR_OP = /^(?:\d*|&)[<>]+&?$/
 const word = (t: string): string => path.basename(t.replace(/^[A-Za-z_]\w*=.*/, ''))
 const PATHISH = /^(~|\/|\.\.?\/|\.\.$)/
 
@@ -69,11 +73,18 @@ export function classify(i: PolicyInput): Verdict {
   const set = (v: Verdict) => { if (rank(v) > rank(worst)) worst = v }
   if (i.autonomy === 'report' && />/.test(command.replace(/2>&1|>\s*\/dev\/null/g, ''))) set({ v: 'deny', why: 'Writing files is not allowed while you only report.' })
   for (const seg of segments(command)) {
-    const toks = [...seg]
-    for (let n = -1; n !== toks.length;) { n = toks.length; dropKeywords(toks); while (toks.length && /^[A-Za-z_]\w*=/.test(toks[0]!)) toks.shift() } // `then sudo ls`, `! sudo ls`, `{ sudo ls`: the command after the keyword is what runs
+    const toks = [...seg], lead: string[] = [] // lead: redirect words dropped from the front, still checked as paths below
+    for (let n = -1; n !== toks.length;) { // leading redirects (`2>&1 sudo ls`, `>f sudo ls`, `> f sudo ls`) are not the program
+      n = toks.length; dropKeywords(toks)
+      while (toks.length && (/^[A-Za-z_]\w*=/.test(toks[0]!) || REDIR.test(toks[0]!))) { const r = REDIR.test(toks[0]!) && REDIR_OP.test(toks[0]!); lead.push(toks.shift()!); if (r && toks.length) lead.push(toks.shift()!) }
+    } // `then sudo ls`, `! sudo ls`, `{ sudo ls`: the command after the keyword is what runs
     const head = toks[0] ? word(toks[0]).toLowerCase() : ''
     if (!head) continue
     const args = toks.slice(1)
+    if (/[$*?[{]/.test(toks[0]!) && !/^\[\[?$/.test(toks[0]!)) { // `sudo${IFS}ls`, `$0 ls`, `/usr/bin/s?do ls`: the program that runs is not the word written
+      set(i.autonomy === 'report' ? { v: 'deny', why: 'Cannot tell which program a name with $, *, ? or [ runs; not allowed while you only report.' } : { v: 'queue', kind: 'untrusted_code', why: 'Runs a program whose name is built at run time, which cannot be checked first' })
+      continue
+    }
     if (NEVER.test(head)) { set({ v: 'deny', why: `"${head}" is not available on your computer. To run something on a schedule, use a watch; to stop a process, use computer_stop.` }); continue }
     if (Object.hasOwn(WRAPPERS, head)) { // judge the real command the wrapper runs (its own flags and values removed, the command's kept whole), as one more command
       const p = peel(toks, new Set([head])) // one wrapper at a time: what is left is judged again, so `env sudo ls` still meets the sudo rule
@@ -81,10 +92,10 @@ export function classify(i: PolicyInput): Verdict {
       if (p.rest.length && !p.noExec) set(classify({ ...i, command: p.rest.map(shq).join(' ') }))
       continue
     }
-    if (/^(sh|bash|zsh|dash|ksh|fish)$/.test(head) && args.includes('-c')) { set({ v: 'queue', kind: 'untrusted_code', why: 'Runs a nested shell command' }); continue }
+    if (SHELL_NAMES.includes(head) && shellScript(args) !== undefined) { set({ v: 'queue', kind: 'untrusted_code', why: 'Runs a nested shell command' }); continue }
     // Paths: the Bot's own folder is home; anything else is the owner's or another Bot's.
     // a redirect target in any spelling (`>/abs`, `2>~/x`, `&>>/abs`, `a>/abs`, `</abs`) is a path too: every piece after a `<` or `>` is checked, and so is the program word itself
-    for (const a of [toks[0]!, ...args].flatMap((t) => (/[<>]/.test(t) ? [t, ...t.split(/[<>]+/).slice(1)] : [t]))) {
+    for (const a of [...lead, toks[0]!, ...args].flatMap((t) => (/[<>]/.test(t) ? [t, ...t.split(/[<>]+/).slice(1)] : [t]))) {
       const m = /^(?:--?[\w-]+=)?(.+)$/.exec(a)
       const p = m?.[1] ?? a
       if (!PATHISH.test(p) || /^[a-z]+:\/\//i.test(p)) continue

@@ -118,3 +118,26 @@ test('xcrun in any case still asks', () => {
   assert.equal(rule('XCRUN --find clang'), 'allow')
 })
 test('commandRefusal folds fullwidth letters', () => assert.ok(commandRefusal('\uff0f\uff47oal x') || commandRefusal('/\uff47oal x')))
+
+// ---- review round 2: fd dups, ssh, gxargs/gtime/gcommand, zero-width marks ----
+test('`>&N`, `N>&M` and `&>` are redirect words: the floors still see the program', () => {
+  for (const c of ['2>&1 rm -rf ~', '>&2 rm -rf ~', '&>/dev/null rm -rf ~', 'sudo 2>&1 rm -rf ~', 'nice >&2 rm -rf ~']) {
+    assert.equal(isDestructive(c), true, c)
+    assert.equal(clobbersFiles(c), true, c)
+  }
+  for (const c of ['2>&1 git push -f', '>&2 git push -f', '&>f git reset --hard']) assert.equal(forceOrReset(c), true, c)
+  assert.equal(isDestructive('ls 2>&1'), false)
+  assert.equal(isDestructive('ls &>/dev/null; echo ok'), false)
+  assert.equal(isDestructive('sleep 1 & rm -rf ~'), true, 'a real background & still splits')
+})
+test('ssh is opaque; gxargs, gtime and gcommand are their wrappers', () => {
+  for (const c of ['ssh host rm -rf ~', 'gxargs rm -rf ~', 'gtime rm -rf ~', 'gcommand rm -rf ~', 'GXARGS -n1 rm -rf ~']) assert.equal(isDestructive(c), true, c)
+  assert.equal(isDestructive('gtime ls'), false)
+  assert.equal(isDestructive('gcommand -v ls'), false)
+  assert.notEqual(rule('gxargs rm -rf x'), 'allow')
+  assert.deepEqual(allowKeys('Bash', { command: 'gtime make test' }), ['Bash:make test'])
+  assert.deepEqual(allowKeys('Bash', { command: 'gxargs ls' }), [])
+})
+test('commandRefusal: a zero-width mark inside the command word does not hide it', () => {
+  for (const t of ['/​clear', '/cl​ear', '/⁠goal x', '/﻿compact']) assert.ok(commandRefusal(t), JSON.stringify(t))
+})
