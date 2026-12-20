@@ -10,3 +10,24 @@ export function pickAutoOpen(list: readonly CodeSession[], agentId: string | nul
   for (const s of out) opened.add(s.id)
   return out
 }
+
+/** What a session looked like at the last look: a panel opens only for something newer than this (a closed panel stays closed until then). */
+export interface Seen { turns: number; diff: string; pr: string }
+export type Proactive = { id: string; panel: 'diff' | 'pr' }
+
+/**
+ * "Open panels proactively" (T3): panels to open now. A session with a tab open that finished a turn with edits gets Diff; a new pull request gets PR.
+ * First sight only records. A panel the owner picked meanwhile (`owner(id)`) is refused, and that change still counts as seen, so it is not retried.
+ */
+export function pickProactive(list: readonly CodeSession[], seen: Map<string, Seen>, hasTab: (id: string) => boolean, owner: (id: string) => boolean): Proactive[] {
+  const out: Proactive[] = []
+  for (const s of list) {
+    const now: Seen = { turns: s.turns, diff: s.files.join('\n'), pr: s.result?.pr?.url ?? '' }
+    const was = seen.get(s.id)
+    seen.set(s.id, now)
+    if (!was || !hasTab(s.id) || s.vcs === 'none' || owner(s.id)) continue
+    if (now.turns > was.turns && now.diff && now.diff !== was.diff) out.push({ id: s.id, panel: 'diff' })
+    if (now.pr && now.pr !== was.pr) out.push({ id: s.id, panel: 'pr' })
+  }
+  return out
+}
