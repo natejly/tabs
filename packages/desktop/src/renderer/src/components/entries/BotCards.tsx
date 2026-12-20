@@ -8,6 +8,7 @@ import { useExchange } from '../../lib/useExchange'
 import { Avatar, ContextMenu, Modal, Spinner, Button } from '../../ui'
 import { Icon } from '../icons'
 import { ToolGroup } from './ToolGroup'
+import { t } from '../../../../shared/i18n'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
@@ -50,7 +51,7 @@ function CardMenu({ sender, target, ex }: { sender?: Agent; target?: Target; ex?
   const run = (p: Promise<unknown>) => { setErr(null); p.catch((e) => setErr(errText(e))) }
   return (
     <>
-      <Button ref={btn} type="button" aria-label="Bot message options" aria-haspopup="menu" onClick={() => { const r = btn.current!.getBoundingClientRect(); setAt({ x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon">
+      <Button ref={btn} type="button" aria-label={t('Bot message options')} aria-haspopup="menu" onClick={() => { const r = btn.current!.getBoundingClientRect(); setAt({ x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon">
         <Icon name="moreH" size={14} />
       </Button>
       {at && (
@@ -67,7 +68,7 @@ function CardMenu({ sender, target, ex }: { sender?: Agent; target?: Target; ex?
 function OpenChat({ target, slim, entryId }: { target?: Target; slim?: boolean; entryId?: string }) {
   const { select, setFocusEntry, openHref } = useApp()
   if (!target) return null
-  return <Button type="button" onClick={() => { if (entryId && target.kind === 'bot') openHref(`chat/${target.id}?entry=${entryId}`); else select(target.id) }} variant="ghost" size="sm">{slim ? `Open in ${target.name}` : target.kind === 'crew' ? 'Open crew' : 'Open chat'}</Button>
+  return <Button type="button" onClick={() => { if (entryId && target.kind === 'bot') openHref(`chat/${target.id}?entry=${entryId}`); else select(target.id) }} variant="ghost" size="sm">{slim ? `Open in ${target.name}` : target.kind === 'crew' ? t('Open crew') : t('Open chat')}</Button>
 }
 
 /** "→ Planner messaged Budget": text, live status, the reply threaded under it. The main Bot's routing gets the slim one-liner. */
@@ -97,17 +98,17 @@ function MessageCard({ entry, tool }: { entry: Entry; tool: Tool }) {
     <div className="botcard">
       <div className="botcard-head">
         <Avatar agent={sender ?? { name: 'Bot' }} size="sm" />
-        <span className="botcard-title truncate">→ <strong>{sender?.name ?? 'A Bot'}</strong> messaged <strong>{tname}</strong></span>
+        <span className="botcard-title truncate">→ <strong>{sender?.name ?? t('A Bot')}</strong> messaged <strong>{tname}</strong></span>
         <span className="spacer" />
         <StatusChip s={status} />
         <CardMenu sender={sender} target={target} ex={ex} />
       </div>
       {text && <div className={`botcard-text pre-wrap${more ? '' : ' clamp'}`}>{plain(text)}</div>}
-      {long && <button type="button" className="botcard-more" onClick={() => setMore((v) => !v)}>{more ? 'Show less' : 'Show more'}</button>}
+      {long && <button type="button" className="botcard-more" onClick={() => setMore((v) => !v)}>{more ? t('Show less') : t('Show more')}</button>}
       <div className="botcard-foot">
         {target && <Avatar agent={asAvatar(target, agents)} size="sm" />}
         <OpenChat target={target} />
-        {(ex?.hop ?? 1) > 1 && <span className="hint">hop {ex!.hop}</span>}
+        {(ex?.hop ?? 1) > 1 && <span className="hint">{t('hop {hop}', { hop: ex!.hop })}</span>}
       </div>
       {ex?.replyText && ex.replyMode !== 'chat' && (
         <div className="botcard-reply">
@@ -127,8 +128,8 @@ function SessionModal({ exchangeId, name, onClose }: { exchangeId: string; name:
   const label = { user: 'Question', assistant: name, tool: 'Tool' } as Record<string, string>
   return (
     <Modal title={`Private session with ${name}`} onClose={onClose} size="lg">
-      <p className="hint">Read-only. This is what {name} saw and did while answering.</p>
-      {err ? <div className="error-text" role="alert">{err}</div> : !data ? <Spinner /> : data.length === 0 ? <p className="hint">Nothing recorded.</p> : (
+      <p className="hint">{t('Read-only. This is what {name} saw and did while answering.', { name })}</p>
+      {err ? <div className="error-text" role="alert">{err}</div> : !data ? <Spinner /> : data.length === 0 ? <p className="hint">{t('Nothing recorded.')}</p> : (
         <ol className="session-lines">
           {data.map((l, i) => (
             <li key={i} className={`session-line ${l.role}`}>
@@ -163,11 +164,11 @@ function AskCard({ entry, tool, nested }: { entry: Entry; tool: Tool; nested: En
       </button>
       {open && (
         <div className="botcard-body">
-          {question && <><div className="tool-sect">Question</div><div className="pre-wrap">{plain(question)}</div></>}
-          {answer && <><div className="tool-sect">Answer</div><div className="botcard-answer pre-wrap">{plain(answer)}</div></>}
-          {nested.length > 0 && <><div className="tool-sect">{tname}'s steps</div><ToolGroup entries={nested} summary={summarizeTools(nested)} /></>}
+          {question && <><div className="tool-sect">{t('Question')}</div><div className="pre-wrap">{plain(question)}</div></>}
+          {answer && <><div className="tool-sect">{t('Answer')}</div><div className="botcard-answer pre-wrap">{plain(answer)}</div></>}
+          {nested.length > 0 && <><div className="tool-sect">{t('{tname}\'s steps', { tname })}</div><ToolGroup entries={nested} summary={summarizeTools(nested)} /></>}
           <div className="botcard-foot">
-            <Button type="button" disabled={!ex} onClick={() => setSession(true)} size="sm">View private session (read-only)</Button>
+            <Button type="button" disabled={!ex} onClick={() => setSession(true)} size="sm">{t('View private session (read-only)')}</Button>
             <OpenChat target={target} />
           </div>
         </div>

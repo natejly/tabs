@@ -5,6 +5,7 @@ import { Button, Dialog } from '../../../ui'
 import { scratchApi } from '../scratch'
 import { useFolderPicker } from '../FolderBrowser'
 import { useCodeMachines } from '../useCodeMachines'
+import { t } from '../../../../../shared/i18n'
 
 const slug = (t: string): string => t.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'project'
 const join = (a: string, b: string): string => `${a.replace(/[\\/]+$/, '')}/${b}`
@@ -27,14 +28,14 @@ export function TurnIntoProjectDialog({ s, name: given, onClose, onDone }: { s: 
     try { const r = await scratchApi.toProject(s.id, join(parent, clean), clean); onDone(`Moved to ${r.path} and added as the project ${r.label}`); if (r.warning) toast(r.warning, { ms: 12000 }); onClose() } catch (e) { setErr((e as Error).message); setBusy(false) }
   }
   return (
-    <Dialog title="Turn into project" size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={!parent || bad || s.live} onClick={() => void go()}>Move to project</Button></>}>
+    <Dialog title={t('Turn into project')} size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" loading={busy} disabled={!parent || bad || s.live} onClick={() => void go()}>{t('Move to project')}</Button></>}>
       <div className="gx-body">
         {folder.dialog}
-        <p className="gx-lead">Moves this scratch folder, with its git history, into a folder you choose and adds it to your approved repos. The session carries on there, as a task branch off <strong>main</strong>.</p>
-        {s.live && <p className="gx-warn" role="alert">The session is still running. Stop it first: its folder moves.</p>}
-        <span className="gx-label">Put it in</span>
-        <div className="gx-pick"><span className="gx-path truncate" title={parent ?? undefined}>{parent ?? 'No folder chosen'}</span><Button size="sm" onClick={() => void pick()}>Choose folder…</Button></div>
-        <label className="gx-label" htmlFor="gx-pname">Project folder name</label>
+        <p className="gx-lead">Moves this scratch folder, with its git history, into a folder you choose and adds it to your approved repos. The session carries on there, as a task branch off <strong>{t('main')}</strong>.</p>
+        {s.live && <p className="gx-warn" role="alert">{t('The session is still running. Stop it first: its folder moves.')}</p>}
+        <span className="gx-label">{t('Put it in')}</span>
+        <div className="gx-pick"><span className="gx-path truncate" title={parent ?? undefined}>{parent ?? t('No folder chosen')}</span><Button size="sm" onClick={() => void pick()}>{t('Choose folder…')}</Button></div>
+        <label className="gx-label" htmlFor="gx-pname">{t('Project folder name')}</label>
         <input id="gx-pname" className="gx-field" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
         {parent && !bad && <p className="gx-hint">It will be created at <span className="gx-path">{join(parent, clean)}</span>. Tabs's buttons never push; an agent's own push asks you.</p>}
         {err && <p className="gx-err" role="alert">{err}</p>}
@@ -48,12 +49,12 @@ export function DeleteScratchDialog({ s, onClose, onDone }: { s: Pick<CodeSessio
   const { toast } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const go = async () => { setBusy(true); setErr(null); try { await scratchApi.remove(s.id, true); toast('Scratch folder deleted'); onDone(); onClose() } catch (e) { setErr((e as Error).message); setBusy(false) } }
+  const go = async () => { setBusy(true); setErr(null); try { await scratchApi.remove(s.id, true); toast(t('Scratch folder deleted')); onDone(); onClose() } catch (e) { setErr((e as Error).message); setBusy(false) } }
   return (
-    <Dialog title="Delete scratch folder" size="sm" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="danger" loading={busy} disabled={s.live} onClick={() => void go()}>Delete folder</Button></>}>
+    <Dialog title={t('Delete scratch folder')} size="sm" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="danger" loading={busy} disabled={s.live} onClick={() => void go()}>{t('Delete folder')}</Button></>}>
       <div className="gx-body">
         <p className="gx-lead">This deletes the scratch folder of <strong>{s.title}</strong> and everything in it, and removes the session. It cannot be undone. Turn it into a project first to keep the work.</p>
-        {s.live && <p className="gx-warn" role="alert">The session is still running. Stop it first.</p>}
+        {s.live && <p className="gx-warn" role="alert">{t('The session is still running. Stop it first.')}</p>}
         {err && <p className="gx-err" role="alert">{err}</p>}
       </div>
     </Dialog>

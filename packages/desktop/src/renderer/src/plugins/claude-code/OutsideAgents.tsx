@@ -4,6 +4,7 @@ import { errText, req } from '../../api'
 import { ago } from '../../lib/openBox'
 import { Banner, Button, Checkbox, Dialog, Select } from '../../ui'
 import { useCodeConfig } from '../coding/hooks'
+import { t } from '../../../../shared/i18n'
 
 // Outside agents (T3 row 42): Claude Code, Codex or Cursor in the owner's own terminal reach Boathouse's loopback /mcp with a token made here. Owner-only routes.
 const B = '/api/claude-code/outside-agents'
@@ -16,8 +17,8 @@ const api = {
 }
 const CLIENTS = OUTSIDE_CLIENTS.map((value) => ({ value, label: OUTSIDE_CLIENT_LABELS[value] }))
 const STARTS = OUTSIDE_START_MODES.map((value) => ({ value, label: OUTSIDE_START_LABELS[value] }))
-const YESNO = [{ value: 'yes', label: 'Allowed' }, { value: 'no', label: 'Not allowed' }]
-const REPO_MODES = [{ value: 'all', label: 'All repos' }, { value: 'some', label: 'Only the ones I pick' }]
+const YESNO = [{ value: 'yes', get label() { return t('Allowed') } }, { value: 'no', get label() { return t('Not allowed') } }]
+const REPO_MODES = [{ value: 'all', get label() { return t('All repos') } }, { value: 'some', get label() { return t('Only the ones I pick') } }]
 
 /** Settings › Claude Code › Outside agents: connect an agent (token + snippet, shown once), change what it may do, see what it did, revoke. */
 export function OutsideAgents() {
@@ -32,29 +33,29 @@ export function OutsideAgents() {
   useEffect(() => { void load() }, [])
   if (!data) return err ? <Banner kind="error">{err}</Banner> : null
   return (
-    <section className="stack gap-3" aria-label="Outside agents">
+    <section className="stack gap-3" aria-label={t('Outside agents')}>
       <div className="row gap">
-        <h3 className="code-group grow">Outside agents</h3>
-        <Button size="sm" icon="plus" onClick={() => setEdit('new')}>Connect an agent</Button>
+        <h3 className="code-group grow">{t('Outside agents')}</h3>
+        <Button size="sm" icon="plus" onClick={() => setEdit('new')}>{t('Connect an agent')}</Button>
       </div>
-      <p className="hint">Let Claude Code, Codex or Cursor running in your own terminal start and follow coding sessions here, over MCP on the computer that runs Tabs only. It is never you: you approve its starts unless you say otherwise, it cannot answer approvals, plans or questions, and its sessions ask you before every shell command.</p>
-      {data.agents.length === 0 && <p className="hint" data-testid="oa-empty">No agents connected.</p>}
+      <p className="hint">{t('Let Claude Code, Codex or Cursor running in your own terminal start and follow coding sessions here, over MCP on the computer that runs Tabs only. It is never you: you approve its starts unless you say otherwise, it cannot answer approvals, plans or questions, and its sessions ask you before every shell command.')}</p>
+      {data.agents.length === 0 && <p className="hint" data-testid="oa-empty">{t('No agents connected.')}</p>}
       {data.agents.length > 0 && (
-        <ul className="code-list" aria-label="Connected agents">
+        <ul className="code-list" aria-label={t('Connected agents')}>
           {data.agents.map((a) => (
             <li key={a.id} className="code-row col" data-testid="oa-row">
               <div className="row gap">
                 <span className="grow stack">
                   <b>{a.name}</b>
-                  <span className="hint">{OUTSIDE_CLIENT_LABELS[a.client]} · token …{a.hint} · {scopeWords(a.scopes)} · {a.lastUsedAt ? `used ${ago(a.lastUsedAt, Date.now())}` : 'never used'}</span>
+                  <span className="hint">{t('{v0} · token …{hint} · {v2} · {v3}', { v0: OUTSIDE_CLIENT_LABELS[a.client], hint: a.hint, v2: scopeWords(a.scopes), v3: a.lastUsedAt ? `used ${ago(a.lastUsedAt, Date.now())}` : 'never used' })}</span>
                 </span>
-                <Button size="sm" variant="ghost" onClick={() => setOpen(open === a.id ? null : a.id)} aria-expanded={open === a.id}>Activity</Button>
-                <Button size="sm" variant="ghost" onClick={() => setEdit(a)}>Edit</Button>
-                <Button size="sm" variant="ghost" onClick={() => setRevoke(a)}>Revoke</Button>
+                <Button size="sm" variant="ghost" onClick={() => setOpen(open === a.id ? null : a.id)} aria-expanded={open === a.id}>{t('Activity')}</Button>
+                <Button size="sm" variant="ghost" onClick={() => setEdit(a)}>{t('Edit')}</Button>
+                <Button size="sm" variant="ghost" onClick={() => setRevoke(a)}>{t('Revoke')}</Button>
               </div>
               {open === a.id && (a.activity.length
-                ? <ul className="oa-activity" aria-label={`Activity of ${a.name}`}>{a.activity.slice(0, 20).map((e, i) => <li key={i} className={e.ok ? '' : 'bad'}><span className="hint">{ago(e.at, Date.now())}</span> <span className="mono">{e.tool}</span> {e.ok ? '' : 'refused: '}{e.note}</li>)}</ul>
-                : <p className="hint">No calls yet.</p>)}
+                ? <ul className="oa-activity" aria-label={`Activity of ${a.name}`}>{a.activity.slice(0, 20).map((e, i) => <li key={i} className={e.ok ? '' : 'bad'}><span className="hint">{ago(e.at, Date.now())}</span> <span className="mono">{e.tool}</span> {e.ok ? '' : t('refused: ')}{e.note}</li>)}</ul>
+                : <p className="hint">{t('No calls yet.')}</p>)}
             </li>
           ))}
         </ul>
@@ -63,20 +64,19 @@ export function OutsideAgents() {
       {edit && <EditDialog agent={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} onSaved={(r) => { setEdit(null); if (r) setMade(r); void load() }} onCode={(c) => { setEdit(null); setCode(c) }} />}
       {made && <ConnectStep made={made} connected={!!data.agents.find((a) => a.id === made.agent.id)?.lastUsedAt} onPoll={load} onClose={() => setMade(null)} />}
       {code && (
-        <Dialog title={`Pairing code for ${code.name}`} onClose={() => { setCode(null); void load() }} footer={<Button variant="primary" onClick={() => { setCode(null); void load() }}>Done</Button>}>
+        <Dialog title={`Pairing code for ${code.name}`} onClose={() => { setCode(null); void load() }} footer={<Button variant="primary" onClick={() => { setCode(null); void load() }}>{t('Done')}</Button>}>
           <div className="stack gap-2">
-            <p>Step 3 of 3. Give the agent this one-time code instead of a token. It works once, for 10 minutes, from this computer only.</p>
+            <p>{t('Step 3 of 3. Give the agent this one-time code instead of a token. It works once, for 10 minutes, from this computer only.')}</p>
             <Snippet text={code.code} />
-            <p className="hint">The agent trades it for its own token:</p>
+            <p className="hint">{t('The agent trades it for its own token:')}</p>
             <Snippet text={`curl -s -X POST ${code.url} -H 'content-type: application/json' -d '{"code":"${code.code}"}'`} />
-            <p className="hint">The reply holds its token and the MCP address ({code.url.replace('/pair', '')}); add them as in the token snippets.</p>
+            <p className="hint">{t('The reply holds its token and the MCP address ({v0}); add them as in the token snippets.', { v0: code.url.replace('/pair', '') })}</p>
           </div>
         </Dialog>
       )}
       {revoke && (
-        <Dialog role="alertdialog" size="sm" title={`Revoke ${revoke.name}?`} onClose={() => setRevoke(null)} footer={<><Button variant="ghost" onClick={() => setRevoke(null)}>Cancel</Button><Button variant="danger" onClick={() => { const id = revoke.id; setRevoke(null); void api.revoke(id).then(load, (e) => setErr(errText(e))) }}>Revoke</Button></>}>
-          Its token stops working at once. Sessions it started keep running; stop them from their tabs.
-        </Dialog>
+        <Dialog role="alertdialog" size="sm" title={`Revoke ${revoke.name}?`} onClose={() => setRevoke(null)} footer={<><Button variant="ghost" onClick={() => setRevoke(null)}>{t('Cancel')}</Button><Button variant="danger" onClick={() => { const id = revoke.id; setRevoke(null); void api.revoke(id).then(load, (e) => setErr(errText(e))) }}>{t('Revoke')}</Button></>}>
+          {t('Its token stops working at once. Sessions it started keep running; stop them from their tabs.')}</Dialog>
       )}
     </section>
   )
@@ -89,7 +89,7 @@ function Snippet({ text }: { text: string }) {
   return (
     <div className="oa-snippet">
       <pre className="mono" data-testid="oa-snippet">{text}</pre>
-      <Button size="sm" icon={copied ? 'check' : 'copy'} onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})}>{copied ? 'Copied' : 'Copy'}</Button>
+      <Button size="sm" icon={copied ? 'check' : 'copy'} onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})}>{copied ? t('Copied') : t('Copy')}</Button>
     </div>
   )
 }
@@ -99,11 +99,11 @@ function Snippet({ text }: { text: string }) {
 function ConnectStep({ made, connected, onPoll, onClose }: { made: OutsideAgentCreated; connected: boolean; onPoll(): Promise<void>; onClose(): void }) {
   useEffect(() => { if (connected) return; const t = setInterval(() => void onPoll(), 2500); return () => clearInterval(t) }, [connected, onPoll])
   return (
-    <Dialog title={`Connect ${made.agent.name}`} onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+    <Dialog title={`Connect ${made.agent.name}`} onClose={onClose} footer={<Button variant="primary" onClick={onClose}>{t('Done')}</Button>}>
       <div className="stack gap-2">
-        <p>Step 3 of 3. {OUTSIDE_SNIPPET_WHERE[made.agent.client]} The token is shown only now; Tabs keeps a hash of it.</p>
+        <p>{t('Step 3 of 3. {v0} The token is shown only now; Tabs keeps a hash of it.', { v0: OUTSIDE_SNIPPET_WHERE[made.agent.client] })}</p>
         <Snippet text={outsideSnippet(made.agent.client, made.url, made.token)} />
-        <p className={connected ? 'hint ok' : 'hint'} data-testid="oa-connected">{connected ? 'Connected: the agent made its first call.' : 'Waiting for the agent to call in...'}</p>
+        <p className={connected ? 'hint ok' : 'hint'} data-testid="oa-connected">{connected ? t('Connected: the agent made its first call.') : t('Waiting for the agent to call in...')}</p>
       </div>
     </Dialog>
   )
@@ -132,17 +132,17 @@ function EditDialog({ agent, onClose, onSaved, onCode }: { agent?: OutsideAgent;
     } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
-    <Dialog title={agent ? `Edit ${agent.name}` : 'Connect an agent (step 1 and 2 of 3)'} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button>{!agent && <Button variant="ghost" loading={busy} disabled={!ok} onClick={() => void mk()}>Pairing code instead</Button>}<Button variant="primary" loading={busy} disabled={!ok} onClick={() => void save()}>{agent ? 'Save' : 'Create token'}</Button></>}>
+    <Dialog title={agent ? `Edit ${agent.name}` : t('Connect an agent (step 1 and 2 of 3)')} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button>{!agent && <Button variant="ghost" loading={busy} disabled={!ok} onClick={() => void mk()}>{t('Pairing code instead')}</Button>}<Button variant="primary" loading={busy} disabled={!ok} onClick={() => void save()}>{agent ? t('Save') : t('Create token')}</Button></>}>
       <div className="stack gap-2 oa-form">
-        <div className="oa-field"><span>Name</span><input aria-label="Name" value={name} maxLength={60} placeholder="My terminal" onChange={(e) => setName(e.target.value)} /></div>
-        {!agent && <div className="oa-field"><span>Agent</span><Select label="Agent" value={client} options={CLIENTS} onChange={(v) => setClient(v as OutsideClient)} /></div>}
-        <div className="oa-field"><span>Repos</span><Select label="Repos" value={s.repos === 'all' ? 'all' : 'some'} options={REPO_MODES} onChange={(v) => setS({ ...s, repos: v === 'all' ? 'all' : [] })} /></div>
+        <div className="oa-field"><span>{t('Name')}</span><input aria-label={t('Name')} value={name} maxLength={60} placeholder={t('My terminal')} onChange={(e) => setName(e.target.value)} /></div>
+        {!agent && <div className="oa-field"><span>{t('Agent')}</span><Select label={t('Agent')} value={client} options={CLIENTS} onChange={(v) => setClient(v as OutsideClient)} /></div>}
+        <div className="oa-field"><span>{t('Repos')}</span><Select label={t('Repos')} value={s.repos === 'all' ? 'all' : 'some'} options={REPO_MODES} onChange={(v) => setS({ ...s, repos: v === 'all' ? 'all' : [] })} /></div>
         {s.repos !== 'all' && (repos.length
           ? <div className="stack gap-1 oa-repos">{repos.map((r) => <Checkbox key={r.id} label={r.label} checked={picked.includes(r.id)} onChange={(on) => setS({ ...s, repos: on ? [...picked, r.id] : picked.filter((x) => x !== r.id) })} />)}</div>
-          : <p className="hint">Add a repo first (Claude Code › Repos).</p>)}
-        <div className="oa-field"><span>Access level</span><Select label="Access level" value={level} options={[...OUTSIDE_LEVELS.map((value) => ({ value, label: OUTSIDE_LEVEL_LABELS[value] })), ...(level === 'custom' ? [{ value: 'custom', label: 'Custom (the switches below)' }] : [])]} onChange={(v) => v !== 'custom' && setS(outsideLevelScopes(v as OutsideLevel, s.repos))} /></div>
-        <div className="oa-field"><span>Start sessions</span><Select label="Start sessions" value={s.start} options={STARTS} onChange={(v) => setS({ ...s, start: v as OutsideStart })} /></div>
-        {s.start === 'auto' && <p className="hint">Engines that only you may drive still refuse, and engines that cannot ask first still show you a card.</p>}
+          : <p className="hint">{t('Add a repo first (Claude Code › Repos).')}</p>)}
+        <div className="oa-field"><span>{t('Access level')}</span><Select label={t('Access level')} value={level} options={[...OUTSIDE_LEVELS.map((value) => ({ value, label: OUTSIDE_LEVEL_LABELS[value] })), ...(level === 'custom' ? [{ value: 'custom', label: t('Custom (the switches below)') }] : [])]} onChange={(v) => v !== 'custom' && setS(outsideLevelScopes(v as OutsideLevel, s.repos))} /></div>
+        <div className="oa-field"><span>{t('Start sessions')}</span><Select label={t('Start sessions')} value={s.start} options={STARTS} onChange={(v) => setS({ ...s, start: v as OutsideStart })} /></div>
+        {s.start === 'auto' && <p className="hint">{t('Engines that only you may drive still refuse, and engines that cannot ask first still show you a card.')}</p>}
         {yn('message', 'Message its sessions')}
         {yn('finish', 'Finish its sessions')}
         {yn('stop', 'Stop its sessions')}

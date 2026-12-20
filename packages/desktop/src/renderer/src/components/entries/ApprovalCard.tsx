@@ -4,6 +4,7 @@ import { useApp } from '../../context'
 import { useInlineAsks } from '../../lib/inlineAsks'
 import { loadWidgets, reviews, widgetsReady } from '../../widgets/registry'
 import { ApprovalCardView } from './ApprovalCardView'
+import { t } from '../../../../shared/i18n'
 import './approval-fidelity.css'
 
 /** Same outer box and height as the card, so the transcript does not jump when the card loads. Heights are the measured collapsed pending card and the resolved one-liner (gallery). */
@@ -18,7 +19,7 @@ export function ApprovalCard({ approval, agentId, fullPreview }: { approval: Ext
   useEffect(() => { let dead = false; void loadWidgets().then(() => { if (!dead) setOn(true) }); return () => { dead = true } }, [])
   const inline = useInlineAsks()
   // A tab in front already shows this ask with its buttons: the chat keeps one quiet line, not a second copy (the first answer wins either way).
-  if (!fullPreview && approval.status === 'pending' && inline.has(approval.approvalId)) return <p className="approval-elsewhere" role="status" data-testid="approval-elsewhere">Waiting for your answer in the open session tab: {(approval.title || '').split('\n')[0]}</p>
+  if (!fullPreview && approval.status === 'pending' && inline.has(approval.approvalId)) return <p className="approval-elsewhere" role="status" data-testid="approval-elsewhere">{t('Waiting for your answer in the open session tab: {v0}', { v0: (approval.title || '').split('\n')[0] })}</p>
   if (!on) return <ApprovalPlaceholder resolved={approval.status !== 'pending'} />
   return <ApprovalCardView key={approval.approvalId} approval={approval} dev={devMode} agents={agents} reviews={reviews} agentId={agentId} fullPreview={fullPreview} />
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { getSessions, subscribe, type DockSession } from '../lib/dock'
 import { Tip, useNow, Button } from '../ui'
 import { Icon } from './icons'
+import { t } from '../../../shared/i18n'
 
 /** The live sessions plugins have registered (lib/dock.ts). */
 export const useDock = (): readonly DockSession[] => useSyncExternalStore(subscribe, getSessions)
@@ -32,7 +33,7 @@ export function Dock() {
   }
   return (
     <>
-      <nav className="dock" aria-label="Live sessions">
+      <nav className="dock" aria-label={t('Live sessions')}>
         {sessions.map((s) => (
           <Tip key={s.id} label={s.label} side="top">
             <button
@@ -81,7 +82,7 @@ function DockPop({ s, now, anchor, onClose }: { s: DockSession; now: number; anc
           <b>{s.label}</b>
           <span className="hint" role="status" aria-live="off">{statusOf(s, now)}</span>
         </div>
-        <Button aria-label="Close" onClick={() => onClose(true)} variant="ghost" size="sm" className="icon dock-close"><Icon name="x" size={14} /></Button>
+        <Button aria-label={t('Close')} onClick={() => onClose(true)} variant="ghost" size="sm" className="icon dock-close"><Icon name="x" size={14} /></Button>
       </div>
       {Detail && <Detail />}
       {s.controls.length > 0 && (
@@ -95,7 +96,7 @@ function DockPop({ s, now, anchor, onClose }: { s: DockSession; now: number; anc
       )}
       {Settings && (
         <details className="dock-settings" onToggle={() => setGrow((n) => n + 1)}>
-          <summary>Settings</summary>
+          <summary>{t('Settings')}</summary>
           <div className="dock-settings-body"><Settings /></div>
         </details>
       )}

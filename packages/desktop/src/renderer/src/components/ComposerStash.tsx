@@ -3,6 +3,7 @@ import { clearStash, isStashKey, listStash, pushStash, stashCount, subscribeStas
 import { showToast } from '../lib/toast'
 import { Icon } from './icons'
 import { ContextMenu, Tip, type MenuItem } from '../ui'
+import { t } from '../../../shared/i18n'
 
 const age = (at: number): string => { const m = Math.round((Date.now() - at) / 60_000); return m < 1 ? 'now' : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d` }
 const label = (t: string, files: number): string => (t.trim().replace(/\s+/g, ' ').slice(0, 56) || `${files} file${files === 1 ? '' : 's'}`)
@@ -27,14 +28,14 @@ export function useComposerStash({ mac, snapshot, apply, clear, glass }: {
     apply(r.draft, r.expired)
     if (r.expired) showToast(`${r.expired} stashed file${r.expired === 1 ? '' : 's'} expired after 24 hours: attach again.`)
   }
-  const items: MenuItem[] = [...listStash().map((e): MenuItem => ({ label: `${label(e.text, (e.docs?.length ?? 0) + (e.images?.length ?? 0))} · ${age(e.at)}`, onSelect: () => restore(e.id) })), 'sep', { label: 'Clear stash', danger: true, onSelect: clearStash }]
+  const items: MenuItem[] = [...listStash().map((e): MenuItem => ({ label: `${label(e.text, (e.docs?.length ?? 0) + (e.images?.length ?? 0))} · ${age(e.at)}`, onSelect: () => restore(e.id) })), 'sep', { label: t('Clear stash'), danger: true, onSelect: clearStash }]
   const onKeyDown = (e: KeyboardEvent): boolean => {
     if (!isStashKey(e, mac) || e.nativeEvent.isComposing) return false
     e.preventDefault()
     const d = snapshot()
-    if (d) { if (pushStash(d)) { clear(); showToast('Draft stashed. ' + (mac ? '⌘S' : 'Ctrl+S') + ' in an empty box brings it back.') } else showToast('Could not stash the draft: storage is full.'); return true }
+    if (d) { if (pushStash(d)) { clear(); showToast('Draft stashed. ' + (mac ? '⌘S' : 'Ctrl+S') + ' in an empty box brings it back.') } else showToast(t('Could not stash the draft: storage is full.')); return true }
     const [first] = listStash()
-    if (!first) showToast('Nothing stashed yet.')
+    if (!first) showToast(t('Nothing stashed yet.'))
     else if (count === 1) restore(first.id)
     else open()
     return true

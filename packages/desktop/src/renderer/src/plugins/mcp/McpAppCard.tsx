@@ -4,6 +4,7 @@ import { LONG_TIMEOUT_MS } from '../../lib/net'
 import { Skeleton } from '../../ui'
 import type { WidgetProps } from '../../widgets/kit'
 import { makeHost, MAX_HEIGHT, MIN_HEIGHT, styleVariables, type Host, type HostContext } from './host'
+import { t } from '../../../../shared/i18n'
 import './mcpapp.css'
 
 interface AppDoc { title: string; server: string; html: string; csp: string; allow: string; permissions: unknown; toolInput: Record<string, unknown>; toolResult: unknown; tool: { name: string } }
@@ -73,14 +74,14 @@ export function McpAppCard({ data }: WidgetProps) {
   useEffect(() => () => { void host.current?.teardown() }, [])
   const frameProps = useMemo(() => (doc ? { srcDoc: doc.html, allow: doc.allow, csp: doc.csp } : null), [doc])
 
-  if (err) return <div className="wg-card mcpapp"><span className="wg-fallback">This app view is not available: {err}</span></div>
+  if (err) return <div className="wg-card mcpapp"><span className="wg-fallback">{t('This app view is not available: {err}', { err })}</span></div>
   if (!doc || !frameProps) return <div className="wg-card mcpapp" aria-busy="true"><Skeleton lines={3} /></div>
-  if (closed) return <div className="wg-card mcpapp"><span className="wg-fallback">{doc.title} was closed by the app.</span></div>
+  if (closed) return <div className="wg-card mcpapp"><span className="wg-fallback">{t('{title} was closed by the app.', { title: doc.title })}</span></div>
   return (
     <div className="wg-card mcpapp">
-      <div className="mcpapp-head"><span className="wg-title">{doc.title}</span><span className="mcpapp-from">App view from {doc.server}</span></div>
+      <div className="mcpapp-head"><span className="wg-title">{doc.title}</span><span className="mcpapp-from">{t('App view from {server}', { server: doc.server })}</span></div>
       {away
-        ? <span className="wg-fallback">The app tried to navigate away, so its view was stopped.</span>
+        ? <span className="wg-fallback">{t('The app tried to navigate away, so its view was stopped.')}</span>
         : <iframe ref={frame} className="mcpapp-frame" title={doc.title} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" style={{ height }} onLoad={onLoad} {...frameProps} />}
     </div>
   )

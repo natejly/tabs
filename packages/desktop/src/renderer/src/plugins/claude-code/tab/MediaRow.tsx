@@ -5,6 +5,7 @@ import { Icon } from '../../../components/icons'
 import { Button } from '../../../ui'
 import { tabApi } from './api'
 import { lbAttrs, useImage } from './ToolThumbs'
+import { t } from '../../../../../shared/i18n'
 
 const AUTO_BYTES = 25 * 1024 * 1024
 const size = (n: number): string => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
@@ -33,7 +34,7 @@ const save = async (sessionId: string, m: CodeMediaRef, then: (e?: string) => vo
 
 function Download({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
   const [err, setErr] = useState<string>()
-  return <><Button size="sm" variant="ghost" icon="download" aria-label={`Download ${m.name}`} onClick={() => void save(sessionId, m, setErr)}>Download</Button>{err && <span className="hint" role="alert">{err}</span>}</>
+  return <><Button size="sm" variant="ghost" icon="download" aria-label={`Download ${m.name}`} onClick={() => void save(sessionId, m, setErr)}>{t('Download')}</Button>{err && <span className="hint" role="alert">{err}</span>}</>
 }
 
 function Image({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
@@ -55,8 +56,8 @@ function Player({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
     <div className="cm-player" data-testid={`cm-${m.kind}`}>
       {url ? (m.kind === 'video' ? <video key={n} className="cm-video" src={url} controls preload="metadata" aria-label={m.name} onError={() => setBad(true)} /> : <audio key={n} className="cm-audio" src={url} controls preload="metadata" aria-label={m.name} onError={() => setBad(true)} />)
         : <Button size="sm" variant="ghost" icon="play" loading={go && !err} disabled={go && !err} onClick={() => setGo(true)}>{`Load ${m.kind} (${size(m.size)})`}</Button>}
-      {err && <span className="hint" role="alert">{err} <Button size="sm" variant="ghost" data-testid="cm-retry" onClick={() => setN((v) => v + 1)}>Retry</Button></span>}
-      {bad && <span className="hint" role="alert">Could not play this {m.kind} <Button size="sm" variant="ghost" data-testid="cm-retry" onClick={() => { setBad(false); setN((v) => v + 1) }}>Retry</Button></span>}
+      {err && <span className="hint" role="alert">{err} <Button size="sm" variant="ghost" data-testid="cm-retry" onClick={() => setN((v) => v + 1)}>{t('Retry')}</Button></span>}
+      {bad && <span className="hint" role="alert">Could not play this {m.kind} <Button size="sm" variant="ghost" data-testid="cm-retry" onClick={() => { setBad(false); setN((v) => v + 1) }}>{t('Retry')}</Button></span>}
       <span className="cm-meta"><span className="truncate" title={m.name}>{m.name}</span> <Download sessionId={sessionId} m={m} /></span>
     </div>
   )
@@ -73,7 +74,7 @@ function FileCard({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
       <span className="ct-att-ico"><Icon name="file" size={14} /></span>
       <span className="ct-att-name truncate" title={m.name}>{m.name}</span>
       <span className="hint">{size(m.size)}</span>
-      {m.kind === 'pdf' && <Button size="sm" variant="ghost" onClick={() => void open()}>Open</Button>}
+      {m.kind === 'pdf' && <Button size="sm" variant="ghost" onClick={() => void open()}>{t('Open')}</Button>}
       <Download sessionId={sessionId} m={m} />
       {err && <span className="hint" role="alert">{err}</span>}
     </div>
@@ -83,7 +84,7 @@ function FileCard({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
 /** What the agent sent the owner on purpose (its send_to_owner tool), drawn as the agent's own message. */
 export function MediaRow({ sessionId, items, caption }: { sessionId: string; items: CodeMediaRef[]; caption?: string }) {
   return (
-    <div className="cm-row" data-testid="cm-row" role="group" aria-label="Files the agent sent you">
+    <div className="cm-row" data-testid="cm-row" role="group" aria-label={t('Files the agent sent you')}>
       {caption && <p className="ct-text cm-caption">{caption}</p>}
       <div className="cm-items">
         {items.map((m) => m.kind === 'image' ? <Image key={m.id} sessionId={sessionId} m={m} /> : m.kind === 'video' || m.kind === 'audio' ? <Player key={m.id} sessionId={sessionId} m={m} /> : <FileCard key={m.id} sessionId={sessionId} m={m} />)}
