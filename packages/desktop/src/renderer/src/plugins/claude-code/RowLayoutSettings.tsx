@@ -4,6 +4,7 @@ import { api, errText } from '../../api'
 import { SettingRow } from '../../pages/settingRow'
 import { Banner, Button, Select } from '../../ui'
 import { schemaPatch } from '../SchemaSettings'
+import { t } from '../../../../shared/i18n'
 
 const LINE_LABELS: Record<RowLine, string> = { top: 'Top line', middle: 'Middle line', bottom: 'Bottom line', hidden: 'Hidden' }
 const OPTIONS = ROW_LINES.map((value) => ({ value, label: LINE_LABELS[value] }))
@@ -34,15 +35,15 @@ export function RowLayoutSettings() {
     try { await api.patchSettings(schemaPatch('claude-code', 'rowLayout', JSON.stringify(next))) } catch (e) { setLayout(was); setErr(errText(e)) }
   }
   return (
-    <section className="stack gap-3" aria-label="Session rows" data-testid="row-layout">
-      <h3 className="code-group">Session rows</h3>
-      <SettingRow setting="coding.row-layout" label="What a session row shows" desc="Arrange the details on each coding-session row: pick the line, and move an item up or down within it. The title always shows.">
-        <Button variant="ghost" size="sm" onClick={() => void save(DEFAULT_ROW_LAYOUT)}>Reset</Button>
+    <section className="stack gap-3" aria-label={t('Session rows')} data-testid="row-layout">
+      <h3 className="code-group">{t('Session rows')}</h3>
+      <SettingRow setting="coding.row-layout" label={t('What a session row shows')} desc={t('Arrange the details on each coding-session row: pick the line, and move an item up or down within it. The title always shows.')}>
+        <Button variant="ghost" size="sm" onClick={() => void save(DEFAULT_ROW_LAYOUT)}>{t('Reset')}</Button>
       </SettingRow>
       {ROW_LINES.map((line) => (
         <div key={line} className="stack gap-1" data-line={line}>
           <span className="hint">{LINE_LABELS[line]}</span>
-          {!layout[line].length && <span className="hint">Nothing</span>}
+          {!layout[line].length && <span className="hint">{t('Nothing')}</span>}
           {layout[line].map((v, i) => {
             const { id, form } = splitItem(v)
             const forms = ROW_FORMS[id]
