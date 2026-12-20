@@ -69,3 +69,4 @@
 .cd-headrow { display: flex; align-items: center; gap: var(--s-1); position: sticky; top: 0; z-index: 1; background: var(--surface); border-radius: var(--radius-md); }
 .cd-headrow > .cd-head.ui-btn { flex: 1; min-width: 0; width: auto; position: static; }
 .cd-hidden { display: flex; align-items: center; gap: var(--s-2); }
+.cd-img { padding: var(--s-2); max-height: 60vh; overflow: auto; }
