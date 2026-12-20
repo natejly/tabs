@@ -1,11 +1,18 @@
 import { log } from './log.js';
 import crypto from 'node:crypto'
+import { isIP } from 'node:net'
 import type { MiddlewareHandler } from 'hono'
-import { isTailnetIpv4, SSE_HEARTBEAT_MS, type Principal } from '@boathouse/protocol'
+import { CLI_VIA, isTailnetIpv4, SSE_HEARTBEAT_MS, type Principal } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { CtxWeakMap } from './rawctx.js'
 
 export type { Principal }
+
+/** The real owner (the app's own token, or an owner-grant device), not the `tabs` command's token. What decides approvals and trust settings. */
+export const appOwner = (p: Principal | undefined): boolean => p?.kind === 'owner' && !isCli(p)
+
+/** The `tabs` command's principal (its own token, cli.json): the owner for everything except what can raise a Bot's powers or let someone else in. */
+export const isCli = (p: Principal | undefined): boolean => p?.kind === 'owner' && p.via === CLI_VIA
 
 const digest = (s: string) => crypto.createHash('sha256').update(s).digest()
 
@@ -53,11 +60,21 @@ export function isTailnet(c: { env?: unknown }): boolean {
   return !!addr && isTailnetIpv4(addr)
 }
 
-/** Rate-limit key per client. Headers are trusted only from the local tailscale proxy, the only thing that can reach a 127.0.0.1-bound server over loopback with them. */
+/** Proxies whose X-Forwarded-For is believed: the local tailscaled by default, or BOATHOUSE_TRUSTED_PROXIES (comma-separated addresses; empty = none). */
+const trustedProxies = (): string[] => { const e = process.env.BOATHOUSE_TRUSTED_PROXIES; return e === undefined ? LOOPBACK : e.split(',').map((x) => x.trim()).filter(Boolean) }
+const bareIp = (s: string): string => s.trim().replace(/^\[(.*)\]$/, '$1').replace(/^::ffff:/i, '')
+
+/** Rate-limit key per client. X-Forwarded-For is read only when the TCP peer is a configured proxy, and then from the right: the entries the proxy itself added, never the client-sent front of the list, and only if they are real addresses. */
 export function clientKey(c: { req: { header(n: string): string | undefined }; env?: unknown }): string {
   const addr = socketAddr(c)
-  if (!addr || !LOOPBACK.includes(addr)) return addr ?? 'unknown'
-  return c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || c.req.header('tailscale-user-login') || 'loopback'
+  const trusted = trustedProxies().map(bareIp)
+  if (!addr || !trusted.includes(bareIp(addr))) return addr ?? 'unknown'
+  const hops = (c.req.header('x-forwarded-for') ?? '').split(',').map(bareIp).filter(Boolean)
+  for (let i = hops.length - 1; i >= 0; i--) {
+    if (!isIP(hops[i]!)) break // junk from a client or a broken proxy: do not key on it
+    if (!trusted.includes(hops[i]!)) return hops[i]!
+  }
+  return (LOOPBACK.includes(addr) && c.req.header('tailscale-user-login')) || (LOOPBACK.includes(addr) ? 'loopback' : addr)
 }
 
 /** The first plugin that recognises `token` as a paired device's (expired, revoked or rotated-out tokens are not). */
@@ -96,11 +113,13 @@ export function recheckToken(ctx: Ctx, token: string): Recheck {
 }
 
 /** Owner token (constant time), else a paired device's. */
-export function makeAuthenticate(ctx: Ctx, ownerToken: string, opts: { scoped?: boolean } = {}): (token?: string) => Principal | null {
-  const want = digest(ownerToken)
+export function makeAuthenticate(ctx: Ctx, ownerToken: string, opts: { scoped?: boolean; cliToken?: string } = {}): (token?: string) => Principal | null {
+  const want = digest(ownerToken), wantCli = opts.cliToken ? digest(opts.cliToken) : undefined
   return (token) => {
     if (!token) return null
-    if (crypto.timingSafeEqual(digest(token), want)) return { kind: 'owner' }
+    const d0 = digest(token)
+    if (crypto.timingSafeEqual(d0, want)) return { kind: 'owner' }
+    if (wantCli && crypto.timingSafeEqual(d0, wantCli)) return { kind: 'owner', via: CLI_VIA }
     const d = devicePrincipal(ctx, token)
     if (d?.scope && !opts.scoped) return null // a scoped token is for the HTTP routes that check its paths (http.ts); sockets and anything else that authenticates itself refuse it
     return d ?? null

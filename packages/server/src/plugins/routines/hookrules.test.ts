@@ -4,7 +4,9 @@ import { test } from 'node:test'
 import { createApp } from '../../http.js'
 import { open } from '../../secrets.js'
 import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
-import { getPaths, neutralize, passes, putHookConfig, render, replayHeld, signatureOk, listDeliveries } from './hookrules.js'
+import fs from 'node:fs'
+import path from 'node:path'
+import { getPaths, neutralize, passes, putHookConfig, render, replayHeld, signatureOk, listDeliveries, logDelivery, LOG_FILE_MAX } from './hookrules.js'
 
 test('render, filters and signature are exact', () => {
   const root = { body: { a: { b: 'x' }, n: 2 }, headers: { 'x-ev': 'push' } }
@@ -56,12 +58,67 @@ test('held replay: expired skipped, others handled like live deliveries, coalesc
   try {
     const main = ctx.agents.ensureMain().id
     const r = ctx.scheduler.create(main, { name: 'H', prompt: 'p', trigger: { kind: 'webhook' } })
+    ctx.settings.put({ allowWebhooks: true }, 'owner')
+    const k = open(ctx.cfg.dataRoot, (ctx.scheduler.get(r.id) as unknown as { webhookSealed: string }).webhookSealed)
     putHookConfig(ctx, r.id, main, { skipOlderSec: 60, template: '{{body.n}}', dedupePath: 'body.id' })
     const got: string[] = []
-    const mk = (n: number, receivedAt: number) => ({ routineId: r.id, receivedAt, headers: {}, body: JSON.stringify({ n, id: n }) })
+    const mk = (n: number, receivedAt: number) => ({ routineId: r.id, receivedAt, headers: {}, query: { k }, body: JSON.stringify({ n, id: n }) })
     const out = replayHeld(ctx, [mk(1, 0), mk(2, 990_000), mk(2, 995_000), { ...mk(3, 1_000_000), routineId: 'nope' }], (_i, t) => (got.push(t), true), 1_000_000)
     assert.deepEqual(out.map((o) => o.outcome), ['expired', 'accepted', 'duplicate', 'unknown'])
     assert.equal(got.length, 1)
     assert.deepEqual(listDeliveries(ctx, r.id).map((d) => d.outcome), ['duplicate', 'accepted', 'expired'])
+  } finally { cleanup() }
+})
+
+test('sec-5-07: a replayed delivery passes the same gate as a live one: switch, secret, limits, and the secret never reaches the log or the prompt', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([[text('x')]]))
+  try {
+    const main = ctx.agents.ensureMain().id
+    const r = ctx.scheduler.create(main, { name: 'H', prompt: 'p', trigger: { kind: 'webhook' } })
+    const k = open(ctx.cfg.dataRoot, (ctx.scheduler.get(r.id) as unknown as { webhookSealed: string }).webhookSealed)
+    putHookConfig(ctx, r.id, main, { template: '{{request}}' })
+    const fired: string[] = []
+    const fire = (_i: string, t: string) => (fired.push(t), true)
+    const item = (q?: Record<string, string>) => ({ routineId: r.id, receivedAt: 1, headers: {}, ...(q ? { query: q } : {}), body: '{"a":1}' })
+    // allowWebhooks is off: nothing runs, whatever the secret
+    ctx.settings.put({ allowWebhooks: false }, 'owner')
+    assert.deepEqual(replayHeld(ctx, [item({ k })], fire, 5).map((o) => o.outcome), ['disabled'])
+    ctx.settings.put({ allowWebhooks: true }, 'owner')
+    // no secret, a wrong one, a near miss, a different case, and a routine that does not exist: all refused, nothing runs
+    const bad = [item(), item({ k: 'wrong' }), item({ k: k.slice(0, -1) }), item({ k: k.toUpperCase() }), item({ k: `${k} ` }), { ...item({ k }), routineId: 'nope' }]
+    assert.deepEqual(replayHeld(ctx, bad, fire, 5).map((o) => o.outcome), bad.map(() => 'unknown'))
+    assert.equal(fired.length, 0)
+    // the right secret runs, and k is stripped before logging or templating
+    assert.deepEqual(replayHeld(ctx, [item({ k, x: '1' })], fire, 5).map((o) => o.outcome), ['accepted'])
+    assert.ok(!fired.join('').includes(k) && !JSON.stringify(listDeliveries(ctx, r.id)).includes(k))
+    // the routine's own minute window applies: 60 a minute, the rest come back rate_limited
+    const many = replayHeld(ctx, Array.from({ length: 80 }, () => item({ k })), fire, 5).map((o) => o.outcome)
+    assert.ok(many.includes('rate_limited'))
+    assert.ok(fired.length <= 31, `the per-source limit (30 a minute) caps replay: ${fired.length}`)
+  } finally { cleanup() }
+})
+
+test('sec-4-08: deliveries are appended, not rewritten; the file rotates; the old in-document log moves over', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const main = ctx.agents.ensureMain().id
+    const r = ctx.scheduler.create(main, { name: 'H', prompt: 'p', trigger: { kind: 'webhook' } })
+    const doc = ctx.store<{ id: string; agentId: string; log?: unknown[] }>('routinehooks')
+    doc.put({ id: r.id, agentId: main, log: [{ at: 1, outcome: 'accepted', signature: 'none', query: {}, headers: {}, body: 'old' }] })
+    logDelivery(ctx, r, { headers: {}, query: {}, raw: 'x'.repeat(100_000) }, 'accepted', 2)
+    assert.equal((doc.get(r.id) as { log?: unknown[] }).log, undefined, 'the document no longer carries the log')
+    assert.deepEqual(listDeliveries(ctx, r.id).map((d) => d.at), [2, 1])
+    assert.ok(listDeliveries(ctx, r.id)[0]!.body.length <= 8 * 1024, 'a logged body is capped small')
+    // write 5 MB of deliveries: the files stay bounded and the newest entries are readable
+    const dir = path.join(ctx.cfg.dataRoot, 'webhook-log')
+    for (let i = 3; i < 700; i++) logDelivery(ctx, r, { headers: {}, query: {}, raw: 'y'.repeat(7000) }, 'accepted', i)
+    const size = fs.readdirSync(dir).reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0)
+    assert.ok(size <= 2 * LOG_FILE_MAX + 20_000, `bounded: ${size}`)
+    const got = listDeliveries(ctx, r.id)
+    assert.equal(got[0]!.at, 699)
+    assert.equal(got.length, 50)
+    // a hostile id cannot leave the folder
+    logDelivery(ctx, { id: '../../x', agentId: main }, { headers: {}, query: {}, raw: 'z' }, 'accepted', 1)
+    assert.ok(fs.readdirSync(dir).every((f) => !f.includes('/')) && !fs.existsSync(path.join(ctx.cfg.dataRoot, '..', 'x.jsonl')))
   } finally { cleanup() }
 })

@@ -13,19 +13,34 @@ interface Minted { grant: Grant; secrets: boolean; scope?: PairScope; label?: st
 
 /** In-memory pairing codes (one live code at a time, single use) and a per-IP attempt limiter. Lost on restart, which is fine: codes live 5 minutes. */
 export class Pairing {
-  private cur?: Pending & { wrong: number; label?: string; by?: string; scope?: PairScope }
+  private cur?: Pending & { wrong: number; label?: string; by?: string; scope?: PairScope; /** Set while the owner has not approved a code the `tabs` command minted: it redeems as a wrong code until then. */ requestId?: string; approved: boolean }
   private done = new Map<string, { key: string; result: unknown; until: number }>() // in memory only: the result holds a token
   private hits = new Map<string, number[]>()
   private wrongBy = new Map<string, number>()
   constructor(private now: () => number = () => Date.now()) {} // late-bound so tests can move the clock
 
   /** What the code grants is fixed here and read back only when it is redeemed (`minted`). */
-  start(url: string, grant: Grant = 'device', secrets = false, label?: string, by?: string, scope?: PairScope): Pending {
+  start(url: string, grant: Grant = 'device', secrets = false, label?: string, by?: string, scope?: PairScope, needsApproval = false): Pending & { requestId?: string } {
     const digits = grant === 'owner' ? 8 : 6 // full control gets a longer code: 10^8 against 3 tries a code and 10 tries a minute
     const code = String(crypto.randomInt(0, 10 ** digits)).padStart(digits, '0')
     this.wrongBy.clear()
-    this.cur = { code, url, expiresAt: this.now() + TTL_MS, grant, secrets, ...(label ? { label } : {}), ...(by ? { by } : {}), ...(scope ? { scope } : {}), wrong: 0 }
-    return { code, url, expiresAt: this.cur.expiresAt, grant, secrets }
+    this.cur = { code, url, expiresAt: this.now() + TTL_MS, grant, secrets, ...(label ? { label } : {}), ...(by ? { by } : {}), ...(scope ? { scope } : {}), wrong: 0, approved: !needsApproval, ...(needsApproval ? { requestId: crypto.randomBytes(8).toString('hex') } : {}) }
+    return { code, url, expiresAt: this.cur.expiresAt, grant, secrets, ...(this.cur.requestId ? { requestId: this.cur.requestId } : {}) }
+  }
+
+  /** The code waiting for the owner's yes, if any (never the code itself). */
+  awaiting(): { requestId: string; grant: Grant; label?: string; expiresAt: number } | undefined {
+    const c = this.cur
+    return c && !c.approved && c.requestId && this.now() <= c.expiresAt ? { requestId: c.requestId, grant: c.grant, ...(c.label ? { label: c.label } : {}), expiresAt: c.expiresAt } : undefined
+  }
+
+  /** The owner's answer to `awaiting()`. False when that request is gone (a newer code replaced it, it expired, or it was answered). */
+  answer(requestId: string, yes: boolean): boolean {
+    const c = this.cur
+    if (!c || c.approved || c.requestId !== requestId || this.now() > c.expiresAt) return false
+    if (yes) c.approved = true
+    else this.cur = undefined
+    return true
   }
 
   /** The live code's grant. Call after `check` said ok and before `complete` burns it. */
@@ -47,7 +62,7 @@ export class Pairing {
     if (this.now() > c.expiresAt) return (this.cur = undefined), 'expired'
     if ((this.wrongBy.get(src) ?? 0) >= SOURCE_WRONG) return 'wrong' // this source guessed enough: it cannot burn the code for everyone else
     const a = Buffer.from(code), b = Buffer.from(c.code)
-    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return 'ok'
+    if (a.length === b.length && crypto.timingSafeEqual(a, b) && c.approved) return 'ok' // a code the owner has not approved is a wrong code to everyone
     this.wrongBy.set(src, (this.wrongBy.get(src) ?? 0) + 1)
     if (++c.wrong >= MAX_WRONG * 10) this.cur = undefined // many sources together still burn it
     return 'wrong'

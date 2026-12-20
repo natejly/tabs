@@ -20,6 +20,8 @@ const stallMs = Number(process.env.BOATHOUSE_SSE_STALL_MS) || SSE_STALL_MS // en
 export const taps = {
   /** A coding session changed to a state worth a note (already gated by Settings → Coding on the server). */
   codenote: new Set<(n: CodeNote) => void>(),
+  /** A `tabs` command asked for a pairing code that needs the owner's yes (pairing.ts asks). */
+  pairrequest: new Set<(r: unknown) => void>(),
 }
 const each = <T extends unknown[]>(set: Set<(...a: T) => void>, ...a: T): void => { for (const f of set) { try { f(...a) } catch { /* a tap never breaks the stream */ } } }
 
@@ -94,6 +96,8 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
             emitState()
           } else if (f.event === 'codenote') {
             each(taps.codenote, data as CodeNote)
+          } else if (f.event === 'pairrequest') {
+            each(taps.pairrequest, data)
           }
         }
       }
