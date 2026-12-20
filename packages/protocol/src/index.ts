@@ -187,6 +187,9 @@ export interface Settings {
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: ThemeSetting
+  /** The themes System mode uses: the light one while the OS is light, the dark one while it is dark (a theme with that base). */
+  themeLight: string
+  themeDark: string
   /** Liquid Glass: frosted, reflective chrome (html.glass). Off keeps the classic look untouched. */
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
@@ -605,6 +608,8 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: 'medium',
   timezone: '',
   theme: 'dark',
+  themeLight: 'light',
+  themeDark: 'dark',
   liquidGlass: true,
   glassOpacity: 80,
   panelAnimation: 200,
@@ -2347,6 +2352,8 @@ export interface DesktopApi {
     clearSiteData(origin: string, profile?: string): Promise<void>
     /** Empties a profile's HTTP cache (all sites: Chromium keeps one cache per profile). */
     clearCache(profile?: string): Promise<void>
+    /** Asks an open Browser tab whether Chromium offers a passkey platform authenticator (Touch ID needs a signed build). 'no-tab' when no https tab is open to ask. */
+    passkeyStatus(): Promise<'available' | 'unavailable' | 'unsupported' | 'no-tab'>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
   }
   /** Browser profiles (main/webProfiles.ts): the named ones and which one new tabs open in. Default and Private are built in and not in `list`. */
