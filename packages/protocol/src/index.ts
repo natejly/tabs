@@ -303,6 +303,9 @@ export interface Settings {
   autoFloatPreview: boolean
   /** Always show the bookmarks bar under the toolbar of Browser tabs (Chrome's Cmd+Shift+B). Off: the bar shows on the New tab page only. */
   showBookmarksBar: boolean
+  /** Chrome's Memory Saver for owner Browser tabs: a tab left alone for `memorySaverMinutes` is freed (address, title, icon and scroll kept) and reloads when opened. Never a tab that plays audio, holds unsent form input, or is shared with or handed to a Bot. On by default, as in Chrome. */
+  memorySaver: boolean
+  memorySaverMinutes: number
   /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
   browserZoom: number
   /** Browser tab screen recording (the owner's, and a Bot's recording_start): frames per second, and whether the owner's recordings draw pressed keys (never in password fields) and mouse presses. */
@@ -662,6 +665,8 @@ export const nameOr = (...names: (string | undefined | null)[]): string => names
 /** `GET /api/instance`: what this server is, so every client can name it ("Commands on sliger-ubuntu") instead of saying "this Mac". */
 export interface InstanceInfo { name: string; hostname: string; platform: Platform; /** The server's own IANA zone, which "Auto" follows. */ timezone: string; /** Where Code mode runs by default for a Bot that has not chosen: the server's sandbox on a Mac, else the Bot's computer. */ codeRunsOn: CodeRunsOn }
 
+/** Memory Saver's inactivity choices in minutes (Chrome's timer list); 120 is the default. */
+export const MEMORY_SAVER_MINUTES = [30, 60, 120, 240, 480, 720] as const
 export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
   agentBox: null,
@@ -729,6 +734,8 @@ export const DEFAULT_SETTINGS: Settings = {
   homepage: '',
   autoFloatPreview: false,
   showBookmarksBar: false,
+  memorySaver: true,
+  memorySaverMinutes: 120,
   browserZoom: 100,
   browserRecordingFps: 30,
   browserRecordingOverlays: false,
@@ -2509,7 +2516,7 @@ export interface DesktopApi {
   }
   /** Browser tabs (main/web.ts). Popups and swallowed shortcuts arrive as events; logins move main <-> server only, so no cookie value reaches the page code. */
   web?: {
-    onOpen(cb: (e: { guestId: number; url: string; /** Opened behind the current tab (⌘/Ctrl-click, middle-click, "Open link in new tab"): stay on this tab. */ background?: boolean; /** "Open link in new window": a fresh tab shown in its own window. */ window?: boolean }) => void): () => void
+    onOpen(cb: (e: { guestId: number; url: string; /** Opened behind the current tab (⌘/Ctrl-click, middle-click, "Open link in new tab"): stay on this tab. */ background?: boolean; /** "Open link in new window": a fresh tab shown in its own window. */ window?: boolean; /** "Open link in incognito window" / "Open link as <profile>": the profile that window opens in (with `window`). */ profile?: string }) => void): () => void
     onDownload(cb: (e: { name: string; ok: boolean }) => void): () => void
     /** A page tried to open a popup or window with no click behind it and was blocked (main/popups.ts). `count` 0 = clear the chip (the tab navigated or it was answered). */
     onPopupBlocked(cb: (e: { guestId: number; site: string; count: number }) => void): () => void
