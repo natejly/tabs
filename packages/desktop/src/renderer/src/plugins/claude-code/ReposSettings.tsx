@@ -1,10 +1,11 @@
-import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, type CodeConfig, type CodeForge, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
+import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, PROJECT_COLORS, PROJECT_ICONS, type CodeConfig, type CodeForge, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
-import { useApp } from '../../context'
+import { notifyError, useApp } from '../../context'
 import { codeApi } from './api'
 import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
-import { Banner, Field, Spinner, Button, Select } from '../../ui'
+import { askConfirm, Banner, Field, Spinner, Button, Select } from '../../ui'
+import { deleteSession } from './sessions/deleteSession'
 import { useCodeConfig } from '../coding/hooks'
 import { keepWorktree } from './WorktreeSettings'
 import { ForgeStatus, useForges } from './ForgeStatus'
@@ -111,6 +112,15 @@ function RepoCard({ r, saved, logins, patch, remove }: { r: CodeRepo; saved: num
     const p = await folder.pick()
     if (p) patch({ path: p, machineId: mid === serverMachineId(machines) ? undefined : mid, ...(r.label ? {} : { label: base(p) }) })
   }
+  const removeAll = async () => {
+    try {
+      const mine = (await codeApi.sessions()).filter((x) => x.repoId === r.id)
+      if (mine.some((x) => x.live)) throw new Error('Stop its running sessions first')
+      if (!(await askConfirm({ title: `Remove "${r.label || base(r.path)}" and its ${mine.length} session${mine.length === 1 ? '' : 's'}?`, body: 'The sessions and their transcripts are deleted everywhere. The folder and its files are not touched. This cannot be undone.', confirmLabel: 'Remove', danger: true }))) return
+      for (const x of mine) await deleteSession(x.id)
+      remove()
+    } catch (e) { notifyError(e) }
+  }
   return (
     <div className="card code-repo">
       {folder.dialog}
@@ -145,7 +155,30 @@ function RepoCard({ r, saved, logins, patch, remove }: { r: CodeRepo; saved: num
       <Field label="Trust this project">
         {(id) => <><select id={id} value={r.trusted ? 'on' : 'off'} onChange={(e) => patch({ trusted: e.target.value === 'on' })}><option value="off">Not trusted (default)</option><option value="on">Trusted: new sessions start at Act on its own</option></select><span className="hint">Sessions you start here run without asking, except sending as you, payments, force pushes and saved secrets. You can still pick another mode per session.</span></>}
       </Field>
-      <div className="row"><span className="spacer" /><Button type="button" onClick={remove} variant="danger" size="sm">Remove</Button></div>
+      <Field label="Colour">
+        {(id) => <select id={id} value={r.color ?? ''} onChange={(e) => patch({ color: (e.target.value || undefined) as CodeRepo['color'] })}><option value="">Automatic</option>{PROJECT_COLORS.map((c) => <option key={c} value={c}>{c[0]!.toUpperCase() + c.slice(1)}</option>)}</select>}
+      </Field>
+      <Field label="Icon">
+        {(id) => (
+          <div className="row gap">
+            <select id={id} value={!r.icon ? '' : (PROJECT_ICONS as readonly string[]).includes(r.icon) ? r.icon : '__emoji'} onChange={(e) => patch({ icon: e.target.value === '__emoji' ? '🙂' : e.target.value || undefined })}><option value="">Automatic (favicon, else a monogram)</option>{PROJECT_ICONS.map((n) => <option key={n} value={n}>{n[0]!.toUpperCase() + n.slice(1)}</option>)}<option value="__emoji">Emoji</option></select>
+            {r.icon && !(PROJECT_ICONS as readonly string[]).includes(r.icon) && <input aria-label="Emoji" className="mono" size={4} maxLength={8} value={r.icon} onChange={(e) => patch({ icon: e.target.value.trim() || undefined })} />}
+          </div>
+        )}
+      </Field>
+      {!r.machineId && <Field label="Image file">
+        {(id) => <><input id={id} className="mono" value={r.iconImage ?? ''} placeholder="assets/logo.png (inside the folder; empty uses its favicon)" onChange={(e) => patch({ iconImage: e.target.value.trim() || undefined })} /><span className="hint">A small image inside the project folder. It replaces the icon.</span></>}
+      </Field>}
+      <Field label="Pinned">
+        {(id) => <select id={id} value={r.pinned ? 'on' : 'off'} onChange={(e) => patch({ pinned: e.target.value === 'on' || undefined })}><option value="off">No</option><option value="on">Yes: first in project pickers</option></select>}
+      </Field>
+      <Field label="Archived">
+        {(id) => <><select id={id} value={r.archived ? 'on' : 'off'} onChange={(e) => patch({ archived: e.target.value === 'on' || undefined })}><option value="off">No</option><option value="on">Yes: hidden from project pickers</option></select><span className="hint">Its sessions stay in the list.</span></>}
+      </Field>
+      <Field label="Group checkouts">
+        {(id) => <select id={id} value={r.grouping ?? ''} onChange={(e) => patch({ grouping: (e.target.value || undefined) as CodeRepo['grouping'] })}><option value="">Follow the Sessions list setting</option><option value="repository">By repository</option><option value="path">By repository path</option><option value="separate">Keep separate</option></select>}
+      </Field>
+      <div className="row gap"><span className="spacer" /><Button type="button" onClick={() => void removeAll()} variant="danger" size="sm" tip="Delete this project and all its sessions. The folder's files stay.">Remove with its sessions</Button><Button type="button" onClick={remove} variant="danger" size="sm" tip="Remove the project; its sessions stay">Remove</Button></div>
     </div>
   )
 }

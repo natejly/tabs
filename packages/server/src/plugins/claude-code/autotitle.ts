@@ -26,20 +26,27 @@ export function cleanTitle(raw: string): string {
  * Names a new session from its brief on the background (low) model, then replaces the placeholder. Quiet on any failure: the placeholder stays.
  * A title the owner or the Bot set in the meantime (anything but the placeholder) is never overwritten.
  */
-export async function nameSession(ctx: Ctx, id: string, prompt: string, placeholder: string): Promise<void> {
+export async function nameSession(ctx: Ctx, id: string, prompt: string, placeholder: string, force = false): Promise<string | undefined> {
   const brief = prompt.trim()
-  if (!brief) return
+  if (!brief) return undefined
   const s0 = liveRec(ctx, id) ?? sessions(ctx).get(id)
-  if (!s0) return
+  if (!s0) return undefined
   let out = ''
   try {
     await ctx.claude.stream({ model: ctx.settings.lowModel(ctx.agents.get(s0.agentId)), system: [{ type: 'text', text: SYSTEM }], messages: [{ role: 'user', content: brief.slice(0, 4000) }], tools: [], effort: 'low', thinkingDisplay: 'omitted', contextEditing: false, agentId: s0.agentId, source: 'agent', signal: AbortSignal.timeout(TIMEOUT_MS) }, { start() {}, delta(kind, t) { if (kind === 'text') out += t } })
-  } catch { return }
+  } catch { return undefined }
   const title = cleanTitle(out)
   const s = liveRec(ctx, id) ?? sessions(ctx).get(id)
-  if (!title || !s || s.title !== placeholder || s.discardedAt) return
+  if (!title || !s || (!force && s.title !== placeholder) || s.discardedAt) return undefined
   s.title = title
   s.titleBy = 'auto'
   s.titleAt = Date.now()
   save(ctx, s, true) // the chat card and the tab follow
+  return title
+}
+
+/** The owner's Regenerate title: a fresh name from the first brief, replacing whatever the title is now. */
+export async function regenerateTitle(ctx: Ctx, id: string): Promise<string | undefined> {
+  const s = liveRec(ctx, id) ?? sessions(ctx).get(id)
+  return s ? nameSession(ctx, id, s.prompt, s.title, true) : undefined
 }
