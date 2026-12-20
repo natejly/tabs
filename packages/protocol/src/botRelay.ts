@@ -28,6 +28,8 @@ export const RELAY_METHODS: ReadonlySet<string> = new Set([
   'Boathouse.openPreview', 'Boathouse.evaluate',
   // Page state main keeps for a Bot's tab: console and failed loads (drained), pending dialog and loading. Never a CDP call into the page, so a blocking alert() cannot hang them.
   'Boathouse.console', 'Boathouse.status', 'Boathouse.resetView',
+  // The files this Bot's pages offered that the owner let it save (name, path, size), newest first.
+  'Boathouse.downloads',
   // Owner tabs (see OWNER_TAB_METHODS): list what the owner has open (title and address only), take a tab the owner handed over, give it back, open a page in an owner tab, drop every grant of this Bot.
   'Boathouse.ownerTabs', 'Boathouse.takeTab', 'Boathouse.giveTab', 'Boathouse.openOwner', 'Boathouse.releaseAll',
   // The sign-in offer on a handoff card: how many cookies the owner's Browser tab session holds for a site (a count, never a value), and the owner's one-click share of that site's login into this Bot (main sends the values to the server itself).

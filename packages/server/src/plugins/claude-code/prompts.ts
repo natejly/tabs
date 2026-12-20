@@ -15,10 +15,10 @@ import { getSites } from '../web/gate.js'
 import { brief, classify, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, withProfileVars, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
-import { isBrowserCall, isMediaCall, isRenameCall, isOrchRead, isOrchWrite } from './browsermcp.js'
+import { isBrowserCall, isMediaCall, isRenameCall, isSecretCall, isOrchRead, isOrchWrite } from './browsermcp.js'
 import { modeLevel, ownerWords, skipOn } from './startmode.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
-import { shipAllowed } from './ship.js'
+import { ownWorktree, shipAllowed } from './ship.js'
 import { wholeCommandShown } from '@boathouse/protocol'
 import { briefOf, config, repoOf, sessions, type Rec } from './store.js'
 
@@ -155,7 +155,8 @@ const pending = new Map<string, { rec: Rec; toolName: string; input: Record<stri
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (toolName === 'ExitPlanMode') return false // a plan is only ever accepted by the owner: ask() and approveSkipped share this one eligibility
   if (!skipSource(rec.source) || !skipOn(ctx, rec)) return false // force push, hard reset and imported sessions: Skip approves them
-  return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { skip: true, secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome, rec.cwd) })
+  const pi = policyInput(ctx, rec, toolName, input)
+  return classify(pi).r !== 'deny' && !webLeak(pi, getSites(ctx)) && !skipFloor(`claude_code.${toolName}`, input, { skip: true, secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome, rec.cwd) })
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
 export function approveSkipped(ctx: Ctx, agentId: string, sessionId?: string): void {
@@ -194,6 +195,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (!o.host && isOrchWrite(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'handed to the host handler, which asks the owner itself'), { behavior: 'allow', updatedInput: input }) // one card, not two: the host decides every write that reaches it, whoever calls it (a shell holding the bearer included)
   if (isMediaCall(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', "send_to_owner: shows the owner a file from the session's own folder; its handler checks the path and the type"), { behavior: 'allow', updatedInput: input })
   if (isRenameCall(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', "rename_session: renames this session's own title; its handler validates it and keeps a recent owner name"), { behavior: 'allow', updatedInput: input })
+  if (isSecretCall(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', "request_secret: handed to its handler, which shows the owner a private card"), { behavior: 'allow', updatedInput: input })
   if (isBrowserCall(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'handed to the browser handler, which asks the owner itself'), { behavior: 'allow', updatedInput: input }) // one card, not two: browsermcp's handler runs the real gate on this call (only while this session's own host is up)
   const perms = config(ctx).permissions
   const plan = toolName === 'ExitPlanMode'
@@ -220,7 +222,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     return allow('owner', 'approved on the resume card')
   }
   if (skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
-  const leak = !!rec.tainted && webLeak(pi, getSites(ctx)) // a tainted WebFetch/WebSearch that could carry data out in the URL/query gets a card like tainted Bash
+  const leak = webLeak(pi, getSites(ctx)) // a WebFetch/WebSearch that could carry data out in the URL/query gets a card, tainted or not (a page read earlier may be what asks for it)
   const noAuto = !!rec.tainted && (toolName === 'Bash' || leak)
   // The session's "Always allow" keys name a program (Bash:cat), not what it touches: a rule ask (secrets, .git, hooks, an env prefix) and a tainted call are neither covered by the list nor offered it.
   const keys = noAuto || rule.r === 'ask' ? [] : keys0
@@ -231,7 +233,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (!risky && !plan) { // a plan is only ever accepted by the owner: no allow list, edits mode or session rule applies
     if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
     // Auto is now the default, so a rule 'ask' (secrets, .git, hooks) is never waved through by it. E16: the Coding-config skipPermissions field is ignored; only the Bot's own Skip (skipAllows above) waives prompts.
-    if (!noAuto && rule.r !== 'ask' && autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', 'allowed by the Coding permissions')
+    if (!noAuto && rule.r !== 'ask' && (!['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(toolName) || ownWorktree(rec) || rec.scratch) && autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', 'allowed by the Coding permissions')
     if (!noAuto && editsAllowed(rec, repoOf(ctx, rec.repoId), toolName, input)) return allow('rule', 'allowed: file edit in the task worktree (repo mode edits)')
     if (!noAuto && rec.engine === 'codex' && toolName === 'Bash' && autoOn(ctx, levelOf(ctx, rec)) && localCheck(pi) === 'read') return allow('rule', 'allowed: read-only command') // Claude Code's own CLI waves these through before it asks us; Codex asks for every command
   }
@@ -360,8 +362,12 @@ export const questionsWidget: WidgetType = {
           if (d.decided && ended(rec)) throw new HttpError(409, 'That session has ended, so this answer can no longer be changed')
           if (d.decided) await relay(ctx, rec, w.entryId, 'AskUserQuestion', 'allow', `The owner overrode your auto-answer: ${rows.map((a, i) => `${a.q.question}: ${text[i]}`).join('; ')}. Adjust what you did.`, 'overrode the auto-answer')
           else if (d.resume) {
+            const again = rows[0]?.ids.includes('again') === true
+            if (again && d.resume.toolName !== 'ExitPlanMode') { // a command the card could not show whole: the agent asks again and gets a full card
+              await relay(ctx, rec, w.entryId, d.resume.toolName, 'deny', `Tabs restarted while "${d.resume.title}" waited for the owner. Ask for it again if it still matters.`)
+              return { state: 'done', note: 'Asked to run it again' }
+            }
             if (d.resume.toolName === 'ExitPlanMode') { // never an approval: deny, or ask for the plan again
-              const again = rows[0]?.ids.includes('again') === true
               await relay(ctx, rec, w.entryId, 'ExitPlanMode', 'deny', again ? 'Tabs restarted while your plan waited for the owner. Propose the plan again with ExitPlanMode.' : `The owner denied the plan "${d.resume.title}". Stay in plan mode: revise it or ask what to change.`)
               return { state: 'done', note: again ? 'Asked to propose it again' : 'Denied' }
             }
@@ -390,12 +396,14 @@ export const questionsWidget: WidgetType = {
   },
 }
 
-/** The resume card's question (300 chars max): a shell command is shown exactly (detail line 2, after the warning or the folder), with a visible marker when it is cut. */
-export function resumeQuestion(w: { title: string; toolName?: string; detail?: string }): string {
+/** The resume card's question (300 chars max): a shell command is shown from the stored command itself (not detail line 2, which is only its first line), with a visible marker when it is cut. */
+export function resumeQuestion(w: { title: string; toolName?: string; detail?: string; command?: string }): string {
   const lines = (w.detail ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
-  const body = w.toolName === 'Bash' && lines.length > 1 ? lines[1]! : `${w.title}${w.detail ? `: ${w.detail}` : ''}`
+  const body = w.toolName === 'Bash' && (w.command || lines.length > 1) ? (w.command ?? lines[1]!).trim() : `${w.title}${w.detail ? `: ${w.detail}` : ''}`
   return body.length <= 300 ? body : `${body.slice(0, 235)} … [command cut: ${body.length - 235} more characters, see the session]`.slice(0, 300)
 }
+/** Approve and continue is offered only for a one-line command the card shows whole; anything else can only be denied or asked again. */
+export const resumeApprovable = (w: { command?: string; detail?: string; detailCut?: boolean; toolName?: string }): boolean => wholeCommandShown(w) && !/\n/.test((w.command ?? '').trim()) && (w.toolName !== 'Bash' || !!w.command)
 
 /** Boot: a session that was waiting on an approval card gets a resume card (the in-memory waiter died with the process). Question and resume cards are durable as they are. */
 export function restoreWaiting(ctx: Ctx, rec: Rec): void {
@@ -407,10 +415,11 @@ export function restoreWaiting(ctx: Ctx, rec: Rec): void {
   if (!a || (!w.approvalId && !w.title)) return
   try {
     const plan = w.toolName === 'ExitPlanMode' // a plan is never approved from a resume card: it cannot show it whole, and it carries no once-key
+    const approvable = !plan && resumeApprovable(w)
     const data: QData = {
       title: `Before Tabs restarted, ${w.title.replace(/^Claude Code: /, '')} was waiting for you`.slice(0, 200), sessionId: rec.id,
-      questions: [{ id: 'decision', question: plan ? 'A plan was waiting for you. It cannot be accepted from here. Deny it, or have the agent propose it again to read in full.' : resumeQuestion(w), options: plan ? [{ id: 'deny', label: 'Deny' }, { id: 'again', label: 'Ask it to propose the plan again' }] : [{ id: 'approve', label: 'Approve and continue' }, { id: 'deny', label: 'Deny' }], multi: false }],
-      resume: { toolName: w.toolName ?? 'tool', title: w.title.replace(/^Claude Code: /, ''), ...(w.key && !plan ? { key: w.key } : {}) },
+      questions: [{ id: 'decision', question: plan ? 'A plan was waiting for you. It cannot be accepted from here. Deny it, or have the agent propose it again to read in full.' : resumeQuestion(w), options: plan ? [{ id: 'deny', label: 'Deny' }, { id: 'again', label: 'Ask it to propose the plan again' }] : !approvable ? [{ id: 'deny', label: 'Deny' }, { id: 'again', label: 'Cannot be shown whole: ask it again' }] : [{ id: 'approve', label: 'Approve and continue' }, { id: 'deny', label: 'Deny' }], multi: false }],
+      resume: { toolName: w.toolName ?? 'tool', title: w.title.replace(/^Claude Code: /, ''), ...(w.key && approvable ? { key: w.key } : {}) },
     }
     const e = ctx.tx.add(a.id, a.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback: `${data.title}. Approve to continue, or deny.`.slice(0, 600), state: 'active' })
     rec.waiting = { kind: 'resume', entryId: e.entryId, title: w.title, toolName: w.toolName }

@@ -1,6 +1,6 @@
 import { presentVaultHttp } from './present.js'
 import type { Ctx } from '../../ctx.js'
-import { S, str, type ToolDef } from '../../tools/types.js'
+import { S, str, botIdOf, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { vaultFetch } from './http.js'
 import type { CdpClient } from '../../slots.js'
 import { elementCenter } from '../computer/pagemap.js'
@@ -54,7 +54,7 @@ const vaultFill: ToolDef = {
     if (!cdp) throw new Error('The browser is not running. Open it with the computer tool first.')
     try {
       const { host, sid } = await pageOf(cdp)
-      await check(ctx, s, 'vault_fill', t.tAgentId, host, true)
+      await check(ctx, s, 'vault_fill', botIdOf(t), host, true)
       await approve(ctx, { t, def: vaultFill, turn: c.turn, toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, signal: c.signal, source: c.source, isChild: c.isChild }, s, host, field)
       const ev = async (expression: string) => ((await cdp!.send('Runtime.evaluate', { expression, returnByValue: true }, sid)) as { result?: { value?: unknown } }).result?.value
       if (i.ref !== undefined) {
@@ -80,6 +80,29 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is st
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
 
+/** Ask the owner to save a secret into a private card (a Bot's vault_request, a coding session's request_secret). The value never passes through here. */
+export async function requestSecret(c: Pick<ToolCtx, 'ctx' | 't' | 'toolUseId' | 'toolEntryId' | 'signal' | 'source'>, i: Record<string, unknown>): Promise<string> {
+  const name = str(i.name, 'name')
+  if (!SLUG.test(name)) throw new Error('name must be 1 to 40 characters: a-z, 0-9, - or _')
+  if (byName(c.ctx, name)) throw new Error(`A secret named "${name}" already exists`)
+  const kind = KINDS.find((k) => k === i.kind) ?? 'other'
+  const note = typeof i.note === 'string' ? i.note.slice(0, 500) : ''
+  const tools = strs(i.tools).slice(0, 20), sites = strs(i.sites).slice(0, 20)
+  const rec = { agentId: botIdOf(c.t), name, kind, note, tools, sites, saved: false }
+  let id = ''
+  const g = await c.ctx.gate.ask({
+    t: c.t, surface: 'outbound', toolName: 'vault_request', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId,
+    input: { name, kind, note, tools, sites }, summary: `Save "${name}"`, detail: `${note}\nTools: ${tools.join(', ') || 'none'}\nSites: ${sites.join(', ') || 'any'}\n(you type the value on this card; the Bot never sees it)`,
+    signal: c.signal, source: c.source, strict: true, title: 'Bot wants to save a secret',
+    card: { vault: { secret: name, request: { kind, note, tools, sites } } }, secret: true,
+    onAsk: (a) => { id = a; requests.set(a, rec) },
+  })
+  requests.delete(id)
+  if (!g.ok && g.steered) return g.reason
+  if (!g.ok || !rec.saved) return 'Owner declined'
+  return `Saved as {{vault:${name}}}`
+}
+
 export const vaultToolDefs: ToolDef[] = [
   {
     name: 'vault_list',
@@ -88,7 +111,7 @@ export const vaultToolDefs: ToolDef[] = [
     required: [],
     summary: () => 'List saved secrets',
     async run(_i, c) {
-      const rows = secrets(c.ctx).list().filter((s) => !s.agents.length || s.agents.includes(c.t.tAgentId))
+      const rows = secrets(c.ctx).list().filter((s) => !s.agents.length || s.agents.includes(botIdOf(c.t)))
       if (!rows.length) return 'No saved secrets. Use vault_request to ask the owner to save one.'
       return rows.map((s) => { const p = pub(s); return `{{vault:${p.name}}} (${p.kind}${FIELDS[p.kind] ? `, fields: ${fieldList(s).join('/')}` : ''}) tools: ${p.tools.join(', ') || 'none yet'}; sites: ${p.sites.join(', ') || 'any'}${p.note ? ` - ${p.note}` : ''}` }).join('\n')
     },
@@ -105,27 +128,7 @@ export const vaultToolDefs: ToolDef[] = [
     },
     required: ['name', 'kind', 'note'],
     summary: (i) => `Ask to save secret "${i.name}"`,
-    async run(i, c) {
-      const name = str(i.name, 'name')
-      if (!SLUG.test(name)) throw new Error('name must be 1 to 40 characters: a-z, 0-9, - or _')
-      if (byName(c.ctx, name)) throw new Error(`A secret named "${name}" already exists`)
-      const kind = KINDS.find((k) => k === i.kind) ?? 'other'
-      const note = typeof i.note === 'string' ? i.note.slice(0, 500) : ''
-      const tools = strs(i.tools).slice(0, 20), sites = strs(i.sites).slice(0, 20)
-      const rec = { agentId: c.t.tAgentId, name, kind, note, tools, sites, saved: false }
-      let id = ''
-      const g = await c.ctx.gate.ask({
-        t: c.t, surface: 'outbound', toolName: 'vault_request', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId,
-        input: { name, kind, note, tools, sites }, summary: `Save "${name}"`, detail: `${note}\nTools: ${tools.join(', ') || 'none'}\nSites: ${sites.join(', ') || 'any'}\n(you type the value on this card; the Bot never sees it)`,
-        signal: c.signal, source: c.source, strict: true, title: 'Bot wants to save a secret',
-        card: { vault: { secret: name, request: { kind, note, tools, sites } } }, secret: true,
-        onAsk: (a) => { id = a; requests.set(a, rec) },
-      })
-      requests.delete(id)
-      if (!g.ok && g.steered) return g.reason
-      if (!g.ok || !rec.saved) return 'Owner declined'
-      return `Saved as {{vault:${name}}}`
-    },
+    run: (i, c) => requestSecret(c, i),
   },
   {
     name: 'vault_http',

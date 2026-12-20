@@ -253,6 +253,33 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (menu && appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ type: 'separator' }), () => new MenuItem({ label: 'Dev mode', accelerator: 'CmdOrCtrl+Alt+Shift+D', registerAccelerator: false, click: () => navigate('dev:toggle') }))) Menu.setApplicationMenu(menu)
     // View > Toggle Sidebar: hides the rail (the renderer owns the state; the label can't track it).
     if (menu && appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+B', registerAccelerator: false, click: () => navigate('rail:toggle') }))) Menu.setApplicationMenu(menu)
+    // History menu (Chrome's): Back, Forward and the full History page (the renderer owns ⌘Y, so the accelerator is display only).
+    if (menu) {
+      const at = menu.items.findIndex((i) => i.role === 'window')
+      menu.insert(at < 0 ? menu.items.length : at, new MenuItem({ label: 'History', submenu: [
+        { label: 'Back', accelerator: 'CmdOrCtrl+[', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'back') },
+        { label: 'Forward', accelerator: 'CmdOrCtrl+]', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'forward') },
+        { type: 'separator' },
+        { label: 'Show Full History', accelerator: 'CmdOrCtrl+Y', registerAccelerator: false, click: () => navigate('history:open') },
+      ] }))
+      Menu.setApplicationMenu(menu)
+    }
+    // Chrome's File / View / Help / app-menu items. Page actions go to the front Browser tab over web:nav (WebTab.tsx); accelerators are display only (the renderer or the guest owns the keys).
+    const web = (d: string) => () => mainWindow?.webContents.send('web:nav', d)
+    const item = (label: string, click: () => void, accelerator?: string) => () => new MenuItem({ label, click, ...(accelerator ? { accelerator, registerAccelerator: false } : {}) })
+    const sep = () => new MenuItem({ type: 'separator' })
+    if (menu) {
+      appendToMenu(menu.items, 'fileMenu', sep, item('Open Location…', web('open-location')), item('Print…', web('print'), 'CmdOrCtrl+P'))
+      appendToMenu(menu.items, 'viewMenu', sep, item('Stop', web('stop')), item('Hard Reload', web('hard-reload'), 'CmdOrCtrl+Shift+R'),
+        () => new MenuItem({ label: 'Developer', submenu: [
+          { label: 'View Source', accelerator: 'CmdOrCtrl+Alt+U', registerAccelerator: false, click: web('source') },
+          { label: 'JavaScript Console', accelerator: 'CmdOrCtrl+Alt+J', registerAccelerator: false, click: web('console') },
+        ] }))
+      appendToMenu(menu.items, 'help', item('Report an Issue…', () => void shell.openExternal('https://github.com/natejly/tabs/issues/new')))
+      const app0 = menu.items[0]?.submenu
+      if (process.platform === 'darwin' && app0) { const at = app0.items.findIndex((i) => i.role === 'services'); app0.insert(Math.max(at, 1) - 0, new MenuItem({ label: 'Settings…', accelerator: 'CmdOrCtrl+,', registerAccelerator: false, click: () => navigate('settings') })) }
+      Menu.setApplicationMenu(menu)
+    }
     // Edit > Paste as Text (⌘⇧V): plain-text paste into the focused field (the role acts on whichever window has focus).
     if (menu && appendToMenu(menu.items, 'editMenu', () => new MenuItem({ label: 'Paste as Text', role: 'pasteAndMatchStyle', accelerator: 'CmdOrCtrl+Shift+V' }))) Menu.setApplicationMenu(menu)
     // Help > Reveal logs: where server.log and the desktop log live, for bug reports.

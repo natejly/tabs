@@ -1,15 +1,14 @@
 import {
-  ACCENTS, SETTINGS_PAGE_LABELS, themeById, type Settings as SettingsT,
+  ACCENTS, DEFAULT_SETTINGS, SETTINGS_PAGE_LABELS, defaultsDiff, resetPatch, themeById, type Settings as SettingsT,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
 import { themeAttrs } from '../lib/appearance'
-import { Banner, Combobox, Segmented, Switch, Button, Tip, modalOpen } from '../ui'
+import { Banner, Combobox, Dialog, Segmented, Switch, Button, Tip, askConfirm } from '../ui'
 import { Icon, type IconName } from '../components/icons'
-import { Splitter, usePane } from '../components/Splitter'
-import { ADVANCED_PAGES, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
+import { ADVANCED_PAGES, SETTINGS_GROUPS, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
 import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
 import { ErrorBanner, Sec, type Save, type SettingsBlock } from './common'
@@ -53,10 +52,18 @@ function PluginBlocks({ page, save, devMode }: { page: SettingsPage; save: Save;
   return <>{BLOCKS.filter((b) => b.page === page).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((b, i) => <b.Page key={i} save={save} devMode={devMode} />)}</>
 }
 
-const NAV_MAX = () => 320
+/** Restore defaults: every row with a known default goes back to it, after a confirm that says how many. Safety rows stay (defaultsDiff `all: false`). */
+function RestoreDefaults() {
+  const { settings, patchSettings } = useApp()
+  const rows = defaultsDiff(settings, DEFAULT_SETTINGS, { all: false })
+  const restore = async () => {
+    const ok = await askConfirm({ title: 'Restore defaults?', body: `${rows.length} setting${rows.length === 1 ? '' : 's'} will go back to ${rows.length === 1 ? 'its' : 'their'} default: ${rows.slice(0, 6).map((x) => x.label).join(', ')}${rows.length > 6 ? ` and ${rows.length - 6} more` : ''}. Safety and approval settings are not changed.`, confirmLabel: 'Restore defaults', danger: true })
+    if (ok) patchSettings(resetPatch(rows, settings, DEFAULT_SETTINGS) as never).catch(notifyError)
+  }
+  return <Button size="sm" variant="ghost" icon="undo" disabled={rows.length === 0} onClick={() => void restore()}>Restore defaults</Button>
+}
 
 export function Settings() {
-  const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
   const { patchSettings, devMode, setDevMode, page, setPage, setView, setEditor } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [appOpen, setAppOpen] = useState(false)
@@ -66,20 +73,10 @@ export function Settings() {
   const pages = PAGES.filter((p) => allowed.includes(p.id))
   const cur = currentSettingsPage(page, pages.map((p) => p.id))
 
-  // Keyboard users start inside Settings (on the current page's nav item) and Esc leaves it; a field, menu or dialog that wants Esc keeps it.
-  useEffect(() => {
-    document.querySelector<HTMLElement>('.set-nav [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true })
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || modalOpen()) return
-      const t = e.target as HTMLElement
-      if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return
-      setView('chat')
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once per open
+  // Keyboard users start inside Settings, on the current page's nav item. Esc (in the Dialog) closes it; a field, menu or dialog that wants Esc keeps it.
+  useEffect(() => { document.querySelector<HTMLElement>('.set-nav [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true }) }, [])
 
-  /** Optimistic save (context applies it immediately); on failure show the error. patchSettings re-reads the server's settings when a write fails, so the page shows what was saved. No write-back of the old values: a reply lost to a reload or a dropped connection may mean the write did land, and the write-back would revert it. */
+  /** Autosave: every change is sent as it is made (context applies it immediately); on failure show the error. patchSettings re-reads the server's settings when a write fails, so the page shows what was saved. No write-back of the old values: a reply lost to a reload or a dropped connection may mean the write did land, and the write-back would revert it. */
   const save: Save = async (patch) => {
     setErr(null)
     try { await patchSettings(patch) } catch (e) { setErr(errText(e)) }
@@ -99,30 +96,34 @@ export function Settings() {
       <span className="grow">{p.label}</span>
     </button>
   )
-  const main = pages.filter((p) => !ADVANCED_PAGES.includes(p.id) && p.id !== 'advanced')
-  const adv = pages.filter((p) => ADVANCED_PAGES.includes(p.id))
-  const advanced = pages.find((p) => p.id === 'advanced')!
+  const groups = SETTINGS_GROUPS.map((g) => ({ ...g, tabs: g.pages.map((id) => pages.find((p) => p.id === id)).filter((p): p is (typeof PAGES)[number] => !!p) })).filter((g) => g.tabs.length > 0)
 
   return (
+    <Dialog bare label="Settings" onClose={() => setView('chat')} escapeKeepsFields className="settings-modal" scrimClassName="settings-scrim">
     <div className="settings">
-      <div className="set-nav-wrap" style={{ width: nav.size }}>
-      <Splitter pane={nav} edge="right" label="Resize settings sidebar" />
-      <div className={devMode ? 'set-nav' : 'set-nav plain'} role="tablist" aria-orientation="vertical" aria-label="Settings pages" onKeyDown={arrows}>
-        {main.map(tab)}
-        <div className="set-divider" role="presentation" />
-        {tab(advanced)}
-        {adv.length > 0 && <div className="set-group" role="presentation">Dev mode</div>}
-        {adv.map(tab)}
+      <div className="set-nav-wrap">
+        <SettingsSearch />
+        <div className={devMode ? 'set-nav' : 'set-nav plain'} role="tablist" aria-orientation="vertical" aria-label="Settings pages" onKeyDown={arrows}>
+          {groups.map((g) => (
+            <div key={g.label} className="set-group-box" role="presentation">
+              <div className={g.heading ? 'set-group' : 'set-group sr-only'} role="presentation">{g.label}</div>
+              {g.tabs.map(tab)}
+            </div>
+          ))}
+        </div>
       </div>
-      </div>
+      <div className="settings-main">
+        <header className="set-header">
+          <nav aria-label="Breadcrumb" className="set-crumb"><span>Settings</span><Icon name="chevron" size={11} /><span aria-current="page">{CORE_PAGES[cur].label}</span></nav>
+          <span className="grow" />
+          <RestoreDefaults />
+          <Button variant="ghost" size="sm" icon="x" aria-label="Close settings" onClick={() => setView('chat')} />
+        </header>
       <div className="settings-body">
         <div className="settings-page" id="set-panel" role="tabpanel" aria-labelledby={`set-tab-${cur}`}>
           <h1 className="sr-only">{CORE_PAGES[cur].label}</h1>
-          <SettingsSearch />
           <select className="set-select" aria-label="Settings page" value={cur} onChange={(e) => setPage(e.target.value as SettingsPage)}>
-            {main.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-            <option value={advanced.id}>{advanced.label}</option>
-            {adv.length > 0 && <optgroup label="Dev mode">{adv.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>}
+            {groups.map((g) => <optgroup key={g.label} label={g.label}>{g.tabs.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>)}
           </select>
           {err && <Banner kind="error" onDismiss={() => setErr(null)}>{shownError(err, devMode)}</Banner>}
           {cur === 'general' && (
@@ -173,7 +174,9 @@ export function Settings() {
           )}
         </div>
       </div>
+      </div>
     </div>
+    </Dialog>
   )
 }
 
@@ -188,6 +191,14 @@ function Appearance({ save }: { save: Save }) {
       <SettingRow setting="appearance.theme" label="Theme">
         <Segmented<string> label="Theme" value={settings.theme} options={(['light', 'dark', 'midnight'] as const).map((id) => ({ value: id, label: themeById(id).label }))} onChange={(v) => void save({ theme: v as SettingsT['theme'] })} />
       </SettingRow>
+      <SettingRow setting="appearance.liquid-glass" label="Liquid Glass" desc="Frosted, reflective surfaces like Messages on macOS 27.">
+        <Switch checked={settings.liquidGlass !== false} label="Liquid Glass" onChange={(v) => void save({ liquidGlass: v })} />
+      </SettingRow>
+      {settings.liquidGlass !== false && (
+        <SettingRow setting="appearance.glass-opacity" label="Glass opacity" desc="How see-through the glass is. Lower shows more of the desktop.">
+          <span className="g-opacity"><input type="range" min={40} max={100} step={5} value={settings.glassOpacity ?? 80} aria-label="Glass opacity" onChange={(e) => void save({ glassOpacity: Number(e.target.value) })} /><span aria-hidden>{settings.glassOpacity ?? 80}</span></span>
+        </SettingRow>
+      )}
       <SettingRow setting="appearance.panel-side" label="Panel side" desc="Where the ⌘I tabs sit: on the left of the chat, or on the right.">
         <Segmented label="Panel side" value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} onChange={(v) => void save({ stageSide: v })} />
       </SettingRow>
