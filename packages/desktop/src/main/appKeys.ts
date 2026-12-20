@@ -5,6 +5,7 @@ import { menuTpl } from './menuTpl'
 import { forwardsKey } from './webGuard'
 
 let baseMenu: MenuTpl[] | null = null
+let lastMap: Record<string, string | null> = {}
 /** The renderer's effective chords (id -> chord, shared/keybindings.ts effective()): what a page forwards, and the keys the menu shows. */
 function applyChords(eff: Record<string, string>): void {
   setActiveChords(Object.values(eff))
@@ -13,10 +14,19 @@ function applyChords(eff: Record<string, string>): void {
     const to = id in eff ? toAccelerator(eff[id]!) : null
     if (to !== toAccelerator(def)) map[toAccelerator(def)] = to
   }
+  lastMap = map
   const live = Menu.getApplicationMenu()
   if (!live || (!baseMenu && !Object.keys(map).length)) return
   baseMenu ??= live.items.map(menuTpl) as MenuTpl[]
   Menu.setApplicationMenu(Menu.buildFromTemplate(remapAccelerators(baseMenu, map) as MenuItemConstructorOptions[]))
+}
+
+/** Changes the menu tree (a dynamic submenu) and rebuilds the menu with the owner's rebound keys applied, so a later rebind does not bring the old tree back. */
+export function patchMenu(fn: (menu: MenuTpl[]) => MenuTpl[]): void {
+  const live = Menu.getApplicationMenu()
+  if (!live) return
+  baseMenu = fn(baseMenu ?? (live.items.map(menuTpl) as MenuTpl[]))
+  Menu.setApplicationMenu(Menu.buildFromTemplate(remapAccelerators(baseMenu, lastMap) as MenuItemConstructorOptions[]))
 }
 
 /**
