@@ -397,6 +397,8 @@ export const api = {
   removeGoogleAccount: (id: string) => req<unknown>('DELETE', `/api/apps/google/accounts/${encodeURIComponent(id)}`),
   googleBot: (agentId: string) => req<GoogleBotPrefs>('GET', `/api/apps/google/bots/${encodeURIComponent(agentId)}`),
   setGoogleBot: (agentId: string, body: GoogleBotPrefs) => req<GoogleBotPrefs>('PUT', `/api/apps/google/bots/${encodeURIComponent(agentId)}`, body),
+  /** `GET /api/apps/mcp/client-metadata` (owner only): the JSON to publish at the OAuth client metadata URL setting; `url` is null while the setting is empty. */
+  mcpClientMetadata: () => req<{ url: string | null; document?: Record<string, unknown>; unverified?: boolean }>('GET', '/api/apps/mcp/client-metadata'),
   connectLocal: (body: Record<string, unknown>) => req<McpLocalReview | { step: 'done'; id: string }>('POST', '/api/apps/mcp/local', body),
   mcpRestart: (id: string) => req<{ status: McpStdioInfo['status']; error?: string }>('POST', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}/restart`),
   mcpLog: (id: string) => req<{ log: string }>('GET', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}/log`),
