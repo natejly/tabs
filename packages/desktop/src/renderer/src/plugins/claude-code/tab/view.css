@@ -81,6 +81,12 @@
 
 .fv-search { flex: none; padding: var(--s-1) var(--s-2); border-bottom: 1px solid var(--border); }
 .fv-search .ui-input { width: 100%; box-sizing: border-box; }
+.fv[data-tree='hidden'] .fv-tree { display: none; }
+.fv[data-tree='hidden'][data-open='tree'] .fv-preview { display: flex; }
+.fv-show { flex: none; align-self: flex-start; margin: var(--s-1); }
+.fv-crumbs { display: inline-flex; align-items: center; }
+.fv-sib { display: inline-flex; align-items: center; gap: 2px; opacity: 0.7; }
+.fv-sib:hover { opacity: 1; text-decoration: none; }
 .fv-grip { position: absolute; top: 0; right: -3px; bottom: 0; width: 6px; cursor: col-resize; z-index: 1; }
 .fv-grip:hover, .fv-grip:focus-visible { background: var(--ui-focus); opacity: 0.5; outline: 0; }
 .fv-crumb { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
