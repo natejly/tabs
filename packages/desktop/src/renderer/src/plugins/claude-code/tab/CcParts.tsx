@@ -7,6 +7,7 @@ import { usd } from '../text'
 import { capped, visible } from './clean'
 import { PlainMarkdown } from './PlainMarkdown'
 import { contextChip, rateChip } from './claude'
+import { t } from '../../../../../shared/i18n'
 
 /** Quiet facts on the composer bar and the header that Claude Code reports: context use, plan limits, cost with tokens, its suggestion and the owner's status line. */
 
@@ -26,7 +27,7 @@ export const showSuggestion = (s: Pick<CodeSession, 'suggestion'>, text: string,
 export function SuggestionChip({ text, onPick }: { text: string; onPick(text: string): void }) {
   return (
     <div className="ct-suggest-row">
-      <Button variant="ghost" size="sm" className="ct-suggest" data-testid="ct-suggest" aria-label={`Use the suggestion: ${text}`} onClick={() => onPick(text)}><span className="ct-suggest-k">Suggested</span><span className="ct-suggest-text truncate">{visible(text)}</span></Button>
+      <Button variant="ghost" size="sm" className="ct-suggest" data-testid="ct-suggest" aria-label={`Use the suggestion: ${text}`} onClick={() => onPick(text)}><span className="ct-suggest-k">{t('Suggested')}</span><span className="ct-suggest-text truncate">{visible(text)}</span></Button>
     </div>
   )
 }

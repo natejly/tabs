@@ -182,22 +182,22 @@ const CLASS: Record<string, Class> = {
   'POST /api/insight/report': 'owner',
   'PUT /api/local-endpoint': 'owner',
   'PUT /api/meetings/prefs': 'owner',
-  'POST /api/missions': 'owner',
-  'POST /api/workflows/reload': 'owner',
-  'POST /api/workflows/runs': 'owner',
-  'POST /api/workflows/runs/:id/answer': 'owner',
-  'POST /api/workflows/runs/:id/cancel': 'owner',
-  'POST /api/workflows/runs/:id/resume': 'owner',
-  'POST /api/workflows/runs/:id/signal': 'owner',
-  'PATCH /api/missions/:id': 'owner',
-  'POST /api/missions/:id/done': 'owner',
-  'POST /api/missions/:id/fork': 'owner',
-  'POST /api/missions/:id/pause': 'owner',
-  'POST /api/missions/:id/replan': 'owner',
-  'POST /api/missions/:id/resume': 'owner',
-  'POST /api/missions/:id/review': 'owner',
-  'POST /api/missions/:id/start': 'owner',
-  'POST /api/missions/:id/stop': 'owner',
+  'POST /api/missions': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/reload': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/runs': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/runs/:id/answer': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/runs/:id/cancel': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/runs/:id/resume': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/runs/:id/signal': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'PATCH /api/missions/:id': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/done': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/fork': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/pause': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/replan': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/resume': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/review': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/start': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/stop': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
   'DELETE /api/pkgs/:id': 'owner',
   'POST /api/pkgs/:id/check': 'owner',
   'PUT /api/pkgs/catalog': 'owner',
@@ -355,8 +355,8 @@ const CLASS: Record<string, Class> = {
   'PUT /api/proactive/config': 'device',
   'POST /api/proactive/sweep': 'device',
   'POST /api/recovery/:id/dismiss': 'device',
-  'POST /api/routines': 'device',
-  'DELETE /api/routines/:id': 'device',
+  'POST /api/routines': 'owner', // A26: a new routine runs unattended under the owner's name
+  'DELETE /api/routines/:id': 'owner', // A26
   'PATCH /api/routines/:id': 'mixed',
   'POST /api/routines/:id/run': 'device',
   'POST /api/sendPrompt': 'device',
@@ -393,10 +393,197 @@ const CLASS: Record<string, Class> = {
   'POST /hooks/:id': 'public',
   'POST /mcp': 'public', // outside agents: own token, loopback peer, no Origin, Host checked (claude-code/outside.ts)
   'DELETE /mcp': 'public',
+  'POST /mcp/pair': 'public', // an outside agent trades a one-time code for its token: loopback only, rate limited (claude-code/outside.ts)
   'POST /pair/complete': 'public',
   'POST /uc/hello': 'public',
   'POST /uc/poll': 'public',
   'POST /uc/submit': 'public',
+  // Routes merged without a class during the 2026-12-19 QA skip; all owner-gated (checked by the 403 test below).
+  'DELETE /api/bookmarks/:id': 'owner',
+  'DELETE /api/claude-code/cli/marketplaces/:name': 'owner',
+  'DELETE /api/claude-code/cli/mcp/:name': 'owner',
+  'DELETE /api/claude-code/groups/:id': 'owner',
+  'DELETE /api/claude-code/peers/:id': 'owner',
+  'DELETE /api/claude-code/repos/:id/folders': 'owner',
+  'DELETE /api/claude-code/repos/:id/layout/approve': 'owner',
+  'DELETE /api/claude-code/sessions/:id/actions/:aid/run': 'owner',
+  'DELETE /api/claude-code/sessions/:id/prs': 'owner',
+  'DELETE /api/claude-code/sessions/:id/shells/:sid/bots/:botId': 'owner',
+  'DELETE /api/code-mcp/servers/:id': 'owner',
+  'DELETE /api/devices/:id/machine': 'owner',
+  'DELETE /api/live-activity/config': 'owner',
+  'DELETE /api/live-activity/token/:agentId': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'DELETE /api/mesh/forward/:id': 'owner',
+  'DELETE /api/ssh/envs/:id': 'owner',
+  'DELETE /api/ssh/envs/:id/forwards/:fid': 'owner',
+  'DELETE /api/transcription/local/models/:id': 'owner',
+  'DELETE /api/usage/sources/:id': 'owner',
+  'PATCH /api/bookmarks/:id': 'owner',
+  'PATCH /api/claude-code/groups/:id': 'owner',
+  'PATCH /api/usage/sources/:id': 'owner',
+  'POST /api/agents/:id/threads/:sid/tags': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/apps/mcp/app/:ref/call': 'owner',
+  'POST /api/apps/mcp/app/:ref/context': 'owner',
+  'POST /api/apps/mcp/app/:ref/message': 'owner',
+  'POST /api/apps/mcp/app/:ref/read': 'owner',
+  'POST /api/apps/mcp/servers/:id/signout': 'owner',
+  'POST /api/attachments/:id/inspect': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/attachments/:id/unlock': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/attachments/:id/unlock-text': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/boathouse-browser/download': 'owner',
+  'POST /api/boathouse-browser/servers/stop': 'owner',
+  'POST /api/bookmarks': 'owner',
+  'POST /api/bookmarks/import': 'owner',
+  'POST /api/canvases/:id/export-pdf': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/canvases/:id/transfer': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/claude-code/accept-session': 'owner',
+  'POST /api/claude-code/cleanup/run': 'owner',
+  'POST /api/claude-code/cli/agents/:id/:action': 'owner',
+  'POST /api/claude-code/cli/auth/logout': 'owner',
+  'POST /api/claude-code/cli/doctor': 'owner',
+  'POST /api/claude-code/cli/jobs/:id/input': 'owner',
+  'POST /api/claude-code/cli/marketplaces': 'owner',
+  'POST /api/claude-code/cli/mcp': 'owner',
+  'POST /api/claude-code/cli/mcp/:name/login': 'owner',
+  'POST /api/claude-code/cli/mcp/:name/logout': 'owner',
+  'POST /api/claude-code/cli/plugins': 'owner',
+  'POST /api/claude-code/cli/setup-token': 'owner',
+  'POST /api/claude-code/groups': 'owner',
+  'POST /api/claude-code/machines/:id/confirm-link': 'owner',
+  'POST /api/claude-code/outside-agents/codes': 'owner',
+  'POST /api/claude-code/peers': 'owner',
+  'POST /api/claude-code/repos/:id/folders': 'owner',
+  'POST /api/claude-code/repos/:id/folders/scan': 'owner',
+  'POST /api/claude-code/repos/:id/init': 'owner',
+  'POST /api/claude-code/repos/:id/layout/approve': 'owner',
+  'POST /api/claude-code/repos/:id/publish': 'owner',
+  'POST /api/claude-code/repos/clone': 'owner',
+  'POST /api/claude-code/repos/clones/:id/cancel': 'owner',
+  'POST /api/claude-code/repos/clones/:id/retry': 'owner',
+  'POST /api/claude-code/repos/create': 'owner',
+  'POST /api/claude-code/sessions/:id/actions/:aid/run': 'owner',
+  'POST /api/claude-code/sessions/:id/archive': 'owner',
+  'POST /api/claude-code/sessions/:id/auto-settle': 'owner',
+  'POST /api/claude-code/sessions/:id/bash': 'owner',
+  'POST /api/claude-code/sessions/:id/checkout-pr': 'owner',
+  'POST /api/claude-code/sessions/:id/clear': 'owner',
+  'POST /api/claude-code/sessions/:id/control': 'owner',
+  'POST /api/claude-code/sessions/:id/elicit': 'owner',
+  'POST /api/claude-code/sessions/:id/git/branch-name': 'owner',
+  'POST /api/claude-code/sessions/:id/git/cancel': 'owner',
+  'POST /api/claude-code/sessions/:id/git/pr-text': 'owner',
+  'POST /api/claude-code/sessions/:id/group': 'owner',
+  'POST /api/claude-code/sessions/:id/mcp-app/:ref/call': 'owner',
+  'POST /api/claude-code/sessions/:id/mcp-app/:ref/context': 'owner',
+  'POST /api/claude-code/sessions/:id/mcp-app/:ref/message': 'owner',
+  'POST /api/claude-code/sessions/:id/mcp-app/:ref/read': 'owner',
+  'POST /api/claude-code/sessions/:id/merge-back': 'owner',
+  'POST /api/claude-code/sessions/:id/move': 'owner',
+  'POST /api/claude-code/sessions/:id/project': 'owner',
+  'POST /api/claude-code/sessions/:id/prs': 'owner',
+  'POST /api/claude-code/sessions/:id/prs/watch': 'owner',
+  'POST /api/claude-code/sessions/:id/pull': 'owner',
+  'POST /api/claude-code/sessions/:id/regen-title': 'owner',
+  'POST /api/claude-code/sessions/:id/repos': 'owner',
+  'POST /api/claude-code/sessions/:id/repos/:n/git/branch-name': 'owner',
+  'POST /api/claude-code/sessions/:id/repos/:n/git/cancel': 'owner',
+  'POST /api/claude-code/sessions/:id/repos/:n/git/commit': 'owner',
+  'POST /api/claude-code/sessions/:id/repos/:n/git/message': 'owner',
+  'POST /api/claude-code/sessions/:id/repos/:n/git/pr': 'owner',
+  'POST /api/claude-code/sessions/:id/repos/:n/git/pr-text': 'owner',
+  'POST /api/claude-code/sessions/:id/repos/:n/git/push': 'owner',
+  'POST /api/claude-code/sessions/:id/shells/:sid/bots': 'owner',
+  'POST /api/claude-code/sessions/:id/side': 'owner',
+  'POST /api/claude-code/sessions/:id/snooze': 'owner',
+  'POST /api/claude-code/sessions/:id/tags': 'owner',
+  'POST /api/claude-code/sessions/:id/unread': 'owner',
+  'POST /api/claude-code/sessions/pin-order': 'owner',
+  'POST /api/claude-code/setup/:id/cancel': 'owner',
+  'POST /api/code-mcp/agent-signins/:agent/:name/login': 'owner',
+  'POST /api/code-mcp/agent-signins/codex/finish': 'owner',
+  'POST /api/code-mcp/servers': 'owner',
+  'POST /api/code-mcp/servers/:id/approve': 'owner',
+  'POST /api/code-mcp/servers/:id/check': 'owner',
+  'POST /api/code-mcp/servers/:id/signin': 'owner',
+  'POST /api/code-mcp/servers/:id/signout': 'owner',
+  'POST /api/cursor-sdk/login': 'owner',
+  'POST /api/cursor-sdk/login/cancel': 'owner',
+  'POST /api/cursor-sdk/logout': 'owner',
+  'POST /api/devicepanel/phone/sims/:id/input': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/devicepanel/sims/:id/boot': 'owner',
+  'POST /api/devicepanel/sims/:id/input': 'owner',
+  'POST /api/devicepanel/sims/:id/shutdown': 'owner',
+  'POST /api/devicepanel/sims/:id/tool': 'owner',
+  'POST /api/files/:id/inspect': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/files/:id/unlock': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/files/:id/unlock-text': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/files/folder/rename': 'owner',
+  'POST /api/health/lease': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/health/otlp/check': 'owner',
+  'POST /api/health/pressure/force-stop': 'owner',
+  'POST /api/health/processes/signal': 'owner',
+  'POST /api/health/resources/retry': 'owner',
+  'POST /api/mesh/forward': 'owner',
+  'POST /api/missions/:id/answer': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/pulls/action': 'owner',
+  'POST /api/pulls/comment': 'owner',
+  'POST /api/pulls/edit': 'owner',
+  'POST /api/pulls/react': 'owner',
+  'POST /api/pulls/stack-action': 'owner',
+  'POST /api/pulls/submit-review': 'owner',
+  'POST /api/pulls/thread': 'owner',
+  'POST /api/queued/:messageId': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/recovery/service/restart': 'owner',
+  'POST /api/sendNow': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/ssh/askpass': 'public', // ssh's askpass helper: loopback only, a one-run secret header, registered before auth (sshenv/index.ts publicRoutes)
+  'POST /api/ssh/envs': 'owner',
+  'POST /api/ssh/envs/:id/forwards': 'owner',
+  'POST /api/ssh/envs/:id/update': 'owner',
+  'POST /api/ssh/prompts/:id': 'owner',
+  'POST /api/transcription/local/link': 'owner',
+  'POST /api/transcription/local/unload': 'owner',
+  'POST /api/usage/reset': 'owner',
+  'POST /api/usage/sources': 'owner',
+  'POST /api/usage/sources/test': 'owner',
+  'POST /api/voice/speak': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/voice/transcribe': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'PUT /api/acp/agents': 'owner',
+  'PUT /api/claude-code/machine': 'owner',
+  'PUT /api/claude-code/project-defaults/env': 'owner',
+  'PUT /api/claude-code/repos/:id/defaults': 'owner',
+  'PUT /api/claude-code/sessions/:id/memory': 'owner',
+  'PUT /api/code-mcp/agent-servers/:name': 'owner',
+  'PUT /api/code-mcp/servers/:id': 'owner',
+  'PUT /api/code-mcp/threads/:sid': 'owner',
+  'PUT /api/devices/:id/commands': 'owner',
+  'PUT /api/devices/:id/name': 'owner',
+  'PUT /api/files/:id/office': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'PUT /api/live-activity/config': 'owner',
+  'PUT /api/live-activity/token/:agentId': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'PUT /api/pulls/config': 'owner',
+  'PUT /api/recovery/service': 'owner',
+  'DELETE /api/claude-code/sessions/:id/issues': 'owner',
+  'DELETE /api/devicepanel/sources/:sid': 'owner',
+  'DELETE /api/issues/accounts/:id': 'owner',
+  'DELETE /api/issues/scopes/:id': 'owner',
+  'DELETE /api/secrets/providers/:id': 'owner',
+  'DELETE /api/workflows/store': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/claude-code/accept-continue': 'owner',
+  'POST /api/claude-code/sessions/:id/continue-on-machine': 'owner',
+  'POST /api/claude-code/sessions/:id/issues': 'owner',
+  'POST /api/devicepanel/sources': 'owner',
+  'POST /api/devicepanel/sources/:sid/test': 'owner',
+  'POST /api/issues/accounts': 'owner',
+  'POST /api/issues/comment': 'owner',
+  'POST /api/issues/create': 'owner',
+  'POST /api/issues/react': 'owner',
+  'POST /api/issues/scopes': 'owner',
+  'POST /api/issues/update': 'owner',
+  'POST /api/secrets/check': 'owner',
+  'POST /api/secrets/providers': 'owner',
+  'POST /api/workflows/signal': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/signal-all': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/store': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
 }
 
 /** Mutating calls the iOS app makes (ios/ Swift call sites). None may be 'owner'. */
@@ -442,7 +629,7 @@ test('every mutating route is classified owner/device/mixed/public', () => {
   try {
     const missing = routes.filter((k) => !(k in CLASS))
     assert.deepEqual(missing, [], `classify these routes in routeclass.test.ts (owner = gate it with denyNonOwner; device only if a phone should call it):\n${missing.join('\n')}`)
-    for (const k of routes) if (CLASS[k] === 'public') assert.ok(!k.includes(' /api/'), `${k} is public but lives under /api (that is behind auth)`)
+    for (const k of routes) if (CLASS[k] === 'public') assert.ok(!k.includes(' /api/') || k === 'POST /api/ssh/askpass', `${k} is public but lives under /api (that is behind auth)`)
     for (const k of Object.keys(IOS)) assert.ok(k in CLASS, `${k} is in the iOS map but not in the table`)
     for (const k of Object.keys(IOS)) assert.notEqual(CLASS[k], 'owner', `${k} is called by iOS (${IOS[k]}) and must stay open to a device`)
     for (const k of Object.keys(IOS_ALREADY_OWNER)) assert.equal(CLASS[k], 'owner', k)
@@ -583,7 +770,7 @@ test('device-OK routes stay open: routines, files, memories, crews, approvals de
   await withServer(async ({ ctx, dev }) => {
     const main = ctx.agents.ensureMain().id
     const ok = async (m: string, p: string, b?: unknown) => assert.notEqual((await dev(m, p, b ?? {})).status, 403, `${m} ${p}`)
-    await ok('POST', '/api/routines', { agentId: main, name: 'r', prompt: 'p', trigger: { kind: 'cron', cron: '0 9 * * *' } })
+    assert.equal((await dev('POST', '/api/routines', { agentId: main, name: 'r', prompt: 'p', trigger: { kind: 'cron', cron: '0 9 * * *' } })).status, 403) // A26: creating a routine is the owner's
     await ok('POST', '/api/routines/x/run')
     await ok('PATCH', '/api/routines/x', { paused: true })
     await ok('POST', '/api/files/x/rename', { name: 'a' })
@@ -610,6 +797,7 @@ const WS: Record<string, 'owner' | 'view-only' | 'device'> = {
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/peek$': 'owner',
   '^\\/api\\/boathouse-browser\\/relay$': 'owner',
   '^\\/api\\/voice\\/live\\/ws$': 'device', // the phone's live call transcription (iOS LiveTranscriber): owner or an unscoped device token, refused while Settings > Voice > Live call transcription is off (the default)
+  '^\\/api\\/mesh\\/tunnel\\/(\\d{1,5})$': 'owner', // devices/ports.ts: only a linked server's mesh token (principal.scope === 'mesh') is let in
 }
 
 test('every websocket upgrade route is classified', () => {

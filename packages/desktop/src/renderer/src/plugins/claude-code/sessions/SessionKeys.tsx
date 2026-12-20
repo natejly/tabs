@@ -8,6 +8,7 @@ import { primeStartBox } from '../../../components/NewTabCoding'
 import { Banner, Button, Dialog } from '../../../ui'
 import { codeApi } from '../api'
 import { copyPr, currentSessionId, pinMany } from './actions'
+import { t } from '../../../../../shared/i18n'
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 /** Pull requests are written as https://host/owner/repo/pull/12 (also merge_requests, pullrequests). */
@@ -22,16 +23,16 @@ export function LinkPrDialog({ id, onClose }: { id: string; onClose: () => void 
   const run = (p: Promise<CodeLinkedPr[]>) => { setErr(null); p.then((l) => { setList(l); setUrl('') }).catch((e) => setErr(errText(e))) }
   const ok = PR_URL.test(url.trim())
   return (
-    <Dialog size="sm" title="Link pull request" onClose={onClose} footer={<Button variant="ghost" onClick={onClose}>Done</Button>}>
+    <Dialog size="sm" title={t('Link pull request')} onClose={onClose} footer={<Button variant="ghost" onClick={onClose}>{t('Done')}</Button>}>
       <div className="stack gap-3" data-testid="link-pr">
         {(list ?? []).map((p) => (
-          <div key={p.url} className="row gap"><span className="grow mono truncate" title={p.url}>{p.url.replace(/^https:\/\//, '')}</span><Button size="sm" variant="ghost" onClick={() => run(codeApi.unlinkPr(id, p.url))}>Unlink</Button></div>
+          <div key={p.url} className="row gap"><span className="grow mono truncate" title={p.url}>{p.url.replace(/^https:\/\//, '')}</span><Button size="sm" variant="ghost" onClick={() => run(codeApi.unlinkPr(id, p.url))}>{t('Unlink')}</Button></div>
         ))}
         <form className="row gap" onSubmit={(e) => { e.preventDefault(); if (ok) run(codeApi.linkPr(id, url.trim())) }}>
-          <input className="grow mono" aria-label="Pull request link" placeholder="https://github.com/owner/repo/pull/12" value={url} onChange={(e) => setUrl(e.target.value)} autoFocus />
-          <Button type="submit" size="sm" disabled={!ok}>Link</Button>
+          <input className="grow mono" aria-label={t('Pull request link')} placeholder={t('https://github.com/owner/repo/pull/12')} value={url} onChange={(e) => setUrl(e.target.value)} autoFocus />
+          <Button type="submit" size="sm" disabled={!ok}>{t('Link')}</Button>
         </form>
-        <p className="hint">An open pull request on the session's branch links itself. Paste a link here for any other.</p>
+        <p className="hint">{t('An open pull request on the session\'s branch links itself. Paste a link here for any other.')}</p>
         {err && <Banner kind="error">{err}</Banner>}
       </div>
     </Dialog>

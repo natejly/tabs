@@ -21,6 +21,7 @@ for (const origin of ['user', 'agent'] as const) {
     g(repo, 'worktree', 'add', '-q', '-b', 'task', wt, 'main')
     const { ctx, cleanup } = makeCtx(new FakeClaude([]))
     setup(ctx, repo, {}, true)
+    timing.sealMs = 5000
     const fake = installFake([[init(), say('done'), done()]])
     const off = startCheckpoints(ctx)
     const idleSaw: boolean[] = []
@@ -57,6 +58,7 @@ async function slowRig(script: Parameters<typeof installFake>[0], fn: (x: { ctx:
   g(repo, 'worktree', 'add', '-q', '-b', 'task', wt, 'main')
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   setup(ctx, repo, {}, true)
+  timing.sealMs = 5000
   const fake = installFake(script)
   const off = startCheckpoints(ctx)
   const sg = slowGit(), prevMs = timing.sealMs

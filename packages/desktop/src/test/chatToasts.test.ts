@@ -61,3 +61,12 @@ test('connection toast: down once, up once, nothing in between', () => {
   assert.equal(connectionStep(true, false), 'up')
   assert.equal(connectionStep(false, false), 'none')
 })
+
+test('a notice with a message id shows in the chosen language, with the English text as the fallback', async () => {
+  const { setLocale } = await import('../shared/i18n')
+  const n = { agentId: 'a', sessionId: 's', key: 'k', text: 'x was unavailable, so this reply used y.', msg: { id: '{from} was unavailable, so this reply used {to}.', args: { from: 'x', to: 'y' } } }
+  assert.equal(planNoticeEvent(n, true)?.text, 'x was unavailable, so this reply used y.')
+  setLocale('en-XA')
+  try { assert.match(planNoticeEvent(n, true)!.text, /^\[.*ƀ|^\[/) ; assert.notEqual(planNoticeEvent(n, true)!.text, n.text) } finally { setLocale('en') }
+  assert.equal(planNoticeEvent({ ...n, msg: undefined }, true)?.text, n.text)
+})

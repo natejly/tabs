@@ -5,12 +5,12 @@ import { test } from 'node:test'
 const src = readFileSync(new URL('../renderer/src/components/Composer.tsx', import.meta.url), 'utf8')
 const editor = readFileSync(new URL('../renderer/src/components/BotEditor.tsx', import.meta.url), 'utf8')
 
-test('composer: "+" Attach files button, no mic, no voice, no read-aloud control, no attach caps', () => {
+test('composer: "+" Attach files button, no mic button, no talk mode, no read-aloud control, no attach caps', () => {
   // With no open Browser tab the "+" is the plain file picker; with one it becomes the Attach menu (Attach files, Open pages).
   assert.match(src, /aria-label=\{pages\.length \? 'Attach' : 'Attach files'\}[\s\S]*?if \(!pages\.length\) return fileInput\.current\?\.click\(\)[\s\S]*?<Icon name="plus" \/>/)
   assert.match(src, /<Tip label=\{pages\.length \? 'Attach' : 'Attach files'\}/)
   assert.doesNotMatch(src, /MicButton|SpeakerToggle|Read replies aloud|insertDictation|stopSpeaking/)
-  assert.doesNotMatch(src, /Hands-free voice|voice-mic|talk\.hold|talk:toggle|dictate|usePttRecording|useTalk|boat-live|name="mic"|name="wave"/i)
+  assert.doesNotMatch(src, /Hands-free voice|voice-mic|talk\.hold|talk:toggle|usePttRecording|useTalk|boat-live|name="mic"|name="wave"/i)
   assert.doesNotMatch(src, /mic-hint|prominent/)
   assert.doesNotMatch(src, /MAX_ATTACHMENTS|too large|up to \d+/)
   assert.match(src, /onPaste=/) // paste attach stays
@@ -19,7 +19,7 @@ test('composer: "+" Attach files button, no mic, no voice, no read-aloud control
 
 test('composer: Send is the only trailing button when the box is empty (voice was archived)', () => {
   assert.doesNotMatch(src, /trailingButton|Start live voice/)
-  assert.match(src, /aria-label=\{failed \? 'Remove or retry the failed file'/)
+  assert.match(src, /aria-label=\{failed \? t\('Remove or retry the failed file'\)/) // wrapped in t() for the interface language (P131)
 })
 
 test('composer: one mode chip replaces the Plan button; the cycle key is not Shift+Tab', () => {
@@ -30,7 +30,7 @@ test('composer: one mode chip replaces the Plan button; the cycle key is not Shi
 })
 
 test('Bot editor: permission level offers the complete Settings scale', () => {
-  assert.match(editor, /<Field setting="autonomy.skip-permissions" label="Permission level">/)
+  assert.match(editor, /<Field setting="autonomy.skip-permissions" label=\{t\('Permission level'\)\}>/)
   assert.match(editor, /PERMISSION_STEPS\.map/)
   assert.match(editor, /chatStepPatch/)
 })

@@ -113,14 +113,14 @@ test('every app shortcut leaves a page for the app, from the one list in shared/
   }
   assert.equal(press('b', 'KeyB', { meta: true }), true, '⌘B toggles the sidebar even from a page (the owner\'s call over bold)')
   assert.equal(press('b', 'KeyB', { control: true }, false), true, 'Ctrl+B off the Mac')
-  assert.equal(press('ß', 'KeyB', { meta: true, alt: true }), false, '⌘⌥B is gone')
+  assert.equal(press('ß', 'KeyB', { meta: true, alt: true }), true, '⌘⌥B is the Bookmark manager (P94); a coding session tab keeps it for its branch picker in the renderer')
   assert.equal(press('j', 'KeyJ', { meta: true }), false, '⌘J is gone')
   // What the layout, tab and Details keys really send: Shift turns 1 into ! and [ into {, Option+Shift+D into a symbol.
   for (const [key, code] of [['{', 'BracketLeft'], ['}', 'BracketRight'], ['T', 'KeyT'], ['I', 'KeyI'], ['C', 'KeyC'], ['E', 'KeyE'], ['B', 'KeyB']]) assert.equal(press(key!, code!, { meta: true, shift: true }), true, `⌘⇧${code}`)
   assert.equal(press('Î', 'KeyD', { meta: true, shift: true, alt: true }), true, '⌘⌥⇧D Dev mode')
   assert.equal(press('A', 'KeyA', { meta: true, shift: true }), true, '⌘⇧A jumps to the waiting approval from a page too (KeyNav focus-approval)')
   assert.equal(press('A', 'KeyA', { control: true, shift: true }, false), true, 'Ctrl+Shift+A off the Mac')
-  assert.equal(press('D', 'KeyD', { meta: true, shift: true }), false, '⌘⇧D is the coding tab\'s diff, not the app\'s')
+  assert.equal(press('D', 'KeyD', { meta: true, shift: true }), true, '⌘⇧D bookmarks every page (P94); the stage hands it to a coding tab for its diff')
   assert.equal(press('Tab', 'Tab', { control: true, shift: true }), true, 'Ctrl+Shift+Tab')
   for (const [key, code] of [['¡', 'Digit1'], ['™', 'Digit2'], ['£', 'Digit3'], ['[', 'BracketLeft'], [']', 'BracketRight']]) assert.equal(press(key!, code!, { meta: true, alt: code.startsWith('Digit') }), true, `⌘${code} (⌥ on the digits): layouts, back, forward`)
   assert.equal(press('!', 'Digit1', { meta: true, shift: true }), false, '⌘⇧1 is the system\'s, not the app\'s')
@@ -132,7 +132,7 @@ test('every app shortcut leaves a page for the app, from the one list in shared/
 })
 
 test('editing keys, zoom, Esc and every key without ⌘/Ctrl stay with the page', () => {
-  for (const [key, code] of [['c', 'KeyC'], ['v', 'KeyV'], ['x', 'KeyX'], ['a', 'KeyA'], ['z', 'KeyZ'], ['y', 'KeyY'], ['p', 'KeyP'], ['s', 'KeyS'], ['=', 'Equal'], ['-', 'Minus'], ['0', 'Digit0'], ['ArrowLeft', 'ArrowLeft'], ['ArrowUp', 'ArrowUp'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['Escape', 'Escape']]) {
+  for (const [key, code] of [['c', 'KeyC'], ['v', 'KeyV'], ['x', 'KeyX'], ['a', 'KeyA'], ['z', 'KeyZ'], ['p', 'KeyP'], ['s', 'KeyS'], ['=', 'Equal'], ['-', 'Minus'], ['0', 'Digit0'], ['ArrowLeft', 'ArrowLeft'], ['ArrowUp', 'ArrowUp'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['Escape', 'Escape']]) {
     assert.equal(press(key!, code!, { meta: true }), false, `⌘${key}`)
   }
   assert.equal(press('ArrowRight', 'ArrowRight', { meta: true }), false, '⌘→ stays with the page (line end in its fields); no tab switch from inside a page')

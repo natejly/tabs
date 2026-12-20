@@ -7,6 +7,7 @@ import { ViewerError, ViewerGone, ViewerLoading } from '../../components/viewer/
 import { askConfirm, type MenuItem } from '../../ui'
 import { GenUiHost } from './GenUiHost'
 import { parseBui } from '@boathouse/protocol'
+import { t } from '../../../../shared/i18n'
 
 /** Side-panel tab for a generative UI. Version history through the header chip; source and warnings only in Dev mode. */
 export function UiView({ item, ...host }: ViewerProps) {
@@ -20,14 +21,14 @@ export function UiView({ item, ...host }: ViewerProps) {
   useEffect(() => { if (!devMode) setSource(false) }, [devMode])
   const restore = async (v: number) => { await api.restoreGenui(item.id, v); setNonce((n) => n + 1) }
   const remove = async () => {
-    if (!await askConfirm({ title: 'Delete this UI?', body: 'It is removed for good.', confirmLabel: 'Delete', danger: true })) return
+    if (!await askConfirm({ title: t('Delete this UI?'), body: 'It is removed for good.', confirmLabel: t('Delete'), danger: true })) return
     try { await api.deleteGenui(item.id); setGone(true) } catch (e) { setErr(errText(e)) }
   }
   const warnings = devMode && ui ? parseBui(ui.spec, { complete: true }).warnings : []
   const title = ui?.title ?? item.title
   const menuItems: MenuItem[] = [
-    ...(devMode ? [{ label: 'View source', checked: source, onSelect: () => setSource((x) => !x) } as MenuItem] : []),
-    { label: 'Delete', icon: 'trash', danger: true, onSelect: () => void remove() },
+    ...(devMode ? [{ label: t('View source'), checked: source, onSelect: () => setSource((x) => !x) } as MenuItem] : []),
+    { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => void remove() },
   ]
 
   return (
@@ -35,14 +36,14 @@ export function UiView({ item, ...host }: ViewerProps) {
       <ViewerHeader {...host} item={item} kind="ui" title={title} version={ui?.version}
         history={{ load: () => api.genuiVersions(item.id), restore }} menuItems={menuItems} />
       {err && ui && <div className="viewer-err error-text" role="alert">{err}</div>}
-      {ui?.tainted && <div className="gu-note pad">Built from untrusted content</div>}
+      {ui?.tainted && <div className="gu-note pad">{t('Built from untrusted content')}</div>}
       <div className="viewer-body">
         {gone ? <ViewerGone kind="UI" />
           : err && !ui ? <ViewerError name={title} message={err} onRetry={() => { setErr(null); setNonce((n) => n + 1) }} />
           : source && devMode && ui ? (
             <>
               <pre className="viewer-source">{ui.spec}</pre>
-              {warnings.length > 0 && <ul className="list pad" aria-label="Warnings">{warnings.map((w, i) => <li key={i} className="hint">{w.line ? `Line ${w.line}: ` : ''}{w.message}</li>)}</ul>}
+              {warnings.length > 0 && <ul className="list pad" aria-label={t('Warnings')}>{warnings.map((w, i) => <li key={i} className="hint">{w.line ? `Line ${w.line}: ` : ''}{w.message}</li>)}</ul>}
             </>
           ) : (
             <>

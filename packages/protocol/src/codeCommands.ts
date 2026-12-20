@@ -45,7 +45,7 @@ export const skillForEngine = (text: string, engine: CodeEngineId | undefined, n
 }
 
 /** What choosing a command does. `send` hands `/<name> args` to the engine as the message, as typed. */
-export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send' | 'stop' | 'end' | 'diff' | 'files' | 'prompt' | 'gitCommit' | 'gitPr' | 'help' | 'project' | 'discard' | 'skill' | 'side'
+export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send' | 'stop' | 'end' | 'diff' | 'files' | 'prompt' | 'gitCommit' | 'gitPr' | 'help' | 'project' | 'discard' | 'skill' | 'side' | 'usageLimits'
 export interface CodeCommand { name: string; desc: string; arg?: string; action: CommandAction; /** For `prompt`: the natural-language instruction sent to the agent. */ prompt?: string; kind: 'boathouse' | 'engine' | 'skill' | 'command' }
 /** Where the box is: the start page (no session yet) or a running session's tab. */
 export type CommandWhere = 'start' | 'session'
@@ -106,6 +106,7 @@ export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhe
     { name: 'mode', desc: 'Change the permission mode', action: 'mode', kind: 'boathouse' },
     { name: 'plan', arg: '[what to plan]', desc: where === 'start' ? 'Plan first: turn plan mode on or off' : 'Ask for a plan before any change', action: 'plan', kind: 'boathouse' },
     { name: 'review', arg: '[focus]', desc: where === 'start' ? 'Start a session that reviews the current changes' : 'Review the current changes', action: 'review', kind: 'boathouse' },
+    { name: 'usage-limits', desc: 'Show your plan usage limits (no model turn)', action: 'usageLimits', kind: 'boathouse' },
     { name: 'help', desc: 'List every command', action: 'help', kind: 'boathouse' },
   )
   const taken = new Set(own.map((c) => c.name))
