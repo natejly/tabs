@@ -87,3 +87,12 @@ test('P36 rest: email, highlight link, writing direction, spell and emoji items'
   assert.equal(m.find((i) => i.id === 'spell-langs')!.submenu![0]!.checked, true)
   assert.ok(!webMenuItems({ isEditable: true }, { bot: true, canGoBack: false, canGoForward: false }).some((i) => i.id === 'dir'))
 })
+
+import { fileNameOf } from './webMenuLogic'
+test('dev chords: element picker is mac-only, file names are safe', () => {
+  const k = (o: object) => ({ type: 'keyDown', code: 'KeyC', meta: false, control: false, alt: false, shift: false, ...o })
+  assert.equal(devKeyAction(k({ meta: true, alt: true }), true), 'inspect')
+  assert.equal(devKeyAction(k({ control: true, shift: true }), false), null) // Ctrl+Shift+C is the coding chord
+  assert.equal(fileNameOf('a/b: c', 'pdf'), 'a_b_ c.pdf')
+  assert.equal(fileNameOf('  ', 'html'), 'page.html')
+})
