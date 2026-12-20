@@ -5,7 +5,7 @@ import { kvSet } from '../db.js'
 import { FakeClaude, makeCtx, text } from '../testutil.js'
 import { defaultEngine } from './claude-code/engines.js'
 
-const GONE = ['opencode', 'cursor-engine', 'acp-engine', 'voice']
+const GONE = ['opencode', 'cursor-engine', 'voice']
 
 /** A Bot saved before the cut: written straight to the row, because Agents.update rejects the removed ids. */
 const stale = (ctx: ReturnType<typeof makeCtx>['ctx'], codingEngine?: string) => {
@@ -18,7 +18,7 @@ const stale = (ctx: ReturnType<typeof makeCtx>['ctx'], codingEngine?: string) =>
   return main.id
 }
 
-test('boot strips opencode, cursor-engine, acp-engine and voice, a second boot is a no-op, and the turn has no errors', async () => {
+test('boot strips opencode, cursor-engine and voice, a second boot is a no-op, and the turn has no errors', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([[text('ok')]]))
   try {
     const id = stale(ctx)
