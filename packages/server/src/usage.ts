@@ -66,7 +66,7 @@ export class Usage {
       source TEXT NOT NULL, model TEXT NOT NULL, provider TEXT NOT NULL, billing TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
       input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL, usd REAL NOT NULL);
       CREATE INDEX IF NOT EXISTS usage_calls_day ON usage_calls(day)`)
-    db.prepare('DELETE FROM usage_calls WHERE at<?').run(Date.now() - 90 * 86_400_000)
+    if (!(db.prepare('PRAGMA table_info(usage_calls)').all() as { name: string }[]).some((c) => c.name === 'tier')) db.exec("ALTER TABLE usage_calls ADD COLUMN tier TEXT NOT NULL DEFAULT ''")
     const cols = db.prepare('PRAGMA table_info(usage)').all() as { name: string }[]
     if (!cols.some((c) => c.name === 'billing')) {
       db.exec(`ALTER TABLE usage RENAME TO usage_old;
@@ -85,12 +85,22 @@ export class Usage {
   /** Called after every record (budget alerts). A throwing hook never breaks recording. */
   onRecord?: (agentId: string | undefined) => void
 
+  private prunedOn = ''
+  /** Drops per-call history older than settings.usageConfig.retentionDays (0 = keep). Runs on the first record of each day; the daily totals table is kept. */
+  prune(): void {
+    const days = this.settings().usageConfig?.retentionDays ?? 90
+    if (days > 0) this.db.prepare('DELETE FROM usage_calls WHERE at<?').run(this.now() - days * 86_400_000)
+  }
+
   today = (): string => dayOf(this.now(), resolveTimezone(this.settings().timezone))
 
-  record(o: { agentId?: string; source?: string; model: string; tokens: Tokens; billing?: BillingSource; sessionId?: string; reason?: PayReason }): number {
+  /** `tier`: the service speed a call ran at ('fast', ...); absent or '' = standard. */
+  record(o: { agentId?: string; source?: string; model: string; tokens: Tokens; billing?: BillingSource; sessionId?: string; reason?: PayReason; tier?: string }): number {
     const billing: BillingSource = o.billing ?? (o.model.startsWith('local:') ? 'local' : 'api_key')
     const cost = billing === 'subscription' || billing === 'local' ? 0 : estimateUsd(o.model, o.tokens)
     const t = o.tokens
+    const day = this.today()
+    if (this.prunedOn !== day) { this.prunedOn = day; try { this.prune() } catch {} }
     this.db
       .prepare(
         `INSERT INTO usage(day,agent_id,source,model,input,output,cache_read,cache_write,server_tools,usd,billing) VALUES(?,?,?,?,?,?,?,?,?,?,?)
@@ -100,8 +110,8 @@ export class Usage {
       )
       .run(this.today(), o.agentId ?? '', o.source ?? 'user', o.model, t.input, t.output, t.cacheRead, t.cacheWrite, t.serverTools, cost, billing)
     this.db
-      .prepare('INSERT INTO usage_calls(at,day,agent_id,session_id,source,model,provider,billing,reason,input,output,cache_read,cache_write,usd) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-      .run(this.now(), this.today(), o.agentId ?? '', o.sessionId ?? '', o.source ?? 'user', o.model, providerOf(o.model), billing, billing === 'api_key' ? o.reason ?? '' : '', t.input, t.output, t.cacheRead, t.cacheWrite, cost)
+      .prepare('INSERT INTO usage_calls(at,day,agent_id,session_id,source,model,provider,billing,reason,input,output,cache_read,cache_write,usd,tier) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(this.now(), this.today(), o.agentId ?? '', o.sessionId ?? '', o.source ?? 'user', o.model, providerOf(o.model), billing, billing === 'api_key' ? o.reason ?? '' : '', t.input, t.output, t.cacheRead, t.cacheWrite, cost, (o.tier ?? '').slice(0, 20))
     try {
       this.onRecord?.(o.agentId)
     } catch {}

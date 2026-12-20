@@ -3,7 +3,8 @@ import type { CodeLinkedPr } from '@boathouse/protocol'
 import { effective, chordOf } from '../../../../../shared/keybindings'
 import { errText } from '../../../api'
 import { useApp } from '../../../context'
-import { on } from '../../../lib/bus'
+import { emit, on, requestCodeComposer } from '../../../lib/bus'
+import { primeStartBox } from '../../../components/NewTabCoding'
 import { Banner, Button, Dialog } from '../../../ui'
 import { codeApi } from '../api'
 import { copyPr, currentSessionId, pinMany } from './actions'
@@ -48,11 +49,14 @@ export function SessionKeys() {
     const k = chordOf(e, MAC)
     if (!k) return
     const eff = effective(rules.current)
-    const id = (['pinthread', 'copypr', 'copyprnum'] as const).find((c) => eff[c]?.key === k)
+    const id = (['pinthread', 'copypr', 'copyprnum', 'openeditor', 'wtthread'] as const).find((c) => eff[c]?.key === k)
     const sid = id && currentSessionId()
     if (!id || !sid) return
     e.preventDefault()
-    if (id === 'pinthread') void codeApi.sessions().then((l) => { const s = l.find((x) => x.id === sid); return s && pinMany([s], !s.pinnedAt, () => undefined) })
+    if (id === 'wtthread') { // T3 "New thread in this worktree": the start box opens on this session's project with its worktree picked (a session in the checkout itself opens it plain)
+      void codeApi.sessions().then((l) => { const s = l.find((x) => x.id === sid); if (s) { primeStartBox({ repoId: s.repoId, engine: s.engine ?? 'claude-code', botId: s.agentId, ...(s.model ? { model: s.model } : {}), worktree: s.cwd }); requestCodeComposer(s.agentId) } })
+    } else if (id === 'openeditor') emit('code:open-editor', { sessionId: sid })
+    else if (id === 'pinthread') void codeApi.sessions().then((l) => { const s = l.find((x) => x.id === sid); return s && pinMany([s], !s.pinnedAt, () => undefined) })
     else void copyPr(sid, id === 'copypr' ? 'url' : 'number')
   }, [])
   useEffect(() => { window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [onKey])

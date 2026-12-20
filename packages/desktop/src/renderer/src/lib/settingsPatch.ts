@@ -1,7 +1,7 @@
 import type { Settings } from '@boathouse/protocol'
 
 /** Records the server merges one level deep on PUT /api/settings (SettingsStore.put); every other key is replaced. */
-const NESTED = ['budget', 'loop', 'context', 'crew', 'activity', 'autoReview', 'approvalModes', 'assistant', 'healthDigest'] as const
+const NESTED = ['budget', 'loop', 'context', 'crew', 'activity', 'autoReview', 'approvalModes', 'assistant', 'healthDigest', 'usageConfig'] as const
 
 /** The optimistic local view of a patch: same merge as the server, so callers send only the keys they change. */
 export function mergeSettingsPatch(cur: Settings, patch: Partial<Settings>): Settings {
