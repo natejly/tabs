@@ -206,11 +206,11 @@ test('pinning: changed tools after a restart park for review, are not offered, a
   const row = (await s.rows()).find((r) => r.id === `mcp:${id}`)!
   assert.equal(row.state, 'needs_review')
   assert.ok(!buildSnapshot(s.ctx, s.ctx.agents.get(s.main.id)!).defs.some((d) => d.name.startsWith('mcp_')))
-  const d = (await (await s.app.request(`/api/apps/mcp/servers/${id}`, { headers: H })).json()) as { diff: { added: string[]; removed: string[]; changed: string[] } }
+  const d = (await (await s.app.request(`/api/apps/mcp/servers/${id}`, { headers: H })).json()) as { diff: { added: string[]; removed: string[]; changed: string[] }; pendingHash: string }
   assert.deepEqual(d.diff, { added: ['c'], removed: ['a'], changed: ['b'] })
   await assert.rejects(s.run(`mcp:${id}`, `mcp_${id}_b`), /review/i) // even a direct call is refused
 
-  assert.equal((await s.post(`/api/apps/mcp:${id}/connect`, { step: 'accept' })).status, 200)
+  assert.equal((await s.post(`/api/apps/mcp:${id}/connect`, { step: 'accept', hash: (d as { pendingHash?: string }).pendingHash })).status, 200)
   const after = (await s.rows()).find((r) => r.id === `mcp:${id}`)!
   assert.equal(after.state, 'ready')
   assert.deepEqual(after.tools.map((t) => t.name).sort(), [`mcp_${id}_b`, `mcp_${id}_c`])
@@ -226,8 +226,9 @@ test('accept only approves what the owner saw: a server that changes again is pa
   f.state.tools = [T('a', 'v2')]
   await recover(s.ctx)
   await waitFor(() => servers(s.ctx).get(id)?.pending !== undefined)
+  const reviewed = servers(s.ctx).get(id)!.pending!.hash
   f.state.tools = [T('a', 'v3')]
-  const r = await s.post(`/api/apps/mcp:${id}/connect`, { step: 'accept' })
+  const r = await s.post(`/api/apps/mcp:${id}/connect`, { step: 'accept', hash: reviewed })
   assert.equal(r.status, 400)
   assert.equal((await s.rows()).find((x) => x.id === `mcp:${id}`)!.state, 'needs_review')
   assert.equal(servers(s.ctx).get(id)!.pending!.tools[0]!.description, 'v3')
@@ -317,7 +318,7 @@ test('a key in the URL query never reaches the audit log, the detail route or th
 })
 
 test('listTools: a malformed nested schema drops only that tool (and says so); an oversized schema is blanked with a description note', async () => {
-  const client = { listTools: async () => ({ tools: [
+  const client = { cacheToolMetadata() {}, listTools: async () => ({ tools: [
     { name: 'good', description: 'ok', inputSchema: { type: 'object', properties: { q: { type: 'string' } } } },
     { name: 'badprops', description: 'x', inputSchema: { type: 'object', properties: { a: { type: 'object', properties: 'nope' } } } },
     { name: 'baditems', description: 'x', inputSchema: { type: 'object', properties: { a: { type: 'array', items: 5 } } } },
