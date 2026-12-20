@@ -12,6 +12,7 @@ import { instanceInfo } from '../../instance.js'
 import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
 import { Pairing } from './pairing.js'
+import { closeForwards, tunnelRoutes, tunnelUpgrades } from './ports.js'
 import { dropLinkedPeers, meshRoutes, notifyRevoked, startMesh } from './mesh.js'
 import { phoneClick, pingReason } from './rules.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
@@ -200,6 +201,7 @@ export function revokeTree(ctx: Ctx, id: string, by: string, machineOnly = false
 
 function routes(app: Hono, ctx: Ctx): void {
   meshRoutes(app, ctx)
+  tunnelRoutes(app, ctx) // linked servers' dev-server ports: list, tunnel and forward to localhost (off by default on the host: boathouse-browser > portForwarding)
   // What this server is (its name, platform and zone), so clients say "sliger-ubuntu" instead of "this Mac". Any signed-in client may ask.
   app.get('/api/instance', (c) => c.json(instanceInfo(ctx.settings.get().instanceName)))
   app.use('/api/bind', ownerOnly)
@@ -362,7 +364,8 @@ const devices: PluginManifest = {
   id: 'devices', name: 'Devices', icon: 'laptop', version: '1.0.0', description: 'Paired computers and phones',
   hidden: true, suggestable: false, defaultEnabled: false, tools: [], hot: [], outbound: [], collections: ['devices', 'device_settings', 'mesh_peers', 'mesh_outbox'],
   principalScopes: { mesh: ['/api/mesh/'], chat: ['/api/agents', '/api/attachments', '/api/send', '/api/approvals', '/api/memories', '/api/crews'], files: ['/api/files', '/api/library', '/api/documents', '/api/canvases'], settings: ['/api/settings', '/api/providers', '/api/plugins'] }, // per-area tokens (remote-devices-15); each reaches only its own prefixes // a link token reaches only the peer routes (plus SCOPE_BASE); each route also checks scope itself
-  start: (ctx) => { const a = watchPhone(ctx), b = startMesh(ctx); return () => { a(); b() } },
+  upgrades: (ctx) => tunnelUpgrades(ctx),
+  start: (ctx) => { const a = watchPhone(ctx), b = startMesh(ctx); return () => { a(); b(); closeForwards(ctx) } },
   halt: () => 0, // start() only subscribes phone pings, which are not agent work, and approval pings must keep reaching the phone after Stop all: nothing to stop
   publicRoutes, routes,
   // ponytail: linear scan of a handful of rows per request; index by hash if device counts ever grow past dozens.

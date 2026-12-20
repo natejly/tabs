@@ -41,6 +41,10 @@ async function setLevel(wc: WebContents, level: number, bot: boolean): Promise<v
     if (!writeTimer) writeTimer = setTimeout(flush, 400)
   }
   tell(wc, level, dflt)
+  if (!bot && host) for (const o of owners) { // the same site open in another window (a pop-out) follows, as Chrome's per-site zoom does
+    if (o === wc || o.isDestroyed()) continue
+    if (siteHost(o.getURL()) === host && !same(o.getZoomLevel(), level)) { o.setZoomLevel(level); tell(o, level, dflt) }
+  }
 }
 
 /** On a navigation: the site's saved level, else the default. */
@@ -53,8 +57,10 @@ async function restore(wc: WebContents, bot: boolean): Promise<void> {
 }
 
 const bots = new WeakSet<WebContents>()
+const owners = new Set<WebContents>() // an owner's tabs in every window: they share one level per site
 export function installWebZoom(wc: WebContents, bot: boolean): void {
   if (bot) bots.add(wc)
+  else { owners.add(wc); wc.once('destroyed', () => owners.delete(wc)) }
   wc.setVisualZoomLevelLimits(1, 3).catch(() => undefined) // trackpad pinch magnifies the page like Chrome's
   wc.on('before-input-event', (e, input) => { // ⌘= ⌘+ ⌘- ⌘0 zoom the page, not the app (a popup too)
     if (input.type !== 'keyDown' || !(process.platform === 'darwin' ? input.meta : input.control) || input.alt) return

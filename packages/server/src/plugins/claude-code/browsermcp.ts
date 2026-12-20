@@ -147,6 +147,8 @@ const serversOf = (h: Host, token: string): NonNullable<Options['mcpServers']> =
 /** Claude Code expands this in MCP headers, so the SDK's `--mcp-config <json>` on the claude process's argv never holds the bearer. */
 const TOKEN_VAR = 'BOATHOUSE_MCP_TOKEN'
 /** The SDK options for a live session's host (empty when it has none). Only this server: the owner's own MCP config is never read (strictMcpConfig stays). */
+/** The loopback host of a live session (port and bearer): the remote route proxies to it. */
+export const hostOf = (ctx: Ctx, id: string): McpHost | undefined => hosts(ctx).get(id)?.host
 export const sdkServers = (ctx: Ctx, id: string): Pick<Options, 'mcpServers'> => { const h = hosts(ctx).get(id); return h ? { mcpServers: serversOf(h, '${' + TOKEN_VAR + '}') } : {} }
 /** The bearer goes to the claude process through its environment, named in the header above. */
 export const sdkEnv = (ctx: Ctx, id: string): Record<string, string> => { const h = hosts(ctx).get(id); return h ? { [TOKEN_VAR]: h.host.token } : {} }
