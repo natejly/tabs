@@ -141,6 +141,11 @@ function remember(ctx: Ctx, id: string, info: MeshServer): void {
   peers(ctx).put({ ...cur, name: info.name || cur.name, ...(info.platform ? { platform: info.platform } : {}), main: !!info.main, lastSeen: Date.now(), urls, info: { ...info, self: false } })
 }
 
+/** For the port tunnel (ports.ts): a linked server's name, addresses and our token for it, and whether a link row belongs to a linked server. */
+export const peerLink = (ctx: Ctx, id: string): { name: string; urls: string[]; token: string } | undefined => { const r = peers(ctx).get(id); return r ? { name: r.name, urls: r.urls, token: open(ctx.cfg.dataRoot, r.tokenSealed) } : undefined }
+export const isLinkRow = (ctx: Ctx, via: string): boolean => peers(ctx).list().some((x) => x.linkRowId === via)
+export const peerNames = (ctx: Ctx): { id: string; name: string }[] => peers(ctx).list().map((r) => ({ id: r.id, name: r.name }))
+
 // ---- revocation fan-out ----------------------------------------------------
 
 /** Drops the peer records whose link row is among `ids`; returns them (with their sealed token) so the caller may release the far side. */
