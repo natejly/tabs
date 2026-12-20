@@ -1,6 +1,6 @@
 import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, themeById, type Settings, type ThemeDef } from '@boathouse/protocol'
 
-type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity'>
+type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth' | 'liquidGlass' | 'glassOpacity' | 'panelAnimation'>
 
 const SYS = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif"
 const INTER = `'Inter', ${SYS}` // the stylesheet's default --font (bundled variable woff2)
@@ -49,6 +49,7 @@ export function appearanceVars(s: Partial<Look>, def: ThemeDef): Record<string, 
   if (s.radius && s.radius !== 'default') (['sm', 'md', 'lg', 'xl'] as const).forEach((k, i) => { v[`--radius-${k}`] = `${r[i]}px` })
   const w = WIDTHS[s.chatWidth ?? 'default']
   if (w !== WIDTHS.default) v['--col-w'] = `${w}px`
+  if (s.panelAnimation !== undefined && Number(s.panelAnimation) !== 200) v['--panel-ms'] = `${Math.min(400, Math.max(0, Math.round(Number(s.panelAnimation)) || 0))}ms` // motion.css derives --dur-panel and --dur-exit from it
   return v
 }
 

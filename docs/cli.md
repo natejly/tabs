@@ -1,0 +1,37 @@
+# The `tabs` command
+
+`tabs` drives a Tabs server from a terminal. It needs Node 22 and talks to the server at `http://127.0.0.1:4000` (`--url` or `TABS_URL` for another port) with the owner token in the data folder (`--data-root` or `BOATHOUSE_DATA_ROOT`). The token is sent only to a server whose `/health` names the same data folder, and never to another computer (`TABS_TOKEN` is the way to reach one).
+
+Where it comes from:
+
+- **The app** installs `~/.local/bin/tabs` on first launch (Settings > About > tabs command: Install, Add to PATH, Remove). The launcher runs the bundle at `Tabs.app/Contents/Resources/tabs/tabs.mjs` on the Node on your PATH.
+- **A checkout**: `bin/tabs install`.
+- **curl** (unverified, nothing is published yet): `packaging/install.sh`, with `tabs-cli.mjs` and its `.sha256` attached to a release by hand (`pnpm package` writes both to `packages/desktop/release/`).
+- A Homebrew cask and a winget manifest are templates in `packaging/` (unverified; there is no Windows build).
+
+macOS has its own `/usr/bin/tabs` (tab stops). `tabs install` puts `~/.local/bin` first in the PATH line it adds, and says so when another `tabs` still comes first.
+
+## Commands
+
+| | |
+|---|---|
+| `tabs .` / `tabs app [dir]` | Approve the folder, open an idle coding session in it, bring the app to it (starts the app on macOS). Uses the `boathouse://code/<bot>/<session>` link. |
+| `tabs serve [--port] [--tailscale] [--pair]` | Run the server here, without the app. Refuses a second server on the same data folder. |
+| `tabs up` | Start a background server if none runs, open it to your tailnet, print a pairing code. |
+| `tabs status` | Server, who can reach it, running work, daemon. |
+| `tabs pair [--owner]` | One-time code and join link for another computer. |
+| `tabs thread start <dir> [prompt\|-]` | `--worktree`, `--title`, `--engine`, `--model`, `--effort`, `--mode`, `--option k=v`, `--bot`, `--machine`, `--wait`. |
+| `tabs thread send <id> <msg\|-> [--wait]` | A waiting question is answered instead of queuing a turn. Exit 0 ok, 1 failed or stopped, 2 waiting for you. |
+| `tabs thread show / list / configure / stop` | |
+| `tabs project list / add / rename / remove` | |
+| `tabs usage limits / tokens / cost [--since --until]` | One JSON object; reads the ledger, never asks a provider. |
+| `tabs doctor [--fix]` | Local and server checks. `--fix` compacts the database (refuses while sessions run unless `--force`). The same action is Settings > About > Database space > Reclaim. |
+| `tabs trace summary [--since 24h] [--limit n]` | Tool latency (p50, p95), failures and turn endings from `logs/loop.jsonl`. |
+| `tabs theme set / clear / show` | Publishes CSS custom properties as the environment theme (`environment-theme.json`, owner only). Clients applying it is the themes package. |
+| `tabs feedback send / list` | Notes kept in `feedback.jsonl`. Nothing is sent anywhere. |
+| `tabs browser open <url> [--bot \| --thread]` | Opens the page in a Bot's browser. |
+| `tabs triage [--engine claude\|codex] [--print]` | Starts Claude Code or Codex with a playbook that uses the commands above. |
+
+Not here: `tabs workflow ...` (waits on the workflow runtime, package P82) and a login service for the server itself (the run-survival service is its own package).
+
+Server side: the `tabscli` plugin (`/api/tabscli/*`, owner only) adds what the existing routes lack: host info, database space and reclaim, trace summary, daily usage, the environment theme and feedback notes.

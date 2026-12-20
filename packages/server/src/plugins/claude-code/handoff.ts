@@ -10,6 +10,8 @@ import { mem } from './memory.js'
 import { botsOf, reserve } from './control.js'
 import { contractFor } from './ship.js'
 import { engineFor } from './engines.js'
+import { fastOpt } from './fastcheckout.js'
+import { layoutRefusal } from './wtlayout.js'
 import { addWorktree, git, mergeBase, removeWorktree, resolveBase, worktreeParent } from './git.js'
 import { admit, assertRunning, defaultBranch, LOW_MEMORY_PCT, env as runnerEnv, liveRec, save, settled, startSession, stop } from './runner.js'
 import { getProfile } from './profiles.js'
@@ -325,7 +327,9 @@ export async function fork(ctx: Ctx, srcId: string, o: Seed & { turn?: number },
   if (!SHA.test(head)) throw new HttpError(409, 'The session has no commit to fork from.')
   const title = `${src.title} (fork)`.slice(0, 200)
   const forkId = uid() // the lock reason names it
-  const made = await addWorktree(repo.path, defaultBranch(`${src.title} fork`, config(ctx).branchPrefix), head, { dir: worktreeParent(repo, config(ctx)) }, false, forkId).catch((e) => { throw new HttpError(400, errMsg(e)) })
+  const lay = layoutRefusal(repo)
+  if (lay) throw new HttpError(409, lay)
+  const made = await addWorktree(repo.path, defaultBranch(`${src.title} fork`, config(ctx).branchPrefix), head, { dir: worktreeParent(repo, config(ctx)), ...fastOpt(ctx, repo) }, false, forkId).catch((e) => { throw new HttpError(400, errMsg(e)) })
   const undo = async (): Promise<boolean> => removeWorktree(repo.path, made.path, forkId).then(() => git(repo.path, ['branch', '-d', made.branch])).then(() => true, () => false) // plain, unforced: git refuses anything it could lose
   try {
     if (ckpt) await restoreTree(made.path, head, ckpt)

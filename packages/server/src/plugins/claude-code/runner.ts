@@ -27,6 +27,8 @@ import { engineFor, pickEngine, registeredEngine } from './engines.js'
 import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
 import { runAutomatic } from './projectactions.js'
+import { fastOpt } from './fastcheckout.js'
+import { layoutRefusal, makeLayoutWorktree } from './wtlayout.js'
 import { NO_EXEC, REF_OK, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { readProjectFile } from './projectfile.js'
 import { beginSetup, cancelled, nestedRefusal, prepareWorktree, queueSetupActions, type Setup } from './wtsetup.js'
@@ -1729,7 +1731,9 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
       const rb = await resolveBase(repo.path, o.base ?? repo.base, setup.signal)
       const plan = o.branch?.trim() ? undefined : await branchPlan(ctx, o.agentId, o.prompt, title, config(ctx))
       setup.stage('checkout', `git worktree add ${rb.ref}`)
-      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(plan!.title, plan!.prefix), o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)), signal: setup.signal }, false, id)
+      const name = o.branch?.trim() || defaultBranch(plan!.title, plan!.prefix)
+      if (o.tainted && layoutRefusal(repo)) throw new HttpError(403, 'This project builds its worktrees with its own layout command, which a session that read untrusted content cannot start.')
+      const made = (await makeLayoutWorktree(repo, { branch: name, base: o.startRef ?? rb.ref, parent: worktreeParent(repo, config(ctx)), signal: setup.signal, lockFor: id })) ?? await addWorktree(repo.path, name, o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)), signal: setup.signal, ...fastOpt(ctx, repo) }, false, id)
       cwd = made.path
       branch = made.branch
       madeWt = made.path
