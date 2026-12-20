@@ -21,6 +21,7 @@ import { clipTabHits } from '../lib/stripHit'
 import { tabTip, tabTitle, useTabMeta } from '../lib/tabKinds'
 import { tabBadge } from '../lib/library'
 import { isHanded, openWebTab, webUrlOf } from '../lib/webTab'
+import { useTabLive } from '../lib/tabLive'
 import { isPinned, pinItemId, usePinnedSites } from '../lib/pinnedSites'
 import { pinTab } from '../lib/pinnedActions'
 import { Avatar } from '../ui'
@@ -81,6 +82,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   const driving = !!bot && working && acted && !(entry ? held[entry.key] : state?.held)
   const yours = !!bot && (entry ? !!held[entry.key] : !!state?.held) // you took this tab: the Bot waits
   const { done, unread } = useBrowserStates()
+  const lv = useTabLive(item.id)
   const isNew = useUnseenTabs().has(item.id) // opened in the background and not looked at yet
   const pending = usePendingApprovals()
   const needs = !!bot && !!pendingForTab(pending, item.botId, entry?.wc !== undefined ? `t${entry.wc}` : undefined, acted) // the Bot is waiting on you in this tab
@@ -111,10 +113,11 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
       onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME), after = mark === 'after'; setMark(null); if (from) { e.preventDefault(); onDropTab(from, item.id, after) } }}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose() } }}>
       <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={tip} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
-        <span className="bs-ico"><TabGlyph item={item} bot={bot} size={16} />{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
+        <span className="bs-ico">{lv.crashed ? <span className="bs-sad" role="img" aria-label="Page crashed"><Icon name="warn" size={14} /></span> : lv.loading ? <span className="bs-spin" role="img" aria-label="Loading" /> : <TabGlyph item={item} bot={bot} size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span ref={labelEl} className="bs-title" data-fade={fade || undefined}>{label}</span>
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button>
+      {(lv.audible || lv.muted) && lv.mute && <button type="button" className="bs-aud" data-muted={lv.muted || undefined} aria-pressed={lv.muted} aria-label={lv.muted ? `Unmute ${title}` : `Mute ${title}`} title={lv.muted ? 'Unmute tab' : 'Mute tab'} onClick={lv.mute}><Icon name="speaker" size={12} /></button>}
       <button type="button" className="bs-x" aria-label={`Close tab ${title}`} tabIndex={on ? 0 : -1} onClick={onClose}><Icon name="x" size={10} /></button>
       <span className="bs-hit" aria-hidden="true" />
       {unread[item.id] && <span className="bs-ud" role="img" aria-label="Unread" />}

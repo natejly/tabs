@@ -31,6 +31,7 @@ import { sessionDraftKey } from '../plugins/claude-code/tab/draftKey'
 import { itemFor, openItem } from '../lib/stage'
 import { pushedFor } from '../lib/fileview'
 import { setWebBar, webMoreItems, type WebBar } from '../lib/webBar'
+import { crashPlan, setTabLive } from '../lib/tabLive'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
 import type { PickedElement } from '../../../shared/pickElement'
 import { Favicon } from './Favicon'
@@ -122,6 +123,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [loading, setLoading] = useState(false)
   const [nav, setNav] = useState({ back: false, fwd: false })
   const [fail, setFail] = useState('')
+  const [audible, setAudible] = useState(false)
+  const [muted, setMuted] = useState(false)
+  const [crashed, setCrashed] = useState(false)
+  const crashes = useRef<number[]>([])
   const [failMore, setFailMore] = useState<{ code: string; host: string } | null>(null) // the Chrome-style ERR_ line under the plain reason
   const [finding, setFinding] = useState<{ q: string; at: number; n: number } | null>(null)
   const bots = useMemo(() => agents.filter((a) => !a.archived && !a.hidden), [agents])
@@ -275,7 +280,17 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (!el) return
     const on: [string, (e: Event) => void][] = [
       ['dom-ready', () => { ready.current = true; if (pending.current) { const u = pending.current; pending.current = null; el.loadURL(u).catch(() => {}) } sync() }],
-      ['did-start-loading', () => setLoading(true)],
+      ['did-start-loading', () => { setLoading(true); setCrashed(false) }],
+      ['media-started-playing', () => setAudible(true)], ['media-paused', () => setAudible(false)],
+      // The page's renderer died: reload after a short back-off (3 tries in 30 s), then leave the crash card with Try again (Chrome's "Aw, Snap").
+      ['render-process-gone', (e) => {
+        const reason = (e as Event & { reason?: string }).reason
+        if (reason === 'clean-exit' || reason === 'killed') return // closed on purpose
+        setCrashed(true); setLoading(false); setAudible(false)
+        const p = crashPlan(crashes.current, Date.now()); crashes.current = p.recent
+        if (p.reload) setTimeout(() => { try { el.reload() } catch { /* tab closed */ } }, p.delay)
+        else setFail('This page crashed.')
+      }],
       // After an address is typed the field closes and focus falls to the page body: hand it to the page so Space, arrows and Tab work at once. Never takes it from the composer or another field.
       ['did-stop-loading', () => { setLoading(false); sync(); afterLoad(); if (focusedRef.current && !handedRef.current && (document.activeElement === document.body || !document.activeElement)) el.focus() }],
       ['did-navigate', () => { setLh('navigate'); sync() }], ['did-navigate-in-page', sync],
@@ -437,6 +452,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }), [])
   const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
+  const toggleMute = useCallback(() => { try { const m = !wv.current!.isAudioMuted(); wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
+  useEffect(() => { setTabLive(tab.id, { loading, audible, muted, crashed, mute: toggleMute }) }, [tab.id, loading, audible, muted, crashed, toggleMute])
+  useEffect(() => () => setTabLive(tab.id, null), [tab.id])
   useEffect(() => () => setWebBar(tab.id, null), [tab.id])
   const label = sharedLabel(shared, bot?.id)
   const secure = url.startsWith('https:')
