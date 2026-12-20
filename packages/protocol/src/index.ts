@@ -101,24 +101,26 @@ export interface PlanWindow { kind: string; label?: string; percent?: number; re
 export interface ClaudePlanWindow { kind: string; status: string; percent?: number; resetsAt?: number; label?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean; /** Every window the plan reports (the CLI's usage answer), else the last rate_limit_event per window. */ windows?: ClaudePlanWindow[] }
 /** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli and Cursor (the `cursor-agent` CLI) is plugins/cursor-cli and Grok (the `grok` CLI, engine id `grok`) is plugins/grok-cli. Any other ACP agent is the `acp` engine (plugins/acp-engine, off until the owner turns it on). Records from the removed OpenCode and SDK-based Cursor (`cursor`) engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
-export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok', 'acp'] as const
+export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok', 'acp', 'cursor'] as const // `cursor` = the Cursor SDK engine (plugins/cursor-engine, "Grok Build"): off until the owner signs in, unverified against the real SDK
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
 /** Git hosts a coding session can open a pull/merge request on, each through its own official CLI (plugins/claude-code/forge). */
 export type CodeForge = 'github' | 'gitlab' | 'bitbucket' | 'azure' | 'forgejo'
 export const CODE_FORGE_LABELS: Record<CodeForge, string> = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket', azure: 'Azure DevOps', forgejo: 'Forgejo / Gitea' }
-export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'cursor-cli': 'Cursor', grok: 'Grok', acp: 'Other agent' }
+export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'cursor-cli': 'Cursor', grok: 'Grok', acp: 'Other agent', cursor: 'Cursor SDK' }
 /** What a session's engine is called in copy; a record from before engines has none, and a removed engine (opencode, cursor, acp) shows its raw id. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code'] ?? String(s.engine)
 /** The stored engine as a current one: a removed engine's id reads as unset (Claude Code's built-in path). */
 export const knownEngine = (e: unknown): CodeEngineId | undefined => ((CODE_ENGINES as readonly unknown[]).includes(e) ? (e as CodeEngineId) : undefined)
 /** One configured "Other agent" as the Settings card sees it. `command` is display text (a preset's template or the custom line). */
-export interface AcpAgentView { id: string; preset?: string; name: string; /** The owner's own display name; `name` is what to show (this, else the preset's label or the command). */ displayName?: string; enabled: boolean; command: string; installed: boolean; path?: string }
-export interface AcpAgentsRes { agents: AcpAgentView[]; presets: { id: string; label: string; command: string }[] }
+export interface AcpAgentView { id: string; preset?: string; /** Set for a vendor profile (Antigravity, Pi, Kiro, Muse, fx): built against a fake agent, never run against the real one. */ unverified?: boolean; profile?: AcpProfileView; signIn?: string; project?: string; location?: string; launchArgs?: string; name: string; /** The owner's own display name; `name` is what to show (this, else the preset's label or the command). */ displayName?: string; enabled: boolean; command: string; installed: boolean; path?: string }
+/** What Settings shows for a vendor profile: the sign-in methods it offers, the permission modes it supports and a plain note. */
+export interface AcpProfileView { signInMethods?: { id: string; label: string; hint: string; needsProject?: boolean }[]; modes: string[]; note: string; launchArgs?: boolean }
+export interface AcpAgentsRes { agents: AcpAgentView[]; presets: { id: string; label: string; command: string; unverified?: boolean; profile?: AcpProfileView }[] }
 /** One validated ACP Registry entry for "Browse agents". `install` is the command the owner runs in Terminal; Boathouse never runs it. */
 export interface AcpRegistryEntry { id: string; name: string; description: string; version: string; command: string; args: string[]; install: string; installed: boolean }
 export interface AcpRegistryRes { entries: AcpRegistryEntry[]; /** Set when entries were left out on purpose (agents Tabs connects natively). */ note?: string }
 /** PUT /api/acp/agents: the whole list. A preset entry carries no command; a custom one carries a local command line. */
-export interface AcpAgentInput { id?: string; preset?: string; name?: string; command?: string; enabled: boolean }
+export interface AcpAgentInput { id?: string; preset?: string; name?: string; command?: string; signIn?: string; project?: string; location?: string; launchArgs?: string; enabled: boolean }
 /** What Settings > Connections > Codex shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */
 export interface CodexStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** How Codex is signed in. A ChatGPT sign-in only runs attended chats. */ auth?: 'chatgpt' | 'apiKey'; plan?: string; /** The ChatGPT plan's rate-limit windows (5-hour, weekly), when signed in with ChatGPT and Codex reported them. */ windows?: PlanWindow[]; enabled: boolean; /** The models Codex offers (empty until it is installed). Ids are Codex's own, e.g. `gpt-5.1-codex`. */ models: { id: string; label: string; isDefault?: boolean }[] }
 /** What Settings shows about the Cursor CLI (`cursor-agent`). `ready` = installed and signed in with the owner's own Cursor login. */
@@ -280,6 +282,10 @@ export interface Settings {
   searchSuggestions: boolean
   /** Always show full URLs: the address bar keeps the scheme, host and path when idle (Chrome's option of that name). */
   showFullUrls: boolean
+  /** Chrome's "Show home button": Home sits between Reload and the address bar. */
+  showHomeButton: boolean
+  /** Where Home goes in the same tab (http or https). Empty: the New tab page. */
+  homepage: string
   /** Floating preview (T3's Auto-show floating preview): a page a Bot opens floats over the chat as a mini player, and hiding the Stage floats its front browser tab. Off by default. */
   autoFloatPreview: boolean
   /** Always show the bookmarks bar under the toolbar of Browser tabs (Chrome's Cmd+Shift+B). Off: the bar shows on the New tab page only. */
@@ -407,6 +413,8 @@ export interface Settings {
   healthDigest: HealthDigestSettings
   /** Diagnostics > OpenTelemetry export: OTLP/HTTP endpoints (empty = that signal is not sent). Read at server start; environment variables win. */
   telemetry: TelemetrySettings
+  /** Usage > Limits: outside quota sources and banked reset credits. Both off by default; unverified against the real services. */
+  usageSources: UsageSourcesSettings
   /** Usage page: price overrides, model aliases, model filter, history retention. */
   usageConfig: UsageConfig
   /** Owner-defined OpenAI-compatible providers. Written only by the owner (providers routes); keys live sealed, never here. */
@@ -420,6 +428,8 @@ export interface Settings {
 }
 export interface HealthDigestSettings { enabled: boolean; threshold: number }
 export const DEFAULT_HEALTH_DIGEST: HealthDigestSettings = { enabled: false, threshold: 5 }
+export interface UsageSourcesSettings { enabled: boolean; resetCredits: boolean }
+export const DEFAULT_USAGE_SOURCES: UsageSourcesSettings = { enabled: false, resetCredits: false }
 export interface TelemetrySettings { tracesUrl: string; metricsUrl: string; logsUrl: string }
 export const DEFAULT_TELEMETRY: TelemetrySettings = { tracesUrl: '', metricsUrl: '', logsUrl: '' }
 /** Usage page settings: price overrides (USD per 1M tokens), alias model ids merged into another model's totals, a model include/exclude filter, and how long the per-call ledger is kept. */
@@ -694,6 +704,8 @@ export const DEFAULT_SETTINGS: Settings = {
   searchTemplate: '',
   searchSuggestions: false,
   showFullUrls: false,
+  showHomeButton: false,
+  homepage: '',
   autoFloatPreview: false,
   showBookmarksBar: false,
   browserZoom: 100,
@@ -760,6 +772,7 @@ export const DEFAULT_SETTINGS: Settings = {
   rerank: false,
   healthDigest: DEFAULT_HEALTH_DIGEST,
   telemetry: DEFAULT_TELEMETRY,
+  usageSources: DEFAULT_USAGE_SOURCES,
   usageConfig: DEFAULT_USAGE_CONFIG,
   customProviders: [],
   modelOverrides: {},
@@ -1157,7 +1170,7 @@ export interface LibraryItem {
 }
 /** `counts` and `deleted` are over the Bot and search scope, ignoring the category chip; `deleted` is items whose Bot no longer exists, across all Bots. */
 export interface LibraryPage { items: LibraryItem[]; total: number; counts?: Record<'all' | LibraryCategory, number>; deleted?: number }
-export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text'
+export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text' | 'other'
 /** A composer attachment (id = attachments row id); never carries bytes. */
 /** A page from a Browser tab, attached as untrusted web content: shown as a chip in the owner's bubble, handed to the model as a fenced data block. `chars`: length of the page text that can be read (absent = none attached). */
 export interface WebPageRef { title: string; url: string; selection?: string; chars?: number; /** The element the owner pointed at (page data, bounded): identity only; its text and HTML preview are in the attachment. */ element?: { tag: string; role?: string; name?: string; selector?: string } }
@@ -1814,7 +1827,30 @@ export interface UsageRangeResponse {
   speed: { key: string; usd: number; calls: number; tokens: number }[]
 }
 /** One subscription window pooled in Limits. `percent` is used 0-100; `resetsAt` is epoch ms. */
-export interface UsageLimitAccount { provider: 'claude' | 'codex' | 'cursor' | 'grok'; account?: string; plan?: string; windows: PlanWindow[]; checkedAt: number; /** True when the numbers come from parsing a CLI's text output that has not been checked against the real CLI. */ unverified?: boolean }
+/** Reset credits banked on a plan (Claude and Codex). `options` is present when the resets differ in what they refill; redeem one by its `creditId`. */
+export interface UsageResetCredits { availableCount: number; nextExpiresAt?: number; nextCreditId?: string; options?: { creditId: string; label: string; description: string; availableCount: number; expiresAt?: number }[] }
+export interface UsageLimitAccount {
+  provider: 'claude' | 'codex' | 'cursor' | 'grok' | 'http'; account?: string; plan?: string; windows: PlanWindow[]; checkedAt: number
+  /** True when the numbers come from parsing a CLI's text output, or an outside source, that has not been checked against the real thing. */
+  unverified?: boolean
+  /** Banked reset credits, when Settings > Models > Usage allows reading them. */
+  resetCredits?: UsageResetCredits
+  /** Which outside source reported the account (Usage sources), and the id the source gave it. Missing for the local plan. */
+  source?: { id: string; label: string; accountId: string }
+  /** The engine account the windows belong to, `<engine>:<profile id>` (a Details card shows them for sessions on it). */
+  profile?: string
+  /** A source that could not be read keeps its last reading; this says why it is old. */
+  stale?: string
+}
+export interface UsageLimitsResponse { accounts: UsageLimitAccount[]; /** Outside sources that failed with nothing to show. */ notices?: string[] }
+export type UsageSourceKind = 'http' | 'cliproxy'
+/** One outside quota source as the owner sees it. The bearer token or management key is sealed and never listed. */
+export interface UsageSourceView { id: string; kind: UsageSourceKind; label: string; url: string; hasKey: boolean; /** `<engine>:<profile id>` the windows belong to. */ profile?: string; checkedAt?: number; accounts?: number; error?: string; unreadProviders?: string[] }
+export interface UsageSourcesResponse { sources: UsageSourceView[] }
+export type UsageResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRedeemed'
+export interface UsageResetResult { outcome: UsageResetOutcome; warning?: string }
+/** What "Use reset" sends: a plan on this computer (provider), or a hub account (sourceId + accountId). */
+export interface UsageResetRequest { provider: 'claude' | 'codex'; creditId?: string; sourceId?: string; accountId?: string }
 export interface UsageLimitsResponse { accounts: UsageLimitAccount[] }
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
 export interface CredentialRequest { machineId: string; label: string }
@@ -3676,6 +3712,7 @@ export * from './codeRowLayout.js'
 export * from './codeSnooze.js'
 export * from './threadTags.js'
 export * from './noticeClass.js'
+export * from './cursor.js'
 export * from './engineProfiles.js'
 
 // ---- Coding environments (plugin claude-code): which computer a session runs on ----
@@ -3707,4 +3744,5 @@ export interface CodeBrowseRes { path: string; parent?: string; home: string; di
 export interface CodePeer { id: string; name: string; url: string; online: boolean; pairedAt: number; lastOkAt?: number; error?: string; /** The computer that server runs on. */ machineId?: string; machineLabel?: string; sessions?: number }
 export * from './sseDelta.js'
 export * from './browsersources.js'
+export * from './browsershim.js'
 export * from './voice/prose.js'

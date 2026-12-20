@@ -16,7 +16,8 @@ const ACP_WORDS: [RegExp, string][] = [[/\bgemini\b/, 'gemini'], [/\bkiro\b/, 'k
 const acpWord = (w: string): string | undefined => ACP_WORDS.find(([re]) => re.test(w))?.[1]
 
 const mapEngine = (w: string): CodeEngineId | undefined =>
-  has(w, /\bcursor\b/) ? 'cursor-cli' // "cursor", "cursor cli", "cursor agent", "cursor-agent" (the hyphen is a space after norm)
+  has(w, /\bcursor sdk\b|\bgrok build\b/) ? 'cursor' // the SDK engine (plugins/cursor-engine); checked before the bare words below
+  : has(w, /\bcursor\b/) ? 'cursor-cli' // "cursor", "cursor cli", "cursor agent", "cursor-agent" (the hyphen is a space after norm)
   : has(w, /\bgrok\b/) ? 'grok' // the `grok` CLI; never cursor (a Cursor session can pick a grok model by its own id)
   : has(w, /\bcodex\b|\bopenai\b|\bchatgpt\b|\bgpt\b/) ? 'codex'
   : has(w, /\bclaude\b|\banthropic\b|^cc$/) ? 'claude-code'
