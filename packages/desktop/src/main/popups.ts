@@ -42,6 +42,9 @@ const allowSite = (site: string): void => { allow = withPopupAllowed(allowList()
 const blocked = new Map<number, { url: string; site: string; n: number }>()
 const tell = (tab: WebContents, n: number, site = ''): void => { const h = tab.hostWebContents; if (h && !h.isDestroyed()) h.send('web:popup-blocked', { guestId: tab.id, site, count: n }) }
 
+/** A click or key from the person in this guest within the last few seconds (spent by asking). A file page's link out to the web needs one: a script alone cannot open a tab, so it cannot put data in a URL. */
+export const takeGesture = (wc: WebContents): boolean => { const g = gestureActive(gestures.get(wc.id), Date.now()); if (g) gestures.delete(wc.id); return g }
+
 let ipcOn = false
 export function installPopupIpc(): void {
   if (ipcOn) return
@@ -132,7 +135,7 @@ export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: b
   wc.setWindowOpenHandler(({ url, disposition, features }) => {
     if (o.file) { // a link out of a file page opens as a Browser tab (the web, in the owner's session); a file page never opens a window
       const host = wc.hostWebContents
-      if (isWebUrl(url) && host && !host.isDestroyed()) host.send('web:open', { guestId: wc.id, url, ...(disposition === 'background-tab' ? { background: true } : {}) })
+      if (isWebUrl(url) && host && !host.isDestroyed() && takeGesture(wc)) host.send('web:open', { guestId: wc.id, url, ...(disposition === 'background-tab' ? { background: true } : {}) })
       return { action: 'deny' }
     }
     const tab = tabOf(wc), host = hostOf(wc)

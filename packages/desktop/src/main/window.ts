@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { release } from 'node:os'
 import { installAppTextMenu } from './webMenu'
 import { isOpenableExternally } from './external'
-import { parseCanvasUrl, parseFileUrl } from './canvas'
+import { parseCanvasUrl, parseFileUrl, parseSnippetUrl } from './canvas'
 import type { PermDetails } from './permissions'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
@@ -66,7 +66,7 @@ export function secureWindow(win: BrowserWindow, hash = '', mic = true): void {
   // Sandboxed canvas iframes may only load canvas://c/<id>/<version>; no sub-frame can go anywhere else.
   win.webContents.on('will-frame-navigate', (e) => {
     // about:srcdoc / about:blank: sandboxed html-document previews (<iframe srcDoc>).
-    if (!e.isMainFrame && !parseCanvasUrl(e.url) && !parseFileUrl(e.url) && e.url !== 'about:srcdoc' && e.url !== 'about:blank') e.preventDefault()
+    if (!e.isMainFrame && !parseCanvasUrl(e.url) && !parseFileUrl(e.url) && !parseSnippetUrl(e.url) && e.url !== 'about:srcdoc' && e.url !== 'about:blank') e.preventDefault()
   })
   win.webContents.on('will-navigate', (e, url) => {
     let origin = ''

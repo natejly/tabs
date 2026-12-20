@@ -28,7 +28,7 @@ import { isReserved, trackDownload } from './downloads'
 import { confirmExternal, installJsDialogs, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
 import { installCertIpc, installCertProceed } from './certProceed'
-import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
+import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild, takeGesture } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
 import { isPromptableExternally } from './external'
 import { ICON_PROBE_JS, manifestIcons, rankIcons, type IconCandidate } from '../shared/siteIcon'
@@ -102,9 +102,9 @@ export function installWebGuard(appUrls: () => string[]): void {
       if (!file) { if (!isWebNav(url)) { e.preventDefault(); if (isPromptableExternally(url) && !isBotSession(wc.session)) confirmExternal(wc, url) } return }
       const here = parsePageUrl(wc.getURL())?.token, to = parsePageUrl(url)?.token
       if (here && to === here) return // another page of the same file folder
-      e.preventDefault() // never to another file page or to a data folder; a web address opens as a Browser tab
+      e.preventDefault() // never to another file page or to a data folder; a web address the person clicked opens as a Browser tab
       const host = wc.hostWebContents
-      if (isWebUrl(url) && host && !host.isDestroyed()) host.send('web:open', { guestId: wc.id, url })
+      if (isWebUrl(url) && host && !host.isDestroyed() && takeGesture(wc)) host.send('web:open', { guestId: wc.id, url }) // a click or key, never a script alone: a script could otherwise put the page's data in a URL
     }
     wc.on('dom-ready', () => { void wc.insertCSS(NO_SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {}) }) // no visible scrollbars; wheel, trackpad and keys still scroll
     wc.on('will-navigate', nav)

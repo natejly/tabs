@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { uiComponentsDoc } from '@boathouse/protocol'
+import { uiComponentsDoc, UI_GUIDE } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { rank } from '../../toolsearch.js'
+import { loadedTools, rank, searchDef } from '../../toolsearch.js'
 import type { Ctx } from '../../ctx.js'
 import { uis } from './tools.js'
 
@@ -168,6 +168,16 @@ test('ui_components returns the doc; tool_search finds ui_render for "form calcu
   const docs = s.ctx.plugins.list().flatMap((p) => p.tools).map((t) => ({ name: t.name, description: t.description }))
   assert.equal(rank(docs, 'form calculator')[0]!.name, 'ui_render')
   for (const q of ['table chart', 'ui']) assert.ok(rank(docs, q).some((d) => d.name.startsWith('ui_')), q)
+}))
+
+test('the always-on guide tells the Bot a tool_search query that loads ui_render (it is deferred), not only the component reference', withS(async (s) => {
+  const query = /tool_search "([^"]+)"/.exec(UI_GUIDE)?.[1]
+  assert.ok(query, 'the guide quotes the query to run')
+  const lazy = s.ctx.plugins.list().flatMap((p) => p.tools).map((t) => ({ name: t.name, description: t.description }))
+  assert.equal(s.ctx.plugins.get('genui')!.hot?.includes('ui_render') ?? false, false) // still cold: the guide is what loads it
+  await searchDef(lazy).run({ query }, { ctx: s.ctx, t: { mSessionId: 'sess' } } as never)
+  const loaded = loadedTools(s.ctx, 'sess')
+  for (const n of ['ui_render', 'ui_edit', 'ui_components']) assert.ok(loaded.includes(n), `${n} is loaded by: ${query}`)
 }))
 
 test('send: a crafted label cannot add lines or fake an owner header', withS(async (s) => {

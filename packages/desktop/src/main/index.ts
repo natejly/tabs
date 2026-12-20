@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, MenuItem, protocol, shell, type MenuItemConstructorOptions } from 'electron'
 import { appendToMenu, moveCloseAccelerator, type MenuTpl } from './menuLogic'
 import { menuTpl } from './menuTpl'
-import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell, withRtcStub } from './canvas'
+import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, parseSnippetUrl, SNIPPET_CSP, snippetHtml, TSX_CSP, tsxShell, withRtcStub } from './canvas'
 import { stopAll } from './control'
 import { installCrashReporting } from './crashes'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
@@ -108,6 +108,11 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard
 async function serveCanvas(url: string): Promise<Response> {
   if (isKitUrl(url)) {
     try { return new Response(await readFile(join(app.getAppPath(), 'out/canvas-kit/runtime.js')), { headers: { 'content-type': 'text/javascript; charset=utf-8', 'x-content-type-options': 'nosniff' } }) } catch { return new Response('Kit not built', { status: 404 }) }
+  }
+  const snip = parseSnippetUrl(url)
+  if (snip) {
+    const html = snippetHtml(snip)
+    return html === undefined ? new Response('Not found', { status: 404 }) : new Response(withRtcStub(html) + HEIGHT_SCRIPT, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': SNIPPET_CSP, 'x-content-type-options': 'nosniff' } })
   }
   const f = parseFileUrl(url)
   if (f) {

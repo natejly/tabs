@@ -29,13 +29,35 @@ const URL_ATTRS = new Set(['src', 'srcset', 'href', 'xlink:href', 'poster', 'dat
 const LOCAL_IMG = /^(blob:|data:image\/(png|jpe?g|gif|webp|bmp|svg\+xml|x-emf|x-wmf|emf|wmf|tiff?);)/i
 const LINK_OK = /^(https?:|mailto:)/i
 
-/** Strips external url()/@import and other fetching constructs from CSS text. Local data: images, blob: and #fragments stay. */
-export function cleanCss(css: string): { css: string; blocked: number } {
+/** CSS as the browser reads it: comments gone and `\75 rl(` style escapes turned into their characters, so a check cannot be walked around by spelling. */
+const readCss = (css: string): string =>
+  css.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '').replace(/\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\s\S]))/g, (_m, hex?: string, ch?: string) => {
+    if (ch !== undefined) return /^[\r\n\f]/.test(ch) ? '' : ch
+    const n = parseInt(hex!, 16)
+    return n === 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff) ? '\ufffd' : String.fromCodePoint(n)
+  })
+
+function scrubCss(css: string): { css: string; blocked: number } {
   let blocked = 0
   let out = css.replace(/@import[^;]*;?/gi, () => (blocked++, ''))
   out = out.replace(/url\(\s*(['"]?)([^)'"]*)\1\s*\)/gi, (m, _q, u: string) => (/^(data:image\/|blob:|#)/i.test(u.trim()) ? m : (blocked++, 'none')))
   out = out.replace(/image-set\([^)]*\)|expression\([^)]*\)|-moz-binding[^;}]*/gi, () => (blocked++, 'none'))
   return { css: out, blocked }
+}
+
+/**
+ * Strips external url()/@import and other fetching constructs from CSS text. Local data: images, blob: and #fragments stay.
+ * Escapes and comments are read the way the browser reads them (`\75rl(` is `url(`): if that reading holds anything to strip, the stripped reading is what is returned (a hostile sheet loses its escaped selectors, which is fine);
+ * a sheet whose escapes are only in class names keeps them.
+ */
+export function cleanCss(css: string): { css: string; blocked: number } {
+  const raw = scrubCss(css)
+  if (!/\\|\/\*/.test(css)) return raw
+  let seen = css
+  for (let i = 0; i < 4 && /\\|\/\*/.test(seen); i++) seen = readCss(seen) // `\5c 75rl(` reads as `\75rl(`, which reads as `url(`: read until nothing is left to read
+  const read = scrubCss(seen)
+  if (read.blocked === 0) return raw
+  return /\\|\/\*/.test(seen) ? { css: '', blocked: read.blocked } : read // still escaping after four rounds: the text cannot be handed back as it stands
 }
 
 const attrsOf = (el: Nd): { name: string; value: string }[] => {
