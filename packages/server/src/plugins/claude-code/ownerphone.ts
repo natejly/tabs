@@ -7,3 +7,7 @@ export const ownerOrPhone = (ctx: Ctx, c: { get(k: string): unknown; json(b: unk
   const row = p?.kind === 'device' && p.deviceId ? ctx.store<{ id: string; platform: string; revokedAt?: number }>('devices').get(p.deviceId) : undefined
   return row?.platform === 'ios' && !row.revokedAt ? undefined : c.json({ error: 'Only the home device or a paired phone can do that' }, 403)
 }
+
+/** What a paired phone may ask of a session another server owns: exactly the routes it may use on this server's own sessions (P05a). Anything else stays owner only. */
+export const PHONE_APPROVAL_PATH = /^\/api\/approvals\/[^/]+\/resolve$/
+export const PHONE_SESSION_PATH = /^\/api\/claude-code\/sessions\/[^/]+\/(events|events\/stream|approval|send|steer|model|interrupt|send-held|queued\/\d+|attachments\/[\w-]+|media\/[\w.-]+|tool-images\/[\w.-]+)$/
