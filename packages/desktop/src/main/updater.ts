@@ -1,27 +1,96 @@
-import { app } from 'electron'
+import { app, BrowserWindow, dialog, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
+import type { DesktopUpdateStatus, UpdateChannel } from '@boathouse/protocol'
 import { rememberSecret, redact } from '@boathouse/protocol/redact'
 import { redactToken } from './logic'
+import { serverToken, serverUrl } from './server'
+import { channelFrom, channelOptions, dialogFor, onWrongTrack, RELEASES, reduce } from './updaterLogic'
 
 /**
  * Auto-update from the private GitHub releases of natejly/boathouse (same repo as publish in electron-builder.config.mjs).
  * Off unless the packaged app has BOATHOUSE_GH_TOKEN (a read-only token) in its environment. The token lives only in memory:
  * it is handed to setFeedURL at runtime (never written to app-update.yml or the bundle), and logs are redacted. Nothing is published from here.
- * Channel: BOATHOUSE_UPDATE_CHANNEL=beta follows GitHub prereleases (feed file beta-mac.yml, falls back to latest-mac.yml); anything else is stable
- * (latest release only, latest-mac.yml). Setting `channel` makes electron-updater turn allowDowngrade on (so beta can move to a lower-versioned prerelease); a stable run never sets a channel, so a beta user moving back to stable needs a newer stable build.
+ * Track: Settings > About (the `updateChannel` setting; BOATHOUSE_UPDATE_CHANNEL=beta is the old switch) picks Stable (latest release, latest-mac.yml) or Nightly
+ * (GitHub prereleases, beta-mac.yml). Setting a channel makes electron-updater turn allowDowngrade on; a Stable run never sets one, so a Nightly copy moving back to Stable needs a newer stable build.
  * Downloads are verified by Squirrel.Mac against the app's code signature, so updates only install on a signed build.
+ * The check never downloads on its own through the menu or About (they ask first); the launch check downloads in the background so Restart is one click.
  */
-export function startUpdater(): void {
-  const token = process.env.BOATHOUSE_GH_TOKEN
-  if (!app.isPackaged || !token) return
-  rememberSecret(token)
-  const log = (m: unknown) => console.error('[desktop] updater:', redact(redactToken(String(m), token)))
+const token = process.env.BOATHOUSE_GH_TOKEN
+let status: DesktopUpdateStatus = { phase: 'idle', version: '', channel: 'stable' }
+let wired = false
+const log = (m: unknown) => console.error('[desktop] updater:', redact(redactToken(String(m), token ?? '')))
+
+const publish = (next: DesktopUpdateStatus): DesktopUpdateStatus => {
+  status = next
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('desktop:updateStatus', status)
+  return status
+}
+export const updateStatus = (): DesktopUpdateStatus => ({ ...status, version: app.getVersion() })
+
+async function readChannel(): Promise<UpdateChannel> {
+  try {
+    const r = await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${serverToken()}` }, signal: AbortSignal.timeout(3000) })
+    if (r.ok) return channelFrom(((await r.json()) as { updateChannel?: unknown }).updateChannel, process.env.BOATHOUSE_UPDATE_CHANNEL)
+  } catch { /* server down: the env switch */ }
+  return channelFrom(undefined, process.env.BOATHOUSE_UPDATE_CHANNEL)
+}
+
+function wire(): void {
+  if (wired) return
+  wired = true
   autoUpdater.logger = { info() {}, warn: log, error: log }
-  autoUpdater.setFeedURL({ provider: 'github', owner: 'natejly', repo: 'boathouse', private: true, token })
-  if (process.env.BOATHOUSE_UPDATE_CHANNEL === 'beta') {
-    autoUpdater.allowPrerelease = true
-    autoUpdater.channel = 'beta'
+  autoUpdater.autoDownload = false
+  autoUpdater.setFeedURL({ provider: 'github', owner: 'natejly', repo: 'boathouse', private: true, token: token! })
+  for (const ev of ['checking-for-update', 'update-available', 'update-not-available', 'download-progress', 'update-downloaded'] as const)
+    autoUpdater.on(ev, (info: { version?: string; percent?: number }) => publish(reduce(updateStatus(), ev, info)))
+  autoUpdater.on('error', (e) => { log(e.message); publish(reduce(updateStatus(), 'error', { message: redactToken(e.message, token ?? '') })) })
+}
+
+/** Runs a check. A copy that cannot update itself says why (phase manual) instead of failing. */
+export async function checkForUpdates(): Promise<DesktopUpdateStatus> {
+  const channel = await readChannel()
+  const base = { ...updateStatus(), channel }
+  if (!app.isPackaged) return publish({ ...base, phase: 'manual', manual: 'unpackaged' })
+  if (!token) return publish({ ...base, phase: 'manual', manual: 'no-token' })
+  rememberSecret(token)
+  wire()
+  const o = channelOptions(channel)
+  autoUpdater.allowPrerelease = o.allowPrerelease
+  if (o.channel) autoUpdater.channel = o.channel
+  publish({ ...base, phase: 'checking' })
+  try {
+    const r = await autoUpdater.checkForUpdates()
+    // a prerelease copy on Stable sees no newer stable: that is a track question, not "up to date"
+    if (status.phase === 'up-to-date' && onWrongTrack(app.getVersion(), channel)) publish({ ...updateStatus(), phase: 'manual', manual: 'track' })
+    else if (!r && status.phase === 'checking') publish({ ...updateStatus(), phase: 'up-to-date', checkedAt: Date.now() })
+  } catch (e) { log((e as Error).message) /* the error event already published it */ }
+  return updateStatus()
+}
+export async function downloadUpdate(): Promise<DesktopUpdateStatus> {
+  if (status.phase === 'available') { try { await autoUpdater.downloadUpdate() } catch (e) { log((e as Error).message) } }
+  return updateStatus()
+}
+export const installUpdate = (): void => { if (status.phase === 'ready') autoUpdater.quitAndInstall() }
+
+/** Application menu > Check for Updates…: runs the check and shows a native dialog for the outcome; Download and Restart act from the dialog. */
+export async function checkFromMenu(parent?: BrowserWindow | null): Promise<void> {
+  let s = await checkForUpdates()
+  for (let guard = 0; guard < 3; guard++) {
+    const d = dialogFor(s)
+    if (!d) return
+    const opts = { type: 'info' as const, message: d.message, detail: d.detail, buttons: d.buttons, defaultId: d.def, cancelId: d.buttons.length - 1 }
+    const { response } = parent && !parent.isDestroyed() ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts)
+    const act = d.actions[response]
+    if (act === 'open-releases') void shell.openExternal(RELEASES)
+    else if (act === 'install') installUpdate()
+    else if (act === 'retry') { s = await checkForUpdates(); continue }
+    else if (act === 'download') { void downloadUpdate(); s = { ...updateStatus(), phase: 'downloading' }; continue }
+    return
   }
-  autoUpdater.on('error', (e) => log(e.message))
-  void autoUpdater.checkForUpdatesAndNotify().catch((e) => log(e.message))
+}
+
+/** Launch: a quiet check that downloads in the background, so the About page and the sidebar already know. Nothing without the feed token. */
+export function startUpdater(): void {
+  if (!app.isPackaged || !token) return
+  void checkForUpdates().then((s) => { if (s.phase === 'available') void downloadUpdate() }).catch((e) => log(e.message))
 }
