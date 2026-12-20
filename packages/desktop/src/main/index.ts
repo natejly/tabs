@@ -18,6 +18,7 @@ import type { Overlay } from './overlay'
 import { parseChatLink, parsePairLink } from './remote'
 import { joinNodes } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
+import { installSnapShot } from './snapShot'
 import { createQuickEntry } from './quick-entry'
 import { createPopOuts } from './popout'
 import { codingMainPlugin } from './codingPlugin'
@@ -81,6 +82,7 @@ app.on('browser-window-created', () => setTimeout(() => applyActivationPolicy(ap
 
 let mainWindow: BrowserWindow | null = null
 const quick = createQuickEntry()
+let snapShot: ReturnType<typeof installSnapShot> | null = null
 const popouts = createPopOuts({ onDock: (item) => dock(item) })
 const meetingsSlot: { overlay: Overlay | null; onClose: () => Promise<boolean> } = { overlay: null, onClose: async () => false }
 
@@ -239,6 +241,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     ready.catch((e) => { console.error('[desktop] server:', e); if (!e2e && !lifecycle.isQuitting) void showStartupFailure(e) })
     if (!e2e) showSplashWhenSlow(ready)
     const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
+    snapShot = installSnapShot({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain() })
     installDownloads({ handle: ipc.handle, getWindow: () => mainWindow })
     installHtmlPages({ handle: ipc.handle, getWindow: () => mainWindow, appUrls: () => appOrigins(serverUrl()) }) // HTML files as web pages (htmlPages.ts)
     startBotRelay({ handle: ipc.handle, getWindow: () => mainWindow, ready })
@@ -314,6 +317,8 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll().catch(() => {}))
     const q = quick.start()
     if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
+    const sn = snapShot?.start()
+    if (sn && !sn.ok) console.error('[desktop] SnapShots shortcut:', sn.error)
     const shots = process.env.BOATHOUSE_SCREENSHOT
     // Screenshot runs must not supersede the owner's running daemon.
     if (!shots && !(process.env.BOATHOUSE_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
@@ -360,6 +365,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     clearTimeout(quitTimer)
     desktopPlugins.release()
     quick.release()
+    snapShot?.release()
     globalShortcut.unregisterAll()
     stopHeartbeat()
     stopDaemon()
