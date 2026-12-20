@@ -1,3 +1,4 @@
+import { derefSecret } from '../secrets/providers.js'
 import { denyNonOwner } from '../../auth.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { Ctx } from '../../ctx.js'
@@ -112,7 +113,7 @@ const mcp: PluginManifest = {
     const signed = ticket ? parked(ctx, ticket, url, input.step === 'approve') : undefined
     let tools
     const skipped: string[] = []
-    try { tools = await peek(url, signed?.access ?? tok, skipped) } catch (e) {
+    try { tools = await peek(url, signed?.access ?? (tok ? await derefSecret(ctx, tok) : tok), skipped) } catch (e) {
       if (!tok && !signed && (await wantsSignIn(url))) return { step: 'signin', name: n, url }
       throw new HttpError(400, `Could not connect: ${e instanceof Error ? e.message : String(e)}`)
     }

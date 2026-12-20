@@ -3723,6 +3723,7 @@ export * from './threadTags.js'
 export * from './noticeClass.js'
 export * from './cursor.js'
 export * from './engineProfiles.js'
+export * from './secretRef.js'
 
 // ---- Coding environments (plugin claude-code): which computer a session runs on ----
 /** The server's own computer when no paired daemon stands for it (the picker shows its hostname). A paired home machine uses its own id instead. */
