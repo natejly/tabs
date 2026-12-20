@@ -39,7 +39,7 @@ export function BookmarkStar({ url, title, tabId }: { url: string; title: string
   return (
     <>
       <button ref={btn} type="button" className="ab-star" data-on={mark ? '' : undefined} aria-label={mark ? 'Edit bookmark' : 'Bookmark this page'} aria-pressed={!!mark} title={mark ? 'Edit this bookmark' : 'Bookmark this page (⌘D)'} disabled={!url} onClick={() => void star()}>
-        <Icon name="star" size={16} />
+        <Icon name="star" size={20} />
       </button>
       {open && mark && (
         <Popover anchor={btn} onClose={() => setOpen(false)} side="bottom" align="end" label="Bookmark added" className="bm-bubble" onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); done() } }}>
