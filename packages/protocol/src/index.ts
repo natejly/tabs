@@ -1,6 +1,6 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 import type { BadgeId, BladePattern } from './botid.js'
-import type { AccentId, ThemeId } from './themes.js'
+import type { AccentId, ThemeSetting } from './themes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 import type { MissionView } from './missions.js'
@@ -176,7 +176,7 @@ export interface Settings {
   effort: Effort
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
-  theme: ThemeId
+  theme: ThemeSetting
   /** Liquid Glass: frosted, reflective chrome (html.glass). Off keeps the classic look untouched. */
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
@@ -737,6 +737,8 @@ export interface Task {
   boxAgentId?: string
   /** The Bot that owns a worker started in a scope (a run's `rt:<id>`) that may not outlive it: where a late result is reported. */
   homeAgentId?: string
+  /** Length of the Bot-to-Bot chain the starting turn belonged to; its finish wake carries it on. */
+  chain?: number
   /** Poll `pid` for exit. Off for in-process work and pids that are not on this machine. */
   watchPid?: boolean
   /** The owner of this task says how it ended in its own card: no "finished" or "failed" line of the generic task card (the start line stays). */
@@ -1980,6 +1982,8 @@ export interface DesktopApi {
   /** The accent for the selected Bot row and owner bubble, already darkened for white text. */
   onGlassAccent?(cb: (a: { fill: string; fg: string }) => void): () => void
   getDevMode(): Promise<boolean>
+  /** The app's version (app.getVersion()). */
+  appVersion?(): Promise<string>
   setDevMode(on: boolean): Promise<void>
   /** Tells main which Bot's chat is on screen (null: not a chat view) so approvals for other chats still notify while focused. */
   setVisibleChat?(agentId: string | null): Promise<void>
@@ -2011,6 +2015,10 @@ export interface DesktopApi {
     /** Developer menu: JavaScript console or view source for one owner tab (main/webMenu.ts). */
     dev(guestId: number, k: 'console' | 'source'): Promise<void>
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
+    /** Save the whole page as a PNG under browser-artifacts; its path, or null. */
+    capture(guestId: number): Promise<string | null>
+    /** Set the page's prefers-color-scheme (system clears it). */
+    appearance(guestId: number, mode: 'system' | 'light' | 'dark'): Promise<boolean>
     navList(guestId: number): Promise<{ entries: { title: string; url: string }[]; index: number }>
     /** Go to an entry of navList. */
     goToIndex(guestId: number, index: number): Promise<void>
@@ -2033,6 +2041,8 @@ export interface DesktopApi {
     pageText(guestId: number): Promise<{ ok: true; title: string; url: string; selection: string; text: string; chars: number; truncated: boolean } | { ok: false; error: string }>
     /** "Point at" (owner tabs): the element under a point (px from the webview's top-left), read in main in an isolated world and bounded. `commit` false = hover (tag and box), true = the pick. */
     pick(guestId: number, x: number, y: number, commit: boolean): Promise<{ ok: true; zoom: number; hover?: { tag: string; box: { x: number; y: number; w: number; h: number } }; element?: { tag: string; role?: string; name?: string; selector: string; text: string; html: string; box: { x: number; y: number; w: number; h: number }; url: string; title: string } } | { ok: false }>
+    /** Annotation: a cropped picture (PNG base64) of the rectangle (px from the webview's top-left). */
+    shot(guestId: number, x: number, y: number, w: number, h: number): Promise<{ ok: true; png: string; width: number; height: number } | { ok: false }>
     /** The wheel over the pick overlay, passed to the page under it. */
     pickWheel(guestId: number, x: number, y: number, dx: number, dy: number): void
     /** A page asked for camera, microphone, location, notifications or the clipboard: the host shows the prompt. `onPermissionEnd` = the request is over (tab left, timed out). */
@@ -2040,8 +2050,10 @@ export interface DesktopApi {
     onPermissionEnd(cb: (e: { reqId: string }) => void): () => void
     /** An owner page was granted pointer lock (no end signal exists for a webview): the host shows a timed "Press Esc to exit". */
     onPointerLock(cb: (e: { guestId: number }) => void): () => void
-    /** true/false = the owner chose (remembered); null = closed without choosing (denied once, not remembered). */
-    permissionAnswer(reqId: string, allow: boolean | null): Promise<void>
+    /** true/false = the owner chose (remembered); 'once' = allowed this time only (Allow this time); null = closed without choosing (denied once, not remembered). */
+    permissionAnswer(reqId: string, allow: boolean | 'once' | null): Promise<void>
+    /** Clears the cookies, storage and cache the owner's browser holds for one site (site-info bubble). */
+    clearSiteData(origin: string): Promise<void>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
   }
   /** The owner's Browser downloads (main/downloads.ts). Owner window only: a Bot has no way to list, open or reveal these. Rows carry no file path; every action names an id and main resolves it. */
