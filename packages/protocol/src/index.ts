@@ -2602,7 +2602,9 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   /** Run the repo's git hooks on the owner's Commit and Push buttons in the coding tab. Default off: a hook a worker wrote would run with the owner's session. */
   gitHooks?: boolean
   /** The owner trusts this project: a session they start in it defaults to Act on its own (sending as you, payments and saved secrets still ask). Default off. */
-  trusted?: boolean }
+  trusted?: boolean
+  /** Run the project file's (.tabs/project.json) setup and settle actions by themselves for sessions the owner starts. Default off: the file is repo content. */
+  projectScripts?: boolean }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2702,6 +2704,10 @@ import type { CodeCaps, CodeCcMode, CodeCcOptions, CodeElicit, CodeTask } from '
 export interface CodePage { id: string; kind: 'web' | 'preview'; title: string; url: string }
 export const CODE_NOTICE_KINDS = ['offline', 'restarting', 'crashed', 'failed', 'info'] as const
 export interface CodeNotice { kind: (typeof CODE_NOTICE_KINDS)[number]; /** Plain words, already cleaned of secrets. */ text: string; /** The computer it is about (its label). */ machine?: string; at: number }
+/** A pull request linked to a coding session by hand (the one Tabs opened rides `result.pr`). `watch`: poll it and wake the session's Bots on a failed check, a new comment or review, or a conflict (Settings-free, off until switched on). */
+export interface CodeLinkedPr { url: string; watch?: boolean }
+/** One source-control provider for Settings: its CLI and whether it can open and read change requests from here. `problem` absent = ready. */
+export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub only so far). */ watch: boolean }
 export interface CodeSession {
   /** Suspended for being stale (idle past the owner's limit): its process exited cleanly, the record and transcript stay, and the next message resumes it. */
   sleepingAt?: number
@@ -2718,6 +2724,8 @@ export interface CodeSession {
   /** Owned by another paired Tabs server (listed through it): every action goes to that server. */
   peer?: { id: string; label: string; online: boolean }
   branch?: string
+  /** Pull requests linked by hand, with their watch switch. */
+  linkedPrs?: CodeLinkedPr[]
   title: string
   prompt: string
   model?: string
