@@ -18,7 +18,7 @@ export interface TimelineItem { at: string; who: string; kind: 'commit' | 'revie
 export interface Breakdown { code: number; tests: number; mocks: number; generated: number; docs: number }
 export interface PrDetail extends PrRow {
   id: string; body: string; base: string; head: string; sha: string; autoMerge: boolean; mergeState: string; cross: boolean; maintainerEdits: boolean
-  reactions: TimelineItem['reactions']; checkRuns: { name: string; state: string; url: string }[]; timeline: TimelineItem[]; breakdown: Breakdown
+  commits: { sha: string; subject: string }[]; reactions: TimelineItem['reactions']; checkRuns: { name: string; state: string; url: string }[]; timeline: TimelineItem[]; breakdown: Breakdown
 }
 type J = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any -- gh JSON, read defensively below
 const s = (x: unknown, n = 4000): string => (typeof x === 'string' ? x.slice(0, n) : '')
@@ -71,7 +71,7 @@ export function detailOf(j: J): PrDetail | undefined {
   const row = rowOf(j)
   if (!row) return undefined
   const runs = arr(j.statusCheckRollup).map((c) => ({ name: s(c.name ?? c.context, 120), state: s(c.conclusion || c.state || c.status, 30).toLowerCase(), url: s(c.detailsUrl ?? c.targetUrl, 400) }))
-  return { ...row, id: s(j.id, 120), body: s(j.body, 60_000), base: s(j.baseRefName, 200), head: s(j.headRefName, 200), sha: s(j.headRefOid, 64), autoMerge: !!j.autoMergeRequest, mergeState: s(j.mergeStateStatus, 30).toLowerCase(), cross: !!j.isCrossRepository, maintainerEdits: !!j.maintainerCanModify, reactions: reactions(j.reactionGroups), checkRuns: runs, timeline: timelineOf(j), breakdown: breakdownOf(arr(j.files)) }
+  return { ...row, id: s(j.id, 120), body: s(j.body, 60_000), base: s(j.baseRefName, 200), head: s(j.headRefName, 200), sha: s(j.headRefOid, 64), autoMerge: !!j.autoMergeRequest, mergeState: s(j.mergeStateStatus, 30).toLowerCase(), cross: !!j.isCrossRepository, maintainerEdits: !!j.maintainerCanModify, commits: arr(j.commits).map((c) => ({ sha: s(c.oid, 64), subject: s(c.messageHeadline, 200) })).filter((c) => /^[0-9a-f]{7,64}$/.test(c.sha)), reactions: reactions(j.reactionGroups), checkRuns: runs, timeline: timelineOf(j), breakdown: breakdownOf(arr(j.files)) }
 }
 
 export type StateFilter = 'open' | 'closed' | 'merged' | 'all'

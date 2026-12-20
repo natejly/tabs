@@ -5,10 +5,12 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { FORGES, forgeOff, remoteOf } from './forge/index.js'
 import { ghAccounts } from './gh.js'
-import { config } from './store.js'
 import { linkPr, prsOf, unlinkPr, watchPr } from './prwatch.js'
 import { liveRec } from './runner.js'
-import { sessions } from './store.js'
+import { config, sessions } from './store.js'
+import { git } from './git.js'
+import { parseRemote } from './forge/detect.js'
+import { parsePrInput } from './prcheckout.js'
 
 const Body = z.object({ url: z.string().min(1).max(300), on: z.boolean().optional() })
 
@@ -21,6 +23,17 @@ export function prRoutes(app: Hono, ctx: Ctx): void {
   app.post(B, async (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(linkPr(ctx, id(c), Body.parse(await c.req.json()).url)) })
   app.delete(B, async (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(unlinkPr(ctx, id(c), Body.parse(await c.req.json()).url)) })
   app.post(`${B}/watch`, async (c) => { const no = denyNonOwner(c); if (no) return no; const b = Body.parse(await c.req.json()); return c.json(watchPr(ctx, id(c), b.url, b.on !== false)) })
+  // Approved git folders whose origin is the repository a pull request belongs to (the checkout dialog's folder picker). `input` is whatever was pasted; a bare #42 names no repository, so every GitHub folder is offered.
+  app.get('/api/claude-code/pr-repos', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const want = parsePrInput(c.req.query('input') ?? '')?.repo
+    const out: { id: string; label: string; path: string }[] = []
+    for (const r of config(ctx).repos.filter((x) => x.vcs !== 'none' && !x.machineId?.startsWith('peer:'))) {
+      const o = parseRemote((await git(r.path, ['remote', 'get-url', 'origin']).catch(() => '')).trim())
+      if (o && o.host === 'github.com' && (!want || o.path.replace(/^\//, '').toLowerCase() === want)) out.push({ id: r.id, label: r.label, path: r.path })
+    }
+    return c.json(out)
+  })
   // Rescan is this same read again: each CLI is asked every time.
   app.get('/api/claude-code/forges', async (c) => {
     const no = denyNonOwner(c); if (no) return no

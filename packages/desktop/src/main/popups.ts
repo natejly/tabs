@@ -13,7 +13,7 @@ import { POPUP_BAR_H, gestureActive, originStrip, popupAllowed, popupBounds, wit
  *  - window.open with features is a real child window in the opener's session (so logins carry over, window.opener, postMessage and window.close() work), sized as asked, centered over the app,
  *    with an origin strip above the page (lock for https) so a popup cannot dress up as another site.
  *  - target=_blank, middle-click and ⌘-click are Browser tabs (⌘/middle in the background), never carrying the opener.
- *  - an owner's popup is the owner's; a Bot's page opens Bot-session popups (a Bot has no tab opener of its own); a file page only ever opens tabs.
+ *  - an owner's popup is the owner's; a Bot's page opens Bot-session popups (a Bot has no tab opener of its own), which main/botRelay.ts adopts as that Bot's tabs through `onPopupWindow` (listed, readable, drivable and closable by the Bot, still on the owner's screen); a file page only ever opens tabs.
  */
 
 /** popup child window -> the tab (webview guest) that opened it, so a link in the popup opens as a Browser tab beside that tab. */
