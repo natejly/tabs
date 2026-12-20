@@ -239,6 +239,8 @@
 .rc-row { display: flex; justify-content: flex-end; gap: var(--s-2); }
 .rc-chip { max-width: 320px; }
 .rc-ref { font-family: var(--mono, ui-monospace, monospace); }
+.ct-sha { appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+.ct-sha:focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 2px; }
 .ct-picker { width: 340px; display: flex; flex-direction: column; gap: var(--s-2); }
 .ct-picker-q { width: 100%; height: 32px; padding: 0 var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--t-13); }
 .ct-picker-list { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; }

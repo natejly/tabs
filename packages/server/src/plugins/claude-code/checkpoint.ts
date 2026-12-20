@@ -154,10 +154,10 @@ export function endTurn(cwd: string, sid: string): Promise<void> {
 }
 
 /** What turn `n` changed: its pre to its end. */
-export async function diffTurn(cwd: string, sid: string, n: number) {
+export async function diffTurn(cwd: string, sid: string, n: number, only?: string) {
   const t = turnsOf(await refs(cwd, sid)).find((x) => x.turn === n)
   if (!t?.pre || !t.end) throw new Error(`No checkpoints for turn ${n}`)
-  return diffRange(cwd, t.pre.sha, t.end.sha)
+  return diffRange(cwd, t.pre.sha, t.end.sha, only)
 }
 
 // ---- undo / redo ----
