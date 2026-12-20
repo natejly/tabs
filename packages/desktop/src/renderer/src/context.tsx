@@ -5,6 +5,8 @@ import { setDevModeLocal } from './lib/devMode'
 import { restoreAfterFullScreen, toggleRail } from './lib/railHidden'
 import { scoped, windowAgent } from './lib/workspace'
 import { POP_APP } from './lib/popScope'
+import { popOutFront } from './lib/popFront'
+import { closeItem } from './lib/closeItem'
 import { isAppPop, popAgent, type AppPop } from './lib/popout'
 import { hotStable, type HotData } from './lib/hotStable'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -486,6 +488,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const tc = chordOf(e, mac), tb = effective(settingsRef.current.keybindings ?? [])
       if (tc && tc === tb.theme?.key) { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('omnibox', { query: '>Theme: ' }); return }
       if (tc && tc === tb.thememode?.key) { e.preventDefault(); if (!e.repeat) { const s = settingsRef.current; void patchRef.current(modePatch(s, nextMode(themeMode(s.theme)))).catch(() => {}) } return }
+      if (tc && tc === tb.popout?.key) { // ⌘⌥O: the front web or coding tab, else this chat, in its own window
+        e.preventDefault()
+        if (!e.repeat && !document.querySelector(MODAL)) { const st = stageGet(), bot = agentsRef.current.find((a) => a.id === selectedIdRef.current); if (!popOutFront(st.items.find((i) => i.id === st.current), bot, (id) => void closeItem(id, { agents: agentsRef.current, toast: showToast }).catch(notifyError))) showToast('A window of its own needs the desktop app.') }
+        return
+      }
       if ((mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && e.altKey && e.code === 'KeyN') { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('new-window', { private: e.shiftKey }); return } // ⌘⌥N a new window, ⌘⌥⇧N a private one
       // ⌘W / ⌘T / ⌘N work from anywhere, editors included (no editor binds them). ⌘W's order is in lib/closeKey.ts.
       if (isCloseKey(e, mac)) { e.preventDefault(); if (!e.repeat && !dismissLayer()) emit('close-focus', { web: inWebTab(e.target) }); return }
