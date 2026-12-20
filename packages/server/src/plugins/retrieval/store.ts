@@ -49,7 +49,8 @@ export function rankBoost(s: { updatedAt: number; importance?: number; uses?: nu
 export type Reranker = (q: string, documents: string[], signal?: AbortSignal) => Promise<number[] | null>
 
 /** A keyword hit: positive bm25 score, from the exact-phrase query, and holding every content token (`all`). */
-export interface KwHit { id: string; score: number; phrase: boolean; all?: boolean }
+const QUERY_CHARS = 400, QUERY_TOKENS = 24
+export interface KwHit { id: string; score: number; phrase: boolean; all?: boolean; /** distinct content terms the chunk holds */ n?: number }
 
 const minmax = (xs: [string, number][]): Map<string, number> => {
   const lo = Math.min(...xs.map((x) => x[1])), hi = Math.max(...xs.map((x) => x[1]))
@@ -215,7 +216,7 @@ export class RagStore {
 
   private keyword(q: string, o: SearchOpts): KwHit[] {
     const f = this.filter(o)
-    const raw = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}_]+/gu)?.filter((t) => t.length >= 2) ?? [])]
+    const raw = [...new Set(q.slice(0, QUERY_CHARS).toLowerCase().match(/[\p{L}\p{N}_]+/gu)?.filter((t) => t.length >= 2) ?? [])].slice(0, QUERY_TOKENS) // a pasted document is not a query: the FTS terms stay few and the event loop free
     const content = raw.filter((t) => !STOP.has(t)), toks = content.length ? content : raw // stopwords only match noise; keep them for the exact phrase
     const quote = (s: string) => `"${s.replace(/"/g, '""')}"`
     const run = (match: string) => (this.db.prepare(`SELECT f.chunk_id AS id, -bm25(rag_fts) AS score FROM rag_fts f JOIN rag_chunks c ON c.id = f.chunk_id JOIN rag_docs d ON d.id = c.doc_id WHERE rag_fts MATCH ? AND ${f.sql} ORDER BY bm25(rag_fts) LIMIT ${TOP}`).all(match, ...f.args) as { id: string; score: number }[])
@@ -223,9 +224,11 @@ export class RagStore {
       if (!toks.length) throw new Error('no tokens')
       const any = run(toks.map(quote).join(' OR '))
       const phrase = raw.length > 1 ? run(quote(raw.join(' '))) : []
-      const all = new Set(content.length > 1 ? run(content.map(quote).join(' AND ')).map((r) => r.id) : [])
+      const all = new Set(content.length > 1 ? run(content.slice(0, 6).map(quote).join(' AND ')).map((r) => r.id) : [])
       const ph = new Set(phrase.map((r) => r.id)), seen = new Set<string>()
-      return [...phrase, ...any].filter((r) => !seen.has(r.id) && seen.add(r.id)).slice(0, TOP).map((r) => ({ id: r.id, score: r.score, phrase: ph.has(r.id), ...(all.has(r.id) ? { all: true } : {}) }))
+      const top = [...phrase, ...any].filter((r) => !seen.has(r.id) && seen.add(r.id)).slice(0, TOP)
+      const text = new Map((this.db.prepare(`SELECT id, lower(text) AS t FROM rag_chunks WHERE id IN (${top.map(() => '?').join(',')})`).all(...top.map((r) => r.id)) as { id: string; t: string }[]).map((r) => [r.id, r.t]))
+      return top.map((r) => ({ id: r.id, score: r.score, phrase: ph.has(r.id), n: toks.filter((t) => text.get(r.id)?.includes(t)).length, ...(all.has(r.id) ? { all: true } : {}) }))
     } catch {
       const words = toks.length ? toks : [q.trim().toLowerCase()]
       const cond = words.map(() => "lower(c.text) LIKE ? ESCAPE '\\'").join(' OR ')
@@ -292,13 +295,13 @@ export class RagStore {
         } catch (e) { if (o.signal?.aborted) throw e } // model missing or the process failed: fusion order stands
       }
     }
-    const kw = new Set(kwList.map((x) => x.id)), bar = (this.embedder?.minSim ?? 0) + 0.08, per = new Map<string, number>(), hits: RagHit[] = []
+    const kw = new Map(kwList.map((x) => [x.id, x])), bar = (this.embedder?.minSim ?? 0) + 0.08, per = new Map<string, number>(), hits: RagHit[] = []
     for (const [id, score] of ranked) {
       const r = byId.get(id)
       if (!r || (per.get(r.doc_id) ?? 0) >= PER_DOC) continue
       per.set(r.doc_id, (per.get(r.doc_id) ?? 0) + 1)
-      const sim = sims.get(id), isKw = kw.has(id)
-      hits.push({ docId: r.doc_id, owner: r.owner, kind: r.kind, ref: r.ref, title: r.title, chunk: r.text, meta: JSON.parse(r.meta) as Record<string, unknown>, score, ...(r.source ? { source: r.source } : {}), ...(sim !== undefined ? { sim } : {}), ...(isKw ? { kw: true } : {}), strong: isKw || (sim ?? 0) >= bar })
+      const sim = sims.get(id), k = kw.get(id), isKw = !!k, kwStrong = !!k && (k.phrase || !!k.all || (k.n ?? 0) >= 2) // one shared word is not a match: the keyword query is an OR of every term
+      hits.push({ docId: r.doc_id, owner: r.owner, kind: r.kind, ref: r.ref, title: r.title, chunk: r.text, meta: JSON.parse(r.meta) as Record<string, unknown>, score, ...(r.source ? { source: r.source } : {}), ...(sim !== undefined ? { sim } : {}), ...(isKw ? { kw: true } : {}), strong: kwStrong || (sim ?? 0) >= bar })
       if (hits.length >= (o.k ?? 10)) break
     }
     const used = [...new Set(hits.filter((h) => h.kind === 'memory').map((h) => h.docId))]

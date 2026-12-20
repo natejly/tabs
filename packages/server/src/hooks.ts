@@ -1,7 +1,8 @@
 import crypto from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import type { Ctx } from './ctx.js'
-import { cleanPayload, sha256 } from './plugins/routines/triggers.js'
+import { handleDelivery } from './plugins/routines/hookrules.js'
+import { sha256 } from './plugins/routines/triggers.js'
 
 /** The one deliberate hole in owner auth: `POST /hooks/:id?k=<secret>`. Off unless the owner allows incoming webhooks. */
 export const MAX_BODY = 64 * 1024
@@ -52,7 +53,7 @@ export function hookRoutes(app: Hono, ctx: Ctx): void {
 
   app.post('/hooks/:id', async (c) => {
     const ip = ipPrefix(peer(c))
-    const no = (reason: string, status: 404 | 413 | 429 | 503, error: string, retry?: number) => {
+    const no = (reason: string, status: 401 | 404 | 413 | 429 | 503, error: string, retry?: number) => {
       ctx.audit.log('webhook_rejected', undefined, { reason, ip })
       return c.json({ error }, status, retry ? { 'Retry-After': String(retry) } : undefined)
     }
@@ -73,7 +74,9 @@ export function hookRoutes(app: Hono, ctx: Ctx): void {
     const body = await readCapped(c.req.raw, MAX_BODY)
     if (body === null) return no('too_large', 413, 'payload too large')
     ctx.audit.log('webhook_fired', r.agentId, { routineId: r.id, bytes: Buffer.byteLength(body) })
-    if (!ctx.triggers.admit(r.id, { label: 'webhook', text: cleanPayload(body) })) return no('dropped', ctx.settings.get().halted ? 503 : 429, 'routine not accepting events right now', 60)
-    return c.json({ ok: true }, 202)
+    const v = handleDelivery(ctx, r, Object.fromEntries(c.req.raw.headers), body, (text) => !!ctx.triggers.admit(r.id, { label: 'webhook', text }), now)
+    if (v.outcome === 'bad_signature') return no('bad_signature', 401, 'bad signature')
+    if (v.outcome === 'dropped') return no('dropped', ctx.settings.get().halted ? 503 : 429, 'routine not accepting events right now', 60)
+    return c.json(v.outcome === 'accepted' ? { ok: true } : { ok: true, skipped: v.outcome }, 202)
   })
 }
