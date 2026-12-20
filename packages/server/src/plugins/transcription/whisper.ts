@@ -19,7 +19,9 @@ export interface LocalWhisperStatus {
   brew: boolean
   model: string
   ready: boolean
-  models: { id: string; label: string; mb: number; ready: boolean }[]
+  models: { id: string; label: string; mb: number; ready: boolean; lang: ModelLang; linked?: boolean }[]
+  /** The warm whisper-server holds a model in memory right now. */
+  loaded?: boolean
   installing?: boolean
   download?: { model: string; received: number; total: number | null }
   error?: string
@@ -27,9 +29,12 @@ export interface LocalWhisperStatus {
 type Exec = (file: string, args: string[], o?: { timeout?: number; maxBuffer?: number }) => Promise<{ stdout: string; stderr?: string }>
 export interface WhisperDeps { fetch?: typeof fetch; execFile?: Exec; /** Test seam: the warm server for a model file. */ server?: (model: string) => { ensure(): Promise<{ port: number }> } }
 
-export const MODELS = [
-  { id: 'tiny.en', label: 'Tiny (English)', mb: 75 }, { id: 'base.en', label: 'Base (English)', mb: 142 }, { id: 'small.en', label: 'Small (English)', mb: 466 }, { id: 'small.en-tdrz', label: 'Small (English, speaker turns)', mb: 488 },
-  { id: 'medium.en', label: 'Medium (English)', mb: 1500 }, { id: 'large-v3-turbo', label: 'Large v3 turbo (multilingual)', mb: 1600 },
+export type ModelLang = 'en' | 'multi'
+export const MODELS: { id: string; label: string; mb: number; lang: ModelLang }[] = [
+  { id: 'tiny.en', label: 'Tiny (English)', mb: 75, lang: 'en' }, { id: 'base.en', label: 'Base (English)', mb: 142, lang: 'en' }, { id: 'small.en', label: 'Small (English)', mb: 466, lang: 'en' }, { id: 'small.en-tdrz', label: 'Small (English, speaker turns)', mb: 488, lang: 'en' },
+  { id: 'medium.en', label: 'Medium (English)', mb: 1500, lang: 'en' }, { id: 'large-v3-turbo', label: 'Large v3 turbo (multilingual)', mb: 1600, lang: 'multi' },
+  { id: 'tiny', label: 'Tiny (multilingual)', mb: 74, lang: 'multi' }, { id: 'base', label: 'Base (multilingual)', mb: 141, lang: 'multi' }, { id: 'small', label: 'Small (multilingual)', mb: 465, lang: 'multi' },
+  { id: 'medium', label: 'Medium (multilingual)', mb: 1500, lang: 'multi' }, { id: 'large-v3', label: 'Large v3 (multilingual)', mb: 3000, lang: 'multi' },
 ]
 // Pinned to a whisper.cpp HF commit; sha256 = the LFS oid there.
 const HF_COMMIT = '5359861c739e955e79d9a303bcbc70fb988958b1'
@@ -39,6 +44,11 @@ export const MODEL_SHA256: Record<string, string> = {
   'small.en': 'c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d',
   'medium.en': 'cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356',
   'large-v3-turbo': '1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69',
+  tiny: 'be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21',
+  base: '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe',
+  small: '1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b',
+  medium: '6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208',
+  'large-v3': '64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2',
   'small.en-tdrz': 'ceac3ec06d1d98ef71aec665283564631055fd6129b79d8e1be4f9cc33cc54b4', // lives in akashmjn's tinydiarize fork, not ggerganov's repo
 }
 export const modelUrl = (id: string) => id === 'small.en-tdrz'
@@ -46,6 +56,7 @@ export const modelUrl = (id: string) => id === 'small.en-tdrz'
   : `https://huggingface.co/ggerganov/whisper.cpp/resolve/${HF_COMMIT}/ggml-${id}.bin`
 /** Refuse a model file that fails its pinned hash (checked before whisper-cli or whisper-server is given the path). */
 export async function checkModel(ctx: Ctx, id: string): Promise<void> {
+  if (links(ctx)[id]) return // a file the owner linked is theirs: no pinned hash applies
   try { await verifyPinned(modelFile(ctx, id), MODEL_SHA256[id], `whisper ${id} model`) } catch (e) {
     if (!(e instanceof IntegrityError)) throw e
     ctx.audit.log('model_integrity_failed', undefined, { model: `whisper:${id}` })
@@ -87,27 +98,87 @@ export const findFfmpeg = (): string | null => pick('ffmpeg', ['ffmpeg'])
 export const findServer = (): string | null => (forced ? forced.server ?? null : find(['whisper-server'], 'BOATHOUSE_WHISPER_SERVER'))
 
 // ponytail: one warm model at a time; a model switch stops the old server. The fast path is greedy `-nt` only, so no tdrz turns.
-let warm: { model: string; srv: LlamaServer } | undefined
-const warmServer = (model: string): LlamaServer => {
-  if (warm?.model === model) return warm.srv
+let warm: { model: string; cpu: boolean; srv: LlamaServer } | undefined
+let idle: ReturnType<typeof setTimeout> | undefined
+let gpuFailed = false // "Auto" falls back to CPU for the rest of this run after one GPU error
+const warmServer = (model: string, cpu: boolean): LlamaServer => {
+  if (warm?.model === model && warm.cpu === cpu) return warm.srv
   warm?.srv.stop()
-  const srv = new LlamaServer(() => ['-m', model, '-t', '4', '-bo', '1', '-bs', '1', '-nt', '-l', 'en'], 30_000, { name: 'whisper-server', bin: findServer, fixed: (p) => ['--host', '127.0.0.1', '--port', String(p)], health: '/', missing: 'no whisper-server' })
-  warm = { model, srv }
+  const srv = new LlamaServer(() => ['-m', model, '-t', '4', '-bo', '1', '-bs', '1', '-nt', '-l', 'en', ...(cpu ? ['-ng'] : [])], 30_000, { name: 'whisper-server', bin: findServer, fixed: (p) => ['--host', '127.0.0.1', '--port', String(p)], health: '/', missing: 'no whisper-server' })
+  warm = { model, cpu, srv }
   return srv
 }
-/** Stop the warm whisper-server (tests, shutdown). */
-export const stopWarm = (): void => { warm?.srv.stop(); warm = undefined }
+/** Stop the warm whisper-server: tests, shutdown, "Unload now" and the idle timeout. The model file stays. */
+export const stopWarm = (): void => { clearTimeout(idle); idle = undefined; warm?.srv.stop(); warm = undefined }
+export const unloadNow = stopWarm
+export const isLoaded = (): boolean => !!warm
+/** The idle timeouts the Voice page offers; `now` unloads right after each request, `never` keeps the model warm. */
+export const IDLE_UNLOAD_MS = { never: 0, now: -1, '2m': 120_000, '5m': 300_000, '10m': 600_000, '15m': 900_000, '1h': 3_600_000 } as const
+/** Re-arm the idle timer after a request; the timer never keeps the process alive. */
+export function armIdle(setting: keyof typeof IDLE_UNLOAD_MS): void {
+  clearTimeout(idle); idle = undefined
+  const ms = IDLE_UNLOAD_MS[setting] ?? 0
+  if (ms < 0) stopWarm()
+  else if (ms > 0 && warm) { idle = setTimeout(stopWarm, ms); idle.unref?.() }
+}
+/** Whether this run should keep the GPU off: the owner chose CPU, or Auto already saw the GPU fail. */
+const cpuOnly = (device: string): boolean => device === 'cpu' || (device === 'auto' && gpuFailed)
+export const resetGpuFallback = (): void => { gpuFailed = false }
 
 const modelDir = (ctx: Ctx) => path.join(ctx.cfg.dataRoot, 'whisper')
-const modelFile = (ctx: Ctx, id: string) => path.join(modelDir(ctx), `ggml-${id}.bin`)
+const ownFile = (ctx: Ctx, id: string) => path.join(modelDir(ctx), `ggml-${id}.bin`)
+const LINKS = 'voice.whisperLinks' // { modelId: absolute path } of files the owner linked with "Use existing"
+const links = (ctx: Ctx): Record<string, string> => { try { const j = JSON.parse(kvGet(ctx.db, LINKS) ?? '{}') as Record<string, unknown>; return Object.fromEntries(Object.entries(j).filter(([id, v]) => typeof v === 'string' && MODELS.some((m) => m.id === id))) as Record<string, string> } catch { return {} } }
+const modelFile = (ctx: Ctx, id: string) => links(ctx)[id] ?? ownFile(ctx, id)
+
+/** A whisper.cpp model starts with the ggml magic ("lmgg" little-endian). Anything else is not handed to whisper. */
+export function isGgmlFile(file: string): boolean {
+  try {
+    if (!path.isAbsolute(file) || !fs.statSync(file).isFile() || fs.statSync(file).size < 1_000_000) return false
+    const fd = fs.openSync(file, 'r'), b = Buffer.alloc(4)
+    try { fs.readSync(fd, b, 0, 4, 0) } finally { fs.closeSync(fd) }
+    return b.readUInt32LE(0) === 0x67676d6c
+  } catch { return false }
+}
+const idOfFile = (file: string): string | undefined => { const m = /^ggml-(.+)\.bin$/.exec(path.basename(file)); return m && MODELS.some((x) => x.id === m[1]) ? m[1] : undefined }
+/** Files already on this Mac that look like whisper.cpp models: Handy's folder and the Hugging Face cache. Read only. */
+export function discoverExisting(ctx: Ctx, home = os.homedir()): { id: string; path: string; mb: number; source: string }[] {
+  const dirs: [string, string][] = [[path.join(home, 'Library/Application Support/com.pais.handy/models'), 'Handy']]
+  const snaps = path.join(home, '.cache/huggingface/hub/models--ggerganov--whisper.cpp/snapshots')
+  try { for (const d of fs.readdirSync(snaps)) dirs.push([path.join(snaps, d), 'Hugging Face cache']) } catch { /* no cache */ }
+  const out: { id: string; path: string; mb: number; source: string }[] = []
+  for (const [dir, source] of dirs) {
+    let names: string[] = []
+    try { names = fs.readdirSync(dir) } catch { continue }
+    for (const n of names) {
+      const file = path.join(dir, n), id = idOfFile(file)
+      if (id && !fs.existsSync(ownFile(ctx, id)) && !links(ctx)[id] && isGgmlFile(file)) out.push({ id, path: file, mb: Math.round(fs.statSync(file).size / 1e6), source })
+    }
+  }
+  return out
+}
+/** "Use existing": remember a file on disk as the file for a model id. */
+export function linkModel(ctx: Ctx, id: string, file: string): void {
+  if (!MODELS.some((m) => m.id === id)) throw new TranscriptionError(400, 'provider', 'Unknown model.')
+  if (!isGgmlFile(file)) throw new TranscriptionError(400, 'provider', 'That file is not a whisper.cpp model (ggml .bin).')
+  kvSet(ctx.db, LINKS, JSON.stringify({ ...links(ctx), [id]: file }))
+}
+/** Forget a linked file (it stays on disk), or delete the downloaded copy. */
+export function removeModel(ctx: Ctx, id: string): void {
+  const l = links(ctx)
+  if (l[id]) { delete l[id]; kvSet(ctx.db, LINKS, JSON.stringify(l)); return }
+  if (chosenModel(ctx) === id) throw new TranscriptionError(400, 'provider', 'This is the model in use. Pick another model first.')
+  fs.rmSync(ownFile(ctx, id), { force: true })
+}
 export const chosenModel = (ctx: Ctx): string => { const m = kvGet(ctx.db, KV); return MODELS.some((x) => x.id === m) ? m! : DEFAULT_MODEL }
 export const setModel = (ctx: Ctx, id: string): void => kvSet(ctx.db, KV, id)
 
 export function localStatus(ctx: Ctx): LocalWhisperStatus {
   const binary = findBinary(), model = chosenModel(ctx)
-  const models = MODELS.map((m) => ({ ...m, ready: fs.existsSync(modelFile(ctx, m.id)) }))
+  const l = links(ctx)
+  const models = MODELS.map((m) => ({ ...m, ready: fs.existsSync(modelFile(ctx, m.id)), ...(l[m.id] ? { linked: true } : {}) }))
   return {
-    binary, brew: !!findBrew(), model, ready: !!binary && models.find((m) => m.id === model)!.ready, models,
+    binary, brew: !!findBrew(), model, ready: !!binary && models.find((m) => m.id === model)!.ready, models, ...(warm ? { loaded: true } : {}),
     ...(installing ? { installing } : {}), ...(download ? { download: { ...download } } : {}), ...(lastError ? { error: lastError } : {}),
   }
 }
@@ -126,7 +197,7 @@ export async function installWhisper(deps: WhisperDeps = {}): Promise<void> {
 
 export async function downloadModel(ctx: Ctx, id: string, deps: WhisperDeps = {}): Promise<void> {
   if (download) return
-  const file = modelFile(ctx, id)
+  const file = ownFile(ctx, id)
   download = { model: id, received: 0, total: null }
   lastError = undefined
   try {
@@ -164,7 +235,8 @@ const EXT: Record<string, string> = { 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'a
 export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcriber {
   const exec = deps.execFile ?? defaultExec
   const viaServer = async (input: string, model: string, lang: string, prompt?: string): Promise<string> => {
-    const { port } = await (deps.server ?? warmServer)(model).ensure()
+    const st = ctx.settings.get()
+    const { port } = await (deps.server ? deps.server(model) : warmServer(model, cpuOnly(st.voiceDevice))).ensure()
     const form = new FormData()
     form.set('file', new Blob([fs.readFileSync(input)], { type: 'audio/wav' }), 'a.wav')
     form.set('response_format', 'json'); form.set('temperature', '0.0'); form.set('language', lang)
@@ -172,6 +244,7 @@ export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcribe
     const res = await (deps.fetch ?? ((u, i) => globalThis.fetch(u, i)))(`http://127.0.0.1:${port}/inference`, { method: 'POST', body: form, signal: AbortSignal.timeout(60_000) })
     const j = (await res.json()) as { text?: string; error?: string }
     if (!res.ok || typeof j.text !== 'string') throw new Error(j.error ?? `whisper-server ${res.status}`)
+    armIdle(st.voiceIdleUnload) // the clock restarts after every request
     return j.text.replace(/\s+/g, ' ').trim()
   }
   const run = async (a: { bytes: Buffer; mime: string }, language: string | undefined, greedy: boolean, prompt?: string) => {
@@ -198,7 +271,11 @@ export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcribe
       }
       const tdrz = id.endsWith('-tdrz') && !greedy // timestamps stay on so the turns can be told apart
       const args = ['-m', model, '-f', input, ...(tdrz ? [] : ['-nt']), '-np', '-l', lang, '-t', '4', ...(greedy ? ['-bo', '1', '-bs', '1'] : []), ...(id.endsWith('-tdrz') ? ['-tdrz'] : []), ...(prompt ? ['--prompt', prompt] : [])]
-      const { stdout } = await serial(() => exec(bin, args, { timeout: greedy ? 60_000 : 600_000, maxBuffer: 1024 * 1024 }))
+      const device = ctx.settings.get().voiceDevice
+      const go = (a: string[]) => serial(() => exec(bin, a, { timeout: greedy ? 60_000 : 600_000, maxBuffer: 1024 * 1024 }))
+      const withDevice = cpuOnly(device) ? [...args, '-ng'] : args
+      // Auto: one GPU failure (a crash or a Metal error) retries on the CPU and keeps the GPU off for this run.
+      const { stdout } = await go(withDevice).catch((e) => { if (device !== 'auto' || gpuFailed || cpuOnly(device)) throw e; gpuFailed = true; return go([...args, '-ng']) })
       const turns = tdrz ? parseTdrz(stdout) : []
       if (turns.length) return { text: turns.map((t) => t.text).join('\n'), turns, wav: fs.readFileSync(input), engine: 'cli' as const }
       return { engine: 'cli' as const, text: stdout.replace(/^\[\d+:\d+:\d+[.,]\d+ --> [^\]]*\]/gm, '').split('\n').join(' ').replace(/\s+/g, ' ').replace(/ ?\[SPEAKER_TURN\] ?/g, '\n').trim() }
