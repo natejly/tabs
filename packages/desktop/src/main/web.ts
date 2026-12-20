@@ -11,7 +11,7 @@ import { displayMediaRequest, permissionCheck, permissionRequest } from './siteP
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { DEFAULT_PROFILE, profileOfPartition } from '../shared/webProfiles'
 import { profileKnown } from './webProfiles'
-import { parsePageUrl } from '../shared/htmlPage'
+import { pageWebRtcPolicy, parsePageUrl } from '../shared/htmlPage'
 import { isHtmlSession } from './htmlPages'
 import { isPreviewOrigin } from '../shared/previewUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
@@ -96,7 +96,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     const guest = wc.getType() === 'webview' && (isWebSession(wc.session) || file)
     const popup = (wc.getType() === 'window' || isPopupBuild()) && isWebSession(wc.session) // an OAuth-style popup is guarded like the tab that opened it (in its session: the owner's, or a Bot's)
     if (!guest && !popup) return
-    wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
+    wc.setWebRTCIPHandlingPolicy(file ? pageWebRtcPolicy(false) : 'default_public_interface_only') // a file page: no UDP until htmlPages.ts sees the owner's internet switch on
     installPopupHandling(wc, { bot: isBotSession(wc.session), file, external: (u) => confirmExternal(wc, u) }) // window.open, target=_blank and popups: main/popups.ts
     const nav = (e: { preventDefault(): void }, url: string) => {
       if (!file) { if (!isWebNav(url)) { e.preventDefault(); if (isPromptableExternally(url) && !isBotSession(wc.session)) confirmExternal(wc, url) } return }
