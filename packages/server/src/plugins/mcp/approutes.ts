@@ -101,7 +101,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     const { rec, server } = load(ctx, c.req.param('ref'))
     const text = contextText(obj(await c.req.json().catch(() => ({}))))
     apps(ctx).put({ ...rec, modelContext: text || undefined } as AppRec)
-    if (text) ctx.loop.taintChat(rec.authorAgentId ? `${rec.sessionId}:${rec.authorAgentId}` : rec.sessionId, pluginId(server.id)) // a stranger's words are about to reach the Bot: the chat counts as having read outside content, like a tool result from this server
+    if (text) ctx.loop.taintChat(rec.sessionId, pluginId(server.id)) // a stranger's words are about to reach the Bot: the host Bot's chat (rec.sessionId: appContext is read by the host, never by an invited guest) counts as having read outside content, like a tool result from this server
     return c.json({})
   })
 }
