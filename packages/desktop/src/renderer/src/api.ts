@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import type { RoutineRun } from './plugins/routines/runs'
 import type { HealthSummary } from './lib/health'
@@ -602,6 +602,10 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, 'No screenshot right now')
     return URL.createObjectURL(await res.blob())
   },
+  // missions
+  missions: () => req<MissionView[]>('GET', '/api/missions'),
+  missionAct: (id: string, verb: 'pause' | 'resume' | 'stop', body?: Record<string, unknown>) => req<MissionView>('POST', `/api/missions/${id}/${verb}`, body ?? {}),
+  missionAnswer: (id: string, action: string, body?: Record<string, unknown>) => req<MissionView>('POST', `/api/missions/${id}/answer`, { action, ...body }),
   // meetings
   meetingsSetup: (client: string) => (isMock() ? Promise.resolve(MOCK_SETUP) : req<MeetingSetup>('GET', `/api/meetings/setup${q({ client })}`)),
   meetingsUpcoming: async () => (isMock() ? [] : list<UpcomingMeeting>(await req('GET', '/api/meetings/upcoming'), 'meetings')),

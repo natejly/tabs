@@ -8,6 +8,7 @@ import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_
 import { stopAll } from './control'
 import { installCrashReporting } from './crashes'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
+import { startKeepAwake } from './keepAwake'
 import { startEvents, startHaltedPoll, taps } from './events'
 import { registerIpc } from './ipc'
 import { clearBounces, dismissAll, dismissHandled, notifyCode, notifyEntry } from './notify'
@@ -312,6 +313,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
         taps.codenote.add((raw) => { const n = validCodeNote(raw); if (n) notifyCode(n, () => mainWindow, navigate) })
         startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate), dismissHandled)
         startHaltedPoll()
+        startKeepAwake()
       })
       .catch(() => {})
     if (shots) {

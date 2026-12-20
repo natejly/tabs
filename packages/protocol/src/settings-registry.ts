@@ -63,6 +63,8 @@ export const SETTINGS_CONTEXT_FIELDS = [
 export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // General
   e('general.notifications', 'Notifications', 'connections', { key: 'budget.ntfy', ios: true, kw: ['phone notifications', 'topic', 'send test', 'phone', 'ntfy', 'push', 'alerts'], was: ['Phone notifications'] }),
+  e('general.keep-awake', 'Keep this Mac awake while work runs', 'general', { scope: 'mac', key: 'keepAwake', kw: ['sleep', 'caffeinate', 'power', 'suspend', 'runs'] }),
+  e('general.power-profile', 'Power profile', 'general', { scope: 'mac', key: 'powerProfile', kw: ['battery saver', 'balanced', 'indexing', 'battery', 'background'] }),
   e('general.timezone', 'Timezone', 'general', { key: 'timezone', kw: ['time zone', 'clock'] }),
   e('general.browser', 'Browser', 'general', { scope: 'mac', kw: ['boathouse browser', 'window', 'take over', 'idle', 'import from chrome', 'cookies', 'logins', 'bookmarks', 'favorites', 'history', 'remove imported', 'import again', 'address bar'], was: ['Tabs browser'] }),
   e('general.browser-passwords', 'Saved passwords', 'general', { scope: 'mac', kw: ['autofill', 'key', 'remove', 'chrome'] }),
@@ -80,6 +82,10 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.search-engine', 'Search engine', 'general', { key: 'searchEngine', kw: ['instant commands', 'search destination', 'google', 'duckduckgo', 'bing', 'brave', 'browser', 'address bar', 'web'], was: ['Search destination'] }),
   e('appearance.panel-side', 'Panel side', 'appearance', { key: 'stageSide', kw: ['left', 'right', 'stage', 'tabs', 'panel', 'side'] }),
   e('appearance.bot-tool-calls', 'Show tool calls in Bot chats', 'chat', { key: 'showBotToolCalls', kw: ['tools', 'hide', 'chat', 'commands', 'activity', 'transcript', 'compact', 'crew'], was: ['Show tool calls'] }),
+  e('chat.tool-call-filter', 'Tool calls to keep', 'chat', { key: 'toolCallFilter', kw: ['tools', 'hide successful', 'failures', 'errors only', 'transcript', 'compact'] }),
+  e('chat.send-shortcut', 'Send shortcut', 'chat', { key: 'sendShortcut', kw: ['enter', 'cmd enter', 'ctrl enter', 'newline', 'composer', 'multiline'] }),
+  e('chat.response-streaming', 'Response streaming', 'chat', { key: 'responseStreaming', kw: ['stream', 'paragraph', 'wait for full', 'reply', 'typing'] }),
+  e('chat.large-paste', 'Attach large pastes', 'chat', { key: 'largePasteAttach', kw: ['paste', 'attachment', 'long text', 'composer', '32 KiB'] }),
   e('appearance.code-tool-calls', 'Show tool calls in coding sessions', 'chat', { key: 'showCodeToolCalls', kw: ['tools', 'hide', 'coding', 'claude code', 'codex', 'commands', 'work rows', 'transcript', 'compact'] }),
   e('appearance.bot-names', 'Show Bot names', 'appearance', { key: 'showBotNames', kw: ['name', 'label', 'sidebar', 'rail', 'bot', 'icon', 'site', 'pinned'] }),
   e('appearance.accent', 'Accent', 'appearance', { key: 'accent', kw: ['color', 'highlight'] }),

@@ -188,6 +188,10 @@ export interface Settings {
   chatWidth: 'narrow' | 'default' | 'wide'
   /** Which side of the chat the ⌘I Stage sits on (the Bot rail stays at the window's left). */
   stageSide: 'right' | 'left'
+  /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
+  keepAwake: boolean
+  /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery. */
+  powerProfile: 'balanced' | 'battery'
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
   /** Chat message bubbles: auto = on unless Dev mode. */
@@ -196,6 +200,14 @@ export interface Settings {
   showBotToolCalls: boolean
   /** Work rows (commands, edits, subagents) in a Claude Code / Codex coding tab. Off hides them; messages, media, errors and approvals always show. */
   showCodeToolCalls: boolean
+  /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running (T3 "Hide successful"). */
+  toolCallFilter: 'all' | 'failures'
+  /** Composer send key: Enter; ⌘/Ctrl+Enter only once the text has a second line; or always ⌘/Ctrl+Enter. Shift+Enter is always a newline. */
+  sendShortcut: 'enter' | 'modMultiline' | 'mod'
+  /** Bot replies while they stream: wait for the whole reply, or show each finished paragraph or code block as it completes. */
+  responseStreaming: 'full' | 'paragraph'
+  /** A paste of 32 KiB or more becomes a text-file attachment (⌘/Ctrl+Shift+V pastes it inline). */
+  largePasteAttach: boolean
   /** Pre-split name of the two above (one switch for both surfaces); read as their fallback only. */
   showToolCalls?: boolean
   /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
@@ -480,10 +492,16 @@ export const DEFAULT_SETTINGS: Settings = {
   radius: 'default',
   chatWidth: 'default',
   stageSide: 'right',
+  keepAwake: true,
+  powerProfile: 'balanced',
   searchEngine: 'google',
   messageBubbles: 'on',
   showBotToolCalls: true,
   showCodeToolCalls: true,
+  toolCallFilter: 'all',
+  sendShortcut: 'enter',
+  responseStreaming: 'full',
+  largePasteAttach: true,
   showBotNames: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
@@ -2806,6 +2824,8 @@ export type CodeEvent = CodeEventBase &
     | { kind: 'status'; state: CodeSessionState }
     /** The agent deliberately sent the owner files (its `send_to_owner` tool): images, video, audio, PDFs and other files, with an optional caption (the agent's words, shown as text). */
     | { kind: 'media'; items: CodeMediaRef[]; caption?: string }
+    /** An MCP App view the session's own MCP server linked to a tool call (the HTML stays on the server; the tab fetches it by `ref`). */
+    | { kind: 'mcp_app'; ref: string; title: string; toolUseId: string }
     /** The server's own word on held owner messages (the ones logged as "(queued)"): `sent` = that many went to the model (one joined message), `dropped` = that many never will (the session ended; `stopped` = the owner pressed Stop, which keeps no offer to send again). The tab clears its queue from this, never from guessing. */
     | { kind: 'queue'; state: 'sent' | 'dropped' | 'withdrawn'; count: number; stopped?: true; /** `withdrawn`: the log position (seq) of the owner row the owner took back (Edit or Remove), which the tab drops. */ of?: number }
     | { kind: 'rewind'; /** Rewound to the end of this turn. */ to: number; /** The log position where that turn ended: rows after it, up to this event, are void. */ after: number }
