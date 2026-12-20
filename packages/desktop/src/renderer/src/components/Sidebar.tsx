@@ -286,14 +286,14 @@ export function Sidebar() {
     const last = glass ? mainPreview(threadsOf(a.id)) : null
     const hex = MATE_COLORS[mateFor(a.id, a.avatar, a.isMain).color]
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names ? a.name : undefined} row={{ name: a.name, preview: a.status === 'idle' ? (last?.text ?? a.role ?? '') : rowWords(st, a.status) ?? agentStatusLabel(a.status), time: railTime(last?.at ?? a.lastActiveAt, now) }} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}${entering.has(a.id) ? ' enter' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)} onFiles={(fs) => dropOn(a.id, fs)}>
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names ? a.name : undefined} row={{ name: a.name, preview: a.status === 'idle' ? (last?.text ?? a.role ?? '') : rowWords(st, a.status) ?? agentStatusLabel(a.status), time: railTime(last?.at ?? a.lastActiveAt, now) }} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}${entering.has(a.id) ? ' enter' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)} onFiles={(fs) => dropFiles(a.id, fs)}>
         <PluginPanels slot="rail-avatar" agentId={a.id} fallback={face(a)} />
         {bubble(railBubble(a, pending[a.id], (unread.has(a.id) || !!a.markedUnread) && !active), hex)}
       </Tile>
     )
   }
   /** Files dropped on a Bot or crew row: open its chat and hand the files to its composer. */
-  const dropOn = (id: string, files: File[]) => { stashDrop(id, files); setView('chat'); select(id); setTimeout(() => emit('attach-files', id), 60) }
+  const dropFiles = (id: string, files: File[]) => { stashDrop(id, files); setView('chat'); select(id); setTimeout(() => emit('attach-files', id), 60) }
   const siteCtx = (p: PinnedSite) => (e: React.MouseEvent) => { e.preventDefault(); setMenu({ kind: 'site', pin: p, x: e.clientX, y: e.clientY }) }
   const siteDrag = (p: PinnedSite): TileProps['drag'] => ({
     start: () => { setTimeout(() => setPinDrag(p.id)) },
@@ -335,7 +335,7 @@ export function Sidebar() {
     const active = view === 'chat' && selectedId === c.id
     return (
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
-        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} row={{ name: c.name, preview: `${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`, time: '' }} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)} onFiles={(fs) => dropOn(c.id, fs)}>
+        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} row={{ name: c.name, preview: `${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`, time: '' }} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)} onFiles={(fs) => dropFiles(c.id, fs)}>
           <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={glass ? 38 : RAIL_FOLDER_AV} /></span>
           {bubble(unread.has(c.id) && !active ? 'dot' : null, 'var(--accent)')} {/* --sec can be near the dark rail ground; the accent reads in both themes */}
         </Tile>
