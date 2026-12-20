@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { TurnRequest } from '../../claude.js'
-import { createCliClient, type CliDeps } from './client.js'
+import { createCliClient, resetPlanLimit, type CliDeps } from './client.js'
 
 export const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fakecli.mjs')
 export type Ev = Record<string, any>
@@ -23,6 +23,7 @@ export function rig(script: Record<string, unknown>, o: Partial<CliDeps> = {}) {
   const of = (ev: string) => log().filter((e) => e.ev === ev)
   const cleanup = () => {
     client.stopAll()
+    resetPlanLimit() // the plan-out time is module state; a limit test must not refuse the next test's reviews
     if (prev.s === undefined) delete process.env.FAKECLI_SCRIPT; else process.env.FAKECLI_SCRIPT = prev.s
     if (prev.o === undefined) delete process.env.FAKECLI_OUT; else process.env.FAKECLI_OUT = prev.o
     try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }) } catch { /* the fake may still be writing its log; the OS clears tmp */ }
