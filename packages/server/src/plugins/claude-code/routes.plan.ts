@@ -9,7 +9,7 @@ import { answerPlan } from './plan.js'
 import { sessions } from './store.js'
 
 const Plan = z.object({ decision: z.enum(['accept', 'reject']), approvalId: z.string().max(200).optional(), textHash: z.string().regex(/^[0-9a-f]{64}$/).optional(), plan: z.string().max(40_000).optional(), reason: z.string().max(1000).optional() })
-const Question = z.object({ entryId: z.string().min(1).max(200), answers: z.string().max(4000).optional(), dismiss: z.boolean().optional() }).refine((b) => b.dismiss || !!b.answers, { message: 'Nothing to answer' })
+const Question = z.object({ entryId: z.string().min(1).max(200), answers: z.string().max(12_000).optional(), dismiss: z.boolean().optional() }).refine((b) => b.dismiss || !!b.answers, { message: 'Nothing to answer' })
 
 /** The owner's answers to a proposed plan and to a waiting question. Owner-only (never a paired device): they decide what the agent does next. */
 export function planRoutes(app: Hono, ctx: Ctx): void {
