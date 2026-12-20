@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, type WebContents } from 'electron'
 import { authTitle } from '../shared/pageDialogs'
 import { isBotSession, isWebSession } from './web'
 import { activeDownloads } from './downloads'
+import { openExternalSafe } from './window'
 
 /**
  * What Chrome asks the owner that Electron answers silently: "Leave site?" for a page with unsaved changes, the HTTP Basic sign-in sheet, and "Quit with downloads running?".
@@ -19,6 +20,13 @@ export function installLeavePrompt(wc: WebContents, bot: boolean): void {
     const w = winOf(wc)
     if ((w ? dialog.showMessageBoxSync(w, o) : dialog.showMessageBoxSync(o)) === 0) e.preventDefault()
   })
+}
+
+/** A mailto: or tel: link an owner's page opened: asked about first (a page must not launch the mail app or dialer on its own), then handed to the OS. */
+export function confirmExternal(wc: WebContents, url: string): void {
+  const o = { type: 'question' as const, buttons: ['Open', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Open link?', message: url.startsWith('tel:') ? 'Call this number?' : 'Open your mail app?', detail: url.slice(0, 200) }
+  const w = winOf(wc)
+  void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).then((r) => { if (r.response === 0) openExternalSafe(url) })
 }
 
 /** Quit while a download is running: ask once. True means go ahead. Not asked on a signal (the process must end) or with nothing running. */
@@ -39,6 +47,16 @@ label{display:block;margin:8px 0 2px}input{width:100%;box-sizing:border-box;padd
 
 /** HTTP Basic/Digest and proxy sign-in on the owner's Browser tabs: a small modal sheet, nothing typed goes anywhere but the callback. Anything else keeps Electron's default (cancel). */
 export function installAuthPrompt(): void {
+  // Client-certificate pages: a Bot's session never presents one; the owner picks (or cancels) from the list.
+  app.on('select-client-certificate', (e, wc, _url, list, cb) => {
+    if (!wc || !isWebSession(wc.session)) return
+    e.preventDefault()
+    if (isBotSession(wc.session) || !list.length) return cb()
+    const shown = list.slice(0, 4)
+    const o = { type: 'question' as const, buttons: [...shown.map((c) => c.subjectName.slice(0, 60)), 'Cancel'], defaultId: shown.length, cancelId: shown.length, title: 'Select a certificate', message: 'This site asks for a certificate', detail: 'Choose the one to sign in with.' }
+    const w = winOf(wc)
+    void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).then((r) => { const c = shown[r.response]; if (c) cb(c); else cb() }, () => cb())
+  })
   app.on('login', (e, wc, details, info, cb) => {
     if (!wc || !isWebSession(wc.session) || isBotSession(wc.session)) return
     e.preventDefault()

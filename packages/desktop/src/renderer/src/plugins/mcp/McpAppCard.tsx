@@ -24,6 +24,7 @@ const context = (frame: HTMLElement | null, tool: string): HostContext => {
  */
 export function McpAppCard({ data }: WidgetProps) {
   const ref = String(data?.ref ?? '')
+  const base = typeof data?.base === 'string' ? data.base : '/api/apps/mcp/app' // a coding session serves its own views from its own routes
   const [doc, setDoc] = useState<AppDoc | null>(null)
   const [err, setErr] = useState('')
   const [height, setHeight] = useState(240)
@@ -35,11 +36,11 @@ export function McpAppCard({ data }: WidgetProps) {
 
   useEffect(() => {
     let dead = false
-    req<AppDoc>('GET', `/api/apps/mcp/app/${encodeURIComponent(ref)}`).then((d) => { if (!dead) setDoc(d) }, (e) => { if (!dead) setErr(errText(e)) })
+    req<AppDoc>('GET', `${base}/${encodeURIComponent(ref)}`).then((d) => { if (!dead) setDoc(d) }, (e) => { if (!dead) setErr(errText(e)) })
     return () => { dead = true }
-  }, [ref])
+  }, [ref, base])
 
-  const post = useCallback((path: string, body: unknown) => req<unknown>('POST', `/api/apps/mcp/app/${encodeURIComponent(ref)}/${path}`, body, undefined, false, LONG_TIMEOUT_MS), [ref])
+  const post = useCallback((path: string, body: unknown) => req<unknown>('POST', `${base}/${encodeURIComponent(ref)}/${path}`, body, undefined, false, LONG_TIMEOUT_MS), [ref, base])
 
   // One host per document. A second `load` means the frame navigated itself elsewhere: the bridge is dropped, never rebound.
   const onLoad = () => {
