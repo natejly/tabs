@@ -75,3 +75,20 @@ export function buildTree(paths: string[]): TreeNode[] {
 
 /** The Diff header's one line: "3 files · +10 −2". */
 export const diffSummary = (files: number, add: number, del: number): string => `${files} ${files === 1 ? 'file' : 'files'} · +${add} −${del}`
+
+/** Test and spec files, by the usual names: *.test.*, *.spec.*, *_test.*, test_*.py, and files under test(s)/__tests__/spec(s). */
+export const isTestFile = (path: string): boolean => /(^|\/)(__tests__|tests?|specs?)\//.test(path) || /(\.(test|spec)\.[^/]+|_test\.[^/]+|(^|\/)test_[^/]+\.py)$/.test(path)
+
+/** A short fingerprint of a patch (FNV-1a), so a "viewed" tick can tell when the file changed again. */
+export function patchHash(patch: string | undefined): string {
+  let h = 2166136261
+  const s = patch ?? ''
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) }
+  return `${s.length}:${(h >>> 0).toString(36)}`
+}
+
+/** Indexes of lines whose text holds `q` (case-insensitive). Empty query = none. */
+export const matchLines = (lines: { text: string }[], q: string): number[] => {
+  const n = q.toLowerCase()
+  return n ? lines.flatMap((l, i) => (l.text.toLowerCase().includes(n) ? [i] : [])) : []
+}
