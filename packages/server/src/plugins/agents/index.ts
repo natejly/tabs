@@ -52,7 +52,7 @@ const agents: PluginManifest = {
     // An ask_bot exchange's id is its task's: a restart ended the task, and its closing patch lived in the dead promise chain.
     for (const x of exchanges(ctx).list()) if (x.kind === 'ask' && x.status === 'thinking' && ctx.tasks.get(x.id)?.status !== 'running') patchExchange(ctx, x.id, { status: 'failed', note: 'The server restarted before it answered.', repliedAt: Date.now() })
     // Plugin ids are never reused. Not listed: chromectl (boathouse-browser's migrate turns it into that plugin) and deck (core/sections turns it into genui).
-    const gone = new Set(['cursor', 'codex', 'coding', 'opencode', 'cursor-engine', 'voice', 'botintro', 'profile', 'sections'])
+    const gone = new Set(['cursor', 'codex', 'coding', 'opencode', 'cursor-engine', 'botintro', 'profile', 'sections'])
     const mine = ctx.skills.get('coding')?.source
     if (mine === 'builtin') ctx.skills.remove('coding')
     const dropSkill = mine === 'builtin' || mine === undefined
