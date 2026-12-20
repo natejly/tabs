@@ -96,6 +96,19 @@ export class Transcript {
     return rows.map(row).reverse()
   }
 
+  /** Find in thread: ids and seqs of the owner and Bot messages of one session whose text contains `q` (case-insensitive), oldest first. ponytail: LIKE scan of the session, capped at 500 hits. */
+  find(agentId: string, sessionId: string, q: string): { entryId: string; seq: number }[] {
+    const needle = q.toLowerCase()
+    if (!needle.trim()) return []
+    const out: { entryId: string; seq: number }[] = []
+    for (const r of this.db.prepare("SELECT data FROM entries WHERE agent_id=? AND session_id=? AND kind IN ('user_message','assistant_text') ORDER BY seq").all(agentId, sessionId)) {
+      const e = row(r)
+      if ((e.body.kind === 'user_message' || e.body.kind === 'assistant_text') && e.body.text.toLowerCase().includes(needle)) out.push({ entryId: e.entryId, seq: e.seq })
+      if (out.length >= 500) break
+    }
+    return out
+  }
+
   /** Entries touched after `since`, oldest update first. Without agentId only the newest 200. ponytail: per-agent replay capped at 1000. `truncated`: older matches were dropped, so the caller must tell the client to refetch. */
   replay(since: number, agentId?: string): { entries: Entry[]; truncated: boolean } {
     const cap = agentId ? 1000 : 200
