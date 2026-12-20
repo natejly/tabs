@@ -9,7 +9,7 @@ export const EXTRA_LABELS: Record<string, string> = { areanext: 'Next area (side
 /** Where an extra chord applies unless the owner's rule says otherwise: F2 in a text field is the field's. */
 export const EXTRA_WHEN: Record<string, string> = { rename: '!typing' }
 /** Commands with no default key (T3 `chat.citeSelection`): they show in Settings > Keybindings as unbound until the owner picks a key. */
-export const UNBOUND_LABELS: Record<string, string> = { citeselection: 'Quote the selected reply text in the message box' }
+export const UNBOUND_LABELS: Record<string, string> = { citeselection: 'Quote the selected reply text in the message box', previousturn: 'Previous turn in the coding transcript (the rail beside it)', nextturn: 'Next turn in the coding transcript' }
 export const DEFAULT_CHORDS: Record<string, string> = { ...APP_CHORDS, ...EXTRA_CHORDS }
 /** Chords the Settings page lets the owner rebind: the numbered ranges (Bot 1-9, section 1-3) stay fixed. */
 export const REBINDABLE = [...Object.keys(DEFAULT_CHORDS).filter((id) => !/^(agent|section):\d$/.test(id)), ...Object.keys(UNBOUND_LABELS)]
@@ -75,7 +75,7 @@ export function effective(rules: readonly KeyRule[]): Record<string, Binding> {
 
 /** The chords main needs (id -> key): all bound commands, except keys that mean something inside a page (F2, Shift+F10, send-and-next). */
 export function chordsForMain(rules: readonly KeyRule[]): Record<string, string> {
-  return Object.fromEntries(Object.entries(effective(rules)).filter(([id]) => !['rename', 'contextmenu', 'sendnext', 'turnprev', 'turnnext', 'undo', 'citeselection'].includes(id)).map(([id, b]) => [id, b.key]))
+  return Object.fromEntries(Object.entries(effective(rules)).filter(([id]) => !['rename', 'contextmenu', 'sendnext', 'turnprev', 'turnnext', 'undo', 'citeselection', 'previousturn', 'nextturn'].includes(id)).map(([id, b]) => [id, b.key]))
 }
 
 /** Two bindings fight when they share a key and their contexts can both hold (either has no `when`, or they are equal). */
