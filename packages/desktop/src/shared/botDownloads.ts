@@ -12,6 +12,11 @@ export const addBotDownload = (list: readonly BotDownload[], e: BotDownload): Bo
 /** Why a download is refused before the owner is asked, or null. `total` is 0 when the size is unknown. */
 export const botDownloadRefusal = (total: number): string | null => (total > MAX_BOT_DOWNLOAD_BYTES ? 'larger than 1 GiB' : null)
 
+/** Counts what is really written: a download whose size was not advertised (or was understated) is cancelled the moment it passes the cap. */
+export const capBotDownload = (item: { on(ev: 'updated', cb: () => void): unknown; getReceivedBytes(): number; cancel(): void }): void => {
+  item.on('updated', () => { if (botDownloadRefusal(item.getReceivedBytes())) item.cancel() })
+}
+
 const size = (n: number): string => (n <= 0 ? t('size unknown') : n < 1024 ** 2 ? `${Math.max(1, Math.round(n / 1024))} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`)
 
 /** The owner's question: file name, the site that offers it, and how big. */
