@@ -9,7 +9,7 @@ import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { machineId } from './daemon'
 import { joinNodes, mintJoin, pairWithHome } from './pairing'
-import { enableServing, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
+import { enableServing, localComputers, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
 import * as tailscale from './tailscale'
 import { refreshDeviceToken } from './authRefresh'
 import { adoptRemoteToken, homeAnswers, readLocalToken, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
@@ -164,6 +164,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:localServing', () => servingStatus(localServing))
   handle('desktop:localServe', () => enableServing(localServing))
   handle('desktop:mintComputerCode', () => mintComputerCode(localServing))
+  handle('desktop:localComputers', () => localComputers(localServing))
   handle('desktop:joinNodes', (link) => joinNodes(String(link)))
   handle('desktop:machineId', () => machineId())
   // First-run permissions. Notifications can only be probed by showing one, so `notified` remembers that for this run.
@@ -204,7 +205,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     const l = pending
     if (!l) throw new Error('Start sign-in first')
     pending = null
-    if (typeof url !== 'string' || !url.startsWith('https://') || !openExternalSafe(url)) throw new Error('Unsupported URL')
+    if (typeof url !== 'string' || !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
     return l.result
   })
   const delivered = createDelivered({

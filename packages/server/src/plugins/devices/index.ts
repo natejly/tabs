@@ -217,7 +217,8 @@ function routes(app: Hono, ctx: Ctx): void {
     const id = deviceIdOf(p)
     if (!id) return c.json({ kind: 'owner' })
     const d = rows(ctx).get(id)
-    return c.json({ deviceId: id, label: d?.label ?? '', expiresAt: d ? expiryOf(d) : 0, ...(p?.kind === 'owner' ? { grant: 'owner' } : {}) }) // shape unchanged for a limited device
+    // `online` (computers only; a phone's shape is unchanged): whether its daemon is connected now, so `boathouse-daemon join` can confirm the pairing from the server's side.
+    return c.json({ deviceId: id, label: d?.label ?? '', expiresAt: d ? expiryOf(d) : 0, ...(d && d.platform !== 'ios' ? { online: ctx.bridge.isOnline(id) } : {}), ...(p?.kind === 'owner' ? { grant: 'owner' } : {}) })
   })
   // Rotates the caller's token. Same pre-gate spot as /me: a device manages only itself.
   app.post('/api/devices/me/refresh', (c) => {
@@ -253,6 +254,7 @@ function routes(app: Hono, ctx: Ctx): void {
         const row = rows(ctx).get(x)!
         rows(ctx).put({ ...row, revokedAt: Date.now() })
         ctx.bridge.revokeCredential(x)
+        if (!ctx.bridge.isHome(x)) ctx.bridge.machines.del(x) // a computer leaving (`boathouse-daemon remove`) leaves no offline ghost in the list
         closeSessions(ctx, x)
         ctx.audit.log('device_revoked', undefined, { deviceId: x, by: id, ...(x === id ? { self: true } : { cascadeFrom: id }) })
         if (rotatePhoneTopic(ctx, row)) reset = true

@@ -1,4 +1,5 @@
 import { UC_SAFETY_POLL_MS, type PermissionLevel, type RequestFrame, type ResponseFrame, type UcHelloRequest, type UcPollResponse } from '@boathouse/protocol'
+import { describeError } from './errors.js'
 
 export interface SseEvent { event: string; data: string }
 
@@ -56,6 +57,8 @@ export interface TransportOpts {
   onContact?: () => void
   /** Frames kept while the server is unreachable; past it the oldest streaming chunks go first. Default 5000. */
   maxQueued?: number
+  /** Connected (the server's `connected` event) or not, and why: feeds daemon-status.json. */
+  onStatus?: (s: { connected: true } | { connected: false; error: string }) => void
 }
 
 /** Short enough that a returning network is noticed within ~6 s even without a nudge. */
@@ -324,10 +327,12 @@ export function createTransport(o: TransportOpts) {
     let flush: ReturnType<typeof setTimeout> | undefined
     const report = () => { clearTimeout(flush); if (held) log(held); held = undefined }
     while (!o.signal.aborted) {
-      try { await watchOnce(() => { backoff = min; clearTimeout(flush); if (held) o.debug?.(held); held = undefined; log('connected') }) } catch (e) {
+      try { await watchOnce(() => { backoff = min; clearTimeout(flush); if (held) o.debug?.(held); held = undefined; log('connected'); o.onStatus?.({ connected: true }) }) } catch (e) {
         if (o.signal.aborted) break
         report() // an earlier stall that never reconnected keeps its normal line
-        const m = `disconnected: ${(e as Error).message}; retry in ~${backoff} ms`
+        const why = describeError(e) // "ECONNREFUSED", not fetch's bare "fetch failed"
+        if (!stalled) o.onStatus?.({ connected: false, error: why }) // a stall-abort reconnects at once: not worth a status flip
+        const m = `disconnected: ${why}; retry in ~${backoff} ms`
         if (stalled) { held = m; flush = setTimeout(report, o.stallQuietMs ?? 5000); flush.unref?.() } else log(m)
       }
       await sleep(jitter(backoff), o.signal, (w) => { wakeRun = w })
