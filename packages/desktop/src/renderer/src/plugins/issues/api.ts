@@ -1,7 +1,7 @@
 import type { CodeLinkedIssue } from '@boathouse/protocol'
 import { req } from '../../api'
 
-export type Tracker = 'github' | 'gitlab' | 'forgejo' | 'azure' | 'linear' | 'jira'
+export type Tracker = 'github' | 'gitlab' | 'forgejo' | 'azure' | 'linear' | 'jira' | 'gitcafe' | 'tanstack'
 export interface Actor { login: string; name?: string }
 export interface IssueState { category: 'open' | 'closed'; name: string; closeReason?: string }
 export interface Label { name: string; color?: string }

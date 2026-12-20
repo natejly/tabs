@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process'
+import { cliEnvFor } from '../sourcecontrol/tokens.js'
 import { promisify } from 'node:util'
 
 /** Test seam, like git.ts: the real `gh` is a fake script on PATH in tests. */
@@ -74,7 +75,8 @@ export function ghTokenSync(login: string): string | undefined {
 export async function gh(args: string[], cwd?: string, timeout = 15_000, login?: string | null): Promise<string> {
   if (!allowed(args)) throw new GhRefused(`gh ${args.join(' ')} is not allowed`.slice(0, 200))
   const token = login ? await ghToken(login) : undefined
-  return String((await env.execFile('gh', args, { ...(cwd ? { cwd } : {}), timeout, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1', ...(token ? { GH_TOKEN: token } : {}) } })).stdout)
+  const saved = login === null || token ? {} : await cliEnvFor('github') // a token saved in Settings (owner's switch on); the chosen login wins over it
+  return String((await env.execFile('gh', args, { ...(cwd ? { cwd } : {}), timeout, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1', ...saved, ...(token ? { GH_TOKEN: token } : {}) } })).stdout)
 }
 
 /** The gh logins that are signed in (GitHub.com): `gh auth status` prints "account NAME" lines. */
