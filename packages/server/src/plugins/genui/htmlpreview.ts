@@ -1,0 +1,83 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { S, str, type ToolDef } from '../../tools/types.js'
+import type { CdpEvent } from '../boathouse-browser/session.js'
+
+export const MAX_HTML = 25 * 1024 * 1024, MAX_SHOT_H = 4000, MAX_LINES = 20
+const WAIT_MS = 10_000
+
+/** Console and page errors from the CDP events of one tab, as short lines; repeats are folded and the list is capped. */
+export function consoleLines(events: CdpEvent[]): string[] {
+  const out = new Map<string, number>()
+  for (const e of events) {
+    const p = (e.params ?? {}) as { type?: string; args?: { value?: unknown; description?: string }[]; exceptionDetails?: { text?: string; exception?: { description?: string } }; entry?: { level?: string; text?: string; url?: string } }
+    let line = ''
+    if (e.method === 'Runtime.consoleAPICalled' && (p.type === 'error' || p.type === 'warning')) line = `${p.type}: ${(p.args ?? []).map((a) => String(a.value ?? a.description ?? '')).join(' ')}`
+    else if (e.method === 'Runtime.exceptionThrown') line = `exception: ${p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text ?? 'unknown'}`
+    else if (e.method === 'Log.entryAdded' && (p.entry?.level === 'error' || p.entry?.level === 'warning')) line = `${p.entry.level}: ${p.entry.text ?? ''}${p.entry.url ? ` (${p.entry.url})` : ''}`
+    line = line.replace(/\s+/g, ' ').trim().slice(0, 300)
+    if (line) out.set(line, (out.get(line) ?? 0) + 1)
+  }
+  return [...out].slice(0, MAX_LINES).map(([l, n]) => (n > 1 ? `${l} (x${n})` : l))
+}
+
+export interface Rendered { png: string; height: number; lines: string[] }
+
+/** Render the page in a throwaway headless Chromium (own temp profile, requests through the private-address guard) and look at it. */
+export async function renderHtml(html: string, o: { width: number; dark: boolean }): Promise<Rendered> {
+  // Loaded here, not at the top: the browser plugin imports the tool registry, so a static import is circular.
+  const [{ startGuardProxy }, { launcher }] = await Promise.all([import('../boathouse-browser/net.js'), import('../boathouse-browser/session.js')])
+  const dir = mkdtempSync(join(tmpdir(), 'html-preview-'))
+  const proxy = await startGuardProxy()
+  let l: Awaited<ReturnType<typeof launcher.launch>> | undefined
+  try {
+    l = await launcher.launch({ profile: dir, visible: false, proxyPort: proxy.port })
+    const events: CdpEvent[] = []
+    const { targetId } = await l.cdp.send('Target.createTarget', { url: 'about:blank' }) as { targetId: string }
+    const sid = ((await l.cdp.send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId: string }).sessionId
+    l.onEvent?.((e) => { if (e.sessionId === sid) events.push(e) })
+    const send = (m: string, p?: object) => l!.cdp.send(m, p, sid)
+    await Promise.all([send('Runtime.enable'), send('Log.enable'), send('Page.enable')])
+    await send('Emulation.setDeviceMetricsOverride', { width: o.width, height: 800, deviceScaleFactor: 1, mobile: false })
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: o.dark ? 'dark' : 'light' }] })
+    const { frameTree } = await send('Page.getFrameTree') as { frameTree: { frame: { id: string } } }
+    await Promise.race([
+      send('Page.setDocumentContent', { frameId: frameTree.frame.id, html }),
+      new Promise((_, no) => setTimeout(() => no(new Error('The page did not finish loading')), WAIT_MS)),
+    ])
+    // Settle: ready state, then a beat for scripts and images that draw late.
+    for (let i = 0; i < 20; i++) {
+      const r = await send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true }) as { result?: { value?: string } }
+      if (r.result?.value === 'complete') break
+      await new Promise((r) => setTimeout(r, 250))
+    }
+    await new Promise((r) => setTimeout(r, 400))
+    const h = await send('Runtime.evaluate', { expression: 'Math.ceil(Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0))', returnByValue: true }) as { result?: { value?: number } }
+    const height = Number(h.result?.value) || 0
+    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: o.width, height: Math.max(1, Math.min(height, MAX_SHOT_H)), scale: 1 } }) as { data: string }
+    return { png: shot.data, height, lines: consoleLines(events) }
+  } finally {
+    l?.close()
+    proxy.close()
+    try { rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
+  }
+}
+
+export const htmlPreviewTool: ToolDef = {
+  name: 'html_preview',
+  readOnly: true,
+  description: 'Check a self-contained HTML page (a chart, diagram or mockup) before you publish it: renders it in a headless browser and returns a PNG of it, its content height and any console errors. Fix what it shows, then publish with canvas_create. Network requests to private addresses are blocked.',
+  properties: { html: S('The full HTML document'), width: { type: 'number', description: 'Viewport width in px (320 to 1920, default 800)' }, theme: { type: 'string', enum: ['light', 'dark'], description: 'Colour scheme the page sees (default light)' } },
+  required: ['html'],
+  auditRedact: ['html'],
+  summary: (i) => `Preview HTML (${String(i.html ?? '').length} chars)`,
+  async run(i, c) {
+    const html = str(i.html, 'html')
+    if (Buffer.byteLength(html) > MAX_HTML) throw new Error(`The page is too large (max ${MAX_HTML / 1024 / 1024} MiB)`)
+    const width = Math.min(1920, Math.max(320, Math.round(Number(i.width) || 800)))
+    const r = await renderHtml(html, { width, dark: i.theme === 'dark' })
+    c.attach?.([{ mediaType: 'image/png', dataBase64: r.png }])
+    return `Rendered at ${width}px wide. Content height ${r.height}px${r.height > MAX_SHOT_H ? ` (the image shows the first ${MAX_SHOT_H}px)` : ''}.\n${r.lines.length ? `Console:\n${r.lines.map((l) => `- ${l}`).join('\n')}` : 'No console errors or warnings.'}`
+  },
+}
