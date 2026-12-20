@@ -23,6 +23,7 @@ struct ThisPhoneSettingsView: View {
     @AppStorage("owner-name") private var ownerName = ""
     @State private var confirmStop = false
     @State private var confirmUnpair = false
+    @AppStorage(AppState.liveActivityKey) private var liveActivity = false
 
     var body: some View {
         Form {
@@ -37,6 +38,10 @@ struct ThisPhoneSettingsView: View {
                 NavigationLink { DevicesView() } label: { Text("Devices") }
                 if let m = state.banner.message { Text(m).foregroundStyle(Theme.warn) } else { Text(state.isOwner ? "Connected · full control" : "Connected · limited access").foregroundStyle(Theme.ok) }
             }
+
+            Section {
+                Toggle("Live Activity", isOn: $liveActivity).onChange(of: liveActivity) { _, _ in state.publishActivity() }
+            } header: { Text("Lock screen") } footer: { Text("Unverified. Shows running Bots on the lock screen while Tabs is open. Widgets and the share sheet need a signed build with an App Group. This phone only.") }
 
             Section {
                 Button("Stop everything", role: .destructive) { confirmStop = true }
