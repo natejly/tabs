@@ -5,8 +5,10 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { env as gitEnv, NO_EXEC } from './git.js'
 import { env as ghEnv, ghProblem } from './gh.js'
+import { startClone } from './clonejobs.js'
 import { addRepo, isRepo } from './repos.js'
 import { config, repoOf, saveConfig } from './store.js'
+import { PROJECT_COLORS } from '@boathouse/protocol'
 import { childEnv } from './term.js'
 
 /** Add a project (docs/t3-parity.md P25): clone from a URL, create a new folder with a first commit, initialise git in a plain folder, publish to GitHub. Owner-only routes call these; each one ends in the same approved-folder record as "Choose a folder". */
@@ -45,17 +47,29 @@ const firstCommit = async (dir: string, readme?: string): Promise<void> => {
   await run(dir, [...IDENT, '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', readme ? 'Initial commit' : 'Initial commit (Tabs)'])
 }
 
-export async function cloneProject(ctx: Ctx, url: string, parent: string | undefined, safeDir: (p: string) => string | undefined) {
+/** Start a background clone; the caller polls /repos/clones. `name` is the folder under the projects root when host folders are off. */
+export function beginClone(ctx: Ctx, url: string, parent: string | undefined, safeDir: (p: string) => string | undefined) {
   const u = cloneUrl(url)
-  const dir = freeDir(parentDir(ctx, parent, safeDir), folderName(u))
-  try { await run(path.dirname(dir), ['-c', 'protocol.ext.allow=never', '-c', 'protocol.file.allow=never', 'clone', '--', u, dir], 600_000) } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); return fail('Clone failed', e) }
-  return addRepo(ctx, dir)
+  return startClone(ctx, u, parent, parentDir(ctx, parent, safeDir), folderName(u))
+}
+/** A clone the owner approved on a card (the Bot named a URL): waits for it, then answers like POST /repos. */
+export async function cloneProject(ctx: Ctx, url: string, parent: string | undefined, safeDir: (p: string) => string | undefined) {
+  const r = await beginClone(ctx, url, parent, safeDir).done
+  if (r.phase !== 'done') throw new HttpError(400, r.error ?? 'Clone cancelled')
+  return { cfg: config(ctx), repo: config(ctx).repos.find((x) => x.id === r.repoId)! }
 }
 
-export async function createProject(ctx: Ctx, name: string, parent: string | undefined, safeDir: (p: string) => string | undefined) {
+/** A new git folder with README and first commit on main, a colour and icon from its name, and optionally a GitHub repo (private or public) pushed from it. */
+export async function createProject(ctx: Ctx, name: string, parent: string | undefined, safeDir: (p: string) => string | undefined, remote?: 'private' | 'public') {
+  if (remote) { const bad = await ghProblem(); if (bad) throw new HttpError(409, `${bad}. Sign in with gh to create the repository.`) } // before any folder exists
   const dir = freeDir(parentDir(ctx, parent, safeDir), folderName(name))
   try { fs.mkdirSync(dir); await firstCommit(dir, path.basename(dir)) } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); return fail('Could not create the project', e) }
-  return addRepo(ctx, dir, name.trim().slice(0, 80))
+  const added = await addRepo(ctx, dir, name.trim().slice(0, 80))
+  const color = PROJECT_COLORS[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % PROJECT_COLORS.length]
+  const cfg = config(ctx)
+  saveConfig(ctx, { ...cfg, repos: cfg.repos.map((x) => (x.id === added.repo.id ? { ...x, color, icon: 'code' } : x)) })
+  if (remote) await publishProject(ctx, added.repo.id, remote)
+  return { cfg: config(ctx), repo: config(ctx).repos.find((x) => x.id === added.repo.id)! }
 }
 
 /** A plain folder becomes a git repo with one empty commit (never `add -A`: it may hold secrets), and its record switches to git. */
@@ -80,4 +94,14 @@ export async function publishProject(ctx: Ctx, id: string, visibility: 'private'
     const out = await ghEnv.execFile('gh', ['repo', 'create', name, `--${visibility}`, '--source', '.', '--remote', 'origin', '--push'], { cwd: r.path, timeout: 120_000, maxBuffer: 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } })
     return { ok: true as const, output: String(out.stdout).trim().slice(0, 500) }
   } catch (e) { return fail('Publish failed', e) }
+}
+
+/** The signed-in gh account's repositories, for the clone picker (T3 "connected source-control provider"). Empty when gh is missing or signed out. */
+export async function githubRepos(): Promise<{ name: string; description: string; private: boolean }[]> {
+  if (await ghProblem()) return []
+  try {
+    const out = await ghEnv.execFile('gh', ['repo', 'list', '--limit', '100', '--json', 'nameWithOwner,description,isPrivate'], { timeout: 30_000, maxBuffer: 2 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } })
+    const rows = JSON.parse(String(out.stdout)) as { nameWithOwner?: unknown; description?: unknown; isPrivate?: unknown }[]
+    return rows.filter((r) => typeof r.nameWithOwner === 'string' && /^[\w.-]+\/[\w.-]+$/.test(r.nameWithOwner)).map((r) => ({ name: r.nameWithOwner as string, description: typeof r.description === 'string' ? r.description.slice(0, 120) : '', private: r.isPrivate === true }))
+  } catch { return [] }
 }

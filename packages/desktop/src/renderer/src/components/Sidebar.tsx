@@ -28,6 +28,7 @@ import { DuoIcon, Icon } from './icons'
 import { NewCrew } from './NewCrew'
 import { PluginPanels } from './PluginSurfaces'
 import { appKey } from '../lib/inEditor'
+import { sidebarFolderDrop } from '../lib/sidebarFolderDrop'
 import { movePin, pinItemId, pinLabel, removePin, renamePin, siteHue, titleCount, usePinnedSites, type PinnedSite } from '../lib/pinnedSites'
 import { askPinned, openPinned, pinTab, sendPinned, strayPinTab } from '../lib/pinnedActions'
 import { lastBotId, unloadSite, useWorkspaceState } from '../lib/pinnedWorkspace'
@@ -477,7 +478,7 @@ export function Sidebar() {
   )
   const shownPins = model.pinned.length > 0 || !!dragId
   return (
-    <nav className="rail" aria-label="Main" style={glass ? undefined : { width: RAIL_MIN }}>
+    <nav className="rail" aria-label="Main" style={glass ? undefined : { width: RAIL_MIN }} {...sidebarFolderDrop({ botId: selectedId ?? agents[0]?.id, open: (b) => { select(b); navigate('chat') }, say })}>
       {glass && (
         <div className="rail-glass-head">
           <button className="g-round lg rail-new" aria-label="New Bot" title="New Bot" onClick={() => setEditor({})}><Icon name="plus" size={16} /></button>

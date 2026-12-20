@@ -5,6 +5,7 @@ import { procEnv } from './procs.js'
 import { liveRec } from './runner.js'
 import { shellKill, shellsAll } from './shell.js'
 import { env as clock, sessions, type Rec } from './store.js'
+import { hiddenSessionIds } from './tagfilter.js'
 export { autoSettleDue, wake, type SettleRules } from './lifestate.js'
 
 /** The session list's lifecycle states the owner sets besides pin and settle (flags.ts): snooze, archive, and "never auto-settle". Each mutates the live record when there is one, so the runner's next save keeps it. */
@@ -61,7 +62,8 @@ export function closeIdleShells(ctx: Ctx, sessionId: string): number {
 
 /** One page of Settled (newest settled first, or by creation), for the Sessions list's "Show more". Archived ones are not in it. */
 export function settledPage(ctx: Ctx, o: { offset: number; limit: number; sort: 'updated' | 'created' }, view: (s: Rec) => CodeSession): { rows: CodeSession[]; total: number } {
-  const all = sessions(ctx).list().filter((s) => s.settledAt && !s.archivedAt)
+  const hidden = hiddenSessionIds(ctx)
+  const all = sessions(ctx).list().filter((s) => s.settledAt && !s.archivedAt && !hidden.has(s.id))
   const key = (s: Rec): number => (o.sort === 'created' ? s.createdAt : s.settledAt!)
   all.sort((a, b) => key(b) - key(a))
   return { rows: all.slice(o.offset, o.offset + o.limit).map(view), total: all.length }
