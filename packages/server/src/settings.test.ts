@@ -45,6 +45,18 @@ test('an unknown timezone is rejected and the old zone is kept; "" still follows
   cleanup()
 })
 
+test('custom themes: stored whole, selectable by id, and refused when a colour or the css is bad', () => {
+  const { ctx, cleanup } = mk()
+  const c = { id: 'custom-sea', label: 'Sea', base: 'dark' as const, t: { bg: '#102030' }, css: 'a{color:red}' }
+  const out = ctx.settings.put({ customThemes: [c], theme: 'custom-sea', themeDark: 'custom-sea' }, 'owner')
+  assert.equal(out.customThemes[0].label, 'Sea')
+  assert.equal(out.theme, 'custom-sea')
+  assert.throws(() => ctx.settings.put({ customThemes: [{ ...c, t: { bg: 'red' } }] }, 'owner'))
+  assert.throws(() => ctx.settings.put({ customThemes: [{ ...c, css: '@import "x.css";' }] }, 'owner'), /@import/)
+  assert.throws(() => ctx.settings.put({ customThemes: [{ ...c, id: 'dark' }] }, 'owner'))
+  cleanup()
+})
+
 test('theme: every theme and system are accepted; the light and dark pair must have the right base', () => {
   const { ctx, cleanup } = mk()
   assert.deepEqual(THEME_IDS.slice(0, 3), ['dark', 'light', 'midnight'])

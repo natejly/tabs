@@ -4,7 +4,7 @@ import { EnvPicker } from '../EnvPicker'
 import { useCodeMachines } from '../useCodeMachines'
 import { CODE_ENGINE_ATTACH, CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeGoal, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { errText } from '../../../api'
+import { api, errText } from '../../../api'
 import { RunCtx } from '../../../components/Markdown'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { useApp } from '../../../context'
@@ -111,6 +111,13 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [tick, setTick] = useState(0)
   const root = useRef<HTMLDivElement>(null)
   const front = shownIds(useStage()).includes(tab.id)
+  useEffect(() => { // a visible session renews its background-work lease (45 s), so Battery saver still fetches for what is on screen
+    if (!front) return
+    const renew = () => { if (!document.hidden) void api.healthLease([id]).catch(() => {}) }
+    renew()
+    const t = setInterval(renew, 30_000)
+    return () => clearInterval(t)
+  }, [front, id])
   const s = run.data
   const filesHere = useFilesHere(s?.machineId)
   const askId = s?.waiting?.kind === 'approval' ? s.waiting.approvalId : undefined

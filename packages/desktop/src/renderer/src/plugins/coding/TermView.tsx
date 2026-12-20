@@ -26,7 +26,7 @@ export interface TermHandle {
 }
 
 type Line = { translateToString(trim?: boolean): string; isWrapped: boolean }
-type Xterm = { select(col: number, row: number, len: number): void; clearSelection(): void; selectAll(): void; scrollToBottom(): void; getSelectionPosition(): { start: { y: number }; end: { y: number } } | undefined; paste(s: string): void; input(d: string, user?: boolean): void; clear(): void; registerLinkProvider(p: { provideLinks(y: number, cb: (l: unknown[] | undefined) => void): void }): unknown; dispose(): void; reset(): void; write(data: string, cb?: () => void): void; scrollToLine(y: number): void; focus(): void; cols: number; rows: number; options: { disableStdin?: boolean; convertEol?: boolean; theme?: object; fontSize?: number; screenReaderMode?: boolean }; unicode: { activeVersion: string }; hasSelection(): boolean; getSelection(): string; attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean): void; onData(fn: (d: string) => void): unknown; loadAddon(a: unknown): void; buffer: { active: { viewportY: number; baseY: number; length: number; type: string; getLine(i: number): Line | undefined } } }
+type Xterm = { select(col: number, row: number, len: number): void; clearSelection(): void; selectAll(): void; scrollToBottom(): void; getSelectionPosition(): { start: { y: number }; end: { y: number } } | undefined; paste(s: string): void; input(d: string, user?: boolean): void; clear(): void; registerLinkProvider(p: { provideLinks(y: number, cb: (l: unknown[] | undefined) => void): void }): unknown; dispose(): void; reset(): void; write(data: string, cb?: () => void): void; scrollToLine(y: number): void; focus(): void; cols: number; rows: number; options: { disableStdin?: boolean; convertEol?: boolean; theme?: object; fontSize?: number; screenReaderMode?: boolean }; unicode: { activeVersion: string }; resize(cols: number, rows: number): void; hasSelection(): boolean; getSelection(): string; attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean): void; onData(fn: (d: string) => void): unknown; loadAddon(a: unknown): void; buffer: { active: { viewportY: number; baseY: number; length: number; type: string; getLine(i: number): Line | undefined } } }
 
 /**
  * xterm over the session's pty: the websocket when `open` gives one, else the polled scrollback (`load`).
@@ -74,6 +74,8 @@ export function TermView({ load, open, onData, onResize, surface, fontSize, scre
     let reset = false
     let writing = false
     let catchup = true // polling: the first pages (and any after a reset) are history; later ones are live
+    let answers = true // several windows on one shell: only one answers its queries (the server says which)
+    let watching = false // the server made this a read-only view
     let replaying = 0 // writes of history in flight: xterm's answers to the old queries in it are dropped, not sent to the live shell
     const pump = () => {
       if (dead || !term || writing) return
@@ -197,7 +199,7 @@ export function TermView({ load, open, onData, onResize, surface, fontSize, scre
         clearFind: () => { cur = -1; matches = []; t.clearSelection() },
       })
       t.onData((d) => {
-        if (!dataRef.current || (replaying && isTermReport(d))) return
+        if (!dataRef.current || watching || ((replaying || !answers) && isTermReport(d))) return
         if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'in', d }))
         else dataRef.current(d)
       })
@@ -228,9 +230,11 @@ export function TermView({ load, open, onData, onResize, surface, fontSize, scre
       if (!sock) return poll()
       ws = sock
       ws.onmessage = (ev) => {
-        let m: { t?: string; d?: string; pty?: boolean; replay?: boolean }
+        let m: { t?: string; d?: string; pty?: boolean; replay?: boolean; readOnly?: boolean; on?: boolean; cols?: number; rows?: number }
         try { m = JSON.parse(String(ev.data)) } catch { return }
-        if (m.t === 'hello') term!.options.convertEol = !m.pty
+        if (m.t === 'hello') { term!.options.convertEol = !m.pty; if (m.readOnly) { watching = true; term!.options.disableStdin = true } }
+        else if (m.t === 'answers') answers = !!m.on
+        else if (m.t === 'size' && m.cols && m.rows) { size = `${m.cols}x${m.rows}`; term!.resize(m.cols, m.rows) } // the grid every window of this shell can show
         else if (m.t === 'out' && m.d && m.replay) { replaying++; term!.write(m.d, () => { replaying-- }) }
         else if (m.t === 'out' && m.d) term!.write(m.d)
       }
