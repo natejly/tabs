@@ -97,7 +97,7 @@ function CopyPrompt({ text, at }: { text: string; at?: number }) {
 function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
   if (state === 'sent') return <>{t('Sent again')}</>
-  return <>Not delivered · <Button size="sm" variant="ghost" className="ct-resend" data-testid="ct-resend" disabled={state === 'sending'} onClick={() => { setState('sending'); tabApi.send(sessionId, text, false).then(() => setState('sent'), () => setState('idle')) }}>{t('Send again')}</Button></>
+  return <>{t('Not delivered')} · <Button size="sm" variant="ghost" className="ct-resend" data-testid="ct-resend" disabled={state === 'sending'} onClick={() => { setState('sending'); tabApi.send(sessionId, text, false).then(() => setState('sent'), () => setState('idle')) }}>{t('Send again')}</Button></>
 }
 /** Items to markup: messages as before, work as lines, groups, the live row, folds and subagent cards. */
 export function Rows(p: RowsProps) {

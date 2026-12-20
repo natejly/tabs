@@ -53,7 +53,7 @@ function AudioPlayer({ url, blob, path, onSave }: { url: string; blob?: Blob; pa
     }).catch(() => live && setBad(true))
     return () => { live = false }
   }, [blob])
-  if (bad) return <div className="fv-media"><p className="hint" data-testid="files-audio-bad">No preview for this audio. {onSave && <Button size="sm" variant="ghost" onClick={onSave}>{tl('Save')}</Button>}</p></div>
+  if (bad) return <div className="fv-media"><p className="hint" data-testid="files-audio-bad">{tl('No preview for this audio.')} {onSave && <Button size="sm" variant="ghost" onClick={onSave}>{tl('Save')}</Button>}</p></div>
   const seek = (to: number) => { if (a.current && dur) a.current.currentTime = Math.max(0, Math.min(dur, to)) }
   const toggle = () => { const el = a.current; if (el) void (el.paused ? el.play() : Promise.resolve(el.pause())).catch(() => {}) }
   const at = (e: React.PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * dur) }
@@ -334,13 +334,13 @@ export function LargeText({ sessionId, path, size, lang, onSave, remote }: { ses
   return (
     <>
       {err && <div className="fv-note"><Banner kind="error">{err}</Banner></div>}
-      <p className="hint fv-note" data-testid="files-large">Large file: {go ? `showing ${(loaded / 1024 / 1024).toFixed(1)} MB of ${(size / 1024 / 1024).toFixed(1)} MB (${rows.toLocaleString()} lines). Read only.` : `${(size / 1024 / 1024).toFixed(1)} MB on another computer. It is sent only if you ask.`}{' '}
+      <p className="hint fv-note" data-testid="files-large">{tl('Large file:')} {go ? tl('showing {loaded} MB of {size} MB ({rows} lines). Read only.', { loaded: (loaded / 1024 / 1024).toFixed(1), size: (size / 1024 / 1024).toFixed(1), rows: rows.toLocaleString() }) : tl('{size} MB on another computer. It is sent only if you ask.', { size: (size / 1024 / 1024).toFixed(1) })}{' '}
         {!go && <Button size="sm" variant="ghost" data-testid="files-load-anyway" onClick={() => setGo(true)}>{tl('Load anyway')}</Button>}
         {go && !done && <Button size="sm" variant="ghost" onClick={() => next !== null && void more(next)}>{tl('Load more')}</Button>}
         {go && blocks.length > 0 && <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(blocks.map((b) => b.text).join('')).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? tl('Copied') : tl('Copy loaded text')}</Button>}
         <Button size="sm" variant="ghost" data-testid="files-save-large" onClick={onSave}>{tl('Save')}</Button>
-        {go && done && (size > CAP || rows >= MAX_ROWS) && ' Stopped at the viewer\'s limit; Save has the whole file.'}
-        {loaded > HL_CAP && ' Highlighting is off past 64 MB.'}</p>
+        {go && done && (size > CAP || rows >= MAX_ROWS) && ` ${tl("Stopped at the viewer's limit; Save has the whole file.")}`}
+        {loaded > HL_CAP && ` ${tl('Highlighting is off past 64 MB.')}`}</p>
       {go && (
         <div className="fr-code fr-large" ref={scroller} data-testid="files-code" tabIndex={0}>
           {blocks.map((b) => <LargeBlock key={b.start} b={b} lang={loaded > HL_CAP ? '' : lang} root={scroller} />)}

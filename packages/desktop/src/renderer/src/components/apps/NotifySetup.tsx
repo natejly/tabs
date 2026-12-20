@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { rich } from '../../lib/i18nRich'
 import { api, errText, type NotifyView } from '../../api'
 import { ErrorBanner } from '../../pages/common'
 import { askConfirm, Field, Button } from '../../ui'
@@ -53,7 +54,7 @@ export function NotifySetup({ onChanged, setting, lead }: { onChanged(): void; s
                   <span className="row"><Button onClick={() => void navigator.clipboard.writeText(fresh.topic)} size="sm">{t('Copy topic')}</Button></span>
                 </div>
               )}
-              <span className="hint">Topic <span className="mono">{cfg.topic}</span> on <span className="mono">{cfg.server}</span></span>
+              <span className="hint">{rich('Topic <a>{topic}</a> on <b>{server}</b>', { a: (c) => <span className="mono">{c}</span>, b: (c) => <span className="mono">{c}</span> }, { topic: cfg.topic, server: cfg.server })}</span>
             </>
           )}
           <details>

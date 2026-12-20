@@ -1,4 +1,5 @@
 import { SecretSourceInput } from '../secrets/SecretSourceInput'
+import { rich } from '../../lib/i18nRich'
 import { CODE_ENGINE_LABELS, LAUNCH_ARGS_MAX, LAUNCH_ENV_MAX, type EngineLaunch, type LaunchEngine, type LaunchEnvVar } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
@@ -36,7 +37,7 @@ export function LaunchEditor({ engine, profile }: { engine: LaunchEngine; profil
   const label = profile === 'default' ? `${CODE_ENGINE_LABELS[engine]}` : 'this account'
   return (
     <div className="stack gap-2" role="group" aria-label={`Environment and launch for ${label}`} data-setting={`models.launch.${engine}.${profile}`}>
-      <p className="hint">{profile === 'default' ? `Every ${CODE_ENGINE_LABELS[engine]} session gets these variables.` : 'Added on top of the engine\'s own variables, and its arguments replace the engine\'s.'} A value can be <span className="mono">{'{{vault:name}}'}</span> to read a Vault secret, or read from a 1Password account added under Safety. Sensitive values are stored sealed and never shown again.</p>
+      <p className="hint">{profile === 'default' ? t('Every {engine} session gets these variables.', { engine: CODE_ENGINE_LABELS[engine] }) : t("Added on top of the engine's own variables, and its arguments replace the engine's.")} {rich('A value can be <m>{{vault:name}}</m> to read a Vault secret, or read from a 1Password account added under Safety. Sensitive values are stored sealed and never shown again.', { m: (c) => <span className="mono">{c}</span> })}</p>
       {env.map((v, i) => (
         <div className="row gap" key={i}>
           <input type="text" className="mono" aria-label={t('Variable name')} placeholder={t('NAME')} maxLength={64} value={v.key} onChange={(e) => set(i, { key: e.target.value })} />

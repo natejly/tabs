@@ -185,7 +185,7 @@ export function OpenBox() {
           {!empty && !model.results.length && <li className="palette-none" role="presentation">{fileMode ? t('No files.') : t('Nothing matches.')}</li>}
         </ul>
         <div className="omni-foot">
-          <span><kbd className="kbd">↵</kbd> open</span><span><kbd className="kbd">⇧↵</kbd> beside</span><span><kbd className="kbd">⌥↵</kbd> background</span><span className="hint"><kbd className="kbd">&gt;</kbd> for commands</span>
+          <span><kbd className="kbd">↵</kbd> {t('open')}</span><span><kbd className="kbd">⇧↵</kbd> {t('beside')}</span><span><kbd className="kbd">⌥↵</kbd> {t('background')}</span><span className="hint"><kbd className="kbd">&gt;</kbd> {t('for commands')}</span>
         </div>
       </div>
     </div>

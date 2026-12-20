@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { rich } from '../lib/i18nRich'
 import { api, errText } from '../api'
 import { Button } from '../ui'
 import { ExtLink } from './ExtLink'
@@ -15,7 +16,7 @@ export function ChatGptPaste({ url, onDone, onCancel }: { url: string; onDone():
   }
   return (
     <div className="stack">
-      <p className="hint">The server has no browser. <ExtLink href={url}>{t('Open the ChatGPT sign-in page')}</ExtLink>, sign in, then copy the address the browser ends on (the page itself will not load) and paste it here.</p>
+      <p className="hint">{rich('The server has no browser. <a>Open the ChatGPT sign-in page</a>, sign in, then copy the address the browser ends on (the page itself will not load) and paste it here.', { a: (c) => <ExtLink href={url}>{c}</ExtLink> })}</p>
       <form className="row gap" onSubmit={(e) => { e.preventDefault(); void send() }}>
         <input type="text" autoComplete="off" aria-label={t('Address after sign-in')} placeholder={t('http://127.0.0.1:…/auth/callback?code=…')} value={text} onChange={(e) => setText(e.target.value)} />
         <Button type="submit" disabled={busy || !text.trim()} loading={busy} size="sm">{t('Finish')}</Button>

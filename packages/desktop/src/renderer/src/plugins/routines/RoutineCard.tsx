@@ -79,7 +79,7 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
           : <span className="routine-title item-title truncate" title={r.name}>{r.name}</span>}
         {r.state !== 'done' && <span><Switch checked={r.state === 'active'} label={`${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`} onChange={onToggle} /></span>}
       </div>
-      {runningNow && <div className="routine-running row gap" role="status"><Spinner label={t('Running')} /> Running…</div>}
+      {runningNow && <div className="routine-running row gap" role="status"><Spinner label={t('Running')} /> {t('Running…')}</div>}
       {devMode ? (
         <>
           <div className="hint truncate">{routineSubtitle(r)}{agentName ? ` · ${agentName}` : ''}</div>

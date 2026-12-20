@@ -64,7 +64,7 @@ export function RecentSwitcher() {
             )
           })}
         </ul>
-        <div className="omni-foot"><span><kbd className="kbd">⇥</kbd> next</span><span><kbd className="kbd">esc</kbd> cancel</span><span>{t('release to open')}</span></div>
+        <div className="omni-foot"><span><kbd className="kbd">⇥</kbd> {t('next')}</span><span><kbd className="kbd">esc</kbd> {t('cancel')}</span><span>{t('release to open')}</span></div>
       </div>
     </div>
   )

@@ -1,4 +1,5 @@
 import type { RecommendedHow } from '@boathouse/protocol'
+import { rich } from '../../lib/i18nRich'
 import { useEffect, useState } from 'react'
 import { api, errText, type McpFolder, type McpLocalReview } from '../../api'
 import { mcpUrlError, runOAuth } from '../../lib/apps'
@@ -107,7 +108,7 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
           <Segmented<Kind> label={t('Kind of server')} value={kind} onChange={setKind} options={[{ value: 'url', label: t('Web address') }, { value: 'local', label: t('Local command') }]} />
           <details>
             <summary>{t('Paste a server block')}</summary>
-            <p className="hint">The <span className="mono">{t('mcpServers')}</span> JSON from Claude Desktop, Cursor or a <span className="mono">{t('.mcp.json')}</span> file. It only fills the form below; nothing starts until you press Connect.</p>
+            <p className="hint">{rich('The <m>mcpServers</m> JSON from Claude Desktop, Cursor or a <n>.mcp.json</n> file. It only fills the form below; nothing starts until you press Connect.', { m: (c) => <span className="mono">{c}</span>, n: (c) => <span className="mono">{c}</span> })}</p>
             <textarea className="textarea mono" aria-label={t('Server block')} rows={5} value={paste} placeholder={t('{ "mcpServers": { "name": { "command": "npx", "args": ["-y", "some-server"] } } }')} onChange={(e) => setPaste(e.target.value)} />
             <div className="row gap"><Button type="button" disabled={!paste.trim()} onClick={parse} size="sm">{t('Fill the form')}</Button></div>
             {pasted.length > 1 && (
@@ -176,14 +177,14 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
             <Checkbox disabled={locked} className="row gap" checked={unsandboxed} onChange={(v) => setUnsandboxed(v)} label={t('Run without sandbox on this Mac')} />
             {unsandboxed && <Banner kind="warn">{t('This program will run on your Mac with your user\'s access.')}</Banner>}
           </section>
-          {command.trim() && <p className="hint">It will run: <span className="mono pre-wrap">{[command.trim(), ...args].join(' ')}</span></p>}
+          {command.trim() && <p className="hint">{t('It will run:')} <span className="mono pre-wrap">{[command.trim(), ...args].join(' ')}</span></p>}
           {!locked && <p className="hint">{t('Connect starts the program once to see which tools it offers. Nothing is saved until you press Add.')}</p>}
         </>
       )}
       {review && <Tools tools={review.tools} />}
       {local && (
         <>
-          <p className="hint">Exact command: <span className="mono pre-wrap">{local.commandLine}</span></p>
+          <p className="hint">{t('Exact command:')} <span className="mono pre-wrap">{local.commandLine}</span></p>
           {!local.sandboxed && <Banner kind="warn">{t('This program will run on your Mac with your user\'s access. It will be labelled "Not sandboxed".')}</Banner>}
           <Tools tools={local.tools} />
         </>

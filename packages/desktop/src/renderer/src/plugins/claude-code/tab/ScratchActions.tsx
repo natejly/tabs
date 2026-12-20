@@ -1,4 +1,5 @@
 import type { CodeSession } from '@boathouse/protocol'
+import { rich } from '../../../lib/i18nRich'
 import { useState } from 'react'
 import { useApp } from '../../../context'
 import { Button, Dialog } from '../../../ui'
@@ -31,13 +32,13 @@ export function TurnIntoProjectDialog({ s, name: given, onClose, onDone }: { s: 
     <Dialog title={t('Turn into project')} size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" loading={busy} disabled={!parent || bad || s.live} onClick={() => void go()}>{t('Move to project')}</Button></>}>
       <div className="gx-body">
         {folder.dialog}
-        <p className="gx-lead">Moves this scratch folder, with its git history, into a folder you choose and adds it to your approved repos. The session carries on there, as a task branch off <strong>{t('main')}</strong>.</p>
+        <p className="gx-lead">{rich('Moves this scratch folder, with its git history, into a folder you choose and adds it to your approved repos. The session carries on there, as a task branch off <b>main</b>.', { b: (c) => <strong>{c}</strong> })}</p>
         {s.live && <p className="gx-warn" role="alert">{t('The session is still running. Stop it first: its folder moves.')}</p>}
         <span className="gx-label">{t('Put it in')}</span>
         <div className="gx-pick"><span className="gx-path truncate" title={parent ?? undefined}>{parent ?? t('No folder chosen')}</span><Button size="sm" onClick={() => void pick()}>{t('Choose folder…')}</Button></div>
         <label className="gx-label" htmlFor="gx-pname">{t('Project folder name')}</label>
         <input id="gx-pname" className="gx-field" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-        {parent && !bad && <p className="gx-hint">It will be created at <span className="gx-path">{join(parent, clean)}</span>. Tabs's buttons never push; an agent's own push asks you.</p>}
+        {parent && !bad && <p className="gx-hint">{rich("It will be created at <p>{path}</p>. Tabs's buttons never push; an agent's own push asks you.", { p: (c) => <span className="gx-path">{c}</span> }, { path: join(parent, clean) })}</p>}
         {err && <p className="gx-err" role="alert">{err}</p>}
       </div>
     </Dialog>
@@ -53,7 +54,7 @@ export function DeleteScratchDialog({ s, onClose, onDone }: { s: Pick<CodeSessio
   return (
     <Dialog title={t('Delete scratch folder')} size="sm" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="danger" loading={busy} disabled={s.live} onClick={() => void go()}>{t('Delete folder')}</Button></>}>
       <div className="gx-body">
-        <p className="gx-lead">This deletes the scratch folder of <strong>{s.title}</strong> and everything in it, and removes the session. It cannot be undone. Turn it into a project first to keep the work.</p>
+        <p className="gx-lead">{rich('This deletes the scratch folder of <b>{title}</b> and everything in it, and removes the session. It cannot be undone. Turn it into a project first to keep the work.', { b: (c) => <strong>{c}</strong> }, { title: s.title })}</p>
         {s.live && <p className="gx-warn" role="alert">{t('The session is still running. Stop it first.')}</p>}
         {err && <p className="gx-err" role="alert">{err}</p>}
       </div>

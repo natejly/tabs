@@ -1639,7 +1639,7 @@ export type EntryBody =
   /** One centered chat line for something the agent just did. Never an assistant message. */
   | { kind: 'event_line'; text: string; /** Opens Settings or the side panel. Absent when nothing is left to open. */ open?: { kind: 'routine' | 'todo' | 'memory' | 'subagent' | 'code'; id?: string }; /** Collapsed sub-items shown when the user expands via chevron. */ items?: string[] }
   /** `fresh`: Start fresh marker. The Bot's model context begins after it; the history above stays visible. */
-  | { kind: 'notice'; text: string; fresh?: true }
+  | { kind: 'notice'; text: string; /** The text as a translatable message (display.ts Msg); clients show it in their language and fall back to `text`. */ msg?: import('./display.js').Msg; fresh?: true }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
   /** `pause`: the owner asked to pause at the next step boundary ('next'), or the run is holding there ('held'). Absent: running as normal. */
   | { kind: 'plan'; todos: PlanItem[]; /** The owner pressed Stop while steps were open. */ stopped?: boolean; pause?: 'next' | 'held'; /** The owner asked the Bot to replan: `asking` while it works, `proposed` when `todos` is its proposal and `base` the plan to fall back to. */ replan?: { status: 'asking' | 'proposed'; base?: PlanItem[]; ask?: string } }

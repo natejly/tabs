@@ -156,7 +156,7 @@ function AgentSignIns({ items }: { items: { agent: 'claude' | 'codex'; s: AgentS
       {run && (
         <Banner kind="info" onDismiss={() => setRun(null)}>
           <div className="stack gap">
-            <span>{run.url ? <>Approve the sign-in for {run.name} in your browser: <a href={run.url} target="_blank" rel="noreferrer">{t('open the sign-in page')}</a>.</> : run.out || t('Starting the sign-in...')}</span>
+            <span>{run.url ? <>{t('Approve the sign-in for {name} in your browser:', { name: run.name })} <a href={run.url} target="_blank" rel="noreferrer">{t('open the sign-in page')}</a>.</> : run.out || t('Starting the sign-in...')}</span>
             <span className="hint">{t('On another computer, paste the address the browser ended on (or the code it shows), then Finish sign-in.')}</span>
             <div className="row gap"><input aria-label={t('Redirect URL or code')} value={paste} onChange={(e) => setPaste(e.target.value)} /><Button size="sm" disabled={!paste.trim()} onClick={() => void finish()}>{t('Finish sign-in')}</Button></div>
           </div>

@@ -26,7 +26,7 @@ const SECTION_NOTES: Record<string, string> = {
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', get label() { return t('Allow') } }, { value: 'ask', get label() { return t('Ask') } }, { value: 'block', get label() { return t('Block') } }]
 
 export function Back({ onBack }: { onBack(): void }) {
-  return <Button type="button" onClick={onBack} variant="ghost" size="sm" className="back"><span className="chev chev-back"><Icon name="chevron" size={11} /></span> Apps</Button>
+  return <Button type="button" onClick={onBack} variant="ghost" size="sm" className="back"><span className="chev chev-back"><Icon name="chevron" size={11} /></span> {t('Apps')}</Button>
 }
 
 /** Memory export/import: JSON lines, the owner's way to move memories between engines. */
@@ -115,7 +115,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
       {managed && (
         <p className="hint desc">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package in ${SETTINGS_PATHS.builtIn}.` : t('Installed as a plugin package.')}</p>
       )}
-      {!row.enabledGlobally && <p className="hint" role="status">Off for the whole app. Turn it on here before a Bot can use it.{' '}
+      {!row.enabledGlobally && <p className="hint" role="status">{t('Off for the whole app. Turn it on here before a Bot can use it.')}{' '}
         {(row.app || row.kind !== 'builtin') && <Button type="button" disabled={busy} onClick={() => act(() => api.setPluginEnabled(row.id, true))} size="sm">{t('Turn on')}</Button>}</p>}
       {confirming && <p className="hint" role="status">{what}</p>}
       {row.state === 'needs_connection' && row.account && <p className="hint">{t('Google sign-in expired. Sign in again to keep using it.')}</p>}
@@ -138,7 +138,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
         </Sec>
       )}
 
-      {moved && <p className="hint">Its settings are under {moved.label}. <Button type="button" onClick={() => navigate(`settings:${moved.page}`)} size="sm">{t('Open {label}', { label: moved.label })}</Button></p>}
+      {moved && <p className="hint">{t('Its settings are under {label}.', { label: moved.label })} <Button type="button" onClick={() => navigate(`settings:${moved.page}`)} size="sm">{t('Open {label}', { label: moved.label })}</Button></p>}
       {hasView && (() => { const V = appViews[row.id]!; return <V plugin={row} onChanged={onChanged} reconnect={reconnect} /> })()}
 
       {extra}

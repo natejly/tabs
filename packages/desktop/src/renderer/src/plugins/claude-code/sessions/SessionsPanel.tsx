@@ -32,7 +32,7 @@ import { pushUndo } from '../../../lib/undoStack'
 import './sessions.css'
 import { useViewActive } from '../../../components/KeepAlive'
 import { emit, on } from '../../../lib/bus'
-import { t } from '../../../../../shared/i18n'
+import { t, tn } from '../../../../../shared/i18n'
 
 /** Open a coding session as its own tab under `botId`, the Bot whose panel it is opened from, so the chat stays put (⌘-click opens it beside). The session's home Bot (`agentId`) is not used: opening a tab is a view, not a join. */
 export const openCode = (s: Pick<CodeSession, 'id' | 'title'>, botId: string, beside = false): void => openItem(itemFor({ type: 'code', id: s.id, title: s.title }, botId), beside ? { beside: true } : {})
@@ -167,7 +167,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     if (!done.length) return
     void load()
     const what = done.length === 1 ? `"${done[0]!.title}"` : `${done.length} sessions`
-    pushUndo(until === null ? `Woke ${what}` : `Snoozed ${what} ${until === SNOOZE_FOREVER ? 'until you wake it' : `until ${new Date(until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`}`, async () => { await Promise.all(done.map((s) => codeApi.snooze(s.id, until === null ? (s.snoozedUntil ?? null) : null).catch(() => undefined))); await load() }, { kind: 'snooze' })
+    pushUndo(until === null ? t('Woke {what}', { what }) : until === SNOOZE_FOREVER ? t('Snoozed {what} until you wake it', { what }) : t('Snoozed {what} until {when}', { what, when: new Date(until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) }), async () => { await Promise.all(done.map((s) => codeApi.snooze(s.id, until === null ? (s.snoozedUntil ?? null) : null).catch(() => undefined))); await load() }, { kind: 'snooze' })
   }
   const snoozeMenu = (ss: readonly CodeSession[]): MenuEntry[] => [
     ...presets.flatMap((sp): MenuEntry[] => (snoozeAt(sp, now) ? [{ label: snoozeLabel(sp), onSelect: () => void snooze(ss, snoozeAt(sp, Date.now()) ?? Date.now() + 60_000) }] : [])),
@@ -178,7 +178,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const archive = (ss: readonly CodeSession[], on: boolean) => {
     const todo = ss.filter((s) => !s.live && !s.peer)
     if (!todo.length) return
-    void Promise.all(todo.map((s) => codeApi.archive(s.id, on))).then(() => { void load(); pushUndo(`${on ? 'Archived' : 'Unarchived'} ${todo.length === 1 ? `"${todo[0]!.title}"` : `${todo.length} sessions`}`, async () => { await Promise.all(todo.map((s) => codeApi.archive(s.id, !on).catch(() => undefined))); await load() }, { kind: 'archive' }) }).catch(fail)
+    void Promise.all(todo.map((s) => codeApi.archive(s.id, on))).then(() => { void load(); pushUndo(on ? t('Archived {what}', { what: todo.length === 1 ? `"${todo[0]!.title}"` : tn(todo.length, '{n} session', '{n} sessions') }) : t('Unarchived {what}', { what: todo.length === 1 ? `"${todo[0]!.title}"` : tn(todo.length, '{n} session', '{n} sessions') }), async () => { await Promise.all(todo.map((s) => codeApi.archive(s.id, !on).catch(() => undefined))); await load() }, { kind: 'archive' }) }).catch(fail)
   }
   const neverSettle = (ss: readonly CodeSession[]) => { const never = !ss.every((s) => s.autoSettle === 'never'); void Promise.all(ss.map((s) => codeApi.autoSettle(s.id, never))).then(load).catch(fail) }
   const setSortBy = (v: string) => { const next: SortBy = v === 'created' ? 'created' : 'updated'; setSort(next); void api.patchSettings(schemaPatch('claude-code', 'sessionSort', next)).catch(notifyError) }
@@ -304,7 +304,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   // Thread groups: a header (colour, name, count, most urgent state) over its members.
   const ungroup = async (x: CodeGroup, members: CodeSession[]) => {
     await codeApi.deleteGroup(x.id); await load(); await loadGroups()
-    pushUndo(`Ungrouped "${x.name}"`, async () => { const n = await codeApi.createGroup(x.name, x.color); await Promise.all(members.map((s) => codeApi.setGroup(s.id, n.id))); await load(); await loadGroups() }, { kind: 'ungroup' })
+    pushUndo(t('Ungrouped "{name}"', { name: x.name }), async () => { const n = await codeApi.createGroup(x.name, x.color); await Promise.all(members.map((s) => codeApi.setGroup(s.id, n.id))); await load(); await loadGroups() }, { kind: 'ungroup' })
   }
   const groupSection = (x: CodeGroup) => {
     const members = g.rows.filter((s) => s.groupId === x.id)
@@ -367,7 +367,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       {groupDlg && (
         <GroupDialog group={groupDlg.group} onClose={() => setGroupDlg(null)} run={async (name, color) => {
           if (groupDlg.group) await codeApi.patchGroup(groupDlg.group.id, { name, color })
-          else { const made = await codeApi.createGroup(name, color); const ids = groupDlg.ids ?? []; await Promise.all(ids.map((id) => codeApi.setGroup(id, made.id))); if (ids.length) pushUndo(`Grouped ${ids.length === 1 ? 'the session' : `${ids.length} sessions`} in "${name}"`, async () => { await Promise.all(ids.map((id) => codeApi.setGroup(id, null))); await load() }, { kind: 'group' }) }
+          else { const made = await codeApi.createGroup(name, color); const ids = groupDlg.ids ?? []; await Promise.all(ids.map((id) => codeApi.setGroup(id, made.id))); if (ids.length) pushUndo(ids.length === 1 ? t('Grouped the session in "{name}"', { name }) : t('Grouped {n} sessions in "{name}"', { n: ids.length, name }), async () => { await Promise.all(ids.map((id) => codeApi.setGroup(id, null))); await load() }, { kind: 'group' }) }
           await loadGroups(); await load()
         }} />
       )}

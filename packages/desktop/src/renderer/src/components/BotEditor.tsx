@@ -346,7 +346,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
         </>
       }>
         <div className="stack gap-3">
-          <p>This will be added to {o.name}&apos;s instructions:</p>
+          <p>{t("This will be added to {name}'s instructions:", { name: o.name })}</p>
           <pre className="append-preview">{desc.trim()}</pre>
           {err && <div className="error-text" role="alert">{err}</div>}
         </div>
@@ -359,7 +359,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
     return (
       <Modal title={title} onClose={close} footer={
         <>
-          <Button type="button" onClick={() => setStep('form')}>Skip, I&apos;ll fill it in</Button>
+          <Button type="button" onClick={() => setStep('form')}>{t("Skip, I'll fill it in")}</Button>
           <span className="spacer" />
           <Button type="button" onClick={close}>{t('Cancel')}</Button>
           <Button type="submit" form="bot-describe" disabled={busy || !desc.trim()} loading={busy} variant="primary">{t('Continue')}</Button>
@@ -448,7 +448,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
                     </div>
                     <div className="av-actions ed-photo">
                       <Button type="button" onClick={() => setCrew({ shape: MATE_SHAPES[Math.floor(Math.random() * MATE_SHAPES.length)], color: MATE_COLOR_IDS[Math.floor(Math.random() * MATE_COLOR_IDS.length)] })}>{t('Randomize')}</Button>
-                      <label className="btn" style={{ cursor: 'pointer' }}>Upload photo<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-testid="av-photo" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} /></label>
+                      <label className="btn" style={{ cursor: 'pointer' }}>{t('Upload photo')}<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-testid="av-photo" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} /></label>
                       {shownAv.photo && <Button type="button" onClick={() => { const { photo: _p, ...rest } = shownAv; setAv(rest as AvatarSpec) }}>{t('Remove photo')}</Button>}
                     </div>
                   </>

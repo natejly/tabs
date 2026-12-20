@@ -24,7 +24,7 @@ function MediaPlayer({ src, mime, name }: { src: string; mime: string; name: str
   return (
     <span className="md-media">
       {mime.startsWith('video') ? <video key={n} src={src} controls preload="metadata" aria-label={name} onError={() => setBad(true)} /> : <audio key={n} src={src} controls preload="metadata" aria-label={name} onError={() => setBad(true)} />}
-      {bad && <span className="error-text" role="alert">Could not play {name} <Button type="button" variant="ghost" size="sm" onClick={() => { setBad(false); setN((v) => v + 1) }}>{t('Retry')}</Button></span>}
+      {bad && <span className="error-text" role="alert">{t('Could not play {name}', { name })} <Button type="button" variant="ghost" size="sm" onClick={() => { setBad(false); setN((v) => v + 1) }}>{t('Retry')}</Button></span>}
     </span>
   )
 }

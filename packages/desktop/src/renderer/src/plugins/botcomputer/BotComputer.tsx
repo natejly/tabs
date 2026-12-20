@@ -39,7 +39,7 @@ export function BotComputer({ agentId }: { agentId?: string }) {
       <div className="bset-block">
         <h3 className="pane-title">{t('Computer')}</h3>
         {s.paused && (
-          <Banner kind="warn">Paused: this Bot reached {PAUSE[s.paused.reason]}. {s.paused.reason === 'disk' ? 'Free some space or wipe its computer.' : 'It resumes tomorrow.'}{' '}
+          <Banner kind="warn">{t('Paused: this Bot reached {what}.', { what: PAUSE[s.paused.reason] })} {s.paused.reason === 'disk' ? t('Free some space or wipe its computer.') : t('It resumes tomorrow.')}{' '}
             <Button size="sm" variant="secondary" loading={busy === 'resume'} onClick={() => void act('resume', () => saveComputer(agentId, { resume: true }), 'Resumed')}>{t('Resume now')}</Button></Banner>
         )}
         <Field label={t('Runs on')}>{(id) => (

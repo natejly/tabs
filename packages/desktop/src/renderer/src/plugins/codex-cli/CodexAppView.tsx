@@ -1,4 +1,5 @@
 import { SETTINGS_PATHS, CODE_ENGINE_LABELS, type CodeSession, type CodexLogin, type CodexStatus } from '@boathouse/protocol'
+import { rich } from '../../lib/i18nRich'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { ExtLink } from '../../components/ExtLink'
@@ -28,12 +29,12 @@ function SignIn({ onDone }: { onDone(): void }) {
   const cancel = async () => { try { setLogin(await codexApi.cancelLogin()) } catch (e) { setErr(errText(e)) } }
   return (
     <div className="stack gap-2">
-      {!waiting && <div className="row gap"><Button size="sm" onClick={() => void start()}>{t('Sign in with ChatGPT')}</Button><span className="hint">Or run <code>codex login</code> in Terminal, then Check again.</span></div>}
+      {!waiting && <div className="row gap"><Button size="sm" onClick={() => void start()}>{t('Sign in with ChatGPT')}</Button><span className="hint">{rich('Or run <c>codex login</c> in Terminal, then Check again.', { c: (x) => <code>{x}</code> })}</span></div>}
       {waiting && !login.url && <Skeleton lines={1} />}
       {waiting && login.url && (
         <div className="stack gap-2" role="group" aria-label={t('Codex sign-in')}>
-          <span>1. Open <ExtLink href={login.url}>{new URL(login.url).host}</ExtLink> and sign in.</span>
-          <span>2. Enter this code: <strong data-codex-code>{login.code}</strong></span>
+          <span>{rich('1. Open <a>{host}</a> and sign in.', { a: (c) => <ExtLink href={login.url}>{c}</ExtLink> }, { host: new URL(login.url).host })}</span>
+          <span>{rich('2. Enter this code: <c>{code}</c>', { c: (x) => <strong data-codex-code>{x}</strong> }, { code: login.code })}</span>
           <div className="row gap"><span className="hint grow">{t('Waiting for you to finish. Codex keeps the login itself; Tabs never sees it.')}</span><Button size="sm" onClick={() => void cancel()}>{t('Cancel')}</Button></div>
         </div>
       )}
@@ -83,7 +84,7 @@ export function CodexAppView({ plugin }: { plugin: { enabledGlobally: boolean };
         <div className="row gap"><strong className="grow">{t('Codex CLI')}</strong>{b && <span className={`badge ${b.cls}`.trim()}>{b.text}</span>}</div>
         <p className="hint">{t('Runs coding sessions with your own Codex sign-in. Every shell command and file change still waits for your approval here.')}</p>
         {!st && <Skeleton lines={1} />}
-        {st?.state === 'not_installed' && <p className="hint"><ExtLink href={CODEX_URL}>{t('Install Codex')}</ExtLink> (<code>brew install codex</code>), then Check again.</p>}
+        {st?.state === 'not_installed' && <p className="hint">{rich('<a>Install Codex</a> (<c>brew install codex</c>), then Check again.', { a: (c) => <ExtLink href={CODEX_URL}>{c}</ExtLink>, c: (x) => <code>{x}</code> })}</p>}
         {st && st.state !== 'ready' && st.state !== 'not_installed' && st.hint && st.state !== 'signed_out' && <p className="hint" role="alert">{st.hint}</p>}
         {st?.state === 'signed_out' && <SignIn onDone={() => void load(true)} />}
         {st?.version && <p className="hint">{t('Codex {version}{v1}', { version: st.version, v1: st.path ? ` · ${st.path}` : '' })}</p>}
