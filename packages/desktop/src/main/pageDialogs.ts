@@ -1,8 +1,11 @@
-import { app, BrowserWindow, dialog, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron'
+import { join } from 'node:path'
+import { externalAllowed, externalAppName, promptableScheme, withExternalAllowed, type ExternalAllow } from './external'
+import { readJsonObject, writeFileAtomic } from './jsonFile'
+import { siteOfUrl } from '../shared/webUrl'
 import { authTitle } from '../shared/pageDialogs'
 import { isBotSession, isWebSession } from './web'
 import { activeDownloads } from './downloads'
-import { openExternalSafe } from './window'
 
 /**
  * What Chrome asks the owner that Electron answers silently: "Leave site?" for a page with unsaved changes, the HTTP Basic sign-in sheet, and "Quit with downloads running?".
@@ -22,11 +25,30 @@ export function installLeavePrompt(wc: WebContents, bot: boolean): void {
   })
 }
 
-/** A mailto: or tel: link an owner's page opened: asked about first (a page must not launch the mail app or dialer on its own), then handed to the OS. */
+const allowFile = () => join(app.getPath('userData'), 'external-allow.json')
+let allow: ExternalAllow | null = null
+let asking = false
+const allowed = (): ExternalAllow => allow ??= (() => { const o = readJsonObject<ExternalAllow>(allowFile()); return Object.fromEntries(Object.entries(o).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, (v as unknown[]).filter((x): x is string => typeof x === 'string')])) })()
+
+/**
+ * A link to another app (mailto:, tel:, zoommtg:... see external.ts) an owner's page opened: "Open <app>?" with Open / Cancel and "Always allow <site> to open <app> links",
+ * then handed to the OS. A scheme off that list never reaches the OS, and a page with no gesture never reaches here (popups.ts, web.ts).
+ */
 export function confirmExternal(wc: WebContents, url: string): void {
-  const o = { type: 'question' as const, buttons: ['Open', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Open link?', message: url.startsWith('tel:') ? 'Call this number?' : 'Open your mail app?', detail: url.slice(0, 200) }
+  const scheme = promptableScheme(url)
+  if (!scheme) return
+  const site = siteOfUrl(wc.getURL()), name = externalAppName(scheme)
+  const go = () => void shell.openExternal(url)
+  if (externalAllowed(allowed(), scheme, site)) return go()
+  if (asking) return // one prompt at a time: a page looping on location= must not stack dialogs
+  asking = true
+  const o = { type: 'question' as const, buttons: ['Open', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Open link?', message: scheme === 'tel' ? 'Call this number?' : `Open ${name}?`, detail: url.slice(0, 200), ...(site ? { checkboxLabel: `Always allow ${site} to open ${name} links` } : {}) }
   const w = winOf(wc)
-  void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).then((r) => { if (r.response === 0) openExternalSafe(url) })
+  void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).finally(() => { asking = false }).then((r) => {
+    if (r.response !== 0) return
+    if (r.checkboxChecked) { allow = withExternalAllowed(allowed(), scheme, site); try { writeFileAtomic(allowFile(), JSON.stringify(allow)) } catch (e) { console.warn('[desktop] external allow list not saved', (e as Error).message) } }
+    go()
+  })
 }
 
 /** Quit while a download is running: ask once. True means go ahead. Not asked on a signal (the process must end) or with nothing running. */
