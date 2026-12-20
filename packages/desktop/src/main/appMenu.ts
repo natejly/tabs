@@ -151,10 +151,10 @@ export function buildAppMenu(d: AppMenuDeps): MenuItemConstructorOptions[] {
     { id: ID.reload, label: msg('Reload This Page'), accelerator: 'CmdOrCtrl+R', registerAccelerator: false, click: () => d.key('Mod+R') },
     { id: ID.hardReload, label: msg('Hard Reload'), accelerator: 'CmdOrCtrl+Shift+R', registerAccelerator: false, click: web('hard-reload') }, sep(),
     { id: ID.zoom, label: msg('Actual Size'), accelerator: 'CmdOrCtrl+0', click: web('zoom-reset') }, { label: msg('Zoom In'), accelerator: 'CmdOrCtrl+Plus', click: web('zoom-in') }, { label: msg('Zoom Out'), accelerator: 'CmdOrCtrl+-', click: web('zoom-out') }, sep(),
-    { label: BAR_ITEM, type: 'checkbox', checked: false, accelerator: 'CmdOrCtrl+Shift+B', registerAccelerator: false, click: () => d.bookmark('bar') },
+    { label: BAR_ITEM, type: 'checkbox', checked: false, click: () => d.bookmark('bar') },
     { label: msg('Always Show Full URLs'), type: 'checkbox', checked: d.flags.showFullUrls, click: () => d.nav('pref:full-urls') }, sep(),
     { label: msg('Developer'), submenu: [
-      lit('View Source', web('source'), 'CmdOrCtrl+Alt+U'), lit('JavaScript Console', web('console'), 'CmdOrCtrl+Alt+J'), lit('Inspect Elements', web('inspect-pick'), 'CmdOrCtrl+Alt+C'),
+      lit('View Source', web('source'), 'CmdOrCtrl+Alt+U'), lit('JavaScript Console', web('console'), 'CmdOrCtrl+Alt+J'), lit('Inspect Elements', web('inspect-pick')),
       { type: 'separator', id: `${ID.devOnly}.sep` }, { id: ID.devOnly, label: msg('Reload Tabs Window'), click: d.devReload }, { id: `${ID.devOnly}.tools`, label: msg('Toggle Tabs Developer Tools'), click: d.devTools },
     ] },
     cmd('dev', 'Dev mode'), sep(),
@@ -166,7 +166,7 @@ export function buildAppMenu(d: AppMenuDeps): MenuItemConstructorOptions[] {
   const go: MenuItemConstructorOptions = { label: msg('Go'), submenu: [
     ...GO.slice(0, 3).map(([id, l]) => cmd(id, l)), { label: msg('Sections'), submenu: sections }, sep(),
     { label: msg('Bots'), submenu: bots }, ...GO.slice(5, 7).map(([id, l]) => cmd(id, l)), cmd('approval', 'Next Approval'), cmd('composer', 'Focus Message Box'), sep(),
-    ...GO.slice(7).map(([id, l]) => cmd(id, l)), { label: msg('Coding'), submenu: CODING.map(([id, l]) => cmd(id, l)) },
+    ...GO.slice(7).map(([id, l]) => cmd(id, l)), { label: msg('Coding Actions'), submenu: CODING.map(([id, l]) => cmd(id, l)) },
   ] }
 
   const tabMenu: MenuItemConstructorOptions = { label: msg('Tab'), submenu: [
@@ -188,5 +188,5 @@ export function buildAppMenu(d: AppMenuDeps): MenuItemConstructorOptions[] {
   const help: MenuItemConstructorOptions = { role: 'help', label: msg('Help'), submenu: [
     lit('Tabs Help', d.openHelp), lit('Keyboard Shortcuts', () => d.nav('settings:shortcuts')), sep(), lit('Check for Updates…', d.updatesNow), lit('Report an Issue…', d.reportIssue), lit('Reveal Logs', d.revealLogs),
   ] }
-  return [...(d.mac ? [app] : []), file, edit, view, go, tabMenu, history, bookmarks, windowMenu, help]
+  return [...(d.mac ? [app] : []), file, edit, view, history, bookmarks, go, tabMenu, windowMenu, help]
 }

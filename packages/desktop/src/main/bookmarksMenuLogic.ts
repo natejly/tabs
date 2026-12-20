@@ -18,7 +18,7 @@ export function bookmarksSubmenu(items: Bookmark[], bar: boolean, send: (act: st
     { type: 'separator' },
     { label: msg('Bookmark This Tab'), ...key('CmdOrCtrl+D'), click: () => send('star-front') },
     { label: msg('Bookmark All Tabs'), ...key('CmdOrCtrl+Shift+D'), click: () => send('all') },
-    { label: BAR_ITEM, type: 'checkbox', checked: bar, ...key('CmdOrCtrl+Shift+B'), click: () => send('bar') },
+    { label: BAR_ITEM, type: 'checkbox', checked: bar, click: () => send('bar') },
     { type: 'separator' },
     ...nodes(t.bar, send),
     ...(t.bar.length ? [{ type: 'separator' } as MenuTpl] : []),

@@ -53,3 +53,16 @@ test('parseMenuState keeps only known keys of the right type', () => {
   assert.deepEqual(parseMenuState({ sidebar: false, layout: 'full', closeTarget: 'x', evil: 1, stage: 'yes' }), { sidebar: false, layout: 'full' })
   assert.deepEqual(parseMenuState(null), {})
 })
+
+test('no accelerator repeats across the visible menu items, and no submenu shares a name with its parent item', () => {
+  const seen = new Map<string, string>(), dup: string[] = []
+  walk(tree(), (i) => {
+    if (typeof i.accelerator !== 'string' || i.visible === false) return
+    const k = i.accelerator.toLowerCase()
+    if (seen.has(k)) dup.push(`${i.accelerator}: ${seen.get(k)} / ${String(i.label)}`); else seen.set(k, String(i.label))
+  })
+  assert.deepEqual(dup, [])
+  walk(tree(), (i) => { for (const c of i.submenu ?? []) if (c.submenu && c.label === i.label) assert.fail(`${String(i.label)} repeats inside itself`) })
+  const go = tree().find((i) => i.label === 'Go')!.submenu as MenuTpl[]
+  assert.equal(go.some((i) => i.label === 'Coding Actions'), true)
+})
