@@ -49,6 +49,7 @@ import { WidgetCard } from './WidgetCard'
 import { entryRows } from '../../plugins/rows'
 import { msgTime } from '../../lib/msgTime'
 import { PlanRecord } from '../SteerPlan'
+import { MessageThumbs } from './MessageThumbs'
 
 const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
 
@@ -193,6 +194,7 @@ function IncomingBubble({ b }: { b: Extract<Entry['body'], { kind: 'user_message
         <div className="incoming-head">
           <Icon name="arrowIn" size={12} />
           <Avatar agent={sender ?? { id: b.from.agentId, name: b.from.name }} size="sm" />
+          <span className="badge" data-testid="sender-label">Agent</span>
           <span>from{' '}
             {sender ? <button type="button" className="link-btn" onClick={() => select(sender.id)}>{b.from.name}</button> : <strong>{b.from.name}</strong>}
           </span>
@@ -331,7 +333,9 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
       if (b.initiator !== 'user') {
         return (
           <div className="sysline">
+            <span className="badge" data-testid="sender-label">{b.initiator === 'agent' || !(b.initiator in SYSTEM_LINE) ? 'Agent' : 'Automation'}</span>
             <span>{SYSTEM_LINE[b.initiator as keyof typeof SYSTEM_LINE] ?? 'Bot message'}</span>
+            {b.initiator === 'routine' && <button type="button" className="link-btn" onClick={() => navigate('routines')}>Open automation</button>}
             {b.text && <details><summary className="sr-only">Show prompt</summary><div className="pre-wrap">{b.text}</div></details>}
           </div>
         )
@@ -342,11 +346,7 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
           <QuoteLine replyTo={b.replyTo} />
           <UserBubble entry={entry} unsent={b.unsent}>
             {b.images && b.images.length > 0 && (
-              <div className="thumbs">
-                {b.images.map((im, i) => (
-                  <img key={i} className="thumb" alt="Attached" src={`data:${im.mediaType};base64,${im.dataBase64}`} />
-                ))}
-              </div>
+              <MessageThumbs agentId={entry.agentId} images={b.images} />
             )}
             {b.attachments?.some((a) => a.web) && (
               <div className="page-refs">
@@ -385,7 +385,7 @@ export const EntryView = memo(function EntryView({ entry, showAuthor, noByline }
                 {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={devMode && b.held} />}
                 {devMode && !b.proactive && b.held && <ProactiveBadge source="" why="" held />}
               </>}
-          {b.plain ? <p className="pre-wrap">{text}</p> : <Markdown text={text} streaming={b.streaming} caret={devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
+          {!text && !b.streaming ? <p className="hint">(empty response)</p> : b.plain ? <p className="pre-wrap">{text}</p> : <Markdown text={text} streaming={b.streaming} caret={devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
           {b.stopped && !b.streaming && <div className="stopped-mark hint">Stopped</div>}
           {!b.streaming && <PreviewCard text={text} agentId={entry.authorAgentId ?? entry.agentId} />}
           {b.turn?.billing === 'api_key' && b.turn.payReason && SKIPPED_PLAN[b.turn.payReason] && !b.streaming && <div className="turn-foot hint" title={SKIPPED_PLAN[b.turn.payReason]}>Billed to API key</div>}

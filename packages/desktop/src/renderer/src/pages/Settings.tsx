@@ -254,6 +254,14 @@ function ChatSettings({ save }: { save: Save }) {
         <Segmented<string> label="Response streaming" value={settings.responseStreaming ?? 'full'} options={[{ value: 'full', label: 'Wait for full reply' }, { value: 'paragraph', label: 'Finished paragraphs' }]} onChange={(v) => void save({ responseStreaming: v as SettingsT['responseStreaming'] })} />
       </SettingRow>
     </Sec>
+    <Sec title="Reply display">
+      <SettingRow setting="chat.word-wrap" label="Word wrap in code blocks" desc="Long lines in a reply's code blocks wrap instead of scrolling sideways. Each block still has its own Wrap button.">
+        <Switch checked={settings.wordWrap !== false} label="Word wrap in code blocks" onChange={(v) => void save({ wordWrap: v })} />
+      </SettingRow>
+      <SettingRow setting="chat.timestamp-format" label="Time format" desc="How the time shows under a reply when you hover it.">
+        <Segmented<string> label="Time format" value={settings.timestampFormat ?? 'locale'} options={[{ value: 'locale', label: 'System' }, { value: '12h', label: '12-hour' }, { value: '24h', label: '24-hour' }]} onChange={(v) => void save({ timestampFormat: v as SettingsT['timestampFormat'] })} />
+      </SettingRow>
+    </Sec>
     <Sec title="Composer">
       <SettingRow setting="chat.send-shortcut" label="Send shortcut" desc="Shift+Enter always adds a new line.">
         <Segmented<string> label="Send shortcut" value={settings.sendShortcut ?? 'enter'} options={[{ value: 'enter', label: 'Enter' }, { value: 'modMultiline', label: '⌘/Ctrl+Enter for multi-line' }, { value: 'mod', label: 'Always ⌘/Ctrl+Enter' }]} onChange={(v) => void save({ sendShortcut: v as SettingsT['sendShortcut'] })} />
