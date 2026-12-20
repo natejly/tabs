@@ -163,7 +163,7 @@ test('empty state keeps recents and adds a short Create group', () => {
   const r = buildRows('', withCmds)
   const create = r.filter((x) => x.k === 'cmd').map((x) => rowLabel(x, bots))
   assert.deepEqual(create, ['New bot', 'New crew', 'New routine'])
-  assert.deepEqual(r.slice(-3).map((x) => x.k), ['cmd', 'cmd', 'cmd'])
+  assert.deepEqual(r.slice(0, 3).map((x) => x.k), ['cmd', 'cmd', 'cmd']) // the actions lead the empty box, recents follow
   assert.deepEqual(kinds(''), buildRows('', src).map((x) => x.k)) // no commands supplied: unchanged
 })
 
@@ -176,4 +176,22 @@ test('search hits sit after ranked rows and before Ask, under All and Search', (
   assert.deepEqual(buildRows('vendor', s, 'search').map((r) => r.k), ['hit', 'ask'])
   assert.ok(!buildRows('vendor', s, 'thread').some((r) => r.k === 'hit'))
   assert.ok(!buildRows('>vendor', s).some((r) => r.k === 'hit'))
+})
+
+const sess = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `s${i}`, botId: 'k', title: `Fix bug ${i}`, repo: 'tabs', state: 'Done', at: NOW - i * 3_600_000 }))
+test('empty box lists the 12 newest coding sessions after the create actions', () => {
+  const cmds: OCommand[] = [{ id: 'nb', label: 'New bot', run: 'new-bot', create: true }]
+  const rows = buildRows('', { ...src, commands: cmds, sessions: sess(20) })
+  assert.deepEqual(rows.map((r) => r.k), ['cmd', ...Array(12).fill('session'), 'item', 'item', 'item'])
+  assert.deepEqual(buildRows('', { ...src, sessions: sess(20) }, 'session').length, 12)
+})
+test('typing matches sessions by title and project, and adds full-text matches the title misses once', () => {
+  const rows = buildRows('lisbon', { ...src, sessions: [{ ...sess(1)[0]!, title: 'Lisbon deploy' }], sessionHits: [{ ...sess(1)[0]!, title: 'Lisbon deploy' }, { ...sess(2)[1]!, snippet: 'mentions lisbon' }] })
+  assert.deepEqual(rows.filter((r) => r.k === 'session').map((r) => (r as { s: { id: string } }).s.id), ['s0', 's1'])
+  assert.equal(rowLabel(rows.find((r) => r.k === 'session')!, bots), 'Lisbon deploy')
+})
+test('a drill command keeps its submenu options searchable at the root', () => {
+  const cmds: OCommand[] = [{ id: 'd', label: 'New session in…', run: '', drill: 'New session in ' }, { id: 'p', label: 'New session in tabs', run: 'x', detail: 'Project' }]
+  assert.ok(buildRows('new session in ta', { ...src, commands: cmds }).some((r) => r.k === 'cmd' && r.c.id === 'p'))
+  assert.deepEqual(buildRows('> New session in ', { ...src, commands: cmds }).map((r) => r.k), ['cmd', 'cmd'])
 })

@@ -1,5 +1,5 @@
 import { codeDelivery, type CodeNote, type Entry } from '@boathouse/protocol'
-import { app, Notification, type BrowserWindow, type NotificationConstructorOptions } from 'electron'
+import { app, Notification, shell, type BrowserWindow, type NotificationConstructorOptions } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { clickTarget, CODE_ASK_HOLD_MS, codeBanner, codeNoteTarget, dropKeys, dueNotes, groupNotes, handledKeys, isCodeApproval, notificationFor, parseSeen, quietAfterCode, remember, shouldNotify, type DeskNote } from './logic'
@@ -115,12 +115,14 @@ export function notifyEntry(entry: Entry, getWindow: () => BrowserWindow | null,
 export function notifyCode(note: CodeNote, getWindow: () => BrowserWindow | null, open: (view: string) => void): void {
   if (note.approvalId) { coded.add(note.approvalId); if (coded.size > 200) coded.delete(coded.values().next().value as string) } // spoken for, even when the owner is looking at that tab and hears nothing
   const w = getWindow()
-  const how = codeDelivery({ focused: !!w?.isFocused(), visible: !!w && w.isVisible() && !w.isMinimized(), viewing: state.viewingCode.includes(note.sessionId) })
-  if (!codeBanner(state.notify, how) || !Notification.isSupported()) return
+  const how = codeDelivery({ focused: !!w?.isFocused(), visible: !!w && w.isVisible() && !w.isMinimized(), viewing: state.viewingCode.includes(note.sessionId), toast: note.toast })
+  if (how === 'toast' && state.notify !== false) { w?.webContents.send('desktop:codeToast', { target: codeNoteTarget(note), text: note.text }); if (note.how !== 'banner') shell.beep(); return }
+  if (!codeBanner(state.notify, how === 'toast' ? 'none' : how) || !Notification.isSupported()) return
+  if (note.how === 'sound') { shell.beep(); return } // sound only: no banner
   codeBannerAt.set(note.agentId, Date.now())
   const id = note.approvalId ?? `code:${note.sessionId}` // an approval's own banner (keyed by its id) is replaced by this one: one banner, and it opens the tab
   shown.get(id)?.n.close() // else one banner per session: a newer state replaces the older
-  const n = nativeNote({ title: agentName(note.agentId), body: note.text }, { approval: !!note.approvalId })
+  const n = nativeNote({ title: agentName(note.agentId), body: note.text, ...(note.how === 'banner' ? { silent: true } : {}) }, { approval: !!note.approvalId })
   const drop = () => { if (shown.get(id)?.n === n) shown.delete(id) }
   n.on('click', () => { drop(); if (note.approvalId) stopBounce(note.approvalId); open(codeNoteTarget(note)) })
   n.on('close', drop)

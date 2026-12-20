@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { codeDelivery, codeNoteAllowed, codeNotifyMode, codeNoteText } from './codeNote.js'
+import { codeDelivery, codeNotifyHow, codeNoteAllowed, codeNotifyMode, codeNoteText } from './codeNote.js'
 
 test('focus suppression: viewing that tab hears nothing; elsewhere in the app a toast; away a banner', () => {
   assert.equal(codeDelivery({ focused: true, visible: true, viewing: true }), 'none')
   assert.equal(codeDelivery({ focused: true, visible: true, viewing: false }), 'native', 'in the app but on another tab: the banner, there is no toast')
+  assert.equal(codeDelivery({ focused: true, visible: true, viewing: false, toast: true }), 'toast')
+  assert.equal(codeDelivery({ focused: true, visible: true, viewing: true, toast: true }), 'none')
+  assert.equal(codeDelivery({ focused: false, visible: true, viewing: false, toast: true }), 'native', 'away: always the banner')
+  assert.equal(codeNotifyHow('sound'), 'sound')
+  assert.equal(codeNotifyHow('x'), 'both')
   assert.equal(codeDelivery({ focused: false, visible: true, viewing: true }), 'native', 'tab on screen but the window is not focused')
   assert.equal(codeDelivery({ focused: false, visible: false, viewing: false }), 'native')
   assert.equal(codeDelivery({ focused: true, visible: false, viewing: true }), 'native', 'minimized')

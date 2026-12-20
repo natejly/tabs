@@ -247,14 +247,14 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     return { threadId: tid, input, ...c }
   }
   /** Mid-session switch (modelswitch.ts): applied on the next turn. A model Codex does not list is refused. */
-  function setTurnConfig(c: { model?: string; effort?: string }): void {
+  function setTurnConfig(c: { model?: string; effort?: string; serviceTier?: string }): void {
     let model = c.model
     if (model && offered.length) {
       const hit = matchListedModel(offered, model)
       if (!hit.model) throw new Error(`Codex does not offer ${model}`)
       model = hit.model
     }
-    turnCfg.set({ ...(model ? { model } : {}), ...(c.effort ? { effort: c.effort } : {}) })
+    turnCfg.set({ ...(model ? { model } : {}), ...(c.effort ? { effort: c.effort } : {}), ...(c.serviceTier ? { serviceTier: c.serviceTier } : {}) })
   }
 
   function onNote({ method, params: d }: Notification): void {
