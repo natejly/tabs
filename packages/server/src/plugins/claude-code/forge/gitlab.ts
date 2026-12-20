@@ -4,7 +4,7 @@ import type { Forge, PrLookup, PrView, RuleResult } from './types.js'
 /** The only glab invocations the server can make. `mr create` is never one of them: the worker runs that, and merge is never run from here. */
 export const glab = cliFor('glab', [
   ['--version'], ['auth', 'status'], ['auth', 'status', '--hostname', host],
-  ['mr', 'view', ref, '--output', 'json'],
+  ['mr', 'view', ref, '--output', 'json'], ['mr', 'list', '--output', 'json', '--per-page', '40'],
   ['mr', 'note', ref, '--message', (a) => a.length > 0 && a.length <= 20_000],
   ...[[], ['--squash'], ['--remove-source-branch'], ['--squash', '--remove-source-branch']].flatMap((x) => [[], ['--auto-merge']].map((y) => ['mr', 'merge', ref, '--yes', ...x, ...y] as Pat[])),
   ['mr', 'approve', ref],
@@ -49,6 +49,7 @@ export const gitlab: Forge = {
     const h = remote?.host
     try { await glab(h ? ['auth', 'status', '--hostname', h] : ['auth', 'status']) } catch { return `glab is not signed in${h ? ` to ${h}` : ''}. Sign in with: glab auth login${h ? ` --hostname ${h}` : ''}` }
   },
+  async list(cwd) { const j = JSON.parse(await glab(['mr', 'list', '--output', 'json', '--per-page', '40'], cwd)) as { iid?: number; title?: string }[]; return (Array.isArray(j) ? j : []).flatMap((x) => (typeof x.iid === 'number' ? [{ number: x.iid, title: String(x.title ?? '') }] : [])) },
   async view(ref0, cwd, remote): Promise<PrLookup> {
     const r = glabRef(ref0, remote)
     if (!r) return { ok: false, missing: false, why: 'that is not a merge request link on this repo\'s host' }

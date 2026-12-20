@@ -77,7 +77,7 @@ import { agentOff, forSession } from '../code-mcp/model.js'
 import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOptions, settingsGrantBypass } from './ccopts.js'
 import { routeSlash, knownCommands } from './slashroute.js'
 import { cancelElicits, elicitFor } from './elicit.js'
-import { noteUse, onResult } from './mcpapps.js'
+import { noteUse, onResult, takeContext } from './mcpapps.js'
 import { otherMessage, runningTasks, settleTasks, taskOf, type Loose } from './sdkmsgs.js'
 import { refreshStatusLine } from './setup.js'
 import { BYPASS, auditMode, bypassProblem } from './bypass.js'
@@ -479,7 +479,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
       if (b.type === 'tool_result' && b.tool_use_id) {
         if (l.webTools?.delete(b.tool_use_id)) { s.tainted = true; s.taintSources = [...new Set([...(s.taintSources ?? []), 'web'])] } // saved with the event below
-        if (!s.engine && !m.parent_tool_use_id) void onResult(ctx, s.id, l.query, b.tool_use_id, b.content, !!b.is_error)
+        if (!m.parent_tool_use_id) void onResult(ctx, s.id, l.query, b.tool_use_id, b.content, !!b.is_error)
         const images = s.engine ? [] : keepImages(ctx, s.id, b.content) // a screenshot or an image Read: shown on its row
         addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, ...outputTail(textOf(b.content)), isError: !!b.is_error, ...(images.length ? { images } : {}) })
         if (!m.parent_tool_use_id) { const d = (l.mainDone ??= new Set()); d.add(b.tool_use_id); if (d.size > 200) d.delete(d.values().next().value!) }
@@ -1882,7 +1882,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
   }
   if (extra && l.pty) throw new HttpError(409, "This session runs in the terminal, which can't take attachments. Send the words alone.")
-  const shown = text, tail = extra?.tail ?? '' // text files and @file contents ride the words (`tail`); `shown` is what the log, the transcript and lastBrief say
+  const shown = text, tail = (extra?.tail ?? '') + (by.from === 'owner' && !text.startsWith('/') ? takeContext(id) : '') // text files and @file contents ride the words (`tail`); `shown` is what the log, the transcript and lastBrief say
   if (l.pty) {
     if (by.from === 'bot') { // never type a Bot's text into a line the owner is half-way through, or over a running turn: hold it until idle
       if (s.state === 'running' || s.state === 'waiting' || ownerTyping(s)) {
@@ -1907,7 +1907,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, { ...by, cmd: true })
   }
   if ((!l.ready || extra?.goal) && !wake) priority = 'next' // a goal change never rides a running turn (the CLI would read `/goal` as words): it waits for the turn's end. // no turn exists to interrupt before the engine's init: queue it behind the first
-  const codex = s.engine === 'codex' // its app-server folds the words in with `turn/steer` (query.ts) and echoes the uuid like the CLI; priority 'now' keeps the interrupt path there, so it never goes through sendNowQueued
+  const codex = s.engine === 'codex' || s.engine === 'cursor' // Codex's app-server (and Cursor's Run.steer) fold the words in natively; Cursor's worker echoes the uuid too. // its app-server folds the words in with `turn/steer` (query.ts) and echoes the uuid like the CLI; priority 'now' keeps the interrupt path there, so it never goes through sendNowQueued
   const direct = !wake && by.from === 'owner' && (!s.engine || codex) && l.ready && !extra?.goal && !s.held?.some((m) => m.cmd) // the CLI can take it now: its own queue holds it and attaches it to the next tool result of this turn (or runs it right after the turn)
   if (priority === 'now' && direct && !codex && l.inCli?.length) { senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs); return sendNowQueued(ctx, l, shown, extra, tail) } // earlier `next` words are with the CLI: everything goes in order, after the abort
   if (priority === 'next' && direct) {

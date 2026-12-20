@@ -9,6 +9,7 @@ struct ComposerView: View {
     var isCrew = false
     @Binding var reply: ReplyDraft?
 
+    @State private var voice = VoiceSession()
     @State private var text = ""
     @State private var images: [(ImageInput, UIImage)] = []
     @State private var files: [PendingFile] = []
@@ -44,6 +45,10 @@ struct ComposerView: View {
                 .padding(.horizontal, 16)
             }
             DeviceButton().frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
+            if voice.recording {
+                HStack(spacing: 6) { BHIcon(name: "mic", size: 14); Text("Listening · ⌘D to insert · Esc to cancel").font(.caption); Spacer() }
+                    .foregroundStyle(Theme.bad).padding(.horizontal, 16).accessibilityElement(children: .ignore).accessibilityLabel("Recording")
+            }
             if !images.isEmpty || !files.isEmpty { chips }
             slashMenu
             if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
@@ -61,6 +66,7 @@ struct ComposerView: View {
                         guard UIDevice.current.userInterfaceIdiom == .pad, !press.modifiers.contains(.shift), hasContent, !state.halted else { return .ignored }
                         submit(busy ? .steer : .send); return .handled
                     }
+                micButton
                 actionButton.padding(Self.inset)
             }
             .frame(maxWidth: .infinity, minHeight: Self.button + 2 * Self.inset)
@@ -69,6 +75,7 @@ struct ComposerView: View {
             .padding(.horizontal, 16)
         }
         .padding(.vertical, 6)
+        .background { dictateKeys }
         .onReceive(NotificationCenter.default.publisher(for: .focusComposer)) { _ in focused = true }
         .task { if state.composerFocus == agentId { state.composerFocus = nil; try? await Task.sleep(for: .milliseconds(450)); focused = true } }
         #if DEBUG
@@ -123,12 +130,55 @@ struct ComposerView: View {
 
     /// Send sits in the box's bottom-right corner and stays put (dimmed while there is nothing to send), so the text never reflows
     /// under it as the first character is typed. During a busy turn it steers; a stop-intent text aborts instead.
-    private var actionButton: some View {
-        Button { submit(busy ? .steer : .send) } label: { circle(icon: "send", mate) }
-            .disabled(state.halted || !hasContent)
-            .opacity(hasContent ? 1 : 0.35)
-            .keyboardShortcut(.return, modifiers: .command)
-            .accessibilityLabel("Send")
+    @ViewBuilder private var actionButton: some View {
+        if hasContent {
+            Button { submit(busy ? .steer : .send) } label: { circle(icon: "send", mate) }
+                .disabled(state.halted)
+                .keyboardShortcut(.return, modifiers: .command)
+                .accessibilityLabel("Send")
+        } else if !isCrew {
+            // Hands-free talk: no desktop icon for it, so the waveform stays an SF Symbol.
+            Button { state.talk = state.talk?.id == agentId ? nil : TalkRoute(id: agentId) } label: {
+                Image(systemName: "waveform").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.bg)
+                    .frame(width: Self.button, height: Self.button).background(Theme.text, in: Circle())
+            }
+            .accessibilityLabel("Hands-free")
+            .disabled(state.halted)
+        } else {
+            Button { submit(.send) } label: { circle(icon: "send", mate) }.disabled(true).opacity(0.35).accessibilityLabel("Send")
+        }
+    }
+
+    /// Hidden hardware-keyboard shortcuts: ⌘D toggles dictation, Esc cancels it.
+    private var dictateKeys: some View {
+        ZStack {
+            Button("Dictate") {
+                if voice.recording { Task { await finishTalk() } }
+                else { voice.beginHold(); if voice.micDenied { state.show("Allow the microphone in Settings to dictate."); voice.micDenied = false } }
+            }.keyboardShortcut("d", modifiers: .command).disabled(state.halted)
+            if voice.recording { Button("Cancel dictation") { _ = voice.endHold() }.keyboardShortcut(.escape, modifiers: []) }
+        }
+        .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+    }
+
+    private var micButton: some View {
+        BHIcon(name: "mic", size: 20)
+            .foregroundStyle(voice.recording ? Theme.bad : Theme.text3)
+            .frame(width: 36, height: 44)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in voice.beginHold(); if voice.micDenied { state.show("Allow the microphone in Settings to dictate."); voice.micDenied = false } }.onEnded { _ in Task { await finishTalk() } })
+            .accessibilityLabel("Hold to talk")
+            .disabled(state.halted)
+    }
+
+    private func finishTalk() async {
+        guard let data = voice.endHold(), !data.isEmpty else { return }
+        // Dictation only fills the box; the owner sends.
+        let heard: String?
+        if let api = state.api, state.banner.canWrite, let t = try? await api.transcribe(data), !t.isEmpty { heard = t }
+        else { heard = await VoiceSession.deviceTranscript(data) }
+        guard let heard, !heard.isEmpty else { state.show("Could not transcribe that."); return }
+        text = text.isEmpty ? heard : text + " " + heard
     }
 
     /// Box geometry: 36 pt controls with a 4 pt inset make the one-line box 44 pt, the same as a one-line TextField with 11 pt padding.

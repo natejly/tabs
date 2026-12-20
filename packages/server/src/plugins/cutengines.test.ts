@@ -5,7 +5,7 @@ import { kvSet } from '../db.js'
 import { FakeClaude, makeCtx, text } from '../testutil.js'
 import { defaultEngine } from './claude-code/engines.js'
 
-const GONE = ['opencode', 'cursor-engine']
+const GONE = ['opencode'] // cursor-engine is a plugin again (P101: the Cursor SDK engine)
 
 /** A Bot saved before the cut: written straight to the row, because Agents.update rejects the removed ids. */
 const stale = (ctx: ReturnType<typeof makeCtx>['ctx'], codingEngine?: string) => {
@@ -18,7 +18,7 @@ const stale = (ctx: ReturnType<typeof makeCtx>['ctx'], codingEngine?: string) =>
   return main.id
 }
 
-test('boot strips opencode and cursor-engine, a second boot is a no-op, and the turn has no errors', async () => {
+test('boot strips opencode, a second boot is a no-op, and the turn has no errors', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([[text('ok')]]))
   try {
     const id = stale(ctx)
@@ -35,7 +35,7 @@ test('boot strips opencode and cursor-engine, a second boot is a no-op, and the 
   } finally { cleanup() }
 })
 
-test('a Bot whose coding engine was a removed one migrates to unset; a current one is kept', async () => {
+test('a Bot whose coding engine was a removed one migrates to unset; a current one (incl. the Cursor SDK) is kept', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const id = stale(ctx, 'opencode')
