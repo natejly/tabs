@@ -5,6 +5,7 @@ import { setPageContext } from './pageContext'
 import { webUrlOf } from './webTab'
 import { stageGet, type StageItem, type StageState } from './stage'
 import type { PickedElement } from '../../../shared/pickElement'
+import type { Annotation } from '../../../shared/annotate'
 import { fileSourceOf } from './htmlPage'
 import { pinOfItem } from './pinnedSites'
 
@@ -74,9 +75,10 @@ export async function pageFromTab(tabId: string, includeText = true): Promise<Pa
 }
 
 /** Put a tab's page on `botId`'s composer. Resolves false when there was nothing to attach. */
-export async function attachPage(botId: string, tabId: string, element?: PickedElement): Promise<boolean> {
+export async function attachPage(botId: string, tabId: string, element?: PickedElement, annotation?: Annotation): Promise<boolean> {
   const c = await pageFromTab(tabId)
   if (!c) return false
-  setPageContext(botId, element && element.url === c.url ? { ...c, element } : c) // the tab moved on between the pick and now: the element belongs to the old page, so it is dropped
+  const same = !element || element.url === c.url // the tab moved on between the pick and now: the element belongs to the old page, so it is dropped
+  setPageContext(botId, same ? { ...c, ...(element ? { element } : {}), ...(annotation ? { annotation } : {}) } : c)
   return true
 }
