@@ -253,7 +253,7 @@ export function ChatStage() {
       if (mod && e.shiftKey && !e.altKey) {
         if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
         if (isKeyLetter(e, 'b') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
-        if (isKeyLetter(e, 'j')) { eat(); const o = X.current.owner; if (o && !e.repeat) openDownloadsPage(o.id); return } // ⌘⇧J: the Downloads page (Chrome)
+        if (isKeyLetter(e, 'j') && !(['code', 'codeview'] as string[]).includes(s.items.find((i) => i.id === s.current)?.kind ?? '')) { eat(); const o = X.current.owner; if (o && !e.repeat) openDownloadsPage(o.id); return } // ⌘⇧J: the Downloads page (Chrome); a coding tab in front keeps it for its terminal view
         if (isKeyLetter(e, 't')) { eat(); if (!e.repeat) stageDispatch({ t: 'reopen', own: (i) => X.current.bots.has(i.botId) }); return }
         if (isKeyLetter(e, 's')) { eat(); if (!e.repeat) void settleOpenSession(); return } // ⌘⇧S: settle the open session and show the next
         if (isKeyLetter(e, 'i')) { eat(); const o = X.current.owner; if (o && !e.repeat) openPanel(X.current.crew ?? o.id, 'Details'); return } // a crew's Details (its members), not its first Bot's
