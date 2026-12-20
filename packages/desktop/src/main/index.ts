@@ -26,7 +26,8 @@ import { logsDir } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { installWorkspace } from './workspaceMain'
 import { lifecycle, state } from './state'
-import { confirmQuitRunning } from './windowLifecycle'
+import { confirmQuitRunning, holdToQuit } from './windowLifecycle'
+import { showSplashWhenSlow, showStartupFailure } from './startupWindow'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
 import { startUpdater } from './updater'
@@ -234,7 +235,8 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     installWorkspace(() => mainWindow) // before ensureServer: it may need to ask
     const ready = ensureServer()
-    ready.catch((e) => console.error('[desktop] server:', e))
+    ready.catch((e) => { console.error('[desktop] server:', e); if (!e2e && !lifecycle.isQuitting) void showStartupFailure(e) })
+    if (!e2e) showSplashWhenSlow(ready)
     const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
     installDownloads({ handle: ipc.handle, getWindow: () => mainWindow })
     installHtmlPages({ handle: ipc.handle, getWindow: () => mainWindow, appUrls: () => appOrigins(serverUrl()) }) // HTML files as web pages (htmlPages.ts)
@@ -299,7 +301,9 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     // Cmd+W belongs to the renderer (it closes the open chat thread, never the window): Close Window moves to Cmd+Shift+W. Rebuilt from the live menu so the Dev mode and Reveal logs items above survive.
     const live = Menu.getApplicationMenu()
     if (live) {
-      const tpl = (it: MenuItem): MenuItemConstructorOptions => ({ role: it.role as MenuItemConstructorOptions['role'], type: it.type, label: it.label.replace(/Boathouse/g, 'Tabs'), accelerator: it.accelerator ?? undefined, registerAccelerator: it.registerAccelerator, enabled: it.enabled, visible: it.visible, checked: it.checked, click: it.role ? undefined : (it.click as MenuItemConstructorOptions["click"]), submenu: it.submenu ? it.submenu.items.map(tpl) : undefined })
+      const tpl = (it: MenuItem): MenuItemConstructorOptions => it.role === 'quit' && process.platform === 'darwin'
+        ? holdToQuit({ label: it.label.replace(/Boathouse/g, 'Tabs'), accelerator: it.accelerator ?? 'Command+Q', role: 'quit' }, { enabled: () => state.warnBeforeQuit && !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !quitState.signal, hint: () => mainWindow?.webContents.send('desktop:quitHint'), quit: () => app.quit() })
+        : ({ role: it.role as MenuItemConstructorOptions['role'], type: it.type, label: it.label.replace(/Boathouse/g, 'Tabs'), accelerator: it.accelerator ?? undefined, registerAccelerator: it.registerAccelerator, enabled: it.enabled, visible: it.visible, checked: it.checked, click: it.role ? undefined : (it.click as MenuItemConstructorOptions["click"]), submenu: it.submenu ? it.submenu.items.map(tpl) : undefined })
       Menu.setApplicationMenu(Menu.buildFromTemplate(moveCloseAccelerator(live.items.map(tpl) as MenuTpl[]) as MenuItemConstructorOptions[]))
     }
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll().catch(() => {}))
