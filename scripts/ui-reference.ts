@@ -183,11 +183,11 @@ ${offRadius.join(', ') || 'none'}. These exist for legacy surfaces; do not reach
 
 const rules = `## Rules
 
-- Controls (buttons, inputs, selects, segmented) use radius 8. No pill buttons or pill inputs.
+- Controls (buttons, inputs, selects, segmented) use radius 8. No pill buttons or pill inputs. (Liquid Glass on: capsules and round buttons are full radius, from \`--gr-*\`.)
 - Cards 12. Panels, panes, dialogs, menus, popovers, bubbles and the composer 16. Full radius only for chips, toggles, avatars, status dots.
 - Focus is a 2px solid outline with a 2px offset (-1px on inputs), keyboard focus only. No \`box-shadow\` rings, no Bot-colour glow, no \`outline: none\` without a \`:focus-visible\` replacement.
-- No gradients, glows or glass highlights on controls inside the panel. Cards and panels are flat with a 1px border; one shadow on menus and dialogs.
-- Menus and popovers: radius 16, padding 8, items radius 8 and 32px tall, full-bleed separators, one shadow. Use \`ContextMenu\`.
+- No gradients, glows or glass highlights on controls inside the panel while Liquid Glass is off. With it on, the glass primitives (\`.g-*\`, \`R/ui/glass.css\`) are the only place a rim, sheen or backdrop blur may be declared. Cards and panels are flat with a 1px border; one shadow on menus and dialogs.
+- Menus and popovers: radius 16, padding 8, items radius 8 and 32px tall, full-bleed separators, one shadow. Use \`ContextMenu\`. (Liquid Glass on: menus 14, items 8, dialogs and palette 20.)
 - Dialogs: radius 16, padding 24, widths 400, 520 or 720, 32px buttons with radius 8, destructive action is a filled red button. Use \`Modal\` or \`askConfirm\`.
 - Labels and buttons are sentence case. No uppercase tracked eyebrows, no negative letter-spacing on small text.
 - Font weight 600 only on titles. Body and controls are 400 or 500. Never 700 or above in UI text.
@@ -195,6 +195,80 @@ const rules = `## Rules
 - Known option sets (models, providers, Bots, crews, timezones) use \`Combobox\` or a select, never free text.
 - Icon-only buttons get \`aria-label\` and a \`Tip\`. Never the native \`title\` attribute.
 - A unit test (\`uiRatchet.test.ts\`) fails on a new raw \`<button>\`, a new hand-rolled \`mousedown\`/\`pointerdown\` outside-press listener, or a new CSS class ending in \`-pop\` or \`-menu\` outside \`ui/\`. Use \`Button\`, \`Menu\`, \`Popover\` or \`Dialog\`; when you migrate a file, lower its baseline with \`UPDATE_UI_RATCHET=1\`.
+`
+
+const GLASS = 'packages/desktop/src/renderer/src/ui/glass.css'
+/** `--name: value` rows from the glass theme blocks, one column per theme (dark = html.glass, then light, then midnight). */
+const glassTable = (css: string, re: RegExp): string => {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const block = (sel: string) => Object.fromEntries([...text.matchAll(new RegExp('(?<=^|\\})\\s*' + sel.replace(/[[\]().']/g, '\\$&') + ' \\{([^}]*)\\}', 'g'))].flatMap((b) => [...b[1]!.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()])))
+  const [d, l, m] = [block('html.glass'), block("html.glass[data-theme='light']"), block("html.glass[data-theme-id='midnight']")]
+  return ['| Token | Dark | Light | Midnight |', '|---|---|---|---|', ...Object.keys(l).filter((k) => re.test(k)).map((k) => `| \`${k}\` | \`${esc(d[k] ?? '')}\` | \`${esc(l[k] ?? '')}\` | \`${esc(m[k] ?? '')}\` |`)].join('\n')
+}
+
+const materials = (css: string) => `## Materials (Liquid Glass)
+
+Liquid Glass is an Appearance setting (\`liquidGlass\`, on by default) with a Glass opacity slider (\`glassOpacity\`, 40 to 100, default 80, shown only while the switch is on). It is one class on \`<html>\` (\`html.glass\`) plus \`--glass-p\`. Every glass rule lives in \`ui/glass.css\` or a \`liquid-*.css\` file and every selector starts with \`html.glass\`, so with the switch off nothing changes. Glass is the navigation and control layer. Content (messages, cards, code, documents, web pages, settings rows) stays solid.
+
+Fills are alphas at opacity 80 and scale with \`--glass-k\` (\`--glass-p\` / 80). The sidebar tint sits over native macOS vibrancy.
+
+${glassTable(css, /^--material-(sidebar|chrome|control|control-hover|overlay)$/)}
+
+Blur and saturate: chrome 20px / 1.6 (1.4 midnight), overlay 28px / 1.8 (1.5 midnight). Sidebar and controls spend none.
+
+### Rim, sheen, shadow
+
+${glassTable(css, /^--glass-(rim-top|rim-bottom|keyline|shadow|shadow-pop|sep)$/)}
+
+The rim is a 1px gradient ring cut out with a mask on \`::after\` (bright along the top, a fainter lower edge, nothing on the sides). The sheen is the first background layer. Only the \`.g-*\` primitives declare them.
+
+### Radii and sizes
+
+| Token | px | Where |
+|---|---|---|
+| \`--gr-1\` | 6 | kbd chips, checkboxes |
+| \`--gr-2\` | 8 | menu and palette items, toolbar tiles |
+| \`--gr-3\` | 10 | window radius, selected sidebar row |
+| \`--gr-4\` | 14 | menus, popovers, toasts, floating panels |
+| \`--gr-5\` | 20 | dialogs, palette, quick entry |
+| \`--gr-bubble\` | 18 | owner bubble |
+| \`--gr-full\` | 999 | capsules, round buttons, avatars |
+
+Sizes: \`--g-sidebar-w\` 304 (264 below a 1100px window), \`--g-row-h\` 78, \`--g-av\` 38, \`--g-h-field\` 36, \`--g-h-bar\` 35, \`--g-round-lg\` 35, \`--g-round\` 30, \`--g-round-bar\` 32, \`--g-inset\` 8, \`--g-dock-inset\` 10.
+
+### Primitives (\`ui/glass.css\`)
+
+| Class | Use | Radius | Height |
+|---|---|---|---|
+| \`.g-capsule\` | search, composer field, omnibox | full | 36 |
+| \`.g-round\` (\`.lg\`, \`.bar\`, \`.accent\`) | icon buttons | full | 30 (35, 32) |
+| \`.g-bar\` | floating header or toolbar | full | 35 |
+| \`.g-panel\` | floating tile | 14 | auto |
+| \`.g-surface\` (\`.xl\`, \`.toast\`) | menus, popovers, palette, dialogs, toasts | 14 (20) | auto |
+| \`.g-edge\` (\`.top\`, \`.bottom\`) | blurred scroll-edge strip over a transcript | none | auto |
+| \`.g-rim\`, \`.g-sheen\` | rim or sheen on a custom shape | inherit | n/a |
+
+\`::after\` is the rim on every \`.g-*\` element; do not use it for anything else there.
+
+### Blur budget
+
+At most 3 CSS blur layers on screen (native vibrancy does not count), none animating at idle, none over a webview.
+
+| Layer | When |
+|---|---|
+| \`.g-edge.top\` in the open chat | a chat is open |
+| \`.g-edge.bottom\` in the open chat | a chat is open |
+| one \`.g-surface\` | a menu, popover, palette or dialog is open |
+
+Flat, no blur: sidebar, sidebar search, rows, round buttons, header capsule, composer capsule, omnibox, web toolbar, toasts (92% fill), quick entry (native vibrancy window), the plan dock. \`design-tokens.test.ts\` fails on a fourth blur surface.
+
+### Fallbacks
+
+- Reduce Transparency (live, main re-syncs vibrancy): solid fills, no blur, no sheen, rim kept; the slider is ignored.
+- Increase Contrast: opaque fills, the rim becomes a solid 1px \`--control-border\`, 3px focus ring.
+- Unfocused window (\`html.blurred\`): no blur composited.
+- Windows and Linux: no native vibrancy, fills about 10 points more opaque, sidebar solid.
+- Accent: the macOS accent colour, darkened until white text passes 4.5:1 (\`glassAccent\`); Tabs blue for graphite and multicolour. A picked Tabs accent swatch wins.
 `
 
 const dos = `## Do and don't
@@ -214,7 +288,7 @@ From the 2026-11-17 UX and unslop audits (\`design-review-1115/audit-1117.md\`, 
 | Set uppercase, letter-spaced section labels (16 classes) | Sentence-case label at 12/500 in \`--text-2\` |
 | Declare \`font-weight: 600\` on body or control text (130 declarations) | 400 or 500; 600 on titles |
 | Use \`13.125px\`, \`13.5px\`, \`11.5px\` font sizes | \`--t-13\`, \`--t-12\`, \`--t-11\` |
-| Add \`glass-highlight\`, \`backdrop-filter\` or a resting shadow to a control or composer | A flat surface token and a 1px \`--border\` |
+| Add a rim, sheen or backdrop blur by hand | \`.g-capsule\`, \`.g-round\`, \`.g-bar\`, \`.g-surface\`, \`.g-edge\` (Liquid Glass), else a flat surface token and a 1px \`--border\` |
 | Dim text with \`opacity\` | \`--text-2\` or \`--text-3\` |
 | Add a new \`*pulse*\` keyframe or a glowing status dot | The existing status dot, no halo |
 | Hard-code colours or radii in \`style={{ }}\` | A CSS class using the tokens |
@@ -247,6 +321,7 @@ Before any UI change, read this. Reach for a component below before writing CSS.
 
 ${rules}
 ${tokens(css)}
+${materials(readFileSync(join(root, GLASS), 'utf8'))}
 ${dos}
 ## Components (\`${UI}\`)
 
