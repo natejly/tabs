@@ -103,3 +103,7 @@
 [data-pc="red"] { --pc: #dc2626; } [data-pc="orange"] { --pc: #ea580c; } [data-pc="amber"] { --pc: #d97706; } [data-pc="yellow"] { --pc: #ca8a04; } [data-pc="lime"] { --pc: #65a30d; } [data-pc="green"] { --pc: #16a34a; }
 [data-pc="emerald"] { --pc: #059669; } [data-pc="teal"] { --pc: #0d9488; } [data-pc="cyan"] { --pc: #0891b2; } [data-pc="sky"] { --pc: #0284c7; } [data-pc="blue"] { --pc: #2563eb; } [data-pc="indigo"] { --pc: #4f46e5; }
 [data-pc="violet"] { --pc: #7c3aed; } [data-pc="purple"] { --pc: #9333ea; } [data-pc="fuchsia"] { --pc: #c026d3; } [data-pc="pink"] { --pc: #db2777; } [data-pc="rose"] { --pc: #e11d48; } [data-pc="slate"] { --pc: #64748b; }
+
+/* Snooze, settle sweep and archive (P15). */
+.ss-tile[data-sweep] { background: var(--surface-2); } /* rows a settle drag is sweeping over */
+.ss-tile:hover .ss-main, .ss-tile:focus-within .ss-main { padding-right: 130px; } /* snooze and more join the hover buttons */
