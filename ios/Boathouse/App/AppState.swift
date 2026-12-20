@@ -40,6 +40,8 @@ final class AppState {
     var pendingList: [PendingApproval] = []
     /// Today's spend and the daily budget, for the widgets (refreshed with the Bots).
     var todaySpend: Double?
+    /// Agent-made Home Screen widgets, mirrored from the server (empty while that plugin is off).
+    var homeWidgets: [HomeWidget] = []
     var dailyBudget: Double?
     var approvalBadge: Int { ApprovalBadge.count(pending: pendingList) }
     var approvalBotIds: Set<String> { ApprovalBadge.botIds(pendingList) }
@@ -742,6 +744,7 @@ final class AppState {
             open(agentId: id)
             screen = ScreenRoute(id: id)
         case .newBot: showNewBot = true
+        case .widgetPress(let id, let el, let idx): Task { await pressHomeWidget(id: id, element: el, index: idx) }
         case .mainChat:
             if let main = agents.first(where: { $0.isMain == true }) ?? agents.first { open(agentId: main.id) }
         case .pair(let u, let code):
@@ -779,7 +782,7 @@ final class AppState {
             autonomy = settings["autonomy"]?.stringValue ?? "high"
             Appearance.apply(server: settings) // theme/accent picked on the Mac or here
             persistAgents(); persistCrews()
-            Task { await refreshApprovals(); await refreshSpend(); publishActivity() }
+            Task { await refreshApprovals(); await refreshSpend(); await syncHomeWidgets(); publishActivity() }
             if let p = try? await api.agentPreviews() { previews = p }
             healthOK = true; hostReachable = true; unauthorized = false
         } catch APIError.unauthorized { unauthorized = true }

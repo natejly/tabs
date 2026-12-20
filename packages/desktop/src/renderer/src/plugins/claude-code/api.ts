@@ -94,7 +94,16 @@ export const codeApi = {
   },
   term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `${B}/sessions/${id}/term?after=${after}`),
   /** The task's changes against its base, per file with a capped patch. 409 with a plain reason when the folder is gone. */
-  diff: (id: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff`),
+  diff: (id: string, o: { scope?: 'worktree'; base?: string; ws?: boolean; ctx?: number } = {}) => {
+    const q = new URLSearchParams()
+    if (o.scope) q.set('scope', o.scope)
+    if (o.base) q.set('base', o.base)
+    if (o.ws) q.set('w', '1')
+    if (o.ctx !== undefined) q.set('u', String(o.ctx))
+    return req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff${q.size ? `?${q}` : ''}`)
+  },
+  /** Branches (local and remote) the Diff view can compare against. */
+  refs: (id: string) => req<{ refs: string[] }>('GET', `${B}/sessions/${id}/refs`),
   /** Diff v2 (owner only). The recorded turns of a session worktree; 409 when it is not one Boathouse made. */
   checkpoints: (id: string) => req<{ turns: { turn: number; at: number }[]; latest: number | null; redo: { at: number; turn: number } | null; /** Why the list is empty for good (no worktree of its own). */ none?: string }>('GET', `${B}/sessions/${id}/checkpoints`),
   turnDiff: (id: string, turn: number) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/turn/${turn}`),
