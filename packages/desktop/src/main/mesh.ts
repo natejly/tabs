@@ -21,7 +21,7 @@ const norm = (u: string): string => { try { const x = new URL(u); return x.origi
 
 /** A credential per reachable server; one that cannot be minted now (offline, revoked) is left out and tried again next time. */
 export async function buildServers(d: MeshDeps): Promise<DaemonServer[]> {
-  const out = await Promise.all(d.backends.map(async (b): Promise<DaemonServer | null> => {
+  const out = await Promise.all(d.backends.filter((b) => !b.noServe).map(async (b): Promise<DaemonServer | null> => {
     const k = keyOf(b)
     if (!d.stale?.has(norm(b.url)) && d.cache.has(k)) return { url: b.url, credential: d.cache.get(k)! }
     try {
