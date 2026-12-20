@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { REVIEWER_MODEL } from '@boathouse/protocol'
 import { alwaysHuman, autoReview } from './approvals.js'
 import { QUICK_SURE, triage, triageChoice } from './decisions.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -48,7 +49,7 @@ test('triage model follows the Background model setting and the Bot (a local Bot
     ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' }, 'owner')
     await triage(ctx, 'q', 'x', { agentId: main.id })
     assert.equal(claude.reviews.at(-1)!.model, 'openai:gpt-6-luna')
-    ctx.settings.put({ reviewerModel: 'anthropic:claude-haiku-5-5' }, 'owner')
+    ctx.settings.put({ reviewerModel: REVIEWER_MODEL }, 'owner')
     ctx.agents.update(main.id, { model: 'local:llama' })
     await triage(ctx, 'q', 'x', { agentId: main.id })
     assert.equal(claude.reviews.at(-1)!.model, 'local:llama')
