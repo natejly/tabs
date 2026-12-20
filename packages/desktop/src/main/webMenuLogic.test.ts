@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isDevToolsKey, webMenuItems, type MenuParams } from './webMenuLogic'
+import { devKeyAction, isDevToolsKey, webMenuItems, type MenuParams } from './webMenuLogic'
 
 const labels = (p: MenuParams, o: Partial<{ bot: boolean; canGoBack: boolean; canGoForward: boolean }> = {}) =>
   webMenuItems(p, { bot: false, canGoBack: false, canGoForward: false, ...o }).map((i) => (i.separator ? '|' : i.label))
@@ -47,4 +47,14 @@ test('P36 groups: save, media, go to URL, add to dictionary, save page', () => {
   assert.deepEqual(labels({ selectionText: 'two words' }).filter((l) => l?.startsWith('Go to')), [])
   assert.equal(webMenuItems({ isEditable: true, misspelledWord: 'teh', dictionarySuggestions: [] }, { bot: false, canGoBack: false, canGoForward: false }).some((i) => i.id === 'add-dict'), true)
   assert.deepEqual(labels({ linkURL: 'https://a.test/' }, { bot: true }), ['Copy link address', '|', 'Inspect'])
+})
+
+test('devKeyAction maps F12, console and view-source chords', () => {
+  const k = { type: 'keyDown', code: '', meta: false, control: false, alt: false, shift: false }
+  assert.equal(devKeyAction({ ...k, code: 'F12' }, true), 'toggle')
+  assert.equal(devKeyAction({ ...k, code: 'KeyJ', meta: true, alt: true }, true), 'console')
+  assert.equal(devKeyAction({ ...k, code: 'KeyU', meta: true, alt: true }, true), 'source')
+  assert.equal(devKeyAction({ ...k, code: 'KeyU', control: true }, false), 'source')
+  assert.equal(devKeyAction({ ...k, code: 'KeyJ', control: true, shift: true }, false), 'console')
+  assert.equal(devKeyAction({ ...k, code: 'KeyU', meta: true }, true), null)
 })
