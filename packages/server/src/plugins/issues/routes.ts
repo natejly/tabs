@@ -43,6 +43,7 @@ export function issueRoutes(app: Hono, ctx: Ctx): void {
   }))
   app.post('/api/issues/update', owner(async (c) => { const b = z.object({ ref: Ref, patch: PatchBody }).parse(await c.req.json()); return c.json(await svc.update(ctx, b.ref, b.patch).catch(fail)) }))
   app.post('/api/issues/comment', owner(async (c) => { const b = z.object({ ref: Ref, body: text(60_000), audience: z.enum(['internal', 'public']).optional() }).parse(await c.req.json()); return c.json(await svc.comment(ctx, b.ref, b.body, b.audience).catch(fail)) }))
+  app.post('/api/issues/react', owner(async (c) => { const b = z.object({ ref: Ref, commentId: z.string().regex(/^\d{1,15}$/).optional(), content: z.string().max(20), on: z.boolean() }).parse(await c.req.json()); return c.json(await svc.react(ctx, b.ref, b.commentId, b.content, b.on).catch(fail)) }))
   app.post('/api/issues/create', owner(async (c) => { const b = z.object({ tracker: Tracker, scope: text(200), accountId: z.string().max(60).optional(), title: text(300), body: z.string().max(60_000).optional(), labels: Names }).parse(await c.req.json()); return c.json(await svc.create(ctx, b.tracker, b.scope, b.accountId, { title: b.title, ...(b.body ? { body: b.body } : {}), ...(b.labels ? { labels: b.labels } : {}) }).catch(fail)) }))
   app.get('/api/issues/options', owner(async (c) => { const { key: _k, ...ref } = Ref.partial({ key: true }).parse(c.req.query()); return c.json(await svc.options(ctx, ref as never).catch(fail)) }))
 }

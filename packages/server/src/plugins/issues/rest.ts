@@ -1,5 +1,5 @@
 // The issue JSON GitHub and Gitea/Forgejo share (their REST shapes agree on the fields used here), mapped to IssueSummary and friends.
-import type { Actor, IssueComment, IssueEvent, IssueSummary, LinkedPr, TrackerKind } from './types.js'
+import type { Actor, IssueComment, Reaction, IssueEvent, IssueSummary, LinkedPr, TrackerKind } from './types.js'
 
 type J = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any -- host JSON, read defensively below
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
@@ -20,7 +20,10 @@ export function summaryOf(j: J, tracker: TrackerKind, scope: string, host: strin
     commentCount: Number(j.comments) || 0,
   }
 }
-export const commentOf = (j: J): IssueComment => ({ id: String(j.id), author: actorOf(j.user), body: str(j.body), createdAt: iso(j.created_at), url: str(j.html_url) || null })
+export const REACTIONS = ['+1', '-1', 'laugh', 'hooray', 'confused', 'heart', 'rocket', 'eyes']
+/** GitHub's reactions summary object ({ '+1': 2, heart: 1, total_count: 3 }) as chips. */
+export const reactionsOf = (j: unknown): Reaction[] => REACTIONS.map((content) => ({ content, count: Number((j as J | undefined)?.[content]) || 0 })).filter((r) => r.count > 0)
+export const commentOf = (j: J): IssueComment => ({ id: String(j.id), author: actorOf(j.user), body: str(j.body), createdAt: iso(j.created_at), url: str(j.html_url) || null, ...(reactionsOf(j.reactions).length ? { reactions: reactionsOf(j.reactions) } : {}) })
 
 /** GitHub's issue timeline: what happened to an issue, and the pull requests that cite it. */
 export function timelineOf(list: J[]): { events: IssueEvent[]; prs: LinkedPr[] } {
