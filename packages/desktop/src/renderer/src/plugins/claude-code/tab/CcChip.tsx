@@ -7,6 +7,7 @@ import { tabApi } from './api'
 import { CODE_BYPASS_HINT, CODE_BYPASS_MODE } from '@boathouse/protocol'
 import { useCodeConfig } from '../../coding/hooks'
 import { ccMenu, ccModeLabel, ccModeOf, ccNote, isBypass, useCaps } from './claude'
+import { t } from '../../../../../shared/i18n'
 
 /** Claude Code's own controls beside the model chip. Each pick is one control call; the chip says briefly how it landed, and a refusal (a live terminal has no way to do it) goes to `onLine`. A mode other than Normal shows on the chip. */
 export function CcChip({ s, onLine }: { s: CodeSession; /** The composer's status line: the refusal sentence. */ onLine?(text: string, error?: boolean): void }) {
@@ -45,11 +46,11 @@ export function CcChip({ s, onLine }: { s: CodeSession; /** The composer's statu
   const label = note || named
   return (
     <span className="ct-ccbox">
-      {bypass && <span className="ct-bypass" data-testid="ct-bypass" title={CODE_BYPASS_HINT}>Bypass</span>}
+      {bypass && <span className="ct-bypass" data-testid="ct-bypass" title={CODE_BYPASS_HINT}>{t('Bypass')}</span>}
       <Button ref={btn} variant="ghost" size="sm" icon="settings" className={`ct-cc cshell-txt${mode === 'plan' ? ' plan' : ''}${bypass ? ' bypass' : ''}`} data-testid="ct-cc" data-mode={mode} aria-haspopup="menu" aria-expanded={open} aria-label={`Claude Code controls${named ? `: ${named}` : ''}`} tip={label ? undefined : 'Claude Code controls'} onClick={() => setOpen((o) => !o)}>{label || undefined}</Button>
       {err && <span className="error-text ct-err truncate" role="alert">{err}</span>}
       <span className="sr-only" role="status">{note}</span>
-      {open && <Menu anchor={btn} side="top" align="start" label="Claude Code controls" items={items} onClose={() => setOpen(false)} />}
+      {open && <Menu anchor={btn} side="top" align="start" label={t('Claude Code controls')} items={items} onClose={() => setOpen(false)} />}
       {dir && <AddDirDialog onClose={() => setDir(false)} onAdd={(p) => run({ op: 'addDir', value: p })} />}
     </span>
   )
@@ -68,10 +69,10 @@ function AddDirDialog({ onClose, onAdd }: { onClose(): void; onAdd(path: string)
     if (e) { setErr(e); setBusy(false) } else onClose()
   }
   return (
-    <Dialog title="Add a folder" size="sm" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ok} loading={busy} onClick={() => void add()}>Add</Button></>}>
+    <Dialog title={t('Add a folder')} size="sm" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button variant="primary" disabled={!ok} loading={busy} onClick={() => void add()}>{t('Add')}</Button></>}>
       <div className="gx-body">
-        <p className="gx-lead">Claude Code may also read and edit files in this folder. Give its full path.</p>
-        <input className="gx-field" aria-label="Folder path" placeholder="/path/to/folder" spellCheck={false} autoFocus value={path} onChange={(e) => setPath(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add() } }} />
+        <p className="gx-lead">{t('Claude Code may also read and edit files in this folder. Give its full path.')}</p>
+        <input className="gx-field" aria-label={t('Folder path')} placeholder={t('/path/to/folder')} spellCheck={false} autoFocus value={path} onChange={(e) => setPath(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add() } }} />
         {err && <p className="gx-err" role="alert">{err}</p>}
       </div>
     </Dialog>

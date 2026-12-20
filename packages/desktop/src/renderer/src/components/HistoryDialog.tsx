@@ -5,6 +5,7 @@ import { Button, Modal, SegmentedControl } from '../ui'
 import { Favicon } from './Favicon'
 import { openWebTab } from '../lib/webTab'
 import { on } from '../lib/bus'
+import { t } from '../../../shared/i18n'
 
 const when = (at: number): string => (at ? dateClock(at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 
@@ -26,18 +27,18 @@ export function HistoryDialog({ botId }: { botId?: string }) {
   const o = window.desktop.chromeOwner
   const close = () => setOpen(false)
   return (
-    <Modal title="History" size="lg" onClose={close} footer={
+    <Modal title={t('History')} size="lg" onClose={close} footer={
       <>
-        <span className="hint">{rows.length ? `${rows.length} page${rows.length === 1 ? '' : 's'}` : 'No pages'}</span>
+        <span className="hint">{rows.length ? `${rows.length} page${rows.length === 1 ? '' : 's'}` : t('No pages')}</span>
         <span className="spacer" />
-        <Button type="button" disabled={!rows.length && !q && !sure} onClick={() => { if (!sure) { setSure(true); return } void o?.clearHistory().then(() => { setRows([]); setSure(false) }) }}>{sure ? 'Click again to clear all history' : 'Clear history'}</Button>
+        <Button type="button" disabled={!rows.length && !q && !sure} onClick={() => { if (!sure) { setSure(true); return } void o?.clearHistory().then(() => { setRows([]); setSure(false) }) }}>{sure ? t('Click again to clear all history') : t('Clear history')}</Button>
       </>
     }>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <input className="ui-field ui-input" style={{ flex: 1 }} type="search" aria-label="Search history" placeholder="Search history" value={q} autoFocus onChange={(e) => setQ(e.target.value)} />
-        {botId && <SegmentedControl label="History scope" value={scope} options={[{ value: 'bot', label: 'This Bot' }, { value: 'all', label: 'Everything' }]} onChange={setScope} />}
+        <input className="ui-field ui-input" style={{ flex: 1 }} type="search" aria-label={t('Search history')} placeholder={t('Search history')} value={q} autoFocus onChange={(e) => setQ(e.target.value)} />
+        {botId && <SegmentedControl label={t('History scope')} value={scope} options={[{ value: 'bot', label: t('This Bot') }, { value: 'all', label: t('Everything') }]} onChange={setScope} />}
       </div>
-      <ul className="history-list" aria-label="Visited pages" style={{ listStyle: 'none', margin: '12px 0 0', padding: 0, maxHeight: '55vh', overflow: 'auto' }}>
+      <ul className="history-list" aria-label={t('Visited pages')} style={{ listStyle: 'none', margin: '12px 0 0', padding: 0, maxHeight: '55vh', overflow: 'auto' }}>
         {rows.map((r) => (
           <li key={r.url} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Button type="button" variant="ghost" style={{ flex: 1, minWidth: 0, justifyContent: 'flex-start' }} onClick={() => { if (botId) openWebTab(botId, r.url); close() }}>

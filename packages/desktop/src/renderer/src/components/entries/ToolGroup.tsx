@@ -7,6 +7,7 @@ import { Thinking } from './EntryView'
 import { EntryView } from './EntryView'
 import { recoveredFailures } from '../../lib/groupEntries'
 import { describeTool, ToolCard } from './ToolCard'
+import { t } from '../../../../shared/i18n'
 
 // Same call = same tool name and same preview (command, file, helper); no preview falls back to the raw input.
 // What the row shows: a retry that reads the same (same target, or the same label when there is no target) recovers the failure, even if its raw input changed.
@@ -43,8 +44,8 @@ export function ToolGroup({ entries, summary }: { entries: Entry[]; summary: str
       <button type="button" className="tool-group-head" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((v) => !v)}>
         <Lead open={open} state={state} />
         <span className="tool-group-label">{summary}</span>
-        {running && <span className="spinner sm" role="img" aria-label="Running" />}
-        {waiting && <span className="dot waiting" role="img" aria-label="Waiting for approval" />}
+        {running && <span className="spinner sm" role="img" aria-label={t('Running')} />}
+        {waiting && <span className="dot waiting" role="img" aria-label={t('Waiting for approval')} />}
         {failed > 0 && <span className="tool-group-failed" title={failedText}>{failedText}</span>}
         {state && <Trail open={open} />}
       </button>
@@ -71,12 +72,12 @@ export function SubagentFold({ title, entries }: { title: string; entries: Entry
     <div className="tool-group subagent-fold">
       <button type="button" className="tool-group-head" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((v) => !v)}>
         <Lead open={open} />
-        <span className="tool-group-label">Subagent · {title}</span>
+        <span className="tool-group-label">{t('Subagent · {title}', { title })}</span>
       </button>
       <Collapse open={open} lazy id={bodyId} className={opening}>
         <div className="tool-group-body">
           {entries.length === 0
-            ? <span className="hint">No output yet</span>
+            ? <span className="hint">{t('No output yet')}</span>
             : entries.map((e) => <EntryView key={e.entryId} entry={e} showAuthor={false} />)}
         </div>
       </Collapse>

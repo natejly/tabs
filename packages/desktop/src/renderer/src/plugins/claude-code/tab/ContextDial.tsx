@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { ContextBreakdown } from '../../../components/ContextBar'
 import { ContextRing } from '../../../components/ContextRing'
 import { codeDial } from '../../../lib/contextRing'
+import { t } from '../../../../../shared/i18n'
 
 /** The coding composer's context ring with the same hover breakdown as a Bot's (ContextBar): Claude Code's own `/context` categories when it has reported them, else the total. A press pins it; Escape or focus leaving closes it. */
 export function ContextDial({ context }: { context: CodeSession['context'] }) {
@@ -18,11 +19,11 @@ export function ContextDial({ context }: { context: CodeSession['context'] }) {
       onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
       {(open || hover) && (
-        <div className="ctx-pop g-surface" role="dialog" aria-label="Context breakdown">
-          <div className="ctx-head"><strong>Context {dial.pct}% full</strong><span>{`${context.tokens.toLocaleString()} / ${context.max.toLocaleString()} tokens`}</span></div>
+        <div className="ctx-pop g-surface" role="dialog" aria-label={t('Context breakdown')}>
+          <div className="ctx-head"><strong>{t('Context {pct}% full', { pct: dial.pct })}</strong><span>{`${context.tokens.toLocaleString()} / ${context.max.toLocaleString()} tokens`}</span></div>
           {parts.length > 0 && <ContextBreakdown breakdown={parts} total={total} />}
-          {context.cachedPct !== undefined && <div className="ctx-cached">Cached: {context.cachedPct}%</div>}
-          <p className="ctx-note">{parts.some((p) => p.kind === 'buffer') ? 'Claude Code reserves the autocompact buffer and compacts the conversation when it fills; /compact does it now.' : 'Claude Code compacts the conversation on its own when it is nearly full; /compact does it now.'}</p>
+          {context.cachedPct !== undefined && <div className="ctx-cached">{t('Cached: {cachedPct}%', { cachedPct: context.cachedPct })}</div>}
+          <p className="ctx-note">{parts.some((p) => p.kind === 'buffer') ? t('Claude Code reserves the autocompact buffer and compacts the conversation when it fills; /compact does it now.') : t('Claude Code compacts the conversation on its own when it is nearly full; /compact does it now.')}</p>
         </div>
       )}
     </ContextRing>

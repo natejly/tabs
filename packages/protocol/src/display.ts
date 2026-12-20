@@ -1,6 +1,12 @@
 // Owner-facing copy shared by the desktop and the Chrome side panel. Self-contained (type imports only): clients/browser-extension/display.js is generated from this file (displayWeb.ts).
 import type { Surface } from './index.js'
 
+/** A translatable message from the server or the protocol: `id` is the English template (the catalog key, `{name}` placeholders), `args` fill it.
+ *  Clients translate with their catalog; `fillMsg` is the English text (what older clients and logs show). */
+export interface Msg { id: string; args?: Record<string, string | number> }
+export const msgOf = (id: string, args?: Record<string, string | number>): Msg => (args ? { id, args } : { id })
+export const fillMsg = (m: Msg): string => (m.args ? m.id.replace(/\{([A-Za-z0-9_]+)\}/g, (x, k: string) => (k in m.args! ? String(m.args![k]) : x)) : m.id)
+
 /** The one status text for a card that waits on the owner, on every surface. */
 export const APPROVAL_WAITING = 'Needs you'
 
@@ -268,22 +274,26 @@ function worktreeAct(rest: string, detail?: string): string | undefined {
 /** A tool name that stands for an act reads as the act wherever the card prints it (the summary line, the Waiting row): "EnterWorktree" becomes "Create worktree x". Anything else is returned as is. */
 export const plainAct = (text: string, detail?: string): string => worktreeAct(text.trim(), detail) ?? text
 
-export function approvalTitle(a: { title: string; toolName?: string; surface?: Surface | string; /** The server's plain one-liner ("Write greeting.ts"). */ intent?: string; /** The card's command text, where a tool's own wording of the act lives. */ detail?: string }, bot: string): string {
+/** The card title as a message: the English template and its arguments, so a client can translate the fixed parts. A title the server or a tool wrote itself is its own id (translated only when the catalog has it). */
+export function approvalTitleMsg(a: { title: string; toolName?: string; surface?: Surface | string; /** The server's plain one-liner ("Write greeting.ts"). */ intent?: string; /** The card's command text, where a tool's own wording of the act lives. */ detail?: string }, bot: string): Msg {
   const who = bot || 'the Bot'
   const eng = splitEngineTitle(a.title)
   if (eng) {
     const wt = worktreeAct(eng.rest, a.detail)
-    if (wt) return wt // a coding agent's card reads as the act ("Write greeting.ts"); who asks is the card's context line
+    if (wt) return msgOf(wt) // a coding agent's card reads as the act ("Write greeting.ts"); who asks is the card's context line
     const intent = a.intent?.trim()
     const flag = /( \([^)]*\))$/.exec(eng.rest)?.[1] ?? '' // "(merge: the owner decides)" must survive
-    return intent && !/^\W*(Bot|Claude|Worker|Agent|Model) says\b/i.test(intent) && intent.length <= 80 ? intent + flag : eng.rest // worker-written text ("Bot says: ...") is never the headline
+    return msgOf(intent && !/^\W*(Bot|Claude|Worker|Agent|Model) says\b/i.test(intent) && intent.length <= 80 ? intent + flag : eng.rest) // worker-written text ("Bot says: ...") is never the headline
   }
   const q = a.title.endsWith('?') ? '?' : '' // server present.ts makes every card title a question
   const base = q ? a.title.slice(0, -1) : a.title
-  if (!GENERIC.has(base)) return a.title
-  const t = a.toolName && Object.hasOwn(TOOLS, a.toolName) ? TOOLS[a.toolName]![0] : base
-  return t.replace('{bot}', who).replace("Tabs's computer", `${who}'s computer`).replace("Boathouse's computer", `${who}'s computer`).replace('Start a subagent', 'Start a helper') + q // old stored cards
+  if (!GENERIC.has(base)) return msgOf(a.title)
+  const tpl = a.toolName && Object.hasOwn(TOOLS, a.toolName) ? TOOLS[a.toolName]![0] : undefined
+  if (tpl) return msgOf(tpl + q, { bot: who })
+  return msgOf(base.replace("Tabs's computer", `${who}'s computer`).replace("Boathouse's computer", `${who}'s computer`).replace('Start a subagent', 'Start a helper') + q) // old stored cards
 }
+
+export const approvalTitle = (a: Parameters<typeof approvalTitleMsg>[0], bot: string): string => fillMsg(approvalTitleMsg(a, bot))
 
 /** The plain action for a tool whose card title names no Bot ("Create a routine"); undefined for the rest. */
 export const toolAction = (name: string): string | undefined => {

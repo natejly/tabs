@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { findAgent, parseSubRef, subRef } from '../renderer/src/plugins/claude-code/tab/subagentTab'
+import { findAgent, parseSubRef, subRef } from '../renderer/src/plugins/claude-code/tab/subagentRef'
 import type { Item, Work } from '../renderer/src/plugins/claude-code/tab/timeline'
 
 const agent = (id: string, children: Work[] = []): Work => ({ seq: 1, id, tone: 'agent', label: id, status: 'ok', at: 0, children })

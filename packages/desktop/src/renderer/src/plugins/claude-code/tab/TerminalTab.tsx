@@ -5,6 +5,7 @@ import { Banner } from '../../../ui'
 import { TermPane } from './TermPane'
 import { ensureHomeShell, HOME } from './homeShell'
 import { viewApi } from './viewApi'
+import { t } from '../../../../../shared/i18n'
 
 const noop = () => {}
 
@@ -20,7 +21,7 @@ export function TerminalTab({ tab, focused }: TabViewProps) {
   return (
     <div ref={box} className="wb-item" data-testid="terminal-tab" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {sid && <div className="tv-pane" style={{ flex: 1, minHeight: 0 }}><TermPane key={sid} label="Terminal" load={load} open={sock} onData={noop} onResize={noop} /></div>}
+      {sid && <div className="tv-pane" style={{ flex: 1, minHeight: 0 }}><TermPane key={sid} label={t('Terminal')} load={load} open={sock} onData={noop} onResize={noop} /></div>}
     </div>
   )
 }

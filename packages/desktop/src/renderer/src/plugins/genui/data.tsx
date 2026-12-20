@@ -7,6 +7,7 @@ import {
   barGeometry, cellText, drawMath, fmtNumber, fmtTick, FILTER_MIN_ROWS, lineGeometry, nextSort, normCols, normSeries, pieGeometry, PLOT, show, tableView, MAX_TEX,
   type Sort,
 } from './logic'
+import { t } from '../../../../shared/i18n'
 
 const toneCls = (p: Record<string, unknown>) => (['good', 'warn', 'bad', 'info', 'muted'].includes(p.tone as string) ? ` ${p.tone as string}` : '')
 
@@ -18,7 +19,7 @@ export function Table({ p }: CP) {
   const v = tableView(p.rows, cols, sort, filter)
   return (
     <div className="gu-table-wrap">
-      {rawCount > FILTER_MIN_ROWS && <input className="input gu-filter" type="search" placeholder="Filter rows" aria-label="Filter rows" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+      {rawCount > FILTER_MIN_ROWS && <input className="input gu-filter" type="search" placeholder={t('Filter rows')} aria-label={t('Filter rows')} value={filter} onChange={(e) => setFilter(e.target.value)} />}
       <div className="gu-table-scroll">
         <table className="gu-table">
           <thead>
@@ -62,7 +63,7 @@ export function Chart({ p }: CP) {
   const type = p.type === 'line' || p.type === 'pie' ? p.type : 'bar'
   const W = plot.w, H = plot.h
   const legend = type === 'pie' ? labels.map((l, i) => ({ name: l, c: i })) : series.map((s, i) => ({ name: s.name, c: i }))
-  if (!series.length || !labels.length) return <div className="gu-ph">No data</div>
+  if (!series.length || !labels.length) return <div className="gu-ph">{t('No data')}</div>
   let body
   if (type === 'pie') {
     const vals = series[0]!.values
@@ -139,7 +140,7 @@ export function Code({ p }: CP) {
     <div className="codeblock">
       <div className="codeblock-head">
         <span className="codeblock-lang">{lang || 'text'}</span>
-        <Button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'} variant="ghost" size="sm"><Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}</Button>
+        <Button type="button" onClick={copy} aria-label={copied ? t('Copied') : t('Copy code')} variant="ghost" size="sm"><Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? t('Copied') : t('Copy')}</Button>
       </div>
       <pre tabIndex={0}><code>{code}</code></pre>
     </div>

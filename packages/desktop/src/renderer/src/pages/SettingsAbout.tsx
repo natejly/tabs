@@ -4,7 +4,8 @@ import { api, errText } from '../api'
 import { UPDATE_CHANNELS, type UpdateChannel } from '@boathouse/protocol'
 import { notifyError, useApp } from '../context'
 import { updateLine, useDesktopUpdate } from '../lib/updates'
-import { Button, Select } from '../ui'
+import { Banner, Button, Select } from '../ui'
+import { useManaged } from '../lib/managed'
 import notices from '../../../../../../THIRD_PARTY_NOTICES.md?raw'
 import { filterNotices, parseNotices } from '../lib/notices'
 import { Sec } from './common'
@@ -90,10 +91,12 @@ export function AboutPage() {
   const { setPage } = useApp()
   const [version, setVersion] = useState<string | null>(null)
   const [q, setQ] = useState('')
+  const managed = useManaged()
   useEffect(() => { window.desktop.appVersion?.().then(setVersion).catch(() => {}) }, [])
   const shown = filterNotices(NOTICES, q)
   return (
     <>
+    {managed.managed && <Banner kind="info">{managed.organization ? t('This Mac is managed by {v0}.', { v0: managed.organization }) : t('This Mac is managed by an organization.')} {t('Some settings are managed by your organization and cannot be changed here.')}</Banner>}
     <Sec title={t('App')}>
       <UpdateRows version={version} />
       <SettingRow setting="about.links" label={t('Welcome and privacy')} desc={t('Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this Mac from Connections.')}>

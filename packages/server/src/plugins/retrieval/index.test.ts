@@ -146,6 +146,7 @@ test('Stop all: indexing pauses while halted (queue paused, sweep inert), resume
   let embeds = 0
   const m = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'local' })
   const { ctx, cleanup } = m
+  ctx.settings.put({ pauseWhenLocked: false, pauseWhenLowPower: false }, 'owner') // this host's lock screen or Low Power Mode must not decide the test (P01)
   // A running local embedding server (the OpenAI engine this used to drive is gone).
   setRuntimeForTest(ctx, {
     detect: async () => ({ installed: true, running: true }), listModels: async () => [], chat: async () => ({ text: '' }), complete: async () => ({ text: '' }),

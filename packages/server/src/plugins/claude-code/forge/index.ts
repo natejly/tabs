@@ -1,4 +1,4 @@
-import type { CodeForge } from '@boathouse/protocol'
+import { SETTINGS_PATHS, type CodeForge } from '@boathouse/protocol'
 import { git } from '../git.js'
 import { azure } from './azure.js'
 import { bitbucket } from './bitbucket.js'
@@ -30,7 +30,7 @@ export async function remoteOf(cwd: string | undefined): Promise<Remote | undefi
 export async function forgeProblem(originUrl?: string, override?: CodeForge): Promise<string | undefined> {
   const remote = parseRemote(originUrl)
   const f = forgeOf(override ?? detectForge(remote))
-  return forgeOff(f.kind) ? `${f.label} is switched off in Settings > Claude Code > Source control` : f.problem(remote)
+  return forgeOff(f.kind) ? `${f.label} is switched off in ${SETTINGS_PATHS.claudeCode} > Source control` : f.problem(remote)
 }
 
 /** The forge a new task will use, for the ship record. */

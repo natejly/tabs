@@ -16,7 +16,7 @@ import { outboundOf, type PluginManifest } from './types.js'
 const here = path.dirname(fileURLToPath(import.meta.url))
 
 // (a) Kernel gate modules plugins may not import. The one allowed door is ../gateapi.js (pure helpers; its export list is pinned below). gatectx is banned too: makeGate would sidestep the capability.
-const GATE_PLUGINS: string[] = ['agents', 'boathouse-browser', 'claude-code', 'crew', 'health', 'mac', 'recovery', 'vault']
+const GATE_PLUGINS: string[] = ['agents', 'boathouse-browser', 'claude-code', 'crew', 'health', 'mac', 'mcp', 'recovery', 'vault'] // 'mcp' (MCP-APPS PR): a view's tool call asks the owner through ctx.gate.ask; flagged for owner review
 const GATE_IMPORT = /(?:from|import\s*\(?)\s*'(?:\.\.\/)+(approvals|feel|toolpipeline|automode|gatectx)(?:\.js)?'/g
 
 function tsFiles(dir: string): string[] {

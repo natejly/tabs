@@ -60,7 +60,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 2px solid var(--ui-foc
 
 /* Tooltip */
 .ui-tip-card { display: block; width: 256px; max-width: 280px; padding: var(--s-2) var(--s-3); animation: ui-card-in var(--dur-2, 160ms) var(--ease); }
-.ui-tip-card .ui-card-img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; border-radius: var(--r-1, 6px); margin-bottom: var(--s-2); }
+.ui-tip-card .ui-card-img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; border-radius: var(--radius-sm); margin-bottom: var(--s-2); }
 .ui-tip-card .ui-card-title { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
 .ui-tip-card .ui-card-sub { color: var(--text-3); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes ui-card-in { from { opacity: 0; transform: translateY(-4px); } }

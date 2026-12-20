@@ -56,7 +56,7 @@ function Tools({ id, source, run }: { id: string; source: string; run: (body: ob
 
 /** The device view: pick a Simulator, watch its screen (screenshots back to back, about as fast as simctl returns them), click to tap, drag to swipe. Tapping needs idb on the Mac; a missing idb shows as a toast. */
 export function DeviceView({ floatMode, onClose }: { floatMode?: boolean; onClose?: () => void }) {
-  const { toast } = useApp()
+  const { toast, selected } = useApp()
   const fl = useFloat()
   const [sims, setSims] = useState<Sim[] | null>(null)
   const [id, setId] = useState(floatMode ? fl.udid : '')
@@ -112,7 +112,7 @@ export function DeviceView({ floatMode, onClose }: { floatMode?: boolean; onClos
           <Button size="sm" variant="ghost" icon="eye" aria-label="Accessibility overlay" tip="Show accessibility elements" aria-pressed={overlay} className={overlay ? 'on' : ''} onClick={() => setOverlay((v) => !v)} />
           <Button size="sm" variant="ghost" icon="tool" aria-label="Tools" tip="Tools" aria-expanded={tools} className={tools ? 'on' : ''} onClick={() => setTools((v) => !v)} />
           {floatMode
-            ? <Button size="sm" variant="ghost" icon="expand" aria-label="Dock in the Stage" tip="Dock in the Stage" onClick={() => { openItem({ kind: 'device', ref: 'sim', title: 'Simulator' }, { beside: true }); onClose?.() }} />
+            ? <Button size="sm" variant="ghost" icon="expand" aria-label="Dock in the Stage" tip="Dock in the Stage" onClick={() => { openItem({ kind: 'device', ref: 'sim', botId: selected?.id ?? '', title: 'Simulator' }, { beside: true }); onClose?.() }} />
             : <Button size="sm" variant="ghost" icon="popout" aria-label="Float over chat" tip="Float device over chat" onClick={() => setFloat(true, id)} />}
           <Button size="sm" variant="ghost" icon="ban" aria-label="Power off" tip="Power off" onClick={() => void act(() => req('POST', `${base}/${id}/shutdown${qs(source)}`))} />
         </>}
