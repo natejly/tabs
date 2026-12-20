@@ -139,3 +139,16 @@ test('chat: parallel tool results stay adjacent; result images come as one user 
   ] as any }, 'accounts/fireworks/models/qwen2p5-vl-72b-instruct')
   assert.deepEqual(r.messages.map((m: any) => m.role + (m.tool_call_id ? `(${m.tool_call_id})` : '')), ['system', 'user', 'assistant', 'tool(a)', 'tool(b)', 'user'])
 })
+
+test('stream: a connection that closes before any finish chunk is an error, not a finished reply', async () => {
+  const chunk = (delta: object) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`
+  const f = (async () => new Response(chunk({ content: 'Half a sen' }))) as unknown as typeof fetch
+  await assert.rejects(createFireworks({ key: () => 'k', fetch: f }).stream(req(), { start() {}, delta() {} }), /ended before the response finished/)
+})
+
+test('review: no retries (a slow local model is not re-sent) and a 120 s window', async () => {
+  let n = 0
+  const f = (async () => (n++, new Response('busy', { status: 503 }))) as unknown as typeof fetch
+  await assert.rejects(createFireworks({ key: () => 'k', fetch: f }).review({ model: 'fireworks:x', system: '', user: '', schema: {} }))
+  assert.equal(n, 1)
+})

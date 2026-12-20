@@ -25,6 +25,8 @@ export class Audit {
     db.exec(`CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, ts INTEGER NOT NULL,
       kind TEXT NOT NULL, agent_id TEXT, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS audit_agent ON audit(agent_id, seq)`)
+    // Rejected-webhook rows come from unauthenticated callers: keep 30 days.
+    try { db.prepare("DELETE FROM audit WHERE kind='webhook_rejected' AND ts<?").run(Date.now() - 30 * 86_400_000) } catch { /* retention is best effort */ }
     if (dataRoot !== ':memory:') {
       this.file = path.join(dataRoot, 'audit.jsonl')
       fs.closeSync(fs.openSync(this.file, 'a', 0o600))

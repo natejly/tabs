@@ -257,6 +257,9 @@ function ChatSettings({ save }: { save: Save }) {
       <SettingRow setting="chat.large-paste" label="Attach large pastes" desc="A paste of 32 KiB or more becomes a text file instead of filling the box. ⌘/Ctrl+Shift+V pastes it inline.">
         <Switch checked={settings.largePasteAttach !== false} label="Attach large pastes" onChange={(v) => void save({ largePasteAttach: v })} />
       </SettingRow>
+      <SettingRow setting="chat.secret-paste" label="Protect pasted API keys" desc="A pasted API key becomes a chip you save to the vault; the message carries a reference, not the key. ⌘/Ctrl+Shift+V pastes it as text.">
+        <Switch checked={settings.secretPasteGuard !== false} label="Protect pasted API keys" onChange={(v) => void save({ secretPasteGuard: v })} />
+      </SettingRow>
     </Sec>
     <Sec title="Coding sessions">
       <SettingRow setting="appearance.code-tool-calls" label="Show tool calls" desc="Show the commands and edits a Claude Code or Codex session runs. Off keeps just the messages, files and approvals.">
