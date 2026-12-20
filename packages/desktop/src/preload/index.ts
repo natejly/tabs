@@ -75,6 +75,7 @@ const api: DesktopApi = {
     onNav: (cb) => sub('web:nav', cb),
     dev: (guestId, k) => ipcRenderer.invoke('desktop:webDev', guestId, k),
     capture: (guestId) => ipcRenderer.invoke('desktop:webCapture', guestId),
+    hoverInfo: (guestId) => ipcRenderer.invoke('desktop:webHoverInfo', guestId),
     appearance: (guestId, mode) => ipcRenderer.invoke('desktop:webAppearance', guestId, mode),
     zoom: (guestId, op) => ipcRenderer.invoke('desktop:webZoom', guestId, op),
     onZoom: (cb) => sub('web:zoom', cb),

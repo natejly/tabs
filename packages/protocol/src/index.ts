@@ -2172,6 +2172,8 @@ export interface DesktopApi {
     zoom(guestId: number, op: 'in' | 'out' | 'reset'): Promise<void>
     /** The tab's zoom changed (or loaded a saved level): percent, and the default percent (no chip when equal). */
     onZoom(cb: (e: { guestId: number; percent: number; def: number }) => void): () => void
+    /** The tab hover card's extras: the page's renderer memory in MB and a small preview picture (data URL); empty when the page cannot be read. */
+    hoverInfo(guestId: number): Promise<{ memoryMb?: number; preview?: string }>
     navList(guestId: number): Promise<{ entries: { title: string; url: string }[]; index: number }>
     /** Go to an entry of navList. */
     goToIndex(guestId: number, index: number): Promise<void>
