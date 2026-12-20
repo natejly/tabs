@@ -54,6 +54,7 @@ import { ScreenThumb } from '../plugins/computer/ScreenCard'
 import { BotPageCards } from '../plugins/boathouse-browser/PageCard'
 import { pageCardSlot } from '../lib/pageCard'
 import { useGlass } from '../lib/glass'
+import { useChatFocus } from '../lib/chatFocus'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import { JumpToLatest } from './JumpToLatest'
@@ -85,6 +86,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const cached = useRef(getChat(chatKey(agentId, sessionId))).current
   const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
   const glass = useGlass()
+  const chatFocus = useChatFocus(readOnly)
   const streamOk = useStreamActive() && !readOnly // a read-only old thread needs no stream, and a pane without a slot would take one of the browser's 6 connections
   const [stored, setEntries] = useState<Entry[]>(cached?.entries ?? [])
   const [storedKey, setStoredKey] = useState(() => chatKey(agentId, sessionId)) // which chat `stored` belongs to: a thread switch must not write the old rows under the new key
@@ -537,7 +539,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   )
   return (
     <div className="chat-layout">
-      <section ref={sectionRef} className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
+      <section ref={sectionRef} className={crew ? 'chat crew-view' : 'chat'} data-focused={glass && chatFocus.focused ? '' : undefined} onFocusCapture={chatFocus.claim} onPointerDownCapture={chatFocus.claim} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
         {glass && <><div className="g-edge top" aria-hidden /><div className="g-edge bottom" aria-hidden /></>}
         {header}
         {body}

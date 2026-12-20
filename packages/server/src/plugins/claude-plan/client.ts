@@ -33,13 +33,16 @@ export interface CliDeps {
 
 const PREFIX = 'mcp__boathouse__'
 const PROMPT = 'boathouse_permission_filter'
-const SIGNED_OUT = 'Claude sign-in expired or missing. Go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude, then try again.'
+const SIGNED_OUT = `Claude sign-in expired or missing. Go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude, then try again.`
+/** The CLI's plan-limit wording ("usage limit reached", "rate limit", "hit your limit"); any other message that merely contains "limit" is an ordinary error. */
+export const PLAN_LIMIT_RE = /\b(usage|rate|plan|weekly|session|5-hour)\s+limit|limit\s+(reached|exceeded)|hit your limit|out of (extra )?usage/i
 const OFF = 'Turn on Claude plan in Settings → Models first.'
 /** Chats the owner is sitting at share one CLI process per session; everything else (routine, heartbeat, agent, voice...) gets its own so it never touches the owner's. */
 const ATTENDED = new Set<string>(['user', 'task', 'triage'])
 const keyOf = (req: { agentId?: string; sessionId?: string; source?: string }): string => `${req.agentId}\0${req.sessionId}${req.source && !ATTENDED.has(req.source) ? `\0${req.source}` : ''}`
 const MAX_LIVE = 4
 const MAX_POOL = 3
+const MAX_REVIEWS = 2
 const IDLE_MS = 10 * 60_000
 const OUTSTANDING_MS = 6 * 3_600_000
 const POOL_MS = 5 * 60_000
@@ -96,7 +99,7 @@ export function fp(msgs: Msg[]): string {
   for (const m of msgs) {
     h.update(`\n${m.role}`)
     for (const b of blocksOf(m)) {
-      if (isMark(b)) continue
+      if (isMark(b) || isNudge(b)) continue
       if (b.type === 'text') h.update(`\nt:${b.text.length}:${b.text}`)
       else if (b.type === 'tool_use') h.update(`\nu:${b.id}:${b.name}`)
       else if (b.type === 'tool_result') h.update(`\nr:${b.tool_use_id}`)
@@ -107,6 +110,8 @@ export function fp(msgs: Msg[]): string {
 
 /** The context tree tags every message it shows the model with `<m id="mN"/>`; that tag is not part of what was said. */
 export const isMark = (b: any): boolean => b.type === 'text' && /^<m id="[^"]*"\/>$/.test(b.text)
+/** The ctxtree fold reminder (see ctxtree NUDGE_TAG); not part of what was said. */
+export const isNudge = (b: any): boolean => b.type === 'text' && typeof b.text === 'string' && b.text.startsWith('<ctx-nudge/>')
 export const resultText = (b: any): string => (typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x: any) => (x.type === 'text' ? x.text : x.type === 'image' ? '[image]' : '')).join('\n') : '')
 export const defang = (s: string): string => s.replace(/<(\/?)(prior_conversation|system-context)>/g, '‹$1$2›')
 
@@ -184,6 +189,8 @@ interface Session {
   results: Map<string, McpResult>
   parked: Map<string, (r: McpResult) => void>
   fp?: string
+  /** Hash of the volatile system text the CLI last received; it is re-sent only when it changes. */
+  volHash?: string
   idle: boolean
   busy: boolean
   /** The running turn carries an abort signal: its caller owns and counts it. */
@@ -464,7 +471,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
         const raw = String(ev.result ?? '')
         if (/not logged in|\/login|authentication/i.test(raw)) { deps.onAuth(false); return fail(s, new ConfigError(SIGNED_OUT)) }
         const t = safeProviderText(raw)
-        fail(s, /limit/i.test(raw) ? new PlanStop(`Claude plan limit reached. Nothing else was charged.`, 'plan_limit', noteOut(null)) : new ProviderError('Claude plan', undefined, t || 'the Claude CLI reported an error'))
+        fail(s, PLAN_LIMIT_RE.test(raw) ? new PlanStop(`Claude plan limit reached. Nothing else was charged.`, 'plan_limit', noteOut(null)) : new ProviderError('Claude plan', undefined, t || 'the Claude CLI reported an error', { code: 'cli_error' })) // a code keeps isTransient false: the CLI already retried
       }
     } catch (e) { fail(s, e instanceof Error ? e : new Error(String(e))) }
   }
@@ -515,7 +522,8 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
 
   function room(): void {
     while (sessions.size >= MAX_LIVE) {
-      const lru = [...sessions.values()].filter((x) => !x.busy && !outstanding(x).length).sort((a, b) => a.usedAt - b.usedAt)[0]
+      // Idle sessions first; one only parked on tool results is next (its caller reseeds if it comes back).
+      const lru = [...sessions.values()].filter((x) => !x.busy).sort((a, b) => outstanding(a).length - outstanding(b).length || a.usedAt - b.usedAt)[0]
       if (!lru) throw new ConfigError('Too many Claude plan chats are running at once. Finish or stop one first.')
       drop(lru)
     }
@@ -622,7 +630,10 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     live.watch = true
     touch(live)
     arm(live)
-    const vol = volatile ? [{ type: 'text', text: `<system-context>\n${defang(volatile)}\n</system-context>` }] : []
+    // Sent once per session and again only when it changes (older copies would otherwise pile up in the CLI's history).
+    const vh = volatile ? sha(volatile) : undefined
+    const vol = volatile && vh !== live.volHash ? [{ type: 'text', text: `${live.volHash ? '(This replaces the earlier system-context block.)\n' : ''}<system-context>\n${defang(volatile)}\n</system-context>` }] : []
+    live.volHash = vh
     try {
       if (req.signal?.aborted) { drop(live); throw abortError() }
       if (mode === 'continue') {
@@ -666,13 +677,19 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     if (!deps.enabled()) throw new ConfigError(OFF)
   }
 
+  let reviewing = 0
+  const reviewWaiters: Array<() => void> = []
   async function review(req: ReviewRequest): Promise<unknown> {
     if (!deps.enabled()) throw new ConfigError(OFF)
+    const until = planLimitedUntil()
+    if (until) throw new PlanStop(`Claude plan limit reached; it resets around ${new Date(until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}. Nothing else was charged.`, 'plan_limit', until)
     req.paid = { billing: 'subscription' }
+    while (reviewing >= MAX_REVIEWS) await new Promise<void>((r) => reviewWaiters.push(r)) // a burst of approval checks must not spawn a CLI each
     const env = cliEnv()
     const w = work(req.system)
     const stopper = new AbortController()
     const signal = AbortSignal.any([AbortSignal.timeout(REVIEW_MS), stopper.signal, ...(req.signal ? [req.signal] : [])])
+    reviewing++
     try {
       const proc = spawn(deps.bin(), reviewArgs({ sysFile: w.sys, model: req.model.replace(/^claude-cli:/, ''), schema: JSON.stringify(req.schema) }), { cwd: w.cwd, env: env as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'], signal })
       reviews.add(stopper)
@@ -694,7 +711,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       try { j = JSON.parse(out) } catch { /* handled below */ }
       if (j?.is_error || (code !== 0 && !j)) {
         if (/not logged in|\/login|authentication/i.test(String(j?.result ?? err))) { deps.onAuth(false); throw new ConfigError(SIGNED_OUT) }
-        throw new ProviderError('Claude plan', undefined, safeProviderText(String(j?.result ?? err.trim().split('\n').pop() ?? '')) || 'the Claude CLI reported an error')
+        throw new ProviderError('Claude plan', undefined, safeProviderText(String(j?.result ?? err.trim().split('\n').pop() ?? '')) || 'the Claude CLI reported an error', { code: 'cli_error' })
       }
       if (!j) throw new ProviderError('Claude plan', undefined, 'the Claude CLI returned no result')
       deps.onAuth(true)
@@ -703,6 +720,8 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       req.onUsage?.(t)
       return j.structured_output ?? JSON.parse(String(j.result))
     } finally {
+      reviewing--
+      reviewWaiters.shift()?.()
       reviews.delete(stopper)
       fs.rmSync(w.dir, { recursive: true, force: true })
     }
