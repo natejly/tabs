@@ -14,12 +14,14 @@ const URL_RE = /^tabspage:\/\/([a-f0-9]{32})(\/[^?#]*)?(?:[?#].*)?$/
 export const parsePageUrl = (url: string): { token: string; path: string } | null => { const m = URL_RE.exec(url); return m ? { token: m[1]!, path: m[2] ?? '/' } : null }
 export const isPageUrl = (url: string): boolean => parsePageUrl(url) !== null
 export const isHtmlFileName = (name: string): boolean => /\.html?$/i.test(name)
+/** A file Finder can drop on the tab strip: a page, or a PDF Chromium's viewer shows (unverified in a webview). */
+export const isDropPageName = (name: string): boolean => isHtmlFileName(name) || /\.pdf$/i.test(name)
 
 const TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8',
   json: 'application/json; charset=utf-8', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', csv: 'text/csv; charset=utf-8', xml: 'application/xml; charset=utf-8', svg: 'image/svg+xml', map: 'application/json; charset=utf-8',
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', bmp: 'image/bmp',
-  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', wasm: 'application/wasm',
+  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', wasm: 'application/wasm', pdf: 'application/pdf',
 }
 /** A served file's content type by extension; an unknown one is plain bytes (nosniff keeps the browser from guessing). */
 export const typeOf = (name: string): string => TYPES[/\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? ''] ?? 'application/octet-stream'

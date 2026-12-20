@@ -20,6 +20,10 @@ import { putRun } from './plugins/routines/runs.js'
 type Class = 'owner' | 'device' | 'mixed' | 'public'
 const CLASS: Record<string, Class> = {
   // owner
+  'POST /api/tabscli/db/reclaim': 'owner', // the `tabs` command's server side: the whole /api/tabscli prefix is ownerOnly
+  'PUT /api/tabscli/theme': 'owner',
+  'DELETE /api/tabscli/theme': 'owner',
+  'POST /api/tabscli/feedback': 'owner',
   'POST /api/botcomputer/host/exec': 'owner', // a linked server runs a Bot's command here (also refused unless this owner allowed hosting)
   'POST /api/botcomputer/host/stop': 'owner',
   'POST /api/botcomputer/host/wipe': 'owner',

@@ -32,8 +32,8 @@ export const webPopup = (url: string): { open: true; url: string } | { open: fal
  */
 export type PopupDecision = { kind: 'popup'; width: number; height: number } | { kind: 'tab'; url: string; background: boolean } | { kind: 'deny' }
 export function popupDecision(url: string, disposition: string, features: string): PopupDecision {
-  // Shift-click (a window with no features): the app has no second browser window, so it is a foreground tab. Same address checks as every tab.
-  if (disposition === 'new-window' && features.trim() === '' && isWebUrl(url)) return { kind: 'tab', url, background: false }
+  // Shift-click (a window with no features): Chrome opens a new window, so it is a popup window at a normal size. Same address checks as every tab.
+  if (disposition === 'new-window' && features.trim() === '' && isWebUrl(url)) return { kind: 'popup', width: 1000, height: 700 }
   if (disposition === 'new-window') {
     if (url !== '' && !isWebNav(url)) return { kind: 'deny' }
     const num = (k: string, d: number) => { const m = new RegExp(`(?:^|[,\\s])${k}\\s*=\\s*(\\d+)`, 'i').exec(features); return m ? Math.min(1600, Math.max(200, +m[1])) : d }
