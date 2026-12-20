@@ -55,6 +55,8 @@ const tokenSignal = (id: string): AbortSignal => { let c = aborts.get(id); if (!
 const cut = (id: string): void => { aborts.get(id)?.abort(); aborts.delete(id) }
 /** One start card at a time per token, and its recent denials. */
 const asking = new Set<string>()
+/** Starts admitted without a card whose session is not stored yet (create() awaits git work): counted with the live ones so parallel calls cannot all pass the cap. */
+const starting = new Map<string, number>()
 const denied = new Map<string, number[]>()
 
 /** The token the owner pastes; only its hash is kept. */
@@ -235,38 +237,43 @@ async function start(ctx: Ctx, a: Tok, args: Record<string, unknown>, t: ReturnT
   const model = opt(args.model)
   if (model && !/^[A-Za-z0-9][\w.:/[\]-]{0,99}$/.test(model)) throw new Error('"model" must be a model id (letters, digits and . : / - _ [ ]).') // never a flag
   const decides = eng?.enforcesAsk === false
-  const live = mine(ctx, a).filter((s) => s.live || s.state === 'queued').length
-  if (a.scopes.start === 'ask' || decides || live >= LIMITS.autoLive) { // an engine that cannot make its agent ask first always gets the card, as for a Bot; so does a start past the live cap
-    if (asking.has(a.id)) throw new Error('A start from this agent is already waiting for the owner. Wait for that answer.')
-    asking.add(a.id)
-    let g: Awaited<ReturnType<typeof ctx.gate.ask>>
-    try {
-      const shown = title ?? prompt.split('\n')[0]!.slice(0, 80)
-      g = await ctx.gate.ask({
-        t, surface: 'writes', toolName: 'outside_agent.start_session', toolUseId: uid(), toolEntryId: uid(), input: { repo: repo.id, engine, title: shown, prompt, ...(model ? { model } : {}) },
-        title: 'Outside agent: start a coding session', summary: `${label(a)} wants to start ${CODE_ENGINE_LABELS[engine]} in ${repo.label}: ${shown}`,
-        detail: `The brief below comes from ${label(a)}, not from you. The session runs as untrusted: every shell command asks you, and nothing is pushed without your approval.\n\n${prompt}`,
-        signal, source: 'agent', strict: true, force: true, chatRule: false, grant: false,
-      })
-    } finally { asking.delete(a.id) }
-    if (!g.ok) {
-      if (!signal.aborted && g.reason !== EXPIRED_REASON) noteDenial(ctx, a.id)
-      throw new Error(`Not started: ${g.reason}`)
-    }
-  }
-  const now = store(ctx).get(a.id) // revoked or narrowed while the card waited: the approval no longer covers this agent
-  if (!now) throw new Error('Not started: this token was revoked.')
-  if (now.scopes.start === 'off' || !inRepos(now, repo.id)) throw new Error('Not started: the owner changed what this agent may do.')
-  const stage = `st-${crypto.randomBytes(16).toString('hex')}`
-  let staged: Loaded[] = []
+  const live = mine(ctx, a).filter((s) => s.live || s.state === 'queued').length + (starting.get(a.id) ?? 0)
+  const mustAsk = a.scopes.start === 'ask' || decides || live >= LIMITS.autoLive
+  let reserved = false
+  if (!mustAsk) { starting.set(a.id, (starting.get(a.id) ?? 0) + 1); reserved = true } // check and reserve with no await between them
   try {
-    staged = stageFiles(ctx, stage, args.attachments)
-    const extra = assemble(engine, staged, [], label(a))
-    const s = await create(ctx, { agentId: t.agent.id, source: 'agent', origin: 'agent', repoId: repo.id, prompt: stripForged(prompt) + (typed.schema ? outputBrief(typed.schema) : ''), title, engine, model, effort, tainted: true, taintSources: ['outside-agent'], parent: { agentId: who(a), name: label(a) }, ...(extra ? { extra } : {}) })
-    if ('needsConfirmation' in s) throw new Error(`Not started: free memory is ${s.freeMemoryPct}%, below 20%.`)
-    if (staged.length) adopt(ctx, stage, s.id, staged)
-    return started(ctx, a, s, typed.schema, touched)
-  } catch (e) { throw e instanceof HttpError ? new Error(`Not started: ${e.message}`) : e } finally { if (staged.length || args.attachments) dropAll(ctx, stage) }
+    if (mustAsk) { // an engine that cannot make its agent ask first always gets the card, as for a Bot; so does a start past the live cap
+      if (asking.has(a.id)) throw new Error('A start from this agent is already waiting for the owner. Wait for that answer.')
+      asking.add(a.id)
+      let g: Awaited<ReturnType<typeof ctx.gate.ask>>
+      try {
+        const shown = title ?? prompt.split('\n')[0]!.slice(0, 80)
+        g = await ctx.gate.ask({
+          t, surface: 'writes', toolName: 'outside_agent.start_session', toolUseId: uid(), toolEntryId: uid(), input: { repo: repo.id, engine, title: shown, prompt, ...(model ? { model } : {}) },
+          title: 'Outside agent: start a coding session', summary: `${label(a)} wants to start ${CODE_ENGINE_LABELS[engine]} in ${repo.label}: ${shown}`,
+          detail: `The brief below comes from ${label(a)}, not from you. The session runs as untrusted: every shell command asks you, and nothing is pushed without your approval.\n\n${prompt}`,
+          signal, source: 'agent', strict: true, force: true, chatRule: false, grant: false,
+        })
+      } finally { asking.delete(a.id) }
+      if (!g.ok) {
+        if (!signal.aborted && g.reason !== EXPIRED_REASON) noteDenial(ctx, a.id)
+        throw new Error(`Not started: ${g.reason}`)
+      }
+    }
+    const now = store(ctx).get(a.id) // revoked or narrowed while the card waited: the approval no longer covers this agent
+    if (!now) throw new Error('Not started: this token was revoked.')
+    if (now.scopes.start === 'off' || !inRepos(now, repo.id)) throw new Error('Not started: the owner changed what this agent may do.')
+    const stage = `st-${crypto.randomBytes(16).toString('hex')}`
+    let staged: Loaded[] = []
+    try {
+      staged = stageFiles(ctx, stage, args.attachments)
+      const extra = assemble(engine, staged, [], label(a))
+      const s = await create(ctx, { agentId: t.agent.id, source: 'agent', origin: 'agent', repoId: repo.id, prompt: stripForged(prompt) + (typed.schema ? outputBrief(typed.schema) : ''), title, engine, model, effort, tainted: true, taintSources: ['outside-agent'], parent: { agentId: who(a), name: label(a) }, ...(extra ? { extra } : {}) })
+      if ('needsConfirmation' in s) throw new Error(`Not started: free memory is ${s.freeMemoryPct}%, below 20%.`)
+      if (staged.length) adopt(ctx, stage, s.id, staged)
+      return started(ctx, a, s, typed.schema, touched)
+    } catch (e) { throw e instanceof HttpError ? new Error(`Not started: ${e.message}`) : e } finally { if (staged.length || args.attachments) dropAll(ctx, stage) }
+  } finally { if (reserved) { const n = (starting.get(a.id) ?? 1) - 1; if (n > 0) starting.set(a.id, n); else starting.delete(a.id) } }
 }
 
 /** Up to 6 files from the call, checked and stored by their bytes under a stage folder (never a path the caller names). */

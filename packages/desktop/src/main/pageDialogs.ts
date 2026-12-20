@@ -2,14 +2,15 @@ import { t, tn } from '../shared/i18n'
 import { app, BrowserWindow, dialog, nativeTheme, shell, type WebContents } from 'electron'
 import { jsonForScript } from '@boathouse/protocol/scriptjson'
 import { join } from 'node:path'
-import { externalAllowed, externalAppName, promptableScheme, withExternalAllowed, type ExternalAllow } from './external'
+import { externalAllowed, externalAppName, externalDetail, externalRemembers, promptableScheme, withExternalAllowed, type ExternalAllow } from './external'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
-import { siteOfUrl } from '../shared/webUrl'
 import { fileLinkPrompt, linkCooledDown } from '../shared/htmlPage'
+import { isGuestHanded } from './handedGuests'
 import { authTitle, dialogHeading, makeDialogGuard } from '../shared/pageDialogs'
 import { botAuth } from './botAuth'
 import { wantVibrancy } from './window'
 import { isBotSession, isWebSession } from './web'
+import { isPrivateSession } from './privateSession'
 import { activeDownloads } from './downloads'
 
 /**
@@ -31,8 +32,12 @@ export function installLeavePrompt(wc: WebContents, bot: boolean): void {
   })
 }
 
+/** The origin a remembered answer is for (scheme, host and port): zoom.us over https is not zoom.us over http or another subdomain. */
+const originOfPage = (u: string): string | null => { try { const o = new URL(u); return o.protocol === 'https:' || o.protocol === 'http:' ? o.origin : null } catch { return null } }
+
 const allowFile = () => join(app.getPath('userData'), 'external-allow.json')
 let allow: ExternalAllow | null = null
+let privateAllow: ExternalAllow = {} // a Private tab's "always allow": in memory, never the Default list or its file
 let asking = false
 const allowed = (): ExternalAllow => allow ??= (() => { const o = readJsonObject<ExternalAllow>(allowFile()); return Object.fromEntries(Object.entries(o).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, (v as unknown[]).filter((x): x is string => typeof x === 'string')])) })()
 
@@ -43,17 +48,24 @@ const allowed = (): ExternalAllow => allow ??= (() => { const o = readJsonObject
 export function confirmExternal(wc: WebContents, url: string): void {
   const scheme = promptableScheme(url)
   if (!scheme) return
-  const site = siteOfUrl(wc.getURL()), name = externalAppName(scheme)
+  const origin = originOfPage(wc.getURL()), name = externalAppName(scheme)
+  const detail = externalDetail(scheme, url)
+  if (detail === null) return // an editor link too long to read in full is never offered
+  const priv = isPrivateSession(wc.session)
+  const list = (): ExternalAllow => (priv ? privateAllow : allowed())
   const go = () => void shell.openExternal(url)
-  if (externalAllowed(allowed(), scheme, site)) return go()
+  if (!isGuestHanded(wc.id) && externalAllowed(list(), scheme, origin)) return go() // a tab a Bot is driving always asks
   if (asking) return // one prompt at a time: a page looping on location= must not stack dialogs
   asking = true
-  const o = { type: 'question' as const, buttons: [t('Open'), t('Cancel')], defaultId: 1, cancelId: 1, title: t('Open link?'), message: scheme === 'tel' ? t('Call this number?') : t('Open {name}?', { name }), detail: url.slice(0, 200), ...(site ? { checkboxLabel: t('Always allow {site} to open {name} links', { site, name }) } : {}) }
-  if (!cancelHooked.has(wc.id)) { cancelHooked.add(wc.id); wc.once('destroyed', () => { cancelled.delete(wc.id); cancelHooked.delete(wc.id) }) } // pruned with the guest
+  const o = { type: 'question' as const, buttons: [t('Open'), t('Cancel')], defaultId: 1, cancelId: 1, title: t('Open link?'), message: scheme === 'tel' ? t('Call this number?') : t('Open {name}?', { name }), detail, ...(origin && externalRemembers(scheme) ? { checkboxLabel: t('Always allow {site} to open {name} links', { site: origin, name }) } : {}) }
   const w = winOf(wc)
   void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).finally(() => { asking = false }).then((r) => {
     if (r.response !== 0) return
-    if (r.checkboxChecked) { allow = withExternalAllowed(allowed(), scheme, site); try { writeFileAtomic(allowFile(), JSON.stringify(allow)) } catch (e) { console.warn('[desktop] external allow list not saved', (e as Error).message) } }
+    if (r.checkboxChecked) {
+      const next = withExternalAllowed(list(), scheme, externalRemembers(scheme) ? origin : null)
+      if (priv) privateAllow = next
+      else { allow = next; try { writeFileAtomic(allowFile(), JSON.stringify(allow)) } catch (e) { console.warn('[desktop] external allow list not saved', (e as Error).message) } }
+    }
     go()
   })
 }
@@ -62,13 +74,18 @@ export function confirmExternal(wc: WebContents, url: string): void {
 let askingLink = false
 const cancelHooked = new Set<number>()
 const cancelled = new Map<number, number>() // guest id -> when the owner last cancelled its prompt
+/** The only writer of `cancelled`: sets the entry and makes sure it is pruned when the guest is destroyed. */
+export function noteCancelled(wc: WebContents): void {
+  cancelled.set(wc.id, Date.now())
+  if (!cancelHooked.has(wc.id)) { cancelHooked.add(wc.id); wc.once('destroyed', () => { cancelled.delete(wc.id); cancelHooked.delete(wc.id) }) }
+}
 export function confirmFileLink(wc: WebContents, url: string, open: () => void): void {
   const p = fileLinkPrompt(url)
   if (!p || askingLink || !linkCooledDown(cancelled.get(wc.id), Date.now())) return // a page the owner just said no to stays quiet
   askingLink = true
   const o = { type: 'question' as const, buttons: ['Open', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Open link?', ...p }
   const w = winOf(wc)
-  void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).finally(() => { askingLink = false }).then((r) => { if (r.response === 0) open(); else if (!wc.isDestroyed()) cancelled.set(wc.id, Date.now()) })
+  void (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o)).finally(() => { askingLink = false }).then((r) => { if (r.response === 0) open(); else if (!wc.isDestroyed()) noteCancelled(wc) })
 }
 
 /** Quit while a download is running: ask once. True means go ahead. Not asked on a signal (the process must end) or with nothing running. */
