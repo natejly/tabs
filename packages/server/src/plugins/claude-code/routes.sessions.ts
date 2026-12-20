@@ -46,6 +46,7 @@ import { removeTaskRepos } from './taskfolder.js'
 import { dropImages } from './toolimages.js'
 import { dropMedia } from './sendmedia.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
+import { diffTarget } from './diffrepo.js'
 
 /** An existing folder: absolute, symlinks resolved, never `/`, the home folder itself, or anything inside a `.git` folder. */
 export function safeDir(p: string): string | undefined {
@@ -305,12 +306,13 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const q = c.req.query()
     const scope = q.scope === 'worktree' ? 'worktree' : 'branch'
     if (q.base !== undefined && !REF_OK.test(q.base)) throw new HttpError(400, 'That is not a branch name.')
-    const recorded = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
+    const tgt = other ? undefined : diffTarget(s, q.repo) // `?repo=` reads another repository of a multi-repository session
+    const recorded = tgt ? tgt.base : s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
     const base = q.base ?? recorded
     // No recorded base: the working tree against HEAD still reads, so the view is never a dead 409.
     const use = scope === 'branch' && !base ? 'worktree' : scope
     const ctxN = q.u !== undefined && /^\d{1,4}$/.test(q.u) ? Number(q.u) : undefined
-    try { return c.json({ base: use === 'worktree' ? 'HEAD' : q.base ?? s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(other ? gitOf(ctx, s) : s.cwd, base ?? 'HEAD', { scope: use, ignoreWs: q.w === '1', context: ctxN, only: q.file }) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
+    try { return c.json({ base: use === 'worktree' ? 'HEAD' : q.base ?? (tgt ? tgt.base : s.result?.base ?? s.ship?.base) ?? base, files: await diffFiles(other ? gitOf(ctx, s) : tgt?.cwd ?? s.cwd, base ?? 'HEAD', { scope: use, ignoreWs: q.w === '1', context: ctxN, only: q.file }) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
   })
   // Branches the Diff view can compare against (local and remote), newest first.
   app.get('/api/claude-code/sessions/:id/refs', async (c) => {
@@ -318,7 +320,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const s = get(c.req.param('id'))
     const other = onOtherComputer(ctx, s)
     if (s.vcs === 'none' || (!other && !fs.existsSync(s.cwd))) return c.json({ refs: [] })
-    try { return c.json({ refs: await refsOf(other ? gitOf(ctx, s) : s.cwd) }) } catch { return c.json({ refs: [] }) }
+    try { return c.json({ refs: await refsOf(other ? gitOf(ctx, s) : diffTarget(s, c.req.query('repo'))?.cwd ?? s.cwd) }) } catch { return c.json({ refs: [] }) }
   })
   // Read-only: what is on disk for every stored session, with plain advice. Removes nothing.
   app.get('/api/claude-code/worktrees/report', async (c) => {

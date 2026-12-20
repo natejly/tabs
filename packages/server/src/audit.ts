@@ -1,4 +1,5 @@
 import { log } from './log.js';
+import { trackIo } from './iometer.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AuditEvent } from '@boathouse/protocol'
@@ -39,7 +40,7 @@ export class Audit {
     const ev: AuditEvent = { id: uid(), ts: Date.now(), kind, ...(agentId ? { agentId } : {}), data: scrub(currentVia() ? { ...data, viaDevice: currentVia() } : data) as Record<string, unknown> } // `viaDevice` is reserved: callers' own `via` labels ('tab', 'inbox') neither suppress nor spoof it
     try {
       this.db.prepare('INSERT INTO audit(id,ts,kind,agent_id,data) VALUES(?,?,?,?,?)').run(ev.id, ev.ts, kind, agentId ?? null, JSON.stringify(ev.data))
-      if (this.file) fs.appendFileSync(this.file, `${JSON.stringify(ev)}\n`)
+      if (this.file) { const line = `${JSON.stringify(ev)}\n`; fs.appendFileSync(this.file, line); trackIo('audit.append', 'write', line.length) }
     } catch (e) {
       log.warn('audit', '[audit] write failed:', { extra: e })
     }
