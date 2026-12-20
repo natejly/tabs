@@ -48,3 +48,10 @@ test('rebound keys reach main: pages forward the new key and the menu shows it',
   const m = remapAccelerators([{ label: 'x', submenu: [{ accelerator: 'CmdOrCtrl+Y' }, { accelerator: 'CmdOrCtrl+B' }] }], { 'CmdOrCtrl+Y': 'CmdOrCtrl+J', 'CmdOrCtrl+B': null })
   assert.deepEqual(m[0]!.submenu!.map((i) => i.accelerator), ['CmdOrCtrl+J', undefined])
 })
+
+test('the recent-tab and message-jump chords are rebindable defaults, and the jump keys stay inside the window', async () => {
+  const { DEFAULT_CHORDS, REBINDABLE } = await import('../shared/keybindings')
+  for (const id of ['recentnext', 'recentprev', 'turnprev', 'turnnext']) assert.ok(DEFAULT_CHORDS[id] && REBINDABLE.includes(id), id)
+  const main = chordsForMain([])
+  assert.ok(main.recentnext && !main.turnprev && !main.turnnext)
+})
