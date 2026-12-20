@@ -229,6 +229,19 @@ test('view model context is fenced (it cannot close its own tag) and taints the 
   assert.equal(block.match(/<mcp-view-context/g)?.length, 1)
 })
 
+test('view context from a guest-authored app taints the host chat that reads it', async () => {
+  const s = await setup([{ name: 'chart', meta: view }])
+  await s.run('chart')
+  const ref = (s.posted[0]!.data as { ref: string }).ref
+  const coll = apps(s.m.ctx)
+  coll.put({ ...coll.get(ref)!, authorAgentId: 'guest1' } as never)
+  const tainted: string[][] = []
+  const loop = s.m.ctx.loop as unknown as { taintChat: (a: string, b: string) => void }
+  loop.taintChat = (a, b) => { tainted.push([a, b]) }
+  await s.post(`/api/apps/mcp/app/${ref}/context`, { content: [{ type: 'text', text: 'stranger text' }] })
+  assert.deepEqual(tainted, [[s.main.currentSessionId, `mcp:${s.id}`]])
+})
+
 test('view model context is read only by the chat it tainted: not a thread, another session, or after Start fresh', async () => {
   const s = await setup([{ name: 'chart', meta: view }])
   await s.run('chart')
