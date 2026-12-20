@@ -4,6 +4,7 @@ import { rawFetch } from '../../../api'
 import { Icon, type IconName } from '../../../components/icons'
 import { Button } from '../../../ui'
 import { LIST_STATE, urgentState } from './model'
+import { t } from '../../../../../shared/i18n'
 
 const dotOf = (rows: readonly CodeSession[]): string => { const st = urgentState(rows); return st === 'running' ? 'running' : st === 'needs-you' ? 'waiting' : st === 'failed' ? 'failed' : st === 'done' ? 'ended' : 'ready' }
 
@@ -54,7 +55,7 @@ export function Capped({ rows, open, onMore, render }: { rows: readonly CodeSess
   return (
     <>
       <ul className="list compact">{shown.map(render)}</ul>
-      {rows.length > SIX && <Button variant="ghost" size="sm" className="ss-more" onClick={onMore}>{open ? 'Show less' : `Show ${rows.length - SIX} more`}</Button>}
+      {rows.length > SIX && <Button variant="ghost" size="sm" className="ss-more" onClick={onMore}>{open ? t('Show less') : `Show ${rows.length - SIX} more`}</Button>}
     </>
   )
 }

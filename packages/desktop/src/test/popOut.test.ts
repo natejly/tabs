@@ -28,7 +28,7 @@ test('every surface wires Pop out: cards, library menu and tiles, and every view
   assert.match(r('components/entries/EntryView.tsx'), /<FileMenu [^>]*\n?[^]*hide=\{history \? \[\] : \['open'\]\}/) // file cards: Pop out lives in the ⋯ menu
   assert.match(r('components/viewer/ViewerHeader.tsx'), /aria-label="Pop out"/)
   for (const f of ['plugins/docs/DocCanvasView.tsx', 'plugins/docs/FileViewer.tsx', 'plugins/genui/UiView.tsx']) assert.match(r(f), /<ViewerHeader /, f)
-  assert.match(r('components/FileMenu.tsx'), /label: 'Pop out'/) // Library, Files and Bot Files tiles get it from the right-click / ⋯ menu
+  assert.match(r('components/FileMenu.tsx'), /label: t\('Pop out'\)/) // Library, Files and Bot Files tiles get it from the right-click / ⋯ menu
 })
 
 test('popOut: desktop bridge opens a window; without it the caller falls back to fullscreen in place', async () => {

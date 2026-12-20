@@ -7,6 +7,7 @@ import { Icon } from './icons'
 import { Button } from '../ui'
 import { ctxLevel } from '../lib/contextRing'
 import { ContextRing } from './ContextRing'
+import { t } from '../../../shared/i18n'
 
 const k = (n: number) => `${n < 10_000 ? (n / 1000).toFixed(1) : Math.round(n / 1000)}k`
 
@@ -58,12 +59,12 @@ export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick
   return (
     <ContextRing ref={root} pct={pct} expanded={open} popup={devMode ? undefined : 'dialog'} onPress={() => { if (devMode) openPanel(agentId, 'Context'); else setOpen((v) => !v) }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       {data && !devMode && (open || hover) && (
-        <div className="ctx-pop g-surface" role="dialog" aria-label="Context breakdown">
-          <div className="ctx-head"><strong>Context {pct}% full</strong><span>{data.used ? `${data.used.toLocaleString()} / ${data.window.toLocaleString()} tokens` : `~${estimate.toLocaleString()} tokens before your first message`}</span></div>
+        <div className="ctx-pop g-surface" role="dialog" aria-label={t('Context breakdown')}>
+          <div className="ctx-head"><strong>{t('Context {pct}% full', { pct })}</strong><span>{data.used ? `${data.used.toLocaleString()} / ${data.window.toLocaleString()} tokens` : `~${estimate.toLocaleString()} tokens before your first message`}</span></div>
           <ContextBreakdown breakdown={data.breakdown} total={total} />
-          <div className="ctx-cached">Cached: {data.cachedPct}%</div>
-          {level === 'bad' && <Button type="button" onClick={() => { setOpen(false); onNewChat() }} variant="primary" size="sm"><Icon name="newchat" /> Start fresh</Button>}
-          <p className="ctx-note">Older tool results are cleared and long chats are compacted automatically.</p>
+          <div className="ctx-cached">{t('Cached: {cachedPct}%', { cachedPct: data.cachedPct })}</div>
+          {level === 'bad' && <Button type="button" onClick={() => { setOpen(false); onNewChat() }} variant="primary" size="sm"><Icon name="newchat" /> {t('Start fresh')}</Button>}
+          <p className="ctx-note">{t('Older tool results are cleared and long chats are compacted automatically.')}</p>
         </div>
       )}
     </ContextRing>

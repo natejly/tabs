@@ -18,6 +18,7 @@ import { FileThumb } from './FileThumb'
 import { kindIcon } from '../lib/thumb'
 import { Icon } from './icons'
 import { Viewer } from './Viewer'
+import { t } from '../../../shared/i18n'
 
 const BINARY = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'image', 'other'])
 type FileRow = Omit<BotFile, 'text'> & { size: number; preview?: string }
@@ -139,7 +140,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
             }}>
             {viewOnly ? <FileThumb preview={f.preview} title={n.name} kind={f.kind} id={f.id} version={f.version} /> : <Icon name={kindIcon(f.kind)} size={13} />}
             <span className="truncate item-title grow">{displayName(n.name)}</span>
-            {!viewOnly && f.delivered && <span className="badge ok">Delivered</span>}
+            {!viewOnly && f.delivered && <span className="badge ok">{t('Delivered')}</span>}
             {!viewOnly && <span className="hint tnum">{BINARY.has(f.kind) ? `${f.kind} · ` : ''}{kb(f.size)}{BINARY.has(f.kind) ? '' : ` · v${f.version}`}</span>}
           </button>
           </FileMenu>
@@ -160,8 +161,8 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
             <span className="truncate item-title grow">{n.name}</span>
             <span className="hint tnum">{n.count}</span>
           </button>
-          <Tip label="Remove folder"><Button type="button" aria-label={`Remove folder ${n.path}`} onClick={() => wantTrashDir(n)} variant="ghost" size="sm" className="icon ftree-actions"><Icon name="x" size={14} /></Button></Tip>
-          <Tip label="More"><Button type="button" aria-label={`More for ${n.name}`} aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setDirMenu({ x: r.left, y: r.bottom + 4, n }) }} variant="ghost" size="sm" className="icon ftree-actions"><Icon name="moreH" size={14} /></Button></Tip>
+          <Tip label={t('Remove folder')}><Button type="button" aria-label={`Remove folder ${n.path}`} onClick={() => wantTrashDir(n)} variant="ghost" size="sm" className="icon ftree-actions"><Icon name="x" size={14} /></Button></Tip>
+          <Tip label={t('More')}><Button type="button" aria-label={`More for ${n.name}`} aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setDirMenu({ x: r.left, y: r.bottom + 4, n }) }} variant="ghost" size="sm" className="icon ftree-actions"><Icon name="moreH" size={14} /></Button></Tip>
         </div>
       </li>
     )
@@ -172,32 +173,32 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   return (
     <div className={`stack gap${over === '' ? ' drop-over' : ''}`}
       onDragOver={(e) => dragOver(e, '')} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e)}>
-      {!viewOnly && <span className="hint">Always available to {forWhom}.</span>}
+      {!viewOnly && <span className="hint">{t('Always available to {forWhom}.', { forWhom })}</span>}
       <div className="row gap ftree-bar">
-        {!viewOnly && canReveal() && !showTrash && <Tip label="Show the folder in Finder"><Button type="button" onClick={() => void reveal()} size="sm">Reveal in Finder</Button></Tip>}
-        {!viewOnly && !showTrash && <Button type="button" onClick={() => setNaming('')} size="sm">New folder</Button>}
-        {!viewOnly && !showTrash && <Button type="button" onClick={() => pick.current?.click()} size="sm">Upload</Button>}
-        {!hideTrash && <Button type="button" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)} size="sm">{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</Button>}
+        {!viewOnly && canReveal() && !showTrash && <Tip label={t('Show the folder in Finder')}><Button type="button" onClick={() => void reveal()} size="sm">{t('Reveal in Finder')}</Button></Tip>}
+        {!viewOnly && !showTrash && <Button type="button" onClick={() => setNaming('')} size="sm">{t('New folder')}</Button>}
+        {!viewOnly && !showTrash && <Button type="button" onClick={() => pick.current?.click()} size="sm">{t('Upload')}</Button>}
+        {!hideTrash && <Button type="button" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)} size="sm">{showTrash ? t('Files') : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</Button>}
         <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
       </div>
-      {dirMenu && <ContextMenu x={dirMenu.x} y={dirMenu.y} items={[{ label: 'Move to Trash', icon: 'trash', danger: true, onSelect: () => wantTrashDir(dirMenu.n) }]} onClose={() => setDirMenu(null)} />}
+      {dirMenu && <ContextMenu x={dirMenu.x} y={dirMenu.y} items={[{ label: t('Move to Trash'), icon: 'trash', danger: true, onSelect: () => wantTrashDir(dirMenu.n) }]} onClose={() => setDirMenu(null)} />}
       {askDir && (
         <Modal size="sm" title={`Move '${askDir.name}' and its ${askDir.count} item${askDir.count === 1 ? '' : 's'} to Trash?`} onClose={() => setAskDir(null)} footer={<>
-          <Button type="button" onClick={() => setAskDir(null)}>Cancel</Button>
-          <Button type="button" variant="danger" onClick={() => { const d = askDir; setAskDir(null); void trashDir(d.path) }}>Move to Trash</Button>
-        </>}><p>They stay in Trash for 30 days.</p></Modal>
+          <Button type="button" onClick={() => setAskDir(null)}>{t('Cancel')}</Button>
+          <Button type="button" variant="danger" onClick={() => { const d = askDir; setAskDir(null); void trashDir(d.path) }}>{t('Move to Trash')}</Button>
+        </>}><p>{t('They stay in Trash for 30 days.')}</p></Modal>
       )}
       {showTrash ? trashView : (
         <>
           {naming !== null && (
             <form className="row gap" onSubmit={(e) => { e.preventDefault(); void makeFolder() }}>
-              <input className="input grow" autoFocus aria-label="New folder name" placeholder="Folder name (a/b makes nested folders)" value={naming} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null) }} />
-              <Button type="submit" variant="primary" size="sm">Create</Button>
-              <Button type="button" onClick={() => setNaming(null)} variant="ghost" size="sm">Cancel</Button>
+              <input className="input grow" autoFocus aria-label={t('New folder name')} placeholder={t('Folder name (a/b makes nested folders)')} value={naming} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null) }} />
+              <Button type="submit" variant="primary" size="sm">{t('Create')}</Button>
+              <Button type="button" onClick={() => setNaming(null)} variant="ghost" size="sm">{t('Cancel')}</Button>
             </form>
           )}
           {files === null ? <Skeleton lines={2} /> : files.length === 0 && folders.length === 0 ? (
-            viewOnly ? <p className="hint">No files yet. Drop one here or press Upload.</p> : <EmptyState title="No files yet" desc="Upload or drop a file here." />
+            viewOnly ? <p className="hint">{t('No files yet. Drop one here or press Upload.')}</p> : <EmptyState title={t('No files yet')} desc={t('Upload or drop a file here.')} />
           ) : (
             <ul className="ftree" role="tree">
               {rows.map(({ node, depth }) => (node.type === 'folder' ? folderRow(node, depth) : fileRow(node, depth)))}

@@ -16,6 +16,7 @@ import { webTarget } from '../../../shared/webUrl'
 import { Favicon } from './Favicon'
 import { Icon, type IconName } from './icons'
 import { TabIcon } from './TabIcon'
+import { t } from '../../../shared/i18n'
 import './stage.css'
 
 /** One 16px muted icon per kind of thing a row opens. Pages with an address show their own favicon (the globe until it loads). */
@@ -160,31 +161,31 @@ export function OpenBox() {
   const empty = !typed && !fileMode
   return (
     <div className="modal-backdrop palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
-      <div className="palette ob" role="dialog" aria-modal="true" aria-label="Open" onKeyDown={onKey}>
+      <div className="palette ob" role="dialog" aria-modal="true" aria-label={t('Open')} onKeyDown={onKey}>
         <div className="palette-input">
           <Icon name={fileMode ? 'file' : 'search'} />
-          <input ref={input} value={text + comp} onChange={type} onFocus={(e) => e.currentTarget.select?.()} placeholder={fileMode ? 'Type a file name' : 'Type a web address, search, or a file name'} aria-label="Open" role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={all.length ? `${listId}-${idx}` : undefined} aria-autocomplete="both" autoComplete="off" spellCheck={false} />
+          <input ref={input} value={text + comp} onChange={type} onFocus={(e) => e.currentTarget.select?.()} placeholder={fileMode ? t('Type a file name') : t('Type a web address, search, or a file name')} aria-label={t('Open')} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={all.length ? `${listId}-${idx}` : undefined} aria-autocomplete="both" autoComplete="off" spellCheck={false} />
           <kbd className="kbd">esc</kbd>
         </div>
-        <ul id={listId} className="palette-list ob-list" role="listbox" aria-label="Choices">
+        <ul id={listId} className="palette-list ob-list" role="listbox" aria-label={t('Choices')}>
           {empty && model.actions.map(row)}
-          {empty && model.computer.length > 0 && <li role="presentation" className="ob-head">Computer</li>}
+          {empty && model.computer.length > 0 && <li role="presentation" className="ob-head">{t('Computer')}</li>}
           {empty && model.computer.map(row)}
           {empty && model.bookmarks.length > 0 && (
-            <li role="presentation" className="ob-favs" aria-label="Bookmarks">
+            <li role="presentation" className="ob-favs" aria-label={t('Bookmarks')}>
               {model.bookmarks.map((r) => {
                 const i = all.indexOf(r)
                 return <button key={r.id} id={`${listId}-${i}`} type="button" role="option" tabIndex={-1} aria-selected={i === idx} className={`ob-fav${i === idx ? ' sel' : ''}`} title={r.sub} onMouseMove={() => setIdx(i)} onClick={(e) => pick(r, e.shiftKey ? 'beside' : 'open')}><Favicon url={r.url} size={20} /><span className="truncate">{r.label}</span></button>
               })}
             </li>
           )}
-          {empty && model.recent.length > 0 && <li role="presentation" className="ob-head">Recent pages</li>}
+          {empty && model.recent.length > 0 && <li role="presentation" className="ob-head">{t('Recent pages')}</li>}
           {empty && model.recent.map(row)}
           {!empty && model.results.map((r, i) => <Fragment key={r.id}>{r.group !== 'Open' && model.results[i - 1]?.group !== r.group && <li role="presentation" className="ob-head">{r.group}</li>}{row(r)}</Fragment>)}
-          {!empty && !model.results.length && <li className="palette-none" role="presentation">{fileMode ? 'No files.' : 'Nothing matches.'}</li>}
+          {!empty && !model.results.length && <li className="palette-none" role="presentation">{fileMode ? t('No files.') : t('Nothing matches.')}</li>}
         </ul>
         <div className="omni-foot">
-          <span><kbd className="kbd">↵</kbd> open</span><span><kbd className="kbd">⇧↵</kbd> beside</span><span><kbd className="kbd">⌥↵</kbd> background</span><span className="hint"><kbd className="kbd">&gt;</kbd> for commands</span>
+          <span><kbd className="kbd">↵</kbd> {t('open')}</span><span><kbd className="kbd">⇧↵</kbd> {t('beside')}</span><span><kbd className="kbd">⌥↵</kbd> {t('background')}</span><span className="hint"><kbd className="kbd">&gt;</kbd> {t('for commands')}</span>
         </div>
       </div>
     </div>

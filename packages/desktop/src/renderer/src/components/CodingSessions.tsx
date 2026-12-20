@@ -9,6 +9,7 @@ import { itemFor, openItem } from '../lib/stage'
 import { formatRelative } from '../lib/format'
 import { useState } from 'react'
 import { useNow, Button } from '../ui'
+import { t } from '../../../shared/i18n'
 
 const STATE_WORD: Record<string, string> = { queued: 'Queued', running: 'Running', waiting: 'Needs you', idle: 'Idle', stopped: 'Stopped', failed: 'Failed', ended: 'Ended' }
 
@@ -39,7 +40,7 @@ export function CodingSessions({ agentId }: { agentId: string }) {
         <Button variant="ghost" className="pane-row" data-session={r.id} onClick={(e) => openSession(r, agentId, e.metaKey || e.ctrlKey)}>
           <span className={`cs-dot ${r.state}`} aria-hidden="true" />
           <span className="grow truncate item-title" title={r.title}>{r.title}</span>
-          {heavy.has(r.id) && <span title="Using a lot of memory or CPU on a computer that is struggling" data-testid="cs-heavy"><Icon name="warn" size={12} /></span>}
+          {heavy.has(r.id) && <span title={t('Using a lot of memory or CPU on a computer that is struggling')} data-testid="cs-heavy"><Icon name="warn" size={12} /></span>}
           {r.engine && <span className="hint" data-engine={r.engine}>{r.engine}</span>}
           <span className="hint">{r.step && r.live ? r.step : STATE_WORD[r.state] ?? r.state}</span>
           {r.files > 0 && <span className="hint">{r.files} {r.files === 1 ? 'file' : 'files'}</span>}
@@ -52,17 +53,17 @@ export function CodingSessions({ agentId }: { agentId: string }) {
           <Button variant="ghost" className="pane-row grow" data-session={t.id} onClick={(e) => openItem(itemFor({ type: 'code', id: `task:${t.id}`, title: t.title }, agentId), e.metaKey || e.ctrlKey ? { beside: true } : {})}>
             <span className={`cs-dot ${t.status === 'running' ? 'running' : t.status === 'failed' ? 'failed' : 'ended'}`} aria-hidden="true" />
             <span className="grow truncate item-title" title={t.title}>{t.title}</span>
-            <span className="hint">{t.status === 'running' ? 'Running' : t.status === 'done' ? 'Ended' : t.status}</span>
+            <span className="hint">{t.status === 'running' ? t('Running') : t.status === 'done' ? t('Ended') : t.status}</span>
             <span className="hint">{formatRelative(t.startedAt, now)}</span>
           </Button>
-          {t.status === 'running' && <Button type="button" onClick={() => api.cancelTask(t.id).catch(setErr)} size="sm">Cancel</Button>}
+          {t.status === 'running' && <Button type="button" onClick={() => api.cancelTask(t.id).catch(setErr)} size="sm">{t('Cancel')}</Button>}
         </div>
       </li>) })),
   ].sort((a, b) => Number(b.live) - Number(a.live) || b.at - a.at)
   return (
-    <section className="cs-sessions" aria-label="Coding sessions">
-      <h3 className="pane-title">Coding</h3>
-      {err != null && <p className="hint" role="alert">Couldn't cancel that job</p>}
+    <section className="cs-sessions" aria-label={t('Coding sessions')}>
+      <h3 className="pane-title">{t('Coding')}</h3>
+      {err != null && <p className="hint" role="alert">{t('Couldn\'t cancel that job')}</p>}
       <ul className="list compact">{all.map((x) => x.node)}</ul>
     </section>
   )

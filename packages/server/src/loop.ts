@@ -1,3 +1,4 @@
+import { msgOf } from '@boathouse/protocol'
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { emitNotice } from './notices.js'
 import { randomUUID } from 'node:crypto'
@@ -353,7 +354,7 @@ export class BlockStreams implements StreamHandlers {
   tool(): void { this.tooled = true }
   /** A silent stall is being retried once: say so, or the chat just spins. */
   retrying(): void {
-    if (this.record) emitNotice(this.ctx, this.t.tAgentId, this.sess(), 'The model stopped answering. Trying once more.')
+    if (this.record) emitNotice(this.ctx, this.t.tAgentId, this.sess(), msgOf('The model stopped answering. Trying once more.'))
   }
   private ins = new Map<string, { name: string; buf: string; last: number; timer?: NodeJS.Timeout }>()
   /** A tool's partial input JSON, published transiently (never stored) at ~10 Hz; ended by `endInputs`. */
@@ -1127,7 +1128,7 @@ export class Loop {
         if (left && !held && sid === agent.currentSessionId) run.resume = { source: resumeSource(left.source, replay), ...(left.source === 'user' ? { plain: true } : {}) }
         this.runs.set(sid, run)
       }
-      if (left) { if (held) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: 'The app restarted while the Bot was working. That turn was interrupted and is waiting for you.' }); else emitNotice(ctx, agent.id, agent.currentSessionId, 'The app restarted while the Bot was working. That turn was interrupted; the Bot is picking it up again.') } // waiting on the owner stays in the chat; the rest is a toast
+      if (left) { if (held) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: 'The app restarted while the Bot was working. That turn was interrupted and is waiting for you.', msg: msgOf('The app restarted while the Bot was working. That turn was interrupted and is waiting for you.') }); else emitNotice(ctx, agent.id, agent.currentSessionId, msgOf('The app restarted while the Bot was working. That turn was interrupted; the Bot is picking it up again.')) } // waiting on the owner stays in the chat; the rest is a toast
       ctx.audit.log('resume', agent.id, { queued: queue.length, inflight: left?.kind === 'turn', held })
       for (const run of this.runsOf(agent.id)) run.done = gate ? gate.then(() => this.drain(agent.id, run)) : this.drain(agent.id, run)
     }
@@ -1642,7 +1643,7 @@ export class Loop {
           const nativeHadImage = !!o.native && JSON.stringify(o.native.content).includes('"image"')
           if (signal.aborted || !isImageError(e) || !(ctx.msgs.stripImages(t.mSessionId) || nativeHadImage)) throw e
           if (o.native) o.native = { ...o.native, content: stubImages(o.native.content) as Content }
-          if (!quiet) emitNotice(ctx, t.tAgentId, t.tSessionId, 'An image was too large and was removed from this conversation.')
+          if (!quiet) emitNotice(ctx, t.tAgentId, t.tSessionId, msgOf('An image was too large and was removed from this conversation.'))
           msg = await attempt()
         }
       } catch (e) {

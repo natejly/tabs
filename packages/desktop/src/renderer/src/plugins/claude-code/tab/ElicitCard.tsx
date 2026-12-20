@@ -4,6 +4,7 @@ import { errText } from '../../../api'
 import { Banner, Button, Checkbox, Field, Select } from '../../../ui'
 import { tabApi } from './api'
 import { visible } from './clean'
+import { t } from '../../../../../shared/i18n'
 
 type Fields = NonNullable<CodeElicit['fields']>
 type Vals = Record<string, string | boolean>
@@ -44,15 +45,15 @@ export function ElicitCard({ sessionId, e, onDone }: { sessionId: string; e: Cod
   const set = (k: string, v: string | boolean) => setVals((p) => ({ ...p, [k]: v }))
   return (
     <section className="ct-question ct-askroot ct-elicit" data-testid="ct-elicit" data-mode={e.mode} aria-label={`Request from ${e.server}`} tabIndex={-1}>
-      <header className="ct-plan-head"><strong className="truncate">{visible(e.server)} asks</strong></header>
+      <header className="ct-plan-head"><strong className="truncate">{t('{v0} asks', { v0: visible(e.server) })}</strong></header>
       {e.message && <p className="ct-elicit-msg">{visible(e.message)}</p>}
       {e.mode === 'url'
         ? <div className="ct-elicit-link">
-            <Button size="sm" variant="secondary" icon="globe" disabled={!link} onClick={() => { if (link) window.open(link) }}>Open link</Button>
-            <span className="ct-elicit-url truncate">{link ? new URL(link).host : 'No web link was given'}</span>
+            <Button size="sm" variant="secondary" icon="globe" disabled={!link} onClick={() => { if (link) window.open(link) }}>{t('Open link')}</Button>
+            <span className="ct-elicit-url truncate">{link ? new URL(link).host : t('No web link was given')}</span>
           </div>
         : fields.map((f) => {
-            const label = <>{visible(f.label || f.name)}{f.required && <span className="ct-elicit-req"> (required)</span>}</>
+            const label = <>{visible(f.label || f.name)}{f.required && <span className="ct-elicit-req"> {t(' (required)')}</span>}</>
             const v = vals[f.name]
             if (f.type === 'boolean') return <div key={f.name} className="ct-elicit-field"><Checkbox checked={v === true} onChange={(on) => set(f.name, on)} label={label} />{f.description && <p className="ct-elicit-desc">{visible(f.description)}</p>}</div>
             if (f.type === 'enum') {
@@ -68,8 +69,8 @@ export function ElicitCard({ sessionId, e, onDone }: { sessionId: string; e: Cod
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="ct-plan-actions">
         {e.mode === 'url'
-          ? <><Button size="sm" variant="primary" disabled={busy} onClick={() => void send('accept')}>Done</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void send('cancel')}>Cancel</Button></>
-          : <><Button size="sm" variant="primary" disabled={busy || form.missing.length > 0} tip={form.missing.length ? `Fill in: ${form.missing.join(', ')}` : undefined} onClick={() => void send('accept', form.content)}>Submit</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void send('decline')}>Decline</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void send('cancel')}>Cancel</Button></>}
+          ? <><Button size="sm" variant="primary" disabled={busy} onClick={() => void send('accept')}>{t('Done')}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void send('cancel')}>{t('Cancel')}</Button></>
+          : <><Button size="sm" variant="primary" disabled={busy || form.missing.length > 0} tip={form.missing.length ? `Fill in: ${form.missing.join(', ')}` : undefined} onClick={() => void send('accept', form.content)}>{t('Submit')}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void send('decline')}>{t('Decline')}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void send('cancel')}>{t('Cancel')}</Button></>}
       </div>
     </section>
   )
