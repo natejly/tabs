@@ -14,6 +14,8 @@
 .ct-model:hover:not(:disabled), .ct-model[aria-expanded='true'] { background: var(--surface-hover); }
 .ct-model:disabled { cursor: default; color: var(--text-3); }
 .ct-model:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+.ct-pr { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; }
+.ct-pr a { color: inherit; text-decoration: none; }
 .ct-actions { display: flex; align-items: center; gap: var(--s-1); margin-left: auto; flex: none; flex-wrap: nowrap; justify-content: flex-end; }
 .ct-actions > .btn, .ct-actions > .ui-btn { flex: none; }
 

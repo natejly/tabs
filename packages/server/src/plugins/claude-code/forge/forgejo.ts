@@ -5,9 +5,14 @@ import type { Forge, PrLookup, RuleResult } from './types.js'
 export const tea = cliFor('tea', [
   ['--version'], ['login', 'list', '--output', 'json'],
   ['pulls', 'list', '--state', 'all', '--fields', 'index,state,head,url,title', '--output', 'json', '--limit', '100'],
+  ['pulls', 'list', '--state', 'all', '--fields', 'index,state,head,url,title,mergeable,comments', '--output', 'json', '--limit', '100'],
+  ['pulls', 'merge', (a) => /^\d{1,9}$/.test(a), '--style', (a) => ['merge', 'rebase', 'squash'].includes(a)],
+  ['pulls', 'approve', (a) => /^\d{1,9}$/.test(a)], ['pulls', 'reject', (a) => /^\d{1,9}$/.test(a), (a) => a.length > 0 && a.length <= 20_000],
+  ['pulls', 'edit', (a) => /^\d{1,9}$/.test(a), '--title', (a) => a.length > 0 && a.length <= 1000], ['pulls', 'edit', (a) => /^\d{1,9}$/.test(a), '--description', (a) => a.length <= 20_000],
+  ['comment', (a) => /^\d{1,9}$/.test(a), (a) => a.length > 0 && a.length <= 20_000],
 ], {})
 
-interface TeaPr { index?: string | number; state?: string; head?: string; url?: string; title?: string }
+interface TeaPr { index?: string | number; state?: string; head?: string; url?: string; title?: string; mergeable?: string | boolean; comments?: string | number }
 const WIP = /^\s*(\[wip\]|wip:|draft:|\[draft\])/i
 
 /** Pick the change request a ref means (URL, number, or branch) from tea's list. Newest first as tea prints; the first match wins. */
@@ -48,12 +53,42 @@ export const forgejo: Forge = {
       return { ok: false, missing: false, why: firstLine(errText(e), 'tea failed') }
     }
   },
+  async read(ref0, cwd, remote) {
+    if (/^https?:\/\//i.test(ref0)) { try { if (!remote || new URL(ref0).hostname.toLowerCase() !== remote.host) return { ok: false, why: 'that link is for a different server' } } catch { return { ok: false, why: 'that is not a valid link' } } }
+    try {
+      const list = JSON.parse(await tea(['pulls', 'list', '--state', 'all', '--fields', 'index,state,head,url,title,mergeable,comments', '--output', 'json', '--limit', '100'], cwd, 30_000)) as TeaPr[]
+      const p = Array.isArray(list) ? pickTeaPr(list, ref0, remote) : undefined
+      const n = Number(p?.index)
+      if (!p || typeof p.url !== 'string' || !Number.isInteger(n)) return { ok: false, why: 'not found among the newest 100 pull requests' }
+      const st = String(p.state).toLowerCase()
+      // ponytail: tea lists no review or CI state, so reviews stay 0 and checks unknown; comments is the count tea prints.
+      return { ok: true, read: { view: { url: p.url, number: n, state: st === 'merged' ? 'merged' : st === 'closed' ? 'closed' : 'open', draft: WIP.test(String(p.title ?? '')), head: p.head, checks: 'unknown' }, ...(p.title ? { title: p.title } : {}), conflict: String(p.mergeable).toLowerCase() === 'false', comments: Number(p.comments) || 0, reviews: 0, lines: [] } }
+    } catch (e) { return { ok: false, why: isMissing(e) ? 'tea is not installed' : firstLine(errText(e), 'tea failed') } }
+  },
+  act: {
+    async merge(ref0, o, cwd, remote) { await tea(['pulls', 'merge', num(ref0, remote), '--style', o.method ?? 'merge'], cwd, 60_000) },
+    async review(ref0, verdict, cwd, remote) { const n = num(ref0, remote); if (verdict === 'approve') await tea(['pulls', 'approve', n], cwd, 30_000); else await tea(['pulls', 'reject', n, 'Changes requested'], cwd, 30_000) },
+    async update(ref0, o, cwd, remote) { const n = num(ref0, remote); if (o.title) await tea(['pulls', 'edit', n, '--title', o.title], cwd, 30_000); if (o.body !== undefined) await tea(['pulls', 'edit', n, '--description', o.body], cwd, 30_000) },
+  },
+  async comment(ref0, body, cwd, remote) {
+    const n = /^\d{1,9}$/.test(ref0) ? ref0 : /\/pulls\/(\d{1,9})(?:[/?#]|$)/.exec(ref0)?.[1]
+    if (!n) throw new Error('that is not a pull request number or link')
+    if (/^https?:\/\//i.test(ref0) && (!remote || new URL(ref0).hostname.toLowerCase() !== remote.host)) throw new Error('that link is for a different server')
+    await tea(['comment', n, body], cwd, 30_000)
+  },
   claim: /https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w.-]+\/[\w.-]+\/pulls\/\d+/gi,
   create: { cmd: ['tea', 'pulls', 'create'], flags: { '--base': 'base', '--head': 'head', '--title': 'text', '--description': 'text' } },
   contract: (base, branch) => `\`${createLine(['tea', 'pulls', 'create'], [['--base', base], ['--head', branch], ['--title', "'<short title>'"], ['--description', "'<summary>'"]])}\``,
   rule: teaRule,
 }
 
+/** A pull request number from a number or a link on this repo's server. */
+const num = (ref0: string, remote?: { host: string }): string => {
+  const n = /^\d{1,9}$/.test(ref0) ? ref0 : /\/pulls\/(\d{1,9})(?:[/?#]|$)/.exec(ref0)?.[1]
+  if (!n) throw new Error('that is not a pull request number or link')
+  if (/^https?:\/\//i.test(ref0) && (!remote || new URL(ref0).hostname.toLowerCase() !== remote.host)) throw new Error('that link is for a different server')
+  return n
+}
 const TEA_READ_ONLY = ['list', 'ls', 'search', 'view']
 /** Same classes as ghRule, stricter on admin surface. Reads allow; merge, approve, logins, secrets and variables, releases, webhooks, branch protection and cleanup ask (outward); creating is gray (only the start approval skips the card). */
 function teaRule(a: string[]): RuleResult | undefined {
