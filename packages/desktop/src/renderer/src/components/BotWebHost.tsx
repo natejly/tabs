@@ -11,7 +11,7 @@ import { setPageContext } from '../lib/pageContext'
 import { emit } from '../lib/bus'
 import type { PickedElement } from '../../../shared/pickElement'
 import { sameBox, type Box } from '../lib/viewBounds'
-import { addBotWeb, botWebLayer, clearBotWebPresence, botWebSlot, hasBotWeb, inLayer, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, setBotWebPicking, useBotWeb, type BotWebEntry } from '../lib/botWeb'
+import { addBotWeb, botWebLayer, clearBotWebPresence, botWebSlot, subscribeBotWebSlots, hasBotWeb, inLayer, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, setBotWebPicking, useBotWeb, type BotWebEntry } from '../lib/botWeb'
 import { botStyleOf } from '../lib/botColor'
 import { feedSend, useBrowserFeed } from '../lib/browserFeed'
 import { presentTense } from '../lib/browserTabs'
@@ -53,7 +53,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
     let raf = 0, timer = 0, still = 0, last: Box | null = null
     const tick = () => {
       raf = timer = 0
-      if (document.hidden) return // visibilitychange wakes it
+      if (document.hidden) { timer = window.setTimeout(tick, 1000); return } // a hidden window paints nothing: check once a second in case visibilitychange is missed (Chromium can skip it for occluded windows)
       const before = last
       const slot = botWebSlot(e.key)
       if (!slot || !layer || slot.closest('.kept, .stage.off')) { last = null; setBox((b) => (b ? null : b)) } // parked: a held page stays mounted while its item is not on show
@@ -67,11 +67,18 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
       else timer = window.setTimeout(tick, 250)
     }
     const wake = () => { still = 0; if (timer) { clearTimeout(timer); timer = 0 } if (!raf) raf = requestAnimationFrame(tick) }
-    const evs = ['pointermove', 'pointerup', 'keydown', 'resize', 'transitionrun', 'animationstart'] as const
+    // Window focus too: a page opened from outside (a Bot, the API) while the window was in the background only moved over its pane on the next pointer or key event, i.e. when the owner clicked the window.
+    const evs = ['pointermove', 'pointerup', 'keydown', 'resize', 'transitionrun', 'animationstart', 'animationend', 'focus'] as const
     for (const n of evs) window.addEventListener(n, wake, { capture: true, passive: true })
     document.addEventListener('visibilitychange', wake)
-    raf = requestAnimationFrame(tick)
-    return () => { cancelAnimationFrame(raf); clearTimeout(timer); for (const n of evs) window.removeEventListener(n, wake, true); document.removeEventListener('visibilitychange', wake) }
+    // A slot claimed or released, and any size change of the slot, moves the page without input: follow both directly.
+    const ro = new ResizeObserver(wake)
+    if (layer) ro.observe(layer)
+    const seen = new Set<Element>()
+    const onStore = () => { const slot = botWebSlot(e.key); if (slot && !seen.has(slot)) { seen.add(slot); ro.observe(slot) } wake() }
+    const offStore = subscribeBotWebSlots(onStore); onStore()
+    tick() // place the page now, not on the next frame
+    return () => { cancelAnimationFrame(raf); clearTimeout(timer); for (const n of evs) window.removeEventListener(n, wake, true); document.removeEventListener('visibilitychange', wake); offStore(); ro.disconnect() }
   }, [e.key, layer])
   const mine = !!held[e.key]
   // "Point at" on a Bot page or Preview (the owner looking at it): the layer catches the owner's pointer in the app window, so the page (and the Bot driving it) never sees the picking click. The result goes only to this Bot's composer, as a chip the owner sends or removes.
