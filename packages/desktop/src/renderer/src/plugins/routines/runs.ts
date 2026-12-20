@@ -1,9 +1,9 @@
 import { formatRelative } from '../../lib/format'
 
 /** One entry of GET /api/routines/:id/runs (newest first). */
-export interface RoutineRun { id: string; startedAt: number; endedAt?: number; status: 'running' | 'ok' | 'failed' | 'skipped'; summary?: string; entryId?: string }
+export interface RoutineRun { id: string; startedAt: number; endedAt?: number; status: 'running' | 'ok' | 'queued' | 'failed' | 'skipped'; summary?: string; entryId?: string }
 
-const WORD = { running: 'Running', ok: 'Done', failed: 'Failed', skipped: 'Skipped' } as const
+const WORD = { running: 'Running', ok: 'Done', queued: 'Queued', failed: 'Failed', skipped: 'Skipped' } as const
 export const runWord = (r: RoutineRun): string => WORD[r.status]
 
 /** "Failed · 3m ago · Quota hit" */
@@ -16,6 +16,6 @@ export const runSince = (runs: RoutineRun[], since: number): RoutineRun | undefi
 
 /** The toast when a run finishes: a run that made a chat entry offers Open. */
 export function finishedToast(name: string, r: RoutineRun): { text: string } {
-  const what = r.status === 'ok' ? 'ran' : r.status === 'skipped' ? 'was skipped' : 'failed'
+  const what = r.status === 'ok' ? 'ran' : r.status === 'queued' ? 'was queued' : r.status === 'skipped' ? 'was skipped' : 'failed'
   return { text: `${name} ${what}${r.summary ? `: ${r.summary}` : ''}` }
 }
