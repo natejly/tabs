@@ -187,6 +187,9 @@ export interface Settings {
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: ThemeSetting
+  /** The themes System mode uses: the light one while the OS is light, the dark one while it is dark (a theme with that base). */
+  themeLight: string
+  themeDark: string
   /** Liquid Glass: frosted, reflective chrome (html.glass). Off keeps the classic look untouched. */
   liquidGlass: boolean
   /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
@@ -256,6 +259,8 @@ export interface Settings {
   searchSuggestions: boolean
   /** Always show full URLs: the address bar keeps the scheme, host and path when idle (Chrome's option of that name). */
   showFullUrls: boolean
+  /** Floating preview (T3's Auto-show floating preview): a page a Bot opens floats over the chat as a mini player, and hiding the Stage floats its front browser tab. Off by default. */
+  autoFloatPreview: boolean
   /** Always show the bookmarks bar under the toolbar of Browser tabs (Chrome's Cmd+Shift+B). Off: the bar shows on the New tab page only. */
   showBookmarksBar: boolean
   /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
@@ -609,6 +614,8 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: 'medium',
   timezone: '',
   theme: 'dark',
+  themeLight: 'light',
+  themeDark: 'dark',
   liquidGlass: true,
   glassOpacity: 80,
   panelAnimation: 200,
@@ -647,6 +654,7 @@ export const DEFAULT_SETTINGS: Settings = {
   searchTemplate: '',
   searchSuggestions: false,
   showFullUrls: false,
+  autoFloatPreview: false,
   showBookmarksBar: false,
   browserZoom: 100,
   browserDevice: 'fill',
