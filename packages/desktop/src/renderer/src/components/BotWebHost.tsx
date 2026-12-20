@@ -98,6 +98,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
     if (a.shot) emit('composer-add-image', { agentId: e.agentId, image: a.shot })
     if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
     select(e.agentId); emit('focus-composer', { at: Date.now() })
+    if (a.send) setTimeout(() => emit('composer-send', { agentId: e.agentId }), 300)
   }
   return <>
     {createElement('webview', {
