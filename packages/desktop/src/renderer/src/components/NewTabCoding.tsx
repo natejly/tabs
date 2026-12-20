@@ -20,6 +20,7 @@ import { Menu, type MenuEntry } from '../ui/Menu'
 import { consumeComposerFocus, emit, on } from '../lib/bus'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { Icon, type IconName } from './icons'
+import { AddProjectDialog, type AddProjectMode } from './AddProjectDialog'
 import { CcOptionsToggle, CcStartOptions, checkCc, EMPTY_CC, toCcOptions, useCcCaps, type CcForm } from './CcStartOptions'
 import { scoped } from '../lib/workspace'
 import type { OpenItem } from '../lib/stage'
@@ -250,6 +251,19 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     if (!p) return
     try { const out = await codeApi.addRepo(p, machineId); setCfg(out); set({ repoId: out.repoId }); setErr(null) } catch (e) { setErr(errText(e)) }
   }, [folder.pick, machineId]) // eslint-disable-line react-hooks/exhaustive-deps -- set only reads state through setPrefs
+  const [dlg, setDlg] = useState<AddProjectMode | null>(null)
+  const initGit = async (r: CodeRepo) => { try { setCfg(await codeApi.initRepo(r.id)); setErr(null) } catch (e) { setErr(errText(e)) } }
+  // Folders dropped from the OS become projects (the server's own computer only); files fall through to attachments.
+  const dropFolders = (e: React.DragEvent): File[] => {
+    const rest: File[] = []
+    Array.from(e.dataTransfer.items).forEach((it) => {
+      const f = it.getAsFile(); if (!f) return
+      const dir = it.webkitGetAsEntry?.()?.isDirectory ? window.desktop.pathForFile(f) : ''
+      if (!dir) { rest.push(f); return }
+      codeApi.addRepo(dir).then((out) => { setCfg(out); set({ repoId: out.repoId }); setErr(null) }).catch((x) => setErr(errText(x)))
+    })
+    return rest
+  }
   const trust = async (r: CodeRepo) => {
     if (!r.trusted && !(await askConfirm({ title: `Trust ${r.label}?`, body: 'Sessions you start in this project begin at Act on its own: they run without asking, except sending as you, payments, force pushes and saved secrets. You can change a session\'s mode any time, or turn this off here or in Settings.', confirmLabel: 'Trust' }))) return
     if (!cfg) return
@@ -346,6 +360,11 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     ...repos.map((r): MenuEntry => ({ label: r.label, ...(isPlainFolder(r) ? { desc: 'Not a git folder' } : {}), checked: !scratch && r.id === repo?.id, onSelect: () => set({ repoId: r.id }) })),
     'sep',
     { label: 'Choose a folder…', icon: 'plus', onSelect: () => void addRepo() },
+    ...(!machine || machine.server ? [
+      { label: 'Clone from URL…', onSelect: () => setDlg('clone') } satisfies MenuEntry,
+      { label: 'New project…', desc: 'A git folder with a README and first commit', onSelect: () => setDlg('create') } satisfies MenuEntry,
+      ...(repo && !scratch ? [isPlainFolder(repo) ? { label: 'Initialize Git', desc: `In ${repo.label}`, onSelect: () => void initGit(repo) } satisfies MenuEntry : { label: 'Publish to GitHub…', desc: `Create a repository for ${repo.label}`, onSelect: () => setDlg('publish') } satisfies MenuEntry] : []),
+    ] : []),
     ...(repo ? ['sep' as const, { label: 'Trust this project', desc: 'New sessions here start at Act on its own', checked: !!repo.trusted, onSelect: () => void trust(repo) } satisfies MenuEntry] : []),
   ]
   const whereItems: MenuEntry[] = scratch
@@ -373,8 +392,9 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         <span className="grow" />
         <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { setPickedMachine(id); void codeApi.setMachine(id).catch(() => undefined) }} />
       </div>
-      <div className="ncs-card" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
+      <div className="ncs-card" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const files = !machine || machine.server ? dropFolders(e) : Array.from(e.dataTransfer.files); if (files.length) take(files) }}>
         {folder.dialog}
+        {dlg && <AddProjectDialog mode={dlg} repoId={repo?.id} onClose={() => setDlg(null)} onDone={(out) => { setDlg(null); if (out) { setCfg(out); set({ repoId: out.repoId }) } setErr(null) }} />}
         {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and projects' : 'Commands'} testid={at ? 'ncs-files' : 'ncs-slash'} />}
         <textarea ref={box} aria-label="Coding request" rows={2} value={text} maxLength={50_000} placeholder="Plan, Build, / for skills, @ for context" disabled={busy}
           onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart) }}
