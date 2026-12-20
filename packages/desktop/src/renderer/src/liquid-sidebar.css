@@ -1,59 +1,43 @@
-/* Liquid Glass: liquid-sidebar surfaces. Every selector starts with html.glass (see ui/glass.css and docs/ui/REFERENCE.md Materials). */
+/* Liquid Glass: the Bot rail. Every selector starts with html.glass (see ui/glass.css and docs/ui/REFERENCE.md Materials).
+   The rail keeps its classic structure and width: each Bot's own icon, no names, previews or times. Glass only changes the surfaces:
+   native vibrancy edge to edge, glass round buttons with the rim and sheen, and the selected Bot as a glass rounded-square plate.
+   No backdrop-filter here: the rail sits on the window's native vibrancy, so the 3-layer blur budget is untouched. */
 
-/* ---------- G1b: edge-to-edge sidebar, Messages-style Bot rows, capsule search. Spec section 5.3. ---------- */
-html.glass { --rail-w: var(--g-sidebar-w); --rail-live-w: var(--g-sidebar-w); }
+/* ---------- edge-to-edge material: under the window row, no right border ---------- */
 html.glass .rail {
   margin-top: -41px; padding-top: 41px; position: relative; z-index: 7; box-sizing: border-box;
-  align-items: stretch; border-right: 0; background: var(--material-sidebar);
+  border-right: 0; background: var(--material-sidebar);
 }
-html.glass .main {
-  margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; box-shadow: -1px 0 0 rgb(0 0 0 / .10);
-}
-html.glass .rail > * { min-width: 0; }
-/* the header (round New Bot button and search capsule) sits in the 40 px window row and just under it */
-html.glass .rail-glass-head { position: relative; flex: none; height: 56px; -webkit-app-region: no-drag; }
-html.glass .rail-new { position: absolute; top: -37px; right: 8px; -webkit-app-region: no-drag; }
-html.glass .rail-search { position: absolute; top: 14px; left: 6px; right: 6px; display: flex; align-items: center; gap: 8px; padding-inline: 12px; }
-html.glass .rail-search > svg { flex: none; width: 14px; height: 14px; color: var(--text-3); }
-html.glass .rail-search input { flex: 1; width: 100%; }
-html.glass .rail-scroll, html.glass .rail-sites-dock, html.glass .rail-nav { align-items: stretch; width: 100%; padding-inline: 0; box-sizing: border-box; }
-html.glass .rail-group { align-items: stretch; width: 100%; padding: 0; margin: 0; gap: 0; border: 0; background: none; }
-html.glass .rail-section { display: block; width: 100%; }
-html.glass .rail-section > .rail-label { display: none; }
 
-html.glass .rail-row {
-  position: relative; box-sizing: border-box; display: grid; grid-template-columns: var(--g-av) minmax(0, 1fr) auto; grid-template-rows: 17px auto;
-  column-gap: 6px; align-content: start; align-items: start; text-align: left;
-  width: calc(100% - 16px); height: var(--g-row-h); margin: 0 8px; padding: 16px 11px 0 16px;
-  border: 0; border-radius: var(--gr-3); background: none; color: var(--text); font: inherit; cursor: default;
-  transition: background-color var(--dur-hover) var(--ease-out);
+/* ---------- glass round buttons: Library, Search, Settings, footer links, Hidden, Bench and the + (rim is ::after, as .g-round) ---------- */
+html.glass .rail-tile {
+  isolation: isolate; border-radius: var(--gr-full);
+  transition: background-color var(--dur-hover) var(--ease-out), scale var(--dur-btn-release) var(--spring-snappy);
 }
-html.glass .rail-row:hover:not(.active) { background: var(--material-control); }
-html.glass .rail-row:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
-html.glass .rail-row-av {
-  grid-row: 1 / span 2; align-self: center; position: relative; display: grid; place-items: center;
-  width: var(--g-av); height: var(--g-av); margin-top: -8px; border-radius: 999px; background: rgb(255 255 255 / .12); overflow: visible;
+html.glass .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site) {
+  background-color: var(--material-control); background-image: var(--glass-sheen); box-shadow: 0 0 0 1px var(--glass-keyline);
 }
-html.glass .rail-row-av > :first-child { border-radius: 999px; overflow: hidden; max-width: 100%; max-height: 100%; }
-html.glass .rail-row-name { font: 600 13px/16px var(--font); color: inherit; }
-html.glass .rail-row-time { font: 400 11px/16px var(--font); color: var(--text-3); white-space: nowrap; }
-html.glass .rail-row-pre {
-  grid-column: 2 / span 2; font: 400 12px/15px var(--font); color: var(--text-2);
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+html.glass .rail-tile::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1;
+  opacity: 0; transition: opacity var(--dur-hover) var(--ease-out);
 }
-html.glass .rail-row:not(:last-child)::after, html.glass .rail-row::after { content: ''; position: absolute; left: 61px; right: 13px; bottom: 0; height: 1px; background: var(--glass-sep); pointer-events: none; }
-html.glass .rail-row.active::after, html.glass .rail-row:has(+ .rail-row.active)::after, html.glass .rail-group > :last-child > .rail-row::after, html.glass .rail-group > .rail-row:last-child::after { display: none; }
-html.glass .rail-row.active { background: var(--glass-accent); color: var(--glass-on-accent); }
-html.glass .rail-row.active .rail-row-time, html.glass .rail-row.active .rail-row-pre { color: color-mix(in srgb, var(--glass-on-accent) 85%, transparent); }
-/* status dot and unread/approval count keep their meaning: ring the dot on the sidebar, put the count on the time line */
-html.glass .rail-row .row-dot { box-shadow: 0 0 0 2px var(--material-sidebar); }
-html.glass .rail-row .rail-count { position: absolute; top: 12px; right: 11px; left: auto; bottom: auto; }
-html.glass .rail-row:has(.rail-count:not(.dot)) .rail-row-time { margin-right: 22px; }
-/* Library and Settings: two plain 44 px rows */
-html.glass .rail-nav { margin-top: auto; padding-bottom: 8px; }
-html.glass .rail-nav-row { height: 44px; padding-top: 0; align-items: center; grid-template-rows: auto; }
-html.glass .rail-nav-row .rail-row-av { margin-top: 0; width: 28px; height: 28px; background: none; }
-html.glass .rail-nav-row { grid-template-columns: 28px minmax(0, 1fr); }
-html.glass .rail-nav-row .rail-row-time, html.glass .rail-nav-row .rail-row-pre, html.glass .rail-nav-row::after { display: none; }
-html.glass .rail-nav-row .rail-row-name { grid-column: 2; align-self: center; font-weight: 500; }
-html.glass .rail-nav-row .rail-row-av { grid-row: 1; }
+html.glass .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site)::after, html.glass .rail-tile:hover::after, html.glass .rail-tile.active::after { opacity: 1; }
+html.glass .rail-tile:hover:not(.active), html.glass .rail-tile:not(.rail-bot):not(.rail-folder):not(.rail-site):hover:not(.active) { background-color: var(--material-control-hover); }
+html.glass .rail-tile:active { scale: .94; }
+html.glass .rail-tile[data-nav-item]:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
+
+/* the selected Bot, crew or site: a rounded-square glass plate (radius 16, as rail-fidelity.css) tinted with its own colour, with the rim and sheen */
+html.glass .rail-tile.rail-bot.active:not([data-drop]), html.glass .rail-tile.rail-folder.active:not([data-drop]), html.glass .rail-tile.rail-site.active:not([data-drop]) {
+  border-radius: 16px;
+  background-color: color-mix(in srgb, var(--tile-bot, var(--bot, var(--accent))) 22%, var(--material-control)); background-image: var(--glass-sheen);
+  box-shadow: 0 0 0 1px var(--glass-keyline);
+}
+html.glass .rail-tile.rail-bot.active:not([data-drop])::after, html.glass .rail-tile.rail-folder.active:not([data-drop])::after, html.glass .rail-tile.rail-site.active:not([data-drop])::after { border-radius: 16px; }
+
+/* the + at the foot: the same 44 px glass circle as the other foot buttons, from the g-round recipe */
+html.glass .rail-nav .rail-new { width: 44px; height: 44px; }
+html.glass .rail-nav .rail-new svg { width: 18px; height: 18px; }
+
+/* a keyboard-dragged or dropped tile keeps the classic drop marks */
+html.glass .rail-tile[data-drop] { border-radius: var(--gr-3); }
