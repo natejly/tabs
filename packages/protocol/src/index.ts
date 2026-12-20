@@ -163,6 +163,7 @@ export type Effort = 'low' | 'medium' | 'high'
 export interface ChatPrefs { model?: string; effort?: Effort }
 /** GET/PUT /api/agents/:id/chatprefs: this chat's picks plus what each one falls back to. */
 export interface ChatPrefsView extends ChatPrefs { botModel: string; botEffort: Effort; /** false: this chat's model is on a provider that is no longer connected (turns use the Bot's own). */ usable?: false }
+export interface KeyRule { command: string; key: string; when?: string }
 export interface Settings {
   model: string
   /** Machine id of the default agent box (where host tools run); null = the home computer. */
@@ -243,6 +244,8 @@ export interface Settings {
   pluginCatalog: string
   /** Install plugins that Boathouse did not sign. Off by default; a bad signature is refused either way. */
   allowUnsignedPlugins: boolean
+  /** Keybinding file: owner rules over the default chords (desktop/src/shared/keybindings.ts). One rule per command, last wins; a command written "-id" unbinds it. `when` is a context like "!typing && !terminal". */
+  keybindings: KeyRule[]
   /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
   allowWebhooks: boolean
   /** Let a routine carry a gate script (a shell command that decides whether a timed run happens). Off by default. */
@@ -527,6 +530,7 @@ export const DEFAULT_SETTINGS: Settings = {
   disabledPlugins: [],
   pluginCatalog: '',
   allowUnsignedPlugins: false,
+  keybindings: [],
   allowWebhooks: true,
   routineGateScripts: false,
   agentSchedules: false,
@@ -2223,6 +2227,8 @@ export interface DesktopApi {
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
   /** Focus moved into or out of an <iframe> of this window (canvas, html preview): main then forwards the app's shortcuts a frame would swallow (main/appKeys.ts). */
+  /** The effective keybindings (id -> chord): main forwards these from pages and shows them in the menu. */
+  setChords?(chords: Record<string, string>): void
   frameFocus?(inFrame: boolean): void
   /** Open a doc/canvas/file in its own window (one per item; focuses it if open). Desktop only. */
   popOut?(item: PopOutItem): Promise<void>
