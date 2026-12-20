@@ -203,7 +203,7 @@ export default function FilesView({ session, setDirty }: TabCtx) {
     const t = q.trim()
     if (!t) { setHits(null); return }
     let live = true
-    const h = setTimeout(() => { viewApi.find(id, t).then((f) => live && setHits(f), () => live && setHits([])) }, 200)
+    const h = setTimeout(() => { viewApi.find(id, t).then((f) => live && setHits(f.map((x) => x.path)), () => live && setHits([])) }, 200)
     return () => { live = false; clearTimeout(h) }
   }, [q, id])
   useEffect(() => { // Go to file / Search in files (Finder.tsx) hand a path over, possibly before this view mounted
