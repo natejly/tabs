@@ -108,6 +108,7 @@ const patchSchema = z
     searchSuggestions: z.boolean(),
     showFullUrls: z.boolean(),
     autoFloatPreview: z.boolean(),
+    showBookmarksBar: z.boolean(),
     browserZoom: z.number().int().min(25).max(500),
     messageBubbles: z.enum(['auto', 'on', 'off']),
     showBotToolCalls: z.boolean(),
@@ -376,6 +377,7 @@ export class SettingsStore {
       searchSuggestions: s.searchSuggestions === true,
       showFullUrls: s.showFullUrls === true,
       autoFloatPreview: s.autoFloatPreview === true,
+      showBookmarksBar: s.showBookmarksBar === true,
       openLinksIn: s.openLinksIn === 'system' ? 'system' : 'tab',
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) !== false, // one `showToolCalls` switch used to cover both surfaces

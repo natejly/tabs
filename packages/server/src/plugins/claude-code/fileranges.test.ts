@@ -26,3 +26,15 @@ const c = { root: dir }
     assert.equal(readRaw(c, 'p.png').mime, 'image/png')
     assert.throws(() => readRaw(c, 'a.bin'), FileRefused)
   })
+
+import { detectEncoding, readFile } from './worktreefiles.js'
+test('legacy encodings are detected, decoded and made read-only', () => {
+  assert.equal(detectEncoding(Buffer.from('héllo', 'utf8')), null)
+  const gbk = Buffer.from([0xc4, 0xe3, 0xba, 0xc3]) // 你好
+  assert.equal(detectEncoding(gbk), 'gbk')
+  const koi = Buffer.from([0xf0, 0xd2, 0xc9, 0xd7, 0xc5, 0xd4, 0x20, 0xcd, 0xc9, 0xd2, 0x21, 0xf0, 0xd2, 0xc9, 0xd7, 0xc5, 0xd4]) // Привет мир! (KOI8-R)
+  assert.notEqual(detectEncoding(koi), null)
+  fs.writeFileSync(path.join(dir, 'cn.txt'), gbk)
+  const p = readFile(c, 'cn.txt')
+  assert.equal(p.text, '你好'); assert.equal(p.encoding, 'gbk'); assert.equal(p.version, undefined); assert.equal(typeof p.mtimeMs, 'number')
+})

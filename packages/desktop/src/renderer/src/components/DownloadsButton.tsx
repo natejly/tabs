@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApp } from '../context'
-import { activeOf, detailOf, fileIconOf, markSeen, progressOf, readSeen, unseenOf, useDownloads } from '../lib/downloads'
-import { openItem } from '../lib/stage'
-import { Button, MenuTrigger, Popover, type MenuEntry } from '../ui'
+import { AUTO_CLOSE_MS, activeOf, buttonShown, freshStarts, hideIn, markSeen, progressOf, readSeen, unseenOf, useDownloads } from '../lib/downloads'
+import { openDownloadsPage } from '../lib/downloadsPage'
+import { Button, Popover } from '../ui'
+import { DownloadRowView } from './DownloadRowView'
 import { Icon } from './icons'
 import './downloads.css'
 
+const BUBBLE_ROWS = 10
+
 /**
- * The Browser toolbar's Downloads button: a ring while something downloads, a dot for files finished since the list was last opened, and a popover with the list (newest first).
+ * The Browser toolbar's Downloads button, as Chrome's: it appears when a download starts and goes after an hour of nothing (the full list stays on ⌘⇧J). A ring while something downloads, a dot for files finished
+ * since the list was last opened. A new download opens the bubble for 5 seconds (it stays while the pointer is on it); "Show all" opens the Downloads page.
  * Everything goes through main by id (main/downloads.ts); this file never sees a path.
  */
 export function DownloadsButton({ botId }: { botId: string }) {
@@ -15,28 +19,45 @@ export function DownloadsButton({ botId }: { botId: string }) {
   const rows = useDownloads()
   const [open, setOpen] = useState(false)
   const [seen, setSeen] = useState(readSeen)
+  const [now, setNow] = useState(Date.now)
+  const [pop, setPop] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
+  const auto = useRef<ReturnType<typeof setTimeout>>()
+  const known = useRef(new Set<string>())
+  const autoOpen = useRef(false)
+  const born = useRef(Date.now())
   const d = window.desktop.downloads
   const active = activeOf(rows), p = progressOf(rows), fresh = unseenOf(rows, seen)
-  const close = useCallback(() => { setOpen(false); markSeen(); setSeen(Date.now()) }, [])
+  const close = useCallback(() => { clearTimeout(auto.current); autoOpen.current = false; engaged.current = false; setOpen(false); markSeen(); setSeen(Date.now()) }, [])
+  const engaged = useRef(false) // something in the bubble was pressed or focused: it stays until closed
+  const hold = (press: boolean) => () => { clearTimeout(auto.current); if (press) engaged.current = true } // the pointer is on the bubble: it stays while it is there
+  const leave = () => { if (autoOpen.current && !engaged.current) { clearTimeout(auto.current); auto.current = setTimeout(close, AUTO_CLOSE_MS) } }
   useEffect(() => { // the page (a webview) takes the keyboard and pointer without a DOM press in this document: the window blurs, so the list closes
     if (!open) return
     const f = () => close()
     window.addEventListener('blur', f)
     return () => window.removeEventListener('blur', f)
   }, [open, close])
-  if (!d) return null
-  const act = (f: () => Promise<boolean | void>, fail: string) => { void f().then((ok) => { if (ok === false) toast(fail) }).catch(() => toast(fail)) }
-  const view = (id: string) => void d.view(id).then((v) => {
-    if (!v) { toast('This file cannot be shown in the browser'); return }
-    openItem({ kind: 'dlview', ref: id, botId, title: v.name })
-    close()
-  }).catch(() => toast('This file cannot be shown in the browser'))
-  const now = Date.now()
+  useEffect(() => { // a download that began while this toolbar is on screen: the icon pops and the bubble opens for a moment
+    const starts = freshStarts(rows, known.current, born.current - 1000)
+    rows.forEach((r) => known.current.add(r.id))
+    if (!starts.length || !anchor.current?.offsetParent) return
+    setPop(true); setNow(Date.now()); setOpen(true); autoOpen.current = true; engaged.current = false
+    clearTimeout(auto.current); auto.current = setTimeout(close, AUTO_CLOSE_MS)
+    setTimeout(() => setPop(false), 500)
+  }, [rows, close])
+  useEffect(() => () => clearTimeout(auto.current), [])
+  useEffect(() => { // the button leaves by itself once the last download is an hour old
+    const ms = hideIn(rows, Date.now())
+    if (ms === null) return
+    const t = setTimeout(() => setNow(Date.now()), ms + 50)
+    return () => clearTimeout(t)
+  }, [rows, now])
+  if (!d || (!open && !buttonShown(rows, seen, Date.now()))) return null
   return (
     <>
-      <Button ref={anchor} variant="ghost" className="wtb-dl" aria-label={active.length ? `Downloads, ${active.length} in progress` : fresh ? `Downloads, ${fresh} new` : 'Downloads'} aria-haspopup="dialog" aria-expanded={open}
-        tip="Downloads" onClick={() => (open ? close() : setOpen(true))}>
+      <Button ref={anchor} variant="ghost" className={`wtb-dl${pop ? ' pop' : ''}`} aria-label={active.length ? `Downloads, ${active.length} in progress` : fresh ? `Downloads, ${fresh} new` : 'Downloads'} aria-haspopup="dialog" aria-expanded={open}
+        tip="Downloads" onClick={() => { if (open) close(); else { setNow(Date.now()); autoOpen.current = false; setOpen(true) } }}>
         <span className="dl-glyph">
           <Icon name="download" size={16} />
           {active.length > 0 && <svg className={`dl-ring${p === null ? ' spin' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" pathLength="100" strokeDasharray={`${p === null ? 25 : Math.max(4, p * 100)} 100`} /></svg>}
@@ -45,43 +66,20 @@ export function DownloadsButton({ botId }: { botId: string }) {
       </Button>
       {open && (
         <Popover anchor={anchor} onClose={close} side="bottom" align="end" role="dialog" label="Downloads" className="dl-panel">
-          <div className="dl-head">
-            <span className="dl-title">Downloads</span>
-            <Button size="sm" variant="ghost" icon="folder" onClick={() => act(() => d.folder(), 'Could not open the Downloads folder')}>Open folder</Button>
-            <Button size="sm" variant="ghost" disabled={!rows.some((r) => r.state !== 'progress')} onClick={() => act(() => d.clear(), 'Could not clear the list')}>Clear list</Button>
+          <div className="dl-bubble" onPointerEnter={hold(false)} onPointerLeave={leave} onPointerDown={hold(true)} onFocusCapture={hold(true)}>
+            <div className="dl-head">
+              <span className="dl-title">Recent downloads</span>
+              <Button size="sm" variant="ghost" onClick={() => { openDownloadsPage(botId); close() }}>Show all</Button>
+            </div>
+            {rows.length === 0
+              ? <p className="dl-empty hint">Files you download appear here.</p>
+              : <ul className="dl-list">{rows.slice(0, BUBBLE_ROWS).map((r) => <DownloadRowView key={r.id} r={r} now={now} botId={botId} onShown={close} />)}</ul>}
+            <div className="dl-foot">
+              <Button size="sm" variant="ghost" icon="folder" onClick={() => void d.folder().catch(() => toast('Could not open the Downloads folder'))}>Open folder</Button>
+            </div>
           </div>
-          {rows.length === 0
-            ? <p className="dl-empty hint">Files you download appear here.</p>
-            : <ul className="dl-list">{rows.map((r) => (
-                <li key={r.id} className={`dl-row ${r.state}`}>
-                  <span className="dl-ico"><Icon name={fileIconOf(r.name)} size={18} /></span>
-                  <span className="dl-main">
-                    <span className="dl-name truncate" title={r.name}>{r.name}</span>
-                    <span className="dl-sub hint truncate">{detailOf(r, now)}</span>
-                    {r.state === 'progress' && <span className="dl-bar" role="progressbar" aria-label={`Downloading ${r.name}`} aria-valuemin={0} aria-valuemax={100} {...(r.total ? { 'aria-valuenow': Math.round((r.received / r.total) * 100) } : {})}><span style={r.total ? { '--p': Math.min(1, r.received / r.total) } as CSSProperties : undefined} className={r.total ? '' : 'spin'} /></span>}
-                  </span>
-                  <span className="dl-act">
-                    {r.state === 'progress' && <Button size="sm" variant="ghost" icon="x" aria-label={`Cancel ${r.name}`} tip="Cancel" onClick={() => act(() => d.cancel(r.id), 'Could not cancel')} />}
-                    {r.retryable && <Button size="sm" variant="ghost" icon="routines" aria-label={`Try ${r.name} again`} tip="Try again" onClick={() => act(() => d.retry(r.id), 'This download cannot be retried')} />}
-                    {r.state === 'done' && <Button size="sm" variant="ghost" icon="globe" aria-label={`Open ${r.name} in browser`} tip={r.viewable ? 'Open in browser' : 'This type cannot be shown in the browser'} disabled={!r.viewable} onClick={() => view(r.id)} />}
-                    {r.state !== 'progress' && <RowMenu name={r.name} done={r.state === 'done'} openable={r.openable}
-                      open={() => act(() => d.open(r.id), 'Could not open the file')} reveal={() => act(() => d.reveal(r.id), 'The file is not in Downloads any more')} remove={() => act(() => d.remove(r.id), 'Could not remove it')} />}
-                  </span>
-                </li>))}</ul>}
         </Popover>
       )}
     </>
   )
-}
-
-function RowMenu({ name, done, openable, open, reveal, remove }: { name: string; done: boolean; openable: boolean; open(): void; reveal(): void; remove(): void }) {
-  const items: MenuEntry[] = [
-    ...(done ? [
-      { label: 'Open with default app', icon: 'file' as const, disabled: !openable, onSelect: open },
-      { label: 'Show in Finder', icon: 'folder' as const, onSelect: reveal },
-      'sep' as const,
-    ] : []),
-    { label: 'Remove from list', icon: 'trash' as const, onSelect: remove },
-  ]
-  return <MenuTrigger label={`Actions for ${name}`} items={items} side="bottom" align="end">{(p) => <Button {...p} size="sm" variant="ghost" icon="moreH" aria-label={`More for ${name}`} tip="More" />}</MenuTrigger>
 }
