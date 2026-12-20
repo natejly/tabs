@@ -26,6 +26,7 @@ import { restoreScroll, saveScroll } from '../lib/scrollKeep'
 import { ErrorBoundary } from '../lib/reportError'
 import { EXPAND_KEY, parseExpanded } from '../lib/dockChat'
 import { Chat } from './Chat'
+import { BookmarksHost } from './BookmarksHost'
 import { HistoryDialog } from './HistoryDialog'
 import { useViewActive, ViewActive, KeepAlive, StreamSlot } from './KeepAlive'
 import { BS_MIME, TabGlyph, useStripTabs } from './BrowserStrip'
@@ -244,6 +245,7 @@ export function ChatStage() {
       }
       if (!modal && e.ctrlKey && !e.metaKey && e.shiftKey && !e.altKey && (e.key === 'PageUp' || e.key === 'PageDown')) { eat(); if (!e.repeat) emit('strip-act', { a: e.key === 'PageUp' ? 'move-left' : 'move-right' }); return } // Ctrl+Shift+PageUp/PageDown: move the tab (Chrome)
       const wm = !modal && !e.defaultPrevented ? webMeaning(keyInput(e), MAC, inWebTab(e.target)) : null // Chrome's meaning while a web tab has focus (shared/appChords.ts); ⌘←/→ there are Back and Forward, WebTab's
+      if (wm?.t === 'bookbar') { eat(); if (!e.repeat) emit('bookmarks', { act: 'bar' }); return } // ⌘⇧B in a web tab: the bookmarks bar (elsewhere it cycles the layout, below)
       if (wm && wm.t !== 'history') {
         eat()
         const ids = T.current.map((t) => t.id)
@@ -251,6 +253,12 @@ export function ChatStage() {
         const to = !s.shown ? undefined : wm.t === 'step' ? stepTab(ids, F.current, wm.dir) : wm.n === 'last' ? ids[ids.length - 1] : ids[wm.n - 1]
         if (to) stageDispatch({ t: 'focus', id: to })
         return
+      }
+      const noBm = (e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor], .xterm')
+      if (!modal && !e.defaultPrevented && !noBm && mod) { // Chrome's bookmark keys: ⌘D this page, ⌘⇧D every page, ⌘⌥B the manager
+        if (!e.altKey && isKeyLetter(e, 'd')) { eat(); if (!e.repeat) emit('bookmarks', { act: e.shiftKey ? 'all' : 'star-front' }); return }
+        if (e.altKey && !e.shiftKey && e.code === 'KeyB' && !/^code(view)?$/.test(s.items.find((i) => i.id === s.current)?.kind ?? '')) { // a coding session tab keeps ⌘⌥B for Switch branch; the Bookmarks menu opens the manager there
+          eat(); if (!e.repeat) emit('bookmarks', { act: 'manager' }); return }
       }
       if (mod && !e.shiftKey && !e.altKey && isKeyLetter(e, 'y')) { eat(); if (!e.repeat) emit('open-history'); return } // ⌘Y: the History page
       if (mod && e.shiftKey && !e.altKey) {
@@ -419,6 +427,7 @@ export function ChatStage() {
       </div>
       <BrowserStateDriver front={on_ ? lit_ : null} />
       <HistoryDialog {...(ownerBot ? { botId: ownerBot.id } : {})} />
+      <BookmarksHost {...(ownerBot ? { botId: ownerBot.id } : {})} />
     </div>
   )
 }

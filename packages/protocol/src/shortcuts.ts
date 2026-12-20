@@ -18,6 +18,7 @@ export const CHEAT_SHEET: { group: string; rows: ShortcutRow[] }[] = [
   { group: 'In a web tab (Chrome\'s keys)', rows: [
     ['Mod W', 'Close the tab; the last tab closes the window. Mod Shift W closes the window'], ['Mod Opt Left / Mod Opt Right', 'Previous / next tab (in a coding session tab these switch sessions)'], ['Mod 1-8 / Mod 9', 'Jump to tab 1-8 / the last tab (in the chat these open the Nth Bot)'],
     ['Mod Shift A', 'Search tabs (in the chat this jumps to the approval waiting)'], ['Mod Left / Mod Right', 'Back / forward (not in a text field; mirrored in a right-to-left window)'],
+    ['Mod D', 'Bookmark this page (the star)'], ['Mod Shift D', 'Bookmark every open page in a new folder'], ['Mod Shift B', 'Show or hide the bookmarks bar (elsewhere it cycles the layout)'], ['Mod Opt B', 'Bookmark manager'],
   ] },
   { group: 'Layout', rows: [
     ['Mod U / Mod Opt 1', 'Switch to Chat only: just the chat. Your tabs stay open, out of sight'], ['Mod I / Mod Opt 2', 'Switch to Split: chat on one side, tabs on the other. Pressing it again does nothing'], ['Mod O / Mod Opt 3', 'Switch to Full: tabs fill the window. Hover the Bot tab or the Bot name (or Mod L) to bring the chat out. Pressing it again does nothing'],
