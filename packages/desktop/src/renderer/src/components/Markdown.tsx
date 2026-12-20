@@ -17,8 +17,10 @@ import { Icon } from './icons'
 import { LinkIcon, noteVisit } from './LinkIcon'
 import { MermaidBlock } from './MermaidBlock'
 import { EmbedCtx, HtmlPreview, MdImg, type Embeds } from './MdEmbed'
-import { Button, MenuTrigger, type MenuEntry } from '../ui'
+import { Button, ContextMenu, MenuTrigger, type MenuEntry } from '../ui'
 import { ALERTS, gridCsv, gridHtml, gridMarkdown, gridText, parseAlert, type Grid } from '../lib/mdActions'
+import { parseFileLink } from '../../../shared/fileLink'
+import { openIn } from '../lib/editorPref'
 
 // KaTeX and its plugins load the first time a reply has math in it.
 type Plug = NonNullable<Options['remarkPlugins']>[number]
@@ -151,11 +153,17 @@ function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?
 }
 
 /** Module-level so react-markdown sees one component type across renders (an inline one remounts every link, and its icon). */
-const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => (
+const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const fl = typeof window !== 'undefined' && typeof window.desktop?.openInEditor === 'function' ? parseFileLink(href) : null
+  const pos = fl?.line ? { line: fl.line, column: fl.column } : undefined
+  return (<>
   <a
     href={href}
+    onContextMenu={fl ? (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } : undefined}
     onClick={(e) => {
       e.preventDefault()
+      if (fl) return void openIn(fl.path, pos)
       const ml = parseMeetingLink(href)
       if (ml) return emit('meeting:open', ml)
       const cl = href && parseConnectLink(href)
@@ -171,7 +179,13 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
     <LinkIcon href={href} />
     {children}
   </a>
-)
+  {menu && fl && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
+    { label: 'Open in editor', icon: 'code', onSelect: () => void openIn(fl.path, pos) },
+    { label: 'Reveal in Finder', icon: 'folder', onSelect: () => void window.desktop.revealPath?.(fl.path).catch(() => {}) },
+    { label: 'Copy path', icon: 'copy', onSelect: () => void navigator.clipboard.writeText(fl.path).catch(() => {}) },
+  ]} />}
+  </>)
+}
 
 /** What a block's `pre` and `table` need. By context so those components are module-level: a closure per render would remount code blocks, mermaid and html previews when a block stops streaming. */
 type MdCtxV = { streaming: boolean; saveTo?: string; src: string; embedsOn: boolean }
