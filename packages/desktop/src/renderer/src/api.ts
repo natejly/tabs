@@ -301,8 +301,8 @@ export const api = {
   restoreRoutine: (token: string) => req<Routine>('POST', '/api/routines/restore', { token }),
   runRoutine: (id: string) => req<unknown>('POST', `/api/routines/${id}/run`),
   routineRuns: (id: string) => req<RoutineRun[]>('GET', `/api/routines/${id}/runs`),
-  createRoutine: (b: { agentId: string; name: string; prompt?: string; reminder?: string; trigger: RoutineTrigger; until?: boolean }) => req<Routine>('POST', '/api/routines', b),
-  updateRoutine: (id: string, b: { name?: string; reminder?: string; prompt?: string; cron?: string; /** A one-time routine's new time (epoch ms). */ at?: number }) => req<Routine>('PATCH', `/api/routines/${id}`, b),
+  createRoutine: (b: { code?: Routine['code']; gate?: string; agentId: string; name: string; prompt?: string; reminder?: string; trigger: RoutineTrigger; until?: boolean }) => req<Routine>('POST', '/api/routines', b),
+  updateRoutine: (id: string, b: { code?: Routine['code']; gate?: string; name?: string; reminder?: string; prompt?: string; cron?: string; /** A one-time routine's new time (epoch ms). */ at?: number }) => req<Routine>('PATCH', `/api/routines/${id}`, b),
   /** The secret path of a webhook routine ("/hooks/<id>?k=…"); prefix it with the server address. */
   routineWebhook: (id: string) => req<{ path: string }>('GET', `/api/routines/${id}/webhook`),
   regenerateWebhook: (id: string) => req<{ path: string }>('POST', `/api/routines/${id}/webhook/regenerate`),
@@ -464,6 +464,8 @@ export const api = {
   deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
+  /** Server-side look inside an archive, SQLite file or EPUB (`base` is `/api/files/:id` or `/api/attachments/:id`). */
+  inspect: <T,>(base: string, params: Record<string, string | number | undefined> = {}) => req<T>('GET', `${base}/inspect${q(params)}`),
   bytes,
   thumb,
   slides: (path: string) => req<SlidesDoc>('GET', path),
@@ -573,6 +575,8 @@ export const api = {
   chromeSigninDone: (b: { agentId: string; site: string; expiry?: ChromeExpiry; allowSensitive?: string[] }) => req<{ imported: Record<string, number> }>('POST', '/api/chromeimport/signin/done', b),
   chromeRevoke: (id: string) => req<{ status: 'removed' | 'pending' }>('DELETE', `/api/chromeimport/grants/${encodeURIComponent(id)}`),
   // Details > Logins of a Bot (plugin boathouse-browser, served from chromeimport's grants): no values anywhere
+  localServers: () => req<{ servers: { port: number; pid: number; name: string; cwd?: string; ours: boolean }[] }>('GET', '/api/boathouse-browser/servers'),
+  stopLocalServer: (pid: number, port: number) => req<{ ok: true }>('POST', '/api/boathouse-browser/servers/stop', { pid, port }),
   botLogins: (id: string) => req<{ logins: BotLogin[] }>('GET', `/api/boathouse-browser/${encodeURIComponent(id)}/logins`),
   botLoginSites: (id: string) => req<{ sites: { site: string; from: 'tab' | 'chrome'; cookies: number }[] }>('GET', `/api/boathouse-browser/${encodeURIComponent(id)}/login-sites`),
   botLoginShare: (id: string, site: string) => req<{ ok: true }>('POST', `/api/boathouse-browser/${encodeURIComponent(id)}/logins`, { site }),

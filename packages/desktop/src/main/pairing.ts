@@ -1,5 +1,6 @@
 import { hostname } from 'node:os'
 import { BrowserWindow, dialog } from 'electron'
+import { isTailnetBindHost } from '@boathouse/protocol'
 import type { JoinResult, PairGrant } from '@boathouse/protocol'
 import { machineId, syncDaemonServers } from './daemon'
 import { addBackend, getBackendState } from './local-settings'
@@ -63,13 +64,20 @@ async function offerSwitch(name: string, backendId: string): Promise<void> {
 /** "Add a phone" QR content: a code for every node this computer can reach. Tokens stay here. */
 export const mintJoin = () => mintJoinBundle({ backends: getBackendState().backends, localUrl: LOCAL_URL, localToken: readLocalToken, fetch })
 
+const tailnetUrl = (u: string): boolean => { try { const h = new URL(u).hostname; return h.endsWith('.ts.net') || isTailnetBindHost(h) } catch { return false } }
+
+/** What the join dialog says: the origins, and that a joined server can run commands and read files here. Exported for its test. */
+export const joinDetail = (nodes: readonly { name: string; url: string }[]): string => `${nodes.map((n) => `${n.name}\n${new URL(n.url).origin}`).join('\n\n')}\n\nThese servers will be able to use this computer. If you let them serve it below, they can run commands and read and write files here. Only continue if you made this link yourself.`
+
 /** Redeems a join link: pairs this computer with every node in it (one confirmation for all), adding each to the list (the same URL updates its token). Only a one-server link offers to switch to it. */
 export async function joinNodes(link: string): Promise<{ ok: boolean; error?: string; results?: JoinResult[] }> {
   const nodes = parseJoin(String(link))
   if (!nodes) return { ok: false, error: 'That is not a valid join link' }
-  const opts = { type: 'question' as const, message: `Join ${nodes.length} server${nodes.length === 1 ? '' : 's'}?`, detail: `${nodes.map((n) => `${n.name} (${n.url})`).join('\n')}\n\nThis computer will be able to use these servers. Only continue if you made this link yourself.`, buttons: ['Join', 'Cancel'], defaultId: 1, cancelId: 1 }
+  const opts = { type: 'question' as const, message: `Join ${nodes.length} server${nodes.length === 1 ? '' : 's'}?`, detail: joinDetail(nodes), buttons: ['Join', 'Cancel'], defaultId: 1, cancelId: 1, checkboxLabel: 'Let these servers run commands and access files on this computer', checkboxChecked: nodes.every((n) => tailnetUrl(n.url)) } // off unless every server is on your Tailscale network
   const win = BrowserWindow.getFocusedWindow()
-  if ((await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response !== 0) return { ok: false, error: 'Cancelled' }
+  const ans = await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))
+  if (ans.response !== 0) return { ok: false, error: 'Cancelled' }
+  const noServe = !ans.checkboxChecked
   const results: JoinResult[] = []
   let only: { name: string; id: string } | undefined
   for (const n of nodes) { // one at a time: each node has one live code and a rate limit
@@ -86,7 +94,7 @@ export async function joinNodes(link: string): Promise<{ ok: boolean; error?: st
       if (!j?.deviceToken) continue
       const health = await fetch(`${n.url}/health`, { signal: AbortSignal.timeout(3000) }).then((h) => h.json()).catch(() => null)
       const name = instanceNameOf(health) ?? n.name
-      only = { name, id: addBackend({ url: n.url, token: j.deviceToken, name, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true }) }
+      only = { name, id: addBackend({ url: n.url, token: j.deviceToken, name, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true, noServe }) }
       void syncDaemonServers().catch(() => {})
       results.push({ ...r, ok: true })
     } catch (e) { results.push({ ...r, ok: false, error: e instanceof Error && e.name !== 'TimeoutError' ? e.message : "Can't reach that address" }) }

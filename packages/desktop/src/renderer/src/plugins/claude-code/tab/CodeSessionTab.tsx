@@ -38,6 +38,7 @@ import { viewAllowed } from './claude'
 import { forkAndOpen, HandoffLinks } from './Handoff'
 import { RenameTitle } from './RenameTitle'
 import { SessionSwitcher } from './SessionSwitcher'
+import { codeviewSession } from '../../../lib/codeNote'
 import { DetailsPanel, detailsOpen, setDetailsOpen } from './Details'
 import { Clipped, Transcript } from './Transcript'
 import { isSleepNote, isStatusNote } from './clean'
@@ -175,7 +176,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       if (!shownIds(st).includes(tab.id)) return null
       const t = e.target as HTMLElement | null
       const cur = st.items.find((i) => i.id === st.current)
-      const sibling = cur?.kind === 'codeview' && cur.ref.endsWith(`:${id}`) // this session's Diff or Files view is the front tab: its chords are still this session's
+      const sibling = cur?.kind === 'codeview' && codeviewSession(cur.ref) === id // this session's Diff or Files view is the front tab: its chords are still this session's
       const k = codeKey(e, mac)
       if (!k || !keyReaches(k, t, { inside: !!t && el.contains(t), front: st.current === tab.id, sibling: !!sibling, body: t === document.body }) || modalOpen()) return null
       return k
