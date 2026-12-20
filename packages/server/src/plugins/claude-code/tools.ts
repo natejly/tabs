@@ -35,6 +35,7 @@ import { config, events, originOf, sessions, type Rec } from './store.js'
 import type { CodeCaps, CodeControl } from '@boathouse/protocol'
 import { BOT_OPS, control, dropBypass } from './sessionctl.js'
 import { BYPASS, auditMode, bypassProblem } from './bypass.js'
+import { makePrTool } from './prtools.js'
 
 /** The session a follow-up means, from its words (id, title, repo, branch, engine) or, with none, the one running. Scoped to the calling Bot. Several fit -> a plain question for the owner, thrown so no approval card is raised first. */
 const which = (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown, o?: { live?: boolean }): Rec => {
@@ -101,7 +102,7 @@ const shipSentence = (i: Record<string, unknown>): string => {
 }
 /** Starts whose card the owner approved (the loop calls `approved` only after a real approval): only those authorise the push and PR. */
 const startApproved = new Set<string>()
-const startKey = (i: Record<string, unknown>): string => JSON.stringify([i.repo, i.prompt, i.title, i.branch, i.worktree, i.resume, i.engine, i.model, i.effort, i.profile, i.permissionMode])
+const startKey = (agentId: string, i: Record<string, unknown>): string => JSON.stringify([agentId, i.repo, i.prompt, i.title, i.branch, i.worktree, i.resume, i.engine, i.model, i.effort, i.profile, i.permissionMode])
 
 /** A Bot's stop of a session the owner sent input to in the last 10 minutes (control.ts ownerActive): one card in every mode. `_ownerActive` is what `destructive` reads; `_sensitive: 'override'` marks the Bot overriding the owner; Skip approves it like everything else. */
 const OWNER_ACTIVE = { _ownerActive: true, _sensitive: 'override' } as const
@@ -286,23 +287,23 @@ export const codeTools: ToolDef[] = [
     surface: (i) => (i.action === 'stop' || i.action === 'end' || i.action === 'import' ? undefined : WRITES_SURFACE), // from the action alone: the loop reads it before prepare adds anything
     description: "Coding sessions on any of the owner's paired computers that can run them (see Your computers), run and steered by language. A start runs where its repo lives (an approved repo's computer, or the computer that has the folder) and is never tied to the owner's Run on dropdown; pass `machine` to choose another. Real multi-file coding work in a folder only (code changes, bug fixes, features, tests); never quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. action: start (a new session. Coding sessions can run in any folder: a git repo gets its own worktree, task branch and pull request, a folder that is not a git repo works in place with no branches or pull requests; the brief must be self-contained: the worker sees nothing else from this chat), message (tell a running session something, or continue a finished one; it interrupts the current turn unless queue is true, which holds it until the turn ends), finish (the owner said to ship it: it commits, pushes its task branch and opens the pull request when that is allowed), end (ENDS the session, the same as the owner's End button: its process stops cleanly and it moves to history; its worktree, commits and transcript are kept, and the tab shows Ended by you. `stop` means the same. Works on your own sessions whether idle, mid-turn or asleep (a sleeping one is ended without waking it); session 'all idle' or `sessions` ends several in one call, each reported. A session the owner started (no join needed) or another Bot's, or one on another computer, needs the owner's ONE approval card (\"End <title>?\"), as does one the owner sent input to in the last 10 minutes; never end another Bot's session on your own), join (the owner asked you to take over a session you are not part of, e.g. one they started from the New tab: name it in session; one approval card, then it is yours to message, finish and end; until then you see only titles and states). The owner can type into the same session at any time, so read its recent messages in code_status before steering and do not fight their direction. repo: a name or absolute folder path taken from what the owner said (omit for the one used last); any existing folder works, git or not, and a new one opens at once when the owner has Act on its own on, else it gets one Allow card in the chat. engine, model and effort are the owner's own words ('codex', 'opus', 'think harder'): pass them as said; an unknown word falls back to the default and the result says so. session: omit it for the one running session; if several fit the tool lists them, then ask the owner in plain words. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on approval cards. permissionMode (start, message): 'bypassPermissions' runs Claude Code without approval cards (its --dangerously-skip-permissions), only when the owner has turned on 'Allow bypass-permissions coding sessions' in the Claude Code app's settings; otherwise it is refused, and you cannot turn that setting on. Use it only when the owner asks for it. Never on a turn that read untrusted content (refused).",
     properties: {
-      action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | end | join | import (end ENDS a coding session: stops its process cleanly and moves it to history, with its worktree, commits and transcript kept; `stop` is the same as end; offer the owner their earlier terminal sessions in a repo as a card they answer; you cannot see or import them)' },
+      action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | end (ENDS the session, keeps worktree and commits; `stop` is the same) | join | import (offers the owner their earlier terminal sessions as a card; you cannot see them)' },
       prompt: S('start: the brief (leave it out to open the session idle in the folder; nothing is sent until the owner types). message: what to tell the session'),
       repo: S("start: folder name, or an absolute folder path, git repo or not (omit for the one used last). 'scratch' only when the owner asks for a scratch folder: a throwaway folder, no project"),
-      machine: S("start: which computer runs the session: its name from Your computers. Leave it out and it runs where the repo is (a folder on several computers: the cloud one; no folder named: your Run work on rule). An offline or unpaired name is refused with the list that can run."),
+      machine: S("start: computer name from Your computers. Omit: where the repo is (several: the cloud one; no folder: Run work on rule). An offline or unpaired name is refused."),
       title: S('start: short title (default: first line of the brief)'),
       engine: S("start: the coding engine in the owner's words, e.g. codex, claude (default: the Bot's setting)"),
       model: S("start: the model in the owner's words, e.g. opus, sonnet, a model id (default: the engine's own)"),
       effort: S("start: how hard to think, in the owner's words, e.g. quick, think harder, max"),
-      profile: S("start: which of the owner's signed-in accounts for that engine, in their words, e.g. work, personal ('use my work claude' = engine claude, profile work). Omit for the default account. An unknown name is refused, never swapped."),
-      worktree: S("start: 'none' (the repo checkout itself; only when the owner asked for it), 'new' (a new worktree off the repo's base branch; the default for every Bot-started session) or the path of an existing worktree"),
+      profile: S("start: the owner's signed-in account for that engine, in their words, e.g. work ('my work claude' = engine claude, profile work). Omit: default. Unknown names are refused."),
+      worktree: S("start: 'none' (the repo checkout; only if the owner asked), 'new' (new worktree off the base branch; the default) or an existing worktree path"),
       resume: S('start: resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
-      from: S("start: move or copy an existing session onto the engine/model above ('continue this on codex'): the new session is seeded with that session's goal, transcript summary, files, diff stat, todos and last plan. Default: same worktree, the old one ends. With worktree 'new': a fork into a new worktree, the old one keeps running. prompt is then optional."),
+      from: S("start: continue an existing session on the engine/model above, seeded with its goal, files and plan. Default: same worktree, the old one ends. worktree 'new': a fork, the old one keeps running."),
       attachments: { type: 'array', items: { type: 'string' }, description: 'message: ids of files to send along (at most 6): ones the owner attached to this session, or your own chat uploads. Pictures, PDFs and text files only; not every engine takes pictures. Never a path.' },
       queue: { type: 'boolean', description: 'message: true to hold it until the current turn ends instead of interrupting the turn (the owner may be typing too)' },
-      session: S("message, finish, end, join: the session id, or words from its title, repo or engine (omit for the one running session). end: also 'all idle' (all your own idle sessions), or several of these in `sessions`"),
-      sessions: { type: 'array', items: { type: 'string' }, description: 'end: several sessions to end in one call (ids or words), each reported. One approval card covers any that are the owner\'s, another Bot\'s or on another computer. A session mid-turn is ended too (its turn is cut); a sleeping one is ended without waking it.' },
-      permissionMode: { type: 'string', enum: [...PERMISSION_MODES], description: "start, message: Claude Code's permission mode. 'default' (Tabs's approval cards) or 'bypassPermissions' (no cards; refused unless the owner turned on 'Allow bypass-permissions coding sessions'). On message it switches the session: live when it can, else from its next start. Omit to keep the current mode." },
+      session: S("message, finish, end, join: session id or words from its title/repo/engine (omit: the one running). end: also 'all idle', or several in `sessions`"),
+      sessions: { type: 'array', items: { type: 'string' }, description: 'end: several sessions (ids or words), each reported. One approval card covers any that are the owner\'s, another Bot\'s or remote. Mid-turn ones are cut; sleeping ones end without waking.' },
+      permissionMode: { type: 'string', enum: [...PERMISSION_MODES], description: "start, message: 'default' (Tabs's approval cards) or 'bypassPermissions' (no cards; refused unless the owner enabled bypass-permissions sessions). On message it switches the session. Omit to keep it." },
     },
     required: ['action'],
     // The card must say what the owner's approval authorises: fix the branch name now and resolve whether it may open a PR. Anything unclear is refused here, before a card.
@@ -310,7 +311,7 @@ export const codeTools: ToolDef[] = [
       const act = actionOf(i)
       if ((act === 'start' || act === 'message') && typeof i.prompt === 'string') { const cmd = commandRefusal(i.prompt); if (cmd) throw new Error(`Not ${act === 'start' ? 'started' : 'sent'}: ${cmd}`) } // before any card is raised
       if ((act === 'start' || act === 'message') && permModeOf(i) === BYPASS) { const why = bypassProblem(c.ctx, {}, c.turn.tainted); if (why) throw new Error(`Not ${act === 'start' ? 'started' : 'sent'}: ${why}`) } // the owner's switch and the taint, before any card
-      const { _sensitive: _never, _ownerActive: _no, _push: _pu, _join: _jn, _who: _wh, _home: _hm, _agentDecides: _ad, _end: _en, _endQ: _eq, scratch: _sc, ...clean } = i // the model never supplies a card class
+      const { _sensitive: _never, _ownerActive: _no, _push: _pu, _join: _jn, _who: _wh, _home: _hm, _agentDecides: _ad, inCheckout: _ic, _end: _en, _endQ: _eq, scratch: _sc, ...clean } = i // the model never supplies a card class
       if (act === 'message' || act === 'finish') {
         const s = which(c, i.session)
         if (s.continuedOn) throw new Error(continuedText(s)) // before any card: it cannot be sent to
@@ -361,7 +362,8 @@ export const codeTools: ToolDef[] = [
       const mark = AGENT_DECIDES_OF(eng)
       if (scratch) return { ...mapped, ...mark, scratch: true, shipPreview: { mode: 'branch', why: SCRATCH_WHY } } // the card says where it works: no repo to name, nothing to push
       if (repo) noClash(c, startCwd(repo.path, wk, opt(q.resume)), opt(q.resume)) // the same default create() uses
-      if (!repo || opt(q.resume) || wk !== 'new') return { ...mapped, ...mark }
+      if (repo && !opt(q.resume) && wk !== 'new') return { ...mapped, ...mark, inCheckout: true, _sensitive: 'override' } // 'none' or a folder: it works in the owner's own checkout, so it always takes a card
+      if (!repo || opt(q.resume)) return { ...mapped, ...mark }
       const branch = defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60), config(c.ctx).branchPrefix)
       const url = await git(repo.path, ['remote', 'get-url', 'origin']).catch(() => undefined)
       const why = url === undefined ? 'There is no origin remote' : await forgeProblem(url, repo.forge)
@@ -380,11 +382,11 @@ export const codeTools: ToolDef[] = [
       const base = CODE_ENGINE_LABELS[(i.engine as keyof typeof CODE_ENGINE_LABELS) ?? 'claude-code'] ?? 'Claude Code'
       const named = x ? engineFor({ engine: i.engine as CodeEngineId | undefined })?.describe?.(x.ctx, typeof i.model === 'string' ? i.model : undefined) : undefined // the configured agent and the command that will run, not just "Other agent"
       const label = `${named ? `${named.name} (runs: ${named.runs})` : base}${typeof i.profileName === 'string' && i.profileName ? ` on the ${i.profileName} account` : ''}`
-      return `Start ${label} in ${i.scratch === true ? 'a scratch folder, no project' : String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? (typeof i.model === 'string' && i.model ? i.model : label))}` : ''}${shipSentence(i)}${i.permissionMode === BYPASS ? BYPASS_CARD : ''}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`
+      return `Start ${label} in ${i.scratch === true ? 'a scratch folder, no project' : String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? (typeof i.model === 'string' && i.model ? i.model : label))}` : ''}${i.inCheckout === true ? ` It works in your own checkout of ${String(i.repo ?? 'the repo')}, not a separate copy; its edits cannot be undone from Tabs.` : ''}${shipSentence(i)}${i.permissionMode === BYPASS ? BYPASS_CARD : ''}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`
     },
     detail: (i) => { const { shipPreview: _p, action, ...rest } = i; return action === 'start' ? `${shipSentence(i).trim()}\n\n${JSON.stringify(rest, null, 2)}`.trim() : String(i.prompt ?? '') },
-    approved(i) { if (i.action === 'start') { startApproved.add(startKey(i)); if (startApproved.size > 50) startApproved.delete(startApproved.values().next().value!) } },
-    async run(i, c) {
+    approved(i, c) { if (i.action === 'start') { startApproved.add(startKey(c.t.agent.id, i)); if (startApproved.size > 50) startApproved.delete(startApproved.values().next().value!) } },
+    async run(i, c) { try {
       const act = actionOf(i)
       if (act === 'join') {
         const r = pickSession(c.ctx, c.t.agent.id, opt(i.session), { pool: joinable(c.ctx, c.t.agent.id) })
@@ -455,11 +457,13 @@ export const codeTools: ToolDef[] = [
       const repo = approved ?? ('repo' in r ? r.repo : undefined)!
       const wt = opt(i.worktree) ?? (!resume && isServerMachine(c.ctx, repo.machineId) ? 'new' : undefined) // another computer's session works in the folder itself
       noClash(c, startCwd(repo.path, wt, resume), resume)
-      const authorised = startApproved.delete(startKey(i)) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
+      const key = startKey(c.t.agent.id, i)
+      const authorised = startApproved.has(key) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
       const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again in a few minutes, do not give up on the task; this cannot be overridden from here.`
       if (bypass) auditMode(c.ctx, s, BYPASS, c.t.agent.id, 'start')
       return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}${bypass ? ' in bypass-permissions mode (no approval cards)' : ''}${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}${s.profile ? ` (${s.profile.name} account)` : ''}. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends, fails, is stopped by the owner or waits on the owner, they are notified directly with measured facts and you are woken to tell them in plain words: do not poll. Use code_status only when the owner asks.`
+      } finally { if (i.action === 'start') startApproved.delete(startKey(c.t.agent.id, i)) } // an early return (an Allow card, a clash, an account problem) must not leave the approval behind for a later start
     },
   },
   {
@@ -550,4 +554,5 @@ export const codeTools: ToolDef[] = [
       ].join('\n')
     },
   },
+  makePrTool(which, opt),
 ]

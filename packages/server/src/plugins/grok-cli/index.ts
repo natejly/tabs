@@ -18,7 +18,7 @@ registerEngine({
   id: 'grok',
   enforcesAsk: false, // headless grok has no approval hook: the agent decides, and the app shows its one owner card at start
   attendedOnly: true, // runs on the owner's own `grok login`; an API key is never passed
-  hint: "Tabs cannot ask the owner before Grok edits a file or runs a command; it can only check afterwards and stop the run. Edits inside the session folder run; a shell command that is not read-only, or an edit elsewhere, is refused by the CLI. Say in one line what you are about to do before you do it. If a call is refused, say so plainly.",
+  hint: "Tabs cannot ask the owner before Grok edits a file or runs a command; it can only check afterwards and stop the run. Edits inside the session folder run; a shell command that is not read-only, or an edit elsewhere, is refused by the CLI. Say in one line what you are about to do before you do it. If a call is refused, say so plainly. This engine has no Tabs browser, no helper sessions and no secret tool: do not look for them.",
   runsRemote: true, // on another paired computer: its own `grok` and sign-in, started over the bridge (claude-code/remoteengine.ts)
   remoteBin: 'grok',
   remoteMissing: notInstalledOn,

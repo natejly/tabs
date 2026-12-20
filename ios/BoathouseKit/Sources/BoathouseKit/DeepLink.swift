@@ -5,6 +5,10 @@ public enum DeepLink: Equatable, Sendable {
     case screen(agentId: String)
     /// An old `boathouse://inbox/...` push link: the Inbox is gone, so it opens the main Bot's chat.
     case mainChat
+    /// `boathouse://new`: the New Bot sheet (the app icon quick action).
+    case newBot
+    /// `boathouse://widget-press?id=&el=&idx=`: a Home Screen widget button that messages its Bot or runs its routine.
+    case widgetPress(id: String, element: Int, index: Int?)
     case pair(url: URL, code: String)
     /// `boathouse://join?v=1&n=...`: pair with every node in the link; the first is the one scanned from.
     case join(nodes: [JoinNode])
@@ -29,6 +33,10 @@ public enum DeepLink: Equatable, Sendable {
             return .screen(agentId: id)
         case "inbox":
             return .mainChat
+        case "new":
+            return .newBot
+        case "widget-press":
+            return HomeWidgetLink.parse(url).map { .widgetPress(id: $0.id, element: $0.element, index: $0.index) }
         case "pair":
             guard let raw = q["url"], let u = URL(string: raw), PairingInput.isAllowed(u), let code = q["code"], !code.isEmpty else { return nil }
             return .pair(url: u, code: code)

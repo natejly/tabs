@@ -5,9 +5,9 @@
 export const SECTION_COUNT = 3
 export const APP_CHORDS: Record<string, string> = {
   new: 'Mod+N', open: 'Mod+K', settings: 'Mod+,', stop: 'Mod+.', stage: 'Mod+I', chatkey: 'Mod+U', fullkey: 'Mod+O', details: 'Mod+Shift+I', dev: 'Mod+Alt+Shift+D', files: 'Mod+Shift+E', newnote: 'Mod+Shift+N', approval: 'Mod+Shift+A', code: 'Mod+Shift+C',
-  composer: 'Mod+L', sidebar: 'Mod+B', hidesidebar: 'Mod+\\', find: 'Mod+F', thread: 'Mod+T', reopen: 'Mod+Shift+T', close: 'Mod+W',
+  composer: 'Mod+L', sidebar: 'Mod+B', hidesidebar: 'Mod+\\', find: 'Mod+F', findnext: 'Mod+G', findprev: 'Mod+Shift+G', findsel: 'Mod+E', thread: 'Mod+T', reopen: 'Mod+Shift+T', close: 'Mod+W',
   layout: 'Mod+Shift+B', chatonly: 'Mod+Alt+1', splitlayout: 'Mod+Alt+2', fulllayout: 'Mod+Alt+3', split: 'Mod+Shift+\\', splitright: 'Mod+Alt+\\', splitdown: 'Mod+Alt+Shift+\\', prevpane: 'Mod+Alt+[', nextpane: 'Mod+Alt+]',
-  back: 'Mod+[', forward: 'Mod+]', prevtab: 'Mod+Shift+[', nexttab: 'Mod+Shift+]', ctrltab: 'Ctrl+Tab', ctrltabback: 'Ctrl+Shift+Tab', prevbot: 'Mod+Alt+ArrowUp', nextbot: 'Mod+Alt+ArrowDown',
+  history: 'Mod+Y', back: 'Mod+[', forward: 'Mod+]', prevtab: 'Mod+Shift+[', nexttab: 'Mod+Shift+]', ctrltab: 'Ctrl+Tab', ctrltabback: 'Ctrl+Shift+Tab', prevbot: 'Mod+Alt+ArrowUp', nextbot: 'Mod+Alt+ArrowDown',
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`agent:${n}`, `Mod+${n}`])),
   ...Object.fromEntries(Array.from({ length: SECTION_COUNT }, (_, i) => [`section:${i + 1}`, `Ctrl+${i + 1}`])),
 }

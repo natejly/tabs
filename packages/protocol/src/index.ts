@@ -1,6 +1,6 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 import type { BadgeId, BladePattern } from './botid.js'
-import type { AccentId, ThemeId } from './themes.js'
+import type { AccentId, ThemeSetting } from './themes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 import type { MissionView } from './missions.js'
@@ -57,8 +57,8 @@ export interface BackgroundModelInfo {
   /** Legacy: always false (the attended-only OpenCode models are gone). */
   blocked: boolean
 }
-/** Stored `reviewerModel` meaning "Automatic": the background default of the provider in use (see TIERS). Kept at the old default id so saved settings keep working. */
-export const REVIEWER_MODEL = 'claude-cli:claude-haiku-5-5'
+/** Stored `reviewerModel` meaning "Automatic": the background default of the provider in use (see TIERS). Not a model id, so every real model (Haiku included) can be picked. */
+export const REVIEWER_MODEL = 'auto'
 /** First-run steps, in order. Server persists the current one; the desktop draws them. */
 export const ONBOARDING_STEPS = ['welcome', 'model', 'browser', 'apps', 'bot'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
@@ -176,7 +176,11 @@ export interface Settings {
   effort: Effort
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
-  theme: ThemeId
+  theme: ThemeSetting
+  /** Liquid Glass: frosted, reflective chrome (html.glass). Off keeps the classic look untouched. */
+  liquidGlass: boolean
+  /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
+  glassOpacity: number
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | AccentId
@@ -184,6 +188,10 @@ export interface Settings {
   chatWidth: 'narrow' | 'default' | 'wide'
   /** Which side of the chat the ⌘I Stage sits on (the Bot rail stays at the window's left). */
   stageSide: 'right' | 'left'
+  /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
+  keepAwake: boolean
+  /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery. */
+  powerProfile: 'balanced' | 'battery'
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
   /** Chat message bubbles: auto = on unless Dev mode. */
@@ -192,6 +200,16 @@ export interface Settings {
   showBotToolCalls: boolean
   /** Work rows (commands, edits, subagents) in a Claude Code / Codex coding tab. Off hides them; messages, media, errors and approvals always show. */
   showCodeToolCalls: boolean
+  /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running (T3 "Hide successful"). */
+  toolCallFilter: 'all' | 'failures'
+  /** Composer send key: Enter; ⌘/Ctrl+Enter only once the text has a second line; or always ⌘/Ctrl+Enter. Shift+Enter is always a newline. */
+  sendShortcut: 'enter' | 'modMultiline' | 'mod'
+  /** Bot replies while they stream: wait for the whole reply, or show each finished paragraph or code block as it completes. */
+  responseStreaming: 'full' | 'paragraph'
+  /** A paste of 32 KiB or more becomes a text-file attachment (⌘/Ctrl+Shift+V pastes it inline). */
+  largePasteAttach: boolean
+  /** An API key pasted into the composer becomes a chip to save to the vault instead of text (⌘/Ctrl+Shift+V skips the check). */
+  secretPasteGuard: boolean
   /** Pre-split name of the two above (one switch for both surfaces); read as their fallback only. */
   showToolCalls?: boolean
   /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
@@ -223,6 +241,10 @@ export interface Settings {
   allowUnsignedPlugins: boolean
   /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
   allowWebhooks: boolean
+  /** Let a routine carry a gate script (a shell command that decides whether a timed run happens). Off by default. */
+  routineGateScripts: boolean
+  /** Let a coding session's agent create and manage scheduled tasks (schedule_task). Off by default. */
+  agentSchedules: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
   loop: LoopSettings
   /** How much of the prompt goes to memory, files and tools (Dev mode › Context). Per-Bot overrides: `Agent.context`. */
@@ -464,16 +486,25 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: 'medium',
   timezone: '',
   theme: 'dark',
+  liquidGlass: true,
+  glassOpacity: 80,
   fontFamily: 'system',
   density: 'default',
   accent: 'default',
   radius: 'default',
   chatWidth: 'default',
   stageSide: 'right',
+  keepAwake: true,
+  powerProfile: 'balanced',
   searchEngine: 'google',
   messageBubbles: 'on',
   showBotToolCalls: true,
   showCodeToolCalls: true,
+  toolCallFilter: 'all',
+  sendShortcut: 'enter',
+  responseStreaming: 'full',
+  largePasteAttach: true,
+  secretPasteGuard: true,
   showBotNames: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
@@ -491,6 +522,8 @@ export const DEFAULT_SETTINGS: Settings = {
   pluginCatalog: '',
   allowUnsignedPlugins: false,
   allowWebhooks: true,
+  routineGateScripts: false,
+  agentSchedules: false,
   loop: DEFAULT_LOOP,
   context: DEFAULT_CONTEXT,
   crew: DEFAULT_CREW_SETTINGS,
@@ -540,7 +573,7 @@ export interface Agent {
   codingEngine?: CodeEngineId
   /** The model this Bot's coding sessions use when the start names none: one the coding engine's own CLI lists. Missing = the engine's default (a chat `model` is only a fallback). */
   codingModel?: string
-  /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
+  /** Skip permissions: every turn source (owner, routine, heartbeat, task, Bot-to-Bot) auto-approves gated tools and browser camera/microphone/location prompts; only the hard floors and blocked surfaces still ask or refuse. Cleared by a new chat and on server start. */
   skipPermissions?: boolean
   /** This chat's permission step as an Autonomy level (`chatStepPatch`); overrides the global level for this chat only. Cleared by a new chat. */
   autonomy?: Autonomy
@@ -725,6 +758,8 @@ export interface Task {
   boxAgentId?: string
   /** The Bot that owns a worker started in a scope (a run's `rt:<id>`) that may not outlive it: where a late result is reported. */
   homeAgentId?: string
+  /** Length of the Bot-to-Bot chain the starting turn belonged to; its finish wake carries it on. */
+  chain?: number
   /** Poll `pid` for exit. Off for in-process work and pids that are not on this machine. */
   watchPid?: boolean
   /** The owner of this task says how it ended in its own card: no "finished" or "failed" line of the generic task card (the start line stays). */
@@ -753,8 +788,26 @@ export type RoutineTrigger =
   | { kind: 'webhook' } // the secret lives server-side
   | { kind: 'plugin'; pluginId: string; event: string; key?: string } // key narrows (e.g. a Gmail label)
 export interface RoutineResult { at: number; outcome: 'reported' | 'quiet' | 'error' | 'rejected'; text?: string; /** Set when the error has a fix the UI can offer (see NEEDS_UNATTENDED_MODEL). */ code?: string }
+/** Where a routine's run lands in a coding session: a new session each run, one session that keeps its conversation, or one session that forgets between runs. */
+export type RoutineDestination = 'new' | 'continue' | 'fresh'
+/** A routine that starts or feeds a coding session instead of prompting its Bot (T3 scheduled tasks). */
+export interface RoutineCode {
+  repoId: string
+  engine?: CodeEngineId
+  model?: string
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  destination: RoutineDestination
+  /** The session to continue or reset. Empty until the first run for `continue` and `fresh`; the run fills it in. */
+  sessionId?: string
+  /** 'queue' (default) waits for the session's current turn; 'steer' goes into a running turn. */
+  send: 'queue' | 'steer'
+}
 export interface Routine {
   id: string
+  /** Coding-session target (see RoutineCode). Absent = the Bot runs the prompt. */
+  code?: RoutineCode
+  /** Shell command run before each timed run; the run starts only if it exits 0 within 60 s. Needs the `routineGateScripts` setting. */
+  gate?: string
   /** Set by Stop all on the routines it paused, so Resume can offer exactly those back (E29); cleared by any owner pause/resume. */
   pausedBy?: 'halt'
   agentId: string
@@ -1495,6 +1548,8 @@ export interface UsageRangeResponse {
   routes: { route: string; usd: number; calls: number; included: boolean }[]
   /** True when some paid call has no known price (its usd is 0). */
   unpriced: boolean
+  /** Prompt-cache split: hitRate = cacheRead / (input + cacheRead); savedUsd = what the cache reads would have cost at the full input price, minus what they did (priced, non-plan calls only). */
+  cache: { input: number; cacheRead: number; cacheWrite: number; hitRate: number; savedUsd: number }
 }
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
 export interface CredentialRequest { machineId: string; label: string }
@@ -1860,7 +1915,7 @@ export interface DaemonNeedCredentialMessage { type: 'boathouse-daemon-need-cred
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
 /** One server this computer can use. `local` is this Mac's own server (token read from server.json, so `token` is empty). */
-export interface Backend { id: string; name: string; url: string; token: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; secrets?: boolean }
+export interface Backend { id: string; name: string; url: string; token: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; secrets?: boolean; /** Joined by link and not opted in: this computer's daemon does not serve it. */ noServe?: boolean }
 /** What the renderer gets: never the token. */
 export interface BackendView { id: string; name: string; url: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; /** The backend the next launch uses. */ active: boolean; /** The backend this run is connected to (differs from `active` in the local fallback). */ running: boolean; removable: boolean }
 export type BackendStatus = Record<string, 'online' | 'offline'>
@@ -1870,7 +1925,8 @@ export type PermKind = 'mic' | 'notifications' | 'files'
 export type PermState = 'granted' | 'denied' | 'unknown'
 export type PermsStatus = Record<PermKind, PermState>
 /** What a pop-out window needs to know about its item (the main process re-validates it). */
-export interface PopOutItem { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'ui'; id: string; title: string; version?: number; kind?: string }
+/** `chat`: `id` is the Bot. `code`: `id` is the session, `kind` its Bot. `web`: `id` is the tab ref, `kind` its Bot. The other types are viewers. */
+export interface PopOutItem { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'ui' | 'chat' | 'code' | 'web'; id: string; title: string; version?: number; kind?: string }
 export type DownloadState = 'progress' | 'done' | 'failed' | 'cancelled' | 'deleted'
 /** One row of the owner's Downloads popover. No path: main keeps it. */
 export interface DownloadRow {
@@ -1940,7 +1996,17 @@ export interface DesktopApi {
   setLocalToolPermission(p: PermissionLevel): Promise<void>
   /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); the native chrome follows the theme's light/dark base. */
   setTheme(t: Settings['theme']): Promise<void>
+  /** Reports the Liquid Glass switch; main rebuilds the quick-entry window as a native-vibrancy panel (or the plain one). */
+  setGlass?(on: boolean): Promise<void>
+  /** The page's Reduce Transparency / Increase Contrast media query changed: main re-syncs vibrancy. */
+  a11yChanged?(): void
+  /** Main's live vibrancy and contrast state (Reduce Transparency, Increase Contrast). */
+  onA11y?(cb: (s: { vibrancy: boolean; highContrast: boolean }) => void): () => void
+  /** The accent for the selected Bot row and owner bubble, already darkened for white text. */
+  onGlassAccent?(cb: (a: { fill: string; fg: string }) => void): () => void
   getDevMode(): Promise<boolean>
+  /** The app's version (app.getVersion()). */
+  appVersion?(): Promise<string>
   setDevMode(on: boolean): Promise<void>
   /** Tells main which Bot's chat is on screen (null: not a chat view) so approvals for other chats still notify while focused. */
   setVisibleChat?(agentId: string | null): Promise<void>
@@ -1967,6 +2033,18 @@ export interface DesktopApi {
     onPopupBlocked(cb: (e: { guestId: number; site: string; count: number }) => void): () => void
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
+    /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
+    onNav(cb: (dir: 'back' | 'forward' | 'stop' | 'hard-reload' | 'print' | 'open-location' | 'console' | 'source') => void): () => void
+    /** Developer menu: JavaScript console or view source for one owner tab (main/webMenu.ts). */
+    dev(guestId: number, k: 'console' | 'source'): Promise<void>
+    /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
+    /** Save the whole page as a PNG under browser-artifacts; its path, or null. */
+    capture(guestId: number): Promise<string | null>
+    /** Set the page's prefers-color-scheme (system clears it). */
+    appearance(guestId: number, mode: 'system' | 'light' | 'dark'): Promise<boolean>
+    navList(guestId: number): Promise<{ entries: { title: string; url: string }[]; index: number }>
+    /** Go to an entry of navList. */
+    goToIndex(guestId: number, index: number): Promise<void>
     /** A page's icon as a data: URL (fetched in main through the tab's session; the app's CSP blocks remote images). */
     onFavicon(cb: (e: { origin: string; dataUrl: string }) => void): () => void
     /** The cached icon for a page's site, else null. `probe` also tries the site's /favicon.ico (a Bot's browser page). */
@@ -1986,6 +2064,8 @@ export interface DesktopApi {
     pageText(guestId: number): Promise<{ ok: true; title: string; url: string; selection: string; text: string; chars: number; truncated: boolean } | { ok: false; error: string }>
     /** "Point at" (owner tabs): the element under a point (px from the webview's top-left), read in main in an isolated world and bounded. `commit` false = hover (tag and box), true = the pick. */
     pick(guestId: number, x: number, y: number, commit: boolean): Promise<{ ok: true; zoom: number; hover?: { tag: string; box: { x: number; y: number; w: number; h: number } }; element?: { tag: string; role?: string; name?: string; selector: string; text: string; html: string; box: { x: number; y: number; w: number; h: number }; url: string; title: string } } | { ok: false }>
+    /** Annotation: a cropped picture (PNG base64) of the rectangle (px from the webview's top-left). */
+    shot(guestId: number, x: number, y: number, w: number, h: number): Promise<{ ok: true; png: string; width: number; height: number } | { ok: false }>
     /** The wheel over the pick overlay, passed to the page under it. */
     pickWheel(guestId: number, x: number, y: number, dx: number, dy: number): void
     /** A page asked for camera, microphone, location, notifications or the clipboard: the host shows the prompt. `onPermissionEnd` = the request is over (tab left, timed out). */
@@ -1993,8 +2073,10 @@ export interface DesktopApi {
     onPermissionEnd(cb: (e: { reqId: string }) => void): () => void
     /** An owner page was granted pointer lock (no end signal exists for a webview): the host shows a timed "Press Esc to exit". */
     onPointerLock(cb: (e: { guestId: number }) => void): () => void
-    /** true/false = the owner chose (remembered); null = closed without choosing (denied once, not remembered). */
-    permissionAnswer(reqId: string, allow: boolean | null): Promise<void>
+    /** true/false = the owner chose (remembered); 'once' = allowed this time only (Allow this time); null = closed without choosing (denied once, not remembered). */
+    permissionAnswer(reqId: string, allow: boolean | 'once' | null): Promise<void>
+    /** Clears the cookies, storage and cache the owner's browser holds for one site (site-info bubble). */
+    clearSiteData(origin: string): Promise<void>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
   }
   /** The owner's Browser downloads (main/downloads.ts). Owner window only: a Bot has no way to list, open or reveal these. Rows carry no file path; every action names an id and main resolves it. */
@@ -2073,6 +2155,8 @@ export interface DesktopApi {
     home(): Promise<{ favorites: OwnerSite[]; recent: OwnerSite[] }>
     /** The most visited pages (one per site), for the address bar's first drop-down. */
     top(): Promise<OwnerSite[]>
+    /** The History page: every recorded or imported visit, newest first, narrowed by `q` (title or address words). */
+    history(q: string): Promise<OwnerSite[]>
     /** Shift+Delete on a suggestion: removes that page from history (bookmarks stay). True when a row went. */
     forget(url: string): Promise<boolean>
     /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture history and bookmarks, in memory). */
@@ -2103,7 +2187,7 @@ export interface DesktopApi {
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
   revealPath(file: string): Promise<boolean>
   /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
-  openInEditor(file: string, editor?: 'cursor' | 'vscode' | 'zed' | 'xcode' | 'finder' | 'terminal'): Promise<'vscode' | 'default' | false>
+  openInEditor(file: string, editor?: 'cursor' | 'vscode' | 'vscode-insiders' | 'vscodium' | 'trae' | 'windsurf' | 'zed' | 'xcode' | 'finder' | 'terminal', pos?: { line: number; column?: number }): Promise<'vscode' | 'cursor' | 'default' | false>
   /** Open a file with the operating system's default app. Desktop only. */
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane): Promise<void>
@@ -2523,7 +2607,9 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   /** Run the repo's git hooks on the owner's Commit and Push buttons in the coding tab. Default off: a hook a worker wrote would run with the owner's session. */
   gitHooks?: boolean
   /** The owner trusts this project: a session they start in it defaults to Act on its own (sending as you, payments and saved secrets still ask). Default off. */
-  trusted?: boolean }
+  trusted?: boolean
+  /** Run the project file's (.tabs/project.json) setup and settle actions by themselves for sessions the owner starts. Default off: the file is repo content. */
+  projectScripts?: boolean }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2561,6 +2647,10 @@ export interface CodeConfig {
   autoCleanup?: boolean
   /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
   autoPull?: boolean
+  /** How Tabs words a commit message and PR text it writes: 'repo' (default) follows the repo's recent commits, 'conventional' uses Conventional Commits. */
+  commitStyle?: 'repo' | 'conventional'
+  /** Extra writing instructions for those messages (max 500 characters). */
+  commitNotes?: string
   /** More Claude Code deny rules (rule syntax, e.g. `Bash(rm -rf *)`), added to Tabs's fixed list on every session. */
   denyRules?: string[]
 }
@@ -2619,6 +2709,10 @@ import type { CodeCaps, CodeCcMode, CodeCcOptions, CodeElicit, CodeTask } from '
 export interface CodePage { id: string; kind: 'web' | 'preview'; title: string; url: string }
 export const CODE_NOTICE_KINDS = ['offline', 'restarting', 'crashed', 'failed', 'info'] as const
 export interface CodeNotice { kind: (typeof CODE_NOTICE_KINDS)[number]; /** Plain words, already cleaned of secrets. */ text: string; /** The computer it is about (its label). */ machine?: string; at: number }
+/** A pull request linked to a coding session by hand (the one Tabs opened rides `result.pr`). `watch`: poll it and wake the session's Bots on a failed check, a new comment or review, or a conflict (Settings-free, off until switched on). */
+export interface CodeLinkedPr { url: string; watch?: boolean }
+/** One source-control provider for Settings: its CLI and whether it can open and read change requests from here. `problem` absent = ready. */
+export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub only so far). */ watch: boolean }
 export interface CodeSession {
   /** Suspended for being stale (idle past the owner's limit): its process exited cleanly, the record and transcript stay, and the next message resumes it. */
   sleepingAt?: number
@@ -2635,6 +2729,8 @@ export interface CodeSession {
   /** Owned by another paired Tabs server (listed through it): every action goes to that server. */
   peer?: { id: string; label: string; online: boolean }
   branch?: string
+  /** Pull requests linked by hand, with their watch switch. */
+  linkedPrs?: CodeLinkedPr[]
   title: string
   prompt: string
   model?: string
@@ -2692,6 +2788,8 @@ export interface CodeSession {
   continuedFrom?: CodeLink
   /** The coding session whose own agent started this one (delegate_task): its children are the records that name it here. One level deep: a child never delegates. */
   delegatedBy?: string
+  /** A JSON Schema the caller wants the worker's final message to match (typedoutput.ts). */
+  outputSchema?: Record<string, unknown>
   /** Only on the owner's single-session GET: messages the server holds for it now (queued behind the turn, or while it starts). Never stored. */
   queued?: number
   /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */
@@ -2739,6 +2837,8 @@ export type CodeEvent = CodeEventBase &
     | { kind: 'status'; state: CodeSessionState }
     /** The agent deliberately sent the owner files (its `send_to_owner` tool): images, video, audio, PDFs and other files, with an optional caption (the agent's words, shown as text). */
     | { kind: 'media'; items: CodeMediaRef[]; caption?: string }
+    /** An MCP App view the session's own MCP server linked to a tool call (the HTML stays on the server; the tab fetches it by `ref`). */
+    | { kind: 'mcp_app'; ref: string; title: string; toolUseId: string }
     /** The server's own word on held owner messages (the ones logged as "(queued)"): `sent` = that many went to the model (one joined message), `dropped` = that many never will (the session ended; `stopped` = the owner pressed Stop, which keeps no offer to send again). The tab clears its queue from this, never from guessing. */
     | { kind: 'queue'; state: 'sent' | 'dropped' | 'withdrawn'; count: number; stopped?: true; /** `withdrawn`: the log position (seq) of the owner row the owner took back (Edit or Remove), which the tab drops. */ of?: number }
     | { kind: 'rewind'; /** Rewound to the end of this turn. */ to: number; /** The log position where that turn ended: rows after it, up to this event, are void. */ after: number }
@@ -2804,7 +2904,7 @@ export interface CodeCardData {
   discarded?: boolean
   mergedLocally?: boolean
 }
-export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }
+export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; /** The patch was cut at the size cap. */ cut?: boolean; error?: string }
 /** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
 export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
 export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number }

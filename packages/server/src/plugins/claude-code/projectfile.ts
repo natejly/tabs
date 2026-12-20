@@ -1,0 +1,86 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { z } from 'zod'
+import { errMsg } from '../../util.js'
+import { loginShell, ownerEnv } from './shell.js'
+
+/**
+ * Project actions: named shell commands from a checked-in `.tabs/project.json` (T3's t3.json). Run on demand, when a task worktree is made (`runOnWorktreeCreate`) and when it settles (`runOnSettle`).
+ * Not a terminal: the output lands in the session as a note, so it works headless and outside Dev mode. The file is always read from the owner's checkout (repo.path), never from the task worktree, which the agent writes to.
+ * Automatic runs need the per-repo `projectScripts` switch (default off) and an owner-started, untainted session; a manual run is an owner click that names the exact command.
+ */
+export const PROJECT_FILE = '.tabs/project.json'
+export const ACTION_TIMEOUT_MS = 10 * 60_000
+const MAX_FILE = 64 * 1024
+const OUT_CAP = 8 * 1024
+
+const Action = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/i),
+  name: z.string().min(1).max(80),
+  command: z.string().min(1).max(2000),
+  runOnWorktreeCreate: z.boolean().optional(),
+  runOnSettle: z.boolean().optional(),
+  /** Opens or links the preview when the command prints a localhost port. */
+  autoOpenPreview: z.boolean().optional(),
+})
+export type ProjectAction = z.infer<typeof Action>
+const File = z.object({ actions: z.array(Action).max(30) })
+
+/** The actions of a project file's text. Invalid entries are dropped one by one so one typo does not hide the rest; duplicate ids keep the first. */
+export function parseProjectFile(text: string): ProjectAction[] {
+  let raw: unknown
+  try { raw = JSON.parse(text) } catch { return [] }
+  const list = (raw as { actions?: unknown } | null)?.actions
+  if (!Array.isArray(list)) return []
+  const seen = new Set<string>()
+  const out: ProjectAction[] = []
+  for (const x of list.slice(0, 30)) {
+    const p = Action.safeParse(x)
+    if (p.success && !seen.has(p.data.id)) { seen.add(p.data.id); out.push(p.data) }
+  }
+  return File.parse({ actions: out }).actions
+}
+
+export function readProjectFile(repoPath: string): ProjectAction[] {
+  try {
+    const f = path.join(repoPath, PROJECT_FILE)
+    if (fs.lstatSync(f).isSymbolicLink() || fs.statSync(f).size > MAX_FILE) return []
+    return parseProjectFile(fs.readFileSync(f, 'utf8'))
+  } catch { return [] }
+}
+
+/** The first localhost URL a command printed (`http://localhost:5173`, `127.0.0.1:3000`, `[::1]:8080`), or undefined. */
+export function detectPreviewUrl(out: string): string | undefined {
+  const m = /(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\]):(\d{2,5})(\/[^\s'"]*)?/.exec(out)
+  return m && +m[1]! > 0 && +m[1]! < 65536 ? `http://localhost:${m[1]}${m[2] ?? ''}` : undefined
+}
+
+export type Trigger = 'manual' | 'worktree-create' | 'settle'
+export interface ActionResult { ok: boolean; code: number | null; output: string; previewUrl?: string; timedOut?: boolean }
+
+/** One run at a time per project: a second waits for the first (setup of two new worktrees must not race on a shared cache). */
+const tails = new Map<string, Promise<unknown>>()
+export function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const next = (tails.get(key) ?? Promise.resolve()).catch(() => {}).then(fn)
+  tails.set(key, next)
+  void next.finally(() => { if (tails.get(key) === next) tails.delete(key) }).catch(() => {})
+  return next
+}
+
+export function runCommand(a: ProjectAction, cwd: string, vars: Record<string, string>, timeoutMs = ACTION_TIMEOUT_MS): Promise<ActionResult> {
+  return new Promise((resolve) => {
+    let out = ''
+    let timedOut = false
+    const done = (r: ActionResult) => { clearTimeout(t); resolve(r) }
+    let p: ReturnType<typeof spawn>
+    try { p = spawn(loginShell(), ['-c', a.command], { cwd, env: { ...ownerEnv(true), ...vars }, stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { return resolve({ ok: false, code: null, output: errMsg(e) }) }
+    const t = setTimeout(() => { timedOut = true; p.kill('SIGKILL') }, timeoutMs)
+    const add = (d: Buffer) => { out = (out + d.toString()).slice(-OUT_CAP) }
+    p.stdout?.on('data', add)
+    p.stderr?.on('data', add)
+    p.on('error', (e) => done({ ok: false, code: null, output: errMsg(e) }))
+    p.on('close', (code) => done({ ok: code === 0 && !timedOut, code, output: out.trim(), ...(timedOut ? { timedOut: true } : {}), ...(a.autoOpenPreview ? { previewUrl: detectPreviewUrl(out) } : {}) }))
+  })
+}
+

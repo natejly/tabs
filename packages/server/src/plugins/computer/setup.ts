@@ -6,7 +6,7 @@ import type { Ctx } from '../../ctx.js'
 import { offline } from '../../offline.js'
 import { rawCtx } from '../../rawctx.js'
 import { createImageBuilder } from './image.js'
-import { autoProvider, detect, effectiveSandbox, installPlan, runInstall, startRuntime } from './runtime.js'
+import { autoProvider, detect, exec, effectiveSandbox, installPlan, runInstall, startRuntime } from './runtime.js'
 
 const images = createImageBuilder()
 const op: { starting: boolean; startError?: string; install: 'idle' | 'installing' | 'done' | 'error'; installError?: string } = { starting: false, install: 'idle' }
@@ -36,6 +36,9 @@ export async function boxSetupStatus(ctx: Ctx): Promise<SetupBoxStatus> {
   }
 }
 
+/** The runtime this server started (it was stopped before), so quitting can stop it again. */
+let startedByTabs: BoxRuntimeInfo | undefined
+
 let running: Promise<void> | undefined
 /** Pick the runtime, start it if it is stopped, then make sure the box image exists. Single flight; progress is read through `boxSetupStatus`. */
 export function runSetup(ctx: Ctx, o: { rebuild?: boolean } = {}): Promise<void> {
@@ -49,7 +52,7 @@ export function runSetup(ctx: Ctx, o: { rebuild?: boolean } = {}): Promise<void>
     if (!r?.installed) return
     if (!r.running) {
       op.starting = true; op.startError = undefined
-      try { op.startError = await startRuntime(r) } finally { op.starting = false }
+      try { op.startError = await startRuntime(r); if (!op.startError) startedByTabs = r } finally { op.starting = false }
       rs = await runtimes(true)
       if (op.startError) return
     }
@@ -76,4 +79,14 @@ export function setupRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/setup/box/start', async (c) => { const no = denyNonOwner(c); if (no) return no; void runSetup(ctx); return c.json(await boxSetupStatus(ctx)) })
   app.post('/api/setup/box/install', async (c) => { const no = denyNonOwner(c); if (no) return no; installRuntime(ctx); return c.json(await boxSetupStatus(ctx)) })
   app.post('/api/setup/box/image', async (c) => { const no = denyNonOwner(c); if (no) return no; void runSetup(ctx, { rebuild: true }); return c.json(await boxSetupStatus(ctx)) })
+}
+
+/** Quit: stop a runtime Tabs started, but only a headless one (Colima, Apple containers) and only with no container left running. */
+export async function stopStartedRuntime(): Promise<void> {
+  const r = startedByTabs
+  startedByTabs = undefined
+  if (!r || (r.id !== 'apple-container' && r.flavor !== 'colima')) return
+  const left = r.id === 'apple-container' ? await exec('container', ['ls'], { timeoutMs: 10_000 }) : await exec('docker', ['ps', '-q'], { timeoutMs: 10_000 })
+  if (left.code !== 0 || (r.id === 'apple-container' ? left.stdout.trim().split('\n').length > 1 : left.stdout.trim())) return
+  await (r.id === 'apple-container' ? exec('container', ['system', 'stop'], { timeoutMs: 60_000 }) : exec('colima', ['stop'], { timeoutMs: 60_000 }))
 }

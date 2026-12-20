@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
+import { seal } from './secrets.js'
 import { kvGet, kvSet, type DB } from './db.js'
 import { isBuiltin, isCliChat, migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
 import { customProvider as configuredCustomProvider, setModelConfig } from './providers/registry.js'
@@ -56,17 +57,26 @@ const patchSchema = z
     modelOverrides: z.record(z.string().min(1).max(250), modelOverride),
     effort: z.enum(['low', 'medium', 'high']),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
-    theme: z.enum(THEME_IDS),
+    theme: z.enum(THEME_SETTINGS),
     fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
     density: z.enum(['compact', 'default', 'comfortable']),
     accent: z.enum(['default', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
     radius: z.enum(['default', 'sharp', 'round']),
     chatWidth: z.enum(['narrow', 'default', 'wide']),
     stageSide: z.enum(['right', 'left']),
+    liquidGlass: z.boolean(),
+    glassOpacity: z.number().int().min(40).max(100),
+    keepAwake: z.boolean(),
+    powerProfile: z.enum(['balanced', 'battery']),
     searchEngine: z.enum(SEARCH_ENGINES.map((e) => e.id) as [SearchEngineId, ...SearchEngineId[]]),
     messageBubbles: z.enum(['auto', 'on', 'off']),
     showBotToolCalls: z.boolean(),
     showCodeToolCalls: z.boolean(),
+    toolCallFilter: z.enum(['all', 'failures']),
+    sendShortcut: z.enum(['enter', 'modMultiline', 'mod']),
+    responseStreaming: z.enum(['full', 'paragraph']),
+    largePasteAttach: z.boolean(),
+    secretPasteGuard: z.boolean(),
     showBotNames: z.boolean(),
     docDiffs: z.boolean(),
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
@@ -82,6 +92,8 @@ const patchSchema = z
     pluginCatalog: z.string().max(300),
     allowUnsignedPlugins: z.boolean(),
     allowWebhooks: z.boolean(),
+    routineGateScripts: z.boolean(),
+    agentSchedules: z.boolean(),
     toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
     capabilities: z.record(z.enum(SLOT_IDS), z.string().regex(/^[a-z0-9-]{1,40}$/)),
     budget: z
@@ -144,7 +156,8 @@ const badValue = (f: Field, v: unknown): string | undefined =>
 export class SettingsStore {
   /** Plugin-declared settings (registerPluginSchemas); empty until boot wires them. */
   private schemas = new Map<string, SettingsSchema>()
-  constructor(private db: DB, osDark: () => boolean = osIsDark) {
+  /** `sealRoot`: the data root whose secrets.key seals `secret` fields on write. */
+  constructor(private db: DB, osDark: () => boolean = osIsDark, private sealRoot?: string) {
     // Only Light and Dark remain: any stored theme becomes one of them once ('system' = the OS appearance now, then fixed).
     if (!kvGet(db, 'settings_theme_two_migrated')) {
       const raw = kvGet(db, 'settings')
@@ -274,7 +287,7 @@ export class SettingsStore {
       ...DEFAULT_SETTINGS,
       ...s,
       model: normModel(s.model || DEFAULT_SETTINGS.model), // bare ids are anthropic's
-      reviewerModel: normModel(s.reviewerModel || DEFAULT_SETTINGS.reviewerModel),
+      reviewerModel: !s.reviewerModel || s.reviewerModel === REVIEWER_MODEL ? REVIEWER_MODEL : normModel(s.reviewerModel),
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview, ...d?.autoReview },
       approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes, ...d?.approvalModes },
       budget: { ...DEFAULT_SETTINGS.budget, ...s.budget },
@@ -285,6 +298,10 @@ export class SettingsStore {
       activity: { enabled: s.activity?.enabled ?? DEFAULT_SETTINGS.activity.enabled }, // the old activity.model was folded into the Background model
       assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, ...d?.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
       stageSide: s.stageSide === 'left' ? 'left' : 'right',
+      liquidGlass: s.liquidGlass !== false,
+      glassOpacity: Math.min(100, Math.max(40, Math.round(Number(s.glassOpacity) || DEFAULT_SETTINGS.glassOpacity))),
+      keepAwake: s.keepAwake !== false,
+      powerProfile: s.powerProfile === 'battery' ? 'battery' : 'balanced',
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) !== false, // one `showToolCalls` switch used to cover both surfaces
       showCodeToolCalls: (s.showCodeToolCalls ?? s.showToolCalls) !== false,
@@ -311,11 +328,13 @@ export class SettingsStore {
   /** Boot-time, idempotent: stored OpenAI ids that are no longer offered move to the OpenAI default; old cheap picks (reviewer, activity line) to the OpenAI background model. */
   migrateOpenAiModels(): void {
     const raw = kvGet(this.db, 'settings')
+    const legacyAuto = !kvGet(this.db, 'reviewerAutoSentinel') // once: Automatic used to be stored as Haiku 5.5's own id, so that id then meant "unset"
+    if (legacyAuto) kvSet(this.db, 'reviewerAutoSentinel', '1')
     if (!raw) return
     const s = JSON.parse(raw) as Partial<Settings>
     const next = { ...s }
     if (s.model) next.model = migrateOpenAi(normModel(s.model))
-    if (s.reviewerModel) next.reviewerModel = migrateOpenAi(normModel(s.reviewerModel), true)
+    if (s.reviewerModel) next.reviewerModel = s.reviewerModel === REVIEWER_MODEL ? s.reviewerModel : legacyAuto && normModel(s.reviewerModel) === 'claude-cli:claude-haiku-5-5' ? REVIEWER_MODEL : migrateOpenAi(normModel(s.reviewerModel), true)
     if (JSON.stringify(next) !== JSON.stringify(s)) kvSet(this.db, 'settings', JSON.stringify(next))
   }
 
@@ -327,8 +346,8 @@ export class SettingsStore {
     // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
     // webPages was removed (page maps are always on); an older client still sending it (or taskLocation, or voiceAckMs from the archived voice feature) is accepted and ignored.
     const { halted: _halted, webPages: _webPages, taskLocation: _tl, voiceAckMs: _va, ...rest } = (patch ?? {}) as Record<string, unknown>
-    // An older client (phone, older desktop) may still send a removed theme or 'system' in its whole-object PUT: coerce like the migration instead of 400ing the whole save. 'system' keeps the current theme.
-    if (typeof rest.theme === 'string' && REMOVED_THEMES.includes(rest.theme)) rest.theme = rest.theme === 'system' ? this.get().theme : migrateTheme(rest.theme, false)
+    // An older client (phone, older desktop) may still send a removed theme in its whole-object PUT: coerce like the migration instead of 400ing the whole save. 'system' is a live theme again (follow the OS).
+    if (typeof rest.theme === 'string' && rest.theme !== 'system' && REMOVED_THEMES.includes(rest.theme)) rest.theme = migrateTheme(rest.theme, false)
     const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const cur = this.get()
@@ -357,7 +376,8 @@ export class SettingsStore {
       const pv = pp?.[id]?.[f.key], fv = f.legacy ? (p as Record<string, unknown>)[f.legacy] : undefined
       const curV = f.legacy ? (cur as unknown as Record<string, unknown>)[f.legacy] : plugins[id]?.[f.key]
       if (by !== 'owner' && !f.device && ((pv !== undefined && pv !== curV) || (fv !== undefined && fv !== curV))) throw new HttpError(403, 'Only the home device can do that')
-      const v = pv !== undefined && pv !== curV ? pv : fv ?? pv // a changed plugins value wins over a stale PUT-back of the flat key
+      let v = pv !== undefined && pv !== curV ? pv : fv ?? pv // a changed plugins value wins over a stale PUT-back of the flat key
+      if (f.kind === 'secret' && typeof v === 'string' && v && !v.startsWith('v1:') && this.sealRoot) v = seal(this.sealRoot, v) // a PUT-back of the stored value is already sealed
       if (v === undefined) { if (f.legacy && plugins[id]?.[f.key] !== undefined) plugins[id][f.key] = curV; continue } // resync a plugins copy left stale by an older build
       plugins[id] = { ...plugins[id], [f.key]: v }
       if (f.legacy) flatNext[f.legacy] = v

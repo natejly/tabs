@@ -56,10 +56,22 @@ export type Row =
   | { kind: 'note'; seq: number; text: string }
   /** Files the agent deliberately sent the owner (its send_to_owner tool). */
   | { kind: 'media'; seq: number; items: CodeMediaRef[]; caption?: string }
+  /** An MCP App view the session's server linked to a call. */
+  | { kind: 'mcpapp'; seq: number; ref: string; title: string }
   /** A background task or subagent: one short line while it runs (`running`), one line when it ends, the long detail behind an expander. */
   | { kind: 'task'; seq: number; text: string; key: string; running?: true; detail?: string }
-  | { kind: 'turn'; seq: number; text: string; failed?: boolean }
+  | { kind: 'turn'; seq: number; text: string; failed?: boolean; /** A stopped turn: the owner message it was answering, for Retry. */ retry?: string }
+  /** A system divider: context compacted, a fresh session after /clear, a handoff (T3's timeline dividers). */
+  | { kind: 'divider'; seq: number; text: string; detail?: string }
 
+const tokens = (v: string): string => { const n = Number(v); return Number.isFinite(n) && n >= 1000 ? `${Math.round(n / 1000)}k` : v }
+/** A server note that marks a break in the conversation, as a divider (the same texts clearctx.ts, sdkmsgs.ts and handoff.ts write). */
+export function dividerOf(text: string): { text: string; detail?: string } | undefined {
+  const c = /^Conversation compacted \(([^)]*)\): (\S+) \u2192 (\S+) tokens/.exec(text)
+  if (c) return { text: 'Context compacted', detail: `${tokens(c[2]!)} \u2192 ${tokens(c[3]!)} tokens${c[1] === 'auto' || c[1] === 'manual' ? '' : ` (${c[1]})`}` }
+  if (/^Context cleared\./.test(text)) return { text: 'New session' }
+  if (/^Continued from .* with a handoff digest/.test(text)) return { text: 'Context handoff', detail: text.replace(/^Continued from /, 'From ').replace(/ with a handoff digest.*$/, '') }
+}
 const short = (s: string, n = 140): string => { const one = s.replace(/\s+/g, ' ').trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one }
 const target = (i: Record<string, unknown>): string | undefined => str(i.file_path) ?? str(i.path) ?? str(i.pattern) ?? str(i.query) ?? str(i.url) ?? str(i.description)
 
@@ -181,13 +193,14 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         else if (e.from === 'terminal' && m) rows.push({ kind: 'typed', seq: e.seq, text: m[2]! }) // reached the TUI some way Tabs did not send it: not claimed as the owner's
         else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}), ...(e.name ? { name: e.name } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
         else if (!e.from && TASK_NOTE.test(e.text)) taskRow(rows, e.seq, e.text) // the server logs the whole command or result; the tab shows a line
-        else rows.push({ kind: 'note', seq: e.seq, text: e.text })
+        else { const d = e.from === 'owner' || e.from === 'bot' ? undefined : dividerOf(e.text); rows.push(d ? { kind: 'divider', seq: e.seq, ...d } : { kind: 'note', seq: e.seq, text: e.text }) }
         break
       }
+      case 'mcp_app': rows.push({ kind: 'mcpapp', seq: e.seq, ref: e.ref, title: e.title }); break
       case 'media': rows.push({ kind: 'media', seq: e.seq, items: e.items, ...(e.caption ? { caption: e.caption } : {}) }); break
       case 'result': {
         shown = false
-        const row: Extract<Row, { kind: 'turn' }> = { kind: 'turn', seq: e.seq, text: e.failed ? 'Failed' : e.stopped ? 'Stopped' : '', ...(e.failed ? { failed: true } : {}) }
+        const row: Extract<Row, { kind: 'turn' }> = { kind: 'turn', seq: e.seq, text: e.failed ? 'Failed' : e.stopped ? 'Stopped' : '', ...(e.failed ? { failed: true } : {}), ...(e.stopped ? (() => { const o = rows.findLast((r) => r.kind === 'owner' && !r.queued); return o ? { retry: (o as Extract<Row, { kind: 'owner' }>).text } : {} })() : {}) }
         const prev = rows.at(-1)
         if (prev?.kind === 'turn') { if (e.stopped || e.failed) rows[rows.length - 1] = row; break } // two results with nothing between (Stop sends a second, zeroed one): one row, the one that says why
         rows.push(row)

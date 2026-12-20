@@ -1,6 +1,7 @@
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
+import { StringDecoder } from 'node:string_decoder'
 import path from 'node:path'
 import { offline } from '../../offline.js'
 import { childEnv } from '../claude-code/term.js'
@@ -127,11 +128,12 @@ export function startServer(bin: string, cwd: string, env: Record<string, string
   const exited = new Promise<number | null>((r) => proc.once('exit', (code) => r(code)))
   const listeners: ((l: string) => void)[] = []
   let buf = ''
+  const dec = new StringDecoder('utf8'), decErr = new StringDecoder('utf8') // a character split across two chunks stays whole
   proc.stdout!.on('data', (b: Buffer) => {
-    buf += b.toString()
+    buf += dec.write(b)
     for (let i; (i = buf.indexOf('\n')) >= 0;) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim()) for (const f of listeners) f(line) }
   })
-  proc.stderr!.on('data', (b: Buffer) => o.onStderr?.(b.toString()))
+  proc.stderr!.on('data', (b: Buffer) => o.onStderr?.(decErr.write(b)))
   proc.stdin!.on('error', () => undefined) // a dead server: the exit handler reports it
   const server: Server = { pid, proc, exited, kill: () => killGroup(pid), write: (l) => void proc.stdin!.write(l + '\n'), onLine: (f) => void listeners.push(f) }
   live.add(server)
