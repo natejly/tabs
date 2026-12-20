@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join, isAbsolute } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { deprioritize } from './memprotect.js'
+import { applyBrowserShim } from './browsershim.js'
 import { ptyModule, PtyChild, scriptArgv } from './pty.js'
 import type { SpawnGuard } from './spawnreg.js'
 import type { SupChild } from './supervisor.js'
@@ -59,6 +60,7 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
   const id = f.requestId
   const env: Record<string, string> = { ...(f.pty ? { HOME: homedir(), TERM: 'xterm-256color' } : {}), ...f.env, BOATHOUSE_SPAWN_ID: id } // the marker is how a boot scan finds a child exec'd before its pid was recorded
   if (!env.PATH) env.PATH = process.env.PATH ?? '/usr/bin:/bin'
+  applyBrowserShim(env)
   const plain = (cmd: string, args: string[]): ChildProcess => spawn(cmd, args, { cwd: f.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
   let mode: SpawnMode = 'pipe'
   let child!: ChildProcess
