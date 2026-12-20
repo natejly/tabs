@@ -57,8 +57,8 @@ export interface BackgroundModelInfo {
   /** Legacy: always false (the attended-only OpenCode models are gone). */
   blocked: boolean
 }
-/** Stored `reviewerModel` meaning "Automatic": the background default of the provider in use (see TIERS). Kept at the old default id so saved settings keep working. */
-export const REVIEWER_MODEL = 'claude-cli:claude-haiku-5-5'
+/** Stored `reviewerModel` meaning "Automatic": the background default of the provider in use (see TIERS). Not a model id, so every real model (Haiku included) can be picked. */
+export const REVIEWER_MODEL = 'auto'
 /** First-run steps, in order. Server persists the current one; the desktop draws them. */
 export const ONBOARDING_STEPS = ['welcome', 'model', 'browser', 'apps', 'bot'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { CHATGPT_USAGE_URL, createChatGPT, type ChatGPTClient, type CredentialEncryption, type SessionState } from '@siwc/local'
+import { CHATGPT_USAGE_URL, ChatGPTError, createChatGPT, type ChatGPTClient, type CredentialEncryption, type SessionState } from '@siwc/local'
 import type { ModelInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { describeModel, isChatModel } from '../../providers/models.js'
@@ -236,9 +236,13 @@ export function planHooks(ctx: Ctx): PlanSource {
         rememberSecret(token)
         writeFlag(ctx, await clientFor(ctx).getSession())
         return { token }
-      } catch {
+      } catch (e) {
+        // siwc drops the credentials itself on a refresh the server rejected (it then reads reauth_required). A network blip, timeout or refresh_not_ready keeps them: surface it so withGuards retries, never sign the owner out.
+        const now = await clientFor(ctx).getSession().catch(() => undefined)
+        const reauth = now?.status === 'reauth_required' || (e instanceof ChatGPTError && e.code === 'sign_in_required')
+        if (!reauth) throw e
         if (force) await markNeedsSignIn(ctx)
-        else writeFlag(ctx, await clientFor(ctx).getSession().catch(() => ({ status: 'reauth_required' as const, sharing: false })))
+        else writeFlag(ctx, now ?? { status: 'reauth_required' as const, sharing: false })
         return { failed: true }
       }
     },
