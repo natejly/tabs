@@ -10,6 +10,8 @@ export type PushResult = 'sent' | 'failed' | 'limited' | 'unconfigured' | 'off'
 export const DEFAULT_SERVER = 'https://ntfy.sh'
 export const PUSH_TIMEOUT_MS = 5000
 export const PUSHES_PER_HOUR = 20
+/** A failed push is tried once more after this long (a Mac that just woke has no network yet). Tests shorten it. */
+export const retry = { ms: 15_000 }
 const TOPIC = /^[A-Za-z0-9_-]{8,64}$/
 const B32 = 'abcdefghijklmnopqrstuvwxyz234567'
 
@@ -70,7 +72,7 @@ export async function post(server: string, topic: string, m0: { title?: string; 
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
 }
 
-/** POST to <server>/<topic>. 5 s timeout, no retries, 20 pushes per hour per Bot. */
+/** POST to <server>/<topic>. 5 s timeout, one retry in the background after 15 s, 20 successful pushes per hour per Bot. */
 export async function push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer; id?: string }): Promise<PushResult> {
   m = { ...m, message: stripNoReply(m.message) }
   if (!m.message) return 'sent' // nothing to say: NO_REPLY is never pushed
@@ -83,10 +85,11 @@ export async function push(ctx: Ctx, agentId: string, m: { title?: string; messa
     sent.set(agentId, recent)
     return 'limited'
   }
-  recent.push(now)
   sent.set(agentId, recent)
-  try {
-    await post(c.server, open(ctx.cfg.dataRoot, c.topicSealed), m)
+  const topic = open(ctx.cfg.dataRoot, c.topicSealed)
+  const deliver = async (): Promise<void> => {
+    await post(c.server, topic, m)
+    sent.set(agentId, [...(sent.get(agentId) ?? []), clock.now()]) // only a delivered push uses the allowance
     if (m.id) {
       const k = seqId(m.id)
       pushed.delete(k)
@@ -94,10 +97,15 @@ export async function push(ctx: Ctx, agentId: string, m: { title?: string; messa
       if (pushed.size > 500) pushed.delete(pushed.values().next().value as string)
     }
     ctx.audit.log('notify_sent', agentId, { urgent: !!m.urgent, chars: m.message.length }) // never the topic or the text
+  }
+  try {
+    await deliver()
     return 'sent'
   } catch (e) {
     recordError(e, { source: 'notify', scope: 'push', botId: agentId })
     ctx.audit.log('notify_failed', agentId, { error: e instanceof Error ? e.name : 'error' })
+    const t = setTimeout(() => void deliver().catch(() => {}), retry.ms) // ponytail: one background retry, the caller already has 'failed'
+    t.unref()
     return 'failed'
   }
 }

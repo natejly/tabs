@@ -6,6 +6,8 @@ export const lifecycle = { isQuitting: false }
 
 export const state = {
   halted: false,
+  /** Settings > General > Keep this Mac awake. On until the server says otherwise. */
+  keepAwake: true,
   /** Settings › Notifications (`budget.ntfy`). On until the server says otherwise. */
   notify: true,
   agents: new Map<string, { name: string; status: AgentStatus; mate?: { shape: MateShape; color: MateColor } }>(),

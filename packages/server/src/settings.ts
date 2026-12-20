@@ -65,6 +65,8 @@ const patchSchema = z
     stageSide: z.enum(['right', 'left']),
     liquidGlass: z.boolean(),
     glassOpacity: z.number().int().min(40).max(100),
+    keepAwake: z.boolean(),
+    powerProfile: z.enum(['balanced', 'battery']),
     searchEngine: z.enum(SEARCH_ENGINES.map((e) => e.id) as [SearchEngineId, ...SearchEngineId[]]),
     messageBubbles: z.enum(['auto', 'on', 'off']),
     showBotToolCalls: z.boolean(),
@@ -295,6 +297,8 @@ export class SettingsStore {
       stageSide: s.stageSide === 'left' ? 'left' : 'right',
       liquidGlass: s.liquidGlass !== false,
       glassOpacity: Math.min(100, Math.max(40, Math.round(Number(s.glassOpacity) || DEFAULT_SETTINGS.glassOpacity))),
+      keepAwake: s.keepAwake !== false,
+      powerProfile: s.powerProfile === 'battery' ? 'battery' : 'balanced',
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) !== false, // one `showToolCalls` switch used to cover both surfaces
       showCodeToolCalls: (s.showCodeToolCalls ?? s.showToolCalls) !== false,

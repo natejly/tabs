@@ -403,14 +403,21 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (!(await ctx.loop.queued(agentId, id, action))) throw new HttpError(409, action === 'edit' || action === 'remove' ? 'Already sent: the Bot has read that message' : 'That message is no longer waiting')
     return c.json({ ok: true, ...(action === 'edit' && text?.kind === 'user_message' ? { text: text.text } : {}) })
   })
-  app.get('/api/approvals', (c) => c.json(ctx.approvals.pending()))
-  app.post('/api/approvals/deny-all', (c) => c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') }))
+  // A coding-scoped token (pairing scope `code`) reaches only the Claude Code cards: not other Bots' approvals, and not the bulk or rule routes.
+  const codeOnly = (c: { get(k: string): unknown }) => (c.get('principal') as Principal | undefined)?.scope === 'code'
+  app.get('/api/approvals', (c) => c.json(ctx.approvals.pending().filter((a) => !codeOnly(c) || a.toolName.startsWith('claude_code.'))))
+  app.post('/api/approvals/deny-all', (c) => {
+    if (codeOnly(c)) return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
+    return c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') })
+  })
   const HASH = z.string().regex(/^[0-9a-f]{64}$/)
   app.post('/api/approvals/:id/rule', async (c) => {
     const no = denyNonOwner(c); if (no) return no // writes autoReview
+    if (codeOnly(c)) return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
     return c.json(ctx.approvals.makeRule(c.req.param('id'), z.object({ actionHash: HASH }).parse(await c.req.json()).actionHash))
   })
   app.post('/api/approvals/:id/resolve', async (c) => {
+    if (codeOnly(c) && !ctx.approvals.pending().some((a) => a.approvalId === c.req.param('id') && a.toolName.startsWith('claude_code.'))) throw new HttpError(404, 'No pending approval with that id')
     const { resolution, actionHash, proof, edits } = z.object({ actionHash: HASH, resolution: z.enum(['allow-once', 'deny', 'always', 'always-chat']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
     if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits, actionHash, pc(c).get('principal').kind === 'owner' ? 'owner' : 'device'))) throw new HttpError(404, 'No pending approval with that id')
     return c.json({ ok: true })
