@@ -90,7 +90,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   const hub = new Hub()
   const tx = new Transcript(db, hub)
   const audit = new Audit(db, cfg.dataRoot)
-  const settings = new SettingsStore(db)
+  const settings = new SettingsStore(db, undefined, cfg.dataRoot)
   const usage = new Usage(db, () => settings.get())
   const trace = new Trace(cfg.dataRoot)
   const stores = new Map<string, Coll<object>>()
