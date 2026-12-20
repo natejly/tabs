@@ -7,7 +7,7 @@ import { acpApi } from './api'
 
 const CUSTOM = 'custom'
 /** The saved list as the PUT body: a preset carries no command (the server uses the template), a custom entry carries its line. */
-const input = (a: AcpAgentView): AcpAgentInput => ({ id: a.id, ...(a.preset ? { preset: a.preset } : { command: a.command }), ...(a.displayName ? { name: a.displayName } : {}), enabled: a.enabled })
+const input = (a: AcpAgentView): AcpAgentInput => ({ id: a.id, ...(a.preset ? { preset: a.preset } : { command: a.command }), ...(a.displayName ? { name: a.displayName } : {}), ...(a.signIn ? { signIn: a.signIn } : {}), ...(a.project ? { project: a.project } : {}), ...(a.location ? { location: a.location } : {}), ...(a.launchArgs ? { launchArgs: a.launchArgs } : {}), enabled: a.enabled })
 
 /**
  * Other agents: coding sessions on any ACP agent (Gemini CLI, Kiro, a local command). Presets are command templates picked from a list; only a custom
@@ -21,6 +21,10 @@ export function AcpSettings() {
   const [pick, setPick] = useState('gemini')
   const [cmd, setCmd] = useState('')
   const [name, setName] = useState('')
+  const [signIn, setSignIn] = useState('google')
+  const [project, setProject] = useState('')
+  const [location, setLocation] = useState('')
+  const [launchArgs, setLaunchArgs] = useState('')
   const [browse, setBrowse] = useState<AcpRegistryEntry[] | 'loading' | null>(null)
   const [browseNote, setBrowseNote] = useState('') // null = Browse not opened: the registry is never fetched until it is
   const [chosen, setChosen] = useState<AcpRegistryEntry | null>(null)
@@ -35,9 +39,10 @@ export function AcpSettings() {
   const save = (next: AcpAgentInput[]) => run(() => acpApi.save(next))
   const all = () => agents.map(input)
   const add = async () => {
-    const entry: AcpAgentInput = pick === CUSTOM ? { command: cmd.trim(), ...(name.trim() ? { name: name.trim() } : {}), enabled: true } : { preset: pick, ...(name.trim() ? { name: name.trim() } : {}), enabled: true }
+    const extra: Partial<AcpAgentInput> = pick === 'antigravity' ? { signIn, ...(method?.needsProject && project.trim() ? { project: project.trim() } : {}), ...(method?.needsProject && location.trim() ? { location: location.trim() } : {}) } : pick === 'pi' && launchArgs.trim() ? { launchArgs: launchArgs.trim() } : {}
+    const entry: AcpAgentInput = pick === CUSTOM ? { command: cmd.trim(), ...(name.trim() ? { name: name.trim() } : {}), enabled: true } : { preset: pick, ...(name.trim() ? { name: name.trim() } : {}), ...extra, enabled: true }
     await save([...all(), entry])
-    setCmd(''); setName('')
+    setCmd(''); setName(''); setProject(''); setLocation(''); setLaunchArgs('')
   }
   const openBrowse = async (fresh = false) => {
     setBrowse('loading'); setNote(null)
@@ -50,6 +55,8 @@ export function AcpSettings() {
     setChosen(e); setCopied(false); setPick(CUSTOM); setName(e.name); setCmd([e.command, ...e.args].join(' '))
   }
   const copy = async (text: string) => { try { await navigator.clipboard.writeText(text); setCopied(true) } catch { setNote('Copy did not work. Select the command and copy it.') } }
+  const picked = st?.presets.find((p) => p.id === pick)?.profile
+  const method = picked?.signInMethods?.find((m) => m.id === signIn)
   const options = [...(st?.presets ?? []).map((p) => ({ value: p.id, label: p.label })), { value: CUSTOM, label: 'Custom command' }]
   return (
     <div className="card" role="group" aria-label="Other agents" data-setting="models.acp-agents">
@@ -59,8 +66,9 @@ export function AcpSettings() {
       {agents.map((a, i) => (
         <div key={a.id} className="row gap" data-agent={a.id}>
           <div className="grow">
-            <div className="row gap"><strong>{a.name}</strong><span className={`badge ${a.installed ? 'ok' : ''}`.trim()}>{a.installed ? 'Ready to start' : 'Not installed'}</span></div>
+            <div className="row gap"><strong>{a.name}</strong><span className={`badge ${a.installed ? 'ok' : ''}`.trim()}>{a.installed ? 'Ready to start' : 'Not installed'}</span>{a.unverified && <span className="badge" title="Built against a fake agent; never run against the real one">Unverified</span>}</div>
             <code className="hint">{a.command}</code>
+            {a.profile && <p className="hint">{a.profile.note}{a.profile.modes.length > 0 && ` Modes: ${a.profile.modes.join(', ')}.`}{a.signIn && ` Sign-in: ${a.profile.signInMethods?.find((m) => m.id === a.signIn)?.label ?? a.signIn}.`}</p>}
           </div>
           <Switch label={`Use ${a.name}`} checked={a.enabled} onChange={(v) => void save(all().map((x, j) => (j === i ? { ...x, enabled: v } : x)))} />
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => void save(all().filter((_, j) => j !== i))} aria-label={`Remove ${a.name}`}>Remove</Button>
@@ -95,6 +103,16 @@ export function AcpSettings() {
           )}
           <Field label="Add an agent">{(id) => <Select id={id} label="Add an agent" value={pick} options={options} onChange={setPick} />}</Field>
           {pick === CUSTOM && <Field label="Command">{(id) => <input id={id} className="input mono" placeholder="/path/to/agent --acp" value={cmd} onChange={(e) => setCmd(e.target.value)} />}</Field>}
+          {picked && <p className="hint">Unverified: built against a fake agent, never run against the real one. {picked.note}{picked.modes.length > 0 && ` Modes: ${picked.modes.join(', ')}.`}</p>}
+          {pick === 'antigravity' && picked?.signInMethods && (
+            <>
+              <Field label="Sign-in method">{(id) => <Select id={id} label="Sign-in method" value={signIn} options={picked.signInMethods!.map((m) => ({ value: m.id, label: m.label }))} onChange={setSignIn} />}</Field>
+              {method && <p className="hint">{method.hint}</p>}
+              {method?.needsProject && <Field label="Google Cloud project">{(id) => <input id={id} className="input mono" maxLength={63} value={project} onChange={(e) => setProject(e.target.value)} />}</Field>}
+              {method?.needsProject && <Field label="Google Cloud location">{(id) => <input id={id} className="input mono" maxLength={63} placeholder="us-central1" value={location} onChange={(e) => setLocation(e.target.value)} />}</Field>}
+            </>
+          )}
+          {pick === 'pi' && <Field label="Launch arguments (optional)">{(id) => <input id={id} className="input mono" maxLength={300} placeholder="--provider anthropic --model claude-x" value={launchArgs} onChange={(e) => setLaunchArgs(e.target.value)} />}</Field>}
           <Field label="Name (optional)">{(id) => <input id={id} className="input" maxLength={60} placeholder={pick === CUSTOM ? 'My agent' : undefined} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
           <div className="row gap">
             <Button size="sm" variant="primary" disabled={busy || (pick === CUSTOM && !cmd.trim()) || agents.length >= 12} loading={busy} onClick={() => void add()}>Add agent</Button>
