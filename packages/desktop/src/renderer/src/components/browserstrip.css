@@ -11,6 +11,8 @@
 .bs-ft.t-blue { --tint: var(--gc-blue); } .bs-ft.t-orange { --tint: var(--gc-orange); } .bs-ft.t-amber { --tint: var(--gc-amber); } .bs-ft.t-green { --tint: var(--gc-green); } .bs-ft.t-purple { --tint: var(--gc-purple); } .bs-ft.t-red { --tint: var(--gc-red); } .bs-ft.t-gray { --tint: var(--text-2); }
 .bs-ico { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
 .bs-title { flex: 1; min-width: 0; }
+.bs-prof { flex: none; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--s-2); border-radius: var(--radius-full); background: var(--bg-hover); color: var(--text-2); font-size: var(--t-12); line-height: 16px; }
+.bs-prof[data-private] { background: var(--text); color: var(--surface); }
 .bs-lock { flex: none; display: inline-flex; color: var(--text-3); }
 .bs-x { position: absolute; right: var(--s-1); top: 6px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-3); display: grid; place-items: center; cursor: pointer; opacity: 0; }
 .bs-tab:hover .bs-x, .bs-tab.on .bs-x, .bs-x:focus-visible { opacity: 1; }
