@@ -21,6 +21,7 @@ export const SEARCH_Q = LINES(['query($q:String!){viewer{login} search(query:$q,
 export const DETAIL_FIELDS = 'id,number,title,url,state,isDraft,body,labels,reviewRequests,reviews,comments,commits,statusCheckRollup,mergeable,mergeStateStatus,reviewDecision,headRefName,headRefOid,baseRefName,author,autoMergeRequest,updatedAt,files,additions,deletions,isCrossRepository,maintainerCanModify,reactionGroups'
 export const PREVIEW_FIELDS = 'number,title,url,state,isDraft,author,updatedAt,reviewDecision,statusCheckRollup,additions,deletions'
 export const Q = {
+  autoStack: 'mutation($id:ID!,$m:PullRequestMergeMethod!,$oid:GitObjectID){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:$m,expectedHeadOid:$oid,includeStack:true}){clientMutationId}}',
   revert: 'mutation($id:ID!){revertPullRequest(input:{pullRequestId:$id}){pullRequest{id}}}',
   dequeue: 'mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}',
   react: 'mutation($id:ID!,$c:ReactionContent!){addReaction(input:{subjectId:$id,content:$c}){reaction{content}}}',
@@ -62,6 +63,11 @@ const SHAPES: Pat[][] = [
   ...[Q.react, Q.unreact].map((q) => gql(q, idArg, (a) => REACTIONS.includes(a.replace(/^c=/, '')) && a.startsWith('c='))),
   ['api', re(/^repos\/[\w.-]+\/[\w.-]+\/pulls\/\d+\/artifacts\?per_page=5&page=\d{1,3}(&commit_oid=[0-9a-f]{7,64})?$/)], // the artifacts attached to a revision (PR artifacts tab)
   ['pr', 'diff', url],
+  // Stacked pull requests (P109): read the stack, merge it through a layer, poll the merge, arm auto-merge for it.
+  ['api', re(/^repos\/[\w.-]+\/[\w.-]+\/stacks\?pull_request=\d{1,9}$/)],
+  ['api', '-X', 'PUT', re(/^repos\/[\w.-]+\/[\w.-]+\/pulls\/\d{1,9}\/merge-async$/), '-f', (a) => ['merge', 'squash', 'rebase'].some((m) => a === `merge_method=${m}`), '-f', 'merge_action=default', '-f', re(/^sha=[0-9a-f]{7,64}$/)],
+  ['api', re(/^repos\/[\w.-]+\/[\w.-]+\/pulls\/\d{1,9}\/merge-async\/[\w-]{1,80}$/)],
+  gql(Q.autoStack, idArg, re(/^m=(MERGE|SQUASH|REBASE)$/), re(/^oid=[0-9a-f]{7,64}$/)),
   ['api', '-H', 'Accept: application/vnd.github.diff', re(/^repos\/[\w.-]+\/[\w.-]+\/commits\/[0-9a-f]{7,64}$/)], // one commit of the pull request
   ['api', re(/^repos\/[\w.-]+\/[\w.-]+\/pulls\/\d+\/files\?per_page=100&page=\d{1,2}$/)], // the file list, when GitHub refuses the whole diff as too large ['pr', 'view', url, '--json', 'headRefOid'],
   ['api', 'graphql', '-f', `query=${THREADS_Q}`, '-f', re(/^owner=[\w.-]+$/), '-f', re(/^name=[\w.-]+$/), '-F', re(/^number=\d{1,9}$/)],
