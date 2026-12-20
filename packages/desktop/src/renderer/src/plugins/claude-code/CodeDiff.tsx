@@ -1,9 +1,10 @@
 import type { CodeDiffFile } from '@boathouse/protocol'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { errText } from '../../api'
 import { Icon } from '../../components/icons'
 import { loadHighlight } from '../../components/Markdown'
 import { langOf } from '../../lib/fileReview'
+import { openIn } from '../../lib/editorPref'
 import { Banner, Button, Checkbox, Dialog, Segmented, Select, Skeleton } from '../../ui'
 import { Combobox, SegmentedControl } from '../../ui/index'
 import { useApp } from '../../context'
@@ -14,7 +15,7 @@ import { CommitSheet } from './tab/CommitSheet'
 import { ReviewSelection } from './tab/ReviewSelection'
 import { codeApi, type UndoPlan } from './api'
 import './diff.css'
-import { buildTree, diffSummary, isTestFile, matchLines, parsePatch, patchHash, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
+import { buildTree, diffSummary, firstChangedLine, isTestFile, matchLines, parsePatch, patchHash, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
 
 type Parsed = ReturnType<typeof parsePatch>
 type Layout = 'stacked' | 'split'
@@ -59,8 +60,12 @@ function Body({ f, p, layout, hl, hits, cur }: { f: CodeDiffFile; p: Parsed; lay
   )
 }
 
+/** The session's working folder, so a file row can open the real file in the owner's editor (empty until read, or when the desktop bridge is missing). */
+const CwdCtx = createContext('')
+
 function FileDiff({ f, p, open, onToggle, layout, hl, viewed, onViewed, hits, cur }: { f: CodeDiffFile; p: Parsed; open: boolean; onToggle: () => void; layout: Layout; hl: typeof import('../../lib/highlight') | null; viewed: boolean; onViewed: (v: boolean) => void; hits: Set<number>; cur: number }) {
   const [copied, setCopied] = useState(false)
+  const cwd = useContext(CwdCtx)
   const [lim, setLim] = useState(BODY_LINES) // Expand all on a big diff must not draw every line of every file at once
   useEffect(() => { if (cur >= lim) setLim(cur + BODY_LINES) }, [cur]) // eslint-disable-line react-hooks/exhaustive-deps -- a Find hit past the window opens it
   const more = p.lines.length - lim
@@ -72,6 +77,7 @@ function FileDiff({ f, p, open, onToggle, layout, hl, viewed, onViewed, hits, cu
         <Icon name="chevron" size={12} /><span className="truncate cd-path" title={f.path}>{f.path}</span><span className={`cd-status ${f.status}`}>{statusWord(f.status)}</span>{!f.binary && !f.error && <span className="cd-count"><span className="cd-a">+{p.add}</span><span className="cd-d">−{p.del}</span></span>}{f.cut && <span className="cd-status">partial</span>}
       </Button>
       <Button size="sm" variant="ghost" icon={copied ? 'check' : 'copy'} aria-label={`Copy path ${f.path}`} tip="Copy path" onClick={() => void navigator.clipboard?.writeText(f.path).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})} />
+      {cwd && f.status !== 'D' && <Button size="sm" variant="ghost" icon="code" aria-label={`Open ${f.path} in editor`} tip="Open in editor" onClick={() => void openIn(`${cwd.replace(/\/$/, '')}/${f.path}`, firstChangedLine(p.lines))} />}
       <Checkbox label="Viewed" checked={viewed} onChange={onViewed} />
       </div>
       {open && (f.error ? <p className="error-text">{f.error}</p>
@@ -332,7 +338,10 @@ export function CodeDiff({ id, title }: { id: string; title?: string }) {
   }, [id])
   const opts = { ws: ws === 'on', ctx: ctxN === '3' ? undefined : Number(ctxN) }
   const git = mode === 'branch' || mode === 'worktree'
+  const [cwd, setCwd] = useState('')
+  useEffect(() => { if (typeof window.desktop?.openInEditor === 'function') void codeApi.session(id).then((s) => setCwd(s.cwd), () => {}) }, [id])
   return (
+    <CwdCtx.Provider value={cwd}>
     <div className={`code-page cd${wrap === 'on' ? ' cd-wrap' : ''}${cb === 'on' ? ' cd-cb' : ''}`} aria-label="Diff">
       <div className="cd-bar">
         <Segmented label="Show" value={mode} options={[{ value: 'branch', label: 'Branch' }, { value: 'worktree', label: 'Uncommitted' }, { value: 'turn', label: 'Turn' }, { value: 'commits', label: 'Commits' }]} onChange={(m) => setMode(m as Mode)} />
@@ -354,5 +363,6 @@ export function CodeDiff({ id, title }: { id: string; title?: string }) {
       {mode === 'turn' && <TurnPane id={id} turn={turn} setTurn={setTurn} ht={ht} live={live} />}
       {mode === 'commits' && <CommitsPane id={id} commit={commit} setCommit={setCommit} ht={ht} live={live} />}
     </div>
+    </CwdCtx.Provider>
   )
 }
