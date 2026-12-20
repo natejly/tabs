@@ -6,8 +6,9 @@ import { JumpToLatest, useJumpToLatest } from '../../../components/JumpToLatest'
 import { useApp } from '../../../context'
 import { capped, isEngineNote, visible } from './clean'
 import { agentCount, buildRows, foregroundWait, needsYou, reportedModels, type Row } from './model'
-import { buildTimeline, withoutWork, zenItems, type Item } from './timeline'
+import { buildTimeline, withoutWork, zenItems, type Item, type Work } from './timeline'
 import { DiffOpen, type DiffNav } from './diffNav'
+import { openSubagentTab } from './subagentTab'
 import { AgentCard, AgentGroup, ApprovalRow, ChangesCard, relPath, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
 import { freshSeqs } from './fresh'
 import { RowSession } from './ToolThumbs'
@@ -62,10 +63,11 @@ function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
   return <>Not delivered · <Button size="sm" variant="ghost" className="ct-resend" data-testid="ct-resend" disabled={state === 'sending'} onClick={() => { setState('sending'); tabApi.send(sessionId, text, false).then(() => setState('sent'), () => setState('idle')) }}>Send again</Button></>
 }
 /** Items to markup: messages as before, work as lines, groups, the live row, folds and subagent cards. */
-function Rows(p: RowsProps) {
+export function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone, onQueued } = p
   const { settings, devMode } = useApp()
   const showTools = settings.showCodeToolCalls !== false
+  const open = sessionId ? (w: Work) => openSubagentTab(session, w) : undefined // a subagent opens as its own tab (Settings > Chat decides which click)
   const target = useContext(FindTarget)
   return <>{p.items.map((it) => {
     const el = row(it)
@@ -73,8 +75,8 @@ function Rows(p: RowsProps) {
   })}</>
   function row(it: Item): ReactNode {
     switch (it.kind) {
-      case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} children={(kids) => <Rows {...p} fresh={undefined} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
-      case 'agents': return <AgentGroup key={it.seq} g={it} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} children={(kids) => <Rows {...p} fresh={undefined} items={kids} />} />
+      case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} onOpen={open} children={(kids) => <Rows {...p} fresh={undefined} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
+      case 'agents': return <AgentGroup key={it.seq} g={it} onOpen={open} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} children={(kids) => <Rows {...p} fresh={undefined} items={kids} />} />
       case 'group': return <GroupRow key={it.seq} label={it.label} works={it.works} failed={it.failed} tone={it.tone} add={it.add} del={it.del} />
       case 'live': return <LiveRow key={it.seq} latest={it.latest} works={it.works} thought={it.thought} still={!showTools} paused={!!session.waiting} since={it.since} />
       case 'fold': return <FoldRow key={it.seq} label={it.label} reveal={target !== null && holder(it.items, target) >= 0} calls={showTools ? it.calls : undefined}><Rows {...p} fresh={undefined} items={it.items} /></FoldRow>

@@ -258,6 +258,9 @@ function ChatSettings({ save }: { save: Save }) {
       <SettingRow setting="chat.follow-up" label="Follow-ups while a reply runs" desc="Steer hands a message you send to the running turn at its next step. Queue waits for the turn to finish. Applies to Enter; the buttons next to Send always say what they do.">
         <Segmented<string> label="Follow-ups while a reply runs" value={settings.followUpDefault ?? 'steer'} options={[{ value: 'steer', label: 'Steer' }, { value: 'queue', label: 'Queue' }]} onChange={(v) => void save({ followUpDefault: v as SettingsT['followUpDefault'] })} />
       </SettingRow>
+      <SettingRow setting="chat.subagent-click" label="Opening subagents" desc="Clicking a subagent in a coding session opens its timeline as a tab beside the session, or expands it in place. ⌘/Ctrl-click or middle-click does the other.">
+        <Segmented<string> label="Opening subagents" value={settings.subagentClick ?? 'tab'} options={[{ value: 'tab', label: 'In a tab' }, { value: 'main', label: 'In place' }]} onChange={(v) => void save({ subagentClick: v as SettingsT['subagentClick'] })} />
+      </SettingRow>
       <SettingRow setting="chat.resize-images" label="Resize images" desc="Shrink attached images to 2000 px on the long edge. Off keeps the originals, up to 10 MB each.">
         <Switch checked={settings.resizeImages !== false} label="Resize images" onChange={(v) => void save({ resizeImages: v })} />
       </SettingRow>
