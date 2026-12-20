@@ -151,6 +151,7 @@ function GlobalSetup() {
 
 const CTX_OPTIONS = ['3', '10', '25', '100'].map((v) => ({ value: v, label: `${v} lines` }))
 const DIFF_TOGGLES = [
+  ['coding.file-wrap', 'fileWrap', 'Word wrap in the file viewer', 'On: a long line wraps in Files. Off: it scrolls sideways.'],
   ['coding.diff-wrap', 'diffWrap', 'Wrap long lines in diffs', 'Off: a long line scrolls sideways.'],
   ['coding.diff-whitespace', 'diffIgnoreWs', 'Hide whitespace changes in diffs', 'On: a re-indented line is left out of the diff.'],
   ['coding.diff-hide-tests', 'diffHideTests', 'Hide test files in diffs', 'On: test files are folded into a "hidden" line (the Diff view can show them again).'],
@@ -178,7 +179,7 @@ function DiffSettings() {
       </SettingRow>
       {DIFF_TOGGLES.map(([id, key, label, desc]) => (
         <SettingRow key={id} setting={id} label={label} desc={desc}>
-          <Switch checked={vals[key] === true} label={label} onChange={(v) => void set(key, v)} />
+          <Switch checked={vals[key] === undefined ? key === 'fileWrap' : vals[key] === true} label={label} onChange={(v) => void set(key, v)} />
         </SettingRow>
       ))}
       {err && <Banner kind="error">{err}</Banner>}
