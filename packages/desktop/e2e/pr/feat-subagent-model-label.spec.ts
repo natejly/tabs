@@ -66,7 +66,7 @@ test('two subagents on different models, a provisional label, an inherited one, 
   await expect(card('Research the approval card').getByTestId('tl-agent-model')).toHaveText('Haiku 5.5')
   await expect(card('Summarise the log').getByTestId('tl-agent-model')).toHaveText('Haiku 5.5') // provisional, from the call; the alias is pinned by the Haiku another subagent reported
   await expect(card('Summarise the log').getByTestId('tl-agent-model')).toHaveAttribute('data-source', 'input')
-  await card('Review the diff model').locator('.tl-agent-head').click()
+  await card('Review the diff model').locator('.tl-agent-head').click({ modifiers: ['ControlOrMeta'] })
   await expect(card('Review the diff model').locator('.tl-agent-body')).toBeVisible()
   await expect(card('Review the diff model').locator('.tl-agent-body').getByTestId('tl-agent-model')).toHaveCount(0) // the row already says it
   await expect(page.getByTestId('ct-agents').locator('.ct-todos-head')).toHaveAttribute('title', /Review the diff model.*Sonnet 5\.5/s)
