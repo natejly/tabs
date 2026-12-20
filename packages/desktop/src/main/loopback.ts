@@ -1,10 +1,11 @@
 import http from 'node:http'
 
-/** One-shot OAuth redirect listener on 127.0.0.1: resolves with the first /callback's code+state; closes after one request or `ms`. */
-export async function startLoopback(ms = 300_000): Promise<{ redirectUri: string; result: Promise<{ code: string; state: string }>; close(): void }> {
-  let done: (v: { code: string; state: string }) => void
+export interface Callback { code: string; state: string; /** RFC 9207: the issuer the response says it came from. */ iss?: string; /** The server's error code (the response carried a state, so the caller can still check `iss`). */ error?: string }
+/** One-shot OAuth redirect listener on 127.0.0.1: resolves with the first /callback's code, state and iss (an error response that has a state resolves too, with `error`); closes after one request or `ms`. */
+export async function startLoopback(ms = 300_000): Promise<{ redirectUri: string; result: Promise<Callback>; close(): void }> {
+  let done: (v: Callback) => void
   let fail: (e: Error) => void
-  const result = new Promise<{ code: string; state: string }>((res, rej) => ((done = res), (fail = rej)))
+  const result = new Promise<Callback>((res, rej) => ((done = res), (fail = rej)))
   result.catch(() => {}) // callers that never wait must not crash on timeout
   const server = http.createServer((req, res) => {
     const u = new URL(req.url ?? '/', 'http://127.0.0.1')
@@ -12,12 +13,14 @@ export async function startLoopback(ms = 300_000): Promise<{ redirectUri: string
     const err = u.searchParams.get('error')
     const code = u.searchParams.get('code')
     const state = u.searchParams.get('state')
+    const iss = u.searchParams.get('iss') ?? undefined
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<!doctype html><title>Tabs</title><body style="font:16px system-ui;padding:3rem">You can close this tab and return to Tabs.</body>')
     clearTimeout(timer)
     server.close()
     server.closeAllConnections()
-    if (err || !code || !state) fail(new Error(err ? `Sign-in failed: ${err}` : 'Sign-in returned no code'))
-    else done({ code, state })
+    if (err && state) done({ code: '', state, error: err, ...(iss !== undefined ? { iss } : {}) })
+    else if (err || !code || !state) fail(new Error(err ? `Sign-in failed: ${err}` : 'Sign-in returned no code'))
+    else done({ code, state, ...(iss !== undefined ? { iss } : {}) })
   })
   const timer = setTimeout(() => {
     server.close()
