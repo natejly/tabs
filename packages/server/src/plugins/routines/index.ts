@@ -88,6 +88,7 @@ const routines: PluginManifest = {
     // The deleted routine (creator, reminderUntrusted, secret, state) stays here for Undo; the client holds only a one-time token.
     const undone = new Tombstones<Stored>()
     app.delete('/api/routines/:id', (c) => {
+      const no = denyNonOwner(c); if (no) return no // like restore: a device may not remove an owner's routine
       const r = ctx.scheduler.get(c.req.param('id')) as Stored | undefined
       ctx.scheduler.remove(c.req.param('id'))
       return c.json({ ok: true, ...(r && !r.internal ? { undo: undone.put(r) } : {}) })
@@ -107,6 +108,7 @@ const routines: PluginManifest = {
     app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
     // Owner-created routine (no approval card: the owner is the one asking).
     app.post('/api/routines', async (c) => {
+      { const no = denyNonOwner(c); if (no) return no } // a new routine runs unattended under the owner's name
       const b = z.object({
         agentId: z.string(), name: z.string().min(1).max(100), prompt: z.string().min(1).max(20_000).optional(), reminder: z.string().min(1).max(500).optional(),
         trigger: triggerSchema, until: z.boolean().optional(), timezone: z.string().optional(), code: codeSchema.optional(), gate: z.string().max(2000).optional(),
