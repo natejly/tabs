@@ -2284,3 +2284,18 @@ test('A16: userMcpServers adds this folder\'s local servers and enabled plugins\
     assert.deepEqual(userMcpServers('/nohome', dir, '/r'), { 'plugin:context7:context7': { command: `${root}/bin/run` }, top: { command: 't' }, local: { command: 'l' } })
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
+
+// ---- sec-9-07: the worker never holds a GitHub token ----
+t('a worker never gets a GitHub token, not even for a repo with its own gh login', [[init()]], async (x) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-fakegh-'))
+  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\necho ghp_workertoken1234567890abcdefABCDEF\n', { mode: 0o755 }) // what `gh auth token --user` printed before this fix reached the worker
+  const keys = ['PATH', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN']
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]))
+  process.env.PATH = `${bin}:${saved.PATH}`; process.env.GITHUB_TOKEN = 'ghp_inheritedtoken1234567890abcdef'; process.env.GH_ENTERPRISE_TOKEN = 'ghp_enterprise1234567890abcdefgh'
+  try {
+    await x.start()
+    const e = x.fakes[0]!.options.env as Record<string, string | undefined>
+    for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN']) assert.equal(e[k], undefined, k)
+    assert.ok(!JSON.stringify(e).includes('ghp_'), 'no token value anywhere in the worker environment')
+  } finally { for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k] } }
+}, { repos: [{ id: 'r1', label: 'Repo', path: os.tmpdir(), base: 'origin/main', forge: 'github', ghUser: 'bot-acct' }] })

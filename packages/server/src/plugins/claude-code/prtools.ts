@@ -5,6 +5,7 @@ import { WRITES_SURFACE } from '../types.js'
 import { redactSecrets } from '../../redact.js'
 import { gh, Q_REPLY, Q_RESOLVE, Q_THREADS, Q_UNRESOLVE, READ_FIELDS, RUN_FIELDS } from './gh.js'
 import { loginFor } from './ghacct.js'
+import { detectForge, parseRemote, prInRepoStrict } from './forge/index.js'
 import { forgeFor, linkPr, ownComment, prsOf, readPr, snapOf, unlinkPr, watchPr } from './prwatch.js'
 import { repoOf, config, type Rec } from './store.js'
 import { removeAgentCredits } from '../pulls/credits.js'
@@ -17,6 +18,19 @@ const TAIL = { dflt: 200, max: 500, line: 400 }
 /** The head sha each Bot last read, per pull request: an approval is refused when the head moved since. */
 const seen = new Map<string, string>()
 const key = (agent: string, url: string): string => `${agent}|${url}`
+
+/** The folders whose origin a pull request of this session may live in: the session's own, and each repository of a multi-repository task. */
+const homes = (ctx: ToolCtx['ctx'], s: Rec): string[] => [fs.existsSync(s.cwd) ? s.cwd : repoOf(ctx, s.repoId)?.path, ...(s.taskRepos ?? []).map((r) => r.cwd)].filter((d): d is string => !!d)
+/**
+ * A Bot reaches GitHub with the owner's gh login, so it reaches only this project's repository: an address must name a pull request of an origin among the session's folders (no origin, no match: refused),
+ * and a number or branch is read against a session folder, never against wherever the server runs. The tools of other providers are tied to the origin host by their own argv.
+ */
+export async function confine(ctx: ToolCtx['ctx'], s: Rec, ref: string): Promise<void> {
+  const dirs = homes(ctx, s)
+  if (!/:\/\//.test(ref)) { if (!dirs.length) throw new Error('This session has no folder to read the pull request from'); return }
+  for (const d of dirs) if (await prInRepoStrict(ref, d)) return
+  throw new Error("That pull request is not in this project's repository, so code_pr does not reach it.")
+}
 
 /** Last `n` lines, each cut, secrets removed. */
 export function tailOf(text: string, n: number): string {
@@ -32,7 +46,7 @@ export const makePrTool = (which: (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown
   properties: {
     action: { type: 'string', enum: [...ACTIONS], description: 'What to do' },
     session: S('Session id, or words from its title (omit for the one running session; not needed with a full pr address)'),
-    pr: S('Pull request address or number (default: the session\'s first linked one)'),
+    pr: S('Pull request address or number (default: the session\'s first linked one). An address must be a pull request of this project\'s own repository'),
     body: S('comment / reply / review / create / update: the text'),
     title: S('create / update: the title'),
     base: S('create: the branch to merge into (default: the repo\'s base)'),
@@ -49,12 +63,17 @@ export const makePrTool = (which: (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown
     lines: { type: 'number', description: `ci_logs: how many trailing lines (default ${TAIL.dflt})` },
   },
   required: ['action'],
-  summary: (i) => `${String(i.action)} pull request${i.pr ? ` ${String(i.pr)}` : ''}`,
+  // The card names the pull request that will be acted on, also when the Bot left `pr` out (then it is the session's first linked one, its claimed one or its branch).
+  summary: (i, x) => {
+    let at = opt(i.pr)
+    if (!at && x) { try { const s = which({ ctx: x.ctx, t: { agent: x.agent } } as Pick<ToolCtx, 'ctx' | 't'>, i.session); at = prsOf(s)[0]?.url ?? s.result?.claimedPrUrl ?? s.branch } catch { /* no single session: the run says so */ } }
+    return `${String(i.action)} pull request${at ? ` ${at}` : ''}`
+  },
   async run(i, c) {
     const act = str(i.action, 'action') as (typeof ACTIONS)[number]
     if (!ACTIONS.includes(act)) throw new Error(`"action" must be one of ${ACTIONS.join(', ')}`)
     const pr = opt(i.pr)
-    const s = pr && /^https:\/\//.test(pr) && !opt(i.session) ? undefined : which(c, i.session)
+    const s = which(c, i.session) // always a session of this Bot: its folders say which repository an address may name
     if (act === 'list') return prsOf(s!).map((p) => `${p.url}${p.state ? ` · ${p.state}` : ''}${p.checks && p.checks !== 'unknown' ? ` · checks ${p.checks}` : ''}${p.watch ? ' (watched)' : ''}`).join('\n') || 'No pull requests are linked to this session.'
     const text = (k: string): string | undefined => opt(i[k])
     if (act === 'create') return create(c, s, text, i)
@@ -63,10 +82,12 @@ export const makePrTool = (which: (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown
     if (act === 'link' || act === 'unlink' || act === 'watch') {
       if (!s) throw new Error(`${act} needs a session`)
       if (!/^https:\/\//.test(ref)) throw new Error(`${act} needs the pull request address`)
+      if (detectForge(parseRemote(ref)) === 'github') await confine(c.ctx, s, ref)
       const out = act === 'link' ? linkPr(c.ctx, s.id, ref) : act === 'unlink' ? unlinkPr(c.ctx, s.id, ref) : watchPr(c.ctx, s.id, ref, i.on !== false)
       return out.map((p) => `${p.url}${p.watch ? ' (watched)' : ''}`).join('\n') || 'No pull requests are linked.'
     }
     const f = await forgeFor(c.ctx, s, ref)
+    if (f.forge.kind === 'github') await confine(c.ctx, s, ref)
     const cwd = f.cwd
     if (f.forge.kind !== 'github') return other(c, f, act, ref, text, i)
     const login = loginFor(c.ctx, s?.repoId, ref)

@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { childEnv } from './term.js'
+import { noExec } from './git.js'
 
 /** The Files view's reads, all confined to one session worktree. A path is a relative, `..`-free string; it is resolved with realpath and must stay inside the worktree's own realpath (a symlink out, or a path through one, is refused). `.git` and secret files/folders are never served. */
 export class FileRefused extends Error { constructor(readonly status: 400 | 403 | 404 | 409 | 413, message: string) { super(message) } }
@@ -61,7 +62,7 @@ export function ignoredAmong(cwd: string, paths: string[]): Promise<Set<string>>
   return new Promise((resolve) => {
     if (!paths.length) return resolve(new Set())
     // -c: a worktree a Bot wrote into must not make git run its configured helpers.
-    const p = spawn('git', ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-C', cwd, 'check-ignore', '-z', '--stdin'], { env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'ignore'] })
+    const p = spawn('git', [...noExec(), '-C', cwd, 'check-ignore', '-z', '--stdin'], { env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'ignore'] })
     let out = ''
     const done = (s: Set<string>) => { clearTimeout(t); resolve(s) }
     const t = setTimeout(() => { p.kill(); done(new Set()) }, 8000)
@@ -304,7 +305,7 @@ export function resolvePm(pm: Pm, root: string, envPath: string | undefined = pr
 /** Run read-only git in the worktree, hardened like ignoredAmong. null on any failure. */
 function gitRead(cwd: string, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
-    const p = spawn('git', ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-C', cwd, ...args], { env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'ignore'] })
+    const p = spawn('git', [...noExec(), '-C', cwd, ...args], { env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'ignore'] })
     let out = ''
     const t = setTimeout(() => { p.kill(); resolve(null) }, 8000)
     p.stdout.on('data', (d) => { out += d })

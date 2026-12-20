@@ -49,10 +49,19 @@ const BY_BIN: Record<string, Forge> = { glab: gitlab, az: azure, tea: forgejo }
 /** policy.ts hook: a rule for glab, tea and az commands (gh stays in policy.ts), undefined for any other program or an az command with no special rule. */
 export const forgeRule = (bin: string, args: string[]): RuleResult | undefined => (!Object.hasOwn(BY_BIN, bin) ? undefined : args.length === 1 && args[0] === '--version' ? { r: 'allow', why: `${bin} --version` } : BY_BIN[bin]!.rule(args))
 
+/** Does this address name a change request inside the repository `o` (origin of a folder)? The rest of the path must be a plain pull-request path: no `..`, no empty parts, no escapes. */
+const inside = (o: Remote, p: Remote): boolean => {
+  const at = o.path.toLowerCase(), q = p.path.toLowerCase()
+  return o.host === p.host && (q === at || (q.startsWith(`${at}/`) && /^[\w.-]+(?:\/[\w.-]+)*$/.test(q.slice(at.length + 1)) && !q.slice(at.length + 1).split('/').some((x) => x === '.' || x === '..')))
+}
 /** False when the change request is in another repository than the folder's origin (a fork, a same-named branch elsewhere). Undefined parts (no origin, an odd URL) never block. */
 export async function prInRepo(prUrl: string, cwd: string | undefined): Promise<boolean> {
   const o = await remoteOf(cwd), p = parseRemote(prUrl)
   if (!o || !p) return true
-  const at = o.path.toLowerCase()
-  return o.host === p.host && (p.path.toLowerCase() === at || p.path.toLowerCase().startsWith(`${at}/`))
+  return inside(o, p)
+}
+/** The same test, failing closed: no origin, no folder or an address that does not parse is "not in it". For what a Bot may reach with the owner's login. */
+export async function prInRepoStrict(prUrl: string, cwd: string | undefined): Promise<boolean> {
+  const o = await remoteOf(cwd), p = parseRemote(prUrl)
+  return !!o && !!p && inside(o, p)
 }

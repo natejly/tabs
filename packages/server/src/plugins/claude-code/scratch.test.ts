@@ -449,9 +449,11 @@ t('git env: every allowlisted git call runs with the credential-free environment
   } finally { gitMod.env.execFile = orig; if (oldKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = oldKey }
   assert.equal(calls.length, 3)
   for (const c of calls) {
-    const cfg = Object.fromEntries([0, 1, 2].map((i) => [c.env![`GIT_CONFIG_KEY_${i}`], c.env![`GIT_CONFIG_VALUE_${i}`]]))
-    assert.deepEqual(cfg, { 'core.fsmonitor': 'false', 'core.hooksPath': '/dev/null', 'core.pager': 'cat' })
-    assert.equal(c.env?.GIT_CONFIG_COUNT, '3'); assert.equal(c.env?.GIT_EXTERNAL_DIFF, undefined)
+    const ours = gitMod.hardenPairs() // the one shared list (git.harden.test.ts checks what each key does)
+    const cfg = Array.from({ length: Number(c.env?.GIT_CONFIG_COUNT) }, (_, i) => [c.env![`GIT_CONFIG_KEY_${i}`], c.env![`GIT_CONFIG_VALUE_${i}`]])
+    assert.deepEqual(cfg, ours)
+    assert.ok(['core.fsmonitor', 'core.hooksPath', 'core.pager'].every((k) => cfg.some(([x]) => x === k)))
+    assert.equal(c.env?.GIT_CONFIG_COUNT, String(ours.length)); assert.equal(c.env?.GIT_EXTERNAL_DIFF, undefined)
     assert.equal(c.env?.ANTHROPIC_API_KEY, undefined)
   }
   assert.ok(calls[1]!.env?.GIT_ATTR_SOURCE && calls[2]!.env?.GIT_ATTR_SOURCE && !calls[0]!.env?.GIT_ATTR_SOURCE) // snapshots read no .gitattributes; a plain status keeps them
@@ -499,9 +501,9 @@ t('git(): the caller\'s own GIT_CONFIG entries survive next to ours (undo\'s exc
   const e = calls[0]!
   const n = Number(e.GIT_CONFIG_COUNT)
   const pairs = Array.from({ length: n }, (_, i) => [e[`GIT_CONFIG_KEY_${i}`], e[`GIT_CONFIG_VALUE_${i}`]])
-  assert.equal(n, 5) // 2 of the caller's + 3 of ours
+  assert.equal(n, 2 + gitMod.hardenPairs().length) // 2 of the caller's + all of ours
   assert.deepEqual(pairs.slice(0, 2), [['commit.gpgsign', 'false'], ['core.hooksPath', '/tmp/evil']])
-  assert.deepEqual(pairs.slice(2), [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['core.pager', 'cat']]) // last: the caller cannot switch hooks back on
+  assert.deepEqual(pairs.slice(2), gitMod.hardenPairs()) // last: the caller cannot switch hooks back on
 })
 
 t('scratch root: outside the data root by default; the setting is refused inside the data root or a secret folder; a data root named .boathouse changes nothing', hold, async (x) => {

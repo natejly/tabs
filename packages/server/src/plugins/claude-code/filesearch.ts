@@ -2,6 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { HttpError } from '../../util.js'
 import { execFile } from 'node:child_process'
+import vm from 'node:vm'
+import { resolveIn } from './worktreefiles.js'
 import { allFiles } from './attach.js'
 import { MAX_INDEX } from './searchindex.js'
 
@@ -60,25 +62,42 @@ export function rankMatches(files: string[], q: string, limit = 200): FileMatch[
   return hits.sort((a, b) => a.tier - b.tier || a.span - b.span || a.path.length - b.path.length || a.path.localeCompare(b.path)).slice(0, limit).map(({ path: p, ranges }) => ({ path: p, ranges }))
 }
 
+/** The longest pattern or text the box takes. */
+export const QUERY_MAX = 500
 /** The query as a global RegExp, or a 400 that says why it is not one. */
 export function queryRegex(q: string, o: SearchOpts): RegExp {
   if (!q) throw new HttpError(400, 'Nothing to search for')
+  if (q.length > QUERY_MAX) throw new HttpError(400, `Search for at most ${QUERY_MAX} characters`)
   const src = o.regex ? q : q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   try { return new RegExp(o.word ? `\\b(?:${src})\\b` : src, o.matchCase ? 'g' : 'gi') } catch (e) { throw new HttpError(400, `Invalid regular expression: ${e instanceof Error ? e.message : 'bad pattern'}`.slice(0, 200)) }
 }
 
-/** The matching lines of one file's text. */
-export function searchText(rel: string, text: string, re: RegExp, left = PER_FILE): SearchHit[] {
-  const out: SearchHit[] = []
-  const lines = text.split('\n')
+/**
+ * The line scan, as source for a separate V8 context: JavaScript cannot interrupt a regular expression in its own realm, but a vm `timeout` does stop one in another.
+ * Plain JS on purpose (the transpiler's helpers do not exist there). Its arguments arrive as globals.
+ */
+const SCAN = new vm.Script(`(() => {
+  const out = [], lines = text.split('\\n'), re = new RegExp(src, flags)
   for (let i = 0; i < lines.length && out.length < left; i++) {
-    const l = lines[i]!.replace(/\r$/, '').slice(0, 2000)
-    const ranges: [number, number][] = []
+    const l = lines[i].replace(/\\r$/, '').slice(0, 2000), ranges = []
     re.lastIndex = 0
     for (let m = re.exec(l); m && ranges.length < 20; m = re.exec(l)) { if (m[0] === '') { re.lastIndex++; continue }; if (m.index < LINE) ranges.push([m.index, Math.min(LINE, m.index + m[0].length)]) }
-    if (ranges.length) out.push({ path: rel, line: i + 1, text: l.slice(0, LINE), ranges })
+    if (ranges.length) out.push({ line: i + 1, text: l.slice(0, LINE), ranges })
   }
-  return out
+  return JSON.stringify(out)
+})()`)
+const scanner = vm.createContext({})
+const SCAN_MS = 400
+/** A pattern that backtracks without end is stopped here, not left to hold the server. */
+export class SlowPattern extends HttpError { constructor() { super(400, 'That search pattern takes too long to run. Try a simpler one.') } }
+
+/** The matching lines of one file's text. Each file gets a fraction of a second; a pattern that needs more throws SlowPattern. */
+export function searchText(rel: string, text: string, re: RegExp, left = PER_FILE): SearchHit[] {
+  Object.assign(scanner, { text, src: re.source, flags: re.flags, left, LINE })
+  try { return (JSON.parse(String(SCAN.runInContext(scanner, { timeout: SCAN_MS }))) as Omit<SearchHit, 'path'>[]).map((h) => ({ path: rel, ...h })) } catch (e) {
+    if ((e as { code?: string }).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw new SlowPattern()
+    throw e
+  }
 }
 
 let rgMissing = false
@@ -111,12 +130,13 @@ export async function searchContents(cwd: string, q: string, o: SearchOpts): Pro
   let truncated = false, matched = 0
   const one = async (rel: string): Promise<SearchHit[]> => {
     try {
-      const abs = path.join(cwd, rel), st = await fs.promises.lstat(abs)
+      // The list names a path; the folders on the way to it may have been swapped for links since. Resolve the real path and drop what leaves the worktree or turns out to be a secret.
+      const abs = resolveIn({ root: cwd }, rel).abs, st = await fs.promises.lstat(abs)
       if (!st.isFile() || st.size > MAX_BYTES) return []
       const buf = await fs.promises.readFile(abs)
       if (buf.subarray(0, 8000).includes(0)) return []
       return searchText(rel, buf.toString('utf8'), new RegExp(re.source, re.flags))
-    } catch { return [] }
+    } catch (e) { if (e instanceof SlowPattern) throw e; return [] }
   }
   for (let i = 0; i < files.length; i += 16) {
     if (Date.now() > end) { truncated = true; break }
