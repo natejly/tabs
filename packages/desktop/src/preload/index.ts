@@ -57,6 +57,7 @@ const api: DesktopApi = {
   joinNodes: (link) => ipcRenderer.invoke('desktop:joinNodes', link),
   machineId: () => ipcRenderer.invoke('desktop:machineId'),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
+  defaultBrowser: { isDefault: () => ipcRenderer.invoke('desktop:isDefaultBrowser'), setDefault: () => ipcRenderer.invoke('desktop:setDefaultBrowser') },
   openInChrome: (url) => ipcRenderer.invoke('desktop:openInChrome', url),
   setChords: (chords) => ipcRenderer.send('desktop:chords', chords),
   frameFocus: (inFrame) => ipcRenderer.send('desktop:frameFocus', inFrame === true),
