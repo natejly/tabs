@@ -106,7 +106,7 @@ export class Suggestions {
         if (m.startsWith('new:')) {
           const hasCard = this.list(botId).some((s) => s.kind === 'agent' && s.status !== 'dismissed' && lc((s.payload as { name: string }).name) === lc(m.slice(4)))
           if (!hasCard) throw new Error(`suggest failed because "${m}" has no agent suggestion with that name. Suggest the agent first (same turn), then the crew.`)
-        } else if (ctx.agents.get(m)?.kind !== 'bot') throw new Error(`suggest failed because "${m}" is not a Bot id. Use an existing Bot id or "new:<name>".`)
+        } else if (ctx.agents.get(m)?.kind !== 'bot' || ctx.agents.get(m)?.isMain) throw new Error(`suggest failed because "${m}" is not a Bot id a crew can have (the main Bot never joins one). Use an existing Bot id or "new:<name>".`)
       }
     } else if (p.kind === 'skill') {
       try {

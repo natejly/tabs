@@ -1,4 +1,4 @@
-import { wakeFailed } from './errors.js'
+import { wakeAt, wakeFailed } from './errors.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { type ChildProcess } from 'node:child_process'
@@ -21,6 +21,8 @@ export interface JobBind {
   boxAgentId?: string
   /** The Bot that owns a worker started in a scope (a run's `rt:<id>`) that may not outlive it: where a late result is reported. */
   homeAgentId?: string
+  /** Bot-to-Bot chain length of the starting turn (the finish wake carries it). */
+  chain?: number
   /** Poll this pid. Off for in-process work and for a pid that is not on this machine. */
   watchPid?: boolean
   /** See Task.quietEnd. */
@@ -291,7 +293,7 @@ export class Tasks {
       this.ctx.audit.log('wake_dropped', task.agentId, { task: task.id, title: task.title })
       return
     }
-    void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...(inheritSources?.length ? { inheritSources } : {}), ...(sub ? { hidden: true, plain: true } : {}) }).catch((e) => wakeFailed(this.ctx, task.agentId, `${sub ? 'Subagent' : 'Background job'} "${task.title}"`, e))
+    void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...wakeAt(this.ctx, task.agentId, task.sessionId), ...(task.chain ? { chain: task.chain } : {}), ...(inheritSources?.length ? { inheritSources } : {}), ...(sub ? { hidden: true, plain: true } : {}) }).catch((e) => wakeFailed(this.ctx, task.agentId, `${sub ? 'Subagent' : 'Background job'} "${task.title}"`, e))
   }
 
   private async probeBox(t: Task): Promise<ReturnType<typeof parseBoxProbe>> {

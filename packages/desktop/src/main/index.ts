@@ -281,6 +281,13 @@ if (!e2e && !app.requestSingleInstanceLock()) {
       Menu.setApplicationMenu(menu)
     }
     // Edit > Paste as Text (⌘⇧V): plain-text paste into the focused field (the role acts on whichever window has focus).
+    // Edit > Find (Chrome's): the front Browser tab's find bar; accelerators are display only (the tab and the chord table own the keys).
+    if (menu && appendToMenu(menu.items, 'editMenu', () => new MenuItem({ label: 'Find', submenu: [
+      { label: 'Find…', accelerator: 'CmdOrCtrl+F', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'find') },
+      { label: 'Find Next', accelerator: 'CmdOrCtrl+G', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'find-next') },
+      { label: 'Find Previous', accelerator: 'CmdOrCtrl+Shift+G', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'find-prev') },
+      { label: 'Use Selection for Find', accelerator: 'CmdOrCtrl+E', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'find-sel') },
+    ] }))) Menu.setApplicationMenu(menu)
     if (menu && appendToMenu(menu.items, 'editMenu', () => new MenuItem({ label: 'Paste as Text', role: 'pasteAndMatchStyle', accelerator: 'CmdOrCtrl+Shift+V' }))) Menu.setApplicationMenu(menu)
     // Help > Reveal logs: where server.log and the desktop log live, for bug reports.
     const help = menu?.items.find((i) => i.role === 'help')?.submenu
