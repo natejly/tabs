@@ -16,6 +16,9 @@
 /* Dark: the Stage is one step lighter than the chat panel, so its active tab reads against the rail; cards inside keep their step above it. */
 :root:not([data-theme='light']) .stage { --bg: var(--stage-bg); --surface: var(--stage-surface, #282828); --surface-2: var(--stage-surface-2, #2e2e2e); --surface-hover: var(--stage-surface-hover, #323232); }
 .chat-stage[data-narrow] .stage { flex: 1; }
+/* A narrow window's Split (⌘I): no room side by side, so the chat comes over the Stage as a drawer on its own side (Esc, ⌘U or ⌘O put it away). */
+.chat-stage[data-narrow] .cs-chat.over { position: absolute; z-index: 7; top: 0; bottom: 0; left: 0; width: min(440px, calc(100% - var(--s-12))); background: var(--bg); border-right: 1px solid var(--border); box-shadow: var(--overlay-shadow); }
+.chat-stage[data-narrow][data-side='left'] .cs-chat.over { left: auto; right: 0; border-right: 0; border-left: 1px solid var(--border); }
 /* Hidden Stage: still full size and in the layout box of its slot, only invisible, so a kept page keeps painting (display:none would stop it). */
 .stage.off { position: absolute; top: 0; right: 0; bottom: 0; visibility: hidden; pointer-events: none; }
 .stage-body { flex: 1; min-height: 0; position: relative; }

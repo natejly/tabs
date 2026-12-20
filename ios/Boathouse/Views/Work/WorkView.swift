@@ -159,50 +159,98 @@ private struct MissionRowView: View {
     }
 }
 
-/// Watch one session and send follow-ups.
+/// Watch one session: transcript with tool rows, the per-call approval card, and a composer (P05a).
+/// Polls the event log (GET .../events?after=) and the waiting card; the Mac stays the owner of the session.
 struct CodeSessionView: View {
     @Environment(AppState.self) private var state
     let id: String
     var onChange: () -> Void = {}
     @State private var row: CodeSessionRow?
+    @State private var events: [CodeEvent] = []
+    @State private var approval: ApprovalBody?
     @State private var text = ""
     @State private var busy = false
+    @State private var queuedNote = false
 
     var body: some View {
-        List {
-            if let s = row {
-                Section {
-                    LabeledContent("Status", value: s.stateLabel)
-                    let w = nameOr(s.machineLabel, state.machineName(s.machineId))
-                    if !w.isEmpty { LabeledContent("Running on", value: w) }
-                    if let b = s.branch { LabeledContent("Branch", value: b) }
-                    if let step = s.step { Text(step).font(.footnote).foregroundStyle(Theme.text2) }
-                    Button { state.terminals = ScreenRoute(id: s.agentId) } label: { Label("Open terminal", systemImage: "terminal") }
-                }
-                Section("Follow-up") {
-                    TextField(s.canSend ? "Tell it what to do next" : "Session is not running", text: $text, axis: .vertical).lineLimit(1...5)
-                    Button("Send") { send() }.disabled(busy || !s.canSend || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.canWrite)
-                }
-                if s.isActive {
-                    Section {
-                        Button("Interrupt (keep session)") { run { try await $0.codeInterrupt(id) } }
-                        Button("Stop session", role: .destructive) { run { try await $0.codeStop(id) } }
-                    }
-                }
-            } else { ProgressView().frame(maxWidth: .infinity) }
+        VStack(spacing: 0) {
+            if let s = row { header(s) }
+            transcript
+            if let a = approval, a.status == .pending, let s = row { ApprovalCardView(approval: a, agentId: s.agentId).padding(.horizontal, 12).padding(.bottom, 8) }
+            composer
         }
-        .parityChrome(row?.title ?? "Session")
-        .task { while !Task.isCancelled { await load(); try? await Task.sleep(for: .seconds(4)) } }
+        .background(Theme.bg).navigationTitle(row?.title ?? "Session").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let s = row {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button { state.terminals = ScreenRoute(id: s.agentId) } label: { Label("Open terminal", systemImage: "terminal") }
+                        if s.isActive {
+                            Button("Interrupt (keep session)") { run { try await $0.codeInterrupt(id) } }
+                            Button("Stop session", role: .destructive) { run { try await $0.codeStop(id) } }
+                        }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                }
+            }
+        }
+        .task { while !Task.isCancelled { await load(); try? await Task.sleep(for: .seconds(2)) } }
     }
 
-    private func load() async { if let l = try? await state.api?.codeSessions() { row = l.first { $0.id == id } } }
+    private func header(_ s: CodeSessionRow) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(s.stateLabel).font(.footnote.weight(.semibold)).foregroundStyle(s.state == "waiting" ? Theme.warn : s.state == "failed" ? Theme.bad : Theme.text2)
+                let w = nameOr(s.machineLabel, state.machineName(s.machineId))
+                if !w.isEmpty { Text(w).font(.footnote).foregroundStyle(Theme.text3) }
+                if let b = s.branch { Text(b).font(.footnote.monospaced()).foregroundStyle(Theme.text3).lineLimit(1) }
+                Spacer()
+                if let m = s.model { Text(m).font(.caption2.weight(.medium)).padding(.horizontal, 8).padding(.vertical, 3).background(Theme.surface2, in: Capsule()).foregroundStyle(Theme.text2) } // read-only: switching the model is the Mac's
+            }
+            if let step = s.step, s.state == "running" { Text(step).font(.footnote).foregroundStyle(Theme.text2).lineLimit(1) }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var transcript: some View {
+        let rows = CodeTranscript.rows(events)
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if rows.isEmpty { Text(row == nil ? "" : "Nothing yet.").font(.footnote).foregroundStyle(Theme.text3).frame(maxWidth: .infinity).padding(.top, 40) }
+                    ForEach(rows) { CodeRowView(row: $0).id($0.id) }
+                }.padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            .onChange(of: rows.last?.id) { _, last in if let last { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last, anchor: .bottom) } } }
+        }
+    }
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if queuedNote { Text("Queued: it goes in when the current step ends.").font(.caption).foregroundStyle(Theme.text3) }
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(row?.canSend == true ? "Tell it what to do next" : "Session is not running", text: $text, axis: .vertical).lineLimit(1...5)
+                    .padding(.horizontal, 12).padding(.vertical, 8).background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+                Button { send() } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 30)) }
+                    .disabled(busy || row?.canSend != true || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.canWrite)
+                    .accessibilityLabel("Send")
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+
+    private func load() async {
+        guard let api = state.api else { return }
+        if let l = try? await api.codeSessions() { row = l.first { $0.id == id } }
+        if let page = try? await api.codeEvents(id, after: events.last?.seq ?? 0), !page.isEmpty { events = CodeTranscript.merge(events, page) }
+        approval = row?.state == "waiting" ? ((try? await api.codeApproval(id)) ?? nil) : nil
+    }
 
     private func send() {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         busy = true
         Task {
             defer { busy = false }
-            do { try await state.api?.codeSend(id, text: t); text = ""; Haptics.nudge(); await load() } catch { state.fail(error, doing: "message coding sessions") }
+            do { queuedNote = try await state.api?.codeSendQueued(id, text: t) ?? false; text = ""; Haptics.nudge(); await load() } catch { state.fail(error, doing: "message coding sessions") }
         }
     }
 

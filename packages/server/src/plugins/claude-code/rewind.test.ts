@@ -85,5 +85,6 @@ test('resume options carry resumeSessionAt only when a rewind set it; codex rewi
 test('the owner reads a plain rewind note, not the worker brief', () => {
   assert.equal(ownerNote(3, 2, 0, true), 'Rewound to turn 3 · restored 2 files. A backup of the files was saved.')
   assert.equal(ownerNote(1, 1, 2, false), 'Rewound to turn 1 · restored 1 file, removed 2 files · the conversation was not cut. A backup of the files was saved.')
+  assert.equal(ownerNote(2, 0, 0, true, true), 'Went back to turn 2 · the files were kept.')
   assert.doesNotMatch(ownerNote(1, 1, 1, true), /[\[\]{}"]/)
 })

@@ -171,7 +171,11 @@ async function landing(ctx: Ctx, s: B.Session, targetId: string, action: string,
   const landed = t?.url ? siteOf(t.url) : undefined
   const quiet = i._allowed === true || i._granted === true
   const grantOnly = i._granted === true && i._allowed !== true
-  const blank = async (why: string) => { await B.go(s, targetId, 'about:blank').catch(() => undefined); return why }
+  // The owner's own tab is never blanked (that destroys their page): the Bot's navigation is undone with the tab's history and the page is reported as not read.
+  const blank = async (why: string) => {
+    if (t?.owner) { await B.evalIn(s, targetId, 'history.back()').catch(() => undefined); return why.replace('so the tab was blanked and its content was not read', "so the owner's tab was sent back one page and its content was not read") }
+    await B.go(s, targetId, 'about:blank').catch(() => undefined); return why
+  }
   if (grantOnly && NAVIGATES.has(action) && t?.url && grantHost(t.url) !== i._host) return blank(`The page moved to ${landed ?? 'a page that is not a website'}, which is not the site approved for this task, so the tab was blanked and its content was not read. Navigate there directly if the owner wants it (that asks).`)
   const asked = siteOf(String(i.url ?? ''))
   const moved = CLICKLIKE.has(action) ? quiet && !grantOnly : quiet ? bare(landed) !== bare(asked) : !asked || (!!landed && registrableDomain(landed) !== registrableDomain(asked))
@@ -436,11 +440,16 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
             try { emitNotice(c.ctx, c.t.tAgentId ?? c.t.agent.id, c.t.tSessionId ?? c.t.agent.currentSessionId, `${c.t.agent.name ?? 'The Bot'} had ${B.MAX_TABS} pages open and closed the oldest${what ? ` (${what})` : ''} to open another.`) } catch { /* info only */ }
           }
           const r = await s.cdp.send('Target.createTarget', { url: 'about:blank' }) as { targetId: string }
+          const prev = s.current
           if (!B.keeping()) s.current = r.targetId; s.snap = undefined
           if (typeof _url === 'string') {
+            // A tab that failed to load or was blanked is closed again: the caller only learns a tab id from a first line that says one, so an unnamed tab would stay open and count against the cap for the whole session.
+            const drop = async (why: string) => { await s.cdp.send('Target.closeTarget', { targetId: r.targetId }).catch(() => undefined); release(ctx, r.targetId); s.sids.delete(r.targetId); if (!B.keeping() && s.current === r.targetId) s.current = prev; return `${closed}${why}` }
             const err = await B.go(s, r.targetId, _url)
-            if (err) return `${closed}The page could not be loaded (${err}). Private, local and cloud-metadata addresses are refused.`
-            return closed + ((await landing(ctx, s, r.targetId, act, meta)) ?? `tabId ${r.targetId}\n${await pageSummary(ctx, s, r.targetId, site, B.NAV_TEXT)}`)
+            if (err) return drop(`The page could not be loaded (${err}). Private, local and cloud-metadata addresses are refused.`)
+            const blocked = await landing(ctx, s, r.targetId, act, meta)
+            if (blocked) return drop(blocked)
+            return closed + `tabId ${r.targetId}\n${await pageSummary(ctx, s, r.targetId, site, B.NAV_TEXT)}`
           }
           return `${closed}Opened tabId ${r.targetId}.`
         }

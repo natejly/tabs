@@ -3,6 +3,8 @@ import { errMsg, HttpError } from '../../util.js'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
 import { checkUrl, closeAll, closeSession, diffTools, hashTools, liveIds, manifestFor, peek, peekStdio, pluginId, sealToken, servers, session, shown, slug, where, type McpServer } from './servers.js'
+import { appRoutes } from './approutes.js'
+import { finishSignIn, parked, parkSignIn, signOut, startSignIn, wantsSignIn } from './oauth.js'
 import { commandLine, idleFor, parseStdio, readLog, removeScratch, resetSup, stdioLimits, stdioStatus, type StdioConfig } from './stdio.js'
 
 const name = (v: unknown): string => {
@@ -39,8 +41,10 @@ const mcp: PluginManifest = {
   hidden: true,
   suggestable: false,
   defaultEnabled: false,
-  collections: ['mcp_servers'],
+  collections: ['mcp_servers', 'mcp_apps'],
+  capabilities: ['gate'], // a view's tool call asks the owner like a model call
   routes(app, ctx) {
+    appRoutes(app, ctx)
     // Owner-only detail for the Apps page: never includes the token.
     app.get('/api/apps/mcp/servers/:id', (c) => {
       const r = servers(ctx).get(c.req.param('id'))
@@ -67,6 +71,16 @@ const mcp: PluginManifest = {
       ctx.audit.log('mcp_restarted', undefined, { id: r.id })
       return c.json({ status: stdioStatus(ctx, r.id), ...(error ? { error } : {}) })
     })
+    // Sign out: revoke at the server and drop the tokens; the entry stays and waits for a new sign-in.
+    app.post('/api/apps/mcp/servers/:id/signout', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const r = servers(ctx).get(c.req.param('id'))
+      if (!r?.oauth) throw new HttpError(404, 'No such signed-in MCP server')
+      await closeSession(ctx, r.id)
+      await signOut(ctx, r)
+      ctx.audit.log('mcp_oauth_signout', undefined, { id: r.id, issuer: r.oauth.issuer })
+      return c.json({ ok: true })
+    })
     app.get('/api/apps/mcp/servers/:id/log', (c) => {
       const no = denyNonOwner(c); if (no) return no
       const r = servers(ctx).get(c.req.param('id'))
@@ -80,18 +94,27 @@ const mcp: PluginManifest = {
     const n = name(input.name)
     const url = checkUrl(input.url).toString()
     const tok = token(input.token)
+    // OAuth: the owner's Sign in click runs start (browser page) then finish (code back); the tokens wait under a ticket until the tools are approved
+    if (input.step === 'start') return { step: 'start', url: await startSignIn(ctx, { serverUrl: url, redirectUri: input.redirectUri, clientId: token(input.clientId), clientSecret: token(input.clientSecret) }) }
+    let ticket = typeof input.ticket === 'string' ? input.ticket : undefined
+    if (input.step === 'finish') ticket = parkSignIn(ctx, await finishSignIn(ctx, input))
+    const signed = ticket ? parked(ctx, ticket, url, input.step === 'approve') : undefined
     let tools
     const skipped: string[] = []
-    try { tools = await peek(url, tok, skipped) } catch (e) { throw new HttpError(400, `Could not connect: ${e instanceof Error ? e.message : String(e)}`) }
+    try { tools = await peek(url, signed?.access ?? tok, skipped) } catch (e) {
+      if (!tok && !signed && (await wantsSignIn(url))) return { step: 'signin', name: n, url }
+      throw new HttpError(400, `Could not connect: ${e instanceof Error ? e.message : String(e)}`)
+    }
     const hash = hashTools(tools)
-    if (input.step !== 'approve') return { step: 'review', name: n, url, ...(skipped.length ? { skipped } : {}), tools: tools.map((t) => ({ name: t.name, description: t.description })), hash }
+    if (input.step !== 'approve') return { step: 'review', name: n, url, ...(ticket ? { ticket } : {}), ...(skipped.length ? { skipped } : {}), tools: tools.map((t) => ({ name: t.name, description: t.description })), hash }
     // approve: only what the owner reviewed gets stored
     if (hash !== input.hash) throw new HttpError(400, 'The server changed its tools while you were reviewing: connect again.')
     const id = freeId(ctx, n)
-    const rec: McpServer = { id, name: n, url, ...(tok ? { token: sealToken(ctx, tok) } : {}), hash, tools, ...(skipped.length ? { skipped } : {}), lastConnectedAt: Date.now() }
+    const rec: McpServer = { id, name: n, url, ...(tok ? { token: sealToken(ctx, tok) } : {}), ...(signed ? { oauth: signed.oauth } : {}), hash, tools, ...(skipped.length ? { skipped } : {}), lastConnectedAt: Date.now() }
     servers(ctx).put(rec)
     ctx.plugins.register(manifestFor(ctx, rec))
     ctx.audit.log('mcp_added', undefined, { id, url: shown(url), tools: tools.map((t) => t.name), hash })
+    if (signed) ctx.audit.log('mcp_oauth_grant', undefined, { id, issuer: signed.oauth.issuer, scope: signed.oauth.scope, resource: signed.oauth.resource })
     return { step: 'done', id }
   },
   // Rebuild one runtime manifest per stored server (recover() runs this before HTTP serves).
