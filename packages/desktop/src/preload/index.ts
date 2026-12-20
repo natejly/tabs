@@ -51,6 +51,7 @@ const api: DesktopApi = {
   machineId: () => ipcRenderer.invoke('desktop:machineId'),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
   openInChrome: (url) => ipcRenderer.invoke('desktop:openInChrome', url),
+  setChords: (chords) => ipcRenderer.send('desktop:chords', chords),
   frameFocus: (inFrame) => ipcRenderer.send('desktop:frameFocus', inFrame === true),
   htmlPage: {
     open: (src) => ipcRenderer.invoke('htmlpage:open', src),

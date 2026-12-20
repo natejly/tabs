@@ -2214,6 +2214,8 @@ export interface DesktopApi {
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
   /** Focus moved into or out of an <iframe> of this window (canvas, html preview): main then forwards the app's shortcuts a frame would swallow (main/appKeys.ts). */
+  /** The effective keybindings (id -> chord): main forwards these from pages and shows them in the menu. */
+  setChords?(chords: Record<string, string>): void
   frameFocus?(inFrame: boolean): void
   /** Open a doc/canvas/file in its own window (one per item; focuses it if open). Desktop only. */
   popOut?(item: PopOutItem): Promise<void>
