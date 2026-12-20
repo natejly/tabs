@@ -237,6 +237,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.auto-pull', 'Keep checkouts up to date', 'connections', { g: 'detail', cond: true, kw: ['pull', 'fast-forward', 'fetch', 'behind', 'sync', 'git', 'coding'] }),
   e('coding.commit-style', 'Commit and PR wording', 'connections', { g: 'detail', cond: true, kw: ['commit', 'message', 'pull request', 'conventional', 'template', 'writer', 'git', 'coding'] }),
   e('coding.notify', 'Notify me about coding sessions', 'connections', { g: 'detail', cond: true, kw: ['notification', 'alert', 'banner', 'push', 'phone', 'needs me', 'finished', 'failed', 'merged', 'coding'] }),
+  e('coding.notify-how', 'How to tell me about coding sessions', 'connections', { g: 'detail', cond: true, kw: ['sound only', 'banner', 'notification sound', 'alert', 'coding'] }),
+  e('coding.notify-toast', 'Toast instead of a banner while Tabs is in front', 'connections', { g: 'detail', cond: true, kw: ['in-app', 'toast', 'banner', 'focus', 'coding'] }),
+  e('coding.row-layout', 'Session rows', 'connections', { g: 'detail', cond: true, kw: ['sidebar', 'row', 'layout', 'branch', 'pull request', 'provider', 'project', 'coding'] }),
   e('coding.report-to', 'When a coding session you started finishes', 'connections', { g: 'detail', cond: true, kw: ['report', 'tell the bot', 'finished', 'chat', 'notice', 'coding'] }),
   e('coding.global-setup', 'Use my global Claude Code setup', 'connections', { g: 'detail', cond: true, kw: ['claude', 'mcp', 'hooks', 'plugins', 'claude.md', 'user settings', 'serena', 'coding'] }),
 ]
