@@ -148,6 +148,7 @@ const api: DesktopApi = {
     suggest: (t) => ipcRenderer.invoke('chromeOwner:suggest', t),
     clearHistory: () => ipcRenderer.invoke('chromeOwner:clearHistory'),
   },
+  omnibox: { suggest: (engine, q) => ipcRenderer.invoke('omnibox:suggest', engine, q), clipboardText: () => ipcRenderer.invoke('omnibox:clipboardText') },
   openWidgetUrl: (url) => ipcRenderer.invoke('desktop:openWidgetUrl', url),
   saveDelivered: (key, name, data) => ipcRenderer.invoke('desktop:saveDelivered', key, name, data),
   exportDoc: (name, format, payload, assets) => ipcRenderer.invoke('desktop:exportDoc', name, format, payload, assets),
@@ -203,6 +204,14 @@ const api: DesktopApi = {
     },
   },
   pluginsRefresh: () => ipcRenderer.invoke('plugins:refresh'),
+  snapShot: {
+    getSettings: () => ipcRenderer.invoke('snapShot:getSettings'),
+    setSettings: (patch) => ipcRenderer.invoke('snapShot:setSettings', patch),
+    capture: () => ipcRenderer.invoke('snapShot:capture'),
+    permissions: () => ipcRenderer.invoke('snapShot:permissions'),
+    onCapture: (cb) => sub('snapShot:captured', cb),
+    onError: (cb) => sub('snapShot:error', cb),
+  },
   shortcuts: {
     getQuick: () => ipcRenderer.invoke('shortcuts:getQuick'),
     setQuick: (accel) => ipcRenderer.invoke('shortcuts:setQuick', accel),
