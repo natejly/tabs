@@ -25,4 +25,33 @@ const NeedCard: FC<WidgetProps> = ({ data, state, note, act }) => {
     </Card>
   )
 }
-export const renderers: Record<string, FC<WidgetProps>> = { 'missions.need': NeedCard }
+
+interface AskData { title: string; text: string; options: string[]; details?: Record<string, string>; reasonFor?: string[]; kind?: string; expiresAt: number }
+
+/** The chat card for `missions.ask`: a step's multiple-choice question, with a reason box for choices that need one and a Withdraw button. */
+const AskCard: FC<WidgetProps> = ({ data, state, note, act }) => {
+  const d = data as AskData
+  const [pick, setPick] = useState<string | null>(null)
+  const [why, setWhy] = useState('')
+  if (state !== 'active') return <Card><Row><strong className="wg-title truncate">{d.title}</strong></Row><Done note={note} /></Card>
+  const needs = pick !== null && !!d.reasonFor?.includes(pick)
+  return (
+    <Card>
+      <Row><strong className="wg-title truncate">{d.title}</strong><Chip tone="warn">{d.kind || 'Question'}</Chip></Row>
+      <Meta>{d.text}</Meta>
+      <Meta>{`Answer by ${new Date(d.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, or the step goes on with its own judgement.`}</Meta>
+      <Actions>
+        {d.options.map((o) => <Button key={o} type="button" size="sm" variant={pick === o ? 'primary' : undefined} title={d.details?.[o]} onClick={() => (d.reasonFor?.includes(o) ? setPick(o) : void act('answer', { choice: o }))}>{o}</Button>)}
+      </Actions>
+      {Object.keys(d.details ?? {}).length > 0 && <ul className="list">{d.options.filter((o) => d.details?.[o]).map((o) => <li key={o}><Meta>{o}: {d.details![o]}</Meta></li>)}</ul>}
+      {needs && (
+        <>
+          <textarea className="input" rows={2} maxLength={500} aria-label="Why this choice" value={why} onChange={(e) => setWhy(e.target.value)} />
+          <Actions><Button type="button" size="sm" variant="primary" disabled={!why.trim()} onClick={() => void act('answer', { choice: pick!, reason: why.trim() })}>Send answer</Button></Actions>
+        </>
+      )}
+      <Actions><ActionButton label="Withdraw" onClick={() => void act('withdraw')} /></Actions>
+    </Card>
+  )
+}
+export const renderers: Record<string, FC<WidgetProps>> = { 'missions.need': NeedCard, 'missions.ask': AskCard }
