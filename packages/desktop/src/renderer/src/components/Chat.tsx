@@ -1,4 +1,5 @@
 import type { Agent, AgentStatus, Entry, PlanItem } from '@boathouse/protocol'
+import { finishedBlocks } from '../lib/composerPrefs'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
@@ -338,7 +339,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const showTools = settings.showBotToolCalls !== false
   const ordered = useMemo(() => chatOrder(shownEntries), [shownEntries])
   const leaving = useLeavingCards(ordered, devMode, chatKey(agentId, sessionId)) // a card just answered collapses out before it leaves the feed
-  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(ordered.filter((e) => (visibleEntry(e, devMode, showTools) || leaving.has(e.entryId)) && !announcedByDock(e, dock)))), [ordered, devMode, showTools, dock, leaving])
+  const failuresOnly = settings.toolCallFilter === 'failures', paragraphs = settings.responseStreaming === 'paragraph' && !devMode
+  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(ordered.filter((e) => (visibleEntry(e, devMode, showTools, failuresOnly, paragraphs) || leaving.has(e.entryId)) && !announcedByDock(e, dock)).map((e) => e.body.kind === 'assistant_text' && e.body.streaming && paragraphs ? { ...e, body: { ...e.body, text: finishedBlocks(e.body.text) } } : e))), [ordered, devMode, showTools, failuresOnly, paragraphs, dock, leaving])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const qStart = items.findIndex((it) => 'entry' in it && isQueuedEntry(it.entry)) // chatOrder put held messages last: they render below the live tail
   const qAt = qStart < 0 ? items.length : qStart
