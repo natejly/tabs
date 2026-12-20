@@ -15,6 +15,7 @@ import { admit, detail, fresh, safe, slide, table, untrusted, UNTRUSTED_NOTE, wa
 import { engineView, engineViews } from './ownerstart.js'
 import { targetFor } from './perms.js'
 import { closeIdle, create, liveRec, note, resume, save, steer, stop, stripForged } from './runner.js'
+import { scheduleCall } from './schedtools.js'
 import { saveWith } from './save.js'
 import { outputBrief, outputLine, parseSchema } from './typedoutput.js'
 import { waitingWord } from './notice.js'
@@ -25,16 +26,18 @@ import { repoOf, sessions, type Rec } from './store.js'
  * so every engine wired to it gets them. A child is a session of the same home Bot, repo and participants, never broader than its parent (mode, taint, source), one level deep.
  * Approval of the call itself is the session's existing permission pipeline (prompts.ask); the handler below never trusts it for the limits, the lineage or the engine's own ask rule.
  */
-export const ORCH = ['list_engines', 'delegate_task', 'task_status', 'task_send', 'task_cancel'] as const
+export const ORCH = ['list_engines', 'delegate_task', 'task_status', 'task_send', 'task_cancel', 'schedule_task', 'list_scheduled_tasks', 'delete_scheduled_task', 'run_scheduled_task_now'] as const
 type Name = (typeof ORCH)[number]
 /** Reads: allowed without a card while this session's own host is up (browsermcp.isOrchRead). The rest go through the session's own mode. */
-export const ORCH_READS: readonly string[] = ['list_engines', 'task_status']
+export const ORCH_READS: readonly string[] = ['list_engines', 'task_status', 'list_scheduled_tasks']
 /** Test seam: live children per parent, calls per session per minute, and helpers ever started per parent. */
 export const LIMIT = { children: 4, perMin: 30, total: 16 }
 const BRIEF_MAX = 20_000, WAKE_MAX = 16 * 1024
 const S = (description: string) => ({ type: 'string', description })
 
-export const orchTools = (): McpTool[] => [
+/** The schedule tools are listed only while the owner's agentSchedules switch is on (and still refuse in scheduleCall if it flips off). */
+export const orchTools = (ctx?: Ctx): McpTool[] => allTools().filter((t) => !t.name.includes('scheduled_task') && t.name !== 'schedule_task' || ctx?.settings.get().agentSchedules === true)
+const allTools = (): McpTool[] => [
   { name: 'list_engines', description: 'The coding engines that are ready right now, their models and effort levels, and the limits on delegate_task. Read-only. Call it before choosing an engine or model.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   {
     name: 'delegate_task',
@@ -47,6 +50,14 @@ export const orchTools = (): McpTool[] => [
     inputSchema: { type: 'object', additionalProperties: false, properties: { task: S('Helper id (optional)'), wait: { type: 'string', enum: ['any', 'all'] }, timeoutSec: { type: 'number' } } },
   },
   { name: 'task_send', description: 'Send a message to a helper you started. It never interrupts: a busy helper gets it as its next turn, a finished one is resumed with it.', inputSchema: { type: 'object', required: ['task', 'message'], additionalProperties: false, properties: { task: S('Helper id'), message: S('The message') } } },
+  {
+    name: 'schedule_task',
+    description: "Create or update a scheduled task: a prompt that runs later in a coding session of this project, on a cron schedule (5 fields, at most every 15 minutes) or once at a time. `destination`: 'new' = a new session each run, 'bound' (default) = keep sending to THIS session, 'fresh' = this session, forgetting its conversation before each run. `sendMode`: 'queue' (default) waits for a running turn, 'steer' goes into it. Pass `id` to change one you made; enabled=false pauses it. Write a self-contained prompt. Needs the owner's Settings switch for agent schedules. Returns the id and the next run.",
+    inputSchema: { type: 'object', required: ['name'], additionalProperties: false, properties: { id: S('Scheduled task id (update)'), name: S('Short name'), prompt: S('What to do each run'), cron: S('Cron expression, e.g. "0 9 * * 1-5"'), onceAt: S('ISO time for a one-time run'), destination: { type: 'string', enum: ['new', 'bound', 'fresh'] }, sendMode: { type: 'string', enum: ['queue', 'steer'] }, enabled: { type: 'boolean' } } },
+  },
+  { name: 'list_scheduled_tasks', description: 'The scheduled tasks this session made (id, schedule, destination, next run, last result). Read-only.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'delete_scheduled_task', description: 'Delete a scheduled task this session made.', inputSchema: { type: 'object', required: ['id'], additionalProperties: false, properties: { id: S('Scheduled task id') } } },
+  { name: 'run_scheduled_task_now', description: 'Run a scheduled task this session made right now, outside its schedule.', inputSchema: { type: 'object', required: ['id'], additionalProperties: false, properties: { id: S('Scheduled task id') } } },
   { name: 'task_cancel', description: 'Stop a helper you started. Its worktree and commits stay.', inputSchema: { type: 'object', required: ['task'], additionalProperties: false, properties: { task: S('Helper id') } } },
 ]
 
@@ -189,6 +200,7 @@ async function run(ctx: Ctx, parent: Rec, name: Name, args: Record<string, unkno
       await steer(ctx, c.id, text, 'next', undefined, undefined, by)
       return waitingWord(ctx, c) ?? `Queued for "${c.title}": it goes out as its next turn.`
     }
+    case 'schedule_task': case 'list_scheduled_tasks': case 'delete_scheduled_task': case 'run_scheduled_task_now': return scheduleCall(ctx, parent, name, args)
     case 'task_cancel': {
       const c = v.pick(args.task)
       touched.id = c.id
