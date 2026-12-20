@@ -7,6 +7,7 @@ import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
 import { Banner, Field, Spinner, Button } from '../../ui'
 import { useCodeConfig } from '../coding/hooks'
 import { keepWorktree } from './WorktreeSettings'
+import { ForgeStatus } from './ForgeStatus'
 import { EnvPicker } from './EnvPicker'
 import { useFolderPicker } from './FolderBrowser'
 import { useCodeMachines } from './useCodeMachines'
@@ -61,6 +62,7 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
         {draft.repos.map((r) => <RepoCard key={r.id} r={r} saved={saved} patch={(p) => patch(r.id, p)} remove={() => { setOk(false); setDraft({ ...draft, repos: draft.repos.filter((x) => x.id !== r.id) }) }} />)}
         <div><Button type="button" onClick={() => { setOk(false); setDraft({ ...draft, repos: [...draft.repos, newRepo()] }) }} size="sm">Add repo</Button></div>
       </section>
+      <ForgeStatus />
       <section className="stack gap-3">
         <h3 className="code-group">Session</h3>
         <Field label="Sign in with">
