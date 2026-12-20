@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./dataroot": "./src/dataroot.ts",
+    "./joinlink": "./src/joinlink.ts",
     "./loginpath": "./src/loginpath.ts",
     "./redact": "./src/redact.ts",
     "./chromecrypto": "./src/chromecrypto.ts"

@@ -1,0 +1,21 @@
+#!/bin/sh
+# boathouse-daemon: pair this computer with Boathouse servers and run its daemon. Works from any directory and needs only Node 22:
+# no pnpm and no Corepack (whose version prompts got in the way). `boathouse-daemon install-cli` links it into ~/.local/bin.
+set -e
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+repo=$(cd "$(dirname "$self")/.." && pwd)
+cli="$repo/packages/daemon/src/cli.ts"
+loader="$repo/packages/daemon/node_modules/tsx/dist/loader.mjs"
+if ! command -v node >/dev/null 2>&1; then
+  echo "boathouse-daemon: Node 22 is needed and 'node' is not on PATH (https://nodejs.org, or: nvm install 22)." >&2
+  exit 1
+fi
+if [ ! -f "$loader" ]; then
+  echo "boathouse-daemon: this checkout's dependencies are not installed. Run once: cd \"$repo\" && pnpm install" >&2
+  exit 1
+fi
+exec node --import "$loader" "$cli" "$@"
