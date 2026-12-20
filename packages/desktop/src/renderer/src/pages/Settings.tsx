@@ -13,6 +13,7 @@ import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
 import { ErrorBanner, Sec, type Save, type SettingsBlock } from './common'
 import { SettingRow } from './settingRow'
+import { HiddenSkills } from '../components/HiddenSkills'
 import { LimitsPage, LocalModels, ModelDefaults, ModelEngines, ModelsAdvanced, ProvidersSec, BackendsSection } from './SettingsAdvanced'
 import { CapabilityEngines, EnginesPage } from './SettingsEngines'
 import { AppViewBlock } from '../components/apps/AppViewBlock'
@@ -266,6 +267,9 @@ function ChatSettings({ save }: { save: Save }) {
       </SettingRow>
       <SettingRow setting="chat.slash-skills" label="Skills in the slash menu" desc="Type / to see the Bot's installed skills next to the commands. Picking one writes a line asking the Bot to use it.">
         <Switch checked={settings.slashSkills !== false} label="Skills in the slash menu" onChange={(v) => void save({ slashSkills: v })} />
+      </SettingRow>
+      <SettingRow setting="chat.hidden-skills" label="Hidden skills" desc="Kept out of the $ and / menus, and hidden from Claude Code, Codex and your Bots. Remove a name to show the skill again.">
+        <HiddenSkills hidden={settings.disabledSkills ?? []} save={(next) => void save({ disabledSkills: next })} />
       </SettingRow>
       <SettingRow setting="chat.open-last-message" label="Open chats at your last message" desc="A chat opens with your last message at the top instead of at the newest reply.">
         <Switch checked={settings.openAtLastMessage === true} label="Open chats at your last message" onChange={(v) => void save({ openAtLastMessage: v })} />
