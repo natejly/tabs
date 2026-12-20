@@ -10,11 +10,11 @@ html.glass {
   --glass-overlay-a: calc(.80 + .125 * var(--glass-p, 80) / 100);
   --glass-accent: var(--glass-sys-accent, #0b6cdb);
   --glass-on-accent: var(--glass-sys-on-accent, #ffffff);
-  --gr-1: 6px;
+  --gr-1: var(--r-control);
   --gr-2: 8px;
-  --gr-3: 10px;
-  --gr-4: 14px;
-  --gr-5: 20px;
+  --gr-3: var(--r-card);
+  --gr-4: calc(var(--window-r) * 2 / 3); /* re-derived from the window corner (NM-008): 14 */
+  --gr-5: var(--window-r);
   --gr-bubble: 18px;
   --gr-full: 999px;
   --g-sidebar-w: 304px;
@@ -138,7 +138,7 @@ html.glass .g-capsule {
   box-shadow: 0 0 0 1px var(--glass-keyline);
 }
 html.glass .g-capsule:hover { background-color: var(--material-control-hover); }
-html.glass .g-capsule:focus-within { outline: 2px solid var(--info); outline-offset: 1px; }
+html.glass .g-capsule:focus-within { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; }
 html.glass .g-capsule input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), html.glass .g-capsule textarea { /* same :not() chain as styles.css so the field's own border and radius lose */
   background: transparent; border: 0; box-shadow: none; outline: 0; color: inherit; font: inherit; padding: 0; min-width: 0; min-height: 0; border-radius: 0; }
 html.glass .g-capsule ::placeholder { color: var(--text-3); }
@@ -157,7 +157,7 @@ html.glass .g-round.lg { width: var(--g-round-lg); height: var(--g-round-lg); }
 html.glass .g-round.bar { width: var(--g-round-bar); height: var(--g-round-bar); }
 html.glass .g-round.accent { background-color: var(--glass-accent); background-image: var(--glass-sheen); color: var(--glass-on-accent); }
 html.glass .g-round svg { width: 16px; height: 16px; }
-html.glass .g-round:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+html.glass .g-round:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
 
 /* bar: a full-width floating capsule (chat header, floating toolbars). No blur of its own: it sits on a .g-edge strip. */
 html.glass .g-bar {

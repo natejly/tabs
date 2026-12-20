@@ -82,6 +82,7 @@ export const HOSTS: Record<TokenKind, HostDef> = {
         t('GET', OR), t('GET', `${OR}/pulls`), t('POST', `${OR}/pulls`), t('GET', `${OR}/pulls/${N}`), t('PATCH', `${OR}/pulls/${N}`),
         t('GET', `${OR}/pulls/${N}/(?:files|comments|reviews|commits)`), t('POST', `${OR}/pulls/${N}/(?:comments|reviews|merge)`),
         t('GET', `${OR}/commits/[0-9a-fA-F]{7,64}/check-runs`),
+        t('PATCH', `${OR}/pulls/threads/[\\w.-]{1,100}`), // resolve or reopen a review thread
       ],
     },
   },

@@ -9,6 +9,7 @@ import { Avatar, Field, Spinner, Button, Checkbox } from '../../ui'
 import { AccountChip, useGoogleAccounts } from './accounts'
 import { signIn } from '../../components/apps/signIn'
 import { t } from '../../../../shared/i18n'
+import { SecretSourceInput } from '../secrets/SecretSourceInput'
 
 type Save = (fn: () => Promise<unknown>) => Promise<void>
 
@@ -135,7 +136,7 @@ function ClientSection({ info, onSaved }: { info: GoogleClientInfo | null; onSav
         <>
           {!info.configured && <p className="hint">{t('Tabs signs in with your own Google Cloud OAuth client. In Google Cloud console open APIs & Services → Credentials → Create credentials → OAuth client ID, choose application type Desktop app, then paste the ID and secret here.')}</p>}
           <Field label={t('Client ID')}>{(id) => <input id={id} className="input" value={clientId} placeholder={t('123-abc.apps.googleusercontent.com')} autoComplete="off" spellCheck={false} onChange={(e) => setClientId(e.target.value)} />}</Field>
-          <Field label={t('Client secret')}>{(id) => <input id={id} className="input" type="password" value={secret} autoComplete="off" onChange={(e) => setSecret(e.target.value)} />}</Field>
+          <Field label={t('Client secret')}>{(id) => <SecretSourceInput id={id} label={t('Client secret')} value={secret} onChange={setSecret} input={(p) => <input id={id} className="input" type="password" value={p.value} autoComplete="off" onChange={(e) => p.onChange(e.target.value)} />} />}</Field>
           <div className="row gap">
             <Button type="button" disabled={busy || googleClientError(clientId, secret) !== null} onClick={() => void run(() => api.setGoogleClient({ clientId: clientId.trim(), clientSecret: secret.trim() }))} variant="primary" size="sm">{t('Save')}</Button>
             {editing && <Button type="button" onClick={() => setEditing(false)} size="sm">{t('Cancel')}</Button>}
