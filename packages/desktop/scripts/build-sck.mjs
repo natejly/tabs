@@ -19,6 +19,7 @@ const compile = (name, bin) => {
 }
 compile('sck', 'boathouse-sck')
 compile('render', 'boathouse-render')
+compile('snap', 'boathouse-snap')
 
 // Computer Use helper: its own app so Accessibility / Screen Recording are granted to it, not to Boathouse. Bundles agent-desktop (arm64 only).
 const cuaApp = join(dest, 'Boathouse Computer Use.app')
