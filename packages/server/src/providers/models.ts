@@ -124,7 +124,7 @@ export function priceOf(model: string): Price | undefined {
 }
 const tablePrice = (model: string): Price | undefined => {
   const { provider, id } = splitModel(model)
-  if (provider === 'anthropic') return ANTHROPIC.find(([re]) => re.test(id))?.[1]
+  if (provider === 'anthropic' || provider === 'claude-cli') return ANTHROPIC.find(([re]) => re.test(id))?.[1]
   if (provider === 'openai') { const m = openAiModel(id); return m ? O(m.in, m.out, m.cr) : AUX[id] }
   if (provider === 'fireworks') return FIREWORKS[fwShort(id)]
   return undefined
