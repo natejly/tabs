@@ -54,8 +54,23 @@ export const OUTSIDE_CLIENT_LABELS: Record<OutsideClient, string> = { claude: 'C
 export const OUTSIDE_START_MODES = ['off', 'ask', 'auto'] as const
 export type OutsideStart = (typeof OUTSIDE_START_MODES)[number]
 export const OUTSIDE_START_LABELS: Record<OutsideStart, string> = { off: 'Not allowed', ask: 'Ask me each time', auto: 'Start without asking' }
-export interface OutsideScopes { /** Repo ids it may use, or every repo. */ repos: 'all' | string[]; start: OutsideStart; message: boolean; finish: boolean; stop: boolean }
+/** Per-area switches beyond start/message/finish/stop (all off when missing): organize (pin, tags, group, settle), configure (model, effort), transfer (move to the computer it runs on), routines (scheduled tasks). */
+export interface OutsideScopes { /** Repo ids it may use, or every repo. */ repos: 'all' | string[]; start: OutsideStart; message: boolean; finish: boolean; stop: boolean; organize?: boolean; configure?: boolean; transfer?: boolean; routines?: boolean }
 export const OUTSIDE_DEFAULT_SCOPES: OutsideScopes = { repos: 'all', start: 'ask', message: true, finish: false, stop: true }
+/** Access levels the setup wizard offers: read-only (watch only), ask (the default: each start asks), auto (starts without asking, may finish). The detailed switches stay editable. */
+export const OUTSIDE_LEVELS = ['readonly', 'ask', 'auto'] as const
+export type OutsideLevel = (typeof OUTSIDE_LEVELS)[number]
+export const OUTSIDE_LEVEL_LABELS: Record<OutsideLevel, string> = { readonly: 'Read only: watch sessions, nothing else', ask: 'Ask me: it may start sessions, and I approve each start', auto: 'Auto: it may start, message, finish and stop without asking' }
+export const outsideLevelScopes = (level: OutsideLevel, repos: OutsideScopes['repos'] = 'all'): OutsideScopes =>
+  level === 'readonly' ? { repos, start: 'off', message: false, finish: false, stop: false } : level === 'auto' ? { repos, start: 'auto', message: true, finish: true, stop: true } : { ...OUTSIDE_DEFAULT_SCOPES, repos }
+/** The level a set of scopes sits at, or 'custom' when it matches none. */
+export const outsideLevelOf = (s: OutsideScopes): OutsideLevel | 'custom' => {
+  if (s.organize || s.configure || s.transfer || s.routines) return 'custom'
+  const same = (l: OutsideLevel) => { const t = outsideLevelScopes(l, s.repos); return t.start === s.start && t.message === s.message && t.finish === s.finish && t.stop === s.stop }
+  return OUTSIDE_LEVELS.find(same) ?? 'custom'
+}
+/** A one-time code the owner mints (Settings): the outside agent exchanges it at POST /mcp/pair for its own token, so no token is ever copied by hand. */
+export interface OutsidePairCode { code: string; expiresAt: number; url: string }
 export interface OutsideActivity { at: number; tool: string; ok: boolean; note: string; sessionId?: string }
 /** One connected agent as Settings shows it. The token itself is shown once, at creation; the server keeps only its hash. */
 export interface OutsideAgent { id: string; name: string; client: OutsideClient; /** The token's last 4 characters, to tell tokens apart. */ hint: string; createdAt: number; lastUsedAt?: number; scopes: OutsideScopes; activity: OutsideActivity[] }

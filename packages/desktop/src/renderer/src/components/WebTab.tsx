@@ -25,6 +25,7 @@ import { useHandedTabs } from '../lib/handedTabs'
 import { useOwnerDriving } from '../lib/ownerDriving'
 import { takeBack } from '../lib/handOff'
 import { showToast } from '../lib/toast'
+import { isRecording, startRecording, stopRecording } from '../lib/tabRecorder'
 import { Button, Combobox, ContextMenu, Tip } from '../ui'
 import { DEVICES, clampSize, deviceByName, lockedSize, nudge, rotate, type Appearance, type DeviceSize } from '../../../shared/devices'
 import { useLinkBubble, useWebToast } from '../lib/linkBubble'
@@ -141,6 +142,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [audible, setAudible] = useState(false)
   const [muted, setMuted] = useState(false)
   const [crashed, setCrashed] = useState(false)
+  const [recording, setRecording] = useState(false) // this tab is being recorded to a video file (lib/tabRecorder.ts)
   const [capture, setCapture] = useState(false) // the page was allowed camera, microphone or screen: the chip shows a recording dot until it navigates away
   const crashes = useRef<number[]>([])
   const [failMore, setFailMore] = useState<{ code: string; host: string } | null>(null) // the Chrome-style ERR_ line under the plain reason
@@ -545,7 +547,22 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     ask: () => void askBot(), hand: openHand,
     zoom: (op) => zoomBy(op),
     toggleDevice: () => setDeviceBar((o) => { if (o) setDevice(null); return !o }),
+    record: () => {
+      const g = guestId()
+      if (g === null) return
+      if (isRecording(g)) {
+        void stopRecording(g).then((r) => {
+          setRecording(false)
+          if (!r.ok) return toast(r.error)
+          showToast(r.truncated ? 'Recording saved (stopped at 50 MiB)' : 'Recording saved', { ms: 10000, ...(bot ? { action: { label: 'Attach to chat', run: () => emit('composer-add-files', { agentId: bot.id, files: [r.file] }) } } : { action: { label: 'Reveal', run: () => void window.desktop.revealPath(r.path).catch(() => {}) } }) })
+          void navigator.clipboard?.writeText(r.path).catch(() => {}) // the path, ready to paste
+        })
+        return
+      }
+      void startRecording(g, { fps: settings.browserRecordingFps === 60 ? 60 : 30, overlays: settings.browserRecordingOverlays === true, keepDays: settings.browserArtifactsAfterDays }).then((r) => { if (r.ok) setRecording(true); else toast(r.error) })
+    },
     capture: () => {
+      if ((window.event as MouseEvent | undefined)?.shiftKey) { act.current!.record(); return } // Shift-click the camera records instead
       const g = guestId()
       void (g === null ? Promise.resolve(null) : window.desktop.web!.capture(g, settings.browserArtifactsAfterDays)).then((r) => {
         if (!r) return toast('Could not capture this page')
@@ -561,10 +578,11 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const proxy = useMemo<WebBar['act']>(() => ({
     back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
     copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), clearCookies: () => act.current!.clearCookies(), clearCache: () => act.current!.clearCache(), viewSource: () => act.current!.viewSource(), savePage: () => act.current!.savePage(), savePdf: () => act.current!.savePdf(), settings: () => navigate('settings:browser'), importLogins: () => act.current!.importLogins(),
-    fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), zoom: (op) => act.current!.zoom(op), capture: () => act.current!.capture(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
+    fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), zoom: (op) => act.current!.zoom(op), capture: () => act.current!.capture(), record: () => act.current!.record(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
   }), [])
-  const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, appearance, zoom: zoom?.percent ?? 100, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, appearance, zoom])
+  const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, recording, appearance, zoom: zoom?.percent ?? 100, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, recording, appearance, zoom])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
+  useEffect(() => () => { const g = guestId(); if (g !== null && isRecording(g)) void stopRecording(g) }, []) // closing the tab saves what was recorded
   const toggleMute = useCallback(() => { try { const m = !wv.current!.isAudioMuted(); wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
   const setMute = useCallback((m: boolean) => { try { wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
   const siteHost = useMemo(() => { try { return new URL(url).hostname } catch { return '' } }, [url])
