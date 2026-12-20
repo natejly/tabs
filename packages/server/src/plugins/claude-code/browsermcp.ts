@@ -21,6 +21,7 @@ import { policyInput, webLeak } from './policy.js'
 import { ask, trackSessionCard } from './prompts.js'
 import { HALTED, liveRec, save } from './runner.js'
 import type { Rec } from './store.js'
+import { AGENT_MCP_READ, AGENT_MCP_TOOLS, agentAddOn, agentMcpTools, callAgentRead, callAgentWrite } from '../code-mcp/agentadd.js'
 import { callHandoff, callWtRead, WT_READS, WT_TOOLS, WT_WRITE, wtTools } from './wttools.js'
 
 /**
@@ -58,6 +59,8 @@ export const isWtRead = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): bool
 export const isWtWrite = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === `mcp__${SERVER}__${WT_WRITE}` && !!hosts(ctx).get(rec.id)
 /** request_secret: no engine card, only while this session's own host serves it; the handler asks the owner in a private card. */
 export const isSecretCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === SECRET_NAME && !!hosts(ctx).get(rec.id)
+/** mcp_servers_read and mcp_server_update (Labs): handed to their handlers, which show the owner a card for every change. Only while the switch is on and this session's own host is up. */
+export const isAgentMcpCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => (AGENT_MCP_TOOLS as readonly string[]).some((n) => toolName === `mcp__${SERVER}__${n}`) && agentAddOn(ctx) && !!hosts(ctx).get(rec.id)
 /** The two read-only orchestration tools (list_engines, task_status): no card, only while this session's own host serves them. The mutating ones go through the session's own mode like any MCP tool. */
 export const isOrchRead = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => ORCH_READS.some((n) => toolName === `mcp__${SERVER}__${n}`) && !!hosts(ctx).get(rec.id)?.orch
 
@@ -102,10 +105,11 @@ export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
   const sig = (extra: { signal: AbortSignal }) => AbortSignal.any([extra.signal, h.ac!.signal])
   try {
     host = await startMcpHost({
-      list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools(ctx) : []), ...(media ? [mediaTool(s.id)] : []), renameTool(), ...(!s.remote && !s.scratch ? wtTools().filter((t) => s.engine !== undefined && s.engine !== 'claude-code' ? true : t.name !== WT_WRITE) : []), ...(!s.remote ? [secretTool()] : [])],
+      list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools(ctx) : []), ...(media ? [mediaTool(s.id)] : []), renameTool(), ...(!s.remote && !s.scratch ? wtTools().filter((t) => s.engine !== undefined && s.engine !== 'claude-code' ? true : t.name !== WT_WRITE) : []), ...(!s.remote ? [secretTool()] : []), ...(!s.remote && agentAddOn(ctx) ? agentMcpTools() : [])],
       call: (p, extra) => (browser && p.name === NAME ? park(p, extra, (done) => void callIn(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : orch && ORCH_ALL.includes(p.name) ? park(p, extra, (done) => void orchIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : !s.remote && p.name === SECRET_TOOL ? park(p, extra, (done) => void callSecret(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
+        : !s.remote && (AGENT_MCP_TOOLS as readonly string[]).includes(p.name) ? (p.name === AGENT_MCP_READ ? Promise.resolve(callAgentRead(ctx)) : park(p, extra, (done) => void callAgentWrite(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e))))))
         : !s.remote && (WT_TOOLS as readonly string[]).includes(p.name) ? park(p, extra, (done) => void wtIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : p.name === RENAME_TOOL ? Promise.resolve(callRename(ctx, s.id, p.arguments ?? {}))
         : media && p.name === SEND_TOOL ? Promise.resolve(callMedia(ctx, s.id, p.arguments ?? {}))
