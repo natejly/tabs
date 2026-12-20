@@ -44,19 +44,21 @@ const flush = (): Promise<void> => { if (!timer) return Promise.resolve(); clear
 let quitting = false
 // Sealing is async: hold the quit until a pending history write has landed, then quit again.
 app.on('before-quit', (e) => { if (!timer || quitting) return; e.preventDefault(); quitting = true; void flush().finally(() => app.quit()) })
+/** Which Bot's tab set each owner guest belongs to (the renderer says so); a visit is filed under it for the per-project History. */
+const tabBot = new Map<number, string>()
 /** One visit of the owner's own Browser tab (called by main/web.ts). Kept on this Mac, sealed; saved a few seconds later so a busy page does not rewrite the file on every navigation. */
-export function visited(url: string, title: string): void {
+export function visited(url: string, title: string, guestId?: number): void {
   void ensure()
   if (!sealOk || !cache) return
   const s = load()
-  if (!recordVisit(s.history, url, title, Date.now())) return
+  if (!recordVisit(s.history, url, title, Date.now(), guestId === undefined ? undefined : tabBot.get(guestId))) return
   if (!timer) timer = setTimeout(flush, 5_000)
 }
 /** Chrome's own icon for a site, if the import found one (a data: URL). */
 export const importedIcon = (origin: string): string | undefined => cache?.icons?.[origin]
-export function visitTitle(url: string, title: string): void {
+export function visitTitle(url: string, title: string, guestId?: number): void {
   if (!sealOk || !cache) return
-  setVisitTitle(load().history, url, title)
+  setVisitTitle(load().history, url, title, guestId === undefined ? undefined : tabBot.get(guestId))
 }
 /** The saved logins of the owner's Chrome import, for "Copy logins to Bots" (botLoginCopy.ts): the one other place a password leaves this module, and only on the owner's click there. */
 export const ownerSavedLogins = async (): Promise<OwnerLogin[]> => { await ensure(); return load().logins.map((l) => ({ ...l })) }
@@ -197,8 +199,9 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
   handle('chromeOwner:favorites', () => favoritesOf(load()))
   handle('chromeOwner:bookmarkRows', () => load().bookmarks.slice(0, 5000)) // the one-time copy into the owner's own bookmarks (plugin bookmarks); owner window only
   handle('chromeOwner:home', () => homeSites(load()))
-  handle('chromeOwner:history', (q: unknown) => historyList(load(), String(q ?? '')))
-  handle('chromeOwner:top', () => topSites(load()))
+  handle('chromeOwner:history', (q: unknown, botId: unknown) => historyList(load(), String(q ?? ''), 500, typeof botId === 'string' && botId ? botId : undefined))
+  handle('chromeOwner:top', (botId: unknown) => topSites(load(), 6, typeof botId === 'string' && botId ? botId : undefined))
+  handle('chromeOwner:tabBot', (guestId: unknown, botId: unknown) => { if (Number.isInteger(guestId) && typeof botId === 'string') tabBot.set(guestId as number, botId) })
   handle('chromeOwner:forget', async (u: unknown) => { const s = load(); if (!forgetVisit(s.history, String(u ?? ''))) return false; await save(s); return true })
   if (process.env.BOATHOUSE_E2E === '1') handle('chromeOwner:e2eHistory', (d: unknown) => { ready = Promise.resolve(); sealOk = true; const c = cleanStore({ ...emptyStore(), ...(d as object) }); const s = load(); s.history = c.history; s.bookmarks = c.bookmarks }) // test seam (BOATHOUSE_E2E only): fixture history and bookmarks in memory, never a real profile
   handle('chromeOwner:sites', (q: unknown) => searchSites(load(), String(q ?? '')))

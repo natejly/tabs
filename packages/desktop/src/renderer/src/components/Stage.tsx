@@ -29,6 +29,7 @@ import { EXPAND_KEY, parseExpanded } from '../lib/dockChat'
 import { Chat } from './Chat'
 import { BookmarksHost } from './BookmarksHost'
 import { HistoryDialog } from './HistoryDialog'
+import { step as historyStep, visit as historyVisit } from '../lib/stageHistory'
 import { useViewActive, ViewActive, KeepAlive, StreamSlot } from './KeepAlive'
 import { BS_MIME, TabGlyph, useStripTabs } from './BrowserStrip'
 import { GridDividers, SplitDrop } from './StageGrid'
@@ -228,6 +229,19 @@ export function ChatStage() {
   const codeOn = useDesktopPlugins().enabled.includes('coding')
   const RS = useRef(false); RS.current = settings.recentSwitcher === true // Ctrl+Tab belongs to the recent-tab switcher (RecentSwitcher.tsx)
   const X = useRef({ owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }); X.current = { owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }
+  // Back and Forward through the tabs that were in front (lib/stageHistory.ts). A Browser tab in front steps its own pages (WebTab), so these only act on the other kinds.
+  useEffect(() => { if (st.shown && st.current) historyVisit(st.current) }, [st.current, st.shown])
+  useEffect(() => {
+    const go = (dir: 1 | -1) => {
+      const s = S.current
+      if (!s.shown || (s.current && itemOf(s, s.current)?.kind === 'web')) return
+      const to = historyStep(dir, (id) => { const i = itemOf(s, id); return !!i && X.current.bots.has(i.botId) })
+      if (to) stageDispatch({ t: 'focus', id: to })
+    }
+    const off = window.desktop.web?.onNav((d) => { if (d === 'back' || d === 'forward') go(d === 'back' ? -1 : 1) })
+    const off2 = on('stage-history', (d) => go((d as { dir?: number } | undefined)?.dir === 1 ? 1 : -1))
+    return () => { off?.(); off2() }
+  }, [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!V.current) return
