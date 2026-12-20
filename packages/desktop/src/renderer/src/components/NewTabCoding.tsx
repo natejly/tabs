@@ -39,13 +39,13 @@ interface Prefs { repoId?: string; /** The computer last chosen (also kept on th
 const clean = (p: Prefs): Prefs => (p.mode === 'act' ? { ...p, mode: undefined } : p)
 const load = (): Prefs => { try { return clean(JSON.parse(localStorage.getItem(scoped(KEY)) ?? '{}') as Prefs) } catch { return {} } }
 const keep = (p: Prefs): void => { try { localStorage.setItem(scoped(KEY), JSON.stringify(clean(p))) } catch { /* private window: the choices just are not remembered */ } }
-/** The folder's "+" in the Sessions list: the start box opens on that project. */
-export const setStartRepo = (repoId: string): void => keep({ ...load(), repoId })
 /** `/clear` in a session: set the start box up with that session's repo, engine, model and (non-Skip) mode, to type the next prompt into. */
 export function primeStartBox(o: { repoId: string; engine: string; botId?: string; model?: string; mode?: PermissionStep }): void {
   const p = load()
   keep({ ...p, repoId: o.repoId, engine: o.engine, engineBot: o.botId, ...(o.mode ? { mode: o.mode } : {}), models: { ...p.models, ...(o.model ? { [o.engine]: o.model } : {}) } })
 }
+/** ⌘K > "New session in <project>": the start box opens on that project (or the scratch folder, `scratch`). */
+export const pickStartRepo = (repoId: string): void => keep({ ...load(), repoId })
 const WORKSPACES = [{ value: 'current', label: 'Current checkout' }, { value: 'new', label: 'New worktree' }]
 /** A fresh id the start page's files are staged under (the server's STAGE pattern). */
 const newStage = (): string => `st-${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')}`
