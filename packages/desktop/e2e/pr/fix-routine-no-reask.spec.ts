@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 // Real expiry (and the instant repeat denial) is covered at server level: the shared e2e server's 10-minute card TTL can't be shortened here.
@@ -21,8 +21,8 @@ test('a routine report with a skipped line renders both lines in the Bot chat', 
   expect((await fetch(`${env.url}/api/routines/${routine.id}/run`, { method: 'POST', headers: h })).status).toBe(200)
 
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 06'); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
-  const bubble = page.locator('.assistant', { hasText: 'Checked mail.' })
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
+  const bubble = page.locator(`${SHOWN_CHAT} .assistant`, { hasText: 'Checked mail.' })
   await expect(bubble).toBeVisible({ timeout: 30_000 })
   await expect(bubble).toContainText('Skipped, nobody answered in time: Run a command.')
 })

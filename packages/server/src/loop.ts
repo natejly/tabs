@@ -47,6 +47,8 @@ import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride
 import { stopNotices } from './stopNotice.js'
 import { forgetMemo, dangerHit, skipFloor, skipSource, errorNudge, GIVEUP_CONTINUES, FAIL_LIMIT, RECOVER_NUDGES, endsOnRecoverable, recoverNudge, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
+/** Skip permissions for this chat: the Bot's own switch, or a plugin's per-chat grant (a workflow or mission step with Full access). */
+const skipOf = (ctx: Ctx, t: Target, source: unknown): boolean => skipSource(source as string) && (!!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions || ctx.plugins.list().some((m) => { try { return !!m.sessionSkip?.(ctx, t) } catch { return false } }))
 const NO_IMAGES_NOTICE = "This model can't read images, so it didn't see the image you sent. Pick another model and send it again."
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
@@ -1320,7 +1322,7 @@ export class Loop {
         const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.timezone(), new Date(), loadMemo(ctx.db, t.mSessionId)?.updatedAt) },
           ...(recalled ? [{ type: 'text' as const, text: recalled.text }] : []),
-          ...(skipSource(source) && (ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions ? [{ type: 'text' as const, text: SKIP_LINE }] : []), // same condition the gate uses for skip
+          ...(skipOf(ctx, t, source) ? [{ type: 'text' as const, text: SKIP_LINE }] : []), // same condition the gate uses for skip
           ...jobBlocks(ctx.tasks.list(t.agent.id)),
           ...(m.messageId ? [{ type: 'text' as const, text: `<msg id="${m.messageId}"/>` }] : []),
           ...this.replyNote(m.replyTo),
@@ -2054,7 +2056,7 @@ export class Loop {
         const macLevel = macMachine && ctx.bridge.appliedLevel(macMachine) // what the owner chose for that computer (or its own setting), under its own ceiling
         const hostName = macMachine?.label || 'this computer' // cards and errors name the machine the call runs on, whatever its OS
         if (macLevel === 'never') return finish('error', macNever(hostName), true)
-        const skipOn = skipSource(source) && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions
+        const skipOn = skipOf(ctx, t, source)
         const macAsk = macHost && macLevel === 'ask' && source === 'user' && !o.child && !skipOn // no Skip: the plan/decide shortcuts would send 'standing', so they raise the card instead
         // A tainted turn asks (prompt injection) unless the Bot's Skip is on: Skip waives taint, only the floors (send, payment, force-push, vault, takeover) still ask. A screen click is not classified; it follows the surface mode.
         const gd = gateDecision({ decide: ctx.settings.decideFor(ctx.agents.get(t.agent.id) ?? t.agent), hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy, floor: !!floor })
@@ -2084,16 +2086,18 @@ export class Loop {
           // An owner-minted waiver (the tool's own task grant) holds in a worker too: the owner clicked that run's own card. Same limits as a standing grant, plus no forced ask.
           const taskOk = taskGrantLimits({ tainted: !!tainted, hit: !!hit, floor: !!floor, policy, blocked: mode === 'blocked', vault: !!def.vault, source })
           const taskGranted = taskOk && !destructive && !gd.force && !autoVet && !!def.taskGrant?.(input)
-          const skip = standing || taskGranted || !autoVet && (!askAnyway && source === 'user' && !o.scripted && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
+          // A plugin's per-call waiver (a step's Auto-accept edits): the same limits as an owner-minted task grant, and no forced ask.
+          const stepWaived = taskOk && !destructive && !gd.force && ctx.plugins.list().some((m) => { try { return !!m.waiveCard?.(ctx, t, def, input) } catch { return false } })
+          const skip = standing || taskGranted || stepWaived || !autoVet && (!askAnyway && source === 'user' && !o.scripted && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
             || (macChat && !gd.force && !askAnyway && ctx.approvals.macAllowed(t.mSessionId)))
-          if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted), ...(standing ? { reason: 'standing' } : taskGranted ? { reason: 'task-grant' } : {}) })
+          if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted), ...(standing ? { reason: 'standing' } : taskGranted ? { reason: 'task-grant' } : stepWaived ? { reason: 'step-mode' } : {}) })
           // Auto may vet a forced card when nobody is present only if nothing the owner set or the kernel floors forced it: not a danger-list hit, an Ask the owner chose, a floor, a destructive or irreversible call.
           const ownerRule = !!hit || (policy === 'ask' && !!ctx.settings.get().toolPolicy[u.name])
           const autoForced = !ownerRule && !floor && !destructive && !hard && mode !== 'blocked'
           const ask = async (over: Partial<Parameters<typeof ctx.approvals.gate>[0]> = {}) => ctx.approvals.gate({
             t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact, autoSeesInput: def.autoSeesInput,
             ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: `Use ${hostName} in this chat?` } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface], taskGrantable: taskOk }), signal, source, force, ownerRule, autoForced, task: turn.task, taskAuthor: turn.taskAuthor, ownerContext: turn.ownerContext, turnTainted: !!(turn.tainted || turn.chatPrior), ...(autoVet ? { autoOnly: true } : {}),
-            skip: skipSource(source) && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
+            skip: skipOf(ctx, t, source), floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
             review: def.review && (() => def.review!(ctx, t, input)),
             recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input), coalesce: def.coalesceKey?.(input), tabKey: def.tabKey?.(input),
             grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force, run: guard.turnId, ...over,

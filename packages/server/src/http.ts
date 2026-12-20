@@ -171,7 +171,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const p = authenticate(bearer(c))
     if (!p) return deny(c)
     if (!scopeAllows(ctx, p, new URL(c.req.url).pathname)) { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: p.scope }); return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403) }
-    if (isCli(p) && !cliMayCall(c.req.method, new URL(c.req.url).pathname)) { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: 'cli' }); return c.json({ error: 'forbidden', message: 'The tabs command cannot do that. Do it in the app.' }, 403) }
+    // an unnormalized path (dot segments, encoded slashes) is refused for the command token: the list judges exactly what the router will route
+    if (isCli(p) && (c.req.path !== new URL(c.req.url).pathname || !cliMayCall(c.req.method, new URL(c.req.url).pathname))) { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: 'cli' }); return c.json({ error: 'forbidden', message: 'The tabs command cannot do that. Do it in the app.' }, 403) }
     pc(c).set('principal', p)
     await actAs(p, next)
   })

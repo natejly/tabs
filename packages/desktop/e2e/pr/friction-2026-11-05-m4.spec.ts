@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { boxOf, expect, test, openBotChat } from '../fixtures'
+import { boxOf, expect, test, openBotChat, SHOWN_CHAT } from '../fixtures'
 
 type Env = { url: string; token: string; fakeScript: string; app: import('@playwright/test').ElectronApplication }
 const call = (env: Env, method: string, path: string, body?: unknown) =>
@@ -22,8 +22,8 @@ const entry = (match: string, reply: string, holdMs?: number) => ({ match, tool:
 
 /** Pixels, measured live: the newest reply's row (the transcript-col child, which the entrance animation never transforms), the title, the scroller. */
 const view = (page: Page) => page.evaluate(() => {
-  const sc = document.querySelector<HTMLElement>('.transcript')!
-  const row = [...document.querySelectorAll<HTMLElement>('.assistant')].at(-1)!.closest<HTMLElement>('.transcript-col > *')!
+  const sc = document.querySelector<HTMLElement>('.cs-chat .chat:not([hidden] *) .transcript')!
+  const row = [...document.querySelectorAll<HTMLElement>('.cs-chat .chat:not([hidden] *) .assistant')].at(-1)!.closest<HTMLElement>('.transcript-col > *')!
   const cs = getComputedStyle(sc)
   return {
     rowTop: row.getBoundingClientRect().top, rowH: row.offsetHeight, idBottom: document.querySelector('[data-testid="chat-identity"]')!.getBoundingClientRect().bottom,
@@ -34,8 +34,8 @@ const view = (page: Page) => page.evaluate(() => {
 /** The row's top sits just under the title (not above it, not far below). */
 const atTop = (v: Awaited<ReturnType<typeof view>>) => v.rowTop >= v.idBottom - 1 && v.rowTop <= v.idBottom + 30
 const settle = (page: Page, pred: (v: Awaited<ReturnType<typeof view>>) => boolean, msg: string) => expect.poll(async () => pred(await view(page)), { message: msg, timeout: 8000 }).toBe(true)
-const grow = (page: Page, px: number) => page.evaluate((h) => { const md = [...document.querySelectorAll('.assistant .md')].at(-1)!; const d = document.createElement('div'); d.style.height = `${h}px`; md.appendChild(d) }, px)
-const reply = (page: Page, text: string) => expect(page.locator('.assistant .md', { hasText: text }).last()).toBeVisible({ timeout: 20_000 })
+const grow = (page: Page, px: number) => page.evaluate((h) => { const md = [...document.querySelectorAll('.cs-chat .chat:not([hidden] *) .assistant .md')].at(-1)!; const d = document.createElement('div'); d.style.height = `${h}px`; md.appendChild(d) }, px)
+const reply = (page: Page, text: string) => expect(page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: text }).last()).toBeVisible({ timeout: 20_000 })
 
 test.describe('a reply taller than the room opens at its first line', () => {
   let restore: (() => void) | undefined
@@ -60,8 +60,8 @@ test.describe('a reply taller than the room opens at its first line', () => {
     await settle(page, (v) => atTop(v) && v.jump, 'row top under the title with the jump button')
     const v = await view(page)
     expect(v.rowH, 'the reply must be taller than the room').toBeGreaterThan(v.room)
-    const h = await boxOf(page.locator('.assistant h2', { hasText: 'M4 first heading' }))
-    const tr = await boxOf(page.locator('.transcript')), comp = await boxOf(page.locator('.composer'))
+    const h = await boxOf(page.locator(`${SHOWN_CHAT} .assistant h2`, { hasText: 'M4 first heading' }))
+    const tr = await boxOf(page.locator(`${SHOWN_CHAT} .transcript`)), comp = await boxOf(page.locator(`${SHOWN_CHAT} .composer`))
     expect(h.y).toBeGreaterThanOrEqual(tr.y); expect(h.y + h.height).toBeLessThanOrEqual(comp.y)
     await page.waitForTimeout(1200)
     const w = await view(page)
@@ -76,11 +76,11 @@ test.describe('a reply taller than the room opens at its first line', () => {
   test('c: a reply that arrives while the reader is scrolled up does not move the view', async ({ page }) => {
     await land(page, 'Bot 15') // content to scroll in
     await send(page, 'm4-held')
-    await expect(page.locator('.typing-row, .status-row, .shimmer').first()).toBeVisible({ timeout: 10_000 }).catch(() => {})
-    await page.locator('.transcript').evaluate((el) => { el.scrollTop = 0 })
-    await expect(page.locator('.assistant .md', { hasText: 'M4 first heading' })).toHaveCount(2, { timeout: 20_000 })
+    await expect(page.locator(`${SHOWN_CHAT} :is(.typing-row, .status-row, .shimmer)`).first()).toBeVisible({ timeout: 10_000 }).catch(() => {})
+    await page.locator(`${SHOWN_CHAT} .transcript`).evaluate((el) => { el.scrollTop = 0 })
+    await expect(page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: 'M4 first heading' })).toHaveCount(2, { timeout: 20_000 })
     await page.waitForTimeout(1000)
-    expect(await page.locator('.transcript').evaluate((el) => el.scrollTop)).toBe(0)
+    expect(await page.locator(`${SHOWN_CHAT} .transcript`).evaluate((el) => el.scrollTop)).toBe(0)
   })
 
   test('d: a waiting approval card is still revealed, Approve in view', async ({ page, env }) => {
@@ -90,10 +90,10 @@ test.describe('a reply taller than the room opens at its first line', () => {
     try {
       await land(page, 'Bot 16')
       await send(page, 'm4-write')
-      const card = page.locator('.approval.pending')
+      const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
       await expect(card).toBeVisible({ timeout: 20_000 })
       await expect.poll(async () => {
-        const a = await boxOf(card.getByRole('button', { name: /^Approve/ })), tr = await boxOf(page.locator('.transcript')), comp = await boxOf(page.locator('.composer'))
+        const a = await boxOf(card.getByRole('button', { name: /^Approve/ })), tr = await boxOf(page.locator(`${SHOWN_CHAT} .transcript`)), comp = await boxOf(page.locator(`${SHOWN_CHAT} .composer`))
         return a.y >= tr.y - 1 && a.y + a.height <= comp.y + 1
       }, { timeout: 8000 }).toBe(true)
     } finally { await call(env, 'PUT', '/api/settings', { ...(await call(env, 'GET', '/api/settings')), ...saved }) }
@@ -112,7 +112,7 @@ test.describe('a reply taller than the room opens at its first line', () => {
     await settle(page, (v) => atTop(v) && v.jump, 'parked')
     const v = await view(page)
     // The diagram renders after the reply lands: real growth of the parked row.
-    await expect(page.locator('.assistant svg').first()).toBeAttached({ timeout: 15_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .assistant svg`).first()).toBeAttached({ timeout: 15_000 })
     await page.waitForTimeout(800)
     const w = await view(page)
     console.log(`mermaid: row ${v.rowH} -> ${w.rowH}`)
@@ -137,7 +137,7 @@ test.describe('a reply taller than the room opens at its first line', () => {
     await land(page, 'Bot 20')
     await settle(page, (v) => atTop(v), 'parked')
     const st = (await view(page)).st
-    await page.locator('.transcript-col').evaluate((c) => { const d = document.createElement('div'); d.style.height = '48px'; c.appendChild(d) })
+    await page.locator(`${SHOWN_CHAT} .transcript-col`).evaluate((c) => { const d = document.createElement('div'); d.style.height = '48px'; c.appendChild(d) })
     await page.waitForTimeout(800)
     expect((await view(page)).st).toBe(st)
   })
@@ -182,7 +182,7 @@ test.describe('a reply taller than the room opens at its first line', () => {
     await settle(page, (v) => v.slack < 80 && !v.jump, 'reply that landed in the background opens at the bottom, as today')
     // Parked chat, away and back.
     await send(page, 'm4-long')
-    await expect(page.locator('.assistant .md', { hasText: 'M4 first heading' })).toHaveCount(2, { timeout: 20_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: 'M4 first heading' })).toHaveCount(2, { timeout: 20_000 })
     await settle(page, (v) => atTop(v) && v.jump, 'parked')
     const st = (await view(page)).st
     await openBot(page, 'Bot 12'); await openBot(page, 'Bot 24')

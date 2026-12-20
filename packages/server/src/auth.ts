@@ -143,15 +143,20 @@ export const denyCli = (c: { get(k: string): unknown; json(b: unknown, s: 403): 
 
 /** Default deny for the `tabs` command's token (a Bot's shell can run the command): besides reads, only what the command itself calls. Anything else owner-only (resume, bind off-switch, installs, MCP approvals, secrets, apps, mesh...) is refused at one root, so a route nobody named is still closed. Per-route `denyCli` stays for the allowed routes that carry trust fields. */
 const CLI_ALLOWED = [
-  'PUT /api/bind', 'POST /api/devices/pair/start', 'POST /api/events/ticket', 'POST /api/approvals/:id/resolve', // Approvals.resolve itself refuses any approve from this token; a deny is harmless
+  'POST /api/devices/pair/start', 'POST /api/events/ticket', 'POST /api/approvals/:id/resolve', // Approvals.resolve itself refuses any approve from this token; a deny is harmless
   'POST /api/claude-code/sessions', 'PATCH /api/claude-code/sessions/:id(/mode)?',
   'POST /api/claude-code/sessions/:id/(send|interrupt|question|model)',
   'POST /api/claude-code/repos', 'PUT /api/claude-code/config', // refused again per route unless the folder is already approved
-  'POST /api/workflows/(store|signal|signal-all)', 'DELETE /api/workflows/store',
+  'POST /api/workflows/(store|signal|signal-all|runs)', 'POST /api/workflows/runs/:id/(cancel|signal)', // answering a run's question or resuming it is a person's call: not here
+  'DELETE /api/workflows/store',
   'POST /api/boathouse-browser/(setup|:id/open)', 'POST /api/tabscli/(db/reclaim|feedback)',
   '(PUT|DELETE) /api/themes/environment', 'POST /api/themes/environment/publish',
+  // Reads are on the list too (fail closed): a GET can carry a secret (a webhook URL with its key, delivery bodies, the phone's ntfy topic), so only what `tabs` itself reads is open. HEAD is judged as GET.
+  'GET /api/tabscli/(info|db|trace|feedback|usage)', 'GET /api/health/summary', 'GET /api/bind', 'GET /api/agents', 'GET /api/themes/environment', 'GET /api/boathouse-browser/setup',
+  'GET /api/usage/(limits|range)', 'GET /api/claude-code/(summary|default-engine|config|sessions)', 'GET /api/claude-code/sessions/:id(/question)?',
+  'GET /api/workflows(/store|/runs)?', 'GET /api/workflows/runs/:id',
 ].map((r) => { const [m, pth] = r.split(' ') as [string, string]; return new RegExp(`^${m} ${pth!.replace(/:\w+/g, '[^/]+')}$`) })
-export const cliMayCall = (method: string, path: string): boolean => method === 'GET' || method === 'HEAD' || CLI_ALLOWED.some((re) => re.test(`${method} ${path}`))
+export const cliMayCall = (method: string, path: string): boolean => CLI_ALLOWED.some((re) => re.test(`${method === 'HEAD' ? 'GET' : method} ${path}`))
 
 const APP_PLATFORMS = ['ios', 'darwin', 'win32', 'linux']
 /** Owner or a full app client's device token; a device without a known app platform (web side panel, telegram) is refused. Same call shape as `denyNonOwner`. */

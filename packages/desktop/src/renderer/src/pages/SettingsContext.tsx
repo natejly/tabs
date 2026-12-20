@@ -7,7 +7,7 @@ import { Field, Segmented, Switch, Button } from '../ui'
 import { SchemaSettings } from '../plugins/SchemaSettings'
 import { SettingRow } from './settingRow'
 import { Sec, type Save } from './common'
-import { t } from '../../../shared/i18n'
+import { t, localeTag } from '../../../shared/i18n'
 
 /** The global values as one object (the server keeps three of them under `loop`). */
 export const resolvedGlobal = (s: Settings): ResolvedContext => ({ ...s.context, toolSearch: s.loop.toolSearch, spillChars: s.loop.spillChars, compaction: s.loop.compaction })
@@ -84,11 +84,11 @@ export function ContextPreview({ agentId, value, tagged }: { agentId: string; va
   const total = rows.reduce((n, r) => n + r.tokens, 0)
   return (
     <div className="card stack gap" role="group" aria-label={t('Prompt size preview')} data-setting={tagged ? 'context.preview' : undefined}>
-      <div className="row gap"><strong className="grow">{t('Prompt size')}</strong><span className="tnum">{data ? `~${total.toLocaleString()} tokens` : '…'}</span></div>
+      <div className="row gap"><strong className="grow">{t('Prompt size')}</strong><span className="tnum">{data ? `~${total.toLocaleString(localeTag())} tokens` : '…'}</span></div>
       {err && <div className="error-text" role="alert">{err}</div>}
       {rows.map((r) => (
         <div key={r.label} className="stack">
-          <div className="row gap"><span className="grow">{r.label}</span><span className="tnum muted">{r.tokens.toLocaleString()}</span></div>
+          <div className="row gap"><span className="grow">{r.label}</span><span className="tnum muted">{r.tokens.toLocaleString(localeTag())}</span></div>
           <div className="progress" role="progressbar" aria-label={r.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={total ? Math.round((r.tokens / total) * 100) : 0}>
             <div className="progress-bar" style={{ '--p': total ? r.tokens / total : 0 } as CSSProperties} />
           </div>

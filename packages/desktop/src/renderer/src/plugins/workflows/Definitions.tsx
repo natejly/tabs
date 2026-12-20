@@ -4,7 +4,7 @@ import { req } from '../../api'
 import { ErrorBanner } from '../../pages/common'
 import { askConfirm, Banner, Button } from '../../ui'
 import { Chip, Meta, Row } from '../../widgets/kit'
-import { t } from '../../../../shared/i18n'
+import { t, tn } from '../../../../shared/i18n'
 
 const NEW_FILE = `export default {
   name: 'my-workflow',
@@ -78,7 +78,7 @@ export function Definitions({ view, onChanged }: { view: WorkflowsView | null; o
           {view && view.definitions.length > 0 && (
             <>
               <strong>{t('Loaded definitions')}</strong>
-              <ul className="list">{view.definitions.map((d) => <li key={`${d.name}@${d.version}`}><Row><span className="grow truncate">{d.name} v{d.version}</span>{d.latest && <Chip tone="ok">{t('Latest')}</Chip>}</Row><Meta>{t('{v0}{runs} run{v2} · {file}', { v0: d.description ? `${d.description} · ` : '', runs: d.runs, v2: d.runs === 1 ? '' : 's', file: d.file })}</Meta></li>)}</ul>
+              <ul className="list">{view.definitions.map((d) => <li key={`${d.name}@${d.version}`}><Row><span className="grow truncate">{d.name} v{d.version}</span>{d.latest && <Chip tone="ok">{t('Latest')}</Chip>}</Row><Meta>{tn(d.runs, '{v0}{n} run · {file}', '{v0}{n} runs · {file}', { v0: d.description ? `${d.description} · ` : '', file: d.file })}</Meta></li>)}</ul>
             </>
           )}
         </div>

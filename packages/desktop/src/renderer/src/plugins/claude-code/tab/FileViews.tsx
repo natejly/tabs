@@ -8,7 +8,7 @@ import { peaks, slugOf } from '../../../lib/fileText'
 import { loadHighlight } from '../../../components/Markdown'
 import { langOf } from '../../../lib/fileReview'
 import { viewApi } from './viewApi'
-import { t as tl } from '../../../../../shared/i18n'
+import { t as tl, localeTag } from '../../../../../shared/i18n'
 
 const ext = (name: string): string => (name.includes('.') ? name.split('.').pop()!.toLowerCase() : '')
 export const MEDIA = {
@@ -334,7 +334,7 @@ export function LargeText({ sessionId, path, size, lang, onSave, remote }: { ses
   return (
     <>
       {err && <div className="fv-note"><Banner kind="error">{err}</Banner></div>}
-      <p className="hint fv-note" data-testid="files-large">{tl('Large file:')} {go ? tl('showing {loaded} MB of {size} MB ({rows} lines). Read only.', { loaded: (loaded / 1024 / 1024).toFixed(1), size: (size / 1024 / 1024).toFixed(1), rows: rows.toLocaleString() }) : tl('{size} MB on another computer. It is sent only if you ask.', { size: (size / 1024 / 1024).toFixed(1) })}{' '}
+      <p className="hint fv-note" data-testid="files-large">{tl('Large file:')} {go ? tl('showing {loaded} MB of {size} MB ({rows} lines). Read only.', { loaded: (loaded / 1024 / 1024).toFixed(1), size: (size / 1024 / 1024).toFixed(1), rows: rows.toLocaleString(localeTag()) }) : tl('{size} MB on another computer. It is sent only if you ask.', { size: (size / 1024 / 1024).toFixed(1) })}{' '}
         {!go && <Button size="sm" variant="ghost" data-testid="files-load-anyway" onClick={() => setGo(true)}>{tl('Load anyway')}</Button>}
         {go && !done && <Button size="sm" variant="ghost" onClick={() => next !== null && void more(next)}>{tl('Load more')}</Button>}
         {go && blocks.length > 0 && <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(blocks.map((b) => b.text).join('')).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? tl('Copied') : tl('Copy loaded text')}</Button>}

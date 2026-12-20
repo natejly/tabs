@@ -43,6 +43,9 @@ if (window.desktop?.environment.vibrancy) document.documentElement.classList.add
   const root = document.documentElement
   window.desktop?.onA11y?.((s) => { root.classList.toggle('vibrant', s.vibrancy); root.classList.toggle('glass-solid', !s.vibrancy && window.desktop.environment.platform === 'darwin'); root.classList.toggle('hi-contrast', s.highContrast) })
   window.desktop?.onGlassAccent?.((a) => { root.style.setProperty('--glass-sys-accent', a.fill); root.style.setProperty('--glass-sys-on-accent', a.fg) })
+  // NM-004: the macOS accent becomes --accent-sys on <html>; the system-accent branch of themeVars reads it.
+  // Only the accent is live. getColor lags a themeSource flip (a light Tabs theme got white labels in a dark process), so labels, fills and separators stay the stylesheet's HIG table, which matches the measured getColor values (spike in the PR).
+  window.desktop?.onSystemLook?.((l) => { root.style.setProperty('--accent-sys', l.accent.accent); root.style.setProperty('--accent-sys-fg', l.accent.fg); root.classList.toggle('accent-graphite', l.accent.graphite) })
   if (window.desktop?.a11yChanged) for (const q of ['(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)']) window.matchMedia(q).addEventListener('change', () => window.desktop.a11yChanged?.())
 }
 

@@ -5,6 +5,7 @@ import { Icon } from '../../components/icons'
 import { useWebProfiles } from '../../lib/webProfiles'
 import { Banner, Modal, Button, Checkbox } from '../../ui'
 import { COOKIES_ONLY, DEFAULT_WANT, doneLine, profileOption, sourceNote, stepsOf, STAYS_LOCAL, tiles, WANTS } from './ownerLib'
+import { t, localeTag } from '../../../../shared/i18n'
 import './chromeimport.css'
 
 /**
@@ -59,23 +60,23 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
         {phase === 'pick' && (
           <>
             {sources.length > 1 && (
-              <label className="cis-field">Browser
-                <select aria-label="Browser" value={source} onChange={(e) => setSource(e.target.value as BrowserSourceId)}>
+              <label className="cis-field">{t('Browser')}
+                <select aria-label={t('Browser')} value={source} onChange={(e) => setSource(e.target.value as BrowserSourceId)}>
                   {sources.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select>
               </label>
             )}
-            <label className="cis-field">{name} profile
+            <label className="cis-field">{t('{name} profile', { name })}
               <select aria-label={`${name} profile`} value={profile} onChange={(e) => setProfile(e.target.value)}>
                 {profiles.map((p) => <option key={p.dir} value={p.dir}>{profileOption(p)}</option>)}
-                {!profiles.length && <option value="Default">Default</option>}
+                {!profiles.length && <option value="Default">{t('Default')}</option>}
               </select>
             </label>
             {web.list.length > 0 && (
-              <label className="cis-field">Bring into Tabs profile
-                <select aria-label="Tabs profile" value={into} onChange={(e) => setInto(e.target.value)}>
-                  <option value="default">Default</option>
-                  {web.list.map((x) => <option key={x.id} value={x.id}>{x.name} (sign-ins only)</option>)}
+              <label className="cis-field">{t('Bring into Tabs profile')}
+                <select aria-label={t('Tabs profile')} value={into} onChange={(e) => setInto(e.target.value)}>
+                  <option value="default">{t('Default')}</option>
+                  {web.list.map((x) => <option key={x.id} value={x.id}>{t('{name} (sign-ins only)', { name: x.name })}</option>)}
                 </select>
               </label>
             )}
@@ -86,27 +87,27 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
             </div>
             <p className="cis-note">{STAYS_LOCAL}</p>
             <p className="cis-note">{sourceNote(cur ?? { id: 'chrome', name: 'Chrome', engine: 'chromium' })}</p>
-            <div className="cis-act"><Button type="button" onClick={onClose} size="sm">{inline ? 'Skip for now' : 'Cancel'}</Button><Button type="button" disabled={!steps.length} onClick={() => void go()} variant="primary" size="sm">Import</Button></div>
+            <div className="cis-act"><Button type="button" onClick={onClose} size="sm">{inline ? t('Skip for now') : t('Cancel')}</Button><Button type="button" disabled={!steps.length} onClick={() => void go()} variant="primary" size="sm">{t('Import')}</Button></div>
           </>
         )}
         {phase === 'run' && (
           <>
-            <ul className="cis-steps" aria-label="Progress">
+            <ul className="cis-steps" aria-label={t('Progress')}>
               {steps.map((s, i) => <li key={s.key} className={i < now ? 'done' : i === now ? 'now' : ''} aria-current={i === now ? 'step' : undefined}>{i < now ? <Icon name="check" size={12} /> : <span className="cis-dot" />}{i < now ? s.done : s.step}</li>)}
             </ul>
             <div className="cis-bar" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={now}><span style={{ '--p': Math.min(now + 0.5, steps.length) / Math.max(1, steps.length) } as CSSProperties} /></div>
-            <p className="cis-note">Only counts are kept in the log. Nothing here talks to a Bot or a model.</p>
+            <p className="cis-note">{t('Only counts are kept in the log. Nothing here talks to a Bot or a model.')}</p>
           </>
         )}
         {phase === 'done' && res && (
           <>
             <div className="cis-tiles">{tiles(res.counts, res.want).map((t) => <div key={t.l}><strong>{t.n}</strong><span>{t.l}</span></div>)}</div>
             <p className="cis-line" role="status">{doneLine(res.counts, res.want)}</p>
-            {res.skipped > 0 && <p className="cis-note">{res.skipped.toLocaleString('en-US')} cookies could not be read.</p>}
-            <p className="cis-note">Remove it any time in {SETTINGS_PATHS.browser}. Your {name} profile is not touched.</p>
+            {res.skipped > 0 && <p className="cis-note">{t('{v0} cookies could not be read.', { v0: res.skipped.toLocaleString(localeTag()) })}</p>}
+            <p className="cis-note">{t('Remove it any time in {browser}. Your {name} profile is not touched.', { browser: SETTINGS_PATHS.browser, name })}</p>
             <div className="cis-act">
-              <button type="button" className={inline ? 'btn sm primary' : 'btn sm'} onClick={onClose}>{inline ? 'Continue' : 'Done'}</button>
-              {!inline && res.want.bookmarks && <Button type="button" onClick={() => { onOpenFavorites?.(); onClose() }} variant="primary" size="sm">Open my favorites</Button>}
+              <button type="button" className={inline ? 'btn sm primary' : 'btn sm'} onClick={onClose}>{inline ? t('Continue') : t('Done')}</button>
+              {!inline && res.want.bookmarks && <Button type="button" onClick={() => { onOpenFavorites?.(); onClose() }} variant="primary" size="sm">{t('Open my favorites')}</Button>}
             </div>
           </>
         )}

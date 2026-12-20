@@ -3,13 +3,14 @@ import { errText } from '../api'
 import { codeApi, type CloneSnapshot } from '../plugins/claude-code/api'
 import { Button, Dialog, Field, Select } from '../ui'
 import type { CodeConfig } from '@boathouse/protocol'
+import { t } from '../../../shared/i18n'
 
 const STAGE = { connecting: 'Connecting', counting: 'Counting objects', receiving: 'Receiving objects', resolving: 'Resolving deltas', checkout: 'Checking out files' } as const
 export type AddProjectMode = 'clone' | 'create' | 'publish'
 const COPY = {
-  clone: { title: 'Clone a repository', label: 'Repository URL', hint: 'https://github.com/owner/repo, git@host:owner/repo, or owner/repo for GitHub', go: 'Clone' },
-  create: { title: 'New project', label: 'Name', hint: 'A new git folder with a README and a first commit', go: 'Create' },
-  publish: { title: 'Publish to GitHub', label: '', hint: 'Creates the repository with gh, adds origin and pushes. Unverified without a signed-in gh.', go: 'Publish' },
+  clone: { get title() { return t('Clone a repository') }, get label() { return t('Repository URL') }, get hint() { return t('https://github.com/owner/repo, git@host:owner/repo, or owner/repo for GitHub') }, go: 'Clone' },
+  create: { get title() { return t('New project') }, get label() { return t('Name') }, get hint() { return t('A new git folder with a README and a first commit') }, go: 'Create' },
+  publish: { get title() { return t('Publish to GitHub') }, label: '', get hint() { return t('Creates the repository with gh, adds origin and pushes. Unverified without a signed-in gh.') }, go: 'Publish' },
 } as const
 
 /** The three Add-a-project dialogs (P25). `repoId` is the project to publish. Done gets the new config (clone, create) or undefined (publish). */
@@ -42,15 +43,15 @@ export function AddProjectDialog({ mode, repoId, onDone, onClose }: { mode: AddP
     } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
-    <Dialog title={c.title} size="sm" onClose={busy && !job ? () => undefined : onClose} footer={<><Button variant="ghost" disabled={busy && !job} onClick={() => { if (job?.phase === 'running') void codeApi.cancelClone(job.id).catch(() => {}); onClose() }}>Cancel</Button>{job && (job.phase === 'failed' || job.phase === 'cancelled') ? <Button variant="primary" onClick={() => void retry()}>Retry</Button> : <Button variant="primary" loading={busy} disabled={mode !== 'publish' && !text.trim()} onClick={() => void go()}>{c.go}</Button>}</>}>
+    <Dialog title={c.title} size="sm" onClose={busy && !job ? () => undefined : onClose} footer={<><Button variant="ghost" disabled={busy && !job} onClick={() => { if (job?.phase === 'running') void codeApi.cancelClone(job.id).catch(() => {}); onClose() }}>{t('Cancel')}</Button>{job && (job.phase === 'failed' || job.phase === 'cancelled') ? <Button variant="primary" onClick={() => void retry()}>{t('Retry')}</Button> : <Button variant="primary" loading={busy} disabled={mode !== 'publish' && !text.trim()} onClick={() => void go()}>{c.go}</Button>}</>}>
       <p className="ncs-note">{c.hint}</p>
       {mode === 'publish'
-        ? <Select label="Visibility" value={vis} options={[{ value: 'private', label: 'Private' }, { value: 'public', label: 'Public' }]} onChange={(v) => setVis(v as 'private' | 'public')} />
+        ? <Select label={t('Visibility')} value={vis} options={[{ value: 'private', label: t('Private') }, { value: 'public', label: t('Public') }]} onChange={(v) => setVis(v as 'private' | 'public')} />
         : <Field label={c.label}>{(id) => <input id={id} autoFocus value={text} maxLength={500} disabled={busy} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && text.trim() && !busy) void go() }} />}</Field>}
-      {mode === 'clone' && gh.length > 0 && !job && <Select label="From GitHub" value="" options={[{ value: '', label: 'Pick one of your repositories' }, ...gh.map((r) => ({ value: r.name, label: `${r.name}${r.private ? ' (private)' : ''}` }))]} onChange={(v) => setText(v)} />}
-      {mode === 'create' && <Select label="GitHub repository" value={remote} options={[{ value: '', label: 'None, local only' }, { value: 'private', label: 'Create private repository' }, { value: 'public', label: 'Create public repository' }]} onChange={(v) => setRemote(v as typeof remote)} />}
-      {job?.phase === 'running' && <div role="status"><progress max={100} value={job.percent ?? undefined} style={{ width: '100%' }} /><p className="ncs-note">{job.stalled ? 'Waiting for git. ' : ''}{job.detail?.startsWith('Retrying') ? job.detail : STAGE[job.stage]}{job.percent != null ? ` ${job.percent}%` : ''}. You can close this: Cancel stops the clone.</p></div>}
-      {job?.phase === 'cancelled' && <p className="ncs-note" role="status">Clone cancelled.</p>}
+      {mode === 'clone' && gh.length > 0 && !job && <Select label={t('From GitHub')} value="" options={[{ value: '', label: t('Pick one of your repositories') }, ...gh.map((r) => ({ value: r.name, label: `${r.name}${r.private ? ' (private)' : ''}` }))]} onChange={(v) => setText(v)} />}
+      {mode === 'create' && <Select label={t('GitHub repository')} value={remote} options={[{ value: '', label: t('None, local only') }, { value: 'private', label: t('Create private repository') }, { value: 'public', label: t('Create public repository') }]} onChange={(v) => setRemote(v as typeof remote)} />}
+      {job?.phase === 'running' && <div role="status"><progress max={100} value={job.percent ?? undefined} style={{ width: '100%' }} /><p className="ncs-note">{t('{v0}{v1}{v2}. You can close this: Cancel stops the clone.', { v0: job.stalled ? 'Waiting for git. ' : '', v1: job.detail?.startsWith('Retrying') ? job.detail : STAGE[job.stage], v2: job.percent != null ? ` ${job.percent}%` : '' })}</p></div>}
+      {job?.phase === 'cancelled' && <p className="ncs-note" role="status">{t('Clone cancelled.')}</p>}
       {job?.phase === 'failed' && <p className="error-text" role="alert">{job.error}</p>}
       {err && <p className="error-text" role="alert">{err}</p>}
     </Dialog>

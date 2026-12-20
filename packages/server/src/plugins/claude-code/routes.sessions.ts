@@ -70,7 +70,7 @@ const Repo = z.object({
 const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
   ...SCALAR,
-  ghOwners: z.record(z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,38})$/), z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/)).optional(), forgesOff: z.array(z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo'])).max(5).optional(),
+  ghOwners: z.record(z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,38})$/), z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/)).optional(), forgesOff: z.array(z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo', 'gitcafe', 'tanstack', 'origin'])).max(8).optional(),
   interactive: z.boolean().optional(),
   denyRules: z.array(z.string().trim().min(1).max(200).regex(/^[^\n\r\0]+$/)).max(50).optional(), // added to Tabs's fixed deny list on every session
   scratchRoot: absDir.optional(), // owner-only with the rest of this route; refused below when it is inside the data root or a secret folder

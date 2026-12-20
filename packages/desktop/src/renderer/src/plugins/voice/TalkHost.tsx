@@ -1,6 +1,6 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { errText, voiceInfo } from '../../api'
+import { errText, voiceCall, voiceInfo } from '../../api'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
 import { Icon } from '../../components/icons'
 import { useApp } from '../../context'
@@ -12,6 +12,7 @@ import { getPanel, patchPanel, usePanel } from '../../lib/talk/panel'
 import { showToast } from '../../lib/toast'
 import { Button } from '../../ui'
 import { useEvents } from '../../useEvents'
+import { t } from '../../../../shared/i18n'
 import './talk.css'
 
 type Win = Window & { __voiceMockAudio?: boolean }
@@ -50,12 +51,12 @@ function TalkCard({ agentId, startedAt, level, out, onMute, onEnd }: { agentId: 
     <div className="talk-card g-panel" role="dialog" aria-label={`Talking with ${bot?.name ?? 'your Bot'}`} data-stage={stage}>
       <BotCrewmate agent={bot ?? { id: agentId }} size={48} mood={stage === 'muted' ? 'sleeping' : stage === 'ended' ? 'idle' : stage} label={`${bot?.name ?? 'Bot'}, ${stage}`} />
       <div className="talk-main">
-        <div className="talk-title"><b>{v.label}</b><span>{bot?.name ?? 'Bot'} · {callClock(ms)}{s.listen === 'ptt' ? ' · hold fn to talk' : ''}</span></div>
-        {v.bars ? <Bars stage={stage} level={level} out={out} /> : v.dots ? <div className="talk-dots" role="img" aria-label="Working it out"><i /><i /><i /></div> : null}
+        <div className="talk-title"><b>{v.label}</b><span>{bot?.name ?? t('Bot')} · {callClock(ms)}{s.listen === 'ptt' ? t(' · hold fn to talk') : ''}</span></div>
+        {v.bars ? <Bars stage={stage} level={level} out={out} /> : v.dots ? <div className="talk-dots" role="img" aria-label={t('Working it out')}><i /><i /><i /></div> : null}
         <div className="talk-caption" role="status" aria-live="polite">{stage === 'speaking' && s.caption ? s.caption : last?.text ?? ''}</div>
       </div>
-      <Button icon="mic" size="sm" aria-pressed={s.muted} onClick={() => onMute(!s.muted)}>{s.muted ? 'Unmute' : 'Mute'}</Button>
-      <Button size="sm" variant="danger" onClick={onEnd}>End</Button>
+      <Button icon="mic" size="sm" aria-pressed={s.muted} onClick={() => onMute(!s.muted)}>{s.muted ? t('Unmute') : t('Mute')}</Button>
+      <Button size="sm" variant="danger" onClick={onEnd}>{t('End')}</Button>
     </div>
   )
 }
@@ -81,13 +82,13 @@ export function TalkHost() {
 
   const start = useCallback(async (agentId: string) => {
     if (callRef.current || opening.current) return
-    if (!talk) return showToast('Talk mode needs the Tabs desktop app')
+    if (!talk) return showToast(t('Talk mode needs the Tabs desktop app'))
     opening.current = true
     try {
       const mock = (window as Win).__voiceMockAudio
       let mic = mock ? 'granted' : await talk.micStatus()
       if (mic === 'not-determined' && (await talk.askMic())) mic = 'granted'
-      if (mic !== 'granted') return showToast('Tabs cannot use the microphone. Allow it in System Settings > Privacy & Security > Microphone.', { id: 'talk-mic', action: { label: 'Open settings', run: () => void talk.openMicSettings() } })
+      if (mic !== 'granted') return showToast(t('Tabs cannot use the microphone. Allow it in System Settings > Privacy & Security > Microphone.'), { id: 'talk-mic', action: { label: t('Open settings'), run: () => void talk.openMicSettings() } })
       const info = await voiceInfo().catch(() => null)
       const engine = info ? clipEngine(info) : null
       if (!engine) return showToast(`Talk mode needs speech to text. Set it up in ${SETTINGS_PATHS.voice}`, { id: 'talk-setup' })
@@ -99,9 +100,10 @@ export function TalkHost() {
         level, held,
         onPhase: (phase) => patchPanel({ phase }), onCaption: (caption) => patchPanel({ caption }),
         onError: (m) => showToast(m, { id: 'talk-error' }),
-        onEnd: () => { callRef.current = null; setCall(null); void window.desktop?.commands?.callActive(false); patchPanel({ active: false, phase: 'listening', muted: false, caption: '', lines: [] }); void talk.setPtt(false) },
+        onEnd: () => { void voiceCall(agentId, false).catch(() => {}); callRef.current = null; setCall(null); void window.desktop?.commands?.callActive(false); patchPanel({ active: false, phase: 'listening', muted: false, caption: '', lines: [] }); void talk.setPtt(false) },
       })
       callRef.current = call1
+      void voiceCall(agentId, true).catch(() => {})
       void window.desktop?.commands?.callActive(true) // instant commands stand down while a call hears the speech
       held.current = false
       patchPanel({ active: true, agentId, listen: c.talkListen, muted: false, phase: 'listening', caption: '', lines: [] })

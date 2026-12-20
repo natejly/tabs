@@ -3,7 +3,7 @@
  * Split: glass.css keeps the chrome and floating controls (sidebar vibrancy, composer, popovers, dialogs, toasts, palette).
  * This file is structure and content: three tinted surfaces (frame < page < card), unbubbled Bot prose, quiet tool rows,
  * row-grammar lists and settings, decision cards, plain empty states, one strong ease, near-ink primary buttons.
- * Colour is reserved for the focus ring (--info), the selected row (--accent-soft) and status.
+ * Colour is the accent (controls, selection, links), the selected row (--accent-soft) and status.
  */
 
 body { font-size: var(--fs-3); } /* the 15px base; controls and rows set their own size */
@@ -24,13 +24,13 @@ html.vibrant .main { background: var(--bg); }
 :root:not([data-theme='light']) :is(.card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card, .settings-page > .sec > :not(.sec-title)) { border-color: transparent; }
 .card, .list, .digest { background: var(--surface); }
 
-/* Links are ink, underlined, not coloured. */
-a:not([class]) { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
-a:not([class]):hover { text-decoration-color: currentColor; }
-:focus-visible { outline-color: var(--info); }
-input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-visible, .select:focus-visible, .textarea:focus-visible { box-shadow: none; outline: 2px solid var(--info); outline-offset: -1px; border-color: var(--info); } /* 2px outline, -1px offset on inputs: no ring glow */
+/* Links are linkColor (styles.css `a`); they underline only inside prose (NM-004). */
+.md a, .bubble a { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
+.md a:hover, .bubble a:hover { text-decoration-color: currentColor; }
+/* focus: the one global ring in styles.css (NM-006); fields only drop the old shadow so it does not double up */
+input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-visible, .select:focus-visible, .textarea:focus-visible { box-shadow: none; }
 
-/* ---------- buttons: ink primary, flat ---------- */
+/* ---------- buttons: accent primary, flat ---------- */
 .btn.primary, .btn.primary:hover:not(:disabled) { background-image: none; box-shadow: none; border-color: var(--accent); }
 .btn.primary { background-color: var(--accent); }
 .btn.primary:hover:not(:disabled) { background-color: var(--accent-hover); }

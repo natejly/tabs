@@ -15,7 +15,8 @@ import { buildGroups, duration, mid, toolTitle, type Approval, type Changes, typ
 import { Collapse } from '../../../components/entries/Collapse'
 import './timeline.css'
 import { clock } from '../../../lib/timeFormat'
-import { t } from '../../../../../shared/i18n'
+import { t, localeTag } from '../../../../../shared/i18n'
+import { useFileChipDrag } from '../../../lib/chipDrag'
 
 const ICON: Record<Tone, IconName> = { command: 'terminal', edit: 'edit', read: 'file', search: 'search', web: 'globe', tool: 'tool', agent: 'asterisk', thought: 'brain' }
 const MAX_STRIP = 6
@@ -53,7 +54,7 @@ function Diff({ lines }: { lines: NonNullable<Work['diff']> }) {
 function Body({ w }: { w: Work }) {
   const openDiff = useContext(DiffOpen)
   const out = w.output?.trim()
-  const output = out ? <>{w.cut !== undefined && <div className="tl-cut" data-testid="tl-cut">{t('{v0}Tabs keeps only the end of a command\'s output; the rest is not stored.', { v0: w.cut > 0 ? `\u2026 ${w.cut.toLocaleString('en-US')} earlier ${w.cut === 1 ? 'line' : 'lines'} hidden. ` : '\u2026 Output cut. ' })}</div>}<pre className="tl-out" tabIndex={0}>{visible(capped(out, 8000))}</pre></> : null
+  const output = out ? <>{w.cut !== undefined && <div className="tl-cut" data-testid="tl-cut">{t('{v0}Tabs keeps only the end of a command\'s output; the rest is not stored.', { v0: w.cut > 0 ? `\u2026 ${w.cut.toLocaleString(localeTag())} earlier ${w.cut === 1 ? 'line' : 'lines'} hidden. ` : '\u2026 Output cut. ' })}</div>}<pre className="tl-out" tabIndex={0}>{visible(capped(out, 8000))}</pre></> : null
   if (w.tone === 'thought') return <div className="tl-body tl-md"><PlainMarkdown text={visible(capped(w.text ?? '', 8000))} /></div>
   if (w.tone === 'command') {
     return (
@@ -67,13 +68,13 @@ function Body({ w }: { w: Work }) {
   if (w.tone === 'edit') {
     return (
       <div className="tl-body">
-        <div className="tl-filehead"><span className="tl-mono tl-path">{visible(w.file ?? '')}</span>{w.add !== undefined && <span className="tl-add tnum">+{w.add}</span>}{w.del !== undefined && <span className="tl-del tnum">-{w.del}</span>}{openDiff && w.file && w.status === 'ok' && <Button variant="ghost" size="sm" icon="filediff" aria-label={t('Open in the Diff view')} tip="Open in Diff" data-testid="tl-edit-diff" onClick={() => openDiff(w.file!, w.seq)} />}</div>
+        <div className="tl-filehead"><DragFile file={w.file} className="tl-mono tl-path">{visible(w.file ?? '')}</DragFile>{w.add !== undefined && <span className="tl-add tnum">+{w.add}</span>}{w.del !== undefined && <span className="tl-del tnum">-{w.del}</span>}{openDiff && w.file && w.status === 'ok' && <Button variant="ghost" size="sm" icon="filediff" aria-label={t('Open in the Diff view')} tip="Open in Diff" data-testid="tl-edit-diff" onClick={() => openDiff(w.file!, w.seq)} />}</div>
         {w.diff && w.status !== 'error' ? <Diff lines={w.diff} /> : null}
         {w.status === 'error' ? output : null}
       </div>
     )
   }
-  if (w.tone === 'read') return <div className="tl-body">{w.paths?.map((p) => <div key={p} className="tl-mono tl-path"><span className="tl-base">{visible(p.replace(/\/+$/, '').split('/').pop() || p)}</span>{w.range ? ` \u00b7 ${w.range}` : ''}<div>{visible(p)}</div></div>)}{output}</div>
+  if (w.tone === 'read') return <div className="tl-body">{w.paths?.map((p) => <DragFile key={p} file={p} as="div" className="tl-mono tl-path"><span className="tl-base">{visible(p.replace(/\/+$/, '').split('/').pop() || p)}</span>{w.range ? ` \u00b7 ${w.range}` : ''}<div>{visible(p)}</div></DragFile>)}{output}</div>
   const entries = Object.entries(w.input ?? {})
   return (
     <div className="tl-body">
@@ -272,6 +273,11 @@ export function ApprovalRow({ a }: { a: Approval }) {
 export const relPath = (p: string, root?: string): string => { const r = root?.replace(/\/+$/, ''); return r && p.startsWith(`${r}/`) ? p.slice(r.length + 1) : p }
 
 /** One file of a Changes card: name, its folder muted, the counts; it opens to the turn's edits of that file. */
+/** A file name in a tool row: draggable out of the chat as the file itself (local session) or as its path (chat chip rule, lib/chipDrag.ts). */
+function DragFile({ file, as: Tag = 'span', className, title, children }: { file?: string; as?: 'span' | 'div'; className?: string; title?: string; children: ReactNode }) {
+  return <Tag className={className} title={title} {...useFileChipDrag(file)}>{children}</Tag>
+}
+
 function FileChangeRow({ f, root, seq }: { f: Changes['files'][number]; root?: string; seq: number }) {
   const [open, setOpen] = useState(false)
   const openDiff = useContext(DiffOpen)
@@ -279,7 +285,7 @@ function FileChangeRow({ f, root, seq }: { f: Changes['files'][number]; root?: s
   const name = rel.replace(/\/+$/, '').split('/').pop() || rel
   const dir = rel.slice(0, rel.length - name.length).replace(/\/$/, '')
   const can = f.diff.length > 0
-  const line = <><span className="tl-ico"><Icon name="edit" size={14} /></span><span className="tl-label" title={visible(f.file)}><span className="tl-target">{visible(mid(name))}</span>{dir ? <span className="tl-dir"> {visible(dir)}</span> : null}</span><Counts add={f.add} del={f.del} /></>
+  const line = <><span className="tl-ico"><Icon name="edit" size={14} /></span><DragFile file={f.file} className="tl-label" title={visible(f.file)}><span className="tl-target">{visible(mid(name))}</span>{dir ? <span className="tl-dir"> {visible(dir)}</span> : null}</DragFile><Counts add={f.add} del={f.del} /></>
   return (
     <div className="tl-entry">
       {can ? <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{line}<Chev open={open} /></Button> : <div className="tl-row static">{line}</div>}

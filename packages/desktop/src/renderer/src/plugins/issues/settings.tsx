@@ -6,9 +6,10 @@ import { SettingRow } from '../../pages/settingRow'
 import { Banner, Button, Select } from '../../ui'
 import { issuesApi, type IssuesConfig, type Tracker } from './api'
 import { TRACKER_NAME } from './model'
+import { SecretSourceInput } from '../secrets/SecretSourceInput'
 import { t } from '../../../../shared/i18n'
 
-const HINT: Record<Tracker, string> = { github: 'owner/repo', gitlab: 'group/project', forgejo: 'owner/repo', azure: 'organization/project', linear: 'Team key, like ENG', jira: 'Project key, like ABC' }
+const HINT: Record<Tracker, string> = { github: 'owner/repo', gitlab: 'group/project', forgejo: 'owner/repo', azure: 'organization/project', linear: 'Team key, like ENG', jira: 'Project key, like ABC', gitcafe: 'owner/repo (read only)', tanstack: 'owner/repo' }
 
 /** Linear and Jira accounts (a key or token, kept sealed on this computer) and the places issues are read from. Unverified against real accounts. */
 function IssuesSettings() {
@@ -28,7 +29,7 @@ function IssuesSettings() {
   const ok = kind === 'jira' ? f.site.trim() && f.email.trim() && f.token.trim() : f.token.trim()
   return (
     <Sec title={t('Issue trackers')} setting="issues.accounts">
-      <p className="hint">{t('Issues of your coding projects (GitHub, GitLab, Forgejo, Azure DevOps) use the command line tools already signed in on this computer. Linear and Jira use a key or token saved here, sealed on disk. Unverified against real accounts.')}</p>
+      <p className="hint">{t('Issues of your coding projects (GitHub, GitLab, Forgejo, Azure DevOps) use the command line tools already signed in on this computer. Linear and Jira use a key or token saved here, sealed on disk, or a 1Password reference. GitCafe and TanStack Source use the host token saved under Source control. Unverified against real accounts.')}</p>
       {err && <Banner kind="error">{err}</Banner>}
       {c.accounts.map((a) => (
         <SettingRow key={a.id} label={`${TRACKER_NAME[a.kind]}: ${a.label}`} desc={a.kind === 'jira' ? `${a.site} as ${a.email}` : t('API key saved')}>
@@ -42,7 +43,7 @@ function IssuesSettings() {
             <input className="input" aria-label={t('Account name')} placeholder={t('Name (optional)')} maxLength={60} value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} />
             {kind === 'jira' && <input className="input mono" aria-label={t('Jira site')} placeholder={t('yourteam.atlassian.net')} value={f.site} onChange={(e) => setF({ ...f, site: e.target.value })} />}
             {kind === 'jira' && <input className="input" aria-label={t('Jira account email')} placeholder={t('you@example.com')} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />}
-            <input className="input mono" type="password" autoComplete="off" aria-label={kind === 'jira' ? t('Jira API token') : t('Linear API key')} placeholder={kind === 'jira' ? t('API token') : t('API key')} value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} />
+            <SecretSourceInput label={kind === 'jira' ? t('Jira API token') : t('Linear API key')} value={f.token} onChange={(v) => setF({ ...f, token: v })} input={(p) => <input className="input mono grow" type="password" autoComplete="off" aria-label={kind === 'jira' ? t('Jira API token') : t('Linear API key')} placeholder={kind === 'jira' ? t('API token') : t('API key')} value={p.value} onChange={(e) => p.onChange(e.target.value)} />} />
             <div><Button size="sm" disabled={!ok} onClick={() => run(issuesApi.addAccount({ kind, label: f.label, ...(kind === 'jira' ? { site: f.site.trim(), email: f.email.trim() } : {}), token: f.token.trim() }), () => setF({ label: '', site: '', email: '', token: '' }))}>{t('Check and save')}</Button></div>
           </div>
         )}

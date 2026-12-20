@@ -8,6 +8,7 @@ import type { OfficeProps } from './types'
 import { OfficeToolbar } from './OfficeToolbar'
 import { LibreOfficeHint } from './OfficeHint'
 import { PageCanvas, PdfThumb, PresentMode, useSlidePdf } from './SlidePdf'
+import { t } from '../../../../shared/i18n'
 
 const W = 960 // the width slides are laid out at; the stage scales it to fit
 const THUMB_W = 148
@@ -205,49 +206,49 @@ export default function PptxViewer({ load, pdf, exact, fileId, editable, session
   const noRenderer = exact === 'none'
 
   const left = <>
-    {pdf && <SegmentedControl label="Slide rendering" value={mode} options={[{ value: 'exact', label: 'Exact' }, { value: 'quick', label: 'Quick' }]} onChange={setMode} />}
-    {rendering && <span className="hint office-rendering" role="status"><Spinner label="Rendering exact slides" /> Rendering exact slides…</span>}
-    {wantExact && sp.status === 'failed' && !edited && <span className="hint" role="status">Exact slides unavailable; showing a preview</span>}
+    {pdf && <SegmentedControl label={t('Slide rendering')} value={mode} options={[{ value: 'exact', label: t('Exact') }, { value: 'quick', label: t('Quick') }]} onChange={setMode} />}
+    {rendering && <span className="hint office-rendering" role="status"><Spinner label={t('Rendering exact slides')} /> {t('Rendering exact slides…')}</span>}
+    {wantExact && sp.status === 'failed' && !edited && <span className="hint" role="status">{t('Exact slides unavailable; showing a preview')}</span>}
     {edit && showStage && <>
-      <Button type="button" size="sm" variant="ghost" aria-label="Move slide up" disabled={cur === 0} onClick={() => apply((d) => d.move(cur, cur - 1), () => setCur(cur - 1))}>Move up</Button>
-      <Button type="button" size="sm" variant="ghost" aria-label="Move slide down" disabled={cur >= count - 1} onClick={() => apply((d) => d.move(cur, cur + 1), () => setCur(cur + 1))}>Move down</Button>
-      <Button type="button" size="sm" variant="ghost" aria-label="Duplicate slide" onClick={() => apply((d) => d.duplicate(cur), () => setCur(cur + 1))}>Duplicate</Button>
-      <Button type="button" size="sm" variant="ghost" aria-label="Delete slide" disabled={count < 2} onClick={() => void askConfirm({ title: `Delete slide ${cur + 1}?`, body: 'The slide is removed from this version. You can restore the earlier version from History.', confirmLabel: 'Delete slide', danger: true }).then((ok) => { if (ok) apply((d) => d.remove(cur), () => setCur(Math.max(0, Math.min(cur, count - 2)))) })}>Delete</Button>
+      <Button type="button" size="sm" variant="ghost" aria-label={t('Move slide up')} disabled={cur === 0} onClick={() => apply((d) => d.move(cur, cur - 1), () => setCur(cur - 1))}>{t('Move up')}</Button>
+      <Button type="button" size="sm" variant="ghost" aria-label={t('Move slide down')} disabled={cur >= count - 1} onClick={() => apply((d) => d.move(cur, cur + 1), () => setCur(cur + 1))}>{t('Move down')}</Button>
+      <Button type="button" size="sm" variant="ghost" aria-label={t('Duplicate slide')} onClick={() => apply((d) => d.duplicate(cur), () => setCur(cur + 1))}>{t('Duplicate')}</Button>
+      <Button type="button" size="sm" variant="ghost" aria-label={t('Delete slide')} disabled={count < 2} onClick={() => void askConfirm({ title: `Delete slide ${cur + 1}?`, body: 'The slide is removed from this version. You can restore the earlier version from History.', confirmLabel: t('Delete slide'), danger: true }).then((ok) => { if (ok) apply((d) => d.remove(cur), () => setCur(Math.max(0, Math.min(cur, count - 2)))) })}>{t('Delete')}</Button>
     </>}
   </>
   const indicator = count > 0 && <>
-    <Button type="button" variant="ghost" size="sm" className="icon" aria-label="Previous slide" tip="Previous slide" disabled={cur === 0} onClick={() => go(cur - 1)}><Icon name="chevronUp" size={14} /></Button>
+    <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Previous slide')} tip="Previous slide" disabled={cur === 0} onClick={() => go(cur - 1)}><Icon name="chevronUp" size={14} /></Button>
     <span className="hint tnum" role="status" aria-live="polite" aria-label={`Slide ${cur + 1} of ${count}`}>{cur + 1} / {count}</span>
-    <Button type="button" variant="ghost" size="sm" className="icon" aria-label="Next slide" tip="Next slide" disabled={cur >= count - 1} onClick={() => go(cur + 1)}><Icon name="chevron" size={14} /></Button>
+    <Button type="button" variant="ghost" size="sm" className="icon" aria-label={t('Next slide')} tip="Next slide" disabled={cur >= count - 1} onClick={() => go(cur + 1)}><Icon name="chevron" size={14} /></Button>
   </>
   const editSlot = <>
-    {pdf && <Button type="button" size="sm" variant="ghost" icon="play" aria-label="Present" tip="Present" shortcut="F5" disabled={!canPresent} onClick={startPresent}>Present</Button>}
-    {editable && showStage && <Button type="button" size="sm" variant={edit ? 'primary' : 'secondary'} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Done editing' : 'Edit slides'}</Button>}
+    {pdf && <Button type="button" size="sm" variant="ghost" icon="play" aria-label={t('Present')} tip="Present" shortcut="F5" disabled={!canPresent} onClick={startPresent}>{t('Present')}</Button>}
+    {editable && showStage && <Button type="button" size="sm" variant={edit ? 'primary' : 'secondary'} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? t('Done editing') : t('Edit slides')}</Button>}
   </>
 
   return (
-    <div className="office-pptx" ref={root} tabIndex={0} onKeyDown={onKey} data-office="pptx" data-slide-count={count || undefined} data-blocked-external={blocked} data-render={showExact ? 'exact' : 'approx'} data-state={state} aria-label="Presentation">
-      <OfficeToolbar label="Slide tools" left={left} indicator={indicator} edit={editSlot} />
+    <div className="office-pptx" ref={root} tabIndex={0} onKeyDown={onKey} data-office="pptx" data-slide-count={count || undefined} data-blocked-external={blocked} data-render={showExact ? 'exact' : 'approx'} data-state={state} aria-label={t('Presentation')}>
+      <OfficeToolbar label={t('Slide tools')} left={left} indicator={indicator} edit={editSlot} />
       {noRenderer && <LibreOfficeHint what="slides" pkg="libreoffice-impress" />}
       {notice.map((n) => <div key={n} className="sheet-banner hint" role="status">{n[0]!.toUpperCase() + n.slice(1)}</div>)}
-      {edited && wantExact && <div className="sheet-banner hint" role="status">Showing a preview of your unsaved edits. Save to see the exact slides.</div>}
-      {edit && <div className="sheet-banner hint" role="note">Text in the boxes below and slide order can be changed here; layout, images and charts are view-only here, use Open in default app for full editing. Every save is a new version.</div>}
+      {edited && wantExact && <div className="sheet-banner hint" role="status">{t('Showing a preview of your unsaved edits. Save to see the exact slides.')}</div>}
+      {edit && <div className="sheet-banner hint" role="note">{t('Text in the boxes below and slide order can be changed here; layout, images and charts are view-only here, use Open in default app for full editing. Every save is a new version.')}</div>}
       {editErr && <div className="viewer-err error-text" role="alert">{editErr}</div>}
       {state === 'text' && !exactOn && (
         <div className="slides-list">
-          {plain.length === 0 && <p className="hint pad">This presentation has no readable slides.</p>}
+          {plain.length === 0 && <p className="hint pad">{t('This presentation has no readable slides.')}</p>}
           {plain.map((s, i) => (
             <article key={i} className="slide-card" aria-label={`Slide ${i + 1}`}>
               <span className="slide-num tnum">{i + 1}</span>
-              <h3 className="slide-title">{s.title || <span className="hint">Untitled slide</span>}</h3>
+              <h3 className="slide-title">{s.title || <span className="hint">{t('Untitled slide')}</span>}</h3>
               {s.text.map((t, j) => <p key={j}>{t}</p>)}
-              {s.notes && <details className="slide-notes"><summary>Notes</summary><p className="pre-wrap">{s.notes}</p></details>}
+              {s.notes && <details className="slide-notes"><summary>{t('Notes')}</summary><p className="pre-wrap">{s.notes}</p></details>}
             </article>
           ))}
         </div>
       )}
       <div className="pptx-body" hidden={state === 'text' && !exactOn}>
-        <div className="pptx-strip" ref={strip} role="list" aria-label="Slides">
+        <div className="pptx-strip" ref={strip} role="list" aria-label={t('Slides')}>
           {state === 'loading' && !exactOn && Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton pptx-thumb-skel" style={{ width: THUMB_W, height: thumbH }} aria-hidden="true" />)}
           {exactOn && sp.doc
             ? Array.from({ length: sp.doc.numPages }, (_, i) => <PdfThumb key={i} doc={sp.doc!} n={i + 1} w={THUMB_W} h={thumbH} on={i === cur} root={strip} onPick={() => { setCur(i); root.current?.focus() }} />)
@@ -262,12 +263,12 @@ export default function PptxViewer({ load, pdf, exact, fileId, editable, session
         </div>
         {edit && (
           <aside className="pptx-edit-panel" aria-label={`Text on slide ${cur + 1}`}>
-            {(info[cur]?.shapes ?? []).length === 0 && <p className="hint">This slide has no text boxes.</p>}
+            {(info[cur]?.shapes ?? []).length === 0 && <p className="hint">{t('This slide has no text boxes.')}</p>}
             {(info[cur]?.shapes ?? []).map((sh) => <ShapeField key={`${cur}:${sh.index}:${sh.text}`} label={sh.name} text={sh.text} onCommit={(t) => apply((d) => d.setShapeText(cur, sh.index, t))} />)}
           </aside>
         )}
       </div>
-      {showStage && notes && <div className="pptx-notes hint" aria-label="Speaker notes"><strong>Notes</strong> <span className="pre-wrap">{notes}</span></div>}
+      {showStage && notes && <div className="pptx-notes hint" aria-label={t('Speaker notes')}><strong>{t('Notes')}</strong> <span className="pre-wrap">{notes}</span></div>}
       {present && sp.doc && <PresentMode doc={sp.doc} count={count} cur={cur} aspect={aspect} go={go} onExit={() => setPresent(false)} />}
     </div>
   )

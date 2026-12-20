@@ -8,7 +8,7 @@ export interface SavedView { id: string; name: string; filters: Filters }
 export const INVOLVEMENT = [{ value: 'all', label: 'All involvement' }, { value: 'assigned', label: 'Assigned to me' }, { value: 'authored', label: 'Opened by me' }, { value: 'mentioned', label: 'Mentioning me' }]
 export const SORTS = [{ value: 'updated', label: 'Recently updated' }, { value: 'created', label: 'Newest' }]
 export const STATES = [{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }, { value: 'all', label: 'All states' }]
-export const TRACKER_NAME: Record<Tracker, string> = { github: 'GitHub', gitlab: 'GitLab', forgejo: 'Forgejo', azure: 'Azure DevOps', linear: 'Linear', jira: 'Jira' }
+export const TRACKER_NAME: Record<Tracker, string> = { github: 'GitHub', gitlab: 'GitLab', forgejo: 'Forgejo', azure: 'Azure DevOps', linear: 'Linear', jira: 'Jira', gitcafe: 'GitCafe', tanstack: 'TanStack Source' }
 
 export const sameFilters = (a: Filters, b: Filters): boolean => (Object.keys(a) as (keyof Filters)[]).every((k) => a[k] === b[k])
 /** The server's query for these filters ("any" means no filter). */
