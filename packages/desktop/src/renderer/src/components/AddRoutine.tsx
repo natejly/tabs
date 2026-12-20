@@ -7,6 +7,7 @@ import { buildCron, FREQUENCIES, localInput, pluginEvents, routineBlocker, WEEKD
 import { ErrorBanner } from '../pages/common'
 import { Field, Button, Checkbox, Select, Dialog } from '../ui'
 import { triggerFields } from './triggerFields'
+import { CodeTargetFields, codeBlocker, codeOf, EMPTY_CODE, type CodeForm } from '../plugins/routines/CodeTarget'
 
 type Kind = 'schedule' | 'once' | 'webhook' | string // string: "<pluginId>|<event>"
 
@@ -38,6 +39,7 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
   const [key, setKey] = useState('')
   const [acct, setAcct] = useState('')
   const [until, setUntil] = useState(false)
+  const [code, setCode] = useState<CodeForm>(EMPTY_CODE)
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<unknown>(null)
@@ -59,13 +61,13 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
     try {
       await api.createRoutine(reminderMode
         ? { agentId: bot, name: name.trim(), reminder: reminder.trim(), trigger: trigger() }
-        : { agentId: bot, name: name.trim(), prompt: prompt.trim(), trigger: trigger(), until })
+        : { agentId: bot, name: name.trim(), prompt: prompt.trim(), trigger: trigger(), until, ...(codeOf(code) ? { code: codeOf(code)! } : {}), ...(code.gate.trim() ? { gate: code.gate.trim() } : {}) })
       onSaved?.()
       onClose()
     } catch (e) { setErr(e) } finally { setBusy(false) }
   }
 
-  const blocker = routineBlocker({ name, text: reminderMode ? reminder : prompt, reminderMode, hasBot: !!bot, onceAt: kind === 'once' ? new Date(at).getTime() : undefined })
+  const blocker = (!reminderMode && codeBlocker(code)) || routineBlocker({ name, text: reminderMode ? reminder : prompt, reminderMode, hasBot: !!bot, onceAt: kind === 'once' ? new Date(at).getTime() : undefined })
   const ready = !blocker
   const promptOver = !reminderMode && !!prompt.trim() && !!blocker && blocker.includes('over the')
   return (
@@ -121,6 +123,7 @@ export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agent
       {reminderMode
         ? <p className="hint">The Bot sends this exact message at that time. No model run.</p>
         : <>
+            <CodeTargetFields value={code} onChange={setCode} bot={bots.some((a) => a.id === bot)} />
             <Checkbox checked={until} onChange={(v) => setUntil(v)} label="Keep watching until done" />
             <p className="hint">Runs are silent unless the Bot decides you should know.</p>
           </>}

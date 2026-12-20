@@ -5,7 +5,7 @@
 export const SECTION_COUNT = 3
 export const APP_CHORDS: Record<string, string> = {
   new: 'Mod+N', open: 'Mod+K', settings: 'Mod+,', stop: 'Mod+.', stage: 'Mod+I', chatkey: 'Mod+U', fullkey: 'Mod+O', details: 'Mod+Shift+I', dev: 'Mod+Alt+Shift+D', files: 'Mod+Shift+E', newnote: 'Mod+Shift+N', approval: 'Mod+Shift+A', code: 'Mod+Shift+C',
-  composer: 'Mod+L', sidebar: 'Mod+B', hidesidebar: 'Mod+\\', find: 'Mod+F', findnext: 'Mod+G', findprev: 'Mod+Shift+G', findsel: 'Mod+E', thread: 'Mod+T', reopen: 'Mod+Shift+T', close: 'Mod+W',
+  composer: 'Mod+L', sidebar: 'Mod+B', hidesidebar: 'Mod+\\', find: 'Mod+F', findnext: 'Mod+G', findprev: 'Mod+Shift+G', findsel: 'Mod+E', thread: 'Mod+T', reopen: 'Mod+Shift+T', settle: 'Mod+Shift+S', close: 'Mod+W',
   layout: 'Mod+Shift+B', chatonly: 'Mod+Alt+1', splitlayout: 'Mod+Alt+2', fulllayout: 'Mod+Alt+3', split: 'Mod+Shift+\\', splitright: 'Mod+Alt+\\', splitdown: 'Mod+Alt+Shift+\\', prevpane: 'Mod+Alt+[', nextpane: 'Mod+Alt+]',
   history: 'Mod+Y', back: 'Mod+[', forward: 'Mod+]', prevtab: 'Mod+Shift+[', nexttab: 'Mod+Shift+]', ctrltab: 'Ctrl+Tab', ctrltabback: 'Ctrl+Shift+Tab', prevbot: 'Mod+Alt+ArrowUp', nextbot: 'Mod+Alt+ArrowDown',
   pinthread: 'Mod+Alt+P', copypr: 'Mod+Alt+C', copyprnum: 'Mod+Alt+K', openeditor: 'Mod+Shift+O',

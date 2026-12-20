@@ -2,11 +2,50 @@ import { CODE_ENGINE_ATTACH, engineShipsItself, slashFor } from './codeSession.j
 import type { CodeEngineId } from './index.js'
 
 /** One skill or command file the server found for a repo or the owner (GET /api/claude-code/commands): the name to type and its one-line description. Read-only; passing `/<name> args` through is the engine's job. */
-export interface EngineCommand { name: string; desc: string; source: 'skill' | 'command' | 'builtin'; scope: 'repo' | 'user' | 'claude'; /** The argument hint Claude Code gives (builtin). */ arg?: string }
+export interface EngineCommand { name: string; desc: string; source: 'skill' | 'command' | 'builtin'; scope: 'repo' | 'user' | 'claude'; /** The argument hint Claude Code gives (builtin). */ arg?: string; /** `user`: only the owner may invoke it (`disable-model-invocation`); `agent`: only the agent may (`user-invocable: false`, not offered in the menus). */ invoke?: 'user' | 'agent'; /** Skill label, when the file gives one apart from its name. */ label?: string }
 export interface CodeCommandsRes { commands: EngineCommand[] }
+/** GET /api/claude-code/skill-body: a skill's instructions without its YAML header, for "View instructions" and the `:name` expander. */
+export interface SkillBodyRes { name: string; description: string; body: string }
+
+/** The `$word` the caret is in (start of the box or after a space), or undefined. */
+export function skillAt(text: string, caret: number): { start: number; query: string } | undefined {
+  const m = /(^|\s)\$([\w:.-]*)$/.exec(text.slice(0, caret))
+  return m ? { start: caret - m[2]!.length - 1, query: m[2]! } : undefined
+}
+/** The `:word` the caret is in (a text expander for a skill's instructions): only after a space or the box's start, so `a:b` and URLs are left alone. */
+export function skillExpandAt(text: string, caret: number): { start: number; query: string } | undefined {
+  const m = /(^|\s):([A-Za-z0-9][\w:.-]*)$/.exec(text.slice(0, caret))
+  return m ? { start: caret - m[2]!.length - 1, query: m[2]! } : undefined
+}
+/** Skills for the `$` picker, best first: exact name, name prefix, name contains, label or description contains. Hidden names and agent-only skills never show. */
+export function rankSkills(list: readonly EngineCommand[], q: string, hidden: readonly string[] = [], limit = 40): EngineCommand[] {
+  const needle = q.toLowerCase()
+  const score = (c: EngineCommand): number => {
+    const n = c.name.toLowerCase()
+    if (n === needle) return 0
+    if (n.startsWith(needle)) return 1
+    if (n.includes(needle)) return 2
+    if ((c.label ?? '').toLowerCase().includes(needle)) return 3
+    return c.desc.toLowerCase().includes(needle) ? 4 : 9
+  }
+  return list.filter((c) => c.source === 'skill' && c.invoke !== 'agent' && !hidden.includes(c.name) && score(c) < 9)
+    .map((c, i) => ({ c, s: score(c), i })).sort((a, b) => a.s - b.s || a.i - b.i).slice(0, limit).map((x) => x.c)
+}
+/** `$name` words in a draft that are listed skills, in order, once each. */
+export function skillTokens(text: string, names: readonly string[]): string[] {
+  const out: string[] = []
+  for (const m of text.matchAll(/(?:^|\s)\$([\w:.-]+)/g)) if (names.includes(m[1]!) && !out.includes(m[1]!)) out.push(m[1]!)
+  return out
+}
+/** Claude Code runs a skill as `/name`; a draft that starts with `$name` is sent that way. Other engines read `$name` themselves. */
+export const skillForEngine = (text: string, engine: CodeEngineId | undefined, names: readonly string[]): string => {
+  if ((engine ?? 'claude-code') !== 'claude-code') return text
+  const m = /^(\s*)\$([\w:.-]+)(?=\s|$)/.exec(text)
+  return m && names.includes(m[2]!) ? `${m[1]}/${m[2]}${text.slice(m[0].length)}` : text
+}
 
 /** What choosing a command does. `send` hands `/<name> args` to the engine as the message, as typed. */
-export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send' | 'stop' | 'end' | 'diff' | 'files' | 'prompt' | 'gitCommit' | 'gitPr' | 'help' | 'project' | 'discard' | 'side'
+export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send' | 'stop' | 'end' | 'diff' | 'files' | 'prompt' | 'gitCommit' | 'gitPr' | 'help' | 'project' | 'discard' | 'skill' | 'side'
 export interface CodeCommand { name: string; desc: string; arg?: string; action: CommandAction; /** For `prompt`: the natural-language instruction sent to the agent. */ prompt?: string; kind: 'boathouse' | 'engine' | 'skill' | 'command' }
 /** Where the box is: the start page (no session yet) or a running session's tab. */
 export type CommandWhere = 'start' | 'session'
@@ -72,6 +111,8 @@ export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhe
   const taken = new Set(own.map((c) => c.name))
   const rest: CodeCommand[] = []
   if (id === 'claude-code') for (const f of found) { if (taken.has(f.name)) continue; taken.add(f.name); rest.push({ name: f.name, desc: f.desc, arg: f.arg ?? '[arguments]', action: 'send', kind: f.source === 'builtin' ? 'engine' : f.source }) } // Claude Code's own commands (builtin) after the files: what it reports it has
+  // Codex has no `/skill` command: its skills are named with `$name`, so the menu row writes that into the box.
+  else if (id === 'codex') for (const f of found) { if (f.source !== 'skill' || f.invoke === 'agent' || taken.has(f.name)) continue; taken.add(f.name); rest.push({ name: f.name, desc: f.desc, action: 'skill', kind: 'skill' }) }
   return [...own, ...rest]
 }
 

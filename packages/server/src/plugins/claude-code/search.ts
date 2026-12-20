@@ -78,7 +78,7 @@ export function searchSessions(ctx: Ctx, q: string, limit = 30): CodeSearchHit[]
   const out: CodeSearchHit[] = []
   for (const r of rows) {
     const s = sessions(ctx).get(r.sid)
-    if (!s) continue
+    if (!s || s.archivedAt) continue // archived sessions are out of search
     out.push({ sessionId: s.id, title: s.title, repoId: s.repoId, ...(s.branch ? { branch: s.branch } : {}), ...(s.engine ? { engine: s.engine } : {}), ...(s.phase ? { phase: s.phase } : {}), at: s.endedAt ?? s.startedAt ?? s.createdAt, snippet: r.snip.replace(/\s+/g, ' ').slice(0, 300), ...(s.pinnedAt ? { pinned: true as const } : {}), ...(s.settledAt ? { settled: true as const } : {}) })
   }
   return out
