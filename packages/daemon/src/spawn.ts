@@ -16,6 +16,8 @@ const FLUSH_MS = 25
 const DRAIN_MS = 1000
 const KILL_GRACE_MS = 2000
 const live = new Set<number>() // pgids of running spawns
+/** Process ids of the running spawns the daemon itself owns (a supervised one is not tracked). */
+export const livePids = (): number[] => [...live]
 process.on('exit', () => { for (const pid of live) try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ } })
 
 const SCRIPT_BINS = ['/usr/bin/script', '/bin/script', '/usr/local/bin/script']
