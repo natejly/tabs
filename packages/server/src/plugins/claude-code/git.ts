@@ -37,6 +37,8 @@ const SHAPES: Pat[][] = [
   ['worktree', 'lock', '--reason', (a) => LOCK_REASON.test(a), pathArg], ['worktree', 'unlock', pathArg], ['worktree', 'add', pathArg, branchArg], ['worktree', 'prune'],
   ['check-ref-format', (a) => /^refs\/heads\/[\w./-]{1,130}$/.test(a)],
   ['branch', '--list', '-r', (a) => /^(?!-)[\w./*-]+$/.test(a)],
+  // Checking out a pull request (prcheckout.ts): a fork's head remote, and a new branch on the fetched head (a remote-tracking start point sets the upstream).
+  ['remote', 'add', (a) => /^(?!-)[\w.-]{1,40}$/.test(a), (a) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/.test(a)], ['switch', '-c', branchArg, ref],
   ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a)], ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a), (a) => /^(?!-)[\w./-]+$/.test(a)],
   // read-only facts for a finished task (phase.ts / facts.ts)
   ['remote', 'get-url', 'origin'], ['rev-parse', '-q', '--verify', ref], ['rev-list', '--count', ref, '--'], ['merge-base', '--is-ancestor', ref, ref, '--'],
