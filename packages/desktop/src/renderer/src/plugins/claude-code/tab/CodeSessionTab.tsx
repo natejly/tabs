@@ -33,7 +33,7 @@ import { approvalView, buildRows, needsYou, planTextFor, phaseOf, planAskId, que
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { AgentsRunning } from './AgentsRunning'
-import { openSubagentTab } from './subagentTab'
+import { openSubagentTab } from './subagentRef'
 import { subagentModel } from './subagentModel'
 import { Todos } from './Todos'
 import { ElicitCard } from './ElicitCard'
