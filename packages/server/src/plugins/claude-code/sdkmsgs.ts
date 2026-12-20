@@ -80,7 +80,7 @@ function system(ctx: Ctx, s: Rec, x: Loose, io: MsgIo): boolean {
     }
     case 'status': {
       if (typeof x.permissionMode === 'string') s.ccMode = x.permissionMode
-      if (x.status === 'compacting') s.step = 'Compacting the conversation'
+      if (x.status === 'compacting') { s.step = 'Compacting the conversation'; n('Compacting the conversation') }
       if (x.compact_result === 'failed') n(`Compaction failed${x.compact_error ? `: ${str(x.compact_error)}` : ''}`)
       return true
     }
