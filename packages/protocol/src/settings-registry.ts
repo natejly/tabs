@@ -162,6 +162,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.plan-fallback', 'If my ChatGPT plan runs out', 'models', { key: 'planFallback', cond: true, kw: ['api key', 'chatgpt', 'plan fallback'], was: ['When my ChatGPT plan runs out, use my API key', 'Never use my API key while signed in', 'Plan fallback', 'ChatGPT plan only'] }),
   e('models.coding-engine', 'Coding engine', 'models', { kw: ['codex', 'cursor', 'grok', 'claude code', 'coding', 'default engine', 'sessions'] }),
   e('models.codex', 'Codex', 'models', { kw: ['codex', 'openai', 'cli', 'sign in', 'login', 'version', 'coding', 'chatgpt'] }),
+  e('models.acp-agents', 'Other agents', 'models', { kw: ['acp', 'opencode', 'gemini', 'kiro', 'agent client protocol', 'other agent', 'coding', 'cli', 'custom command', 'preset', 'unverified'] }),
   e('models.grok', 'Grok', 'models', { kw: ['grok', 'grok cli', 'xai', 'cli', 'sign in', 'login', 'version', 'coding', 'models'] }),
   e('models.cursor', 'Cursor', 'models', { kw: ['cursor', 'cursor-agent', 'cli', 'sign in', 'login', 'version', 'coding', 'models'] }),
   e('models.per-bot-coding-engine', 'Coding engine', 'bot/model', { scope: 'bot', kw: ['codex', 'cursor', 'grok', 'claude code', 'coding engine'] }),
@@ -270,7 +271,7 @@ export const REMOVED_SETTINGS: readonly RemovedSetting[] = [
   { label: 'Memory conflicts', was: ['conflicts', 'contradiction', 'superseded'], where: 'Removed' },
   { label: 'Needs attention', was: ['errors', 'failed', 'problems', 'health'], where: 'Removed from General: errors are under Dev mode, Server and logs' },
   { label: 'Add another provider (custom OpenAI-compatible endpoint with an API key)', was: ['custom provider', 'openai compatible', 'openrouter', 'groq', 'together', 'base url', 'custom endpoint', 'lm studio', 'api key'], where: 'Removed: pasted API keys were cut; chat runs on the Claude plan, ChatGPT sign-in or a local model' },
-  { label: 'OpenCode and Other agents (coding engines), OpenCode models for Bots', was: ['opencode', 'acp', 'gemini', 'kiro', 'agent client protocol', 'other agent', 'other agents', 'cursor accounts', 'use opencode models'], where: 'Removed: coding sessions run on Claude Code, Codex, Cursor or Grok' },
+  { label: 'OpenCode models for Bots', was: ['cursor accounts', 'use opencode models'], where: 'Removed: coding sessions run on Claude Code, Codex, Cursor or Grok' },
   { label: 'Bot picker on Memory', was: ['memory bot'], where: 'Memory is on each Bot' },
 ]
 
