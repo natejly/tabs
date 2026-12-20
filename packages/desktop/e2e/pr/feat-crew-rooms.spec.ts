@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat } from '../fixtures'
 
 const SHOTS = '/Users/natejly/Desktop/personal-agent/wt-crew-rooms/shots-crew-rooms'
 type Env = { url: string; token: string }
@@ -80,5 +80,5 @@ test('a crew member keeps its own rail row and its own DM opens', async ({ page,
   await expect(rail.locator(`[data-id="${b!.id}"]`).first()).toBeVisible()
   await rail.locator(`[data-id="${a!.id}"]`).first().click()
   await expect(page.getByRole('region', { name: 'Chat with Bot 01' })).toBeVisible()
-  await expect(page.locator('.composer textarea')).toHaveAttribute('placeholder', /^Message Bot 01$/)
+  await expect(shownChat(page).box).toHaveAttribute('placeholder', /^Message Bot 01$/)
 })

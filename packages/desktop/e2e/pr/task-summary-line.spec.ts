@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
 // A plan with a step to go shows in the dock and its line is hidden (6af7bebdc); a finished plan has no dock, so the one-line record stays: these tasks are already completed.
 test('multiple tasks in one turn collapse to a summary line expandable via chevron', async ({ page, env }) => {
@@ -19,20 +19,20 @@ test('multiple tasks in one turn collapse to a summary line expandable via chevr
   writeFileSync(env.fakeScript, JSON.stringify(script))
   try {
     await page.locator('.rail-bot').first().click()
-    const box = page.locator('.composer textarea')
+    const box = shownChat(page).box
     await box.fill('task-summary-multi')
     await box.press('Enter')
 
     // Summary line shows count, not individual task titles
-    const summary = page.locator('.transcript .sysline details summary')
+    const summary = page.locator(`${SHOWN_CHAT} .transcript .sysline details summary`)
     await expect(summary).toHaveText('Added 3 tasks', { timeout: 20_000 })
 
     // Individual task titles not yet visible
-    await expect(page.locator('.transcript .sysline details[open]')).not.toBeVisible()
+    await expect(page.locator(`${SHOWN_CHAT} .transcript .sysline details[open]`)).not.toBeVisible()
 
     // Expand via chevron (clicking summary toggles details)
     await summary.click()
-    const expanded = page.locator('.transcript .sysline details[open]')
+    const expanded = page.locator(`${SHOWN_CHAT} .transcript .sysline details[open]`)
     await expect(expanded).toBeVisible()
     await expect(expanded).toContainText('Check applications and past finds')
     await expect(expanded).toContainText('Find and verify new matching employer postings')
@@ -53,14 +53,14 @@ test('single task in one turn still shows the original line format', async ({ pa
   writeFileSync(env.fakeScript, JSON.stringify(script))
   try {
     await page.locator('.rail-bot').nth(1).click()
-    const box = page.locator('.composer textarea')
+    const box = shownChat(page).box
     await box.fill('task-summary-single')
     await box.press('Enter')
 
     // Single task → original format (button.sysline, no details)
-    const line = page.locator('.transcript button.sysline')
+    const line = page.locator(`${SHOWN_CHAT} .transcript button.sysline`)
     await expect(line).toHaveText(/New task .Ship it./, { timeout: 20_000 })
-    await expect(page.locator('.transcript .sysline details')).not.toBeVisible()
+    await expect(page.locator(`${SHOWN_CHAT} .transcript .sysline details`)).not.toBeVisible()
   } finally {
     writeFileSync(env.fakeScript, raw)
   }

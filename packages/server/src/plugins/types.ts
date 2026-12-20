@@ -141,6 +141,12 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   ownsSession?(ctx: Ctx, sessionId: string): boolean
   /** Refuses a tool call before it is gated or run: return the reason (the model sees it as a tool error), undefined to let it through. Can only deny. Sync and cheap; errors are logged and treated as no refusal. */
   denyTool?(ctx: Ctx, t: Target, def: ToolDef): string | undefined
+  /** This chat runs as under Skip permissions (a step the owner gave Full access). Same floors as Skip: send, payment, saved secrets still ask. Sync and cheap; errors count as no. */
+  sessionSkip?(ctx: Ctx, t: Target): boolean
+  /** Waives the card for one call of this chat (a step's Auto-accept edits). Never past taint, a floor, a danger-list hit, an Ask or a blocked surface. Sync and cheap; errors count as no. */
+  waiveCard?(ctx: Ctx, t: Target, def: ToolDef, input: Record<string, unknown>): boolean
+  /** The computer a chat's host_* calls must run on (a step's environment): a machine id or name. Overrides what the model names. */
+  pinMachine?(ctx: Ctx, sessionId: string): string | undefined
   /** Adjusts the Bot for one chat before a turn (per-chat overrides). Return the same object for no change. */
   turnAgent?(ctx: Ctx, agent: Agent, sessionId: string): Agent
   /** Called with every model request a chat turn sends (the exact request view). Must not throw or mutate. */

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat } from '../fixtures'
 import { openLibraryFileFull } from '../library'
 import { openSettingsPage } from '../settingsNav'
 import { viewerMenu } from '../viewerMenu'
@@ -82,7 +82,7 @@ test('HTML file renders in a sandboxed canvas://f frame; Edit source toggles', a
 
 test('agent file writes do not auto-open a side panel or viewer', async ({ page, env }) => {
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(shownChat(page).box).toBeVisible()
   await api(env, 'POST', '/api/files', { agentId: await bot01(env), name: 'autoopen.md', text: '# new' })
   await page.waitForTimeout(1500)
   await expect(page.locator('.fullview, .chat-stage[data-stage="on"]')).toHaveCount(0)
