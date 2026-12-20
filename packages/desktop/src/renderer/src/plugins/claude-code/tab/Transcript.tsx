@@ -20,11 +20,11 @@ import { codeApi } from '../api'
 import { tabApi } from './api'
 import { RewindDialog } from './RewindDialog'
 import { keepScroll, keptScroll } from './viewKeep'
-import { pointFor, rewoundRanges, runsOf, type Point } from './rewind'
+import { pointBefore, pointFor, rewoundRanges, runsOf, type Point } from './rewind'
 
 const WINDOW = 300
 
-type RowsProps = { /** Items that arrived live: they rise in (fresh.ts). */ fresh?: ReadonlySet<number>; /** Opens the session's Diff view (the Changes card's Open diff). */ onDiff?(): void; /** Full model ids this session has seen (subagents' reported ones): pins a subagent's alias to a version. */ known?: string[]; onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Foreground agents a queued message waits behind. */ wait?: number; items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; none?: string; lastSeq?: number } }
+type RowsProps = { /** Items that arrived live: they rise in (fresh.ts). */ fresh?: ReadonlySet<number>; /** Opens the session's Diff view (the Changes card's Open diff). */ onDiff?(): void; /** Full model ids this session has seen (subagents' reported ones): pins a subagent's alias to a version. */ known?: string[]; onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Foreground agents a queued message waits behind. */ wait?: number; items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; /** "Edit from here": rewind to before an owner message and put its words back in the composer. */ onEdit?(turn: number, text: string): void; none?: string; lastSeq?: number } }
 /** What closes a turn: a quiet note only when it did not finish normally, and a hover-only Rewind icon. Nothing at all when neither applies. */
 function TurnEnd({ row, rw }: { row: Extract<Row, { kind: 'turn' }>; rw: RowsProps['rw'] }) {
   const pt = rw && pointFor(row.seq, rw.points)
@@ -68,7 +68,7 @@ function Rows(p: RowsProps) {
       case 'row': {
         const b = it.row
         return b.kind === 'text' ? <div key={b.seq} className="ct-text"><PlainMarkdown text={visible(capped(b.text))} /></div>
-          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner">{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className={`ct-bubble${b.queued ? ' queued' : ''}${b.cmd ? ' cmd' : ''}`} {...(b.cmd ? { 'data-command': '' } : {})} {...(b.queued ? { title: 'Waiting to send', 'aria-label': 'Waiting to send' } : {})}><Clipped text={b.text} /></div><span className="ct-owner-meta">{b.queued ? (onQueued ? <span className="ct-queued-actions" role="group" aria-label="Waiting to send">{p.wait ? <span className="ct-queued-why">Waiting on {agentCount(p.wait)}</span> : null}<button type="button" className="ct-queued-act" aria-label="Edit queued message" onClick={() => onQueued(b.seq, 'edit')}>Edit</button><button type="button" className="ct-queued-act" aria-label="Remove queued message" onClick={() => onQueued(b.seq, 'remove')}>Remove</button></span> : '') : b.undelivered ? (sessionId ? <SendAgain sessionId={sessionId} text={b.text} /> : 'Not delivered') : ''}</span></div>
+          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner">{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className={`ct-bubble${b.queued ? ' queued' : ''}${b.cmd ? ' cmd' : ''}`} {...(b.cmd ? { 'data-command': '' } : {})} {...(b.queued ? { title: 'Waiting to send', 'aria-label': 'Waiting to send' } : {})}><Clipped text={b.text} /></div><span className="ct-owner-meta">{b.queued ? (onQueued ? <span className="ct-queued-actions" role="group" aria-label="Waiting to send">{p.wait ? <span className="ct-queued-why">Waiting on {agentCount(p.wait)}</span> : null}<button type="button" className="ct-queued-act" aria-label="Edit queued message" onClick={() => onQueued(b.seq, 'edit')}>Edit</button><button type="button" className="ct-queued-act" aria-label="Remove queued message" onClick={() => onQueued(b.seq, 'remove')}>Remove</button></span> : '') : b.undelivered ? (sessionId ? <SendAgain sessionId={sessionId} text={b.text} /> : 'Not delivered') : (() => { const pt = !b.cmd && p.rw?.onEdit ? pointBefore(b.seq, p.rw.points) : undefined; return pt ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="edit-from-here" aria-label="Edit from here" title="Edit from here: rewind to before this message and edit it" onClick={() => p.rw!.onEdit!(pt.turn, b.text)} /> : '' })()}</span></div>
           : b.kind === 'typed' ? <p key={b.seq} className="ct-typed"><span className="ct-typed-meta">Typed in terminal</span> <Clipped text={b.text} /></p>
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble"><Clipped text={b.text} /></div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
           : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent"><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> <Clipped text={b.text} /></p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
@@ -141,7 +141,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const [points, setPoints] = useState<Point[]>([])
   const [none, setNone] = useState<string | undefined>()
   const [lb, setLb] = useState<{ items: LbItem[]; index: number; opener: HTMLElement } | null>(null)
-  const [rewindTurn, setRewindTurn] = useState<number | null>(null)
+  const [rewindTurn, setRewindTurn] = useState<{ turn: number; edit?: string } | null>(null)
   useEffect(() => { // the point is recorded just after the turn settles: ask again shortly
     if (!sessionId || !settledNow) { setPoints([]); setNone(undefined); return }
     let on = true
@@ -152,7 +152,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   }, [sessionId, settledNow, turnRows, ranges.length])
   const hasFork = !!onFork
   const lastTurn = useMemo(() => rows.filter((r) => r.kind === 'turn').pop()?.seq, [rows])
-  const rw = useMemo(() => (settledNow && (points.length || none) ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: setRewindTurn, ...(hasFork ? { onFork: fork } : {}), ...(none ? { none } : {}), lastSeq: lastTurn } : undefined), [settledNow, points, none, ranges, hasFork, fork, lastTurn])
+  const rw = useMemo(() => (settledNow && (points.length || none) ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: (turn: number) => setRewindTurn({ turn }), onEdit: (turn: number, text: string) => setRewindTurn({ turn, edit: text }), ...(hasFork ? { onFork: fork } : {}), ...(none ? { none } : {}), lastSeq: lastTurn } : undefined), [settledNow, points, none, ranges, hasFork, fork, lastTurn])
   const cardBelow = needsYou(session) && !!approval && !!w?.approvalId
   const hasQueued = !!onQueued, hasBot = !!botName, hasDiff = !!onDiff
   const drawn = useMemo(() => runsOf(list, ranges).map((run, i) => run.rewound
@@ -170,7 +170,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
         {partial ? <PartialRow text={partial} /> : null}
         {sendNow && <div className="ct-owner ct-queue-row" data-testid="ct-queue"><Button size="sm" className="ct-queue-now" data-testid="ct-send-now" tip={fg ? 'Send it now: it stops the agents running and interrupts the step' : 'Send it now: it interrupts the step that is running'} aria-label={fg ? `Send now (stops ${agentCount(fg)})` : undefined} disabled={sendNow.busy} onClick={sendNow.run}>{fg ? `Send now (stops ${agentCount(fg)})` : 'Send now'}</Button></div>}
         {lb && sessionId && <Lightbox sessionId={sessionId} items={lb.items} index={lb.index} opener={lb.opener} onIndex={(i) => setLb({ ...lb, index: i })} onClose={() => setLb(null)} />}
-        {rewindTurn !== null && sessionId && <RewindDialog id={sessionId} turn={rewindTurn} onClose={() => setRewindTurn(null)} onDone={() => { setRewindTurn(null); onPlanDone() }} />}
+        {rewindTurn !== null && sessionId && <RewindDialog id={sessionId} turn={rewindTurn.turn} edit={rewindTurn.edit} onClose={() => setRewindTurn(null)} onDone={() => { setRewindTurn(null); onPlanDone() }} />}
         <div ref={end} />
       </div>
       </RowSession.Provider>
