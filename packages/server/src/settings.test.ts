@@ -45,9 +45,24 @@ test('an unknown timezone is rejected and the old zone is kept; "" still follows
   cleanup()
 })
 
-test('theme: dark, light, midnight and system are accepted', () => {
+test('custom themes: stored whole, selectable by id, and refused when a colour or the css is bad', () => {
   const { ctx, cleanup } = mk()
-  assert.deepEqual(THEME_IDS, ['dark', 'light', 'midnight'])
+  const c = { id: 'custom-sea', label: 'Sea', base: 'dark' as const, t: { bg: '#102030' }, css: 'a{color:red}' }
+  const out = ctx.settings.put({ customThemes: [c], theme: 'custom-sea', themeDark: 'custom-sea' }, 'owner')
+  assert.equal(out.customThemes[0].label, 'Sea')
+  assert.equal(out.theme, 'custom-sea')
+  assert.throws(() => ctx.settings.put({ customThemes: [{ ...c, t: { bg: 'red' } }] }, 'owner'))
+  assert.throws(() => ctx.settings.put({ customThemes: [{ ...c, css: '@import "x.css";' }] }, 'owner'), /@import/)
+  assert.throws(() => ctx.settings.put({ customThemes: [{ ...c, id: 'dark' }] }, 'owner'))
+  cleanup()
+})
+
+test('theme: every theme and system are accepted; the light and dark pair must have the right base', () => {
+  const { ctx, cleanup } = mk()
+  assert.deepEqual(THEME_IDS.slice(0, 3), ['dark', 'light', 'midnight'])
+  assert.equal(ctx.settings.put({ themeLight: 'grove', themeDark: 'nord' }, 'owner').themeDark, 'nord')
+  assert.throws(() => ctx.settings.put({ themeLight: 'nord' }, 'owner'), /Not a light theme/)
+  assert.throws(() => ctx.settings.put({ themeDark: 'cream' }, 'owner'), /Not a dark theme/)
   for (const theme of THEME_IDS) assert.equal(ctx.settings.put({ theme: theme as 'dark' }, 'owner').theme, theme)
   assert.equal(ctx.settings.put({ theme: 'system' }, 'owner').theme, 'system')
   assert.throws(() => ctx.settings.put({ theme: 'neon' as never }, 'owner'))
@@ -56,15 +71,15 @@ test('theme: dark, light, midnight and system are accepted', () => {
   cleanup()
 })
 
-test('theme migration: dark-based -> dark, light-based -> light, system -> the OS at migration time, once', () => {
+test('theme migration: known themes stay, system -> the OS at migration time, once', () => {
   const { ctx, cleanup } = mk()
   const run = (theme: string | undefined, osDark: boolean): string => {
     kvSet(ctx.db, 'settings_theme_two_migrated', '')
     kvSet(ctx.db, 'settings', JSON.stringify(theme === undefined ? {} : { theme }))
     return new SettingsStore(ctx.db, () => osDark).get().theme
   }
-  for (const t of ['dark', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'high-contrast']) assert.equal(run(t, false), 'dark', t)
-  for (const t of ['light', 'cream', 'solarized-light', 'catppuccin-latte']) assert.equal(run(t, true), 'light', t)
+  for (const t of ['dark', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'high-contrast', 'light', 'cream', 'solarized-light', 'catppuccin-latte']) assert.equal(run(t, false), t, t)
+  assert.equal(run('neon', true), 'dark')
   assert.equal(run('midnight', false), 'midnight')
   assert.equal(run('system', true), 'dark')
   assert.equal(run('system', false), 'light')
@@ -143,14 +158,14 @@ test('a Bot follows the live default until it has its own model; turn overrides 
   } finally { cleanup() }
 })
 
-test('an older client PUTting a removed theme or system keeps the whole save', () => {
+test('an older client PUTting a whole-object save keeps it, with any live theme', () => {
   const { ctx, cleanup } = mk()
   ctx.settings.put({ theme: 'light' }, 'owner')
   const whole = { ...ctx.settings.get(), effort: 'high' as const, density: 'compact' as const }
-  assert.equal(ctx.settings.put({ ...whole, theme: 'nord' as never }, 'owner').theme, 'dark')
+  assert.equal(ctx.settings.put({ ...whole, theme: 'nord' }, 'owner').theme, 'nord')
   assert.equal(ctx.settings.get().effort, 'high')
   assert.equal(ctx.settings.get().density, 'compact')
-  assert.equal(ctx.settings.put({ ...whole, theme: 'cream' as never }, 'owner').theme, 'light')
+  assert.equal(ctx.settings.put({ ...whole, theme: 'cream' }, 'owner').theme, 'cream')
   assert.equal(ctx.settings.put({ ...whole, theme: 'system' }, 'owner').theme, 'system', 'system is a live theme again: follow the OS')
   assert.equal(ctx.settings.put({ ...whole, theme: 'dark' }, 'owner').theme, 'dark')
   cleanup()
