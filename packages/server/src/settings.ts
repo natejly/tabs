@@ -81,6 +81,9 @@ const patchSchema = z
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
     dashboardStylePrompt: z.string().max(8000),
     trustedDomains: z.array(z.string().max(255)).max(500).transform(normDomains),
+    codeModelFavorites: z.array(z.string().trim().min(1).max(200)).max(200),
+    codeModelHidden: z.array(z.string().trim().min(1).max(200)).max(200),
+    codeCustomModels: z.array(z.string().trim().min(1).max(200)).max(100),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
