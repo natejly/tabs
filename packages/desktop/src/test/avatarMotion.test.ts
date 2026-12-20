@@ -52,3 +52,11 @@ test('idle CPU: blurred windows pause animations, reduced motion stops idle avat
   assert.match(css, /\.shimmer \{[^}]*animation: shimmer-text 2s steps\(30\) infinite/) // background-position repaints on the main thread: stepped, not 60 fps
   assert.match(readFileSync(new URL('../renderer/src/components/Chat.tsx', import.meta.url), 'utf8'), /i < items\.length - 3 \? 'entry-row'/)
 })
+
+test('unfocused window: one-shot entrance animations (new chat fade, tab-in, message rise) keep running so content is not stuck at opacity 0', () => {
+  const motion = readFileSync(new URL('../renderer/src/motion.css', import.meta.url), 'utf8')
+  const at = motion.indexOf('html.blurred :is(')
+  const rule = at < 0 ? null : [motion, motion.slice(at, motion.indexOf('animation-play-state: running !important', at))] as const
+  assert.ok(rule, 'motion.css lets entrance animations run under html.blurred')
+  for (const sel of ['.chat', '.page', '.stage-item:not(.kept, .pane-empty)', '.transcript-col > .enter > *']) assert.ok(rule![1]!.includes(sel), `${sel} runs while unfocused`)
+})
