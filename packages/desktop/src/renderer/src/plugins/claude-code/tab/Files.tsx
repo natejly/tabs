@@ -232,7 +232,7 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
       {err ? <div className="fv-note"><Banner kind="error">{err}</Banner></div>
         : !p ? <div className="fv-note"><Skeleton lines={4} /></div>
         : media ? <MediaPreview sessionId={session.id} path={path} stamp={`${p.size}:${p.mtimeMs ?? 0}`} cwd={filesHere ? session.cwd.replace(/\/$/, '') : undefined} onSave={saveAs} />
-        : p.binary ? <p className="hint fv-note" data-testid="files-binary">No preview for this file. Binary, {kb(p.size)}. <Button size="sm" variant="ghost" onClick={saveAs}>{t('Save')}</Button></p>
+        : p.binary ? <p className="hint fv-note" data-testid="files-binary">{t('No preview for this file. Binary, {size}.', { size: kb(p.size) })} <Button size="sm" variant="ghost" onClick={saveAs}>{t('Save')}</Button></p>
         : draft !== null ? <textarea ref={ta} className="fv-edit" data-testid="files-editor" aria-label={`Edit ${name}`} spellCheck={false} autoCapitalize="off" autoCorrect="off" value={draft} readOnly={saving} data-wrap={wrap || undefined} onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save() } }} />
         : <>

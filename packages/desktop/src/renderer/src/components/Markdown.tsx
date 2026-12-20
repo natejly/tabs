@@ -157,7 +157,7 @@ export function CodeBlock({ lang, code, saveTo, plain }: { lang: string; code: s
         <span className="codeblock-lang">{lang || 'text'}</span>
         {isMd && <Button type="button" aria-pressed={preview} onClick={() => setPreview((v) => !v)} variant="ghost" size="sm">{preview ? tl('Source') : tl('Preview')}</Button>}
         {!(isMd && preview) && <Button type="button" aria-pressed={wrap} onClick={() => setWrap((v) => !v)} variant="ghost" size="sm">{tl('Wrap')}</Button>}
-        {runIn && SHELL_LANGS.has(lang) && <Button type="button" onClick={() => runIn(code)} variant="ghost" size="sm" aria-label={tl('Run in terminal')}><Icon name="terminal" size={13} /> Run</Button>}
+        {runIn && SHELL_LANGS.has(lang) && <Button type="button" onClick={() => runIn(code)} variant="ghost" size="sm" aria-label={tl('Run in terminal')}><Icon name="terminal" size={13} /> {tl('Run')}</Button>}
         {saveTo && <SaveButton agentId={saveTo} get={() => code} format="code" lang={lang} label={tl('Save')} />}
         <Button type="button" onClick={copy} aria-label={copied ? tl('Copied') : tl('Copy code')} variant="ghost" size="sm">
           <Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? tl('Copied') : tl('Copy')}
@@ -402,7 +402,7 @@ export function MdTable({ children, saveTo }: { children: ReactNode; saveTo?: st
       <table ref={ref}>{children}</table>
       <div className="md-table-actions">
         <MenuTrigger label={tl('Copy table')} items={items}>
-          {(p) => <Button {...p} type="button" variant="ghost" size="sm"><Icon name="copy" size={13} /> Copy table</Button>}
+          {(p) => <Button {...p} type="button" variant="ghost" size="sm"><Icon name="copy" size={13} /> {tl('Copy table')}</Button>}
         </MenuTrigger>
         {saveTo && <SaveButton agentId={saveTo} get={() => (ref.current ? tableCsv(ref.current) : '')} format="csv" label={tl('Save table')} />}
       </div>

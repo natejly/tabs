@@ -1,4 +1,5 @@
 import { AGENT_DECIDES_CHIP, type CursorSdkLogin, type CursorSdkStatus } from '@boathouse/protocol'
+import { rich } from '../../lib/i18nRich'
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { ExtLink } from '../../components/ExtLink'
@@ -27,7 +28,7 @@ function SignIn({ onDone }: { onDone(): void }) {
       {waiting && !login.url && <Skeleton lines={1} />}
       {waiting && login.url && (
         <div className="stack gap-2" role="group" aria-label={t('Cursor sign-in')}>
-          <span>Open <ExtLink href={login.url}>{new URL(login.url).host}</ExtLink> and sign in to Cursor.</span>
+          <span>{rich('Open <a>{host}</a> and sign in to Cursor.', { a: (c) => <ExtLink href={login.url}>{c}</ExtLink> }, { host: new URL(login.url).host })}</span>
           <div className="row gap"><span className="hint grow">{t('Waiting for you to finish. Cursor keeps the login itself; Tabs never sees it.')}</span><Button size="sm" onClick={() => void cancel()}>{t('Cancel')}</Button></div>
         </div>
       )}

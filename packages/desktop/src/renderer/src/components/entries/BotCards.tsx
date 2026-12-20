@@ -1,4 +1,5 @@
 import type { Agent, BotExchange, Entry, EntryBody } from '@boathouse/protocol'
+import { rich } from '../../lib/i18nRich'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
@@ -83,7 +84,7 @@ function MessageCard({ entry, tool }: { entry: Entry; tool: Tool }) {
       <>
       <div className="botcard slim" title={text}>
         <Avatar agent={asAvatar(target, agents)} size="sm" />
-        <span className="botcard-title truncate">→ Asked <strong>{tname}</strong></span>
+        <span className="botcard-title truncate">{rich('→ Asked <b>{name}</b>', { b: (c) => <strong>{c}</strong> }, { name: tname })}</span>
         <StatusChip s={status} />
         <span className="spacer" />
         <OpenChat target={target} slim entryId={ex?.toEntryId} />
@@ -98,7 +99,7 @@ function MessageCard({ entry, tool }: { entry: Entry; tool: Tool }) {
     <div className="botcard">
       <div className="botcard-head">
         <Avatar agent={sender ?? { name: 'Bot' }} size="sm" />
-        <span className="botcard-title truncate">→ <strong>{sender?.name ?? t('A Bot')}</strong> messaged <strong>{tname}</strong></span>
+        <span className="botcard-title truncate">{rich('→ <b>{from}</b> messaged <b>{name}</b>', { b: (c) => <strong>{c}</strong> }, { from: sender?.name ?? t('A Bot'), name: tname })}</span>
         <span className="spacer" />
         <StatusChip s={status} />
         <CardMenu sender={sender} target={target} ex={ex} />
@@ -157,7 +158,7 @@ function AskCard({ entry, tool, nested }: { entry: Entry; tool: Tool; nested: En
       <button type="button" className="botcard-head botcard-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
         <Avatar agent={asAvatar(target, agents)} size="sm" />
-        <span className="botcard-title">Asked <strong>{tname}</strong></span>
+        <span className="botcard-title">{rich('Asked <b>{name}</b>', { b: (c) => <strong>{c}</strong> }, { name: tname })}</span>
         {!open && question && <span className="botcard-preview truncate">{trunc(question)}</span>}
         <span className="spacer" />
         <StatusChip s={status} />

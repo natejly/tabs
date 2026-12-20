@@ -63,7 +63,7 @@ export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick
           <div className="ctx-head"><strong>{t('Context {pct}% full', { pct })}</strong><span>{data.used ? `${data.used.toLocaleString()} / ${data.window.toLocaleString()} tokens` : `~${estimate.toLocaleString()} tokens before your first message`}</span></div>
           <ContextBreakdown breakdown={data.breakdown} total={total} />
           <div className="ctx-cached">{t('Cached: {cachedPct}%', { cachedPct: data.cachedPct })}</div>
-          {level === 'bad' && <Button type="button" onClick={() => { setOpen(false); onNewChat() }} variant="primary" size="sm"><Icon name="newchat" /> Start fresh</Button>}
+          {level === 'bad' && <Button type="button" onClick={() => { setOpen(false); onNewChat() }} variant="primary" size="sm"><Icon name="newchat" /> {t('Start fresh')}</Button>}
           <p className="ctx-note">{t('Older tool results are cleared and long chats are compacted automatically.')}</p>
         </div>
       )}

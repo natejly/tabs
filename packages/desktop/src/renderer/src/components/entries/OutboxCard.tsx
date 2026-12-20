@@ -45,7 +45,7 @@ export function OutboxCard({ o }: { o: Outbox }) {
   if (!o.to?.length) {
     return (
       <div className={`quiet-card outbox ${o.status}`}>
-        <span className="quiet-label"><Icon name="send" size={13} /> Outgoing</span>
+        <span className="quiet-label"><Icon name="send" size={13} /> {t('Outgoing')}</span>
         <strong className="truncate">{o.summary}</strong>
         <span className="hint" role={held ? 'timer' : 'status'}>{outboxLabel(o, now)}</span>
         <span className="spacer" />
@@ -63,7 +63,7 @@ export function OutboxCard({ o }: { o: Outbox }) {
   return (
     <div className={`outbox-mail ${tone}`} role="group" aria-label={`Outgoing email: ${o.subject ?? o.summary}`}>
       <div className="om-head">
-        <span className="quiet-label"><Icon name="send" size={13} /> Outgoing</span>
+        <span className="quiet-label"><Icon name="send" size={13} /> {t('Outgoing')}</span>
         <span className={`om-status ${tone}`} role={v.countdown ? 'timer' : 'status'}>{status}</span>
       </div>
       {o.from?.email && (

@@ -1,4 +1,5 @@
 import type { CodeConfig, CodeForge, CodeForgesInfo } from '@boathouse/protocol'
+import { rich } from '../../lib/i18nRich'
 import { req } from '../../api'
 import { Button, Select, Switch } from '../../ui'
 import { usePoll } from '../coding/hooks'
@@ -32,7 +33,7 @@ export function ForgeStatus({ info, err, reload, config, onChange }: { info: Cod
       ))}
       {accounts.length > 0 && info && info.owners.map((o) => (
         <div key={o} className="row gap" data-testid={`gh-owner-${o}`}>
-          <span>GitHub account for <code>{o}</code></span><span className="spacer" />
+          <span>{rich('GitHub account for <c>{o}</c>', { c: (x) => <code>{x}</code> }, { o })}</span><span className="spacer" />
           <Select label={`GitHub account for ${o}`} value={config.ghOwners?.[o] ?? ACTIVE} options={[{ value: ACTIVE, label: t('The active gh login') }, ...accounts.map((a) => ({ value: a, label: a }))]} onChange={(v) => { const { [o]: _gone, ...rest } = config.ghOwners ?? {}; onChange({ ghOwners: v ? { ...rest, [o]: v } : rest }) }} />
         </div>
       ))}

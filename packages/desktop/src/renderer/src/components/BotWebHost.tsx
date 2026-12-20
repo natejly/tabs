@@ -156,7 +156,7 @@ function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number;
         {bot && <span className="bw-cursor-face"><Avatar agent={bot} size={12} /></span>}
       </div>}
       {caption && <div className="bw-cap" data-testid="act-caption" aria-hidden="true" style={cap}><span className="bw-cap-dot" />{caption}</div>}
-      {paused && full && <div className="bw-pill quiet" data-testid="you-driving" role="status">You&apos;re driving. {name} is paused.</div>}
+      {paused && full && <div className="bw-pill quiet" data-testid="you-driving" role="status">{t("You're driving. {name} is paused.", { name })}</div>}
       {driving && full && <div className="bw-pill" data-testid="stop-pill" role="group" aria-label={`${name} is driving`}>
         {bot && <Avatar agent={bot} size={16} />}
         <span className="bw-pill-t">{t('{name} is driving', { name })}</span>

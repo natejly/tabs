@@ -1,4 +1,6 @@
-import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitle, plainAct, splitEngineTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@boathouse/protocol'
+import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitleMsg, plainAct, splitEngineTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@boathouse/protocol'
+import { tMsg } from '../../lib/msgText'
+import { rich } from '../../lib/i18nRich'
 import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
@@ -90,7 +92,7 @@ function Preview({ view, open = false, cut = false }: { view: NonNullable<Return
 
 function badgeText(a: Approval, status: Approval['status']): string {
   switch (status) {
-    case 'pending': return APPROVAL_WAITING
+    case 'pending': return t(APPROVAL_WAITING)
     case 'approved': return a.decidedBy === 'user' || !a.decidedBy ? 'Approved by you' : 'Approved'
     case 'denied': return a.decidedBy === 'user' ? 'Denied by you' : 'Denied'
     case 'auto_approved': return 'Auto-approved'
@@ -133,7 +135,7 @@ export function plainTarget(t: string): string {
 /** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Approved: Fetch a.b": the line is written at approval time, so it states the decision, not an outcome. Verb from the summary, target from the first item or the rest of the summary; `label` is the card title for the Bot. */
 export function resolvedLine(a: Approval, status: Approval['status'], bot: string, elide = true): string {
   const pres = a.presentation
-  const label = approvalTitle({ title: pres?.title || a.title, toolName: a.toolName, surface: a.surface, intent: a.intent, detail: a.command ?? a.detail }, bot).replace(/\?+$/, '')
+  const label = tMsg(approvalTitleMsg({ title: pres?.title || a.title, toolName: a.toolName, surface: a.surface, intent: a.intent, detail: a.command ?? a.detail }, bot)).replace(/\?+$/, '')
   // Rows saved before the server named elements still carry "[e12]": the ref means nothing to the owner.
   const [verb = '', ...rest] = (a.summary || label).replace(/\s+(?:into\s+)?\[e?\d+\]/g, '').split(/\s+/)
   const v = verb.toLowerCase()
@@ -242,7 +244,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const { touchid, canAlways, remember, request } = approvalOf(approval)
   const pres = approval.presentation && { ...approval.presentation, summary: plainAct(approval.presentation.summary ?? '', approval.command ?? approval.detail) }
   const botName = agents?.find((a) => a.id === agentId)?.name ?? 'your Bot'
-  const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName, surface: approval.surface, intent: approval.intent, detail: approval.command ?? approval.detail }, botName)
+  const title = tMsg(approvalTitleMsg({ title: pres?.title || approval.title, toolName: approval.toolName, surface: approval.surface, intent: approval.intent, detail: approval.command ?? approval.detail }, botName))
   const engineTitle = pres?.title || approval.title
   const via = /^[^(:]+ \(([^)]*)\)/.exec(engineTitle)?.[1] // a subagent's ask must still say it is the subagent asking
   const engineWho = splitEngineTitle(engineTitle)?.who.concat(via ? ` (${via})` : '')
@@ -427,7 +429,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
           <span className="approval-title">{title}</span>
           {!compact && approval.intent && <div className="approval-intent">{approval.intent}</div>}
         </div>
-        {touchid && <span className="badge warn"><Icon name="fingerprint" size={12} /> Touch ID</span>}
+        {touchid && <span className="badge warn"><Icon name="fingerprint" size={12} /> {t('Touch ID')}</span>}
       </div>
       {compact ? (
         <>
@@ -474,7 +476,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       )}
       {/* One quiet line, not tucked in the disclosure: why this card asked (outside content, Auto check down, ...). */}
       {approval.note && <div className="approval-hint">{approval.note}</div>}
-      {pending && !request && <div className="approval-hint">From the message box: Tab or <Kbd>⇧⌘A</Kbd> jumps here.</div>}
+      {pending && !request && <div className="approval-hint">{rich('From the message box: Tab or <k>⇧⌘A</k> jumps here.', { k: (c) => <Kbd>{c}</Kbd> })}</div>}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
       {pending && showClock && (
         <div className="approval-expiry tnum" role="timer">{t('Expires in {v0}', { v0: formatCountdown(Math.max(0, remaining)) })}</div>
@@ -488,10 +490,10 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
                 {Object.keys(edits).length ? t('Approve with changes') : t('Approve')} <Kbd>⌘↵</Kbd>
               </Button>
               <Button disabled={busy} onClick={() => resolve('deny')} title={t('Not now: deny this request (Esc)')}>
-                Not now <Kbd>{t('Esc')}</Kbd>
+                {t('Not now')} <Kbd>{t('Esc')}</Kbd>
               </Button>
               {approval.chatScope && !Object.keys(edits).length && (
-                <Button disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)} aria-description={chatScopeHint(approval)} variant="ghost">{APPROVAL_CHAT_LABEL}</Button> /* the sentence is the tooltip: the footer stays three buttons */
+                <Button disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)} aria-description={chatScopeHint(approval)} variant="ghost">{t(APPROVAL_CHAT_LABEL)}</Button> /* the sentence is the tooltip: the footer stays three buttons */
               )}
             </>
           )}
@@ -502,7 +504,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
                 {showRemember && <Button disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={remember} variant="ghost">{remember}</Button>}
                 {showAlways && (
                   <Button disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={grantHint(approval, botName)} variant="ghost">
-                    {APPROVAL_ALWAYS_LABEL}
+                    {t(APPROVAL_ALWAYS_LABEL)}
                     <span className="menu-hint">{grantHint(approval, botName)}</span>
                   </Button>
                 )}
@@ -512,9 +514,9 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
           )}
         </div>
       )}
-      {canRule && !rule && approval.rule && <div className="approval-hint">Rule to add: <strong>{approval.rule}</strong></div>}
+      {canRule && !rule && approval.rule && <div className="approval-hint">{rich('Rule to add: <b>{rule}</b>', { b: (c) => <strong>{c}</strong> }, { rule: approval.rule })}</div>}
       {rule && (
-        <Banner kind="info">{rule.rule ? <>Rule added: <strong>{rule.rule}</strong></> : t('Rule added.')}</Banner>
+        <Banner kind="info">{rule.rule ? rich('Rule added: <b>{rule}</b>', { b: (c) => <strong>{c}</strong> }, { rule: rule.rule }) : t('Rule added.')}</Banner>
       )}
       {ruleErr && <Banner kind={ruleErr.info ? 'info' : 'error'}>{ruleErr.text}</Banner>}
       {err && <div className="error-text" role="alert">{err}</div>}

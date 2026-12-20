@@ -143,9 +143,9 @@ export function ToolCard({ tool, entryId, agentId, retried }: { tool: Tool; entr
       {tool.thumb && !open && <Button variant="ghost" className="tool-thumb-btn" aria-label={tl('Open what the Bot saw')} onClick={() => emit('open-computer')}><img className="tool-thumb" alt="" src={`data:image/jpeg;base64,${tool.thumb.dataBase64}`} /></Button>}
       <Collapse open={open} lazy id={bodyId}>
         <div className="tool-body">
-          <div className="tool-sect">Input<CopyButton text={scrubSecrets(JSON.stringify(tool.input, null, 2) ?? '')} what="input" /></div>
+          <div className="tool-sect">{tl('Input')}<CopyButton text={scrubSecrets(JSON.stringify(tool.input, null, 2) ?? '')} what="input" /></div>
           <pre>{scrubSecrets(JSON.stringify(tool.input, null, 2) ?? '')}</pre>
-          {out ? (<><div className="tool-sect">Output<CopyButton text={scrubSecrets(out)} what="output" /></div><pre>{scrubSecrets(out)}</pre></>) : null}
+          {out ? (<><div className="tool-sect">{tl('Output')}<CopyButton text={scrubSecrets(out)} what="output" /></div><pre>{scrubSecrets(out)}</pre></>) : null}
         </div>
       </Collapse>
     </div>

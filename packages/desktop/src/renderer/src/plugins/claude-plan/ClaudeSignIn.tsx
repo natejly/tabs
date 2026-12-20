@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { rich } from '../../lib/i18nRich'
 import { api, errText } from '../../api'
 import { CLAUDE_LOGIN } from './state'
 import { ExtLink } from '../../components/ExtLink'
@@ -37,14 +38,14 @@ export function ClaudeSignIn({ onDone, primary = false, disabled = false }: { on
         <button type="button" className={primary ? 'btn primary' : 'btn sm primary'} disabled={disabled || active} aria-busy={active} onClick={() => void start()}>{active ? t('Waiting for your browser') : t('Sign in with Claude')}</button>
         {active && <Button type="button" onClick={() => { void api.claudeSigninCancel().catch(() => {}); setActive(false) }} variant="ghost" size="sm">{t('Cancel')}</Button>}
       </div>
-      {active && url && <p className="hint">Browser didn't open? <ExtLink href={url}>{t('Open the sign-in page')}</ExtLink> here, or on another computer, and paste the code it shows.</p>}
+      {active && url && <p className="hint">{rich("Browser didn't open? <a>Open the sign-in page</a> here, or on another computer, and paste the code it shows.", { a: (c) => <ExtLink href={url}>{c}</ExtLink> })}</p>}
       {active && needsCode && (
         <form className="row gap" onSubmit={(e) => { e.preventDefault(); send() }}>
           <input type="text" autoComplete="off" aria-label={t('Sign-in code')} placeholder={t('Paste the code if the page shows one')} value={code} onChange={(e) => setCode(e.target.value)} />
           <Button type="submit" disabled={!code.trim()} size="sm">{t('Continue')}</Button>
         </form>
       )}
-      {err && <p className="hint" role="alert">{err} Or run <span className="mono">{CLAUDE_LOGIN}</span> in Terminal.</p>}
+      {err && <p className="hint" role="alert">{err} {rich('Or run <m>{cmd}</m> in Terminal.', { m: (c) => <span className="mono">{c}</span> }, { cmd: CLAUDE_LOGIN })}</p>}
     </div>
   )
 }

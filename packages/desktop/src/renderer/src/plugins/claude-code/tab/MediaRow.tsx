@@ -57,7 +57,7 @@ function Player({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
       {url ? (m.kind === 'video' ? <video key={n} className="cm-video" src={url} controls preload="metadata" aria-label={m.name} onError={() => setBad(true)} /> : <audio key={n} className="cm-audio" src={url} controls preload="metadata" aria-label={m.name} onError={() => setBad(true)} />)
         : <Button size="sm" variant="ghost" icon="play" loading={go && !err} disabled={go && !err} onClick={() => setGo(true)}>{`Load ${m.kind} (${size(m.size)})`}</Button>}
       {err && <span className="hint" role="alert">{err} <Button size="sm" variant="ghost" data-testid="cm-retry" onClick={() => setN((v) => v + 1)}>{t('Retry')}</Button></span>}
-      {bad && <span className="hint" role="alert">Could not play this {m.kind} <Button size="sm" variant="ghost" data-testid="cm-retry" onClick={() => { setBad(false); setN((v) => v + 1) }}>{t('Retry')}</Button></span>}
+      {bad && <span className="hint" role="alert">{t('Could not play this {kind}', { kind: m.kind })} <Button size="sm" variant="ghost" data-testid="cm-retry" onClick={() => { setBad(false); setN((v) => v + 1) }}>{t('Retry')}</Button></span>}
       <span className="cm-meta"><span className="truncate" title={m.name}>{m.name}</span> <Download sessionId={sessionId} m={m} /></span>
     </div>
   )

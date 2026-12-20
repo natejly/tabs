@@ -231,7 +231,7 @@ export function CcOptionsToggle({ open, onToggle, form, errors, controls }: { op
   const bad = Object.keys(errors).length > 0
   return (
     <Button variant="ghost" size="sm" className={`cco-toggle${bad ? ' bad' : ''}`} aria-expanded={open} aria-controls={open ? controls : undefined} data-testid="cc-options-toggle" onClick={onToggle}>
-      <Icon name="chevron" size={11} />Claude Code options{n ? ` · ${n} set` : ''}{bad ? ' · needs a fix' : ''}
+      <Icon name="chevron" size={11} />{t('Claude Code options')}{n ? ` · ${t('{n} set', { n })}` : ''}{bad ? ` · ${t('needs a fix')}` : ''}
     </Button>
   )
 }
