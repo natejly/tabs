@@ -40,6 +40,7 @@ import { scoped } from '../lib/workspace'
 import type { OutboxEntry } from '../lib/outbox'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { useViewActive } from './KeepAlive'
+import { useGlass } from '../lib/glass'
 import { showToast } from '../lib/toast'
 import { getDraft, setDraft } from '../lib/composerDrafts'
 
@@ -75,6 +76,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
 }) {
   const { agents, crews, devMode, setEditor, openBeside, refreshAgents, patchAgent, view, page, settings } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
+  const glass = useGlass()
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
   // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
   const warm = () => { if (!isCrew) api.prewarm(agentId) }
@@ -133,6 +135,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   const last = useRef<(Payload & { queue: boolean }) | null>(null)
   const [reply, setReply] = useState<{ entryId: string; quote: string } | null>(null)
   useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); if (active.current) area.current?.focus() } }), [agentId])
+  useEffect(() => on('composer-add-image', (d) => { const r = d as { agentId: string; image: ImageInput }; if (r.agentId === agentId) setImages((cur) => [...cur, r.image]) }), [agentId])
   useEffect(() => on('focus-composer', () => { if (active.current) area.current?.focus() }), [])
   // Edit a waiting message: the server has withdrawn it, its words come back here; saving sends it again (at the end of what is waiting); Esc sends the original back unchanged.
   const [editing, setEditing] = useState<{ text: string; images: ImageInput[] } | null>(null)
@@ -507,7 +510,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
         {attachErr && <div className="attach-error error-text pre-wrap" role="alert">{attachErr}</div>}
         </>}
         left={<>
-          <Tip label={pages.length ? 'Attach' : 'Attach files'} side="top"><button type="button" className="btn ghost icon cshell-icon" aria-label={pages.length ? 'Attach' : 'Attach files'} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
+          <Tip label={pages.length ? 'Attach' : 'Attach files'} side="top"><button type="button" className={`btn ghost icon cshell-icon${glass ? ' g-round' : ''}`} aria-label={pages.length ? 'Attach' : 'Attach files'} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
             onClick={(e) => { if (!pages.length) return fileInput.current?.click(); const r = e.currentTarget.getBoundingClientRect(); setAttachMenu({ x: r.left, y: r.top - 8 }) }}>
             <Icon name="plus" />
           </button></Tip>
@@ -522,12 +525,12 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
         </> : undefined}
         send={<>
           {stopShows ? (
-            <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className="send stop cshell-send" aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
+            <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className={`send stop cshell-send${glass ? ' g-round accent' : ''}`} aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
           ) : (
           <>
           {busy && <Tip label={`Answer this as a separate request, alongside the running one (${mac ? '⌘⌥' : 'Ctrl+Alt+'}Enter)`} side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('parallel')}>New request</Button></Tip>}
           {busy && devMode && <Tip label="Queue for after this turn (Alt+Enter)" side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('queue')}>Queue</Button></Tip>}
-          <Tip label={busy ? `Queues for the running turn's next step (Enter). ${mac ? '⌘' : 'Ctrl+'}Enter sends now.` : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send cshell-send" disabled={halted || uploading || failed || !hasContent} aria-busy={uploading}
+          <Tip label={busy ? `Queues for the running turn's next step (Enter). ${mac ? '⌘' : 'Ctrl+'}Enter sends now.` : 'Send (Enter)'} side="top"><button type="submit" className={`btn primary icon send cshell-send${glass ? ' g-round accent' : ''}`} disabled={halted || uploading || failed || !hasContent} aria-busy={uploading}
               aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
             </button></Tip>
