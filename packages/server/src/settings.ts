@@ -41,6 +41,10 @@ const customTheme = z.object({
   t: z.record(z.string(), hexColor),
   from: z.string().max(48).optional(),
   css: z.string().max(100_000).optional(),
+  source: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('openvsx'), ext: z.string().max(170), version: z.string().max(40), url: httpUrl, variant: z.string().max(80) }).strict(),
+    z.object({ kind: z.literal('env'), id: z.string().max(48), at: z.number().finite(), image: z.boolean().optional() }).strict(),
+  ]).optional(),
 }).strict()
 const customProvider = z.object({
   id: z.string().regex(CUSTOM_ID_RE, 'lowercase letters, digits and dashes, 2-31 characters').refine((i) => !(PROVIDER_IDS as string[]).includes(i) && !isCliChat(i) && i !== 'custom', 'collides with a built-in provider'),
