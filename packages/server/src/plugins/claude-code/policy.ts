@@ -387,8 +387,15 @@ function gitRule(i: PolicyInput, a: string[]): R {
       if (sub === 'pull' && flags.some((f) => /rebase/.test(f))) return Q('git pull --rebase rewrites history')
       if (sub === 'tag' && (flags.includes('-d') || flags.includes('--delete'))) return Q('deletes a tag')
       if (sub === 'cherry-pick' || sub === 'apply' || sub === 'am') return G(`git ${sub}`)
+      if (sub === 'mv' || sub === 'restore' || sub === 'rm') { const bad = args.map((x) => pathRule(i, x, true)).find((x) => x.r !== 'allow'); if (bad) return bad } // the operands are files it writes or deletes: the same path rules as cp, mv and redirects
+      if (sub === 'pull' || sub === 'merge' || (sub === 'stash' && ['pop', 'apply'].includes(args[0] ?? ''))) return G(`git ${sub} can bring in files that agents or git read as their own rules`) // a branch can carry .claude/settings.json or hooks
       return A(`git ${sub} on the task branch`)
-    case 'checkout': return flags.includes('-b') || flags.includes('-B') || (!flags.length && args.length === 1) ? A('switches or creates a branch') : G('git checkout')
+    case 'checkout': {
+      if (flags.includes('-b') || flags.includes('-B')) return A('switches or creates a branch')
+      if (!flags.length && args.length === 1) return fs.existsSync(path.resolve(i.from ?? i.cwd, args[0]!)) ? G('git checkout of a path discards its uncommitted changes') : A('switches or creates a branch')
+      const bad = args.map((x) => pathRule(i, x, true)).find((x) => x.r === 'ask')
+      return bad ?? G('git checkout')
+    }
     case 'branch': return !flags.length || flags.every((f) => ['-a', '-r', '-v', '-vv', '--list', '--show-current', '--merged', '--no-merged', '--contains'].includes(f)) ? A('lists branches') : /^-[dD]$|--delete/.test(flags.join(' ')) ? Q('deletes a branch') : G('git branch change')
     case 'push': {
       if (flags.some((f) => /^--(delete|mirror|tags|all|prune)/.test(f))) return QO('git push of tags, all refs or a deletion')
@@ -787,6 +794,7 @@ export function classify(i: PolicyInput): R {
     case 'mcp__boathouse__delegate_task': case 'mcp__boathouse__task_send': case 'mcp__boathouse__task_cancel': return G(`${i.toolName} starts or steers a helper session the owner sees: the session's own mode decides`) // never early-allowed (prompts.ask): Ask cards it, Skip waives it, as for any MCP tool
     case 'mcp__boathouse__send_to_owner': return A('shows the owner a file from the session folder; the tool checks the path and type')
     case 'mcp__boathouse__rename_session': return A('renames this session only; the tool validates the title and refuses a recent owner name')
+    case 'mcp__boathouse__request_secret': return A('asks the owner for a secret in a private card; the owner types it, nothing runs without them')
     default: return G(`${i.toolName} is not a known tool`)
   }
 }

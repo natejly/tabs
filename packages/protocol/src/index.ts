@@ -177,6 +177,10 @@ export interface Settings {
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: ThemeId
+  /** Liquid Glass: frosted, reflective chrome (html.glass). Off keeps the classic look untouched. */
+  liquidGlass: boolean
+  /** Glass opacity, 40..100 (80 = reference). Only used while liquidGlass is on. */
+  glassOpacity: number
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | AccentId
@@ -468,6 +472,8 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: 'medium',
   timezone: '',
   theme: 'dark',
+  liquidGlass: true,
+  glassOpacity: 80,
   fontFamily: 'system',
   density: 'default',
   accent: 'default',
@@ -1964,6 +1970,14 @@ export interface DesktopApi {
   setLocalToolPermission(p: PermissionLevel): Promise<void>
   /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); the native chrome follows the theme's light/dark base. */
   setTheme(t: Settings['theme']): Promise<void>
+  /** Reports the Liquid Glass switch; main rebuilds the quick-entry window as a native-vibrancy panel (or the plain one). */
+  setGlass?(on: boolean): Promise<void>
+  /** The page's Reduce Transparency / Increase Contrast media query changed: main re-syncs vibrancy. */
+  a11yChanged?(): void
+  /** Main's live vibrancy and contrast state (Reduce Transparency, Increase Contrast). */
+  onA11y?(cb: (s: { vibrancy: boolean; highContrast: boolean }) => void): () => void
+  /** The accent for the selected Bot row and owner bubble, already darkened for white text. */
+  onGlassAccent?(cb: (a: { fill: string; fg: string }) => void): () => void
   getDevMode(): Promise<boolean>
   setDevMode(on: boolean): Promise<void>
   /** Tells main which Bot's chat is on screen (null: not a chat view) so approvals for other chats still notify while focused. */
@@ -1991,6 +2005,14 @@ export interface DesktopApi {
     onPopupBlocked(cb: (e: { guestId: number; site: string; count: number }) => void): () => void
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
+    /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
+    onNav(cb: (dir: 'back' | 'forward' | 'stop' | 'hard-reload' | 'print' | 'open-location' | 'console' | 'source') => void): () => void
+    /** Developer menu: JavaScript console or view source for one owner tab (main/webMenu.ts). */
+    dev(guestId: number, k: 'console' | 'source'): Promise<void>
+    /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
+    navList(guestId: number): Promise<{ entries: { title: string; url: string }[]; index: number }>
+    /** Go to an entry of navList. */
+    goToIndex(guestId: number, index: number): Promise<void>
     /** A page's icon as a data: URL (fetched in main through the tab's session; the app's CSP blocks remote images). */
     onFavicon(cb: (e: { origin: string; dataUrl: string }) => void): () => void
     /** The cached icon for a page's site, else null. `probe` also tries the site's /favicon.ico (a Bot's browser page). */
@@ -2097,6 +2119,8 @@ export interface DesktopApi {
     home(): Promise<{ favorites: OwnerSite[]; recent: OwnerSite[] }>
     /** The most visited pages (one per site), for the address bar's first drop-down. */
     top(): Promise<OwnerSite[]>
+    /** The History page: every recorded or imported visit, newest first, narrowed by `q` (title or address words). */
+    history(q: string): Promise<OwnerSite[]>
     /** Shift+Delete on a suggestion: removes that page from history (bookmarks stay). True when a row went. */
     forget(url: string): Promise<boolean>
     /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture history and bookmarks, in memory). */
@@ -2127,7 +2151,7 @@ export interface DesktopApi {
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
   revealPath(file: string): Promise<boolean>
   /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
-  openInEditor(file: string, editor?: 'cursor' | 'vscode' | 'zed' | 'xcode' | 'finder' | 'terminal'): Promise<'vscode' | 'default' | false>
+  openInEditor(file: string, editor?: 'cursor' | 'vscode' | 'vscode-insiders' | 'vscodium' | 'trae' | 'windsurf' | 'zed' | 'xcode' | 'finder' | 'terminal', pos?: { line: number; column?: number }): Promise<'vscode' | 'cursor' | 'default' | false>
   /** Open a file with the operating system's default app. Desktop only. */
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane): Promise<void>
@@ -2583,6 +2607,8 @@ export interface CodeConfig {
   worktreeFolder?: string
   /** Remove a finished or merged task's worktree when nothing can be lost. Default true. */
   autoCleanup?: boolean
+  /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
+  autoPull?: boolean
   /** More Claude Code deny rules (rule syntax, e.g. `Bash(rm -rf *)`), added to Tabs's fixed list on every session. */
   denyRules?: string[]
 }

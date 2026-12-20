@@ -14,7 +14,7 @@ const MODES = [
   { value: 'folder', label: 'One folder for every repo' },
   { value: 'perRepo', label: 'A folder per repo' },
 ]
-const WORKTREE_KEYS = ['branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup'] as const
+const WORKTREE_KEYS = ['branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull'] as const
 
 /** Carry the latest worktree settings into a whole-config save made from an older draft (ReposSettings), so it cannot undo them. */
 export function keepWorktree(draft: CodeConfig, cur: CodeConfig): CodeConfig {
@@ -65,6 +65,9 @@ export function WorktreeSettings() {
       </SettingRow>
       <SettingRow setting="coding.worktree-cleanup" label="Clean up finished worktrees" desc="Remove a session's worktree once its pull request is merged or closed. Uncommitted or unpushed work is never removed.">
         <Switch checked={config.autoCleanup !== false} label="Clean up finished worktrees" onChange={(v) => void save((c) => ({ ...c, autoCleanup: v }))} />
+      </SettingRow>
+      <SettingRow setting="coding.auto-pull" label="Keep checkouts up to date" desc="Fast-forward a session's branch to origin when it is behind, but only when the checkout is clean, idle and has no commits of its own. Off by default.">
+        <Switch checked={config.autoPull === true} label="Keep checkouts up to date" onChange={(v) => void save((c) => ({ ...c, autoPull: v }))} />
       </SettingRow>
       <GlobalSetup />
       {err && <Banner kind="error">{err}</Banner>}

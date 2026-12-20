@@ -16,7 +16,7 @@ import { boxName, containerCli, createDockerBox, dockerCli } from './docker.js'
 import { createDockerDisplay } from './docker-display.js'
 import { effectiveSandbox } from './runtime.js'
 import { sandboxFor } from './sandbox.js'
-import { buildImageSoon, computerWanted, runSetup, setupRoutes, underTest } from './setup.js'
+import { buildImageSoon, computerWanted, runSetup, setupRoutes, stopStartedRuntime, underTest } from './setup.js'
 import { computerTool } from './tool.js'
 import { handoffTool } from './handoff.js'
 import { desktopTool, haltDesktop, haltDesktopAgent } from './desktop.js'
@@ -41,6 +41,8 @@ const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
   // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container. No host ports are published.
   const display = createDockerDisplay({ box, run: wrapBackend(backend, raw), name: boxName, image: ctx.cfg.boxImage, bin: backend.bin, onReady: reapplyDock(ctx, box) })
   void box.adoptRunning?.().catch(() => {})
+  // Snapshot copies of Bots that no longer exist; never other volumes, since another Tabs data folder may share this Docker.
+  if (!underTest()) void box.removeOrphans?.(new Set(ctx.agents.list().map((a) => a.id)), { snapOnly: true }).catch(() => {})
   return clearedOnReset(ctx, Object.assign(box, { display, pipe: display.openPipe }))
 }
 
@@ -104,7 +106,12 @@ const computer: PluginManifest = {
     if (underTest()) return () => {}
     const t = setTimeout(() => { if (computerWanted(ctx)) void runSetup(ctx) }, 5_000) // checked at fire time: nothing starts while no Bot has computers on
     t.unref()
-    return () => clearTimeout(t)
+    // Quit: idle boxes stop (a running VM keeps eating memory after Tabs is gone), then a runtime this server started. Busy boxes stay.
+    return async () => {
+      clearTimeout(t)
+      try { await ctx.slots.get('sandbox', {}).stopIdle?.() } catch { /* best effort: no runtime, or not ready */ }
+      await stopStartedRuntime().catch(() => {})
+    }
   },
   settings: { fields: [{ key: 'agentDesktop', kind: 'toggle', label: 'Native Mac control (prototype)', desc: 'Lets a Bot read and operate apps on your Mac through agent-desktop, under your normal Mac approvals. Sends always ask.', default: false }] },
   halt: () => haltDesktop(), // start() only schedules first-run runtime setup and the image build, which is not agent work; Stop all kills in-flight agent_desktop calls

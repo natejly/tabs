@@ -81,6 +81,12 @@ test('Settings spacing is on the 2/4/8/12/16/24/32/48 scale', () => {
   }
 })
 
+test('Settings metrics are tokens (T3 Code teardown): nav 240, content 896, section 16, row 14, controls 160/224/208, pulse 650 ms', () => {
+  const css = strip('styles.css')
+  for (const [t, v] of [['set-nav-w', '240px'], ['set-content-w', '896px'], ['set-sec-title', '16px'], ['set-row-title', '14px'], ['set-select-w', '160px'], ['set-select-w-wide', '224px'], ['set-slider-w', '208px'], ['set-pulse', '650ms']]) assert.match(css, new RegExp(`--${t}: ${v}`), t)
+  assert.match(css, /\.set-hit \{ animation: set-pulse var\(--set-pulse\) ease-in-out 2;/)
+})
+
 test('Settings type uses whole-px --t-* sizes, never fractional --fs-* or off-scale px', () => {
   for (const r of settingsRules.filter((r) => /\{ font-size\s*:/.test(r) && !legacySettingsOffScale.has(r))) {
     assert.doesNotMatch(r, /--fs-/, r)
@@ -111,11 +117,11 @@ test('glass: no highlight, one overlay shadow layer, neutral selected-row overla
   assert.doesNotMatch(css, /--accent-soft:\s*rgba\(190/)
 })
 
-test('backdrop blur only on the Quick panel, the top rail and the plan dock (the dock floats over the transcript)', () => {
+test('backdrop blur only on the named surfaces (Quick panel, top rail, plan dock, chat edge, glass surface and edge)', () => {
   for (const { name, css: c } of allCss)
     for (const d of c.split(/[;{}]/).map((x) => x.trim()).filter((x) => /backdrop-filter\s*:/.test(x) && !/:\s*none/.test(x) && !x.startsWith('@supports'))) {
       const rule = c.slice(0, c.indexOf(d)).split('}').pop() ?? ''
-      assert.match(rule, /quick-card|top-rail|sp-dock/, `${name}: ${d}`)
+      assert.match(rule, /quick-card|top-rail|sp-dock|chat-edge|g-surface|g-edge/, `${name}: ${d}`)
     }
 })
 
@@ -216,4 +222,36 @@ test('plan dock: radius 12 hairline, frosted, 28px rows of 13px text, 16px icons
   assert.match(planCss, /\.sp-ico\.run::before \{[^}]*animation: plan-spin/)
   assert.match(planCss, /prefers-reduced-motion: reduce\) \{[^}]*\.sp-ico\.run::before \{ animation: none/)
   assert.doesNotMatch(planCss, /border-(top|bottom):/)
+})
+
+// Liquid Glass (ui/glass.css, liquid-*.css): gated on html.glass, a fixed blur budget, and the token set (docs/ui/REFERENCE.md, Materials).
+const strip2 = (f: string) => readFileSync(new URL(`../renderer/src/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const glassFiles = ['ui/glass.css', 'liquid-sidebar.css', 'liquid-chat.css', 'liquid-overlay.css'].map((name) => ({ name, css: strip2(name) }))
+const rules = (c: string): { sel: string; body: string }[] => [...c.matchAll(/(?:^|(?<=[}{;]))\s*([^{}@;]+?)\s*\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }))
+
+test('glass is gated: every rule in the glass files starts with html.glass, no -pop/-menu classes', () => {
+  for (const f of glassFiles) {
+    for (const r of rules(f.css)) for (const s of r.sel.split(',').map((x) => x.trim())) assert.match(s, /^html\.glass/, `${f.name}: ${s}`)
+    assert.doesNotMatch(f.css, /\.[a-z-]+-(pop|menu)\b/, f.name)
+  }
+})
+
+test('glass blur budget: only .g-surface and .g-edge blur, and the sidebar spends none', () => {
+  for (const f of glassFiles) for (const r of rules(f.css)) {
+    if (!/backdrop-filter\s*:\s*blur/.test(r.body)) continue
+    for (const s of r.sel.split(',')) assert.match(s.trim(), /\.g-(surface|edge)\b/, `${f.name}: ${s}`)
+  }
+  assert.doesNotMatch(glassFiles[1]!.css, /backdrop-filter\s*:\s*blur/)
+})
+
+test('glass tokens: each theme block defines materials, rim, sheen and shadow; the radii scale exists', () => {
+  const g = glassFiles[0]!.css
+  const need = ['--material-sidebar', '--material-chrome', '--material-control', '--material-overlay', '--glass-rim-top', '--glass-rim-bottom', '--glass-sheen', '--glass-shadow']
+  for (const sel of ['html.glass', "html.glass[data-theme='light']", "html.glass[data-theme-id='midnight']"]) {
+    const body = rules(g).filter((r) => r.sel === sel).map((r) => r.body).join('')
+    for (const t of need) assert.match(body, new RegExp(`${t}:`), `${sel} ${t}`)
+  }
+  assert.match(g, /--glass-k:\s*calc\(var\(--glass-p, 80\)/)
+  for (const [k, v] of [[1, 6], [2, 8], [3, 10], [4, 14], [5, 20]]) assert.match(g, new RegExp(`--gr-${k}:\\s*${v}px`))
+  assert.match(g, /--gr-bubble:\s*18px/)
 })

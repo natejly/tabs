@@ -25,6 +25,8 @@ const cap = (lines: string[]): string => lines.slice(0, 12).join('\n').slice(0, 
 export const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/
 export const BRANCH = /^(?!-)[\w./-]{1,100}$/
 
+/** The repo is the Bot's own, so its config must not run programs: git runs gpg.program for log when log.showSignature is set and a commit has a signature header. */
+const SAFE_GIT = ['-c', 'log.showSignature=false', '-c', 'gpg.program=false', '-c', 'core.fsmonitor=false']
 async function pollGit(w: Watch, d: Deps): Promise<PollResult> {
   const src = w.config.source!, branch = w.config.branch
   const out = await d.git(['ls-remote', '--heads', '--', src])
@@ -45,7 +47,7 @@ async function pollGit(w: Watch, d: Deps): Promise<PollResult> {
     keys.push(`${b}@${tip}`)
     if (isUrl(src)) { lines.push(`${sanitize(b, 80)} moved to ${short(tip)}`); continue }
     let log = ''
-    try { log = await d.git(['-C', src, 'log', '-n', '8', '--format=%H%x1f%ae%x1f%an%x1f%s', prev[b] ? `${prev[b]}..${tip}` : tip]) } catch { try { log = await d.git(['-C', src, 'log', '-n', '3', '--format=%H%x1f%ae%x1f%an%x1f%s', tip]) } catch { /* no details */ } }
+    try { log = await d.git([...SAFE_GIT, '-C', src, 'log', '-n', '8', '--format=%H%x1f%ae%x1f%an%x1f%s', prev[b] ? `${prev[b]}..${tip}` : tip]) } catch { try { log = await d.git([...SAFE_GIT, '-C', src, 'log', '-n', '3', '--format=%H%x1f%ae%x1f%an%x1f%s', tip]) } catch { /* no details */ } }
     const commits = log.split('\n').filter(Boolean).map((l) => l.split('\x1f')).filter((c) => c[1] !== d.selfEmail) // a Bot's own commits are not news
     if (!commits.length && log) { keys.pop(); continue }
     if (!commits.length) lines.push(`${sanitize(b, 80)} moved to ${short(tip)}`)

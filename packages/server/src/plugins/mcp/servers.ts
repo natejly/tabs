@@ -2,6 +2,7 @@ import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { presentMcp } from './present.js'
 import { createHash } from 'node:crypto'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { Ctx } from '../../ctx.js'
@@ -11,6 +12,7 @@ import { cap, errMsg, HttpError } from '../../util.js'
 import type { ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
+import { cancelElicits, elicitHandler, elicitWidgets, withCall } from './elicit.js'
 import { UI_EXT, UI_MIME, uiOf, postApp, appContext, appWidget, APP_WIDGET, type UiMeta } from './app.js'
 import net from 'node:net'
 import { deps } from '../packages/net.js'
@@ -103,8 +105,10 @@ export async function assertPublicHost(url: string): Promise<void> {
 /** A bearer token, or a fetch that adds the current OAuth token to every request (refreshing it). */
 export type Auth = string | FetchLike
 /** `strict` (package servers): no redirects, so a public host cannot bounce the bearer token to an internal address. */
-export async function connectClient(target: string | Transport, auth?: Auth, ms = limits.connectMs, strict = false): Promise<Client> {
-  const client = new Client({ name: 'boathouse', version: '1.0.0' }, { capabilities: { extensions: { [UI_EXT]: { mimeTypes: [UI_MIME] } } } as never })
+/** `elicit` answers the server's questions during a tool call; without it (add flow, hooks) they are cancelled. */
+export async function connectClient(target: string | Transport, auth?: Auth, ms = limits.connectMs, strict = false, elicit?: ReturnType<typeof elicitHandler>): Promise<Client> {
+  const client = new Client({ name: 'boathouse', version: '1.0.0' }, { capabilities: { elicitation: { form: {}, url: {} }, extensions: { [UI_EXT]: { mimeTypes: [UI_MIME] } } } as never })
+  client.setRequestHandler(ElicitRequestSchema, async (req, extra) => (elicit ? elicit(req, extra) : { action: 'cancel' as const }))
   const transport = typeof target === 'string' ? new StreamableHTTPClientTransport(new URL(target), typeof auth === 'function' ? { fetch: auth } : { requestInit: { ...(strict ? { redirect: 'manual' as const } : {}), ...(auth ? { headers: { Authorization: `Bearer ${auth}` } } : {}) } }) : target
   try {
     await withTimeout(client.connect(transport), ms, 'Connecting')
@@ -206,12 +210,13 @@ export function session(ctx: Ctx, id: string): Promise<Client> {
       let t: ProcTransport | undefined
       const hooks = { gone: () => { if (l.sessions.get(id) === s) l.sessions.delete(id) }, retry: () => void session(ctx, id).catch(() => {}) }
       const skipped: string[] = []
+      const ask = elicitHandler(ctx, id, () => servers(ctx).get(id)?.name ?? r.name)
       let tools: McpTool[]
       if (r.stdio) {
         assertStartable(ctx, id, r.name)
         t = stdioTransport(ctx, id, r.stdio, hooks)
         try {
-          client = await connectClient(t)
+          client = await connectClient(t, undefined, undefined, false, ask)
           tools = await listTools(client, skipped)
           started(ctx, id)
         } catch (e) {
@@ -222,7 +227,7 @@ export function session(ctx: Ctx, id: string): Promise<Client> {
       } else {
         if (r.source && netGuard.publicOnly) await assertPublicHost(r.url)
         if (r.oauth?.needs) throw new Error(`${r.name} needs you to ${needsOwner(r)}`)
-        client = await connectClient(r.url, authOf(ctx, r), r.knobs?.startupMs, !!r.source)
+        client = await connectClient(r.url, authOf(ctx, r), r.knobs?.startupMs, !!r.source, ask)
         tools = await listTools(client, skipped, r.knobs?.startupMs)
       }
       const hash = hashTools(tools)
@@ -263,6 +268,7 @@ export async function closeSession(ctx: Ctx, id: string): Promise<void> {
   const s = l.sessions.get(id)
   l.sessions.delete(id)
   l.calls.delete(id)
+  cancelElicits(id)
   try { await (await s)?.close() } catch { /* never connected */ }
   idleStdio(ctx, id)
 }
@@ -326,7 +332,7 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
       let failed: Error | undefined
       try { client = await session(ctx, id) } catch (e) { throw new Error(errMsg(e)) }
       try {
-        const r = await client.callTool({ name: t.name, arguments: input }, undefined, { timeout: limits.callMs, signal: c.signal })
+        const r = await withCall(ctx, id, c, () => client.callTool({ name: t.name, arguments: input }, undefined, { timeout: limits.callMs, signal: c.signal }))
         const lim = rec.knobs?.outputTokens?.[t.name]
         const wrapped = wrapResult(rec.name, lim ? cap(resultText(r as never), Math.min(lim * 4, MAX_RESULT)) : resultText(r as never))
         if (r.isError) { failed = new Error(wrapped); throw failed } // the server's error text is third-party data too
@@ -341,7 +347,7 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
   return {
     id: pluginId(id), name: rec.name, icon: 'plug', ...(rec.stdio ? {} : { homepage: rec.url }), version: '1.0.0',
     description: (rec.stdio ? `Third-party MCP server run as a program on this Mac${rec.stdio.unsandboxed ? ' (not sandboxed)' : ''}` : `Third-party MCP server at ${new URL(rec.url).host}`).slice(0, 100),
-    widgets: { [APP_WIDGET]: appWidget },
+    widgets: { [APP_WIDGET]: appWidget, ...elicitWidgets },
     context: (cx, agent) => appContext(cx, id, agent.id, rec.name),
     tools, hot: [], outbound: tools.filter(sendLike).map((t) => t.name), untrusted: tools.map((t) => t.name),
     connection: { provider: 'mcp' }, defaultEnabled: false,

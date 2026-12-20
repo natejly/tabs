@@ -73,3 +73,13 @@
 html[data-input='key'] .bs-tab[data-fresh] { animation: none; }
 .bs-tab { transition: background var(--dur-reveal, 240ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
 @media (prefers-reduced-motion: reduce) { .bs-tab[data-fresh] { animation: none; } }
+
+/* Live page state: spinner in place of the favicon while loading, sad icon when the page crashed, speaker (click to mute) while it plays sound. */
+.bs-spin { width: 14px; height: 14px; box-sizing: border-box; border-radius: var(--radius-full); border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: bs-rot .8s linear infinite; }
+@keyframes bs-rot { to { transform: rotate(360deg); } }
+.bs-sad { display: inline-flex; color: var(--warn); }
+.bs-aud { position: absolute; right: 26px; top: 8px; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-2); display: grid; place-items: center; cursor: pointer; }
+.bs-aud:hover { background: var(--glass-fill-hover); color: var(--text); }
+.bs-aud[data-muted] { color: var(--text-3); text-decoration: line-through; opacity: .7; }
+.bs-aud[data-muted]::after { content: ''; position: absolute; width: 14px; height: 1.5px; background: currentColor; transform: rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { .bs-spin { animation-duration: 2s; } }

@@ -15,14 +15,14 @@ import { prune } from './checkpoint.js'
 import { ownWorktree } from './ship.js'
 import { scratchRootProblem } from './scratch.js'
 import { candidates } from './candidates.js'
-import { checkPrefix, diffFiles, git, worktrees } from './git.js'
+import { checkPrefix, diffFiles, git, removeWorktree, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { claudeConfigDirs } from './profiles.js'
 import { dropFromIndex } from './search.js'
 import { isServerMachine, machineView, resolveMachine } from './machines.js'
 import { gitOf, onOtherComputer } from './remotefiles.js'
 import { addPeerRepo, addRepo, dirOn, isRepo, isRepoOn, secretReason } from './repos.js'
-import { discard, refresh } from './finish.js'
+import { discard, refresh, sharedWorktree } from './finish.js'
 import { buildReport } from './report.js'
 import { addBot, removeBot } from './control.js'
 import { sessionPages } from './browsermcp.js'
@@ -65,7 +65,7 @@ const Config = z.object({
   allowBypass: z.boolean().optional(), // owner-only with the rest of this route (bypass.ts): never mirrored to settings.plugins, so no other path sets it
   codexGlobalSetup: z.boolean().optional(), // owner-only with the rest of this route: loads the owner's own Codex plugins, apps and MCP servers into Codex sessions
   branchPrefix: z.string().max(40).optional().superRefine(async (p, x) => { const m = await checkPrefix(p ?? ''); if (m) x.addIssue({ code: 'custom', message: m }) }),
-  worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(),
+  worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(), autoPull: z.boolean().optional(),
   permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean(), /* E16: accepted for old clients, ignored */ agentDecides: z.boolean().optional() }).optional(),
 })
 
@@ -273,7 +273,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // The task's changes against the base it started from, per file with a capped patch (the card's Diff). Read-only.
   app.get('/api/claude-code/sessions/:id/diff', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const s = get(c.req.param('id'))
     const other = onOtherComputer(ctx, s) // the folder is on a paired computer: read it there, never on this disk
     if (!other && !fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone, so there is no diff to show.')
@@ -294,6 +294,11 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (s.scratch) throw new HttpError(409, 'A scratch session holds a folder. Delete it with "Delete scratch folder" (the owner confirms).') // never leaves a folder behind, and a phone cannot remove one
     await settled(s.id) // a measure still reading git (a Stop just before) would save the record again after the delete
     const rp = repoOf(ctx, s.repoId)
+    let kept: string | undefined // a worktree git refused to remove (dirty, unmerged): unlocked so it is the owner's plain folder, and reported
+    if (rp && !s.remote && s.branch && s.cwd !== rp.path && ownWorktree(s, rp.path) && !sharedWorktree(ctx, s)) {
+      if (fs.existsSync(s.cwd)) await removeWorktree(rp.path, s.cwd, s.id).then(() => git(rp.path, ['branch', '-d', s.branch!])).catch(async () => { kept = s.cwd; await git(rp.path, ['worktree', 'unlock', s.cwd]).catch(() => {}) })
+      else await git(rp.path, ['worktree', 'prune']).catch(() => {})
+    }
     if (rp && ownWorktree(s, rp.path)) await prune(rp.path, s.id) // from the repo, even when the folder is already gone
     ctx.inbox.retract(`code:${s.id}`)
     sessions(ctx).del(s.id)
@@ -304,7 +309,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
     if (c.req.query('purge') === '1' && s.sdkSessionId && !s.forkOnResume && !s.remote && !s.profile && (s.engine ?? 'claude-code') === 'claude-code') await sdkSessions.del(s.sdkSessionId, { dir: sdkCwd(s) }).catch(() => {}) // the owner asked to delete Claude Code's own transcript too; an adopted original is never touched
     dropFromIndex(ctx, s.id)
-    return c.json({ ok: true })
+    return c.json({ ok: true, ...(kept ? { kept } : {}) })
   })
   app.get('/api/claude-code/sessions/:id/term', (c) => {
     const s = get(c.req.param('id'))
