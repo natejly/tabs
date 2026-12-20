@@ -12,6 +12,7 @@ import { BotPillMenu } from './BotPillMenu'
 import { BrowserStrip, useStripTabs } from './BrowserStrip'
 import { Icon, type IconName } from './icons'
 import { useWebBar } from '../lib/webBar'
+import { useStageHistory } from '../lib/stageHistory'
 import { useStageScope } from './useStageScope'
 import './toprail.css'
 
@@ -48,6 +49,7 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
   const pillClick = full ? onChat : showDetails // Full has no chat on screen: its name is the way to it; Details stays in the menu
   const webItem = st.shown ? st.items.find((i) => i.id === st.current && i.kind === 'web') : undefined
   const bar = useWebBar(webItem?.id)
+  const hist = useStageHistory((id) => { const i = st.items.find((x) => x.id === id); return !!i && bots.has(i.botId) })
   const profiles = useWebProfiles()
   const [plus, setPlus] = useState<{ x: number; y: number } | null>(null)
   const plusItems: MenuItem[] = [ // right-click the +: a tab in a chosen profile, or a window of its own
@@ -82,6 +84,7 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
         )}
         {layout === 'hidden' && openBtn}
         <div className="tr-right">
+          {layout !== 'hidden' && !webItem && <><Button variant="ghost" icon="arrowLeft" className="tr-hist" aria-label="Back" tip="Back" shortcut={`${MOD}[`} disabled={!hist.back} onClick={() => emit('stage-history', { dir: -1 })} /><Button variant="ghost" icon="arrowRight" className="tr-hist" aria-label="Forward" tip="Forward" shortcut={`${MOD}]`} disabled={!hist.forward} onClick={() => emit('stage-history', { dir: 1 })} /></>}
           {full && <><div className="tr-bot">{pill}</div></>} {/* Full: the Bot entry is the right-end chip (before the layout buttons), on every tab kind; its click opens the chat window */}
           {others.map((l) => <Button key={`${lay}-${l}`} variant="ghost" icon={LAYOUT[l].icon} className="tr-layout" data-layout-btn={l} aria-label={LAYOUT[l].label} tip={LAYOUT[l].label} shortcut={LAYOUT[l].key} onClick={(e) => { const kb = e.currentTarget.matches(':focus-visible'); setLayout(l); if (kb) setTimeout(() => document.querySelector<HTMLElement>('.tr-right .tr-layout')?.focus(), 60) }} />)} {/* the other layouts, one click each; ⌘⇧B cycles. The buttons remount per layout, so a keyboard user's focus moves to the first one instead of falling to the page */}
         </div>
