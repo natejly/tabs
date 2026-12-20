@@ -54,6 +54,7 @@ export function MermaidBlock({ code, pending, source }: { code: string; pending:
   const [showSource, setShowSource] = useState(false)
   const [big, setBig] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     if (pending) return
@@ -63,10 +64,10 @@ export function MermaidBlock({ code, pending, source }: { code: string; pending:
       draw(code, box.current).then((d) => { made = d.url; if (dead) URL.revokeObjectURL(d.url); else { setDrawn(d); setErr(null) } }).catch((e) => !dead && setErr(oneLine(e)))
     }, 300) // debounce while the text is still changing
     return () => { dead = true; clearTimeout(t); if (made) URL.revokeObjectURL(made) }
-  }, [code, pending, theme])
+  }, [code, pending, theme, retry])
 
   // hidden sentinel keeps the ref alive in source/error state (so a redraw after a fix reads paper tokens) without wrapping the fence
-  if (pending || err) return <><div ref={box} hidden />{source}{err && !pending && <div className="error-text mermaid-err" role="alert">{err}</div>}</>
+  if (pending || err) return <><div ref={box} hidden />{source}{err && !pending && <div className="error-text mermaid-err" role="alert">{err} <Button type="button" variant="ghost" size="sm" onClick={() => { setErr(null); setRetry((n) => n + 1) }}>Retry</Button></div>}</>
   const copy = () => navigator.clipboard.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})
   return (
     <div ref={box} className="codeblock mermaid">
