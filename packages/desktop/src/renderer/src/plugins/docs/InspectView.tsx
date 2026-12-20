@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
-import { fontOk, type InspectKind } from '../../lib/inspect'
+import { fontOk, passwordNeeded, type InspectKind } from '../../lib/inspect'
 import { fmtSize } from '../../lib/uploads'
 import { Button, Select, Skeleton } from '../../ui'
+import { PasswordPrompt } from './PasswordPrompt'
 
 type Cell = string | number | null
-interface Listing { entries: { name: string; size: number; dir: boolean; modified?: number }[]; truncated: boolean }
+interface Listing { volume?: string; entries: { name: string; size: number; dir: boolean; modified?: number }[]; truncated: boolean }
 type Entry = { kind: 'text'; text: string } | { kind: 'image'; mediaType: string; base64: string } | { kind: 'none'; reason: string }
 interface Db { tables: string[]; table: string; columns: string[]; rows: Cell[][]; total: number; page: number }
-interface Book { chapters: { title: string }[]; chapter: number; html: string }
+interface Book { chapters: { title: string }[]; chapter: number; html: string; text: string }
 const PAGE = 50
 
 /** Read-only viewers for files the server opens (archives, SQLite, EPUB) and two that run here (font specimen, audio). All bytes are data: nothing in them is run. */
@@ -20,22 +21,25 @@ export default function InspectView({ kind, base, name, load }: { kind: InspectK
   return <Audio load={load} />
 }
 
-function useRemote<T>(base: string, params: Record<string, string | number | undefined>) {
-  const [data, setData] = useState<T | null>(null), [err, setErr] = useState<string | null>(null)
+function useRemote<T>(base: string, params: Record<string, string | number | undefined>, password?: string, skip = false) {
+  const [data, setData] = useState<T | null>(null), [err, setErr] = useState<string | null>(null), [pw, setPw] = useState<'required' | 'incorrect' | undefined>()
   const key = JSON.stringify(params)
   useEffect(() => {
+    if (skip) return
     let dead = false
-    setErr(null)
-    api.inspect<T>(base, JSON.parse(key)).then((d) => { if (!dead) setData(d) }).catch((e) => { if (!dead) setErr(errText(e)) })
+    setErr(null); setPw(undefined)
+    api.inspect<T>(base, JSON.parse(key), password).then((d) => { if (!dead) setData(d) }).catch((e) => { if (dead) return; const n = passwordNeeded(e); if (n) setPw(n); else setErr(errText(e)) })
     return () => { dead = true }
-  }, [base, key])
-  return { data, err }
+  }, [base, key, password, skip])
+  return { data, err, pw }
 }
 
 function Archive({ base }: { base: string }) {
   const [open, setOpen] = useState<string | undefined>()
-  const list = useRemote<Listing>(base, {})
-  const entry = useRemote<{ entry: Entry }>(base, open ? { entry: open } : { entry: undefined })
+  const [password, setPassword] = useState<string | undefined>()
+  const list = useRemote<Listing>(base, {}, password)
+  const entry = useRemote<{ entry: Entry }>(base, open ? { entry: open } : { entry: undefined }, password, !open)
+  if (list.pw) return <PasswordPrompt incorrect={list.pw === 'incorrect'} onSubmit={setPassword} />
   if (list.err) return <div className="viewer-err error-text" role="alert">{list.err}</div>
   if (!list.data) return <Skeleton lines={6} />
   if (open) {
@@ -53,6 +57,7 @@ function Archive({ base }: { base: string }) {
   }
   return (
     <div className="inspect">
+      {list.data.volume ? <div className="inspect-bar"><span className="hint">Volume: {list.data.volume}</span></div> : null}
       <table className="inspect-table">
         <thead><tr><th>Name</th><th>Size</th><th>Modified</th></tr></thead>
         <tbody>{list.data.entries.map((e) => (
@@ -91,20 +96,41 @@ function Sqlite({ base }: { base: string }) {
   )
 }
 
+const SIZES = [13, 15, 16, 18, 21, 25]
+/** Read-aloud: the chapter's plain text goes to the system voice a paragraph at a time (long single utterances are cut off by some engines). Stops with the chapter or the viewer. */
+function useNarration(text: string | undefined) {
+  const [speaking, setSpeaking] = useState(false)
+  const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined
+  const stop = () => { synth?.cancel(); setSpeaking(false) }
+  useEffect(() => { stop(); return () => synth?.cancel() }, [text]) // eslint-disable-line react-hooks/exhaustive-deps
+  const start = () => {
+    if (!synth || !text) return
+    synth.cancel()
+    const parts = text.split(/\n+/).map((t) => t.trim()).filter(Boolean)
+    parts.forEach((t, i) => { const u = new SpeechSynthesisUtterance(t); if (i === parts.length - 1) u.onend = () => setSpeaking(false); u.onerror = () => setSpeaking(false); synth.speak(u) })
+    setSpeaking(parts.length > 0)
+  }
+  return { can: !!synth, speaking, toggle: () => (speaking ? stop() : start()) }
+}
+
 function Epub({ base }: { base: string }) {
-  const [chapter, setChapter] = useState(0)
+  const [chapter, setChapter] = useState(0), [size, setSize] = useState(2)
   const { data, err } = useRemote<Book>(base, { chapter })
+  const voice = useNarration(data?.text)
   if (err) return <div className="viewer-err error-text" role="alert">{err}</div>
   if (!data) return <Skeleton lines={6} />
   const last = data.chapters.length - 1
-  // No scripts, no network: the sandbox has no allow-* flags and the CSP allows only inline styles and data images.
-  const doc = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><style>body{font:16px/1.6 serif;max-width:42em;margin:1em auto;padding:0 1em}</style>${data.html}`
+  // No scripts, no network: the sandbox has no allow-* flags and the CSP allows only inline styles and data: pictures, audio and video that came out of the book itself.
+  const doc = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:"><style>body{font:${SIZES[size]}px/1.6 serif;max-width:42em;margin:1em auto;padding:0 1em}img,video{max-width:100%;height:auto}audio{width:100%}</style>${data.html}`
   return (
     <div className="inspect">
       <div className="inspect-bar">
         <Button size="sm" variant="ghost" disabled={chapter <= 0} onClick={() => setChapter(chapter - 1)}>Previous</Button>
         <Select label="Chapter" value={String(data.chapter)} options={data.chapters.map((c, i) => ({ value: String(i), label: c.title }))} onChange={(v) => setChapter(Number(v))} />
         <Button size="sm" variant="ghost" disabled={chapter >= last} onClick={() => setChapter(chapter + 1)}>Next</Button>
+        <Button size="sm" variant="ghost" aria-label="Smaller text" disabled={size <= 0} onClick={() => setSize(size - 1)}>A−</Button>
+        <Button size="sm" variant="ghost" aria-label="Larger text" disabled={size >= SIZES.length - 1} onClick={() => setSize(size + 1)}>A+</Button>
+        {voice.can && <Button size="sm" variant="ghost" aria-pressed={voice.speaking} onClick={voice.toggle}>{voice.speaking ? 'Stop reading' : 'Read aloud'}</Button>}
       </div>
       <iframe className="inspect-frame" title="EPUB chapter" sandbox="" srcDoc={doc} />
     </div>

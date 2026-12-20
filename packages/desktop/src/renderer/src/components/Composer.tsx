@@ -58,7 +58,7 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
 interface Doc { key: string; name: string; size: number; kind: UploadKind; progress: number; file: File; ref?: AttachmentRef; error?: string }
 type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[]; replyTo?: string; messageId: string; queue: boolean; /** The page chip as sent: its text goes up as one more attachment at send time (marked as untrusted web content). */ page?: PageContext }
-const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', xlsx: 'sheet', pptx: 'file', csv: 'sheet', image: 'file', text: 'file' }
+const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', xlsx: 'sheet', pptx: 'file', csv: 'sheet', image: 'file', text: 'file', other: 'file' }
 
 type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
@@ -86,7 +86,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, crews, devMode, setEditor, openBeside, refreshAgents, patchAgent, view, page, settings } = useApp()
+  const { agents, crews, devMode, setEditor, openBeside, refreshAgents, patchAgent, view, page, settings, openInLibrary } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
   const glass = useGlass()
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
@@ -622,7 +622,9 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
           <div className="attachments">
             {docs.map((d) => (
               <span className={`attachment doc${d.error ? ' failed' : ''}`} key={d.key} title={d.error ? `${d.name}: ${d.error}` : d.name} aria-busy={!d.ref && !d.error}>
-                <Icon name={ICON[d.kind]} size={14} />
+                {d.ref
+                  ? <button type="button" className="doc-open" aria-label={`Preview ${displayName(d.name)}`} title="Preview" onClick={() => openInLibrary({ type: 'attachment', id: d.ref!.id, title: d.name, kind: d.kind }, agentId)}><Icon name={ICON[d.kind]} size={14} /></button>
+                  : <Icon name={ICON[d.kind]} size={14} />}
                 <span className="doc-text">
                   <span className="truncate">{displayName(d.name)}</span>
                   {d.error ? <span className="error-text" role="alert">{d.error}</span> : <span className="hint tnum">{d.ref ? fmtSize(d.size) : `Uploading ${Math.round(d.progress * 100)}%`}</span>}
