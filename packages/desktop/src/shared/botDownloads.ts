@@ -1,0 +1,20 @@
+/** A Bot's downloads (main/botDownloads.ts): what the owner is asked, and the short list the Bot may read back. Pure, so it is unit-tested. */
+export interface BotDownload { name: string; path: string; size: number; host: string; at: number }
+export const MAX_BOT_DOWNLOADS = 20
+export const MAX_BOT_DOWNLOAD_BYTES = 1024 ** 3
+/** Downloads waiting on the owner's answer at once; more are refused so a page cannot stack prompts. */
+export const MAX_PENDING_PROMPTS = 2
+
+/** Newest first, at most MAX_BOT_DOWNLOADS. */
+export const addBotDownload = (list: readonly BotDownload[], e: BotDownload): BotDownload[] => [e, ...list].slice(0, MAX_BOT_DOWNLOADS)
+
+/** Why a download is refused before the owner is asked, or null. `total` is 0 when the size is unknown. */
+export const botDownloadRefusal = (total: number): string | null => (total > MAX_BOT_DOWNLOAD_BYTES ? 'larger than 1 GiB' : null)
+
+const size = (n: number): string => (n <= 0 ? 'size unknown' : n < 1024 ** 2 ? `${Math.max(1, Math.round(n / 1024))} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`)
+
+/** The owner's question: file name, the site that offers it, and how big. */
+export const botDownloadPrompt = (name: string, host: string, total: number): { message: string; detail: string } => ({
+  message: `Let a Bot save "${name}"?`,
+  detail: `${host || 'A page'} offers this file (${size(total)}). It is saved in the Bot downloads folder, not in your Downloads, and is not opened.`,
+})
