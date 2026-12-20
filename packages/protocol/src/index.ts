@@ -177,12 +177,20 @@ export interface ChatPrefs { model?: string; effort?: Effort }
 /** GET/PUT /api/agents/:id/chatprefs: this chat's picks plus what each one falls back to. */
 export interface ChatPrefsView extends ChatPrefs { botModel: string; botEffort: Effort; /** false: this chat's model is on a provider that is no longer connected (turns use the Bot's own). */ usable?: false }
 export interface KeyRule { command: string; key: string; when?: string }
+/** Interface languages: `system` follows the computer; `en-XA` is the pseudo-locale (accented, 30% longer) for spotting untranslated and clipped text. Add a real catalog id here and in desktop shared/i18n/locales.ts. */
+export const UI_LANGUAGES = ['system', 'en', 'en-XA'] as const
+export type UiLanguage = (typeof UI_LANGUAGES)[number]
+
 export interface Settings {
   model: string
   /** Machine id of the default agent box (where host tools run); null = the home computer. */
   agentBox: string | null
   /** Default for "Run work on" (a Bot's own choice or specific machine beats it). */
   runOn: RunOnSetting
+  /** Unverified, off by default: with two or more computers that have the same project, a new coding session starts on the one with the most free CPU and memory (see LoadWeight). */
+  loadBalancing: boolean
+  /** Per computer (machine id): how often load balancing picks it. A missing id is `normal`. */
+  loadWeights: Record<string, LoadWeight>
   /** Owner-chosen name of this server instance ("sliger-ubuntu"); '' = the computer's own host name. Read through instanceNameOf(). */
   instanceName: string
   /** The Background model (stored key kept from the old reviewer setting): titles, activity line, memory, quick checks, auto-approval, routing, workers. The default value means "the Bot's provider low tier" (server lowModel). */
@@ -227,6 +235,8 @@ export interface Settings {
   chatWidth: 'narrow' | 'default' | 'wide' | 'full'
   /** Width of an HTML preview card: the chat column, wider, or the full pane. */
   htmlPreviewWidth: 'chat' | 'wide' | 'full'
+  /** Interface language: the system's (first match of the computer's languages, else English) or a catalog id (UI_LANGUAGES). English is the source and the default fallback. */
+  language: UiLanguage
   /** Clock style of message times: the system's, 12-hour or 24-hour. */
   timestampFormat: 'system' | '12h' | '24h'
   /** Plan-usage bars show what is left or what is used. */
@@ -654,6 +664,8 @@ export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
   agentBox: null,
   runOn: 'auto',
+  loadBalancing: false,
+  loadWeights: {},
   instanceName: '',
   reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
@@ -680,6 +692,7 @@ export const DEFAULT_SETTINGS: Settings = {
   radius: 'default',
   chatWidth: 'default',
   htmlPreviewWidth: 'chat',
+  language: 'system',
   timestampFormat: 'system',
   usageShows: 'used',
   screenReaderAnnouncements: 'status',
@@ -881,6 +894,10 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 /** "Run work on": `auto` = the cloud computer unless the task needs the local one. */
 export const RUN_ON = ['cloud', 'local'] as const
 export type RunOn = (typeof RUN_ON)[number]
+/** Load balancing: `prefer` doubles a computer's score, `less` halves it, `manual` keeps it out of automatic picks. */
+export type LoadWeight = 'prefer' | 'normal' | 'less' | 'manual'
+export const LOAD_WEIGHTS: readonly LoadWeight[] = ['prefer', 'normal', 'less', 'manual']
+export const LOAD_WEIGHT_LABELS: Record<LoadWeight, string> = { prefer: 'Prefer', normal: 'Normal', less: 'Less often', manual: 'Manual only' }
 export type RunOnSetting = 'auto' | RunOn
 export const CODE_RUNS_ON = ['mac', 'box'] as const
 export type CodeRunsOn = (typeof CODE_RUNS_ON)[number]
@@ -2447,6 +2464,8 @@ export interface DesktopApi {
   setTheme(t: Settings['theme']): Promise<void>
   /** Reports the Liquid Glass switch; main rebuilds the quick-entry window as a native-vibrancy panel (or the plain one). */
   setGlass?(on: boolean): Promise<void>
+  /** Tells main the interface language in use (a catalog id) so the app menu, tray and native menus follow it. */
+  setLocale?(id: string): Promise<void>
   /** The page's Reduce Transparency / Increase Contrast media query changed: main re-syncs vibrancy. */
   a11yChanged?(): void
   /** Main's live vibrancy and contrast state (Reduce Transparency, Increase Contrast). */
@@ -3723,6 +3742,7 @@ export * from './threadTags.js'
 export * from './noticeClass.js'
 export * from './cursor.js'
 export * from './engineProfiles.js'
+export * from './secretRef.js'
 
 // ---- Coding environments (plugin claude-code): which computer a session runs on ----
 /** The server's own computer when no paired daemon stands for it (the picker shows its hostname). A paired home machine uses its own id instead. */

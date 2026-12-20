@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { launchOf } from '../claude-code/enginelaunch.js'
+import { launchOfAsync } from '../claude-code/enginelaunch.js'
 import { StringDecoder } from 'node:string_decoder'
 import { randomUUID } from 'node:crypto'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -108,7 +108,7 @@ export function grokQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asy
     interrupting = false
     stopRequested = false
     tripped = undefined
-    const ln = away ? { env: {}, args: [] as string[], bin: undefined } : launchOf(ctx, rec)
+    const ln = away ? { env: {}, args: [] as string[], bin: undefined } : await launchOfAsync(ctx, rec)
     const bin = away ? 'grok' : ln.bin ?? deps.resolve() // on another computer the daemon looks the name up there
     if (!bin) { init(false); return result({ error: NOT_INSTALLED }) }
     const access = accessOf(rec, options)

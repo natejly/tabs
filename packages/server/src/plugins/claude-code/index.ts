@@ -36,6 +36,7 @@ import { needsHuman } from './afterthefact.js'
 import { afterTheFact } from './engines.js'
 import { watchStartEngines } from './startengines.js'
 import { startAutoMove } from './automove.js'
+import { startRemoteTasks } from './delegatemachine.js'
 import { watchPeers } from './peers.js'
 import { cleanupTick } from './wtcleanup.js'
 import { sweepLifecycle } from './lifesweep.js'
@@ -154,7 +155,8 @@ const plugin: PluginManifest = {
     const offCap = startScratchCap(ctx)
     const offPeers = watchPeers(ctx) // linked servers' online state and sessions, for the machine picker and the list
     const offMove = startAutoMove(ctx) // sessions driven on another computer's daemon move to that computer's own server (owner confirmed once)
-    return () => (clearInterval(t), off(), offCk(), offRw(), offCap(), offEng(), offPeers(), offMove())
+    const offRemote = startRemoteTasks(ctx) // helpers a linked server runs wake their parent here (delegatemachine.ts)
+    return () => (clearInterval(t), off(), offCk(), offRw(), offCap(), offEng(), offPeers(), offMove(), offRemote())
   },
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {

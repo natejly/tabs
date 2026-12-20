@@ -6,6 +6,7 @@ import { NumberInput, type Save } from '../pages/common'
 import { SettingRow } from '../pages/settingRow'
 import { Switch } from '../ui'
 import { fieldValue } from './schemaValue'
+import { t } from '../../../shared/i18n'
 
 type Schema = NonNullable<PluginInfo['settings']>
 type Field = Schema['fields'][number]
@@ -29,7 +30,7 @@ function TextField({ f, value, htmlId, set }: { f: Extract<Field, { kind: 'text'
 function SecretField({ saved, htmlId, set }: { saved: boolean; htmlId: string; set: (v: string) => void }) {
   const [draft, setDraft] = useState('')
   const commit = () => { if (draft) { set(draft); setDraft('') } }
-  return <input id={htmlId} type="password" autoComplete="off" placeholder={saved ? 'Saved' : ''} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} />
+  return <input id={htmlId} type="password" autoComplete="off" placeholder={saved ? t('Saved') : ''} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} />
 }
 
 /** Props-only renderer of a plugin's settings schema as rows (testable without the app context). */
