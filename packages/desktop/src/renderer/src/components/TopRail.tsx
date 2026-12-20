@@ -68,7 +68,7 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
       <div className="tr-stage">
         {layout !== 'hidden' && (
           <div className="tr-tabs" role="presentation">
-            <BrowserStrip bots={bots} end={openBtn} />
+            <BrowserStrip bots={bots} end={<>{openBtn}<Button variant="ghost" icon="chevronDown" className="stage-open" aria-label="Search tabs" tip="Search tabs" data-testid="tab-search-btn" onClick={() => emit('tab-search')} /></>} />
           </div>
         )}
         {layout === 'hidden' && openBtn}

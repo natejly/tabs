@@ -8,7 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { fixture } from './gitfix.js'
 import { newRec, setup } from './fakesdk.js'
-import { areaOf, DIFF_CAP, factsText, isTest, readNarrative, renameSources, reviewFacts, riskFlags, scriptsChanged } from './reviewguide.js'
+import { areaOf, DIFF_CAP, factsText, isTest, readNarrative, renameSources, reviewFacts, riskFlags, scriptsChanged, SYSTEM, systemWith } from './reviewguide.js'
 import { codeRoutes } from './routes.js'
 import { scrubDiff } from './routes.git.js'
 import { cooldown } from './routes.review.js'
@@ -306,4 +306,11 @@ test('scrubExtra: a quoted or bare filesystem path is not an API key, a real lon
   assert.equal(scrubExtra(`AWS_X="wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"`), 'AWS_X="[redacted]"')
   assert.equal(scrubExtra(`k: wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`), 'k: [redacted]')
   assert.equal(scrubExtra('the prod password is hunter2'), 'the prod password is [redacted]')
+})
+
+test('systemWith adds the owner notes on one line and caps them', () => {
+  assert.equal(systemWith(undefined), SYSTEM)
+  assert.equal(systemWith('  '), SYSTEM)
+  const t = systemWith('focus on\nsecurity ' + 'x'.repeat(600))
+  assert.ok(t.startsWith(SYSTEM) && t.includes('focus on security') && t.length < SYSTEM.length + 560)
 })
