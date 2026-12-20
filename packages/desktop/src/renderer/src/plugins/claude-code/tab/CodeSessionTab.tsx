@@ -418,6 +418,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const filesView = secondaryViews.find((v) => v.id === 'files')
   const linkEnv: FileLinkEnv | undefined = s.cwd ? {
     cwd: s.cwd,
+    local: filesHere,
     openFile: (rel, line) => { requestOpenFile(id, rel, line); if (filesView) openView(s, filesView.id, filesView.label) },
     openTab: (rel) => openItem({ kind: 'codeview', ref: fileRef(id, rel), botId: stageGet().items.find((i) => i.kind === 'code' && i.ref === id)?.botId ?? s.agentId, title: `${rel.split('/').pop() ?? rel} · ${s.title}` }),
     openDiff: s.vcs !== 'none' && secondaryViews.some((v) => v.id === 'diff') ? (rel) => { const v = secondaryViews.find((x) => x.id === 'diff')!; requestDiffNav(id, { mode: 'branch', path: rel }); openView(s, v.id, v.label) } : undefined,

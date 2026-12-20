@@ -4,6 +4,7 @@ import { HttpError } from '../../util.js'
 import { execFile } from 'node:child_process'
 import { allFiles } from './attach.js'
 import { MAX_INDEX } from './searchindex.js'
+import { git } from './git.js'
 
 export interface SearchOpts { matchCase?: boolean; word?: boolean; regex?: boolean }
 export interface SearchHit { path: string; line: number; text: string; ranges: [number, number][] }
@@ -97,14 +98,29 @@ function rgFiles(cwd: string, q: string, o: SearchOpts): Promise<Set<string> | n
 }
 
 /**
- * Content search over the worktree's tracked and new files (never ignored, never secrets: the same list the @file picker uses). Plain files only, no links, 1 MB and text only.
- * The file list is the watched index (25,000 entries, .gitignore and .ignore honoured); ripgrep narrows plain-text queries to the files that contain them, then the same regex pass finds the lines.
- * A time budget of 4 s bounds the pass.
+ * The fallback when ripgrep is missing: files that contain the fixed string, from a read-only `git grep -l` (git.ts SHAPES, fixed safe flags). Null when it cannot narrow it
+ * (regex mode, non-ASCII text, not a repository, an error). Files a `.ignore` `!` line brought back are added by the caller, since git does not list them.
  */
-export async function searchContents(cwd: string, q: string, o: SearchOpts): Promise<SearchResult> {
+export async function gitFiles(cwd: string, q: string, o: SearchOpts): Promise<Set<string> | null> {
+  if (o.regex || !q || q.length > 500 || /[^\x20-\x7e]/.test(q)) return null
+  try { return new Set((await git(cwd, ['grep', '--untracked', '--no-color', '-I', '-l', '-z', `-F${o.matchCase ? '' : 'i'}${o.word ? 'w' : ''}`, '-e', q, '--'], { timeout: 3000, maxBuffer: 16 * 1024 * 1024 })).split('\0').filter(Boolean).map((f) => path.normalize(f))) }
+  catch (e) { return (e as { code?: unknown }).code === 1 ? new Set() : null } // exit 1 is "no match"
+}
+
+/** Progress of a search: each batch of hits as they are found. */
+export interface SearchProgress { onHits?(hits: SearchHit[], files: number): void; signal?: { aborted: boolean } }
+
+/**
+ * Content search over the worktree's tracked and new files (never ignored, never secrets: the same list the @file picker uses). Plain files only, no links, 1 MB and text only.
+ * The file list is the watched index (25,000 entries, .gitignore and .ignore honoured); ripgrep (else git grep) narrows plain-text queries to the files that contain them, then the same regex pass finds the lines.
+ * A time budget of 4 s bounds the pass. `progress.onHits` gets each batch as it is found, so a caller can answer within 250 ms and keep filling (grepjob.ts).
+ */
+export async function searchContents(cwd: string, q: string, o: SearchOpts, progress: SearchProgress = {}): Promise<SearchResult> {
   const re = queryRegex(q, o)
-  const all = (await allFiles(cwd)).files.slice(0, MAX_INDEX)
-  const near = await rgFiles(cwd, q, o)
+  const idx = await allFiles(cwd)
+  const all = idx.files.slice(0, MAX_INDEX)
+  let near = await rgFiles(cwd, q, o)
+  if (!near) { near = await gitFiles(cwd, q, o); if (near) for (const f of idx.back) near.add(path.normalize(f)) }
   const files = near ? all.filter((f) => near.has(path.normalize(f))) : all
   const hits: SearchHit[] = []
   const end = Date.now() + BUDGET_MS
@@ -119,12 +135,15 @@ export async function searchContents(cwd: string, q: string, o: SearchOpts): Pro
     } catch { return [] }
   }
   for (let i = 0; i < files.length; i += 16) {
+    if (progress.signal?.aborted) break
     if (Date.now() > end) { truncated = true; break }
+    const batch: SearchHit[] = []
     for (const h of await Promise.all(files.slice(i, i + 16).map(one))) {
       if (!h.length) continue
       matched++
-      for (const x of h) { if (hits.length >= MAX_HITS) { truncated = true; break }; hits.push(x) }
+      for (const x of h) { if (hits.length >= MAX_HITS) { truncated = true; break }; hits.push(x); batch.push(x) }
     }
+    if (batch.length) progress.onHits?.(batch, matched)
     if (hits.length >= MAX_HITS) { truncated = true; break }
   }
   return { hits, files: matched, truncated }

@@ -187,6 +187,12 @@ export const headingComponent = (Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', n
   )
 }
 
+/** A local file link dragged out of chat: the desktop starts a real file drag (Finder, another app); where it cannot (no desktop bridge, the file is on another computer) the path and its file:// address go as text. */
+function dragLinkOut(e: React.DragEvent, file: string, local: boolean): void {
+  if (local && typeof window.desktop?.startFileDrag === 'function') { e.preventDefault(); void window.desktop.startFileDrag(file).catch(() => {}); return }
+  e.dataTransfer.setData('text/plain', file); e.dataTransfer.setData('text/uri-list', `file://${file.split('/').map(encodeURIComponent).join('/')}`)
+}
+
 /** Module-level so react-markdown sees one component type across renders (an inline one remounts every link, and its icon). */
 const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => {
   if (href && PR_LINK.test(href)) return <PrLink href={href}>{children}</PrLink> // a GitHub pull request: hover card, opens in-app
@@ -228,8 +234,8 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
   return (<>
   <a
     href={href}
-    draggable={fl ? true : undefined}
-    onDragStart={fl ? (e) => { e.dataTransfer.setData('text/plain', fl.path); e.dataTransfer.setData('text/uri-list', `file://${fl.path.split('/').map(encodeURIComponent).join('/')}`) } : undefined}
+    draggable={fl || (href && !href.startsWith('#')) ? true : undefined}
+    onDragStart={fl ? (e) => dragLinkOut(e, fl.path, env?.local !== false) : href && !href.startsWith('#') ? (e) => { e.dataTransfer.setData('text/uri-list', href); e.dataTransfer.setData('text/plain', href); e.dataTransfer.effectAllowed = 'copyLink' } : undefined}
     onAuxClick={(e) => { if (e.button === 1 && href && !fl) { e.preventDefault(); noteVisit(href); const d = { href, beside: false, handled: false, alt: true }; emit('open-link', d); if (!d.handled) void window.desktop.openExternal(href).catch(() => {}) } }} // middle-click: the other target
     onContextMenu={items.length ? (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } : undefined}
     onClick={(e) => {
