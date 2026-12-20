@@ -36,7 +36,7 @@ async function rig(n = 1, o: { plugins?: boolean; recs?: Partial<Rec>[]; runs?: 
   if (o.plugins === false) ctx.agents.update(bot.id, { plugins: (bot.plugins ?? []).filter((p) => p !== B.ID) })
   const tabs = new Map<string, Tab>([['t1', { targetId: 't1', type: 'page', title: 'Bot chat tab', url: OK + 'chat' }], ['o9', { targetId: 'o9', type: 'page', title: 'Owner mail', url: 'https://mail.example.net/', owner: true }]])
   const log: string[] = []
-  let next = 100, failOnce = false
+  let next = 100, failOnce = false, navError: string | undefined
   let facts: Record<string, unknown> = { text: 'More', type: '' }
   const cdp = {
     async send(method: string, params: any) {
@@ -59,7 +59,7 @@ async function rig(n = 1, o: { plugins?: boolean; recs?: Partial<Rec>[]; runs?: 
   // Page.navigate moves the tab the call named (the fake keeps the url of the last navigate per session id)
   const origSend = cdp.send.bind(cdp)
   cdp.send = async (method: string, params: any, sid?: string) => {
-    if (method === 'Page.navigate' && sid) { const t = tabs.get(sid.replace('sid-', '')); if (t) t.url = params.url; log.push(`Page.navigate ${params.url}`); return {} }
+    if (method === 'Page.navigate' && sid) { const t = tabs.get(sid.replace('sid-', '')); if (t) t.url = params.url; log.push(`Page.navigate ${params.url}`); return navError ? { errorText: navError } : {} }
     return origSend(method, params, sid)
   }
   B.browsersOf(ctx).sessions.set(bot.id, { agentId: bot.id, l: { desktop: false, close() {}, onExit() {}, cdp } as any, cdp, lastUsed: Date.now(), busy: 0, sids: new Map(), startedAt: Date.now(), current: 't1' } as B.Session)
@@ -93,7 +93,7 @@ async function rig(n = 1, o: { plugins?: boolean; recs?: Partial<Rec>[]; runs?: 
     ;(dns.promises as any).lookup = lookup
     fake.restore(); mem.level = origLevel; cleanup()
   }
-  return { ctx, bot, ids, fake, tabs, log, server, raw, gated, setFail: () => { failOnce = true }, setFacts: (f: Record<string, unknown>) => { facts = f }, client, call, pending, done, root }
+  return { ctx, bot, ids, fake, tabs, log, server, raw, gated, setFail: () => { failOnce = true }, setNavError: (e?: string) => { navError = e }, setFacts: (f: Record<string, unknown>) => { facts = f }, client, call, pending, done, root }
 }
 const allow = (x: { ctx: Ctx; pending(): { approvalId: string }[] }): void => void x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'allow-once')
 const cur = (x: { ctx: Ctx; bot: { id: string } }): string | undefined => B.browsersOf(x.ctx).sessions.get(x.bot.id)!.current
@@ -552,6 +552,19 @@ test('B: a failed tab lookup or the 6-tab cap refuses tab_new and closes nothing
     // below the cap it opens and records its own tab by the id it returned
     x.tabs.delete('t5'); x.tabs.delete('t4')
     assert.equal((await x.call(c, { action: 'tab_new', url: OK + 'more' })).isError, false)
+  } finally { await x.done() }
+})
+
+test('A04: a tab_new whose page fails to load closes its tab, so retries never fill the 6-tab cap (browser-agent-01)', async () => {
+  const x = await rig()
+  try {
+    const c = await x.client(0)
+    x.setNavError('net::ERR_NAME_NOT_RESOLVED')
+    const before = x.tabs.size
+    for (let i = 0; i < 8; i++) assert.match((await x.call(c, { action: 'navigate', url: OK + 'bad' + i })).text, /could not be loaded/)
+    assert.equal(x.tabs.size, before, 'no tab leaked')
+    x.setNavError(undefined)
+    assert.equal((await x.call(c, { action: 'navigate', url: OK + 'good' })).isError, false)
   } finally { await x.done() }
 })
 

@@ -176,7 +176,7 @@ export class FileStore {
     if (!abs) return ''
     try {
       const st = fs.lstatSync(abs)
-      return st.isFile() && st.size <= MAX_TEXT ? cached(`${abs}|${st.mtimeMs}|${st.size}`, () => readFileSafe(abs, MAX_TEXT)?.toString('utf8') ?? '') : ''
+      return st.isFile() && st.size <= MAX_TEXT ? cached(`${abs}|${st.mtimeMs}|${st.size}`, () => readFileSafe(abs, MAX_TEXT, o.files)?.toString('utf8') ?? '') : ''
     } catch { return '' }
   }
   private row(o: Owner, e: Entry, withText = true): BotFile {
@@ -261,11 +261,16 @@ export class FileStore {
       rel = oldRel && foldKey(oldRel) === foldKey(want) ? [dirName(r.rel), baseName(want)].filter(Boolean).join('/') : r.rel
       if (fs.lstatSync(r.abs, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`"${want}" is a folder`)
       if (oldRel && oldRel !== rel) this.moveOnDisk(o, oldRel, rel)
-      const h = sha1(body)
       const abs = path.join(path.dirname(r.abs), baseName(rel))
       const had = fs.lstatSync(abs, { throwIfNoEntry: false })
+      // The caller handed back the text the store reads (a move, a rename, a transfer): never re-encode it. A file over MAX_TEXT reads as '' and a non-UTF-8 one reads lossy, so rewriting would empty or corrupt it. ('' over a big:/err: file is the unread text, not a request to empty it.)
+      if (had?.isFile() && prev?.h && f.text === this.text(o, { ...prev, path: rel })) {
+        e = { ...this.base(f, rel), size: had.size, h: prev.h, mt: prev.mt }
+      } else {
+      const h = sha1(body)
       if (!(prev?.h === h && had && had.mtimeMs === prev.mt && had.size === body.length)) atomicWrite(abs, body, o.files) // unchanged since we wrote it: no rewrite
       e = { ...this.base(f, rel), size: body.length, h, mt: fs.statSync(abs).mtimeMs }
+      }
     } else {
       if (f.blobId) {
         if (prev && !prev.blobId && prev.kind !== 'other') { // text replaced by an upload of the same name: the text file and its history go
@@ -602,7 +607,7 @@ export class FileStore {
         seen.add(k)
         if (!d || (d.st.mtimeMs === e.mt && d.st.size === e.size)) continue
         if (now - d.st.mtimeMs < SETTLE_MS) { waiting = true; continue } // still being written: look again once it is quiet
-        const { h } = this.hash(d.abs, d.st)
+        const { h } = this.hash(d.abs, d.st, o.files)
         e.stale = true // `adopted` re-extracts it; the old blob keeps serving until uploadFile swaps in the new one (that put clears the flag)
         e.size = d.st.size; e.mt = d.st.mtimeMs; e.h = h; e.updatedAt = now; e.version++
         if (by.source) e.source = by.source
@@ -618,7 +623,7 @@ export class FileStore {
       seen.add(foldKey(e.path))
       if (d.rel !== e.path) { o.drop(e.id); e.path = d.rel; o.add(e) } // renamed by case only
       if (d.st.mtimeMs === e.mt && d.st.size === e.size) continue
-      const { h, text } = this.hash(d.abs, d.st)
+      const { h, text } = this.hash(d.abs, d.st, o.files)
       e.mt = d.st.mtimeMs; e.size = d.st.size
       if (h === e.h) continue // touched, not changed
       e.h = h
@@ -630,7 +635,7 @@ export class FileStore {
     }
     const fresh = [...disk.entries()].filter(([k]) => !seen.has(k))
     for (const [, d] of fresh) {
-      const { h, text } = this.hash(d.abs, d.st)
+      const { h, text } = this.hash(d.abs, d.st, o.files)
       const mv = gone.findIndex((g) => g.h === h && g.size === d.st.size)
       if (mv >= 0) { // same content under a new name: a move
         const g = gone.splice(mv, 1)[0]!
@@ -672,12 +677,12 @@ export class FileStore {
     return out
   }
   /** Hash of a file; for text also its content (undefined text = binary or over the text cap). */
-  private hash(abs: string, st: fs.Stats): { h: string; text?: string } {
+  private hash(abs: string, st: fs.Stats, root: string): { h: string; text?: string } {
     const d = byExt(path.basename(abs)) // a name that says PDF, Word, Excel or image is never text, whatever its bytes look like
     const opaque = !!d && d.kind !== 'text' && d.kind !== 'csv'
     if (st.size > MAX_TEXT) return { h: `big:${st.size}:${st.mtimeMs}` }
     try {
-      const b = readFileSafe(abs, MAX_TEXT)
+      const b = readFileSafe(abs, MAX_TEXT, root)
       if (!b) return { h: `err:${st.mtimeMs}:${st.size}` } // swapped for a link or a fifo meanwhile
       return { h: sha1(b), ...(opaque || b.includes(0) ? {} : { text: b.toString('utf8') }) }
     } catch { return { h: `err:${st.mtimeMs}` } }

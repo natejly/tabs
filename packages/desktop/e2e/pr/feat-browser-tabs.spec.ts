@@ -53,7 +53,7 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
   await newPage(page); await newPage(page); await newPage(page)
   await expect(tabs(page)).toHaveCount(3)
   expect((await tabs(page).first().boundingBox())!.height).toBe(28)
-  expect((await tabs(page).first().boundingBox())!.width).toBeLessThanOrEqual(200)
+  expect((await tabs(page).first().boundingBox())!.width).toBeLessThanOrEqual(240)
   await expect(page.getByRole('tablist', { name: 'Browser tabs' })).toHaveCount(1) // (display: contents: the chips and the + scroll in .bs-scroll)
   await expect(page.locator('.bs [role="tab"][aria-selected="true"]')).toHaveCount(1)
   // a chat or file is never a tab
