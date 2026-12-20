@@ -163,6 +163,7 @@ const api: DesktopApi = {
   closeOfficeCopy: (id) => ipcRenderer.invoke('desktop:closeOfficeCopy', id),
   onOfficeChanged: (cb) => sub('desktop:officeChanged', (e: { id: string; size: number }) => cb(e)),
   revealPath: (file) => ipcRenderer.invoke('desktop:revealPath', file),
+  startFileDrag: (file) => ipcRenderer.invoke('desktop:startFileDrag', file),
   openInEditor: (file, editor, pos) => ipcRenderer.invoke('desktop:openInEditor', file, editor, pos),
   perms: { status: () => ipcRenderer.invoke('perms:status'), ask: (k) => ipcRenderer.invoke('perms:ask', k) },
   openPrivacyPane: (pane) => ipcRenderer.invoke('desktop:openPrivacyPane', pane),
