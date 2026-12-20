@@ -149,6 +149,7 @@ async function startReserved(ctx: Ctx, parent: Rec, signal: AbortSignal, touched
     if ('needsConfirmation' in s) throw new Error(`Not started: free memory is ${s.freeMemoryPct}%, below 20%. An agent cannot confirm that, so try again in a few minutes rather than giving up on the task.`)
     touched.id = s.id
     if (o.schema) save(ctx, Object.assign(liveRec(ctx, s.id) ?? s, { outputSchema: o.schema }))
+    if (cur.groupId) save(ctx, Object.assign(liveRec(ctx, s.id) ?? s, { groupId: cur.groupId })) // a helper joins its parent's group
     note(ctx, s, `Started by session "${cur.title}"`)
     return `Started helper ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''} on ${CODE_ENGINE_LABELS[s.engine ?? 'claude-code']}. Its result comes back to you as a message when it finishes: do not poll. task_status shows it on request.`
   }

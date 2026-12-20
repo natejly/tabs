@@ -9,6 +9,9 @@ export const stateOf = (s: StatusSrc): ListState => { const k = statusOf(s).kind
 export const stateLabel = (s: StatusSrc): string => { const k = stateOf(s); return k === 'waiting' ? statusOf(s).label : LIST_STATE[k] }
 const RANK: Record<ListState, number> = { 'needs-you': 0, running: 1, waiting: 2, idle: 2, ready: 2, failed: 3, done: 4 }
 
+/** Where a pinned session sits: the owner's drag order when it has one, else newest pin first (a negative time sorts ahead of every small order number). */
+export const pinKey = (s: Pick<CodeSession, 'pinnedAt' | 'pinOrder'>): number => (s.pinnedAt ? (s.pinOrder ?? -s.pinnedAt) : 0)
+
 export interface Recent { rows: CodeSession[]; settled: CodeSession[]; snoozed: CodeSession[] }
 export type SortBy = 'updated' | 'created'
 export const at = (s: CodeSession, by: SortBy = 'updated'): number => (by === 'created' ? s.createdAt : s.endedAt ?? s.startedAt ?? s.createdAt)
@@ -22,7 +25,7 @@ export function recent(list: readonly CodeSession[], repoLabel: (id: string) => 
   const keep = (s: CodeSession) => !needle || [s.title, s.branch ?? '', s.engine ?? 'claude-code', repoLabel(s.repoId)].some((x) => x.toLowerCase().includes(needle))
   const shown = list.filter(keep)
   const order = (a: CodeSession, b: CodeSession) =>
-    Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || Number(RANK[stateOf(a)] > 1) - Number(RANK[stateOf(b)] > 1) || at(b, by) - at(a, by)
+    Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || pinKey(a) - pinKey(b) || Number(RANK[stateOf(a)] > 1) - Number(RANK[stateOf(b)] > 1) || at(b, by) - at(a, by)
   const asleep = (s: CodeSession) => !s.settledAt && isSnoozed(s, now) // hidden until it wakes; it keeps working
   return { rows: shown.filter((s) => !s.settledAt && !asleep(s)).sort(order), settled: shown.filter((s) => s.settledAt).sort((a, b) => (by === 'created' ? b.createdAt - a.createdAt : b.settledAt! - a.settledAt!)), snoozed: shown.filter(asleep).sort((a, b) => a.snoozedUntil! - b.snoozedUntil!) }
 }
@@ -66,6 +69,44 @@ export function nestHelpers(rows: readonly CodeSession[]): { top: CodeSession[];
   }
   for (const k of kids.values()) k.sort((a, b) => at(b) - at(a))
   return { top, kids }
+}
+
+/** The ids a Shift-click selects: everything between the anchor and the clicked row in the order shown (just the clicked row when there is no anchor). */
+export function rangeIds(order: readonly string[], anchor: string | undefined, id: string): string[] {
+  const a = anchor ? order.indexOf(anchor) : -1, b = order.indexOf(id)
+  if (b < 0) return []
+  if (a < 0) return [id]
+  return order.slice(Math.min(a, b), Math.max(a, b) + 1)
+}
+
+/** The most urgent state among rows (Needs you, then Running, then the rest), for a folder's or group's one status dot. */
+export const urgentState = (rows: readonly CodeSession[]): ListState => rows.reduce<ListState>((w, s) => (RANK[stateOf(s)] < RANK[w] ? stateOf(s) : w), 'done')
+
+export type ProjectGrouping = 'repository' | 'path' | 'separate'
+export interface RepoInfo { id: string; path: string; label: string; machineId?: string; grouping?: ProjectGrouping }
+/**
+ * The folder a session belongs to in "Group by project". "Group by repository" merges checkouts that share an origin remote (on one computer or several), falling back to the project name for a folder with no remote or one on another computer;
+ * "Group by repository path" merges the same folder path; "Keep separate" never merges. A project's own `grouping` overrides the mode.
+ */
+export function projectKey(s: CodeSession, repos: ReadonlyMap<string, RepoInfo>, identity: Readonly<Record<string, string | null>>, mode: ProjectGrouping): { key: string; label: string } {
+  const r = repos.get(s.repoId)
+  const label = r?.label ?? (s.peer ? s.cwd.split('/').filter(Boolean).pop() ?? s.repoId : s.repoId)
+  const how = r?.grouping ?? mode
+  if (how === 'separate') return { key: `${s.machineId ?? ''}\u0000${s.repoId}`, label }
+  if (how === 'path') return { key: `path\u0000${r?.path ?? s.cwd}`, label }
+  return { key: `repo\u0000${identity[s.repoId] ?? label.toLowerCase()}`, label }
+}
+
+export interface Folder { key: string; label: string; repoId: string; rows: CodeSession[] }
+/** Rows into project folders, the folder with the most recent activity first; each folder's rows keep the order given. */
+export function byProject(rows: readonly CodeSession[], repos: ReadonlyMap<string, RepoInfo>, identity: Readonly<Record<string, string | null>>, mode: ProjectGrouping): Folder[] {
+  const out = new Map<string, Folder>()
+  for (const s of rows) {
+    const { key, label } = projectKey(s, repos, identity, mode)
+    const f = out.get(key) ?? out.set(key, { key, label, repoId: s.repoId, rows: [] }).get(key)!
+    f.rows.push(s)
+  }
+  return [...out.values()].sort((a, b) => Math.max(...b.rows.map(at)) - Math.max(...a.rows.map(at)))
 }
 
 /** The rows a drag from `from` to `to` sweeps over (either direction, both ends included) that the action applies to: settling skips running sessions and ones already settled, bringing back takes only settled ones. */

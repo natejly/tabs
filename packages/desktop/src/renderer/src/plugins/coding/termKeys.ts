@@ -21,3 +21,27 @@ export function termPassesToApp(e: TermKey, mac: boolean): boolean {
   if (mac || !(e.shiftKey || e.altKey) || termClipboardKey(e, mac)) return false
   return isAppChord({ key: e.key, code: e.code, shift: e.shiftKey, meta: e.metaKey, control: e.ctrlKey, alt: e.altKey }, false)
 }
+
+/** What a prompt-editing chord sends to the shell (on the Mac): ⌥←/⌥→ by word, ⌘←/⌘→ to the line's start and end, ⌘⌫ deletes to the line start, ⌘K clears the screen. Null for any other key. Off the Mac the shell already has these (Ctrl+L, Alt+B/F). */
+export function termPromptKey(e: TermKey, mac: boolean): { send: string; clear?: true } | null {
+  if (!mac || (e.type ?? 'keydown') !== 'keydown' || e.ctrlKey || e.shiftKey) return null
+  if (e.altKey && !e.metaKey) return e.code === 'ArrowLeft' ? { send: '\x1bb' } : e.code === 'ArrowRight' ? { send: '\x1bf' } : null
+  if (!e.metaKey || e.altKey) return null
+  if (e.code === 'ArrowLeft') return { send: '\x01' }
+  if (e.code === 'ArrowRight') return { send: '\x05' }
+  if (e.code === 'Backspace') return { send: '\x15' }
+  return isKeyLetter(e, 'k') ? { send: '\f', clear: true } : null
+}
+
+/** The find chord of a focused terminal: ⌘F on the Mac, Ctrl+Shift+F elsewhere (plain Ctrl+F is the shell's). */
+export const isTermFindKey = (e: TermKey, mac: boolean): boolean => (e.type ?? 'keydown') === 'keydown' && !e.altKey && isKeyLetter(e, 'f') && (mac ? e.metaKey && !e.ctrlKey && !e.shiftKey : e.ctrlKey && e.shiftKey && !e.metaKey)
+
+/** Terminal-manager chords: new ⌘N, close ⌘W, split ⌘D (⌘⇧D stacked), previous/next ⌘⇧[ and ⌘⇧] on the Mac; Ctrl+Alt+[ ] to cycle elsewhere, where Ctrl+N/W/D belong to the shell and are not taken. */
+export type TermCmd = 'new' | 'close' | 'split' | 'stack' | 'prev' | 'next'
+export function termCmdKey(e: TermKey, mac: boolean): TermCmd | null {
+  if ((e.type ?? 'keydown') !== 'keydown') return null
+  if (!mac) return e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey ? (e.code === 'BracketLeft' ? 'prev' : e.code === 'BracketRight' ? 'next' : null) : null
+  if (!e.metaKey || e.ctrlKey || e.altKey) return null
+  if (e.shiftKey) return e.code === 'BracketLeft' ? 'prev' : e.code === 'BracketRight' ? 'next' : isKeyLetter(e, 'd') ? 'stack' : null
+  return isKeyLetter(e, 'n') ? 'new' : isKeyLetter(e, 'w') ? 'close' : isKeyLetter(e, 'd') ? 'split' : null
+}

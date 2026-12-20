@@ -1,10 +1,10 @@
 import { codeBotsOf, engineLabel, type CodeSession } from '@boathouse/protocol'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
-import { emit } from '../../../lib/bus'
+import { emit, on } from '../../../lib/bus'
 import { itemFor, openItem } from '../../../lib/stage'
-import { Button, Combobox, MenuTrigger, Select, type MenuEntry, type SelectOption } from '../../../ui'
+import { Banner, Button, Combobox, Dialog, MenuTrigger, Select, type MenuEntry, type SelectOption } from '../../../ui'
 import { useApp } from '../../../context'
 import { codeApi } from '../api'
 import { useFilesHere } from '../useCodeMachines'
@@ -17,7 +17,7 @@ import { CommitSheet, final } from './CommitSheet'
 import { ConfirmRun } from './ConfirmRun'
 import { wantShell } from './sessionLog'
 import { forkAndOpen, openSession } from './Handoff'
-import { detailsApi, viewApi, type ServerPort } from './viewApi'
+import { detailsApi, viewApi, type ProjectAction, type ServerPort } from './viewApi'
 import { CcDetails, CcUsage } from './CcDetails'
 import { CodexUsage } from '../../codex-cli/CodexUsage'
 import { isActive } from '../sessions/active'
@@ -28,6 +28,7 @@ import { PullRequests } from './PullRequests'
 import { GoalSection } from './GoalSection'
 import { AutomationsSection } from './AutomationsSection'
 import './details.css'
+import './view.css'
 import '../../../components/planbars.css'
 
 /*
@@ -56,13 +57,33 @@ function Section({ title, label, children, actions }: { title?: string; label: s
 
 export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s: CodeSession; devMode: boolean; onView(view: 'diff' | 'files' | 'terminal'): void; /** The goal as the tab shows it (the owner's change at once, then the server's). */ goal?: CodeSession['goal']; onGoal(text: string | null): Promise<boolean>; goalBusy: boolean }) {
   const id = s.id
-  const det = usePoll(() => detailsApi.get(id), 8000, id)
-  const git = usePoll(() => gitState(id).catch(() => null), 8000, id)
+  const det = usePoll(() => detailsApi.get(id), 60_000, id) // git changes arrive as `code:git` (the server watches); the slow poll only covers a missed event
+  const git = usePoll(() => gitState(id).catch(() => null), 60_000, id)
   const ports = usePoll(() => detailsApi.ports(id).catch(() => [] as ServerPort[]), 3000, id) // polled only while this panel is mounted: the server scans nothing otherwise
   const lineage = usePoll(() => detailsApi.lineage(id).catch(() => []), 10_000, id)
   const scripts = usePoll(() => (devMode ? viewApi.scripts(id) : Promise.resolve(null)), null, `${id}:${devMode}`)
+  const actions = usePoll(() => viewApi.actions(id).catch(() => null), 4000, id) // .tabs/project.json, and the servers its actions started
+  const [runAct, setRunAct] = useState<ProjectAction | null>(null)
+  const opened = useRef(new Set<string>())
+  useEffect(() => { // a dev-server action that printed its URL opens in the in-app browser, once per server
+    for (const l of actions.data?.live ?? []) {
+      const key = `${id}:${l.id}:${l.previewUrl}`
+      if (!opened.current.has(key) && actions.data?.actions.find((a) => a.id === l.id)?.autoOpenPreview) { opened.current.add(key); openItem(itemFor({ type: 'preview', id: l.previewUrl, kind: 'url', title: previewLabel(l.previewUrl) }, s.agentId)) }
+    }
+  }, [actions.data]) // eslint-disable-line react-hooks/exhaustive-deps -- opens by what the poll says
   const refresh = () => { void det.reload(); void git.reload(); void ports.reload(); void lineage.reload() }
   // What the session did (a turn ended, it moved folder or branch) changes what the panel shows.
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const off = on('code:git', (e) => { if ((e as { sessionId?: string } | undefined)?.sessionId !== id) return; clearTimeout(t); t = setTimeout(() => { void det.reload(); void git.reload() }, 300) })
+    return () => { off(); clearTimeout(t) }
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps -- reloads are stable
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => on('code:branches', (e) => { // ⌘⌥B: focus the branch picker and open its list
+    if ((e as { sessionId?: string } | undefined)?.sessionId !== id) return
+    const el = panel.current?.querySelector<HTMLInputElement>('input[aria-label="Switch branch"]')
+    el?.focus(); el?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+  }), [id])
   useEffect(() => { refresh() }, [s.state, s.turns, s.cwd, s.branch, s.files.length]) // eslint-disable-line react-hooks/exhaustive-deps -- reloads are stable
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
@@ -94,12 +115,14 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   }
   const [sheet, setSheet] = useState(false)
   const gv = git.data
+  const behind = gv?.behind ?? d?.behind // a session on another computer has no server-side git view: its Details carry the count
   const can = (k: 'commit' | 'push' | 'pr') => gv?.can[k]
   const nothingToDo = !!gv && gv.can.commit === 'Nothing to commit.' &&!!gv.can.push && !!gv.can.pr // a clean tree with nothing to push either: the sheet would only say so
   const gitItems: MenuEntry[] = [
     { label: 'Commit', icon: 'check', desc: can('commit'), disabled: !!can('commit') || !gv, onSelect: () => setSheet(true) },
-    { label: gv?.behind ? `Pull (${gv.behind} behind)` : 'Pull', icon: 'download', desc: gv && !gv.behind ? 'Up to date.' : undefined, disabled: !gv?.behind || d?.live, onSelect: () => void act('git', async () => (await detailsApi.pull(id)).line) },
+    { label: behind ? `Pull (${behind} behind)` : 'Pull', icon: 'download', desc: (gv || d) && !behind ? 'Up to date.' : undefined, disabled: !behind || d?.live, onSelect: () => void act('git', async () => (await detailsApi.pull(id)).line) },
     { label: 'New branch…', icon: 'plus', disabled: d?.live, onSelect: () => setNewBranch('') },
+    { label: 'Check out pull request…', icon: 'branch', disabled: d?.live, onSelect: () => setPrRef('') },
     { label: 'Copy branch name', icon: 'copy', onSelect: () => void navigator.clipboard?.writeText(d?.branch ?? '').catch(() => {}) },
     { label: 'Push', icon: 'share', desc: can('push'), disabled: !!can('push') || !gv, onSelect: () => void act('git', () => gitPush(id)) },
     { label: 'Create PR', icon: 'branch', desc: can('pr') && can('push') ? can('pr') : undefined, disabled: !gv || (!!can('pr') && !!can('push')), onSelect: () => void act('git', () => gitPr(id, '', s.title)) },
@@ -108,6 +131,7 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   // The branch list is read when the picker opens, so a branch made a minute ago is there. Remote-only branches switch to a local one that tracks them.
   const [branches, setBranches] = useState<SelectOption[] | null>(null)
   const [newBranch, setNewBranch] = useState<string | null>(null)
+  const [prRef, setPrRef] = useState<string | null>(null) // a pull request number or address to check out
   const loadBranches = () => { void detailsApi.branches(id).then((r) => setBranches([...r.branches.map((b) => ({ value: b, label: b, group: 'Local' })), ...(r.remote ?? []).map((b) => ({ value: b, label: b, group: 'Remote (origin)' }))])).catch((e) => { setBranches([]); setNote({ ok: false, text: errText(e) }) }) }
   useEffect(() => { if (d?.branch) loadBranches() }, [id, d?.branch]) // eslint-disable-line react-hooks/exhaustive-deps -- loadBranches only reads id
 
@@ -118,6 +142,16 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   const lineageMenu: MenuEntry[] = items.map((x) => ({ label: x.title, desc: x.relation, disabled: !x.id, onSelect: () => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title) } }))
   const scriptList = scripts.data?.scripts ?? []
   const scriptMenu: MenuEntry[] = scriptList.map((x) => ({ label: x.name, icon: 'play', desc: x.command.slice(0, 60), onSelect: () => { void scripts.reload().then(() => setConfirm(x.name)) } }))
+  const liveIds = new Set((actions.data?.live ?? []).map((l) => l.id))
+  const actionMenu: MenuEntry[] = (actions.data?.actions ?? []).map((x) => liveIds.has(x.id)
+    ? { label: `Stop ${x.name}`, icon: 'stop', desc: 'Running', onSelect: () => { void viewApi.stopAction(id, x.id).then(() => actions.reload()).catch((e) => setNote({ ok: false, text: errText(e) })) } }
+    : { label: x.name, icon: 'play', desc: x.command.slice(0, 60), onSelect: () => setRunAct(x) })
+  const runAction = async () => {
+    const a = runAct
+    if (!a) return
+    setBusy('action')
+    try { const r = await viewApi.runAction(id, a.id, a.command); setNote({ ok: r.ok, text: r.running ? `${a.name} is running${r.previewUrl ? ` at ${r.previewUrl}` : ''}.` : r.ok ? `${a.name} finished.` : `${a.name} ${r.timedOut ? 'timed out' : 'failed'}.` }); void actions.reload() } catch (e) { setNote({ ok: false, text: errText(e) }); void actions.reload() } finally { setBusy(null); setRunAct(null) }
+  }
   const runScript = async () => {
     const sc = scriptList.find((x) => x.name === confirm)
     if (!sc) return
@@ -130,7 +164,7 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   const showVc = !!d?.branch
   const stateLabel = d ? '' : det.err ? 'Details could not be read.' : ''
   return (
-    <aside className="dp" data-testid="code-details" aria-label="Session details">
+    <aside className="dp" ref={panel} data-testid="code-details" aria-label="Session details">
       <div className="dp-card">
         {!d && <div className="dp-sec"><p className="dp-empty" role="status">{stateLabel || 'Loading…'}</p></div>}
 
@@ -143,6 +177,13 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
             </div>
             {s.vcs !== 'none' && <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} title="A new worktree from where this session is now. This one keeps running." onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">Fork session</span></Button>}
             {forkErr && <p className="dp-note bad" role="status" data-testid="dp-fork-err">{forkErr}</p>}
+            {actionMenu.length > 0 && (
+              <div className="dp-split" data-testid="dp-actions">
+                <MenuTrigger label="Project actions" items={actionMenu}>
+                  {(p) => <Button {...p} variant="ghost" className="dp-row"><Icon name="play" /><span className="dp-label truncate">Project actions</span><span className="dp-trail"><Icon name="chevronDown" /></span></Button>}
+                </MenuTrigger>
+              </div>
+            )}
             {devMode && (scriptList.length
               ? (
                 <div className="dp-split" data-testid="dp-scripts">
@@ -162,6 +203,10 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
             {newBranch !== null && (
               <input className="gx-field" aria-label="New branch name" placeholder="New branch name, then Enter" spellCheck={false} autoFocus value={newBranch} onChange={(e) => setNewBranch(e.target.value)} onBlur={() => setNewBranch(null)}
                 onKeyDown={(e) => { if (e.key === 'Escape') setNewBranch(null); if (e.key === 'Enter' && newBranch.trim()) { const n = newBranch.trim(); setNewBranch(null); void act('branch', async () => { await detailsApi.switchBranch(id, n, true); return `Created and switched to ${n}.` }) } }} />
+            )}
+            {prRef !== null && (
+              <input className="gx-field" aria-label="Pull request number or address" placeholder="Pull request number or address, then Enter" spellCheck={false} autoFocus value={prRef} onChange={(e) => setPrRef(e.target.value)} onBlur={() => setPrRef(null)}
+                onKeyDown={(e) => { if (e.key === 'Escape') setPrRef(null); if (e.key === 'Enter' && prRef.trim()) { const n = prRef.trim(); setPrRef(null); void act('branch', async () => (await detailsApi.checkoutPr(id, n)).line) } }} />
             )}
             <div className="dp-split" data-testid="dp-commit">
               <Button variant="ghost" className="dp-row" disabled={busy === 'git' || nothingToDo} title={nothingToDo ? 'Nothing to commit' : undefined} aria-busy={busy === 'git' || undefined} onClick={() => setSheet(true)}>
@@ -263,6 +308,15 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
         )}
       </div>
       {sheet && <CommitSheet id={id} title={s.title} onClose={() => setSheet(false)} onDone={(text, ok) => { setNote({ ok, text }); refresh(); emit('code:update', { sessionId: id }) }} />}
+      {runAct && (
+        <Dialog title={`Run ${runAct.name}?`} size="md" onClose={() => setRunAct(null)} footer={<><Button variant="ghost" onClick={() => setRunAct(null)}>Cancel</Button><Button variant="primary" icon="play" loading={busy === 'action'} onClick={() => void runAction()}>Run</Button></>}>
+          <div className="tv-confirm" data-testid="action-confirm">
+            <Banner kind="warn">This runs the project's own command in this session's folder, as you. Its output goes into the session.</Banner>
+            <pre className="tv-body">{runAct.command}</pre>
+            {runAct.autoOpenPreview && <p className="hint">When it prints a localhost address, that opens in the browser and the command keeps running until you stop it.</p>}
+          </div>
+        </Dialog>
+      )}
       {confirm && scripts.data && scriptList.find((x) => x.name === confirm) && <ConfirmRun info={scripts.data} script={scriptList.find((x) => x.name === confirm)!} busy={busy === 'script'} onClose={() => setConfirm(null)} onRun={() => void runScript()} />}
     </aside>
   )

@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import os from 'node:os'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
@@ -16,8 +17,9 @@ import { machineLabel } from './machines.js'
 import { onOtherComputer, remoteListDir, remoteReadFile } from './remotefiles.js'
 import { repoOf, sessions } from './store.js'
 import { readProjectFile } from './projectfile.js'
-import { runProjectAction } from './projectactions.js'
-import { claudeUnder } from './procs.js'
+import { liveActions, runProjectAction, stopAction } from './projectactions.js'
+import { ensureFolder } from './wtsafe.js'
+import { claudeUnder, foregroundCommand, procEnv, type Proc } from './procs.js'
 import { handTerminal, takeBackTerminal } from './termhand.js'
 import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
 import { listFiles } from './attach.js'
@@ -33,7 +35,7 @@ const Msg = z.union([z.object({ t: z.literal('in'), d: z.string().min(1).max(655
 
 /** Not a session id (those are uuids): the New tab's terminal, a shell in the owner's home folder that belongs to no session. Only the shells routes know it; files, scripts and the rest still 404. */
 const HOME_SHELLS = 'home'
-const pubShell = (s: OwnerShell) => ({ id: s.id, kind: s.kind, title: s.title, script: s.script, ...(s.machine ? { machineId: s.machine.id, machineLabel: s.machine.label } : {}), cwd: s.cwd, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null, ...(shellLive(s) && claudeUnder(s.pty?.pid) ? { claude: true as const } : {}), ...(s.bots?.length ? { bots: s.bots } : {}) })
+const pubShell = (s: OwnerShell, t?: Proc[]) => ({ id: s.id, kind: s.kind, title: s.title, script: s.script, ...(s.machine ? { machineId: s.machine.id, machineLabel: s.machine.label } : {}), cwd: s.cwd, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null, ...(shellLive(s) && claudeUnder(s.pty?.pid, t) ? { claude: true as const } : {}), ...(shellLive(s) && foregroundCommand(s.pty?.pid, t) ? { running: foregroundCommand(s.pty?.pid, t) } : {}), ...(s.bots?.length ? { bots: s.bots } : {}) })
 
 /**
  * The Terminal and Files views of the coding tab. every route here is owner-only (denyNonOwner: a paired phone gets 403) except the read-only GET files and GET file, which a paired iPhone may read (P05b).
@@ -79,7 +81,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const s = wt(c.req.param('id'))
     const repo = repoOf(ctx, s.repoId)
-    return c.json({ actions: repo ? readProjectFile(repo.path) : [], auto: !!repo?.projectScripts })
+    return c.json({ actions: repo ? readProjectFile(repo.path) : [], auto: !!repo?.projectScripts, live: liveActions(s.id) })
   })
   app.post(`${base}/actions/:aid/run`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -94,6 +96,11 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     if (p.data.command !== hit.command) throw new HttpError(409, 'The action changed since you looked at it. Review it again.')
     ctx.audit.log('code_project_action', s.agentId, { session: s.id, action: hit.id, by: 'owner' })
     return c.json(await runProjectAction(ctx, s, hit, 'manual'))
+  })
+  app.delete(`${base}/actions/:aid/run`, (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'))
+    return c.json({ stopped: stopAction(s.id, c.req.param('aid')) })
   })
   app.get(`${base}/files`, async (c) => {
     const no = ownerOrReviewPhone(ctx, c); if (no) return no
@@ -143,13 +150,17 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     return c.json(r)
   })
 
-  app.get(`${base}/shells`, (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(shellList(ctx, c.req.param('id'), exists).map(pubShell)) })
+  app.get(`${base}/shells`, (c) => { const no = denyNonOwner(c); if (no) return no; const t = procEnv.table(); return c.json(shellList(ctx, c.req.param('id'), exists).map((s) => pubShell(s, t))) })
   app.post(`${base}/shells`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const p = Start.safeParse(await c.req.json().catch(() => ({})))
     if (!p.success) throw new HttpError(400, 'Bad request')
     const home = c.req.param('id') === HOME_SHELLS
     if (home && p.data.script !== undefined) throw new HttpError(400, 'A home terminal runs no scripts')
+    if (!home) { // a removed worktree is recreated before a terminal opens in it; a folder that cannot come back is reported as it is
+      const gone = sessions(ctx).get(c.req.param('id'))
+      if (gone && !onOtherComputer(ctx, gone) && !fs.existsSync(gone.cwd)) { const why = await ensureFolder(ctx, gone, () => {}); if (why) throw new HttpError(409, `Terminal folder does not exist. ${why}`) }
+    }
     const s = home ? { id: HOME_SHELLS, cwd: os.homedir() } as ReturnType<typeof wt> : wt(c.req.param('id'), true)
     if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
     let script: { pm: string; name: string; pmPath: string } | undefined
