@@ -12,6 +12,7 @@ import { engineFor, pickEngine } from '../claude-code/engines.js'
 import { assemble } from '../claude-code/attachmap.js'
 import { newRec, setup } from '../claude-code/fakesdk.js'
 import { mem } from '../claude-code/memory.js'
+import { save } from '../claude-code/save.js'
 import { env as runnerEnv, resume, startSession, steer, stop } from '../claude-code/runner.js'
 import { config, saveConfig, sessions, events, type Rec } from '../claude-code/store.js'
 import { killGroup, startServer, TEST_BIN, TEST_HOME } from './cli.js'
@@ -269,6 +270,20 @@ t('steering starts a new turn; stop then resume continues the same Codex thread'
   await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
   assert.equal(x.get(id).sdkSessionId, thread)
   assert.ok(lines().some((l) => l['thread/resume']?.cwd === x.proj))
+})
+
+t('P09: after a rewind the next resume rolls the Codex thread back (thread/rollback) by the turns after the rewound-to point', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  const n = x.get(id).codexTurns!
+  assert.ok(n >= 1, 'every completed turn is counted')
+  await stop(x.ctx, id)
+  const rec = x.get(id); rec.codexDrop = 1; save(x.ctx, rec, true) // what the rewind route sets: the turns after the point
+  const before = x.get(id).turns
+  await resume(x.ctx, id, 'edited message', undefined, undefined, { from: 'owner' })
+  await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
+  assert.ok(lines().some((l) => l.rollback === 1))
+  assert.equal(x.get(id).codexDrop, undefined)
 })
 
 t('attachments and /goal reach Codex in its own shapes: an image item with a data URL, thread/goal/set and thread/goal/clear (never a prompt)', async (x) => {
