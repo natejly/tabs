@@ -32,10 +32,6 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
   const { agents, settings, refreshAgents, patchAgent } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const btn = useRef<HTMLButtonElement>(null)
-  const [mods, setMods] = useState<CodeMentionModel[]>([]) // the @ list's third group: models, to steer delegation
-  const [pickedModels, setPickedModels] = useState<string[]>([])
-  const [prs, setPrs] = useState<CodeMentionPr[] | null>(null) // the # list
-  const [pickedPrs, setPickedPrs] = useState<number[]>([])
   const [picked, setPicked] = useState<CodeMode | undefined>() // the answer to our own change, until the session read catches up
   useEffect(() => setPicked(undefined), [s.startMode])
   if (!enforcesAsk(s)) return <Tip label="This agent decides what to ask. Tabs cannot make it ask first."><Button variant="ghost" size="sm" className="ct-perm cshell-txt cshell-perm" aria-label="Agent decides what to ask">Agent decides</Button></Tip>
@@ -99,6 +95,10 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const [git, setGit] = useState<{ text: string; error?: boolean } | null>(null)
   const [gitBusy, setGitBusy] = useState(false)
   const [sess, setSess] = useState<CodeMentionSession[]>([]) // the @ list's second group: other sessions of this repo
+  const [mods, setMods] = useState<CodeMentionModel[]>([]) // the @ list's third group: models, to steer delegation
+  const [pickedModels, setPickedModels] = useState<string[]>([])
+  const [prs, setPrs] = useState<CodeMentionPr[] | null>(null) // the # list
+  const [pickedPrs, setPickedPrs] = useState<number[]>([])
   const [picked, setPicked] = useState<{ id: string; token: string }[]>([])
   const [scratchDlg, setScratchDlg] = useState<{ kind: 'project'; name?: string } | { kind: 'discard' } | null>(null) // /project and /discard, scratch sessions only
   const att = useAttach(s)

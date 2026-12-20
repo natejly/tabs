@@ -24,8 +24,8 @@ test('every useEvents call site in a view that can stay mounted hidden is gated 
   assert.ok(gated >= 3, 'Chat, SubagentThread and the Browser approval bar are gated')
 })
 
-test('the open chat gates its stream on being shown', () => {
-  assert.match(readFileSync(join(SRC, 'components/Chat.tsx'), 'utf8'), /useEvents\(\s*\{\s*enabled: vis,/)
+test('the open chat gates its stream on being shown', () => { // A32: streamOk = shown (useStreamActive) and not a read-only old thread
+  assert.match(readFileSync(join(SRC, 'components/Chat.tsx'), 'utf8'), /useEvents\(\s*\{\s*enabled: streamOk,/)
 })
 
 // A 2x2 grid shows up to four tabs at once: with the global stream and the open chat that is 2 + 4 = 6, the whole per-origin budget, so the Stage hands out only two pane stream slots

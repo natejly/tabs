@@ -32,7 +32,7 @@ test('genuine conversation and activity notes stay as rows', () => {
     note(4, 'Relay: The task finished and this is its result', 'system'), // a helper's result for its parent is not restart chatter
     note(5, 'Conversation compacted (auto): 180000 → 20000 tokens'),
   ]
-  assert.deepEqual(buildRows(evs).map((r) => r.kind), ['owner', 'bot', 'note', 'note', 'note'])
+  assert.deepEqual(buildRows(evs).map((r) => r.kind), ['owner', 'bot', 'note', 'note', 'divider']) // "Conversation compacted" is a timeline divider now (tab/model.ts)
 })
 
 test('notification kinds: fixed words, silent in "needs" mode, and the lock-screen check accepts them', () => {

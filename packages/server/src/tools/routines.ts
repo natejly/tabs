@@ -4,6 +4,7 @@ import { triggerSchema } from '../plugins/routines/triggers.js'
 import { pointerOnlyPrompt, POINTER_PROMPT_ERROR } from '../feel.js'
 import { eventLine, quoted } from '../eventline.js'
 import { kvGet, kvSet } from '../db.js'
+import { MAX_ACTIVE_ROUTINES } from '../util.js'
 import { S, str, botIdOf, type ToolCtx, type ToolDef } from './types.js'
 
 const TZ = S('IANA timezone, e.g. America/New_York (defaults to the owner setting)')
@@ -28,7 +29,7 @@ const latestUser = (c: GuardCtx) => { const e = c.turn?.messageId ? c.ctx.tx.get
 export const guard = (c: GuardCtx, p: string) => { if (pointerOnlyPrompt(p, latestUser(c))) throw new Error(POINTER_PROMPT_ERROR) }
 const sid = (c: ToolCtx) => c.t.tSessionId || c.t.agent.currentSessionId
 
-export const MAX_ACTIVE_ROUTINES = 50
+export { MAX_ACTIVE_ROUTINES } from '../util.js' // lives in the leaf util.js so plugins/claude-code/schedtools.ts need not import this file (it closes an import cycle through builtin.ts)
 
 export const routineTools: ToolDef[] = [
   {

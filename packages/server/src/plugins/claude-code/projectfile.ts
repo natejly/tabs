@@ -3,7 +3,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { z } from 'zod'
 import { errMsg } from '../../util.js'
-import { loginShell, ownerEnv } from './shell.js'
+import { loginShell, ownerEnv } from './shellenv.js'
 
 /**
  * Project actions: named shell commands from a checked-in `.tabs/project.json`. Run on demand, when a task worktree is made (`runOnWorktreeCreate`) and when it settles (`runOnSettle`).

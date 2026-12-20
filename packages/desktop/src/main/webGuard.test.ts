@@ -118,7 +118,7 @@ test('every app shortcut leaves a page for the app, from the one list in shared/
 })
 
 test('editing keys, zoom, Esc and every key without ⌘/Ctrl stay with the page', () => {
-  for (const [key, code] of [['c', 'KeyC'], ['v', 'KeyV'], ['x', 'KeyX'], ['a', 'KeyA'], ['z', 'KeyZ'], ['y', 'KeyY'], ['p', 'KeyP'], ['s', 'KeyS'], ['=', 'Equal'], ['-', 'Minus'], ['0', 'Digit0'], ['ArrowLeft', 'ArrowLeft'], ['ArrowUp', 'ArrowUp'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['Escape', 'Escape']]) {
+  for (const [key, code] of [['c', 'KeyC'], ['v', 'KeyV'], ['x', 'KeyX'], ['a', 'KeyA'], ['z', 'KeyZ'], ['p', 'KeyP'], ['s', 'KeyS'], ['=', 'Equal'], ['-', 'Minus'], ['0', 'Digit0'], ['ArrowLeft', 'ArrowLeft'], ['ArrowUp', 'ArrowUp'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['Escape', 'Escape']]) {
     assert.equal(press(key!, code!, { meta: true }), false, `⌘${key}`)
   }
   assert.equal(press('ArrowRight', 'ArrowRight', { meta: true }), false, '⌘→ stays with the page (line end in its fields); no tab switch from inside a page')

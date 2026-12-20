@@ -505,7 +505,7 @@ p('A37', 'GET /mentions answers the @ list: the session folder\'s files', HOLD, 
   fs.writeFileSync(path.join(x.repo, 'notes.md'), 'n\n')
   const id = await x.start()
   const r = await x.json(`/sessions/${id}/mentions?q=notes`)
-  assert.deepEqual(r, { files: ['notes.md'], sessions: [] })
+  assert.deepEqual(r, { files: ['notes.md'], models: [], sessions: [] })
 })
 
 p('A38', 'bash mode: POST /bash records the command and its output, and the next owner message carries <bash-input>', () => [[init(), done(), hold()]], async (x) => {
