@@ -33,7 +33,7 @@ export const pullsApi = {
   thread: (b: { kind: 'resolve' | 'unresolve'; id: string } | { kind: 'reply' | 'edit'; id: string; body: string }) => req('POST', '/api/pulls/thread', b),
   submit: (b: { url: string; prId: string; sha: string; event: Verdict; body: string; comments: Omit<Draft, 'id'>[] }) => req('POST', '/api/pulls/submit-review', b),
   prRepos: (input: string) => req<{ id: string; label: string; path: string }[]>('GET', `/api/claude-code/pr-repos?input=${q(input)}`),
-  config: () => req<{ config: PullsConfig; machines: { id: string; label: string }[] }>('GET', '/api/pulls/config'),
+  config: () => req<{ config: PullsConfig; projectMethods?: Record<string, Method>; machines: { id: string; label: string }[] }>('GET', '/api/pulls/config'),
   putConfig: (c: PullsConfig) => req<{ config: PullsConfig }>('PUT', '/api/pulls/config', c),
 }
 export const pullsLinkApi = {

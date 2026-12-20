@@ -60,3 +60,11 @@ test('terminal/xcode never get a file (its folder instead), finder reveals a fil
   assert.equal(await openInEditor('/w/sub/x', io({ log: log3, roots: ['/w'] }), 'terminal'), 'default')
   assert.deepEqual(log3, ['app Terminal /w/sub'])
 })
+
+test("the tree's Open hands the OS only data files, never a script or an app", async () => {
+  const log: string[] = []
+  assert.equal(await openInEditor('/w/a.pdf', io({ log }), 'default'), 'default')
+  assert.equal(await openInEditor('/w/run.command', io({ log }), 'default'), false)
+  assert.equal(await openInEditor('/w/tool', io({ log }), 'default'), false)
+  assert.deepEqual(log, ['path /w/a.pdf'])
+})

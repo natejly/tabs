@@ -18,6 +18,9 @@ import { scratchRoutes } from './routes.scratch.js'
 import { addProjectRoutes } from './routes.addproject.js'
 import { sessionRoutes } from './routes.sessions.js'
 import { ownerStartRoutes } from './ownerstart.js'
+import { denyNonOwner } from '../../auth.js'
+import { setupRoutes } from './wtsetup.js'
+import { cleanupRoutes } from './wtcleanup.js'
 import { startEnginesRoutes } from './startengines.js'
 import { commandRoutes } from './commands.js'
 import { termRoutes } from './termroutes.js'
@@ -27,6 +30,7 @@ import { outsideRoutes } from './outside.js'
 import { claudeRoutes } from './routes.claude.js'
 import { peerRoutes } from './routes.peers.js'
 import { prRoutes } from './routes.prs.js'
+import { projectDefaultsRoutes } from './routes.projectdefaults.js'
 import { codeAppRoutes } from './routes.mcpapps.js'
 
 export function codeRoutes(app: Hono, ctx: Ctx): void {
@@ -37,8 +41,11 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   machineRoutes(app, ctx) // then: its session guard must see a request before any handler
   viewRoutes(app, ctx) // before sessionRoutes: it wraps the session delete to close its terminals
   prRoutes(app, ctx)
+  projectDefaultsRoutes(app, ctx)
   sessionRoutes(app, ctx)
   ownerStartRoutes(app, ctx)
+  setupRoutes(app, ctx, denyNonOwner)
+  cleanupRoutes(app, ctx, denyNonOwner)
   startEnginesRoutes(app, ctx)
   commandRoutes(app, ctx)
   attachRoutes(app, ctx)
