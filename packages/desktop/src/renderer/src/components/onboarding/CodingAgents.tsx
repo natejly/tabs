@@ -6,6 +6,7 @@ import { Banner, Button, Dialog } from '../../ui'
 import { ExtLink } from '../ExtLink'
 
 import { AGENTS, stepOf, type Row } from './codingAgentsLogic'
+import { CodingAgentsMore } from './CodingAgentsMore'
 
 /** First-run setup for the coding agents (Welcome > Agents): numbered Install, Sign in and Paste the code steps per agent, and Set up all. Install shows the vendor's own command to run in a terminal (the server never runs an installer). Sign-in is the CLI's own flow (profile-login). Unverified without real accounts. */
 export function CodingAgents({ onClose }: { onClose(): void }) {
@@ -60,6 +61,7 @@ export function CodingAgents({ onClose }: { onClose(): void }) {
           </section>
         )
       })}
+      <CodingAgentsMore />
       {err && <Banner kind="error">{err}</Banner>}
     </Dialog>
   )
