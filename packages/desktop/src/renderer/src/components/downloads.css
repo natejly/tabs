@@ -16,7 +16,7 @@
 .dl-name { font-weight: 500; }
 .dl-sub { font-size: var(--t-12, 12px); }
 .dl-act { flex: none; display: flex; align-items: center; }
-.dl-bar { display: block; height: 3px; margin-top: 2px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.dl-bar { display: block; height: 3px; margin-top: 2px; border-radius: var(--r-tick); background: var(--border); overflow: hidden; }
 .dl-bar > span { display: block; height: 100%; background: var(--accent, var(--info)); transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform .2s linear; }
 .dl-bar > span.spin { width: 30%; transform: none; }
 .dl-bar > span.spin { animation: dl-slide 1.1s ease-in-out infinite alternate; }

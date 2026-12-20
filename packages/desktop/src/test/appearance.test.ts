@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ACCENTS, THEMES, contrast, themeById } from '@boathouse/protocol'
-import { appearanceVars, blend, contrastVars, glassVars, themeAttrs, themeVars } from '../renderer/src/lib/appearance'
+import { appearanceVars, blend, contrastVars, glassVars, systemAccentOn, themeAttrs, themeVars } from '../renderer/src/lib/appearance'
 
 const dark = themeById('dark'), light = themeById('light')
 
@@ -11,7 +11,8 @@ test('defaults emit the theme tokens and nothing else', () => {
   assert.equal(v['--surface-2'], dark.t.surface2)
   assert.equal(v['--code-bg'], dark.t.codeBg)
   assert.equal(v['--syn-keyword'], dark.t.synKeyword)
-  assert.equal(v['--accent'], dark.t.accent, 'default accent is the theme own')
+  assert.equal(v['--accent'], 'var(--accent-sys, #007aff)', 'NM-004: the default accent in the Tabs themes is the macOS accent')
+  assert.equal(themeVars(themeById('nord'), 'default')['--accent'], themeById('nord').t.accent, 'a named theme keeps its own accent by default')
   assert.ok(!('--font' in v) && !('zoom' in v) && !('--fs-1' in v) && !('--col-w' in v) && !('--radius-sm' in v))
 })
 
@@ -32,7 +33,24 @@ test('a chosen accent uses the variant for the theme base, with a readable fg', 
   assert.equal(themeVars(dark, 'blue')['--accent-fg'], '#0b0d18')
   assert.equal(themeVars(light, 'blue')['--accent-fg'], '#ffffff')
   assert.match(themeVars(dark, 'blue')['--accent-soft'], new RegExp(`${ACCENTS.blue.d[0]} 9%`))
-  assert.equal(themeVars(light, 'default')['--accent'], light.t.accent)
+  assert.equal(themeVars(light, 'ink')['--accent'], light.t.accent, "'ink' is the old near-black accent")
+  assert.equal(themeVars(light, 'system')['--accent-fg'], 'var(--accent-sys-fg, #ffffff)')
+})
+
+test('the system accent: default in Dark and Light, explicit everywhere, never for ink or a swatch (NM-004)', () => {
+  const nord = themeById('nord')
+  assert.ok(systemAccentOn(undefined, dark) && systemAccentOn('default', light) && systemAccentOn('system', nord))
+  assert.ok(!systemAccentOn('default', nord) && !systemAccentOn('ink', dark) && !systemAccentOn('red', light))
+  assert.equal(themeVars(nord, 'system')['--accent'], 'var(--accent-sys, #007aff)')
+})
+
+test('Dark and Light read the alpha labels and separators; controls get a bezel, the 3:1 outline stays as --control-border-hc (NM-003)', () => {
+  for (const def of [dark, light]) {
+    const v = themeVars(def)
+    assert.equal(v['--text'], 'var(--label)'); assert.equal(v['--border'], 'var(--sys-separator)')
+    assert.equal(v['--control-border'], 'var(--control-bezel)'); assert.match(v['--control-border-hc'], /^#[0-9a-f]{6}$/)
+  }
+  assert.equal(themeVars(themeById('nord'))['--text'], themeById('nord').t.text, 'a named theme keeps its own text colour')
 })
 
 test('every theme emits every token var', () => {
@@ -54,7 +72,7 @@ test('html gets the base as data-theme and the exact id; Midnight is a dark base
 
 test('frame and selected-row tints: neutral graphite dark, unchanged light', () => {
   assert.equal(themeVars(dark)['--glass-rail-bg'], '#101010')
-  assert.equal(themeVars(light)['--glass-rail-bg'], '#f6f5f2')
+  assert.equal(themeVars(light)['--glass-rail-bg'], '#f6f6f6')
   assert.equal(themeVars(dark)['--accent-soft'], 'rgba(255, 255, 255, 0.07)')
   assert.equal(themeVars(light)['--accent-soft'], 'rgba(0, 0, 0, 0.07)')
 })
@@ -107,4 +125,12 @@ test('contrast: 100 changes nothing, above moves text and borders toward the tex
   assert.equal(appearanceVars({ contrast: 150, liquidGlass: false }, def)['--text-2'], appearanceVars({ contrast: 150, liquidGlass: true }, def)['--text-2'])
   assert.equal(blend('#000000', '#ffffff', 0.5), '#808080')
   assert.equal(blend('nope', '#ffffff', 0.5), 'nope')
+})
+
+test('--accent-text (the accent as text) keeps 4.5:1: the macOS blue mixed 70% toward ink or white (NM-004)', () => {
+  const mix = (a: string, b: string, t: number): string => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * t + parseInt(b.slice(i, i + 2), 16) * (1 - t)).toString(16).padStart(2, '0')).join('')
+  for (const [mixTo, bg] of [['#000000', '#ffffff'], ['#000000', '#f5f5f5'], ['#ffffff', '#1e1e1e'], ['#ffffff', '#262626']] as const) {
+    const c = mix('#007aff', mixTo, 0.7)
+    assert.ok(contrast(c, bg) >= 4.5, `${c} on ${bg} = ${contrast(c, bg).toFixed(2)}`)
+  }
 })
