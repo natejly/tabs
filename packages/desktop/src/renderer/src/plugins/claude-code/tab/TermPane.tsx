@@ -6,7 +6,7 @@ import { Button, ContextMenu, Tip, type MenuEntry } from '../../../ui'
 import { TermView, type TermHandle, type TermPage } from '../../coding/TermView'
 import { isTermFindKey, termCmdKey, type TermCmd } from '../../coding/termKeys'
 import { absPath, type TermHit } from '../../coding/termLinks'
-import { addReview } from './reviewComments'
+import { quoteTerm } from './reviewComments'
 import './view.css'
 
 /**
@@ -55,7 +55,7 @@ export function TermPane({ label, sessionId, cwd, load, open, onData, onResize, 
   const items = (): MenuEntry[] => {
     const s = sel()
     return [
-      ...(sessionId ? [{ label: 'Add to chat', icon: 'plus' as const, disabled: !s, onSelect: () => { if (s) addReview(sessionId, { kind: 'quote', path: `terminal ${label}`, start: s.from, end: s.to, excerpt: s.text }) } }] : []),
+      ...(sessionId ? [{ label: 'Add to chat', icon: 'plus' as const, disabled: !s, onSelect: () => { if (s) quoteTerm(sessionId)(s.text) } }] : []),
       { label: 'Copy', icon: 'copy' as const, disabled: !s, shortcut: mac ? '⌘C' : 'Ctrl+Shift+C', onSelect: () => h.current?.copy() },
       { label: 'Paste', disabled: !onData, shortcut: mac ? '⌘V' : 'Ctrl+Shift+V', onSelect: () => void h.current?.paste() },
       { label: 'Select all', onSelect: () => h.current?.selectAll() },
@@ -65,7 +65,7 @@ export function TermPane({ label, sessionId, cwd, load, open, onData, onResize, 
   }
   return (
     <div className="tp" role="group" aria-label={`Terminal ${label}`} data-testid="term-pane" onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) }}>
-      <TermView load={load} open={open} onData={onData} onResize={onResize} surface fontSize={settings.terminalFontSize} screenReader={settings.terminalScreenReader} onReady={(x) => { h.current = x }} onLink={link} onKey={key} />
+      <TermView load={load} open={open} onData={onData} onResize={onResize} surface fontSize={settings.terminalFontSize} screenReader={settings.terminalScreenReader} onReady={(x) => { h.current = x }} onLink={link} onKey={key} onQuote={sessionId ? quoteTerm(sessionId) : undefined} />
       {find && (
         <div className="tp-find" role="search" data-testid="term-find">
           <input ref={input} value={find.q} placeholder="Find in terminal" aria-label="Find in terminal"

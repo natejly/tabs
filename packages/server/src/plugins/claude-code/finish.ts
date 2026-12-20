@@ -4,7 +4,7 @@ import { CtxWeakMap } from '../../rawctx.js'
 import { prInRepo, viewPr } from './forge/index.js'
 import { gather } from './facts.js'
 import { BRANCH_NAME, git, removeWorktree } from './git.js'
-import { runAutomatic } from './projectactions.js'
+import { runAutomatic, stopActions } from './projectactions.js'
 import { ownWorktree } from './ship.js'
 import { prune } from './checkpoint.js'
 import { liveRec, note, save, settled, stop } from './runner.js'
@@ -33,6 +33,7 @@ export async function cleanupWorktree(ctx: Ctx, id: string): Promise<void> {
   if (f.dirty === undefined || f.commitsAhead === undefined) return keep('git could not be read to check it')
   if (f.dirty) return keep('uncommitted changes')
   if (f.commitsAhead > 0 && !f.pushed) return keep(`${f.commitsAhead} commit${f.commitsAhead === 1 ? '' : 's'} not pushed`)
+  stopActions(s.id) // a dev server an action started dies with the worktree it runs in
   await runAutomatic(ctx, s, 'settle').catch(() => {}) // project file settle actions run in the worktree just before git removes it
   try { await removeWorktree(repo.path, s.cwd, s.id) } catch (e) { return keep(`git would not remove it (${String((e as { stderr?: unknown }).stderr ?? e).split('\n')[0]!.slice(0, 120)})`) }
   r.worktreeGone = true
