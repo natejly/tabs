@@ -260,6 +260,9 @@ export interface Settings {
   showBookmarksBar: boolean
   /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
   browserZoom: number
+  /** Browser tab screen recording (the owner's, and a Bot's recording_start): frames per second, and whether the owner's recordings draw pressed keys (never in password fields) and mouse presses. */
+  browserRecordingFps: 30 | 60
+  browserRecordingOverlays: boolean
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   /** Tool-call rows in Bot and Crew chats. Off hides them; messages, media, errors and approvals always show. */
@@ -643,6 +646,8 @@ export const DEFAULT_SETTINGS: Settings = {
   showFullUrls: false,
   showBookmarksBar: false,
   browserZoom: 100,
+  browserRecordingFps: 30,
+  browserRecordingOverlays: false,
   messageBubbles: 'on',
   showBotToolCalls: true,
   showCodeToolCalls: true,
@@ -2295,6 +2300,16 @@ export interface DesktopApi {
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */
     /** Save the whole page as a PNG under browser-artifacts; its path, or null. */
     capture(guestId: number): Promise<string | null>
+    /** Screen recording (main/webRecording.ts). `recBegin` starts watching input on a tab and gives its page size in CSS pixels (null: not a recordable tab); `recFrame` is one JPEG of the page; `recSave` writes the finished file under browser-artifacts (null: refused, over 50 MiB or not mp4/webm); `recEnd` stops watching. */
+    recBegin(guestId: number, input: boolean): Promise<{ w: number; h: number } | null>
+    recFrame(guestId: number, maxW: number): Promise<Uint8Array | null>
+    recSave(bytes: Uint8Array, ext: 'mp4' | 'webm'): Promise<string | null>
+    recEnd(guestId: number): Promise<void>
+    /** Input on a tab being recorded (owner presses and keys, a Bot's cursor target), in the page's CSS pixels. */
+    onRecInput(cb: (e: { guestId: number; k: 'mouse' | 'glide'; x: number; y: number } | { guestId: number; k: 'key'; label: string }) => void): () => void
+    /** A Bot asked to start or stop recording one of its tabs: answer with recReply. */
+    onRecCmd(cb: (e: { id: string; op: 'start' | 'stop'; guestId: number }) => void): () => void
+    recReply(id: string, result: { ok: true; path?: string; bytes?: number; secs?: number; truncated?: boolean } | { ok: false; error: string }): Promise<void>
     /** Set the page's prefers-color-scheme (system clears it). */
     appearance(guestId: number, mode: 'system' | 'light' | 'dark'): Promise<boolean>
     /** Page zoom of an owner's tab: one Chrome step in or out, or back to the default. */
