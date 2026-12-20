@@ -26,8 +26,9 @@ export type LineageItem = CodeLineageItem
 /** The Details panel's routes (owner only). */
 export const detailsApi = {
   get: (id: string) => req<Details>('GET', `${at(id)}/details`),
-  branches: (id: string) => req<{ current: string; branches: string[] }>('GET', `${at(id)}/branches`),
-  switchBranch: (id: string, name: string) => req<{ branch: string }>('POST', `${at(id)}/branch`, { name }),
+  branches: (id: string) => req<{ current: string; branches: string[]; remote?: string[] }>('GET', `${at(id)}/branches`),
+  switchBranch: (id: string, name: string, create?: boolean) => req<{ branch: string }>('POST', `${at(id)}/branch`, { name, ...(create ? { create } : {}) }),
+  pull: (id: string) => req<{ line: string }>('POST', `${at(id)}/pull`, {}),
   ports: async (id: string) => (await req<{ ports: ServerPort[] }>('GET', `${at(id)}/ports`)).ports,
   lineage: async (id: string) => (await req<{ items: LineageItem[] }>('GET', `${at(id)}/lineage`)).items,
 }
