@@ -31,6 +31,7 @@ import { fastOpt } from './fastcheckout.js'
 import { layoutRefusal, makeLayoutWorktree } from './wtlayout.js'
 import { NO_EXEC, REF_OK, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { readProjectFile } from './projectfile.js'
+import { createTaskFolder, removeTaskRepos, type MadeTask } from './taskfolder.js'
 import { beginSetup, cancelled, nestedRefusal, prepareWorktree, queueSetupActions, type Setup } from './wtsetup.js'
 import { ensureFolder } from './wtsafe.js'
 import { wakeBots } from './botwake.js'
@@ -46,6 +47,7 @@ import { mem } from './memory.js'
 import { claudeExtraArgs, launchOf, type Launch } from './enginelaunch.js'
 import { canUseToolFor } from './perms.js'
 import { sessionGhToken } from './ghacct.js'
+import { remoteServers } from './remotebrowser.js'
 import { closeBrowserMcp, ensureBrowserMcp, sdkEnv as bmEnv, sdkServers, writeMcpConfig, writeSdkMcpConfig } from './browsermcp.js'
 import { capEventInput, planOpen, trackSub } from './plan.js'
 import { PLAIN_NOTE, SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
@@ -1322,7 +1324,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const owned = !eng && !remote && originOf(s) === 'user' ? applyProjectMcp(ctx, s, Object.fromEntries(Object.entries({ ...plainClaude(s, sdkEnv.CLAUDE_CONFIG_DIR).mcpServers, ...(s.cc?.mcpConfig ? mcpServersOf(s.cc.mcpConfig) : {}) }).filter(([n]) => !off.has(n)))) : undefined // the session's own MCP config (owner-only option) rides the same 0600 file; an agent server the owner switched off stays out
     const shared0 = remote || (eng && s.engine !== 'codex') ? { servers: {}, deny: [] } : forSession(ctx, s, (t) => note(ctx, s, t))
     const shared = { ...shared0, servers: applyProjectMcp(ctx, s, shared0.servers) ?? shared0.servers } // a project's switched-off servers go from the shared ones too // the servers the owner approved in Settings > Tools (Claude Code and Codex; off unless sharing is on)
-    const servers = remote ? {} : { ...owned, ...shared.servers, ...sdkServers(ctx, s.id).mcpServers } // MCP servers and the browser host live on this server: another computer's claude cannot reach them // the owner's user-level servers (untainted owner sessions only), the shared ones, plus this session's own browser host
+    const servers = remote ? remoteServers(ctx, s.id) : { ...owned, ...shared.servers, ...sdkServers(ctx, s.id).mcpServers } // MCP servers and the browser host live on this server: another computer's claude cannot reach them // the owner's user-level servers (untainted owner sessions only), the shared ones, plus this session's own browser host
     const mcpFile = !eng && (owned && Object.keys(owned).length || Object.keys(shared.servers).length) ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
     const options: Options = {
       cwd: sdkCwd(s), ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}), ...resumeAtOptions(s) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
@@ -1654,7 +1656,7 @@ export function defaultWorkspace(ctx: Ctx, engine: CodeEngineId): 'new' | 'curre
   return c.interactive === true && c.auth === 'cli' ? 'new' : 'current'
 }
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; /** The computer to run on (a CodeMachine id); missing = the repo's computer, else the last one used, else the server's own. */ machineId?: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** The branch or ref a new worktree starts from instead of the repo's base (New tab). */ base?: string; /** Staged progress and cancel for a new worktree (wtsetup.ts). */ setup?: Setup; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra; /** Claude Code's own options for this session (ccopts.ts; already validated for who asked). */ cc?: CodeCcOptions; /** Run in bypassPermissions: refused unless the owner's switch allows it (bypass.ts). */ bypass?: boolean }, /** Keep this id (a session moved here from another server). */ forceId?: string): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; /** The computer to run on (a CodeMachine id); missing = the repo's computer, else the last one used, else the server's own. */ machineId?: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** The branch or ref a new worktree starts from instead of the repo's base (New tab). */ base?: string; /** Staged progress and cancel for a new worktree (wtsetup.ts). */ setup?: Setup; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra; /** Claude Code's own options for this session (ccopts.ts; already validated for who asked). */ cc?: CodeCcOptions; /** Run in bypassPermissions: refused unless the owner's switch allows it (bypass.ts). */ bypass?: boolean; /** Multi-repository worktree (taskfolder.ts): the project repositories (their folders) to give a worktree each. */ repos?: string[] }, /** Keep this id (a session moved here from another server). */ forceId?: string): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const cmd = o.origin === 'user' ? undefined : commandRefusal(o.prompt) // every Bot- or routine-made session, however it starts
   if (cmd) throw new HttpError(400, `Not started: ${cmd}`)
@@ -1707,10 +1709,12 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   if (remote && engine !== 'claude-code') await admitRemoteEngine(ctx, engine, machine, o.profile)
   if (remote && !plain && (o.worktree === 'new')) throw new HttpError(400, `A task worktree is made on the server, so a session on ${machine.label} works in the folder itself. Choose "Current folder".`)
   const setup = o.setup ?? beginSetup(ctx, undefined)
-  const wt = plain ? 'none' : o.worktree || (remote || o.resume || o.scratch || (o.origin === 'user' && (repo?.defaults?.workspace ?? defaultWorkspace(ctx, engine)) === 'current') ? 'none' : 'new') // a resume names its own folder
+  const multi = !!o.repos?.length && !remote && !o.scratch && !o.resume && (o.worktree === undefined || o.worktree === 'new')
+  const wt = multi ? 'new' : plain ? 'none' : o.worktree || (remote || o.resume || o.scratch || (o.origin === 'user' && (repo?.defaults?.workspace ?? defaultWorkspace(ctx, engine)) === 'current') ? 'none' : 'new') // a resume names its own folder
   let cwd = repo?.path ?? ''
   let branch: string | undefined
   let madeWt: string | undefined
+  let task: MadeTask | undefined
   let ship: CodeShip
   try {
     if (o.scratch) {
@@ -1718,6 +1722,26 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
       const made = await makeScratch(ctx, id)
       cwd = made.cwd; branch = SCRATCH_BRANCH; madeWt = made.cwd
       ship = { mode: 'branch', why: SCRATCH_WHY, baseSha: made.baseSha }
+    } else if (repo && multi) { // a task folder: one worktree per chosen repository (taskfolder.ts)
+      setup.stage('check')
+      if (o.base && !REF_OK.test(o.base)) throw new HttpError(400, 'That base branch name is not usable')
+      if (!plain) { const nested = await nestedRefusal(repo.path); if (nested) throw new HttpError(400, nested) }
+      if (o.tainted && layoutRefusal(repo)) throw new HttpError(403, 'This project builds its worktrees with its own layout command, which a session that read untrusted content cannot start.')
+      const rb = plain ? undefined : (setup.stage('fetch', `git fetch origin ${o.base ?? repo.base}`), await resolveBase(repo.path, o.base ?? repo.base, setup.signal))
+      const branchPlanned = o.branch?.trim() ? undefined : await branchPlan(ctx, o.agentId, o.prompt, title, config(ctx))
+      const name = o.branch?.trim() || defaultBranch(branchPlanned!.title, branchPlanned!.prefix)
+      setup.stage('checkout', `git worktree add: ${o.repos!.length + (plain ? 0 : 1)} repositories`)
+      if (!plain && layoutRefusal(repo)) { // the project's own approved layout command makes every checkout: it is told which repositories were chosen
+        const made = await makeLayoutWorktree(repo, { branch: name, base: o.startRef ?? rb!.ref, parent: worktreeParent(repo, config(ctx)), signal: setup.signal, lockFor: id, repositories: [repo.path, ...o.repos!] })
+        task = { root: path.dirname(made!.path), projectPath: made!.path, primary: made!, repos: [], extraDirs: [] }
+      } else task = await createTaskFolder(repo, { branch: name, ...(o.base ? { base: o.base } : {}), ...(rb ? { primaryBase: o.startRef ?? rb.ref } : {}), parent: worktreeParent(repo, config(ctx)), selected: o.repos!, signal: setup.signal, sid: id })
+      cwd = task.primary?.path ?? task.projectPath
+      if (task.primary) {
+        branch = task.primary.branch; madeWt = task.primary.path
+        await prepareWorktree(repo, effective(ctx, repo.id, 'submodules') as 'recursive' | 'top' | 'skip', cwd, setup)
+        ship = await resolveShip({ freshBranch: true, hasOrigin: rb!.hasOrigin, base: rb!.base, baseSha: rb!.sha, baseStale: rb!.stale, authorised: o.authorised, cwd, forge: repo.forge })
+      } else ship = { mode: 'branch', why: 'This task folder holds several repositories; each is committed, pushed and opened as a pull request on its own from the Git view' }
+      setup.stage('start')
     } else if (repo && plain) { // no git here: no worktree, branch, base or push; the folder itself is the workspace
       const here = remote ? (await remoteExec(ctx, machine.id, `test -d ${shq(repo.path)}`).catch((e) => { throw new HttpError(409, errMsg(e)) })).exitCode === 0 : fs.existsSync(repo.path)
       if (!here) throw new HttpError(400, `Folder not found${remote ? ` on ${machine.label}` : ''}: ${repo.path}`)
@@ -1755,6 +1779,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     } else throw new HttpError(400, 'No repo')
   } catch (e) {
     // A cancelled or failed setup leaves no record, so nothing would list the worktree it made: take it back (unforced, git keeps anything it could lose).
+    if (task) await removeTaskRepos({ id, taskFolder: task.root, taskRepos: task.repos }).catch(() => [])
     if (repo && madeWt && !o.scratch) await removeWorktree(repo.path, madeWt, id).then(() => (branch ? git(repo.path, ['branch', '-d', branch]) : undefined)).catch(() => {})
     throw e instanceof HttpError ? e : setup.signal.aborted ? cancelled() : new HttpError(400, errMsg(e))
   }
@@ -1762,8 +1787,9 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(start.model ? { model: start.model } : {}), ...(start.usingFallback ? { usingFallback: start.usingFallback } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(engine === 'claude-code' && (o.cc || autoCompactAt) ? { cc: { ...o.cc, ...(autoCompactAt && o.cc?.autocompact === undefined ? { autocompact: autoCompactAt } : {}) } } : {}), ...(o.bypass ? { bypassPermissions: true as const } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
+  if (task) { rec.taskFolder = task.root; rec.taskRepos = task.repos; if (task.extraDirs.length && engine === 'claude-code') rec.cc = { ...rec.cc, addDirs: [...(rec.cc?.addDirs ?? []), ...task.extraDirs] } } // folders outside the project folder are the agent's extra folders
   // A start refused after its worktree was made (over budget, a clash) leaves no record, so nothing would ever list that worktree: take it back. Unforced: git keeps anything it could lose.
-  const undoWt = async (): Promise<void> => { if (repo && madeWt && !o.scratch && !sessions(ctx).get(id)) await removeWorktree(repo.path, madeWt, id).then(() => (branch ? git(repo.path, ['branch', '-d', branch]) : undefined)).catch(() => {}) }
+  const undoWt = async (): Promise<void> => { if (task && !sessions(ctx).get(id)) await removeTaskRepos({ id, taskFolder: task.root, taskRepos: task.repos }).catch(() => []); if (repo && madeWt && !o.scratch && !sessions(ctx).get(id)) await removeWorktree(repo.path, madeWt, id).then(() => (branch ? git(repo.path, ['branch', '-d', branch]) : undefined)).catch(() => {}) }
   const why = clashOf(ctx, o.origin === 'agent' ? o.agentId : undefined, cwd, o.resume) // no await between this check, the claim and the record being stored
   if (why) { await undoWt(); throw new HttpError(409, `Not started: ${why}.`) }
   if (o.origin === 'user') setLastMachine(ctx, machine.id) // only the owner's own choice moves the picker's default
@@ -1773,6 +1799,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     else await startSession(ctx, rec, undefined, undefined, o.extra)
   } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); await undoWt(); throw e } finally { release() } // a refused start leaves no empty scratch folder
   setup.done()
+  if (task) note(ctx, rec, `Task folder ready: ${task.repos.length + (task.primary ? 1 : 0)} repositories on ${task.primary?.branch ?? task.repos[0]?.branch ?? 'the session branch'} in ${task.root}`)
   if (wt === 'new' && madeWt && !o.scratch) note(ctx, rec, `Worktree ready: ${rec.branch ?? 'detached'} in ${rec.cwd}`)
   if (wt === 'new' && madeWt && !o.scratch) void runAutomatic(ctx, rec, 'worktree-create').catch(() => {}) // project file setup actions (off unless the repo switched them on)
   if (originOf(rec) !== 'user') note(ctx, rec, shipLine(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
