@@ -74,7 +74,7 @@ export function CommitSheet({ id, title, onClose, onDone }: { id: string; title:
           <>
             <p className="hint" data-testid="commit-count">{picked.length} of {d.files} {d.files === 1 ? 'file' : 'files'} will be committed{d.branch ? <> to <strong>{d.branch}</strong></> : null}{d.secrets ? `. ${d.secrets} that look like secrets ${d.secrets === 1 ? 'is' : 'are'} left out.` : '.'}</p>
             <div className="dp-sheet-steps" role="group" aria-label="Files to commit" data-testid="commit-files">
-              {files.map((f) => <Checkbox key={f.path} checked={!off.has(f.path)} disabled={busy} onChange={(v) => setOff((o) => { const n = new Set(o); if (v) n.delete(f.path); else n.add(f.path); return n })} label={`${f.status ?? ''} ${f.path}`.trim()} />)}
+              {files.map((f) => <Checkbox key={f.path} checked={!off.has(f.path)} disabled={busy} onChange={(v) => setOff((o) => { const n = new Set(o); if (v) n.delete(f.path); else n.add(f.path); return n })} label={`${f.status ?? ''} ${f.path}${f.add !== undefined ? `  +${f.add} -${f.del ?? 0}` : ''}`.trim()} />)}
             </div>
             <div className="dp-sheet-steps">
               <Checkbox checked={onNew} disabled={busy || d.offerBranch} onChange={(v) => { setOnNew(v); if (v && !branch) void gitBranchName(id, msg).then(setBranch).catch(() => {}) }} label="Commit on a new branch" />

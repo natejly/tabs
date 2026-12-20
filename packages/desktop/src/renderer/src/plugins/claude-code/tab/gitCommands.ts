@@ -7,7 +7,7 @@ interface GitView {
   protectedBranch?: true
   dirty?: boolean
   forge: { kind: CodeForge; noun: string }
-  changed: { path: string; secret: boolean; status?: string }[]
+  changed: { path: string; secret: boolean; status?: string; add?: number; del?: number }[]
   pr?: CodeResult['pr']
   can: { commit?: string; push?: string; pr?: string }
   ahead?: number
@@ -64,7 +64,7 @@ export async function gitPush(id: string): Promise<string> {
 }
 
 /** What the commit sheet shows before anything is committed: the generated message, the files that would go in (likely secrets left out) and why each later step could not run. Nothing is changed. */
-export async function gitDraft(id: string): Promise<{ message: string; files: number; list: { path: string; status?: string; secret: boolean }[]; secrets: number; can: GitView['can']; noun: string; branch?: string; /** Commit is refused on this branch, but a new branch can take the changes. */ offerBranch: boolean }> {
+export async function gitDraft(id: string): Promise<{ message: string; files: number; list: { path: string; status?: string; secret: boolean; add?: number; del?: number }[]; secrets: number; can: GitView['can']; noun: string; branch?: string; /** Commit is refused on this branch, but a new branch can take the changes. */ offerBranch: boolean }> {
   const v = await api.view(id)
   const paths = v.changed.filter((f) => !f.secret).map((f) => f.path)
   const offerBranch = !!v.protectedBranch && !!v.dirty && paths.length > 0

@@ -10,7 +10,8 @@ import { HttpError, errMsg } from '../../util.js'
 import { prSystem, prTemplate, styleLine, writerModel, type PrText } from './prtext.js'
 import { branchPlan } from './branchname.js'
 import { cancelProg, endProg, progOf, startProg, type Prog } from './gitprogress.js'
-import { gather, measuredLine, plainFacts, prLine } from './facts.js'
+import { untrackedLines } from './details.js'
+import { gather, measuredLine, numstat, plainFacts, prLine } from './facts.js'
 import { refreshPr } from './finish.js'
 import { BRANCH_NAME, env as gitEnv } from './git.js'
 import { env as cliEnv, firstLine } from './forge/cli.js'
@@ -39,6 +40,7 @@ const SHAPES: Pat[][] = [
   ['status', '--porcelain', '-z', '-uall'], ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--short', 'HEAD'], ['rev-parse', '-q', '--verify', REF],
   ['remote', 'get-url', 'origin'], ['remote', 'get-url', '--push', 'origin'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'],
   ['rev-list', '--left-right', '--count', REF, '--'], ['rev-list', '--count', REF, '--'], ['merge-base', '--is-ancestor', REF, REF, '--'], // `--`: a worker file named like the range must not make the ref ambiguous
+  ['diff', '--numstat', '-z', '-M', 'HEAD', '--'], // per-file +/- for the changed list
   ['fetch', 'origin', REF], ['log', '-n', '1', '--format=%s'], ['diff', 'HEAD', '--stat'], ['diff', 'HEAD'], // the branch's committed diff, `<base>..HEAD` (a Bot finish scans it before pushing): fixed prefixes, no color, binaries as text and no attribute or config can change how it reads
   ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--text', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', REF, '--'], ['diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', REF, '--'],
   ['switch', '-c', REF], // a new branch from HEAD, carrying the changes: the "commit on a new branch" button
@@ -68,7 +70,7 @@ const PROTECTED = /^(main|master|develop|development|trunk|production|prod|stagi
 export const isSecretPath = (p: string): boolean => SECRET.test(p) || secretReason(p) !== undefined
 const MAX_FILES = 200
 
-export interface GitFile { path: string; status: string; /** The old name of a rename. */ from?: string; secret: boolean }
+export interface GitFile { path: string; status: string; /** The old name of a rename. */ from?: string; secret: boolean; /** Lines added and removed against HEAD (a new untracked text file counts all its lines); absent for a binary or an unreadable file. */ add?: number; del?: number }
 export interface CodeGitView {
   branch?: string
   /** The branch is the base or a protected one: Commit is refused there, but "commit on a new branch" is offered. */
@@ -130,6 +132,15 @@ async function shipNow(s: Rec, repoPath: string, forge?: CodeForge): Promise<Cod
   return resolveShip({ freshBranch: ownWorktree(s, repoPath), hasOrigin, ...(base ? { base } : {}), ...(s.ship?.baseSha ? { baseSha: s.ship.baseSha } : {}), cwd: s.cwd, forge })
 }
 
+/** Per-file +/- against HEAD, in place. Best effort: a repo with no commit yet or a failed read just leaves the counts off. */
+export async function withCounts(cwd: string, files: GitFile[]): Promise<void> {
+  const rows = new Map(numstat(await og(cwd, ['diff', '--numstat', '-z', '-M', 'HEAD', '--'], { timeout: 10_000 }).catch(() => '')).map((r) => [r.path, r]))
+  for (const f of files) {
+    const r = rows.get(f.path)
+    if (r) { f.add = r.add; f.del = r.del } else if (f.status === '?' && !f.secret) { const n = untrackedLines(cwd, [f.path], 1)[0]; if (n !== undefined) { f.add = n; f.del = 0 } }
+  }
+}
+
 /** What the tab shows and what every action re-checks: measured from git now, never from the worker's word. */
 export async function gitView(ctx: Ctx, s: Rec, o: { newBranch?: boolean } = {}): Promise<{ view: CodeGitView; ship: CodeShip }> {
   const repo = repoOf(ctx, s.repoId)
@@ -148,6 +159,7 @@ export async function gitView(ctx: Ctx, s: Rec, o: { newBranch?: boolean } = {})
   const branch = s.branch
   const all = porcelain(await og(s.cwd, ['status', '--porcelain', '-z', '-uall']).catch(() => ''))
   const files = all.slice(0, MAX_FILES)
+  await withCounts(s.cwd, files)
   const remote = `refs/remotes/origin/${branch}`
   const upstream = await og(s.cwd, ['rev-parse', '-q', '--verify', remote]).then(() => true, () => false)
   let ahead = 0, behind = 0
