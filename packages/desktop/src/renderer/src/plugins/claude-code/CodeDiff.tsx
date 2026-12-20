@@ -11,6 +11,7 @@ import { emit } from '../../lib/bus'
 import { usePoll } from '../coding/hooks'
 import { FindBar } from '../docs/FindBar'
 import { CommitSheet } from './tab/CommitSheet'
+import { ReviewSelection } from './tab/ReviewSelection'
 import { codeApi, type UndoPlan } from './api'
 import './diff.css'
 import { buildTree, diffSummary, isTestFile, matchLines, parsePatch, patchHash, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
@@ -44,9 +45,9 @@ function Body({ f, p, layout, hl, hits, cur }: { f: CodeDiffFile; p: Parsed; lay
   const oneSide = f.status === 'A' || f.status === '?' || f.status === 'D'
   const rows = useMemo(() => (layout === 'split' && !oneSide ? toSplit(p.lines) : []), [layout, oneSide, p.lines])
   if (layout === 'stacked' || oneSide) {
-    return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <div key={i} data-l={i} className={`cd-line ${l.kind}${hits.has(i) ? ' hit' : ''}${cur === i ? ' cur' : ''}`}><span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>)}{(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}</pre>
+    return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <div key={i} data-l={i} data-no={l.no} data-k={l.kind} className={`cd-line ${l.kind}${hits.has(i) ? ' hit' : ''}${cur === i ? ' cur' : ''}`}><span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>)}{(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}</pre>
   }
-  const cell = (l: DiffLine | undefined) => <div className={`cd-cell ${l?.kind ?? 'empty'}`}><span className="cd-no" aria-hidden="true">{l?.no ?? ''}</span><span className="cd-code">{l ? code(l) : ''}</span></div>
+  const cell = (l: DiffLine | undefined) => <div className={`cd-cell ${l?.kind ?? 'empty'}`} data-no={l?.no} data-k={l?.kind}><span className="cd-no" aria-hidden="true">{l?.no ?? ''}</span><span className="cd-code">{l ? code(l) : ''}</span></div>
   return (
     <div className="cd-patch cd-split" tabIndex={0}>
       <div className="cd-split-in">
@@ -184,6 +185,7 @@ function Files({ sid, data, empty, hideTests, setHideTests }: { sid: string; dat
       </div>
       {find !== null && <FindBar q={find} onQ={(v) => { setFind(v); setFi(0) }} count={matches.length} idx={Math.min(fi, Math.max(0, matches.length - 1))} onStep={(d) => setFi((i) => (matches.length ? (i + d + matches.length) % matches.length : 0))} onClose={() => setFind(null)} input={findIn} />}
       {hidden > 0 && <p className="hint cd-hidden">{n === 0 ? `Only test files changed: ${hidden} hidden.` : `${hidden} test ${hidden === 1 ? 'file' : 'files'} hidden.`} <Button size="sm" variant="ghost" onClick={() => setHideTests(false)}>Show</Button></p>}
+      <ReviewSelection root={body} sid={sid} mode="diff" />
       <div className="cd-main" ref={body}>
         {treeOn === 'on' && shown !== 'split' && n > 0 && (
           <nav className="cd-tree" aria-label="Changed files">
