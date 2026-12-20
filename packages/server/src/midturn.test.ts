@@ -282,3 +282,62 @@ test('edit/remove a waiting message: withdrawn from the queue and the kv copy; r
     assert.equal(typeof flags(ctx, 's1').deliveredSeq, 'number')
   } finally { cleanup() }
 })
+
+// ---- audit A03: steer / cancel / preempt ----
+const endTool = (ms: number) => ({
+  id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: ['acme_end'], outbound: [], defaultEnabled: false,
+  tools: [{ name: 'acme_end', description: 'ends', required: [], properties: {}, readOnly: true, endsTurn: true, summary: () => 's', run: () => new Promise<string>((res) => setTimeout(() => res('done'), ms)) }],
+})
+const steerFlag = (ctx: Ctx, sid: string) => (ctx.loop as unknown as { steerPending: Set<string> }).steerPending.has(sid)
+
+test('A03 loop-turns-01: removing or cancelling the only waiting steer clears the steer flag; cancel also withdraws the approvals note', async () => {
+  for (const action of ['remove', 'cancel'] as const) {
+    const claude = new FakeClaude([[toolUse('t1', 'acme_slow', {})], [text('done')]])
+    const { ctx, cleanup } = makeCtx(claude, new FakeBox(), [slowTool(300) as never])
+    try {
+      const main = ctx.agents.ensureMain()
+      ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
+      await send(ctx, main.id, 'a', 'go')
+      await waitFor(() => claude.calls.length === 1)
+      await send(ctx, main.id, 's1', 'never mind')
+      assert.equal(steerFlag(ctx, main.currentSessionId), true)
+      assert.equal(await ctx.loop.queued(main.id, 's1', action), true)
+      assert.equal(steerFlag(ctx, main.currentSessionId), false, action)
+      const told = (ctx.approvals as unknown as { steersFor(a: string, s?: string): unknown[] }).steersFor(main.id, main.currentSessionId)
+      assert.equal(told.length, 0, `${action}: the cancelled words are not left for the next approval card`)
+      await ctx.loop.idle(main.id)
+    } finally { cleanup() }
+  }
+})
+
+test('A03 loop-turns-02: a steer taken at an endsTurn tool round gets one more model round', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'acme_end', {})], [text('answered the steer')]])
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox(), [endTool(300) as never])
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
+    await send(ctx, main.id, 'a', 'go')
+    await waitFor(() => claude.calls.length === 1)
+    await send(ctx, main.id, 's1', 'also cover B')
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 2, 'the steer is read by a second round')
+    assert.match(JSON.stringify(claude.calls[1].messages.at(-1)), /also cover B/)
+  } finally { cleanup() }
+})
+
+test('A03 loop-turns-14: a steer typed while a reply that trips a nudge is written is read before the nudge', async () => {
+  const claude = new FakeClaude([[text('I will remove the old branch:')], [text('ok, kept it')]])
+  const hold = holdFirstCall(claude)
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'clean up')
+    await waitFor(() => hold.started())
+    assert.equal((await send(ctx, main.id, 's1', 'wait, keep it')).mode, 'steered')
+    hold.release()
+    await ctx.loop.idle(main.id)
+    const second = JSON.stringify(claude.calls[1].messages.at(-1))
+    assert.match(second, /wait, keep it/)
+    assert.doesNotMatch(second, /make the call now/)
+  } finally { cleanup() }
+})
