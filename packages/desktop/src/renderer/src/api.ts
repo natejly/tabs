@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageLimitsResponse, type UsageResetRequest, type UsageResetResult, type UsageSourcesResponse, type SecretProviderView, type SecretProviderBody, type SecretCheckResult, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
 import type { HostPressure } from '@boathouse/protocol'
 import type { Diagnostics } from './lib/hostPressure'
 import type { OtlpCheck, OtlpInfo, Resources, Signal } from './lib/resources'
@@ -330,6 +330,10 @@ export const api = {
   providerUpdateCancel: () => req<ProviderUpdateState>('POST', '/api/provider-updates/cancel', {}),
   dbReclaim: () => req<{ reclaimedBytes: number }>('POST', '/api/tabscli/db/reclaim', {}),
   usageRange: (range: UsageRange, granularity: 'hour' | 'day' = 'day') => req<UsageRangeResponse>('GET', `/api/usage/range${q({ range, granularity })}`),
+  secretProviders: () => req<{ providers: SecretProviderView[] }>('GET', '/api/secrets/providers'),
+  secretProviderAdd: (b: SecretProviderBody) => req<{ providers: SecretProviderView[] }>('POST', '/api/secrets/providers', b),
+  secretProviderRemove: (id: string) => req<{ providers: SecretProviderView[] }>('DELETE', `/api/secrets/providers/${id}`),
+  secretCheck: (b: { provider: string; ref: string }) => req<SecretCheckResult>('POST', '/api/secrets/check', b),
   usageSources: () => req<UsageSourcesResponse>('GET', '/api/usage/sources'),
   usageSourceAdd: (b: { kind: 'http' | 'cliproxy'; label?: string; url: string; key?: string; profile?: string | null }) => req<UsageSourcesResponse>('POST', '/api/usage/sources', b),
   usageSourceTest: (b: { kind: 'http' | 'cliproxy'; url: string; key?: string }) => req<{ ok: boolean; accounts?: number; unreadProviders?: string[]; error?: string }>('POST', '/api/usage/sources/test', b),

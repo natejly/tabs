@@ -15,12 +15,12 @@ export const fieldsBody = (v: Record<string, string>): Record<string, string> | 
 }
 
 export interface SecretRow {
-  id: string; name: string; kind: SecretKind; hint: string; source?: 'local' | 'op'; ref?: string; fields?: string[]; tools: string[]; sites: string[]; note: string
+  id: string; name: string; kind: SecretKind; hint: string; source?: 'local' | 'op'; ref?: string; provider?: string; fields?: string[]; tools: string[]; sites: string[]; note: string
   useWithoutAsking: boolean; touchid: boolean; agents: string[]; lastUsedAt?: number
 }
 export interface VaultTool { name: string; plugin: string; site: boolean }
 /** What the add/edit dialog sends. `value` is omitted when editing without replacing it. */
-export interface SecretBody { name: string; kind: SecretKind; value?: string; fields?: Record<string, string>; source?: 'op'; ref?: string; tools: string[]; sites: string[]; note: string; useWithoutAsking: boolean; touchid: boolean }
+export interface SecretBody { name: string; kind: SecretKind; value?: string; fields?: Record<string, string>; source?: 'op'; ref?: string; provider?: string; tools: string[]; sites: string[]; note: string; useWithoutAsking: boolean; touchid: boolean }
 
 /** "api.github.com, *.example.com" -> clean hostnames (no scheme or path), deduped. */
 export function parseSites(raw: string): string[] {
