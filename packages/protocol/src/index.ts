@@ -1866,7 +1866,7 @@ export interface DaemonNeedCredentialMessage { type: 'boathouse-daemon-need-cred
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
 /** One server this computer can use. `local` is this Mac's own server (token read from server.json, so `token` is empty). */
-export interface Backend { id: string; name: string; url: string; token: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; secrets?: boolean }
+export interface Backend { id: string; name: string; url: string; token: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; secrets?: boolean; /** Joined by link and not opted in: this computer's daemon does not serve it. */ noServe?: boolean }
 /** What the renderer gets: never the token. */
 export interface BackendView { id: string; name: string; url: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; /** The backend the next launch uses. */ active: boolean; /** The backend this run is connected to (differs from `active` in the local fallback). */ running: boolean; removable: boolean }
 export type BackendStatus = Record<string, 'online' | 'offline'>
@@ -2716,6 +2716,8 @@ export interface CodeSession {
   continuedFrom?: CodeLink
   /** The coding session whose own agent started this one (delegate_task): its children are the records that name it here. One level deep: a child never delegates. */
   delegatedBy?: string
+  /** A JSON Schema the caller wants the worker's final message to match (typedoutput.ts). */
+  outputSchema?: Record<string, unknown>
   /** Only on the owner's single-session GET: messages the server holds for it now (queued behind the turn, or while it starts). Never stored. */
   queued?: number
   /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */
