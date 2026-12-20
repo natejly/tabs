@@ -74,7 +74,6 @@ test('hostile archives and corrupt files get a 400 message, and leave no row and
   const cases: [string, Buffer, RegExp][] = [
     ['many.docx', many, /too many files/],
     ['bomb.docx', zip({ 'word/document.xml': '<w:document/>' }, 150 * 1048576), /zip bomb/],
-    ['enc.pdf', pdf(['secret'], true), /password-protected/],
     ['broken.pdf', Buffer.from('%PDF-1.4\n1 0 obj\ngarbage\n'), /Couldn't read that PDF/],
     ['broken.docx', zip({ 'word/document.xml': '<<<' }), /Couldn't read that DOCX/],
     ['fake.xlsx', png(), /isn't a real xlsx/],
@@ -85,9 +84,12 @@ test('hostile archives and corrupt files get a 400 message, and leave no row and
     assert.match(await err(r), re, n)
     assert.equal((await up(app, a, n, b, '/api/attachments')).status, 400, `${n} as attachment`)
   }
+  // A password-protected PDF is no longer refused: it uploads without text and the viewer asks for the password.
+  const enc = await up(app, a, 'enc.pdf', pdf(['secret'], true), '/api/attachments')
+  assert.equal(enc.status, 200)
+  const att = attachments(ctx).list(a)
+  assert.equal(att.length, 1); assert.match(att[0]!.text, /password-protected PDF/); assert.doesNotMatch(att[0]!.text, /secret/)
   assert.equal(diskFiles(ctx).list(a).length, 0)
-  assert.equal(attachments(ctx).list(a).length, 0)
-  assert.deepEqual(blobs(ctx), [])
 }))
 
 test('a scanned pdf uploads with no text and says so in the attachment block', () => withCtx(async ({ ctx, a, app }) => {

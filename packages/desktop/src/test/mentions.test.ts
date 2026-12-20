@@ -65,3 +65,14 @@ test('coding @ list: models group; # trigger; kept mentions', () => {
   assert.deepEqual(keptModels('@gpt-5.1 x', ['gpt-5.1']), ['gpt-5.1'])
   assert.deepEqual(keptPrs('fix #12 and #3', [12, 1, 3]), [12, 3])
 })
+
+import { chatLinkId } from '../renderer/src/plugins/claude-code/tab/mentions'
+test('coding @ list: projects and computers groups, snapshot sessions, pasted chat link', () => {
+  const rows = codeRows([], [{ id: 's1', title: 'Fix login', engine: 'claude-code', snapshot: 'Studio' }], [], [{ id: 'r1', label: 'api', path: '/Users/me/api' }], [{ id: 'm1', label: 'Studio Mac' }])
+  assert.deepEqual(rows.map((r) => r.group), ['Coding', 'Projects', 'Computers'])
+  assert.equal(rows[1]!.label, '/Users/me/api')
+  assert.equal(rows[2]!.label, '@Studio-Mac')
+  assert.match(rows[0]!.desc ?? '', /snapshot from Studio/)
+  assert.equal(chatLinkId(' boathouse://chat/ab-12 '), 'ab-12')
+  assert.equal(chatLinkId('https://x.y/chat/ab'), undefined)
+})

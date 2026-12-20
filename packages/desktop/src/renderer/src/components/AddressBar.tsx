@@ -72,7 +72,7 @@ export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdo
   }
   const dragUrl = (e: DragEvent<HTMLElement>) => { if (!page) return; e.dataTransfer.setData('text/uri-list', page); e.dataTransfer.setData('text/plain', page); e.dataTransfer.effectAllowed = 'copyLink' } // drag the site icon out as a link, as Chrome's lock icon does
   return (
-    <div className={`ab${focus ? ' focus' : ''}${className ? ` ${className}` : ''}`} data-testid="omnibox" data-idle={idle || undefined}>
+    <div className={`ab${focus ? ' focus' : ''}${className ? ` ${className}` : ''}`} data-testid="omnibox" data-idle={idle || undefined} data-open={!!dropdown || undefined} data-dirty={(!focus && !!page && value !== '' && value !== page) || undefined}>
       {siteInfo && page && parts && !focus
         ? <span className="ab-drag" draggable onDragStart={dragUrl}><SiteInfoButton url={page} {...(prompt ? { prompt } : {})} /></span>
         : <span className={`ab-ico${parts?.secure && !focus ? ' ok' : ''}`} draggable={!!page && !!parts && !focus} onDragStart={dragUrl}><Icon name={parts && !focus ? (parts.secure ? 'lock' : 'info') : 'search'} size={16} /></span>}

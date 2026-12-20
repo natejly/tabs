@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { OwnerSite } from '@boathouse/protocol'
-import { addrKey, buildOmni, completion, MAX_ROWS, textScore, type OmniInput } from '../renderer/src/lib/omniSuggest'
+import { addrKey, buildOmni, completion, matchSplit, MAX_ROWS, textScore, type OmniInput } from '../renderer/src/lib/omniSuggest'
 
 const site = (url: string, title: string, kind: OwnerSite['kind'] = 'visited', visits = 1): OwnerSite => ({ kind, title, url, at: 1, visits })
 const base: OmniInput = { text: '', page: 'https://current.test/', tabs: [], pins: [], sites: [], top: [], recent: [] }
@@ -87,4 +87,10 @@ test('only history rows can be forgotten; bookmarks cannot; unusable addresses a
 
 test('addrKey: scheme, www and the trailing slash do not make two addresses different', () => {
   assert.equal(addrKey('https://www.A.test/'), addrKey('http://a.test'))
+})
+
+test('matchSplit splits around the first case-insensitive match and leaves a miss whole', () => {
+  assert.deepEqual(matchSplit('GitHub: natejly', 'git'), ['', 'Git', 'Hub: natejly'])
+  assert.deepEqual(matchSplit('example.com', ' '), ['example.com', '', ''])
+  assert.deepEqual(matchSplit('example.com', 'zzz'), ['example.com', '', ''])
 })
