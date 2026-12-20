@@ -214,7 +214,15 @@ export interface Settings {
   /** Work rows (commands, edits, subagents) in a Claude Code / Codex coding tab. Off hides them; messages, media, errors and approvals always show. */
   showCodeToolCalls: boolean
   /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running. */
-  toolCallFilter: 'all' | 'failures'
+  toolCallFilter: 'all' | 'failures' | 'zen'
+  /** While a turn runs, Enter hands the message to it (steer) or waits for the turn's end (queue). */
+  followUpDefault: 'steer' | 'queue'
+  /** Images are shrunk to 2000 px before they are sent; off keeps originals up to 10 MB. */
+  resizeImages: boolean
+  /** Installed skills of the Bot show in the slash menu. */
+  slashSkills: boolean
+  /** Opening a chat lands on your last message instead of the newest. */
+  openAtLastMessage: boolean
   /** Composer send key: Enter; ⌘/Ctrl+Enter only once the text has a second line; or always ⌘/Ctrl+Enter. Shift+Enter is always a newline. */
   sendShortcut: 'enter' | 'modMultiline' | 'mod'
   /** Bot replies while they stream: wait for the whole reply, or show each finished paragraph or code block as it completes. */
@@ -234,6 +242,20 @@ export interface Settings {
   dashboardStylePrompt: string
   /** Sites web_fetch, web_search and Chrome skip approval on, even after untrusted content was read. `github.com` covers every subdomain. */
   trustedDomains: string[]
+  /** Coding model picker: model ids shown first (favorites), left out of the menu (hidden), and extra ids typed in (custom). */
+  codeModelFavorites: string[]
+  codeModelHidden: string[]
+  codeCustomModels: string[]
+  /** What a coding session does at a usage limit that names a reset time: 'resume' sends it on at that time, 'snooze' holds it until the owner resumes, 'off' ends the turn with the error. */
+  codeLimitRecovery: 'resume' | 'snooze' | 'off'
+  /** Model id a new coding session starts on while its engine's plan is out of usage; empty = none. */
+  codeFallbackModel: string
+  /** Claude Code auto-compact threshold in tokens; 0 leaves it to Claude Code. */
+  codeAutoCompact: number
+  /** Compacting a long (over 200k tokens) idle session: 'on-return' when the owner next writes, 'before-expiry' just before the prompt cache lapses, 'never'. */
+  codeIdleCompaction: 'never' | 'on-return' | 'before-expiry'
+  /** How the coding model chip shows the effort: its name or level bars. */
+  codeEffortDisplay: 'label' | 'bars'
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
   /** One-knob preset for approvalModes + assistant.decide. PUTting a different level applies it (see `autonomyPatch`); the same level is a no-op. */
@@ -519,6 +541,10 @@ export const DEFAULT_SETTINGS: Settings = {
   showCodeToolCalls: true,
   toolCallFilter: 'all',
   sendShortcut: 'enter',
+  followUpDefault: 'steer',
+  resizeImages: true,
+  slashSkills: true,
+  openAtLastMessage: false,
   responseStreaming: 'full',
   largePasteAttach: true,
   secretPasteGuard: true,
@@ -527,6 +553,14 @@ export const DEFAULT_SETTINGS: Settings = {
   dashboardStyle: 'apple-hig',
   dashboardStylePrompt: '',
   trustedDomains: [],
+  codeModelFavorites: [],
+  codeModelHidden: [],
+  codeCustomModels: [],
+  codeLimitRecovery: 'resume',
+  codeFallbackModel: '',
+  codeAutoCompact: 0,
+  codeIdleCompaction: 'never',
+  codeEffortDisplay: 'label',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   autonomy: 'high',
@@ -2765,6 +2799,12 @@ export interface CodeSession {
   model?: string
   /** The thinking effort set for it (Claude Code and Codex), once one was picked or asked for in words. */
   effort?: string
+  /** Fast mode (Claude Code) or the fast service tier (Codex). */
+  fast?: boolean
+  /** Claude Code: every owner message goes out with "Ultrathink:" in front. */
+  ultrathink?: boolean
+  /** It started on the fallback model because `from`'s plan was out of usage until `until`. */
+  usingFallback?: { from: string; until?: number }
   source: Initiator
   /** Who opened it. 'agent' for tools, pick-repo, and routines. 'user' only when the owner attached or opened it. Old records omit it and read as 'agent'. It does not lock input. */
   origin?: 'user' | 'agent'
