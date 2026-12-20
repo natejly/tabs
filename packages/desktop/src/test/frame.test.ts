@@ -34,11 +34,7 @@ test('traffic lights sit left at a 14px inset and centred on the top rail; the d
   assert.match(tile[1], new RegExp(`width:\\s*${RAIL_TILE}px`))
   assert.doesNotMatch(css, /\.rail-drag/, 'no separate lights strip in the sidebar')
 
-  const side = read('../renderer/src/components/Sidebar.tsx')
-  assert.match(side, /import \{ RAIL_MIN \} from '\.\.\/\.\.\/\.\.\/main\/frame'/)
-  assert.doesNotMatch(side, /const RAIL_MIN =/)
-  assert.doesNotMatch(side, /usePane|Splitter|railWidth\)/, 'the sidebar is a fixed-width rail: no resize pane')
-  assert.match(side, /style=\{glass \? undefined : \{ width: RAIL_MIN \}\}/) // glass themes size the rail from the stylesheet
+  // The sidebar is resizable and collapsible now (P115): its width is a setting, not RAIL_MIN; RAIL_MIN stays the default and the traffic-light bound above.
   assert.match(read('../main/window.ts'), /\.\.\.darwinFrame\(process\.platform\)/)
 
 })
