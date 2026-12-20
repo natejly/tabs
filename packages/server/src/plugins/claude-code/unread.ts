@@ -1,5 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
+import { wake } from './lifecycle.js'
 import { liveRec } from './runner.js'
 import { saveWith } from './save.js'
 import { env as clock, sessions, type Rec } from './store.js'
@@ -8,7 +9,7 @@ import { env as clock, sessions, type Rec } from './store.js'
 export function setUnread(ctx: Ctx, id: string, on: boolean): Rec {
   const s = liveRec(ctx, id) ?? sessions(ctx).get(id)
   if (!s) throw new HttpError(404, 'No such session')
-  if (on) s.unreadAt = clock.now(); else delete s.unreadAt
+  if (on) s.unreadAt = clock.now(); else { delete s.unreadAt; delete s.wokeAt }
   sessions(ctx).put(s)
   return s
 }
@@ -19,6 +20,7 @@ export function flagUnread(ctx: Ctx, id: string): void {
     const s = saveWith.liveRec?.(ctx, id) ?? sessions(ctx).get(id)
     if (!s) return
     s.unreadAt = clock.now()
+    wake(s) // a snoozed session that finished, failed or asks for the owner is back in the list
     sessions(ctx).put(s)
   } catch { /* unread never breaks a note */ }
 }

@@ -5,6 +5,7 @@ import { ReposSettings } from './ReposSettings'
 import { useCode } from '../coding/hooks'
 import { NotifySettings } from './NotifySettings'
 import { RowLayoutSettings } from './RowLayoutSettings'
+import { ThreadsSettings } from './ThreadsSettings'
 import { WorktreeSettings } from './WorktreeSettings'
 import { OutsideAgents } from './OutsideAgents'
 import { ClaudeSetupCard } from './ClaudeSetupCard'
@@ -32,6 +33,7 @@ export function CodeAppPage({ devMode, summary }: { devMode: boolean; summary: C
       </section>
       <NotifySettings />
       <RowLayoutSettings />
+      <ThreadsSettings />
       <WorktreeSettings />
       <OutsideAgents />
       <ReposSettings />
