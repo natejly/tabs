@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ContextMenu, Tooltip } from '../../ui'
 import { openItem } from '../../lib/stage'
+import { currentSessionId } from '../claude-code/sessions/actions'
+import { showToast } from '../../lib/toast'
 import { pullsApi, pullsLinkApi } from './api'
 import { Badges } from './Badges'
 import type { Row } from './model'
@@ -20,22 +22,29 @@ function Preview({ url }: { url: string }) {
 
 /** A GitHub pull request link in chat: hover card, opens on the Pull requests page (Cmd/Ctrl-click: the browser), and a menu to link it to or unlink it from the open coding session. */
 export function PrLink({ href, children, sessionId, linked, botId }: { href: string; children?: ReactNode; sessionId?: string; linked?: boolean; botId?: string }) {
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; sid?: string } | null>(null)
   const [isLinked, setLinked] = useState(!!linked)
+  // The session to link to: the one the text is in, else the coding session in front (a pull request in a Bot's chat). Whether it is linked already is read when the menu opens.
+  const openMenu = (x: number, y: number) => {
+    const sid = sessionId ?? currentSessionId() ?? undefined
+    setMenu({ x, y, sid })
+    if (sid) void pullsLinkApi.isLinked(sid, href).then(setLinked).catch(() => undefined)
+  }
+  const fail = (what: string) => () => showToast(`Could not ${what} the pull request`)
   const open = () => openItem({ kind: 'pulls', ref: href, botId: botId ?? '', title: href.replace('https://github.com/', '').replace('/pull/', ' #') }, { beside: true })
   return (
     <>
       <Tooltip card side="top" delay={500} label={<Preview url={href} />}>
-        <a className="pr-link" href={href} onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) }}
+        <a className="pr-link" href={href} onContextMenu={(e) => { e.preventDefault(); openMenu(e.clientX, e.clientY) }}
           onClick={(e) => { e.preventDefault(); if (e.metaKey || e.ctrlKey) void window.desktop.openExternal(href).catch(() => {}); else open() }}>{children ?? href}</a>
       </Tooltip>
       {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
         { label: 'Open pull request', icon: 'branch', onSelect: open },
         { label: 'Open in browser', onSelect: () => void window.desktop.openExternal(href).catch(() => {}) },
         { label: 'Copy link', icon: 'copy', onSelect: () => void navigator.clipboard.writeText(href).catch(() => {}) },
-        ...(sessionId ? [isLinked
-          ? { label: 'Unlink from this session', onSelect: () => void pullsLinkApi.unlink(sessionId, href).then(() => setLinked(false)).catch(() => {}) }
-          : { label: 'Link to this session', onSelect: () => void pullsLinkApi.link(sessionId, href).then(() => setLinked(true)).catch(() => {}) }] : []),
+        ...(menu.sid ? [isLinked
+          ? { label: 'Unlink from this session', onSelect: () => void pullsLinkApi.unlink(menu.sid!, href).then(() => setLinked(false)).catch(fail('unlink')) }
+          : { label: 'Link to this session', onSelect: () => void pullsLinkApi.link(menu.sid!, href).then(() => setLinked(true)).catch(fail('link')) }] : []),
       ]} />}
     </>
   )
