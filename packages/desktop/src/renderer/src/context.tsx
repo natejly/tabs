@@ -395,6 +395,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
+  useEffect(() => window.desktop.onQuitHint?.(() => showToast('Hold ⌘Q to quit', { id: 'quit-hint', ms: 1500 })), [])
   useEffect(() => window.desktop.onCodeToast?.((t) => showToast(t.text, { id: `code:${t.target}`, action: { label: 'Open', run: () => navRef.current(t.target) } })), [])
   useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on); if (!on) restoreAfterFullScreen() }), []) // the Bot pill sits by the traffic lights, which native full screen removes
   useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
@@ -525,6 +526,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
       else if (m.channel === 'machine') { setMachines((l) => upsertById(l, m.data, (x) => x.machineId)); void revalidateStartCoding(true) }
+      else if (m.channel === 'codegit') emit('code:git', m.data) // a session's branch state changed on the server: an open Details panel re-reads git
       else if (m.channel === 'notice') showPlan(planNoticeEvent(m.data, onScreen(m.data.agentId)), m.data.agentId)
       else if (m.channel === 'settings') { prefetchStartCoding(); if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
     },

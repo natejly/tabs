@@ -6,6 +6,9 @@ import { PlainMarkdown } from '../claude-code/tab/PlainMarkdown'
 import { Badges } from './Badges'
 import { pullsApi, type ActBody, type Detail, type Method, type PullsConfig, type TimelineItem } from './api'
 import { mergeRisk } from './model'
+import { PrCheckoutDialog, HandoffMenu } from './PrCheckout'
+import { PrFiles, headMoved, prRef, quickApprove } from './PrReview'
+import { fixChecks, resolveConflicts } from './handoff'
 
 const METHODS: { value: Method; label: string }[] = [{ value: 'squash', label: 'Squash and merge' }, { value: 'merge', label: 'Create a merge commit' }, { value: 'rebase', label: 'Rebase and merge' }]
 const EMOJI: Record<string, string> = { THUMBS_UP: '+1', THUMBS_DOWN: '-1', LAUGH: 'laugh', HOORAY: 'hooray', CONFUSED: 'confused', HEART: 'heart', ROCKET: 'rocket', EYES: 'eyes' }
@@ -37,7 +40,7 @@ function Reactions({ id, groups, onReact }: { id: string; groups: TimelineItem['
   )
 }
 
-function Item({ it, onReact, onEdit }: { it: TimelineItem; onReact(id: string, content: string, on: boolean): void; onEdit(it: TimelineItem): void }) {
+function Item({ it, pr, onReact, onEdit }: { it: TimelineItem; pr: ReturnType<typeof prRef>; onReact(id: string, content: string, on: boolean): void; onEdit(it: TimelineItem): void }) {
   return (
     <div className="pr-item" data-dim={it.dismissed || it.minimized || undefined}>
       <div className="pr-item-head">
@@ -45,6 +48,7 @@ function Item({ it, onReact, onEdit }: { it: TimelineItem; onReact(id: string, c
         {it.bot && <span className="pr-badge">bot</span>}{it.minimized && <span className="pr-badge">resolved</span>}{it.dismissed && <span className="pr-badge" data-tone="warn">dismissed</span>}
         {it.stale && <span className="pr-badge" data-tone="warn">before the latest commits</span>}
         {it.kind === 'comment' && it.id && <Button size="sm" variant="ghost" onClick={() => onEdit(it)}>Edit</Button>}
+        {it.kind !== 'commit' && it.text && <HandoffMenu pr={pr} items={[{ who: it.who, body: it.text }]} />}
         {it.url && <a className="pr-meta pr-link" href={it.url} target="_blank" rel="noreferrer">Open on GitHub</a>}
       </div>
       {it.text && <PlainMarkdown text={it.text} />}
@@ -60,7 +64,7 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
   const [method, setMethod] = useState<Method>('squash')
   const [delBranch, setDelBranch] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [tab, setTab] = useState<'summary' | 'timeline'>('summary')
+  const [tab, setTab] = useState<'summary' | 'files' | 'timeline'>('summary')
   const [newest, setNewest] = useState(true)
   const [showBots, setShowBots] = useState(true)
   const [showResolved, setShowResolved] = useState(false)
@@ -69,6 +73,8 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
   const [preview, setPreview] = useState(false)
   const [comment, setComment] = useState<'close' | 'reopen' | null>(null)
   const [editComment, setEditComment] = useState<{ it: TimelineItem; text: string } | null>(null)
+  const [checkout, setCheckout] = useState(false)
+  const [hand, setHand] = useState('')
   const [opts, setOpts] = useState<{ labels: { name: string }[]; people: string[]; teams: string[] } | null>(null)
   const load = useCallback(() => pullsApi.view(url).then(setD).catch((e) => toast(errText(e))), [url, toast])
   useEffect(() => { void load(); void pullsApi.config().then((c) => setCfg({ ...c.config, repoMethods: { ...c.config.repoMethods, ...(c.projectMethods ?? {}) } })) // a project's own method wins over a repository's.catch(() => {}) }, [load])
@@ -88,6 +94,7 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
   }, [d, toast])
 
   const run = async (b: ActBody, ask?: string, danger = false) => {
+    if ((b.action === 'merge' || b.action === 'auto-merge') && (await headMoved(url, toast))) return
     if (ask && !(await askConfirm({ title: ask, confirmLabel: 'Yes', danger }))) return
     setBusy(true)
     try { await pullsApi.act(url, b); await load() } catch (e) { toast(errText(e)) } finally { setBusy(false) }
@@ -132,9 +139,13 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
           <textarea className="input" aria-label="Comment" rows={8} value={editComment.text} onChange={(e) => setEditComment({ ...editComment, text: e.target.value })} />
         </Dialog>
       )}
+      {checkout && <PrCheckoutDialog input={d.url} onClose={() => setCheckout(false)} />}
+      {hand && <PrCheckoutDialog input={d.url} draft={hand} onClose={() => setHand('')} />}
       <div className="pr-bar">
         <Button size="sm" variant="secondary" onClick={back}>Back</Button>
         <strong>{d.title} #{d.number}</strong><Badges r={d} />
+        {open && !d.host && <Button size="sm" variant="secondary" disabled={busy} onClick={() => { void quickApprove(d, toast).then((ok) => ok && load()) }}>Approve</Button>}
+        <Button size="sm" variant="secondary" onClick={() => setCheckout(true)}>Check out</Button>
         <MenuTrigger label="More actions" items={menu}>{(p) => <Button size="sm" variant="secondary" {...p}>More</Button>}</MenuTrigger>
       </div>
       <div className="pr-meta">{d.repo}: {d.head} into {d.base} by {d.author}{d.autoMerge ? ' - auto-merge is on' : ''}{d.mergeState && d.mergeState !== 'clean' ? ` - ${d.mergeState}` : ''}</div>
@@ -152,9 +163,9 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
         </div>
       )}
       {d.state === 'closed' && <div className="pr-bar"><Button size="sm" variant="secondary" disabled={busy} onClick={() => setComment('reopen')}>Reopen</Button></div>}
-      <SegmentedControl label="View" value={tab} options={[{ value: 'summary', label: 'Summary' }, { value: 'timeline', label: 'Timeline' }]} onChange={setTab} />
+      <SegmentedControl label="View" value={tab} options={[{ value: 'summary', label: 'Summary' }, { value: 'files', label: 'Files changed' }, { value: 'timeline', label: 'Timeline' }]} onChange={setTab} />
       <div className="pr-body">
-        {tab === 'summary' ? (
+        {tab === 'files' ? <PrFiles d={d} toast={toast} onSubmitted={() => void load()} /> : tab === 'summary' ? (
           <>
             {editing ? (
               <div className="pr-edit">
@@ -181,6 +192,12 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
                 {(p) => <Button size="sm" variant="secondary" {...p}>{d.checks === 'none' ? 'No checks' : `${checks.filter((c) => /success|neutral|skipped/.test(c.state)).length} of ${checks.length} passed`}</Button>}
               </PopoverTrigger>
             </div>
+            <div className="pr-bar">
+              <HandoffMenu pr={prRef(d)} items={[]} label="Ask an agent" extra={[
+                ...(checks.some((c) => /fail|error|timed|cancel/.test(c.state)) ? [{ label: 'Fix failing checks', onSelect: () => setHand(fixChecks(prRef(d), checks.filter((c) => /fail|error|timed|cancel/.test(c.state)))) }] : []),
+                ...(d.mergeable === 'conflicting' || d.mergeState === 'dirty' ? [{ label: 'Resolve conflicts', onSelect: () => setHand(resolveConflicts(prRef(d))) }] : []),
+              ]} />
+            </div>
             <div className="pr-bd" aria-label="Change breakdown">
               {(['code', 'tests', 'mocks', 'generated', 'docs'] as const).map((k) => <div key={k}><b>{d.breakdown[k]}</b><span className="pr-meta">{k} lines</span></div>)}
             </div>
@@ -191,12 +208,12 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
               <Switch label="Dismissed" showLabel checked={showDismissed} onChange={setShowDismissed} />
               <Select label="Order" value={newest ? 'new' : 'old'} options={[{ value: 'new', label: 'Newest first' }, { value: 'old', label: 'Oldest first' }]} onChange={(v) => setNewest(v === 'new')} />
             </div>
-            <div className="pr-tl">{items.filter((t) => t.kind !== 'commit').map((it, i) => <Item key={i} it={it} onReact={react} onEdit={(x) => setEditComment({ it: x, text: x.text })} />)}</div>
+            <div className="pr-tl">{items.filter((t) => t.kind !== 'commit').map((it, i) => <Item key={i} pr={prRef(d)} it={it} onReact={react} onEdit={(x) => setEditComment({ it: x, text: x.text })} />)}</div>
           </>
         ) : (
           <>
             <div className="pr-bar"><Select label="Order" value={newest ? 'new' : 'old'} options={[{ value: 'new', label: 'Newest first' }, { value: 'old', label: 'Oldest first' }]} onChange={(v) => setNewest(v === 'new')} /></div>
-            <div className="pr-tl">{items.map((it, i) => <Item key={i} it={it} onReact={react} onEdit={(x) => setEditComment({ it: x, text: x.text })} />)}</div>
+            <div className="pr-tl">{items.map((it, i) => <Item key={i} pr={prRef(d)} it={it} onReact={react} onEdit={(x) => setEditComment({ it: x, text: x.text })} />)}</div>
           </>
         )}
       </div>

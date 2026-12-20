@@ -17,13 +17,14 @@ const MODES = [
   { value: 'folder', label: 'One folder for every repo' },
   { value: 'perRepo', label: 'A folder per repo' },
 ]
+const FETCH = [{ value: '1', label: 'Every minute' }, { value: '5', label: 'Every 5 minutes (default)' }, { value: '15', label: 'Every 15 minutes' }, { value: '30', label: 'Every 30 minutes' }, { value: '60', label: 'Every hour' }, { value: '0', label: 'Never' }]
 const STYLES = [
   { value: 'repo', label: "Follow the repository's recent commits (default)" },
   { value: 'conventional', label: 'Conventional Commits' },
 ]
 const NAMING = [{ value: 'prefix', label: 'Fixed prefix (default)' }, { value: 'semantic', label: 'Semantic (feat/, fix/, ...)' }, { value: 'custom', label: 'Custom instructions' }]
 const SUBMODULES = [{ value: 'recursive', label: 'Initialise recursively (default)' }, { value: 'top', label: 'Top level only' }, { value: 'skip', label: 'Skip' }]
-const WORKTREE_KEYS = ['branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'commitStyle', 'commitNotes', 'workspace', 'followPrTemplate', 'writerModel', 'removeAgentCredits', 'worktreeSubmodules', 'branchNaming', 'branchNamingNotes'] as const
+const WORKTREE_KEYS = ['branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes', 'workspace', 'followPrTemplate', 'writerModel', 'removeAgentCredits', 'worktreeSubmodules', 'branchNaming', 'branchNamingNotes'] as const
 
 /** Carry the latest worktree settings into a whole-config save made from an older draft (ReposSettings), so it cannot undo them. */
 export function keepWorktree(draft: CodeConfig, cur: CodeConfig): CodeConfig {
@@ -85,6 +86,9 @@ export function WorktreeSettings() {
       <SettingRow setting="coding.auto-pull" label="Keep checkouts up to date" desc="Fast-forward a session's branch to origin when it is behind, but only when the checkout is clean, idle and has no commits of its own. Off by default.">
         <Switch checked={config.autoPull === true} label="Keep checkouts up to date" onChange={(v) => void save((c) => ({ ...c, autoPull: v }))} />
       </SettingRow>
+      <SettingRow setting="coding.fetch-interval" label="Fetch from origin" desc="How often Tabs fetches each open session's branch in the background, so the Pull button and the behind count stay current. Fetching only reads; nothing in the checkout changes unless Keep checkouts up to date is on.">
+        <Select label="Fetch from origin" value={String(config.fetchMinutes ?? 5)} options={FETCH} onChange={(v) => void save((c) => ({ ...c, fetchMinutes: Number(v) as CodeConfig['fetchMinutes'] }))} />
+      </SettingRow>
       <SettingRow setting="coding.commit-style" label="Commit and PR wording" desc="How the Commit dialog words the commit message and the pull request title and description it writes.">
         <div className="stack gap-2">
           <Select label="Commit and PR wording" value={config.commitStyle ?? 'repo'} options={STYLES} onChange={(v) => void save((c) => ({ ...c, commitStyle: v as CodeConfig['commitStyle'] }))} />
@@ -110,6 +114,7 @@ export function WorktreeSettings() {
         <Switch checked={config.removeAgentCredits === true} label="Remove agent credits when merging" onChange={(v) => void save((c) => ({ ...c, removeAgentCredits: v }))} />
       </SettingRow>
       <GlobalSetup />
+      <DiffSettings />
       {err && <Banner kind="error">{err}</Banner>}
     </section>
   )
@@ -129,6 +134,40 @@ function GlobalSetup() {
       <SettingRow setting="coding.global-setup" label="Use my global Claude Code setup" desc="Off: coding sessions use only the project's own Claude Code setup (project MCP servers are not loaded either). On: they also load your user-level settings, MCP servers, plugins and CLAUDE.md, and re-apply your user-level permission rules and hooks. Your Claude login works either way.">
         <Switch checked={on} label="Use my global Claude Code setup" onChange={(v) => void set(v)} />
       </SettingRow>
+      {err && <Banner kind="error">{err}</Banner>}
+    </>
+  )
+}
+
+const CTX_OPTIONS = ['3', '10', '25', '100'].map((v) => ({ value: v, label: `${v} lines` }))
+const DIFF_TOGGLES = [
+  ['coding.diff-wrap', 'diffWrap', 'Wrap long lines in diffs', 'Off: a long line scrolls sideways.'],
+  ['coding.diff-whitespace', 'diffIgnoreWs', 'Hide whitespace changes in diffs', 'On: a re-indented line is left out of the diff.'],
+  ['coding.diff-hide-tests', 'diffHideTests', 'Hide test files in diffs', 'On: test files are folded into a "hidden" line (the Diff view can show them again).'],
+  ['coding.diff-colorblind', 'diffColorblind', 'Colour-blind colours in diffs', 'Blue and orange instead of green and red.'],
+] as const
+/** What the Diff view starts with. The view keeps its own toolbar choices in this browser, and those win once made. Stored as the plugin's diff* settings. */
+function DiffSettings() {
+  const [vals, setVals] = useState<Record<string, unknown>>({})
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { void api.settings().then((s) => setVals(s.plugins?.['claude-code'] ?? {})).catch(() => {}) }, [])
+  const set = async (key: string, v: unknown) => {
+    setErr(null)
+    try { const s = await api.patchSettings(schemaPatch('claude-code', key, v)); setVals(s.plugins?.['claude-code'] ?? {}) } catch (e) { setErr(errText(e)) }
+  }
+  return (
+    <>
+      <SettingRow setting="coding.diff-layout" label="Diff layout" desc="Stacked is one column; Split shows old and new side by side when the pane is wide enough.">
+        <Select label="Diff layout" value={vals.diffLayout === 'split' ? 'split' : 'stacked'} options={[{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split' }]} onChange={(v) => void set('diffLayout', v)} />
+      </SettingRow>
+      <SettingRow setting="coding.diff-context" label="Lines around each change" desc="Unchanged lines shown above and below a change.">
+        <Select label="Lines around each change" value={typeof vals.diffContext === 'string' ? vals.diffContext : '3'} options={CTX_OPTIONS} onChange={(v) => void set('diffContext', v)} />
+      </SettingRow>
+      {DIFF_TOGGLES.map(([id, key, label, desc]) => (
+        <SettingRow key={id} setting={id} label={label} desc={desc}>
+          <Switch checked={vals[key] === true} label={label} onChange={(v) => void set(key, v)} />
+        </SettingRow>
+      ))}
       {err && <Banner kind="error">{err}</Banner>}
     </>
   )

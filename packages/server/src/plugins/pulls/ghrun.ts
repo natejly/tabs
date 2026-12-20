@@ -25,8 +25,16 @@ export const Q = {
   dequeue: 'mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}',
   react: 'mutation($id:ID!,$c:ReactionContent!){addReaction(input:{subjectId:$id,content:$c}){reaction{content}}}',
   unreact: 'mutation($id:ID!,$c:ReactionContent!){removeReaction(input:{subjectId:$id,content:$c}){reaction{content}}}',
+  resolve: 'mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{id}}}',
+  unresolve: 'mutation($id:ID!){unresolveReviewThread(input:{threadId:$id}){thread{id}}}',
+  reply: 'mutation($id:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){comment{id}}}',
+  editReview: 'mutation($id:ID!,$body:String!){updatePullRequestReviewComment(input:{pullRequestReviewCommentId:$id,body:$body}){pullRequestReviewComment{id}}}',
   editComment: 'mutation($id:ID!,$body:String!){updateIssueComment(input:{id:$id,body:$body}){issueComment{id}}}',
 }
+export const THREADS_Q = LINES(['query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){id headRefOid',
+  'reviewThreads(first:100){nodes{id isResolved isOutdated path line startLine originalLine diffSide viewerCanResolve viewerCanUnresolve',
+  'comments(first:50){nodes{id author{login} body createdAt url viewerCanUpdate pullRequestReview{state}}}}}}}}'])
+export const REVIEW_MUTATION = /^query=mutation\{addPullRequestReview\(input:\{pullRequestId:"[\w=+/-]{1,120}",event:(APPROVE|REQUEST_CHANGES|COMMENT),/
 export const REACTIONS = ['THUMBS_UP', 'THUMBS_DOWN', 'LAUGH', 'HOORAY', 'CONFUSED', 'HEART', 'ROCKET', 'EYES']
 
 const idArg = re(/^id=[\w=+/-]{1,120}$/)
@@ -50,6 +58,13 @@ const SHAPES: Pat[][] = [
   ['api', '-X', 'POST', re(/^repos\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d{1,15}\/approve$/)],
   gql(Q.revert, idArg), gql(Q.dequeue, idArg),
   ...[Q.react, Q.unreact].map((q) => gql(q, idArg, (a) => REACTIONS.includes(a.replace(/^c=/, '')) && a.startsWith('c='))),
+  ['pr', 'diff', url],
+  ['api', '-H', 'Accept: application/vnd.github.diff', re(/^repos\/[\w.-]+\/[\w.-]+\/commits\/[0-9a-f]{7,64}$/)], // one commit of the pull request
+  ['api', re(/^repos\/[\w.-]+\/[\w.-]+\/pulls\/\d+\/files\?per_page=100&page=\d{1,2}$/)], // the file list, when GitHub refuses the whole diff as too large ['pr', 'view', url, '--json', 'headRefOid'],
+  ['api', 'graphql', '-f', `query=${THREADS_Q}`, '-f', re(/^owner=[\w.-]+$/), '-f', re(/^name=[\w.-]+$/), '-F', re(/^number=\d{1,9}$/)],
+  gql(Q.resolve, idArg), gql(Q.unresolve, idArg),
+  gql(Q.reply, idArg, (a) => a.startsWith('body=') && a.length <= 60_000), gql(Q.editReview, idArg, (a) => a.startsWith('body=') && a.length <= 60_000),
+  ['api', 'graphql', '-f', (a) => REVIEW_MUTATION.test(a) && a.length <= 400_000],
   gql(Q.editComment, idArg, (a) => a.startsWith('body=') && a.length <= 60_000),
 ] as Pat[][]
 export const ghAllowed = (a: string[]): boolean => SHAPES.some((p) => p.length === a.length && p.every((x, i) => (typeof x === 'string' ? x === a[i] : x(a[i]!))))
