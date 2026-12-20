@@ -41,6 +41,7 @@
 		77B616571E55B8AD00BA4A3C /* AttachmentPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB10E5A22DC11807E0C552AE /* AttachmentPreview.swift */; };
 		822457FE505D68A882275C8A /* IconPaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3218568D455F9A11E98FC53 /* IconPaths.swift */; };
 		848302515EE8838796101137 /* ThumbnailCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = E03E5136564FA6FE3E54183F /* ThumbnailCache.swift */; };
+		84ACE416BBF2B7AE9BA29172 /* CrashReports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E471011E9CB75D7A4E094EE /* CrashReports.swift */; };
 		85D9818462FBC9ED8B21A069 /* EntryRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09A335D0FA733EB7E1E93E7 /* EntryRow.swift */; };
 		8C07E1D845B6556CA0C42638 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01251DA2E716F8C738B963D5 /* SidebarView.swift */; };
 		92E06215BE0A3AB5174003A7 /* CodeReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E136A7685AAD7CA92F839D8 /* CodeReviewView.swift */; };
@@ -113,6 +114,7 @@
 		26BA80FB3F79827760CE1259 /* SVGPath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SVGPath.swift; sourceTree = "<group>"; };
 		2B9B04CD9017E74CB707F7A3 /* HomeWidgetsSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgetsSync.swift; sourceTree = "<group>"; };
 		2DB639978AEACBD036FA771B /* Shared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared.swift; sourceTree = "<group>"; };
+		2E471011E9CB75D7A4E094EE /* CrashReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReports.swift; sourceTree = "<group>"; };
 		3328527A94D2D7E37D9124A1 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		343097A9D6E95CA9EE74ECCC /* BoathouseWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoathouseWidgets.swift; sourceTree = "<group>"; };
 		389D44327E41E6D4EF5A3E37 /* BoathouseKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = BoathouseKit; path = BoathouseKit; sourceTree = SOURCE_ROOT; };
@@ -352,6 +354,7 @@
 			children = (
 				93F7D037D23CA81CE28BD142 /* AppState.swift */,
 				6EA841B151029260F95F8E3E /* BoathouseApp.swift */,
+				2E471011E9CB75D7A4E094EE /* CrashReports.swift */,
 				E6347A8DBDDA1BF1FDA2B964 /* Fixtures.swift */,
 				2B9B04CD9017E74CB707F7A3 /* HomeWidgetsSync.swift */,
 				3328527A94D2D7E37D9124A1 /* Keychain.swift */,
@@ -567,6 +570,7 @@
 				1CFBAD1D4EC4E332334D919D /* CodeRowView.swift in Sources */,
 				1E68CF3B3074FE40023CBC51 /* ComposerView.swift in Sources */,
 				D2DF046A51A6E99B95100D18 /* ContextView.swift in Sources */,
+				84ACE416BBF2B7AE9BA29172 /* CrashReports.swift in Sources */,
 				712038B9D96E9EAF8ACAF56E /* CrewDetailsView.swift in Sources */,
 				2E177B12F272900EEB9C6467 /* CrewView.swift in Sources */,
 				D4969F66CF2723BA21104F5B /* DevicesView.swift in Sources */,

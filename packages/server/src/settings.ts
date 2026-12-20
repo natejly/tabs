@@ -41,6 +41,10 @@ const customTheme = z.object({
   t: z.record(z.string(), hexColor),
   from: z.string().max(48).optional(),
   css: z.string().max(100_000).optional(),
+  source: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('openvsx'), ext: z.string().max(170), version: z.string().max(40), url: httpUrl, variant: z.string().max(80) }).strict(),
+    z.object({ kind: z.literal('env'), id: z.string().max(48), at: z.number().finite(), image: z.boolean().optional() }).strict(),
+  ]).optional(),
 }).strict()
 const customProvider = z.object({
   id: z.string().regex(CUSTOM_ID_RE, 'lowercase letters, digits and dashes, 2-31 characters').refine((i) => !(PROVIDER_IDS as string[]).includes(i) && !isCliChat(i) && i !== 'custom', 'collides with a built-in provider'),
@@ -117,6 +121,9 @@ const patchSchema = z
     talkSilenceMs: z.number().int().min(TALK_SILENCE_MIN).max(TALK_SILENCE_MAX),
     talkWake: z.boolean(),
     keepAwake: z.boolean(),
+    updateChannel: z.enum(['stable', 'nightly']),
+    providerUpdateChecks: z.boolean(),
+    autoUpdateProviders: z.boolean(),
     warnBeforeQuit: z.boolean(),
     powerProfile: z.enum(['balanced', 'performance', 'battery']),
     pauseWhenLocked: z.boolean(),
@@ -129,6 +136,8 @@ const patchSchema = z
     autoFloatPreview: z.boolean(),
     showBookmarksBar: z.boolean(),
     browserZoom: z.number().int().min(25).max(500),
+    browserRecordingFps: z.union([z.literal(30), z.literal(60)]),
+    browserRecordingOverlays: z.boolean(),
     browserDevice: z.string().min(1).max(60),
     browserAppearance: z.enum(['system', 'light', 'dark']),
     browserArtifactsAfterDays: z.number().int().min(1).max(365),
@@ -201,6 +210,7 @@ const patchSchema = z
     plugins: z.record(z.string().max(100), z.record(z.string().max(100), z.unknown())), // shape only; put() validates against the registered schemas
     usageConfig,
     healthDigest: z.object({ enabled: z.boolean(), threshold: z.number().int().min(1).max(100) }).partial().strict(),
+    telemetry: z.object(Object.fromEntries(['tracesUrl', 'metricsUrl', 'logsUrl'].map((k) => [k, z.union([z.literal(''), z.string().max(500).url().regex(/^https?:\/\//)])]))).partial().strict(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
     loop: z
@@ -396,6 +406,9 @@ export class SettingsStore {
       talkSilenceMs: typeof s.talkSilenceMs === 'number' && Number.isInteger(s.talkSilenceMs) && s.talkSilenceMs >= TALK_SILENCE_MIN && s.talkSilenceMs <= TALK_SILENCE_MAX ? s.talkSilenceMs : DEFAULT_SETTINGS.talkSilenceMs,
       talkWake: s.talkWake === true,
       keepAwake: s.keepAwake !== false,
+      updateChannel: s.updateChannel === 'nightly' ? 'nightly' : 'stable',
+      providerUpdateChecks: s.providerUpdateChecks !== false,
+      autoUpdateProviders: s.autoUpdateProviders === true,
       warnBeforeQuit: s.warnBeforeQuit !== false,
       powerProfile: s.powerProfile === 'battery' || s.powerProfile === 'performance' ? s.powerProfile : 'balanced',
       pauseWhenLocked: s.pauseWhenLocked !== false,
@@ -410,6 +423,8 @@ export class SettingsStore {
       showFullUrls: s.showFullUrls === true,
       autoFloatPreview: s.autoFloatPreview === true,
       showBookmarksBar: s.showBookmarksBar === true,
+      browserRecordingFps: s.browserRecordingFps === 60 ? 60 : 30,
+      browserRecordingOverlays: s.browserRecordingOverlays === true,
       openLinksIn: s.openLinksIn === 'system' ? 'system' : 'tab',
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) !== false, // one `showToolCalls` switch used to cover both surfaces
@@ -420,6 +435,7 @@ export class SettingsStore {
       planOnly: s.planOnly === true,
       rerank: s.rerank === true,
       healthDigest: { ...DEFAULT_SETTINGS.healthDigest, ...s.healthDigest },
+      telemetry: { ...DEFAULT_SETTINGS.telemetry, ...s.telemetry },
       usageConfig: { ...DEFAULT_USAGE_CONFIG, ...s.usageConfig },
       customProviders: s.customProviders ?? [],
       customThemes: s.customThemes ?? [],
@@ -515,6 +531,7 @@ export class SettingsStore {
       planOnly: p.planOnly ?? cur.planOnly,
       rerank: p.rerank ?? cur.rerank,
       healthDigest: { ...cur.healthDigest, ...p.healthDigest },
+      telemetry: { ...cur.telemetry, ...p.telemetry },
       usageConfig: { ...cur.usageConfig, ...p.usageConfig }, // each of the four members is written whole
       customProviders: p.customProviders ?? cur.customProviders,
       customThemes: p.customThemes ?? cur.customThemes, // whole list, like customProviders

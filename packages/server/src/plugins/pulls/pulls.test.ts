@@ -37,3 +37,19 @@ test('glabRow maps a merge request and rejects odd addresses', () => {
   assert.deepEqual([r.repo, r.checks, r.draft, r.host, r.state], ['g/p', 'failed', true, 'gitlab', 'open'])
   assert.equal(glabRow({ iid: 4, web_url: 'http://evil/x/-/merge_requests/4' }), undefined)
 })
+
+import { artifactsOf } from './pulls.js'
+test('artifacts: markdown notes inline, html pages by flag and on request, over-size html dropped', () => {
+  const rows = [{ number: 1, name: 'Notes', type: 'generic', body: '# hi', updated_by_actor: { login: 'bot' }, commit_oid: 'abc1234' }, { number: 2, name: 'Page', type: 'embedded_html', body: '<b>x</b>', updated_at: 'T' }, { number: 3, name: 'Big', type: 'embedded_html', body: 'x'.repeat(2 * 1024 * 1024 + 1) }]
+  const a = artifactsOf(rows)
+  assert.deepEqual(a.items.map((i) => [i.markdown, i.htmlUpdatedAt]), [['# hi', undefined], [null, 'T'], [null, undefined]])
+  assert.equal(a.items[0]!.author, 'bot'); assert.equal(a.html, undefined)
+  assert.equal(artifactsOf(rows, 2).html, '<b>x</b>'); assert.equal(artifactsOf(rows, 3).html, undefined)
+  assert.ok(ghAllowed(['api', 'repos/a/b/pulls/7/artifacts?per_page=5&page=1&commit_oid=abc1234'])); assert.ok(!ghAllowed(['api', 'repos/a/b/pulls/7/artifacts?per_page=500&page=1']))
+})
+test('merge with cleaned message pins the head and the call is allowed', () => {
+  const c = actionCalls({ url, action: 'merge', deleteBranch: true }, 'squash', 'cleaned', 'abc1234')[0]!
+  assert.ok(c.includes('--match-head-commit') && ghAllowed(c), c.join(' '))
+  assert.ok(ghAllowed(actionCalls({ url, action: 'auto-merge' }, 'merge', 'cleaned', 'abc1234')[0]!))
+  assert.deepEqual(actionCalls({ url, action: 'merge' }, 'squash', 'cleaned')[0], ['pr', 'merge', url, '--squash']) // no head, no custom message
+})
