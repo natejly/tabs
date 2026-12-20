@@ -16,6 +16,8 @@ export const state = {
   approvals: new Set<string>(), // pending approvalIds
   /** agentId → the turn in progress (tool name and step only). */
   runs: new Map<string, RunTrack>(),
+  /** Ids of coding sessions and workers mid-turn (the `task` stream), for the keep-awake hold. */
+  busyTasks: new Set<string>(),
   /** SSE connected. */
   live: false,
   /** Bot whose chat the renderer is showing, or null (other view / hidden). */
