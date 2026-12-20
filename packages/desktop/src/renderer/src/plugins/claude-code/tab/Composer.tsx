@@ -1,4 +1,4 @@
-import { engineLabel, codeCommands, filterCommands, type CodeMentionModel, type CodeMentionPr, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { engineLabel, codeCommands, filterCommands, type CodeMentionModel, type CodeMentionPr, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
@@ -10,6 +10,7 @@ import { codeModeEntries, MODE_LABEL, modeOf, modePatch, updateAgentOptimistic, 
 import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
 import { Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { ComposerShell } from '../../../components/ComposerShell'
+import { usePastedSecrets } from '../../../components/usePastedSecrets'
 import { ContextDial } from './ContextDial'
 import { ModelChip } from './ModelChip'
 import { CcChip } from './CcChip'
@@ -26,16 +27,14 @@ import { DeleteScratchDialog, TurnIntoProjectDialog } from './ScratchActions'
 import { limitUntil } from '../status'
 import { enforcesAsk } from './model'
 import { useEngineCommands } from './useCommands'
+import { useComposerStash } from '../../../components/ComposerStash'
+import { compactChipShows, compactLabel } from './compactChip'
 
 /** Permission chip: the session's own mode when the owner started it with one (then Skip permissions is offered too), else the owning Bot's three steps (the gate reads the Bot's autonomy). An engine that cannot enforce Ask shows who decides instead. `open` is held by the composer so `/mode` can open it. */
 function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; setOpen(v: boolean): void }) {
   const { agents, settings, refreshAgents, patchAgent } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const btn = useRef<HTMLButtonElement>(null)
-  const [mods, setMods] = useState<CodeMentionModel[]>([]) // the @ list's third group: models, to steer delegation
-  const [pickedModels, setPickedModels] = useState<string[]>([])
-  const [prs, setPrs] = useState<CodeMentionPr[] | null>(null) // the # list
-  const [pickedPrs, setPickedPrs] = useState<number[]>([])
   const [picked, setPicked] = useState<CodeMode | undefined>() // the answer to our own change, until the session read catches up
   useEffect(() => setPicked(undefined), [s.startMode])
   if (!enforcesAsk(s)) return <Tip label="This agent decides what to ask. Tabs cannot make it ask first."><Button variant="ghost" size="sm" className="ct-perm cshell-txt cshell-perm" aria-label="Agent decides what to ask">Agent decides</Button></Tip>
@@ -85,10 +84,21 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   useEffect(() => on('code-insert', (d) => { const r = d as { sessionId: string; text: string }; if (r.sessionId !== s.id) return; setText((t) => (t ? `${t}\n\n${r.text}` : r.text)); area.current?.focus() }), [s.id]) // a pick on a file page of this session: its file, selector and element (WebTab)
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
   const limit = !!limitUntil(s)
+  // Compact before send (T3): a long Claude session whose prompt cache has lapsed offers /compact first; the chip is a switch for the next send.
+  const idleSince = useRef(Date.now())
+  const [now, setNow] = useState(Date.now())
+  const [compactFirst, setCompactFirst] = useState(false)
+  useEffect(() => { if (running) idleSince.current = Date.now() }, [running])
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t) }, [])
+  const compactChip = compactChipShows({ claude: isClaude(s), running: !!running, tokens: s.context?.tokens ?? 0, idleMs: now - idleSince.current, sleeping: !!s.sleepingAt })
   const mac = /Mac/.test(navigator.platform)
   const unresponsive = running && /^Not responding/.test(s.step ?? '')
   const [caret, setCaret] = useState(0)
   const [refs, setRefs] = useState<string[]>([])
+  const [mods, setMods] = useState<CodeMentionModel[]>([]) // the @ list's third group: models, to steer delegation
+  const [pickedModels, setPickedModels] = useState<string[]>([])
+  const [prs, setPrs] = useState<CodeMentionPr[] | null>(null) // the # list
+  const [pickedPrs, setPickedPrs] = useState<number[]>([])
   const [files, setFiles] = useState<string[] | null>(null)
   const [pick, setPick] = useState(0)
   const [hush, setHush] = useState(false)
@@ -102,6 +112,8 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const [picked, setPicked] = useState<{ id: string; token: string }[]>([])
   const [scratchDlg, setScratchDlg] = useState<{ kind: 'project'; name?: string } | { kind: 'discard' } | null>(null) // /project and /discard, scratch sessions only
   const att = useAttach(s)
+  const pasteInline = useRef(false) // ⌘/Ctrl+Shift+V pastes without the key check
+  const pasted = usePastedSecrets({ enabled: useApp().settings.secretPasteGuard !== false, addToText: (t) => setText((x) => (x && !/\s$/.test(x) ? `${x} ${t}` : x + t)), onError: (m) => att.setNotice(m) })
   const reviews = useReviews(s.id) // quoted lines and comments from the diff, files and transcript
   const area = useRef<HTMLTextAreaElement>(null)
   const pickFile = useRef<HTMLInputElement>(null)
@@ -187,6 +199,8 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues
     const t = text.trim()
     if ((!t && !att.ids.length && !reviews.length) || att.busy) return
+    if (pasted.pending) { att.setNotice('Secure or remove the pasted keys first'); return }
+    if (bashCommand(t, s) === null && pasted.vet(t, () => void go(steer0))) return
     const bash = bashCommand(t, s)
     if (bash !== null) { // bash mode: runs now in the session's folder; Claude Code sees it with the next message
       if (gitBusy) return
@@ -198,6 +212,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     if (g && onGoal) { if (goalBusy.current) return; setText(''); if (!(await sendGoal(g.text))) setText((cur) => cur || t); return }
     const cmd = resolveCommand(t, all)
     if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { setText(''); setRefs([]) } return }
+    if (compactChip && compactFirst) { if (!(await onSend('/compact', false))) return; setCompactFirst(false) } // Compact and send: the summary first, the message queues behind it
     const msg = withReviews(t, reviews), sentReviews = reviews.length
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
     const others = keptSessions(t, picked)
@@ -209,6 +224,19 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.setNotice(null); if (sentReviews) removeReview(s.id)
     if (!(await onSend(msg, steer, extras))) { for (const { id: _id, ...r } of reviews) addReview(s.id, r); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } // the words stay in the transcript as a failed send with Retry
   }
+  const stash = useComposerStash({
+    mac,
+    snapshot: () => { const docs = att.items.flatMap((x) => (x.ref ? [x.ref] : [])); return text.trim() || docs.length ? { text, docs, meta: { refs, picked, pickedModels, pickedPrs } } : null },
+    apply: (d, expired) => {
+      const m = (d.meta ?? {}) as { refs?: string[]; picked?: typeof picked; pickedModels?: string[]; pickedPrs?: number[] }
+      setText((t) => (t.trim() && d.text ? `${t}\n\n${d.text}` : t || d.text))
+      setRefs((c) => [...new Set([...c, ...(m.refs ?? [])])]); setPicked((c) => [...c, ...(m.picked ?? [])]); setPickedModels((c) => [...c, ...(m.pickedModels ?? [])]); setPickedPrs((c) => [...c, ...(m.pickedPrs ?? [])])
+      att.restore((d.docs ?? []) as CodeAttachmentRef[])
+      if (expired) att.setNotice(`${expired} stashed file${expired === 1 ? '' : 's'} expired after 24 hours: attach again.`)
+      area.current?.focus()
+    },
+    clear: () => { setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.clear(); att.setNotice(null) },
+  })
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const ctx = { session: s }
   const showStop = running && (unresponsive || (!text.trim() && !att.ids.length && !reviews.length)) // Codex-style: Stop takes the send button's place until something is typed (Enter still sends)
@@ -220,6 +248,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       {open && <Picker rows={rows} active={pick} onPick={choose} label={hash ? 'Pull requests' : at ? 'Files, sessions and models' : 'Commands'} testid={at || hash ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}
+      {pasted.chips}
       <AttachStrip items={att.items} onRemove={att.remove} />
       {reviews.length > 0 && <ul className="ct-att" aria-label="Review comments" data-testid="ct-reviews">
         {reviews.map((r) => <li key={r.id} className="ct-att-chip rc-chip" title={r.comment ? `${r.comment}\n\n${r.excerpt}` : r.excerpt}><span className="ct-att-name truncate"><span className="rc-ref">{refOf(r)}</span>{r.comment ? `: ${r.comment}` : ''}</span><Button size="sm" variant="ghost" icon="x" className="ct-att-x" aria-label={`Remove ${refOf(r)}`} onClick={() => removeReview(s.id, r.id)} /></li>)}
@@ -230,13 +259,15 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       left={<>
         <Tip label={s.live ? 'Attach a picture, PDF or text file' : 'This session has closed. Send a message to wake it, then attach.'}><Button ref={plusBtn} size="sm" variant="ghost" icon="plus" className="cshell-icon" aria-label="Attach files" aria-haspopup={extra.length ? 'menu' : undefined} aria-expanded={extra.length ? plusOpen : undefined} disabled={!s.live} onClick={() => (extra.length ? setPlusOpen((o) => !o) : pickFile.current?.click())} /></Tip>
         {plusOpen && <Menu anchor={plusBtn} side="top" align="start" label="Add" items={[{ label: 'Attach files…', icon: 'attach', onSelect: () => pickFile.current?.click() }, ...extra.map((a): MenuEntry => ({ label: a.label, onSelect: () => void a.run(ctx) }))]} onClose={() => setPlusOpen(false)} />}
+        {stash.button}
         <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />
+        {compactChip && <Tip label="The prompt cache has lapsed, so this send re-reads the whole conversation. Compact first to shrink it."><Button size="sm" variant={compactFirst ? 'secondary' : 'ghost'} className="ct-chip" aria-pressed={compactFirst} data-testid="ct-compact" onClick={() => setCompactFirst((v) => !v)}>{compactLabel(s.context?.tokens ?? 0)}</Button></Tip>}
         {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
         {s.scratch && <span className="ct-chip" title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder</span>}
       </>}
       right={<><ContextDial context={s.context} /><ModelChip s={s} /></>}
       send={<>
-        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length && !reviews.length) || att.busy} onClick={() => void go(false)} />}
+        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : compactChip && compactFirst ? 'Compact, then send' : undefined} disabled={(!text.trim() && !att.ids.length && !reviews.length) || att.busy} onClick={() => void go(false)} />}
       </>}
     >
       <textarea
@@ -244,8 +275,10 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
         placeholder={limit ? 'Queue a message for when the limit lifts' : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-        onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
+        onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } else pasted.paste(e, pasteInline.current) }}
         onKeyDown={(e) => {
+          if (stash.onKeyDown(e)) return
+          pasteInline.current = (e.key === 'v' || e.key === 'V') && e.shiftKey && (mac ? e.metaKey : e.ctrlKey)
           if (open && rows.length) {
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length); return }
             if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); choose(pick); return }

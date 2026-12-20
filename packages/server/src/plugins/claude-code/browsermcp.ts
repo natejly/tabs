@@ -86,7 +86,7 @@ const DESCRIPTION = "A browser tab of your own inside the owner's Tabs app: the 
 
 /** Sessions of a live host: an engine that is not wired to hand the server over (see each engine's query.ts) gets none. The browser only for a Bot that has the browser tool on, the orchestration tools for any session that may delegate (delegate.ts); an outside agent's session gets neither. */
 export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
-  if ((engineFor(s) && s.engine !== 'codex') || hosts(ctx).has(s.id)) return
+  if ((engineFor(s) && s.engine !== 'codex' && s.engine !== 'acp') || hosts(ctx).has(s.id)) return
   if (s.parent?.agentId?.startsWith('outside:') || s.taintSources?.includes('outside-agent')) return // an outside agent's session is untrusted from its first word: no browser
   const browser = !!botOf(ctx, s), orch = canOrchestrate(s), media = !s.remote
   if (!browser && !orch && !media) return
