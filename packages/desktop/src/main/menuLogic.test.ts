@@ -29,3 +29,9 @@ test('appendToMenu adds Dev mode under View, matching Electron\'s lowercase role
   assert.deepEqual(view, ['separator', 'Dev mode'])
   assert.equal(appendToMenu(menu, 'nope', () => 'x'), false)
 })
+
+test('localizeMenu: labels go through the translator, bookmarks (i18n: false) stay as the owner wrote them', async () => {
+  const { localizeMenu } = await import('./menuLogic')
+  const out = localizeMenu([{ label: 'Save', submenu: [{ label: 'Save', i18n: false }, { role: 'copy' }] }], (s) => s.toUpperCase())
+  assert.deepEqual(out, [{ label: 'SAVE', submenu: [{ label: 'Save' }, { role: 'copy' }] }])
+})

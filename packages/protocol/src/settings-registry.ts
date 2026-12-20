@@ -9,7 +9,7 @@ export type SettingsScope = 'account' | 'bot' | 'mac' | 'device'
 export type SettingsTier = 'everyday' | 'more' | 'dev'
 export type SettingsPlatform = 'mac' | 'ios'
 /** The five everyday pages, the Advanced page, three Dev pages, and the Bot editor (`bot/<tab>`): a row that moved onto a Bot points there. */
-export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'tools' | 'labs' | 'about' | 'voice' | `advanced/${string}` | `bot/${string}`
+export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'tools' | 'labs' | 'about' | 'voice' | 'snapshots' | `advanced/${string}` | `bot/${string}`
 
 export interface SettingsEntry {
   id: string
@@ -148,6 +148,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('appearance.text-size', 'Text size', 'appearance', { key: 'density', kw: ['density', 'compact', 'comfortable'] }),
   e('appearance.chat-width', 'Chat width', 'appearance', { key: 'chatWidth', kw: ['column', 'narrow', 'comfortable', 'wide', 'full', 'transcript', 'layout'] }),
   e('appearance.html-preview-width', 'HTML preview width', 'appearance', { key: 'htmlPreviewWidth', kw: ['preview', 'html', 'page', 'card', 'wide', 'full', 'match chat'] }),
+  e('appearance.language', 'Language', 'appearance', { key: 'language', kw: ['interface language', 'locale', 'translation', 'english', 'pseudo', 'translate', 'region'] }),
   e('appearance.timestamp-format', 'Time format', 'appearance', { key: 'timestampFormat', kw: ['clock', '12-hour', '24-hour', 'am pm', 'timestamp', 'time', 'locale'] }),
   e('appearance.usage-shows', 'Usage bars show', 'appearance', { key: 'usageShows', kw: ['plan', 'limits', 'remaining', 'left', 'used', 'consumed', 'quota', 'percent'] }),
   e('appearance.separate-fonts', 'Separate fonts', 'appearance', { key: 'separateFonts', kw: ['typography', 'monospace', 'prompt', 'code', 'terminal', 'font family'] }),
@@ -232,13 +233,13 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('shortcuts.recent-switcher', 'Ctrl+Tab switches by recent use', 'shortcuts', { g: 'shortcuts', key: 'recentSwitcher', kw: ['recent tabs', 'most recently used', 'mru', 'switcher', 'ctrl tab', 'hold', 'list', 'strip order'] }),
   e('shortcuts.keybindings', 'Customize keybindings', 'shortcuts', { g: 'shortcuts', key: 'keybindings', kw: ['rebind', 'remap', 'chord', 'key binding', 'conflict', 'reset', 'f6', 'shift f10', 'when'] }),
   e('shortcuts.quick', 'Quick entry shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', key: 'quickShortcut', kw: ['quick chat', 'global', 'hotkey', 'alt space', 'floating'], was: ['Open voice shortcut'] }),
-  e('shortcuts.snapshot', 'SnapShots', 'shortcuts', { g: 'shortcuts', scope: 'mac', kw: ['screenshot', 'capture window', 'screen grab', 'snap', 'draft', 'attach'] }),
-  e('shortcuts.snapshot-key', 'SnapShots shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['capture shortcut', 'hotkey', 'global'] }),
-  e('shortcuts.snapshot-text', 'Include app text', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['accessibility', 'window text', 'snapshot'] }),
-  e('shortcuts.snapshot-sound', 'SnapShot sound', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['shutter', 'pop', 'audio', 'snapshot'] }),
-  e('shortcuts.snapshot-flash', 'Screen flash', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['flash', 'snapshot'] }),
-  e('shortcuts.snapshot-animation', 'Fly into the composer', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['animation', 'snapshot', 'reduced motion'] }),
-  e('shortcuts.snapshot-perms', 'SnapShot permissions', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['screen recording', 'accessibility', 'privacy', 'helper'] }),
+  e('shortcuts.snapshot', 'SnapShots', 'snapshots', { scope: 'mac', kw: ['screenshot', 'capture window', 'screen grab', 'snap', 'draft', 'attach'] }),
+  e('shortcuts.snapshot-key', 'SnapShots shortcut', 'snapshots', { scope: 'mac', cond: true, kw: ['capture shortcut', 'hotkey', 'global'] }),
+  e('shortcuts.snapshot-text', 'Include app text', 'snapshots', { scope: 'mac', cond: true, kw: ['accessibility', 'window text', 'snapshot'] }),
+  e('shortcuts.snapshot-sound', 'SnapShot sound', 'snapshots', { scope: 'mac', cond: true, kw: ['shutter', 'pop', 'audio', 'snapshot'] }),
+  e('shortcuts.snapshot-flash', 'Screen flash', 'snapshots', { scope: 'mac', cond: true, kw: ['flash', 'snapshot'] }),
+  e('shortcuts.snapshot-animation', 'Fly into the composer', 'snapshots', { scope: 'mac', cond: true, kw: ['animation', 'snapshot', 'reduced motion'] }),
+  e('shortcuts.snapshot-perms', 'SnapShot permissions', 'snapshots', { scope: 'mac', cond: true, kw: ['screen recording', 'accessibility', 'privacy', 'helper'] }),
 
   // Routines
   e('routines.recovery', 'Interrupted work', 'bot/routines', { cond: true, kw: ['resume', 'crash'] }),

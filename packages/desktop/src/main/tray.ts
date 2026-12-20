@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { stopAll, resume } from './control'
 import { badgeLabel, statusLabel } from './logic'
 import { onStateChange, state } from './state'
+import { t } from '../shared/i18n'
 import { doneAfter, oldestStart, trayImageName, trayState, type TrayState } from './trayState'
 
 /** Boathouse character per state, black-on-transparent; the "Template" name (+ @2x sibling) makes macOS tint it for the menu bar. */
@@ -30,11 +31,11 @@ export function createTray(showWindow: () => void, quit: () => void): void {
     tray?.setContextMenu(
       Menu.buildFromTemplate([
         { label, enabled: false },
-        { label: 'Stop all agents', click: () => void stopAll().catch(() => {}) },
-        { label: 'Resume', click: () => void resume().catch(() => {}) },
-        { label: 'Open Tabs', click: showWindow },
+        { label: t('Stop all agents'), click: () => void stopAll().catch(() => {}) },
+        { label: t('Resume'), click: () => void resume().catch(() => {}) },
+        { label: t('Open Tabs'), click: showWindow },
         { type: 'separator' },
-        { label: 'Quit', click: quit },
+        { label: t('Quit'), click: quit },
       ]),
     )
     app.dock?.setBadge(badgeLabel(state.approvals.size, state.halted, state.unreadCode))
