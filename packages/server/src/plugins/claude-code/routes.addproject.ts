@@ -6,6 +6,9 @@ import { HttpError } from '../../util.js'
 import { beginClone, createProject, githubRepos, initProject, publishProject } from './addproject.js'
 import { cancelClone, cloneParent, getClone, listClones } from './clonejobs.js'
 import { safeDir } from './routes.sessions.js'
+import { scanImport } from './importscan.js'
+import { addRepo } from './repos.js'
+import { config } from './store.js'
 
 const Clone = z.object({ url: z.string().min(1).max(500), parent: z.string().max(1000).optional() })
 const Create = z.object({ name: z.string().trim().min(1).max(80), parent: z.string().max(1000).optional(), remote: z.enum(['private', 'public']).optional() })
@@ -46,5 +49,21 @@ export function addProjectRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Publish, true)
     return c.json(await publishProject(ctx, c.req.param('id'), b.visibility ?? 'private'))
+  })
+
+  // Welcome > Projects: repositories the owner already used with Claude Code or Codex. Only the folders and conversation counts are read, never a message.
+  const known = () => config(ctx).repos.map((r) => r.path)
+  app.get('/api/claude-code/repos/import-scan', async (c) => { const no = denyNonOwner(c); return no ?? c.json({ projects: await scanImport(known()) }) })
+  // Adds the picked folders. A path must be one the scan itself offers (a git repository with conversations), so this cannot be used to add an arbitrary folder.
+  app.post('/api/claude-code/repos/import', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const b = await body(c, z.object({ paths: z.array(z.string().min(1).max(1000)).min(1).max(50) }))
+    const offered = new Set((await scanImport(known())).map((r) => r.path))
+    const added: string[] = [], refused: string[] = []
+    for (const p of [...new Set(b.paths)]) {
+      if (!offered.has(p)) { refused.push(p); continue }
+      try { await addRepo(ctx, p); added.push(p) } catch { refused.push(p) }
+    }
+    return c.json({ added, refused, cfg: config(ctx) })
   })
 }

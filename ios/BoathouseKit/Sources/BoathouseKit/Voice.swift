@@ -8,6 +8,9 @@ public struct VoiceInfo: Codable, Equatable, Sendable {
     public var dictation: Dictation
     public var transcriber: Transcriber
     public var tts: Tts?
+    public struct Live: Codable, Equatable, Sendable { public var enabled: Bool; public var ready: Bool }
+    /// Live call transcription over a socket: off unless the Mac's switch is on and a key exists. Unverified.
+    public var live: Live?
     /// Cloud voices the Mac offers for spoken replies; empty when it has no key (the phone's own voice speaks).
     public var openaiVoices: [String] { tts?.engine == "openai" ? tts?.voices ?? [] : [] }
 }

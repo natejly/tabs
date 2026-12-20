@@ -79,7 +79,7 @@ function TextActions({ sid, row, rw }: { sid: string; row: Extract<Row, { kind: 
       {row.at ? <time className="hint ct-time" dateTime={new Date(row.at).toISOString()} title={msgTime(row.at)}>{clock(row.at)}</time> : null}
       <Button size="sm" variant="ghost" icon={copied ? 'check' : 'copy'} data-testid="copy-message" aria-label={copied ? 'Copied' : 'Copy message'} tip={copied ? 'Copied' : 'Copy message'} onClick={copy} />
       {pt && <Button size="sm" variant="ghost" icon="branch" data-testid="fork-from-response" aria-label="Fork from this response" tip="Fork from this response" onClick={() => rw!.onFork!(pt.turn)} />}
-      {aloud.supported && <Button size="sm" variant="ghost" icon={aloud.on ? 'stop' : 'speaker'} aria-label={aloud.on ? 'Stop reading' : 'Read aloud'} aria-pressed={aloud.on} tip={aloud.on ? 'Stop reading' : 'Read aloud'} onClick={() => aloud.toggle(row.text)} />}
+      {aloud.supported && <Button size="sm" variant="ghost" icon={aloud.on ? 'stop' : 'speaker'} aria-label={aloud.on ? 'Stop reading' : 'Read aloud'} aria-pressed={aloud.on} tip={aloud.on ? 'Stop reading' : 'Read aloud'} onClick={(e) => aloud.toggle(row.text, e.currentTarget)} />}
       <ReplyButton sid={sid} seq={row.seq} text={row.text} />
     </div>
   )

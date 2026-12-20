@@ -1,6 +1,6 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { errText, voiceInfo } from '../../api'
+import { errText, voiceCall, voiceInfo } from '../../api'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
 import { Icon } from '../../components/icons'
 import { useApp } from '../../context'
@@ -99,9 +99,10 @@ export function TalkHost() {
         level, held,
         onPhase: (phase) => patchPanel({ phase }), onCaption: (caption) => patchPanel({ caption }),
         onError: (m) => showToast(m, { id: 'talk-error' }),
-        onEnd: () => { callRef.current = null; setCall(null); void window.desktop?.commands?.callActive(false); patchPanel({ active: false, phase: 'listening', muted: false, caption: '', lines: [] }); void talk.setPtt(false) },
+        onEnd: () => { void voiceCall(agentId, false).catch(() => {}); callRef.current = null; setCall(null); void window.desktop?.commands?.callActive(false); patchPanel({ active: false, phase: 'listening', muted: false, caption: '', lines: [] }); void talk.setPtt(false) },
       })
       callRef.current = call1
+      void voiceCall(agentId, true).catch(() => {})
       void window.desktop?.commands?.callActive(true) // instant commands stand down while a call hears the speech
       held.current = false
       patchPanel({ active: true, agentId, listen: c.talkListen, muted: false, phase: 'listening', caption: '', lines: [] })
