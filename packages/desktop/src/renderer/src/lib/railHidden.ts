@@ -29,7 +29,7 @@ export function setRailHidden(v: boolean, animate = false): void {
 let autoHidden = false
 /** Native full screen: picking a Bot dismisses the rail like a drawer. */
 export const hideOnPick = (fullScreen: boolean, hidden: boolean): boolean => fullScreen && !hidden
-export function railPicked(fullScreen = document.documentElement.classList.contains('native-fs')): void {
+export function railPicked(fullScreen = document.documentElement.classList.contains('native-fs') || document.documentElement.hasAttribute('data-rail-sheet')): void { // a narrow window's sheet closes on a pick like the full-screen drawer
   if (!hideOnPick(fullScreen, railHidden())) return
   setRailHidden(true, true)
   autoHidden = true // set after setRailHidden, which clears it
@@ -50,3 +50,9 @@ export function initRail(): void {
   fs(); addEventListener('resize', fs)
 }
 export const useRailHidden = (): boolean => useSyncExternalStore((cb) => (subs.add(cb), () => { subs.delete(cb) }), () => !railShown())
+
+/** The window crossed the narrow breakpoint: the sidebar becomes a sheet that starts closed, and comes back when the window widens again. */
+export function railSheet(narrow: boolean): void {
+  document.documentElement.toggleAttribute('data-rail-sheet', narrow)
+  if (narrow) { if (!railHidden()) { setRailHidden(true); autoHidden = true } } else restoreAfterFullScreen()
+}
