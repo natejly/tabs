@@ -18,6 +18,7 @@ import { dataRoot } from './paths'
 import { serverToken, serverUrl } from './server'
 import { lifecycle } from './state'
 import { ownerLoginCount, ownerLoginSites, webShare } from './web'
+import { botRecording, recPoint, registerRecording } from './webRecording'
 
 const OPEN_MS = 15_000
 /** This computer's id on the relay: stable across launches, different per computer and per app data folder (dev and installed runs are two). Not secret. */
@@ -122,7 +123,8 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     openPreview: (agentId, url) => open(agentId, url, true),
     closeTab(_agentId, wc) { const key = keyOf.get(wc.id); if (!key && popupWcs.has(wc.id)) { try { (wc as unknown as Electron.WebContents).close() } catch { /* gone */ } return } if (key) { win().webContents.send('botweb:close', { key }); keyOf.delete(wc.id); wcOf.delete(key) } },
     reveal(_agentId, wc) { const key = keyOf.get(wc.id), w = win(); if (!key) return; if (!w.isVisible()) w.show(); w.webContents.send('botweb:reveal', { key }) },
-    act(_agentId, wc, a) { const key = keyOf.get(wc.id); if (key) try { win().webContents.send('botweb:act', { key, kind: a.kind, caption: a.caption, rect: a.rect }) } catch { /* the window is closing */ } },
+    act(_agentId, wc, a) { const key = keyOf.get(wc.id); if (key) try { win().webContents.send('botweb:act', { key, kind: a.kind, caption: a.caption, rect: a.rect }); recPoint(win(), wc.id, a.rect.x + a.rect.w / 2, a.rect.y + a.rect.h / 2) } catch { /* the window is closing */ } },
+    recording: (_agentId, wc, op) => botRecording(win(), wc as unknown as Electron.WebContents, op),
     async checkUrl(url) { if (await botRequestBlocked(url, lookupAll)) throw new Error('Blocked: that address is private, local or a cloud-metadata endpoint') },
     cookies: {
       all: async (agentId) => (await ses(agentId).cookies.get({})).map(toCdpCookie),
@@ -179,6 +181,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
   deps.handle('desktop:botwebOwnerTab', (guestId: unknown, botId: unknown) => { if (Number.isInteger(guestId) && typeof botId === 'string') ownerOf.set(guestId as number, botId) })
 
   // The renderer reports a tab it mounted (by key) and one the owner closed.
+  registerRecording(deps)
   deps.handle('desktop:botwebReady', (key: unknown, guestId: unknown) => {
     const want = typeof key === 'string' ? wanting.get(key) : undefined
     if (!want) return
