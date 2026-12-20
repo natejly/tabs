@@ -2,6 +2,8 @@ import type { ImageInput } from '@boathouse/protocol'
 
 export const MAX_EDGE = 2048
 export const MAX_BYTES = 4.5 * 1024 * 1024
+/** Resize images off keeps an original up to this size. */
+export const KEEP_ORIGINAL_BYTES = 10 * 1024 * 1024
 
 /** Target size with the long edge capped at `max` (never upscales). */
 export function fitSize(w: number, h: number, max = MAX_EDGE): { w: number; h: number } {
@@ -18,7 +20,8 @@ const b64 = (blob: Blob) =>
   })
 
 /** Downscale to ≤2048 px (EXIF-oriented) and re-encode ≤4.5 MB: PNG when it has transparency, else JPEG. Small files pass through. */
-export async function prepareImage(file: File): Promise<ImageInput> {
+export async function prepareImage(file: File, resize = true): Promise<ImageInput> {
+  if (!resize && file.size <= KEEP_ORIGINAL_BYTES) return { mediaType: file.type, dataBase64: await b64(file) } // Settings > Chat > Resize images off: the original as is
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
   const { w, h } = fitSize(bmp.width, bmp.height)
   if (w === bmp.width && h === bmp.height && file.size <= MAX_BYTES && file.type !== 'image/jpeg') {
