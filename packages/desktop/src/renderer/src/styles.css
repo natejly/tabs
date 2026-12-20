@@ -86,7 +86,7 @@
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-highlight: inset 0 0 0 0 transparent; /* no inner highlight (kept as a token for themes) */
   --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px rgba(0, 0, 0, 0.32), 0 24px 56px rgba(0, 0, 0, 0.28);
-  --glass-blur: 0px; /* backdrop blur is only the Quick panel's (glass.css .quick-card) */
+  --glass-blur: 0px; /* backdrop blur is only the Quick panel's (glass.css .quick-card) and the Liquid Glass surfaces (ui/glass.css) */
   --glass-saturate: 1;
 
   /* Continuous, concentric scale: inner radius = outer radius - padding (--r-inner). Settings > radius still overrides sm..xl inline. */
