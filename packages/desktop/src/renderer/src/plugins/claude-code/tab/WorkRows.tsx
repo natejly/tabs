@@ -9,7 +9,8 @@ import { Button, useNow } from '../../../ui'
 import { capped, visible } from './clean'
 import { PlainMarkdown } from './PlainMarkdown'
 import { RowSession, ToolThumb, ToolThumbs } from './ToolThumbs'
-import { buildGroups, duration, toolTitle, type Approval, type Item, type Tone, type Work } from './timeline'
+import { buildGroups, duration, mid, toolTitle, type Approval, type Changes, type Item, type Tone, type Work } from './timeline'
+import { Collapse } from '../../../components/entries/Collapse'
 import './timeline.css'
 
 const ICON: Record<Tone, IconName> = { command: 'terminal', edit: 'edit', read: 'file', search: 'search', web: 'globe', tool: 'tool', agent: 'asterisk', thought: 'brain' }
@@ -31,12 +32,15 @@ function Line({ icon, failed, shimmer, label, verb, target, range, trailing, at,
 }
 const Chev = ({ open }: { open: boolean }) => <span className={`tl-chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
 
+/** "+12 -4" in the diff colours; nothing when the run changed no lines. */
+const Counts = ({ add, del }: { add?: number; del?: number }) => (add || del ? <span className="tl-counts tnum"><span className="tl-add">+{add ?? 0}</span> <span className="tl-del">-{del ?? 0}</span></span> : null)
+
 const kv = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v, null, 1))
 
-function Diff({ w }: { w: Work }) {
+function Diff({ lines }: { lines: NonNullable<Work['diff']> }) {
   return (
     <div className="tl-diff" role="group" aria-label="Change">
-      {w.diff!.map((l, i) => <div key={i} className={`tl-dl ${l.kind}`}><span className="tl-dm">{l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ''}</span><span>{visible(l.text) || ' '}</span></div>)}
+      {lines.map((l, i) => <div key={i} className={`tl-dl ${l.kind}`}><span className="tl-dm">{l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ''}</span><span>{visible(l.text) || ' '}</span></div>)}
     </div>
   )
 }
@@ -59,7 +63,7 @@ function Body({ w }: { w: Work }) {
     return (
       <div className="tl-body">
         <div className="tl-filehead"><span className="tl-mono tl-path">{visible(w.file ?? '')}</span>{w.add !== undefined && <span className="tl-add tnum">+{w.add}</span>}{w.del !== undefined && <span className="tl-del tnum">-{w.del}</span>}</div>
-        {w.diff && w.status !== 'error' ? <Diff w={w} /> : null}
+        {w.diff && w.status !== 'error' ? <Diff lines={w.diff} /> : null}
         {w.status === 'error' ? output : null}
       </div>
     )
@@ -95,21 +99,21 @@ export function WorkRow({ w }: { w: Work }) {
         : <div className="tl-row static"><Line icon={ICON[w.tone]} failed={failed} label={label} {...lp} trailing={counts} at={w.at} tip={tip} /></div>}
       {w.notes?.map((n, i) => <div key={i} className="tl-note truncate" title={n}>{visible(n)}</div>)}
       <ToolThumbs sessionId={sid} images={w.images} path={w.paths?.[0]} />
-      {open && can && <Body w={w} />}
+      {can && <Collapse open={open} lazy><Body w={w} /></Collapse>}
     </div>
   )
 }
 
 /** "Ran 3 commands and read 5 files": the whole run behind one line; no chevron on the header. */
-export function GroupRow({ label, works, failed, tone }: { label: string; works: Work[]; failed: boolean; tone: Tone }) {
+export function GroupRow({ label, works, failed, tone, add, del }: { label: string; works: Work[]; failed: boolean; tone: Tone; /** Lines the run's edits added and removed (Claude Code's "Edited 3 files +12 -4"). */ add?: number; del?: number }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="tl-group">
       <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)} aria-label={failed ? `${label}, tool call failed` : label}>
-        <Line icon={tone === 'tool' ? 'tool' : ICON[tone]} failed={failed} label={label} at={works.at(-1)?.at} />
+        <Line icon={tone === 'tool' ? 'tool' : ICON[tone]} failed={failed} label={label} trailing={<Counts add={add} del={del} />} at={works.at(-1)?.at} />
       </Button>
       {!open && <GroupThumbs works={works} />}
-      {open && <div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div>}
+      <Collapse open={open} lazy><div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div></Collapse>
     </div>
   )
 }
@@ -131,8 +135,10 @@ function GroupThumbs({ works }: { works: Work[] }) {
 
 /** While a turn runs: only the latest entry; click for the run so far. A thought in progress shows above it. */
 /** `still`: tool calls are hidden (Settings), so the row is only the activity line, with no list to open. */
-export function LiveRow({ latest, works, thought, still, paused }: { latest: Work; works: Work[]; thought?: string; still?: boolean; /** An approval or question waits: the card is the focus, so the shimmer rests (as in Bot chat). */ paused?: boolean }) {
+export function LiveRow({ latest, works, thought, still, paused, since }: { latest: Work; works: Work[]; thought?: string; still?: boolean; /** An approval or question waits: the card is the focus, so the shimmer rests (as in Bot chat). */ paused?: boolean; /** When the turn began: a quiet clock at the right ("Working for", Claude Code's spinner time). */ since?: number }) {
   const [open, setOpen] = useState(false)
+  const now = useNow(1000, !!since && !paused)
+  const elapsed = since && now - since >= 1000 ? <span className="tl-elapsed tnum" data-testid="tl-elapsed" aria-label={`Working for ${duration(now - since)}`}>{duration(now - since)}</span> : null
   const label = latest.tone === 'thought' ? 'Thinking' : latest.label
   const running = latest.status === 'running' && !paused
   const [armed, setArmed] = useState<string | null>(null)
@@ -146,22 +152,22 @@ export function LiveRow({ latest, works, thought, still, paused }: { latest: Wor
   return (
     <div className="tl-group tl-live" data-testid="tl-live">
       {thought && <div className="tl-thought-preview truncate">{thought.replace(/[*_`#>~]+/g, '').replace(/\s+/g, ' ').trim()}</div>}
-      {still ? <div className="tl-row" role="status"><Line icon={ICON[latest.tone]} shimmer={shimmer} label={visible(label)} /></div> : <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <Line icon={ICON[latest.tone]} shimmer={shimmer} label={visible(label)} />
+      {still ? <div className="tl-row" role="status"><Line icon={ICON[latest.tone]} shimmer={shimmer} label={visible(label)} trailing={elapsed} /></div> : <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <Line icon={ICON[latest.tone]} shimmer={shimmer} label={visible(label)} trailing={elapsed} />
         <Chev open={open} />
       </Button>}
-      {open && !still && <div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div>}
+      {!still && <Collapse open={open} lazy><div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div></Collapse>}
     </div>
   )
 }
 
 /** "Worked for 22s": a settled turn's work and chatter behind one line. */
-export function FoldRow({ label, children }: { label: string; children: ReactNode }) {
+export function FoldRow({ label, calls, children }: { label: string; /** Tool calls inside: "Worked for 22s · 8 tool calls". */ calls?: number; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="tl-fold">
-      <Button variant="ghost" className="tl-foldbtn" aria-expanded={open} onClick={() => setOpen((v) => !v)}><span>{label}</span><span className={`tl-chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span></Button>
-      {open && <div className="tl-foldbody">{children}</div>}
+      <Button variant="ghost" className="tl-foldbtn" aria-expanded={open} onClick={() => setOpen((v) => !v)}><span>{label}</span>{calls ? <span className="tl-foldmeta">{`\u00b7 ${calls} ${calls === 1 ? 'tool call' : 'tool calls'}`}</span> : null}<span className={`tl-chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span></Button>
+      <Collapse open={open} lazy><div className="tl-foldbody">{children}</div></Collapse>
     </div>
   )
 }
@@ -209,7 +215,7 @@ export function AgentCard({ w, children, live, inGroup, engine, inherited, known
         {w.status === 'running' && took ? <span className="tl-agent-time tnum">{took}</span> : null}
         <Chev open={open} />
       </Button>
-      {open && <div className="tl-agent-body">{children?.(buildGroups(kids))}</div>}
+      <Collapse open={open} lazy><div className="tl-agent-body">{children?.(buildGroups(kids))}</div></Collapse>
     </div>
   )
 }
@@ -233,7 +239,7 @@ export function AgentGroup({ g, children, live, engine, inherited, known, catalo
         {end !== undefined ? <span className="tl-agent-time tnum">{duration(end - g.at)}</span> : null}
         <span className={`tl-chev down${open ? ' open' : ''}`}><Icon name="chevronDown" size={14} /></span>
       </Button>
-      {open && <div className="tl-agent-list">{g.agents.map((a) => <AgentCard key={a.seq} w={a} live={live} inGroup engine={engine} inherited={inherited} known={known} catalog={catalog} children={children} />)}</div>}
+      <Collapse open={open} lazy><div className="tl-agent-list">{g.agents.map((a) => <AgentCard key={a.seq} w={a} live={live} inGroup engine={engine} inherited={inherited} known={known} catalog={catalog} children={children} />)}</div></Collapse>
     </div>
   )
 }
@@ -247,6 +253,44 @@ export function ApprovalRow({ a }: { a: Approval }) {
         {a.command ? <code className="tl-approval-cmd" title={visible(a.command).slice(0, 300)}>{visible(pendingSummary(a.command))}</code> : <span className="tl-approval-title">{visible(toolTitle(a.title))}</span>}
         <span className="tl-approval-wait">Waiting for approval</span>
       </div>
+    </div>
+  )
+}
+
+/** A path under the session folder, relative to it; anything else whole. */
+export const relPath = (p: string, root?: string): string => { const r = root?.replace(/\/+$/, ''); return r && p.startsWith(`${r}/`) ? p.slice(r.length + 1) : p }
+
+/** One file of a Changes card: name, its folder muted, the counts; it opens to the turn's edits of that file. */
+function FileChangeRow({ f, root }: { f: Changes['files'][number]; root?: string }) {
+  const [open, setOpen] = useState(false)
+  const rel = relPath(f.file, root)
+  const name = rel.replace(/\/+$/, '').split('/').pop() || rel
+  const dir = rel.slice(0, rel.length - name.length).replace(/\/$/, '')
+  const can = f.diff.length > 0
+  const line = <><span className="tl-ico"><Icon name="edit" size={14} /></span><span className="tl-label" title={visible(f.file)}><span className="tl-target">{visible(mid(name))}</span>{dir ? <span className="tl-dir"> {visible(dir)}</span> : null}</span><Counts add={f.add} del={f.del} /></>
+  return (
+    <div className="tl-entry">
+      {can ? <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{line}<Chev open={open} /></Button> : <div className="tl-row static">{line}</div>}
+      {can && <Collapse open={open} lazy><div className="tl-body"><Diff lines={f.diff} /></div></Collapse>}
+    </div>
+  )
+}
+
+/** What a finished turn changed, under its last words (Claude Code's Changes card; Open diff): "3 files changed +12 -4", a row per file, and Open diff for the whole tree. */
+export function ChangesCard({ c, root, onDiff }: { c: Changes; /** The session folder: paths show relative to it. */ root?: string; /** Opens the session's Diff view; absent when there is none (not a git folder). */ onDiff?(): void }) {
+  const [open, setOpen] = useState(false)
+  const n = c.files.length
+  const label = `${n} ${n === 1 ? 'file' : 'files'} changed`
+  return (
+    <div className="tl-changes" data-testid="tl-changes">
+      <div className="tl-changes-head">
+        <Button variant="ghost" className="tl-row" aria-expanded={open} aria-label={`${label}, ${c.add} lines added, ${c.del} removed`} onClick={() => setOpen((v) => !v)}>
+          <Line icon="filediff" label={label} trailing={<Counts add={c.add} del={c.del} />} />
+          <Chev open={open} />
+        </Button>
+        {onDiff && <Button variant="ghost" size="sm" className="tl-changes-open" data-testid="tl-open-diff" onClick={onDiff}>Open diff</Button>}
+      </div>
+      <Collapse open={open} lazy><div className="tl-list tl-changes-list" role="region" aria-label="Changed files">{c.files.map((f) => <FileChangeRow key={f.file} f={f} root={root} />)}</div></Collapse>
     </div>
   )
 }

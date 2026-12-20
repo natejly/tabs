@@ -57,13 +57,17 @@ export interface Work {
 }
 
 export interface Approval { title: string; command?: string }
+/** One file's net edits over a turn (Claude Code's Changes card, the turn diff summary). */
+export interface FileChange { file: string; add: number; del: number; edits: number; diff: DiffLine[] }
+export interface Changes { files: FileChange[]; add: number; del: number }
 export type Item =
   | { kind: 'row'; seq: number; row: Row }
   | { kind: 'work'; seq: number; w: Work }
-  | { kind: 'group'; seq: number; works: Work[]; label: string; failed: boolean; tone: Tone }
+  | { kind: 'group'; seq: number; works: Work[]; label: string; failed: boolean; tone: Tone; add?: number; del?: number }
   | { kind: 'agents'; seq: number; agents: Work[]; label: string; status: string; active: boolean; failed: boolean; at: number; end?: number }
-  | { kind: 'live'; seq: number; latest: Work; works: Work[]; thought?: string }
-  | { kind: 'fold'; seq: number; label: string; items: Item[] }
+  | { kind: 'live'; seq: number; latest: Work; works: Work[]; thought?: string; /** When the open turn's first entry landed: the live row's elapsed clock. */ since?: number }
+  | { kind: 'fold'; seq: number; label: string; items: Item[]; /** Tool calls behind the fold (thoughts not counted). */ calls?: number }
+  | { kind: 'changes'; seq: number; c: Changes }
   | { kind: 'approval'; seq: number; a: Approval }
 
 export interface Opts { engine?: string; /** The session is running a turn right now (drives the live row). */ live?: boolean; /** The session process is open (idle between turns too): background agents keep running. */ open?: boolean; /** The session waits on an approval; the call that raised it is drawn as the approval row, not as a tool. */ approval?: Approval; waitingPlan?: string }
@@ -257,6 +261,27 @@ export function summarizeWorks(works: Work[]): string {
   return parts.join(' and ') + (left ? `, performed ${plural(left, 'other action')}` : '')
 }
 
+/** Per-file +/- of the edits in a run of work, subagents' included, in the order files were first touched. Only finished edits count: a failed or cut-off one may not have landed. */
+export function changesOf(works: Work[]): Changes | undefined {
+  const by = new Map<string, FileChange>()
+  const walk = (ws: Work[]) => {
+    for (const w of ws) {
+      if (w.children) walk(w.children)
+      if (w.tone !== 'edit' || !w.file || w.status !== 'ok') continue
+      const f = by.get(w.file) ?? { file: w.file, add: 0, del: 0, edits: 0, diff: [] }
+      f.add += w.add ?? 0; f.del += w.del ?? 0; f.edits++
+      if (w.diff?.length) f.diff = [...f.diff, ...(f.diff.length ? [{ kind: 'hunk' as const, text: '…' }] : []), ...w.diff].slice(0, 200)
+      by.set(w.file, f)
+    }
+  }
+  walk(works)
+  if (!by.size) return undefined
+  const files = [...by.values()]
+  return { files, add: files.reduce((n, f) => n + f.add, 0), del: files.reduce((n, f) => n + f.del, 0) }
+}
+/** Tool calls in a run, a subagent counting as one (its own calls are inside its card). */
+export const callCount = (works: Work[]): number => works.filter((w) => w.tone !== 'thought').length
+
 // ---------- building ----------
 const isWork = (it: Work | Row): it is Work => 'tone' in it
 const GROUPABLE = (w: Work): boolean => w.tone !== 'agent'
@@ -280,7 +305,7 @@ export function buildGroups(works: Work[]): Item[] {
   let run: Work[] = []
   const flush = () => {
     if (run.length === 1) out.push({ kind: 'work', seq: run[0]!.seq, w: run[0]! })
-    else if (run.length) { const last = run.filter((w) => w.tone !== 'thought').at(-1); out.push({ kind: 'group', seq: run[0]!.seq, works: run, label: summarizeWorks(run), failed: last?.status === 'error', tone: toneOfGroup(run) }) }
+    else if (run.length) { const last = run.filter((w) => w.tone !== 'thought').at(-1); const c = changesOf(run); out.push({ kind: 'group', seq: run[0]!.seq, works: run, label: summarizeWorks(run), failed: last?.status === 'error', tone: toneOfGroup(run), ...(c ? { add: c.add, del: c.del } : {}) }) }
     run = []
   }
   let agents: Work[] = []
@@ -348,13 +373,15 @@ export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
   const settle = (turn: Row | undefined) => {
     const items = foldTurn(seg, turn && dur.get(turn.seq), turn ? at.get(turn.seq) : undefined)
     out.push(...items)
+    const c = turn ? changesOf(seg.filter(isWork)) : undefined // what the finished turn changed, under its last words
+    if (turn && c) out.push({ kind: 'changes', seq: turn.seq, c })
     if (turn) out.push({ kind: 'row', seq: turn.seq, row: turn })
     seg = []
   }
   for (const e of entries) { if (!isWork(e) && e.kind === 'turn') settle(e); else seg.push(e) }
   // The open segment: a live trailing run becomes one live row.
   const live = o.live ? liveTail(seg) : undefined
-  if (live) { out.push(...groupEntries(live.head), live.item) }
+  if (live) { const since = turnStart(seg, at); out.push(...groupEntries(live.head), since ? { ...live.item, since } : live.item) }
   else out.push(...groupEntries(seg))
   const ordered = agentsLast(out)
   if (tailApproval) ordered.push(tailApproval)
@@ -388,10 +415,16 @@ function foldTurn(seg: Entry[], res: { ms: number; ok: boolean } | undefined, en
   const ms = res.ms > 0 ? res.ms : endAt && Number.isFinite(firstAt) ? endAt - firstAt : 0
   const label = ms > 0 ? `Worked for ${duration(ms)}` : 'Worked'
   const shown = seg.filter((e, i) => i > first && stays(e, i))
-  return [...groupEntries(seg.slice(0, first)), { kind: 'fold', seq: hidden[0]!.seq, label, items: groupEntries(hidden) }, ...groupEntries(shown)]
+  return [...groupEntries(seg.slice(0, first)), { kind: 'fold', seq: hidden[0]!.seq, label, items: groupEntries(hidden), calls: callCount(hidden.filter(isWork)) }, ...groupEntries(shown)]
 }
 
-function liveTail(seg: Entry[]): { head: Entry[]; item: Item } | undefined {
+/** When the open turn began: the message that started it (Claude Code counts from the prompt), else its first entry. A held message is not a start. */
+function turnStart(seg: Entry[], at: Map<number, number>): number | undefined {
+  const first = seg.find((e) => isWork(e) || !(e.kind === 'owner' && (e.queued || e.undelivered)))
+  return first && (isWork(first) ? first.at : at.get(first.seq)) || undefined
+}
+
+function liveTail(seg: Entry[]): { head: Entry[]; item: Extract<Item, { kind: 'live' }> } | undefined {
   let i = seg.length
   while (i > 0 && isWork(seg[i - 1]!) && (seg[i - 1] as Work).tone !== 'agent') i-- // a running subagent is its own card, not a line of the live row
   const works = seg.slice(i) as Work[]
@@ -407,5 +440,5 @@ function liveTail(seg: Entry[]): { head: Entry[]; item: Item } | undefined {
  * A "Worked for 22s" fold is opened so the narration text inside it reads as plain text. The live row stays: it is the one activity line while a turn runs.
  */
 export function withoutWork(items: Item[]): Item[] {
-  return items.flatMap((it): Item[] => (it.kind === 'work' || it.kind === 'group' || it.kind === 'agents' ? [] : it.kind === 'fold' ? withoutWork(it.items) : [it]))
+  return items.flatMap((it): Item[] => (it.kind === 'work' || it.kind === 'group' || it.kind === 'agents' ? [] : it.kind === 'fold' ? withoutWork(it.items) : [it])) // the Changes card stays: it is the turn's outcome, not its steps
 }
