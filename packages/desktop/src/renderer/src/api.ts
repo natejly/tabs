@@ -126,6 +126,12 @@ export async function transcribe(blob: Blob, o: { partial?: boolean; language?: 
   return ((await res.json()) as { text: string }).text
 }
 
+/** Talk mode: one chunk of a reply as WAV audio in the cloud voice (`POST /api/voice/speak`; 503 `no_key` until a key exists). */
+export async function speakAudio(text: string, voice: string, speed: number | undefined, signal?: AbortSignal): Promise<ArrayBuffer> {
+  const res = await rawOk(await rawFetch('/api/voice/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice, ...(speed ? { speed } : {}) }), signal, timeoutMs: LONG_TIMEOUT_MS }))
+  return res.arrayBuffer()
+}
+
 export function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
   return request<T>({ fetch: (...a) => fetch(...a), getConnection, platform: window.desktop.environment.platform, ...authEnv() }, method, path, body, raw, asText, timeoutMs)
 }
