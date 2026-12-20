@@ -54,11 +54,12 @@ export function boxProbeScript(pid: number, log: string): string {
 }
 
 export function parseBoxProbe(output: string): { alive: boolean; bytes: number; exitCode: number | null; tail: string } | null {
-  if (!/^ALIVE|^DEAD/m.test(output)) return null
+  const state = output.split('\n', 1)[0].trim()
+  if (state !== 'ALIVE' && state !== 'DEAD') return null
   const bytes = Number(output.match(/^BYTES:(\d+)/m)?.[1] ?? 0)
   const codeRaw = output.match(/^CODE:(.*)$/m)?.[1]?.trim() ?? ''
   const i = output.indexOf('\nTAIL\n')
-  return { alive: /^ALIVE/m.test(output), bytes: Number.isFinite(bytes) ? bytes : 0, exitCode: /^\d+$/.test(codeRaw) ? Number(codeRaw) : null, tail: i >= 0 ? output.slice(i + 6) : '' }
+  return { alive: state === 'ALIVE', bytes: Number.isFinite(bytes) ? bytes : 0, exitCode: /^\d+$/.test(codeRaw) ? Number(codeRaw) : null, tail: i >= 0 ? output.slice(i + 6) : '' }
 }
 
 export function readTail(file: string | undefined, max = 4000): string {
