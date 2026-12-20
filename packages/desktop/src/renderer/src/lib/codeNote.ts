@@ -1,9 +1,9 @@
 import { itemOf, shownIds, type StageState } from './stage'
 
-/** The session a `codeview` ref belongs to: `<view>:<session>`, or `file:<session>:<path>` / `sub:<session>:<toolId>` for one file's or subagent's tab. */
+/** The session a `codeview` ref belongs to: `<view>:<session>`, or `file:<session>:<path>` / `sub:<session>:<toolId>` / `app:<session>:<view>` for one file's, subagent's or app view's tab. */
 export function codeviewSession(ref: string): string {
   const rest = ref.slice(ref.indexOf(':') + 1)
-  const end = ref.startsWith('file:') || ref.startsWith('sub:') ? rest.indexOf(':') : -1
+  const end = ref.startsWith('file:') || ref.startsWith('sub:') || ref.startsWith('app:') ? rest.indexOf(':') : -1
   return end < 0 ? rest : rest.slice(0, end)
 }
 

@@ -1,4 +1,4 @@
-import type { MissionNeed, MissionStatus, MissionView, StepStatus } from '@boathouse/protocol'
+import type { MissionNeed, MissionStatus, MissionStep, MissionView, StepStatus } from '@boathouse/protocol'
 
 export type Tone = 'bad' | 'ok' | 'warn' | 'info' | undefined
 export const STATUS: Record<MissionStatus, { label: string; tone: Tone }> = {
@@ -35,4 +35,13 @@ export const progress = (m: Pick<MissionView, 'plan'>): string => `${m.plan.filt
 export const sortMissions = (l: MissionView[]): MissionView[] => {
   const rank = (m: MissionView) => (m.status === 'needs_you' || m.status === 'review_plan' ? 0 : m.status === 'done' || m.status === 'stopped' ? 2 : 1)
   return [...l].sort((a, b) => rank(a) - rank(b) || b.createdAt - a.createdAt)
+}
+
+/** One line of a step's contract for the plan list: mode, workspace, model, limit, typed returns, what it waits on. */
+export function stepFacts(s: MissionStep): string {
+  return [
+    s.mode === 'read_only' ? 'Read only' : '', s.waitMerged ? (s.waitMerged.until === 'checks' ? 'Waits for checks' : 'Waits for merge') : '',
+    s.worktree ? `Own worktree ${s.worktree.branch}` : s.workspace ? `In ${s.workspace}${s.baseRef ? ` (new worktree off ${s.baseRef})` : ''}` : '',
+    s.model ? `Model ${s.model}` : '', s.timeoutMin ? `Limit ${s.timeoutMin} min` : '', s.returns?.length ? `Returns ${s.returns.map((r) => `${r.name}:${r.type}`).join(', ')}` : '',
+  ].filter(Boolean).join(' · ')
 }
