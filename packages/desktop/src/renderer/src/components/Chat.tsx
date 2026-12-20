@@ -18,7 +18,8 @@ import { groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../plugins/computer/screen'
 import { surfaceError } from '../lib/chatSend'
 import { useLeavingCards } from '../lib/leavingCards'
-import { conversationTotals, costLabel, dedupeEventLines, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry } from '../lib/visibility'
+import { promptHistory } from '../lib/composerPrefs'
+import { conversationTotals, costLabel, dedupeEventLines, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry, zenEntries } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
 import { msgTime } from '../lib/msgTime'
 import { openPanel, toggleStage, useStage } from '../lib/stage'
@@ -27,6 +28,7 @@ import { setChatInfo } from '../lib/chatInfo'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, ChatIdentity, EmptyState, SkeletonList, Tip, Button } from '../ui'
 import { Composer } from './Composer'
+import { ComposerBannerStack } from './ComposerBanners'
 import { useStreamActive, useViewActive } from './KeepAlive'
 import { lastEditable } from '../lib/queuedEdit'
 import { ThreadFind } from './ThreadFind'
@@ -339,8 +341,9 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const earlierHidden = cut.seq > 0 && earlierSeq !== cut.seq
   const shownEntries = earlierHidden ? cut.entries : entries
   const dock = !!agent && !crew && !readOnly && dockShowsPlan(entries, working) // the plan lives above the composer then: no card in the transcript
-  const showTools = settings.showBotToolCalls !== false
-  const ordered = useMemo(() => chatOrder(shownEntries), [shownEntries])
+  const zen = settings.toolCallFilter === 'zen' && !devMode // Zen: no tool calls, and only the last reply of each turn
+  const showTools = settings.showBotToolCalls !== false && !zen
+  const ordered = useMemo(() => (zen ? zenEntries(chatOrder(shownEntries)) : chatOrder(shownEntries)), [shownEntries, zen])
   const leaving = useLeavingCards(ordered, devMode, chatKey(agentId, sessionId)) // a card just answered collapses out before it leaves the feed
   const failuresOnly = settings.toolCallFilter === 'failures', paragraphs = settings.responseStreaming === 'paragraph' && !devMode
   const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(ordered.filter((e) => (visibleEntry(e, devMode, showTools, failuresOnly, paragraphs) || leaving.has(e.entryId)) && !announcedByDock(e, dock)).map((e) => e.body.kind === 'assistant_text' && e.body.streaming && paragraphs ? { ...e, body: { ...e.body, text: finishedBlocks(e.body.text) } } : e))), [ordered, devMode, showTools, failuresOnly, paragraphs, dock, leaving])
@@ -376,6 +379,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   shared.set(entries) // before the rows render, so they read this frame's entries; they are woken after commit only if their own answer changed
   useLayoutEffect(() => shared.notify(), [shared, entries])
   const totals = useMemo(() => (devMode ? conversationTotals(entries) : null), [entries, devMode])
+  const history = useMemo(() => promptHistory(entries), [entries])
 
   // Opening a chat jumps once to its newest waiting card, overriding a restored scroll. Waits for the fresh fetch and the TAIL prepend (it assigns scrollTop and would cancel a smooth scroll).
   const revealed = useRef('')
@@ -385,7 +389,11 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     revealed.current = key
     const e = entries.filter((x) => x.body.kind === 'approval' && x.body.status === 'pending').at(-1)
     const card = e && scroller.current?.querySelector<HTMLElement>(`[id="entry-${e.entryId}"] .approval`)
-    if (card) { revealCard(card); trackCard() }
+    if (card) { revealCard(card); trackCard(); return }
+    if (!settings.openAtLastMessage) return // Settings > Chat: land on the owner's own last message, not the newest reply
+    const mine = entries.filter((x) => x.body.kind === 'user_message' && x.body.initiator === 'user' && !x.body.withdrawn).at(-1)
+    const el = mine && document.getElementById(`entry-${mine.entryId}`)
+    if (el && scroller.current?.contains(el)) { el.scrollIntoView({ block: 'start' }); park() }
   }, [tail, loadGen, entries, agentId, sessionId])
 
   // A notification or link to an entry: scroll to and flash the linked entry once the transcript is in; clear the request either way.
@@ -501,7 +509,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
           {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {!readOnly && cardsAt < 0 && pageCards}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
-          {presence && !streamDots && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
+          {presence && !streamDots && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} generic={!showTools} />}
           {streamDots && <StreamDots label={`${name} is typing`} bots={dotBots.length ? dotBots : undefined} />}
           {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => openPanel(agentId, 'Details')} />}
           {nodes.slice(qAt)}{/* held messages: below the live tail until a turn takes them up */}
@@ -520,8 +528,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
         </div>
       )}
       {!readOnly && (
-        <Composer queuedTail={lastEditable(entries)} agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
-          above={<>{agent && !crew && <PluginPanels slot="chat-dock" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} />}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
+        <Composer history={history} queuedTail={lastEditable(entries)} agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
+          above={<>{agent && !crew && <ComposerBannerStack agentId={agentId} />}{agent && !crew && <PluginPanels slot="chat-dock" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} />}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
           onNewChat={startFresh}
           onPane={(tab) => openPanel(agentId, tab)} />
       )}
