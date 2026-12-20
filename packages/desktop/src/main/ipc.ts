@@ -34,7 +34,7 @@ import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
-import { ownerGoogleSignedIn, webFavicon, webPageIcon, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShare, webTake } from './web'
+import { ownerGoogleSignedIn, webFavicon, webPageIcon, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShot, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
 import { registerBotLoginCopy } from './botLoginCopy'
 import { sealer } from './seal'
@@ -274,6 +274,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webGoogleSignedIn', () => ownerGoogleSignedIn())
   handle('desktop:webPageText', (guestId) => webPageText(Number(guestId)))
   handle('desktop:webPick', (guestId, x, y, commit) => webPick(Number(guestId), Number(x), Number(y), commit === true))
+  handle('desktop:webShot', (guestId, x, y, w, h) => webShot(Number(guestId), Number(x), Number(y), Number(w), Number(h)))
   handle('desktop:webPickWheel', (guestId, x, y, dx, dy) => webPickWheel(Number(guestId), Number(x), Number(y), Number(dx), Number(dy)))
   handle('desktop:webPageIcon', (guestId) => webPageIcon(Number(guestId)))
   handle('desktop:webDev', (guestId, k) => webDev(Number(guestId), k === 'console' ? 'console' : 'source'))
