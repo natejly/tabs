@@ -6,7 +6,8 @@ import { redactSecrets } from '../../redact.js'
 import { gh, Q_REPLY, Q_RESOLVE, Q_THREADS, Q_UNRESOLVE, READ_FIELDS, RUN_FIELDS } from './gh.js'
 import { loginFor } from './ghacct.js'
 import { forgeFor, linkPr, ownComment, prsOf, readPr, snapOf, unlinkPr, watchPr } from './prwatch.js'
-import { repoOf, type Rec } from './store.js'
+import { repoOf, config, type Rec } from './store.js'
+import { removeAgentCredits } from '../pulls/credits.js'
 
 const ACTIONS = ['list', 'read', 'diff', 'threads', 'comment', 'reply', 'resolve', 'review', 'create', 'update', 'merge', 'ci_logs', 'ci_rerun', 'link', 'unlink', 'watch'] as const
 const READS = new Set<string>(['list', 'read', 'diff', 'threads', 'ci_logs'])
@@ -127,7 +128,17 @@ export const makePrTool = (which: (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown
     if (act === 'merge') {
       moved('merge')
       const method = (['squash', 'merge', 'rebase'] as const).find((x) => x === i.method) ?? 'merge'
-      await g(['pr', 'merge', ref, `--${method}`, ...(i.auto === true ? ['--auto'] : []), ...(i.delete_branch === true ? ['--delete-branch'] : [])], 60_000)
+      // Remove agent credits: the message GitHub would write for a merge or squash commit, without agent trailers, for the head just read
+      let msg: string[] = []
+      const m = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)$/.exec(url)
+      if (config(c.ctx).removeAgentCredits === true && method !== 'rebase' && m) {
+        const q = 'query($owner:String!,$name:String!,$number:Int!,$method:PullRequestMergeMethod!){repository(owner:$owner,name:$name){pullRequest(number:$number){isMergeQueueEnabled headRefOid viewerMergeBodyText(mergeType:$method)}}}'
+        const pr = (JSON.parse(await g(['api', 'graphql', '-f', `query=${q}`, '-f', `owner=${m[1]}`, '-f', `name=${m[2]}`, '-F', `number=${m[3]}`, '-f', `method=${method.toUpperCase()}`], 15_000)) as { data?: { repository?: { pullRequest?: { isMergeQueueEnabled?: boolean; headRefOid?: string; viewerMergeBodyText?: string } } } }).data?.repository?.pullRequest
+        const raw = pr?.viewerMergeBodyText ?? ''
+        const clean = removeAgentCredits(raw)
+        if (pr && !pr.isMergeQueueEnabled && clean !== raw && /^[0-9a-f]{7,64}$/.test(pr.headRefOid ?? '')) msg = ['--body', clean, '--match-head-commit', pr.headRefOid!]
+      }
+      await g(['pr', 'merge', ref, `--${method}`, ...msg, ...(i.auto === true ? ['--auto'] : []), ...(i.delete_branch === true ? ['--delete-branch'] : [])], 60_000)
       return i.auto === true ? `Auto-merge (${method}) is on for ${url}; it merges when the checks pass.` : `Merged ${url} (${method}).`
     }
     // review

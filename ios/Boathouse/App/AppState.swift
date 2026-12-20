@@ -43,6 +43,8 @@ final class AppState {
     /// Agent-made Home Screen widgets, mirrored from the server (empty while that plugin is off).
     var homeWidgets: [HomeWidget] = []
     var dailyBudget: Double?
+    /// Claude and Codex plan limits for the usage widget (`GET /api/usage/limits`).
+    var planUsage: [PlanUsage] = []
     var approvalBadge: Int { ApprovalBadge.count(pending: pendingList) }
     var approvalBotIds: Set<String> { ApprovalBadge.botIds(pendingList) }
     /// Latest `canvas` push (a file, doc or canvas got a new version); open viewers watch it.
