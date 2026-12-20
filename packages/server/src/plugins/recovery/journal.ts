@@ -70,8 +70,7 @@ export class Journal {
     if (body === this.last) return false
     fs.mkdirSync(path.dirname(this.file), { recursive: true })
     const tmp = `${this.file}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
-    fs.writeFileSync(tmp, body)
-    fs.renameSync(tmp, this.file)
+    try { fs.writeFileSync(tmp, body); fs.renameSync(tmp, this.file) } catch (e) { fs.rmSync(tmp, { force: true }); throw e } // a full disk must not leave a new temp file every retry
     this.last = body
     return true
   }
