@@ -12,7 +12,7 @@ import { isHtmlSession } from './htmlPages'
 import { isPreviewOrigin } from '../shared/previewUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
-import { boundHover, boundPick, pickJs, type PickBox, type PickedElement } from '../shared/pickElement'
+import { boundComponent, boundHover, boundPick, pickJs, reactJs, type PickBox, type PickedElement } from '../shared/pickElement'
 import { remoteServer, serverToken, serverUrl } from './server'
 import { shareRefusal } from './remote'
 import { registrableDomain, type ChromeCookie } from '@boathouse/protocol'
@@ -216,7 +216,8 @@ export async function webPick(guestId: number, x: number, y: number, commit: boo
     // A page in a busy loop never answers: give up after 2 s (the overlay then asks again on the next move).
     let timer: ReturnType<typeof setTimeout> | undefined
     const raw = await Promise.race([wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: pickJs(x / zoom, y / zoom, commit) }]), new Promise<null>((r) => { timer = setTimeout(() => r(null), 2000) })]).finally(() => clearTimeout(timer))
-    if (commit) { const element = boundPick(raw, { url: wc.getURL(), title: wc.getTitle() }); return element ? { ok: true, zoom, element } : { ok: false } }
+    if (commit) { const element = boundPick(raw, { url: wc.getURL(), title: wc.getTitle() }); if (element) { const c = await Promise.race([wc.executeJavaScript(reactJs(x / zoom, y / zoom)).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 500))]); const component = boundComponent(c); if (component) element.component = component }
+      return element ? { ok: true, zoom, element } : { ok: false } }
     const hover = boundHover(raw)
     return hover ? { ok: true, zoom, hover } : { ok: false }
   } catch { return { ok: false } }
