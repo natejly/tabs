@@ -205,7 +205,7 @@ const SECRET = [
 export const isSecretPath = (rel: string): boolean => { const p = rel.normalize('NFKC').replace(/\\/g, '/'); return SECRET.some((r) => r.test(p)) || secretReason(p) !== undefined }
 
 /** The worktree's tracked and new files (never ignored by git or `.ignore`), minus secrets, from the watched per-worktree index (searchindex.ts). `fresh` re-reads. */
-export const allFiles = (cwd: string, fresh = false): Promise<{ files: string[]; set: Set<string> }> => indexedFiles(cwd, fresh, isSecretPath)
+export const allFiles = (cwd: string, fresh = false): Promise<{ files: string[]; set: Set<string>; back: string[] }> => indexedFiles(cwd, fresh, isSecretPath)
 /** Worktree files for the picker: every word of `q` anywhere in the path, basename hits first. */
 export async function listFiles(cwd: string, q: string, limit = 30): Promise<string[]> {
   return rankFiles((await allFiles(cwd)).files, q, limit)

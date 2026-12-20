@@ -61,6 +61,8 @@ const SHAPES: Pat[][] = [
   ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads', 'refs/remotes'],
   ['ls-files', '--others', '--exclude-standard', '-z'],
   ['ls-files', '-o', '-i', '--exclude-standard', '-z'], // files .gitignore hides that a `!` line in `.ignore` may bring back (searchindex.ts)
+  // Content search fallback (filesearch.ts): the files that contain a fixed string, read-only. Fixed flags only: `-F` plus `i` and/or `w`, never -O / --open-files-in-pager, --textconv or an external diff (the pattern rides after -e, so it cannot be an option).
+  ['grep', '--untracked', '--no-color', '-I', '-l', '-z', (a) => /^-F(?:i|w|iw)?$/.test(a), '-e', (a) => a.length > 0 && a.length <= 500 && !a.includes('\0'), '--'],
   ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], // the @file picker: tracked and new files, never ignored ones (attach.ts)
   // diff v2: a range between two refs (checkpoints or commits), the commits list, and the hidden checkpoint refs (checkpoint.ts)
   ['diff', '--name-status', '--no-renames', '-z', ref, ref, '--'], ['diff', ref, ref, '--', pathArg], ['diff', '-w', ref, ref, '--', pathArg],
