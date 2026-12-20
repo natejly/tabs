@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { test, expect } from '../fixtures'
+import { test, expect, SHOWN_CHAT } from '../fixtures'
 import { shotPath } from '../shot'
 import { openSettingsPage } from '../settingsNav'
 
@@ -55,7 +55,7 @@ test.use({ keys: false })
     const picker = page.getByRole('group', { name: 'Model and mode' }).getByRole('button', { name: /^Model: / })
     await expect(picker, 'Model picker').toBeEnabled()
     await expect(picker).toHaveAttribute('title', 'Connect a model provider')
-    await page.locator('.composer').first().screenshot({ path: shotPath('settings-plain-copy', `composer-empty-${theme}-${size.width}.png`) })
+    await page.locator(`${SHOWN_CHAT} .composer`).first().screenshot({ path: shotPath('settings-plain-copy', `composer-empty-${theme}-${size.width}.png`) })
     await expectLandsOnModels(page, picker)
   })
 

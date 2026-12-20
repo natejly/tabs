@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { openNewTab } from '../stage'
 
 // Claude Code session tab: the session switcher edge tab. (The Full chat edge zone and hover-to-open are gone: the chat tab is a click toggle, see fix-cmdo-preview-hover.)
@@ -86,11 +86,11 @@ test('a file dropped on the side panel does not attach to the chat', async ({ pa
     const el = document.querySelector(s)!
     for (const type of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }))
   }, sel)
-  const chips = page.locator('.composer').getByText('zone.txt')
+  const chips = page.locator(`${SHOWN_CHAT} .composer`).getByText('zone.txt')
   await fire('.stage .stage-body')
   await page.waitForTimeout(400)
   await expect(chips).toHaveCount(0)
-  await expect(page.locator('.composer[data-dragging], .composer.dragging')).toHaveCount(0)
+  await expect(page.locator(`${SHOWN_CHAT} :is(.composer[data-dragging], .composer.dragging)`)).toHaveCount(0)
   await fire('.cs-chat .transcript, .cs-chat .composer') // the chat itself still takes it
   await expect(chips.first()).toBeVisible()
 })
