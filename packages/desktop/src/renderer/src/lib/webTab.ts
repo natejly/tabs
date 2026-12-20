@@ -2,6 +2,8 @@ import { isSensitiveSite, type ChromeWebShare } from '@boathouse/protocol'
 import { webLabel } from '../../../shared/webUrl'
 import { markFresh, placeAfterOpener } from './browserTabs'
 import { popOutApp } from './popout'
+import { forgetTabProfile, newTabProfile, profileOfTab, setTabProfile } from './webProfiles'
+import { DEFAULT_PROFILE, PRIVATE_PROFILE } from '../../../shared/webProfiles'
 import { itemId, openItem, replaceItem, stageGet, type OpenItem } from './stage'
 
 /**
@@ -17,8 +19,9 @@ const write = (key: string, v: unknown, st?: Store): void => { try { (st ?? loca
 const full = new Map<string, string>()
 export const webUrlOf = (ref: string, st?: Store): string => full.get(ref) ?? read<Record<string, string>>(URLS, {}, st)[ref] ?? ''
 export function setWebUrl(ref: string, url: string, st?: Store): void {
-  const m = read<Record<string, string>>(URLS, {}, st)
   full.set(ref, url)
+  if (profileOfTab(ref) === PRIVATE_PROFILE) return // a Private tab's address is never stored: it is gone with the app
+  const m = read<Record<string, string>>(URLS, {}, st)
   if (url.length > 2048) { try { const u = new URL(url); url = (u.origin + u.pathname).slice(0, 2048) } catch { url = '' } } // a 200 KB query must not fill the store and stop every later write: after a restart a long address restores as its site and path
   if (m[ref] === url) return
   m[ref] = url
@@ -26,7 +29,7 @@ export function setWebUrl(ref: string, url: string, st?: Store): void {
   for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete m[k] // old tabs that never closed cleanly
   write(URLS, m, st)
 }
-export function forgetWeb(ref: string, st?: Store): void { full.delete(ref); const m = read<Record<string, string>>(URLS, {}, st); if (ref in m) { delete m[ref]; write(URLS, m, st) } }
+export function forgetWeb(ref: string, st?: Store): void { full.delete(ref); forgetTabProfile(ref); const m = read<Record<string, string>>(URLS, {}, st); if (ref in m) { delete m[ref]; write(URLS, m, st) } }
 
 /** Bot browser tabs that were handed over from a Browser tab (they get "Take back"). */
 const legacyHandedId = (tabId: string): string => {
@@ -75,15 +78,17 @@ export const navigateWeb = (id: string, url: string): boolean => { const f = nav
 
 let n = 0
 /** A new browser page (unique ref) that starts on `url`, or blank. */
-export function newWebTab(botId: string, url?: string): OpenItem {
+export function newWebTab(botId: string, url?: string, profile: string = newTabProfile()): OpenItem {
   if (url === 'about:blank') url = undefined // typed into the New tab: a blank page
   const ref = `${Date.now().toString(36)}${n++}`
+  if (profile !== DEFAULT_PROFILE) setTabProfile(ref, profile) // before the address, so a Private tab's address is not stored
   if (url) setWebUrl(ref, url)
   return { kind: 'web', ref, botId, title: url ? webLabel(url) : 'New page' }
 }
 /** Open a page as a new focused tab in the owner's tab strip (never a split). From a page link (`from`: the page's tab) it sits right after that tab; `background` leaves the current tab in front (⌘-click, middle-click). */
 export function openWebTab(botId: string, url: string, o: { from?: string; background?: boolean } = {}): void {
-  const item = { ...newWebTab(botId, url), ...(o.from ? { opener: o.from } : {}) }
+  const opener = o.from ? stageGet().items.find((i) => i.id === o.from) : undefined
+  const item = { ...newWebTab(botId, url, opener?.kind === 'web' ? profileOfTab(opener.ref) : undefined), ...(o.from ? { opener: o.from } : {}) } // a link opens in its page's profile
   const id = itemId(item.kind, item.ref, item.botId)
   if (o.background) markFresh(id)
   openItem(item, o.background ? { focus: false } : {})
@@ -127,4 +132,10 @@ export function openFromOmnibox(botId: string, url: string, open: 'tab' | 'backg
   if (open !== 'window') return openWebTab(botId, url, { ...(from ? { from } : {}), ...(open === 'background' ? { background: true } : {}) })
   const t = newWebTab(botId, url)
   popOutApp({ type: 'web', id: t.ref, kind: botId, title: t.title })
+}
+
+/** New window / New private window: a blank page in a window of its own, in the default profile or Private. A private window keeps every tab opened in it private (lib/webProfiles.ts inPrivateWindow). */
+export function openBrowserWindow(botId: string, priv: boolean): boolean {
+  const t = newWebTab(botId, undefined, priv ? PRIVATE_PROFILE : undefined)
+  return popOutApp({ type: 'web', id: t.ref, kind: botId, title: priv ? 'Private window' : t.title })
 }
