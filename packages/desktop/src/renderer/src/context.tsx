@@ -288,8 +288,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready) return // defaults would overwrite the pre-painted look until Settings loads
     window.desktop.setTheme?.(settings.theme).catch(() => {})
+    applyLook(settings) // first: the quick-entry window main rebuilds for the new switch paints from this cached look
     window.desktop.setGlass?.(settings.liquidGlass !== false).catch(() => {})
-    applyLook(settings)
     if (settings.theme !== 'system') return
     const mq = matchMedia('(prefers-color-scheme: dark)') // System: repaint when the OS flips
     const on = () => applyLook(settings)
