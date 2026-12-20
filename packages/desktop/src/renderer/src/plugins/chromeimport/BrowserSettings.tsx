@@ -6,6 +6,7 @@ import { formatRelative } from '../../lib/format'
 import { SettingRow } from '../../pages/settingRow'
 import { Select, Switch, type SelectOption } from '../../ui'
 import { ZOOM_PERCENTS } from '../../../../shared/webZoom'
+import { DEVICES } from '../../../../shared/devices'
 import { KIND_LABEL } from '../../../../shared/sitePermLabels'
 import { BotTabsOn } from '../boathouse-browser/BotTabsOn'
 import { ChromeImportSheet } from './ChromeImportSheet'
@@ -87,6 +88,28 @@ export function BrowserSettings() {
         {(id) => (
           <select id={id} value={settings.browserZoom ?? 100} onChange={(e) => void patchSettings({ browserZoom: Number(e.target.value) }).catch(notifyError)}>
             {ZOOM_PERCENTS.map((p) => <option key={p} value={p}>{p}%</option>)}
+          </select>
+        )}
+      </SettingRow>
+      <SettingRow setting="general.browser-device" label="Default device size" desc="What a new Browser tab's device toolbar starts as. Fill leaves the page at the size of the tab.">
+        {(id) => (
+          <select id={id} value={settings.browserDevice ?? 'fill'} onChange={(e) => void patchSettings({ browserDevice: e.target.value }).catch(notifyError)}>
+            <option value="fill">Fill (no device toolbar)</option>
+            {DEVICES.map((d) => <option key={d.name} value={d.name}>{d.name} ({d.w} × {d.h})</option>)}
+          </select>
+        )}
+      </SettingRow>
+      <SettingRow setting="general.browser-appearance" label="Default page appearance" desc="The colour scheme pages see in a new Browser tab (prefers-color-scheme). The tab menu can change it for one tab.">
+        {(id) => (
+          <select id={id} value={settings.browserAppearance ?? 'system'} onChange={(e) => void patchSettings({ browserAppearance: e.target.value as SettingsT['browserAppearance'] }).catch(notifyError)}>
+            <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+          </select>
+        )}
+      </SettingRow>
+      <SettingRow setting="general.browser-artifacts-days" label="Keep page captures for" desc="Screenshots saved from a Browser tab are deleted after this long, checked each time you capture one.">
+        {(id) => (
+          <select id={id} value={settings.browserArtifactsAfterDays ?? 30} onChange={(e) => void patchSettings({ browserArtifactsAfterDays: Number(e.target.value) }).catch(notifyError)}>
+            {[1, 7, 14, 30, 90, 365].map((n) => <option key={n} value={n}>{n === 1 ? '1 day' : `${n} days`}</option>)}
           </select>
         )}
       </SettingRow>
