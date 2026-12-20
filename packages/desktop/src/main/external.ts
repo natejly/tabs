@@ -30,10 +30,17 @@ export const isPromptableExternally = (raw: string): boolean => promptableScheme
 /** "Open Zoom?" for the prompt. */
 export const externalAppName = (scheme: string): string => APP_SCHEMES[scheme] ?? scheme
 
-/** Remembered "always allow" answers: scheme -> sites (registrable domains). A null site (a page with no site) is never remembered. */
+/** Schemes that run code or install things in an editor (clone, extension, MCP deep links): asked every time, never remembered, and shown in full. */
+const NEVER_REMEMBERED = new Set(['vscode', 'cursor', 'obsidian'])
+export const externalRemembers = (scheme: string): boolean => !NEVER_REMEMBERED.has(scheme)
+const FULL_URL_MAX = 2000
+/** What the prompt shows of the link: the whole address for an editor scheme (null when it is too long to read, so it is refused), the first 200 characters for the rest. */
+export const externalDetail = (scheme: string, url: string): string | null => (externalRemembers(scheme) ? url.slice(0, 200) : url.length <= FULL_URL_MAX ? url : null)
+
+/** Remembered "always allow" answers: scheme -> origins (https://zoom.us). A null origin (a page with none) is never remembered, and a scheme that is never remembered never matches. */
 export type ExternalAllow = Record<string, string[]>
-export const externalAllowed = (a: ExternalAllow, scheme: string, site: string | null): boolean => !!site && (a[scheme] ?? []).includes(site)
+export const externalAllowed = (a: ExternalAllow, scheme: string, site: string | null): boolean => !!site && externalRemembers(scheme) && (a[scheme] ?? []).includes(site)
 export function withExternalAllowed(a: ExternalAllow, scheme: string, site: string | null): ExternalAllow {
-  if (!site || externalAllowed(a, scheme, site)) return a
+  if (!site || !externalRemembers(scheme) || externalAllowed(a, scheme, site)) return a
   return { ...a, [scheme]: [...(a[scheme] ?? []), site].slice(-200) }
 }

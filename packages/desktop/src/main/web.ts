@@ -7,9 +7,9 @@ import { basename, join } from 'node:path'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails } from './webGuard'
 import { installWebZoom } from './webZoom'
-import { displayMediaRequest, permissionCheck, permissionRequest } from './sitePermsMain'
+import { displayMediaRequest, memoryPermStore, permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
-import { DEFAULT_PROFILE, profileOfPartition } from '../shared/webProfiles'
+import { DEFAULT_PROFILE, PRIVATE_PROFILE, profileOfPartition } from '../shared/webProfiles'
 import { profileKnown } from './webProfiles'
 import { parsePageUrl } from '../shared/htmlPage'
 import { isHtmlSession } from './htmlPages'
@@ -25,11 +25,12 @@ import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { devKey, installWebMenu } from './webMenu'
 import { type WebDev } from './webMenuLogic'
 import { isReserved, trackDownload } from './downloads'
+import { markPrivateSession, isPrivateSession } from './privateSession'
 import { confirmExternal, installJsDialogs, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
-import { installCertIpc, installCertProceed } from './certProceed'
+import { certRequest, installCertIpc, installCertProceed } from './certProceed'
 import { installCertInfoIpc } from './certInfo'
-import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
+import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild, takeGesture } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
 import { isPromptableExternally } from './external'
 import { ICON_PROBE_JS, manifestIcons, rankIcons, type IconCandidate } from '../shared/siteIcon'
@@ -48,6 +49,8 @@ export const agentPreviewSessions = new WeakSet<Session>()
 /** Owner sessions of the Private profile and the named profiles: guarded like the Default one, but their visits never feed address suggestions. */
 const profileSessions = new WeakSet<Session>()
 export const isProfileSession = (s: Session): boolean => profileSessions.has(s)
+/** The Private profile's session: in memory, and nothing it does is recorded anywhere (downloads list, site settings, zoom). */
+export { isPrivateSession } from './privateSession'
 export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s) || profileSessions.has(s)
 
 /** Guests whose focus is in a text field (preload/popupGesture.ts reports it): ⌘I/U/K stay with the page there. */
@@ -58,20 +61,23 @@ export function installWebGuard(appUrls: () => string[]): void {
   installCertInfoIpc()
   ipcMain.on('web:editing', (e, on: unknown) => { if (on === true) editing.add(e.sender.id); else editing.delete(e.sender.id) })
   const locked = new WeakSet<Session>() // each session (the owner's, and one per Bot) is configured once
-  const lock = (ses: Session, bot: boolean, botId?: string | null, profile = false) => {
+  const lock = (ses: Session, bot: boolean, botId?: string | null, profile = false, priv = false) => {
     if (locked.has(ses)) return
     locked.add(ses)
     if (bot) botSessions.add(ses)
     if (profile) profileSessions.add(ses)
+    if (priv) markPrivateSession(ses)
     ses.setUserAgent(chromeUA(ses.getUserAgent(), app.getName())) // a plain Chrome UA: Electron/ and app tokens make WhatsApp Web and Google sign-in refuse the browser
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/popupGesture.cjs'), matches: ['http://*/*', 'https://*/*'] }) // trusted clicks and keys, so a popup from a click can be told from one a page opened alone (main/popups.ts)
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/googleSignin.cjs'), matches: ['https://accounts.google.com/*'] }) // Google sign-in only (the script re-checks the host): Electron's empty window.chrome is what it rejects
     if (!bot) installCertProceed(ses) // the interstitial's Proceed, owner sessions only (main/certProceed.ts)
-    ses.setPermissionRequestHandler(permissionRequest(bot)) // per-site policy: main/sitePerms.ts
-    ses.setPermissionCheckHandler(permissionCheck(bot))
+    const permStore = priv ? memoryPermStore() : undefined // one store for both handlers
+    ses.setPermissionRequestHandler(permissionRequest(bot, permStore)) // per-site policy: main/sitePerms.ts
+    ses.setPermissionCheckHandler(permissionCheck(bot, permStore))
     ses.setDisplayMediaRequestHandler(displayMediaRequest(bot)) // screen sharing: the owner picks a screen, a Bot's page gets nothing
     // A Bot's session also gets the server's SSRF guard on every request (redirects, subresources, other frames): a Bot tab can never reach a private or metadata address.
     ses.webRequest.onBeforeRequest((d, cb) => {
+      if (!bot) certRequest(ses, d.url)
       if (isAppRequest(d.url, appUrls()) || isAppLoopbackPort(d.url, appUrls())) return cb({ cancel: true }) // any loopback spelling of the server's port too
       if (!bot) return cb({ cancel: false })
       void botRequestBlocked(d.url, lookupAll).then((cancel) => cb({ cancel }), () => cb({ cancel: true }))
@@ -82,7 +88,7 @@ export function installWebGuard(appUrls: () => string[]): void {
       if (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL())) return item.cancel()
       const dir = app.getPath('downloads')
       const name = downloadName(item.getFilename(), (n) => existsSync(join(dir, n)) || isReserved(join(dir, n)))
-      trackDownload(item, join(dir, name)) // sets the save path itself, or asks the owner where (main/downloads.ts)
+      trackDownload(item, join(dir, name), priv) // sets the save path itself, or asks the owner where (main/downloads.ts)
       item.once('done', (_ev, state) => { if (state === 'cancelled' && !item.getSavePath()) return; if (host && !host.isDestroyed()) host.send('web:download', { name: basename(item.getSavePath() || name), ok: state === 'completed' }) }) // never opened
     })
   }
@@ -92,7 +98,7 @@ export function installWebGuard(appUrls: () => string[]): void {
       if (!guardWebAttach(prefs as unknown as Record<string, unknown>, params)) return e.preventDefault()
       const prof = profileOfPartition(params.partition)
       if (prof && !profileKnown(prof)) return e.preventDefault() // a removed profile's tab does not reopen its session
-      lock(session.fromPartition(params.partition!), !prof, botOfPartition(params.partition), !!prof && prof !== DEFAULT_PROFILE)
+      lock(session.fromPartition(params.partition!), !prof, botOfPartition(params.partition), !!prof && prof !== DEFAULT_PROFILE, prof === PRIVATE_PROFILE)
     })
     const file = wc.getType() === 'webview' && isHtmlSession(wc.session) // an HTML file shown as a page (main/htmlPages.ts): guarded like an owner tab, but it never leaves its own file origin
     const guest = wc.getType() === 'webview' && (isWebSession(wc.session) || file)
@@ -101,7 +107,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
     installPopupHandling(wc, { bot: isBotSession(wc.session), file, external: (u) => confirmExternal(wc, u) }) // window.open, target=_blank and popups: main/popups.ts
     const nav = (e: { preventDefault(): void }, url: string) => {
-      if (!file) { if (!isWebNav(url)) { e.preventDefault(); if (isPromptableExternally(url) && !isBotSession(wc.session)) confirmExternal(wc, url) } return }
+      if (!file) { if (!isWebNav(url)) { e.preventDefault(); if (isPromptableExternally(url) && !isBotSession(wc.session) && takeGesture(wc)) confirmExternal(wc, url) } return }
       const here = parsePageUrl(wc.getURL())?.token, to = parsePageUrl(url)?.token
       if (here && to === here) return // another page of the same file folder
       e.preventDefault() // never to another file page or to a data folder; a web address opens as a Browser tab
@@ -123,7 +129,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     installLeavePrompt(wc, isBotSession(wc.session))
     installJsDialogs(wc, isBotSession(wc.session)) // alert/confirm/prompt as "<origin> says" with prevent-more (owner tabs); a Bot tab's sign-in ask for its status
     installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
-    installWebZoom(wc, isBotSession(wc.session)) // ⌘= ⌘+ ⌘- ⌘0, Ctrl+wheel, pinch, per-site levels (a popup too)
+    installWebZoom(wc, isBotSession(wc.session) || isPrivateSession(wc.session)) // ⌘= ⌘+ ⌘- ⌘0, Ctrl+wheel, pinch, per-site levels (a popup too)
     if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
     if (!isBotSession(wc.session) && !isProfileSession(wc.session) && !file) { // a file page, a Private or named profile's and a Bot's visits and favicons never feed the owner's autocomplete
@@ -299,8 +305,9 @@ async function faviconUpdated(wc: WebContents, icons: unknown): Promise<void> {
   const origin = faviconOrigin(wc.getURL()), src = firstFavicon(icons)
   if (!origin || !src) return
   const data = await fetchFavicon(favFetch, src)
-  if (data) favRemember(origin, data)
-  const dataUrl = data ?? favCache().get(origin)
+  const priv = isPrivateSession(wc.session) // a Private tab's icons are shown, never cached or written to favicons.json
+  if (data && !priv) favRemember(origin, data)
+  const dataUrl = data ?? (priv ? undefined : favCache().get(origin))
   const host = wc.isDestroyed() ? null : wc.hostWebContents
   if (dataUrl && host && !host.isDestroyed()) host.send('web:favicon', { origin, dataUrl })
 }

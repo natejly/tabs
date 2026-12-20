@@ -406,3 +406,23 @@ t('send_message refuses a / command, like a Bot message', async (x) => {
   const id = idOf((await x.call(agent.id, 'start_session', { repo: 'r1', prompt: 'Go' })).text)
   assert.match((await x.call(agent.id, 'send_message', { session: id, prompt: '/goal ship everything' })).text, /Not sent: .*not a \/ command/)
 })
+
+t('mcp-packages-03: parallel auto starts cannot all pass the live cap (check and reserve are one step)', async (x) => {
+  const was = LIMITS.autoLive
+  LIMITS.autoLive = 2
+  try {
+    const { agent } = mint(x.ctx, { name: 'Auto', client: 'claude', scopes: { ...AUTO } })
+    const done: { isError: boolean; text: string }[] = []
+    const calls = Array.from({ length: 8 }, (_, i) => x.call(agent.id, 'start_session', { repo: 'r1', prompt: `p${i}` }).then((r) => void done.push(r)))
+    await waitFor(() => x.ctx.approvals.pending().length === 1 && sessions(x.ctx).list().length === 2) // one card (the third start), two started
+    await new Promise((r) => setTimeout(r, 300))
+    assert.equal(sessions(x.ctx).list().length, 2, 'no third session without the owner')
+    await x.ctx.approvals.resolve(x.ctx.approvals.pending()[0]!.approvalId, 'deny')
+    await Promise.all(calls)
+    assert.equal(done.filter((r) => !r.isError).length, 2, done.map((r) => r.text.slice(0, 40)).join(' | ')) // the rest: one denied card, the others told one is waiting
+    // the reservation was released: after the live ones end, an auto start is admitted again
+    for (const s of sessions(x.ctx).list()) await stop(x.ctx, s.id).catch(() => {})
+    await waitFor(() => sessions(x.ctx).list().every((s) => !s.live))
+    assert.ok(!(await x.call(agent.id, 'start_session', { repo: 'r1', prompt: 'again' })).isError)
+  } finally { LIMITS.autoLive = was }
+})
