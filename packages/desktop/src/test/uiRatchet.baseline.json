@@ -102,6 +102,7 @@
     "components/BrowserStrip.tsx": 1,
     "components/ContextBar.tsx": 1,
     "components/Dock.tsx": 1,
+    "components/ThemeEditor.tsx": 2,
     "components/WebTab.tsx": 1,
     "plugins/boathouse-browser/BrowserTab.tsx": 1,
     "plugins/claude-code/widgets.tsx": 1
