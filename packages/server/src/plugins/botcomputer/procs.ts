@@ -63,7 +63,7 @@ export function signalGroup(pid: number, sig: NodeJS.Signals): void {
 }
 
 /** `noSandbox`: trusted server-built commands (a clone from a path the owner named). `ownerEnv`: an action the owner approved, which may need their git/gh sign-in (still no Tabs secrets in the env). */
-export interface RunOpts { agentId: string; command: string; cwd: string; bg?: boolean; timeoutMs?: number; noSandbox?: boolean; ownerEnv?: boolean }
+export interface RunOpts { agentId: string; command: string; cwd: string; bg?: boolean; timeoutMs?: number; noSandbox?: boolean; ownerEnv?: boolean; id?: string }
 export interface RunResult { rec: ProcRec; output: string; exitCode: number | null; timedOut: boolean }
 
 export function tailOf(file: string, bytes = LIMITS.tailBytes): string {
@@ -85,7 +85,7 @@ export async function run(ctx: Ctx, o: RunOpts, signal?: AbortSignal): Promise<R
   const host = remote.via?.(ctx, o.agentId)
   if (host && remote.run) return remote.run(ctx, host, o, signal)
   const home = homeOf(ctx, o.agentId)
-  const id = uid()
+  const id = o.id ?? uid() // a linked origin names the id so its Stop can reach the process before the call returns
   const logPath = path.join(logsOf(ctx, o.agentId), `${id}.log`)
   const fd = fs.openSync(logPath, 'a', 0o600)
   const argv = o.noSandbox || o.ownerEnv ? undefined : sandboxArgv(ctx, o.agentId, o.command, o.cwd)
@@ -126,7 +126,7 @@ export function stopProc(ctx: Ctx, id: string, why = 'stop'): boolean {
   procsOf(ctx).put({ ...rec, status: 'stopped' })
   if (rec.host) return remote.stop?.(ctx, rec, why) ?? false
   signalGroup(rec.pid, 'SIGTERM')
-  const t = setTimeout(() => { if (alive(rec.pid)) signalGroup(rec.pid, 'SIGKILL') }, 3000)
+  const t = setTimeout(() => signalGroup(rec.pid, 'SIGKILL'), 3000) // the group, even when the leader already exited
   t.unref()
   ctx.audit.log('botcomputer_stop', rec.agentId, { procId: id, why, command: rec.command.slice(0, 200) })
   return true

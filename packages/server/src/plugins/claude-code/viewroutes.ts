@@ -9,6 +9,7 @@ import { actAs, bindActor } from '../../actor.js'
 import { ensureToken } from '../../config.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
+import { ownerOrPhone } from './ownerphone.js'
 import { HttpError } from '../../util.js'
 import { safeDir } from './routes.sessions.js'
 import { machineLabel } from './machines.js'
@@ -17,6 +18,8 @@ import { repoOf, sessions } from './store.js'
 import { claudeUnder } from './procs.js'
 import { handTerminal, takeBackTerminal } from './termhand.js'
 import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
+import { listFiles } from './attach.js'
+import { searchContents } from './filesearch.js'
 import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
 
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
@@ -31,7 +34,7 @@ const HOME_SHELLS = 'home'
 const pubShell = (s: OwnerShell) => ({ id: s.id, kind: s.kind, title: s.title, script: s.script, ...(s.machine ? { machineId: s.machine.id, machineLabel: s.machine.label } : {}), cwd: s.cwd, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null, ...(shellLive(s) && claudeUnder(s.pty?.pid) ? { claude: true as const } : {}), ...(s.bots?.length ? { bots: s.bots } : {}) })
 
 /**
- * The Terminal and Files views of the coding tab. EVERY route here is owner-only (denyNonOwner: a paired phone gets 403), including the websocket.
+ * The Terminal and Files views of the coding tab. every route here is owner-only (denyNonOwner: a paired phone gets 403) except the read-only GET files and GET file, which a paired iPhone may read (P05b).
  * They read and spawn in the session's worktree only; no tool, Bot or hook can reach them.
  */
 export function viewRoutes(app: Hono, ctx: Ctx): void {
@@ -70,12 +73,24 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ ...found, pmPath, ...(pmError ? { pmError } : {}), baseKnown: diff.known, changed: diff.changed })
   })
   app.get(`${base}/files`, async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(ctx, c); if (no) return no
     const s = wt(c.req.param('id'), true)
     try { return c.json(onOtherComputer(ctx, s) ? await remoteListDir(ctx, s, c.req.query('path') ?? '') : await listDir(confine(s.cwd), c.req.query('path') ?? '', c.req.query('ignored') === '1')) } catch (e) { return refuse(() => { throw e }) }
   })
-  app.get(`${base}/file`, async (c) => {
+  // Go to file (fuzzy path match) and content search, over the same file list as the @file picker.
+  app.get(`${base}/find`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'))
+    return c.json({ files: await listFiles(s.cwd, (c.req.query('q') ?? '').slice(0, 200), 200).catch(() => []) })
+  })
+  app.get(`${base}/grep`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'))
+    const f = (k: string) => c.req.query(k) === '1'
+    return c.json(await searchContents(s.cwd, (c.req.query('q') ?? '').slice(0, 500), { matchCase: f('case'), word: f('word'), regex: f('regex') }))
+  })
+  app.get(`${base}/file`, async (c) => {
+    const no = ownerOrPhone(ctx, c); if (no) return no
     const s = wt(c.req.param('id'), true)
     if (onOtherComputer(ctx, s)) { try { return c.json(await remoteReadFile(ctx, s, c.req.query('path') ?? '')) } catch (e) { return refuse(() => { throw e }) } }
     return c.json(refuse(() => readFile(confine(s.cwd), c.req.query('path') ?? '')))

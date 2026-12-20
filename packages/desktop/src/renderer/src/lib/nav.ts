@@ -4,6 +4,15 @@ export const VIEWS = ['chat', 'library', 'settings'] as const
 /** 'site' is a pinned site's own workspace (not a navigate target: only a pinned tile opens it). */
 export type View = (typeof VIEWS)[number] | 'site'
 
+/** The Settings nav groups, in order and grouping, over the pages Tabs has. `heading` false: the heading is left out (space only, read by screen readers). The Dev mode group lists ADVANCED_PAGES and shows only in Dev mode. */
+export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages: readonly SettingsPage[] }[] = [
+  { label: 'Preferences', heading: false, pages: ['general', 'shortcuts'] },
+  { label: 'Agents', heading: true, pages: ['models', 'safety'] },
+  { label: 'Connections', heading: true, pages: ['backends', 'connections'] },
+  { label: 'More', heading: false, pages: ['advanced'] },
+  { label: 'Dev mode', heading: true, pages: ['advanced/tuning', 'advanced/engines', 'advanced/server'] },
+]
+
 /** Five everyday pages and one Advanced page, then three Dev-only pages (design-review-1115/settings-simplify.md). */
 export const SETTINGS_PAGES = ['general', 'backends', 'models', 'safety', 'connections', 'shortcuts', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
@@ -53,11 +62,13 @@ export const resolvePage = (p: string): SettingsPage | null => (isPage(p) ? p : 
 
 const isPage = (p: string): p is SettingsPage => (SETTINGS_PAGES as readonly string[]).includes(p)
 
-/** Settings page a navigate target opens: 'usage' | 'activity' | 'settings:<page>' (bare 'settings' keeps the current page). */
+/** Settings page a navigate target opens: 'usage' | 'activity' | 'settings:<page>[#<row id>]' (bare 'settings' keeps the current page). */
 export const settingsPage = (target: string): SettingsPage | null => {
-  const p = target === 'usage' || target === 'activity' ? target : target.startsWith('settings:') ? target.slice(9) : ''
+  const p = target === 'usage' || target === 'activity' ? target : target.startsWith('settings:') ? target.slice(9).split('#')[0]! : ''
   return resolvePage(p)
 }
+/** The registry row a `settings:<page>#<row id>` target points at, or null. */
+export const settingsRow = (target: string): string | null => (target.startsWith('settings:') && target.includes('#') ? target.slice(target.indexOf('#') + 1) || null : null)
 
 /** Retired top-level views now open a Settings page (or the chat). */
 export const viewTarget = (target: string): string =>

@@ -125,6 +125,10 @@ export function createWindow(): BrowserWindow {
   win.on('enter-full-screen', () => fs(true))
   win.on('leave-full-screen', () => fs(false))
   win.webContents.on('did-finish-load', () => { if (win.isFullScreen()) fs(true) }) // a reload keeps the window full screen
+  // Two-finger swipe (macOS) and the mouse's Back/Forward buttons (Windows, Linux) step the front Browser tab; the renderer decides which one that is.
+  const step = (dir: 'back' | 'forward') => { if (!win.webContents.isDestroyed()) win.webContents.send('web:nav', dir) }
+  win.on('swipe', (_e, d) => { if (d === 'left') step('back'); else if (d === 'right') step('forward') })
+  win.on('app-command', (_e, c) => { if (c === 'browser-backward') step('back'); else if (c === 'browser-forward') step('forward') })
   secureWindow(win)
   installAppTextMenu(win.webContents)
   return win
