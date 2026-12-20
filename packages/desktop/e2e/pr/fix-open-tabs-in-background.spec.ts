@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { deleteBotsItCreates, expect, openBotChat, test } from '../fixtures'
+import { deleteBotsItCreates, expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import { openNewTab, openSessions, showChat } from '../stage'
 
 // Tabs a Bot (or a Bot-started coding session) opens never take focus: the tab joins the strip with a "new" dot, the active tab stays, and the composer keeps the keyboard.
@@ -44,7 +44,7 @@ test('a Bot opens a web tab: the active tab is unchanged, the composer keeps foc
   await showChat(page)
   const was = await activeTab(page)
   expect(was).toBeTruthy()
-  const box = page.locator('.composer textarea:visible')
+  const box = page.locator(`${SHOWN_CHAT} .composer textarea:visible`)
   await box.fill('zz-bgweb'); await box.press('Enter')
   const web = page.locator('.top-rail .bs-tab[data-kind="botweb"]')
   const allow = async () => { for (const a of await call(env, 'GET', '/api/approvals')) await call(env, 'POST', `/api/approvals/${a.approvalId}/resolve`, { resolution: 'allow-once', actionHash: a.actionHash }).catch(() => {}) }
@@ -69,7 +69,7 @@ test('a Bot starts a coding session: its tab opens in the background; an owner N
   await showChat(page)
   const was = await activeTab(page)
   expect(was).toBeTruthy()
-  const box = page.locator('.composer textarea:visible')
+  const box = page.locator(`${SHOWN_CHAT} .composer textarea:visible`)
   await box.fill('zz-known'); await box.press('Enter')
   const approve = async () => { const b = page.getByRole('button', { name: 'Approve', exact: true }).first(); if (await b.isVisible().catch(() => false)) await b.click() }
   const code = page.locator('.top-rail .bs-tab[data-kind="code"]')

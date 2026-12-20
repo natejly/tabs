@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 // Stop on a running plan: the dock reads "Stopped" with N of M (no pinned Ready card, nothing spinning).
@@ -18,7 +18,7 @@ test('a stopped plan docks one Stopped line, not a pinned Ready card', async ({ 
   const box = page.getByRole('textbox', { name: 'Message' })
   for (let i = 0; i < 4; i++) {
     await box.fill('stop plan demo'); await box.press('Enter')
-    if (await page.locator('.bubble.user', { hasText: 'stop plan demo' }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
+    if (await page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: 'stop plan demo' }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
   }
   await expect(page.locator('.sp-dock')).toBeVisible({ timeout: 20_000 })
   await box.fill('stop'); await box.press('Enter')

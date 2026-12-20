@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 const SHOTS = '/Users/natejly/Desktop/personal-agent/shots/output-card'
 
@@ -34,7 +34,7 @@ async function seedCard(page: any, env: any, names: string[], type = 'files.deli
 test('python_run output card: one row per file, a row opens it in the side pane, +N more expands, keyboard reachable', async ({ page, env }, testInfo) => {
   const names = ['merged.md', 'b.md', 'c.md', 'd.md', 'e.md', 'f.md', 'g.md']
   await seedCard(page, env, names)
-  const card = page.locator('.wg-card', { hasText: 'Delivered' })
+  const card = page.locator(`${SHOWN_CHAT} .wg-card`, { hasText: 'Delivered' })
   await expect(card).toBeVisible()
   await expect(page.getByText('fallback output card')).toHaveCount(0)
   // capped at five rows with "+2 more"; a new version carries its number
@@ -69,7 +69,7 @@ test('python_run output card: one row per file, a row opens it in the side pane,
 
 test('an old stored computer.delivered card renders the same component', async ({ page, env }) => {
   await seedCard(page, env, ['old.md'], 'computer.delivered')
-  const card = page.locator('.wg-card', { hasText: 'Delivered' })
+  const card = page.locator(`${SHOWN_CHAT} .wg-card`, { hasText: 'Delivered' })
   await expect(card.locator('.wg-name')).toHaveText('old.md')
   await card.locator('.wg-df-open').click()
   await expect(page.getByRole('group', { name: / (file|tile)$/ }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last()).toContainText('file 1')

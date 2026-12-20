@@ -18,7 +18,8 @@ import { elideUrls } from '../../lib/elideUrl'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { botStyleOf } from '../../lib/botColor'
 import { CALLS } from '../../lib/bean'
-import { isApproveKey } from '../../lib/choiceKeys'
+import { isApproveKey, lastShown } from '../../lib/choiceKeys'
+import { useViewActive } from '../KeepAlive'
 
 const MAC_KEYS = /Mac/.test(navigator.platform)
 
@@ -332,8 +333,9 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const mountedAt = useRef(Date.now())
   const resolveRef = useRef(resolve)
   resolveRef.current = resolve
+  const viewActive = useViewActive() // a chat kept alive but hidden (another Bot shown, Settings in front) must not answer the window-level keys
   useEffect(() => {
-    if (!pending || request || ref.current?.closest('.ct-ask')) return // a coding tab's card answers only to ⌘↵ while it has the focus: a stray press from the page body must not approve it
+    if (!viewActive || !pending || request || ref.current?.closest('.ct-ask')) return // a coding tab's card answers only to ⌘↵ while it has the focus: a stray press from the page body must not approve it
     const onKey = (e: KeyboardEvent) => {
       // Holding ⌘↵ to send auto-repeats: a repeat, a card off screen, or one that arrived a moment ago must not be approved by it.
       if (!isApproveKey(e, MAC_KEYS) || e.defaultPrevented || e.repeat || Date.now() - mountedAt.current < 600) return
@@ -342,14 +344,13 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       const t = e.target as HTMLElement
       const inComposer = t.tagName === 'TEXTAREA' && !!t.closest('.composer') && (t as HTMLTextAreaElement).value === ''
       if (t !== document.body && !inComposer) return
-      const waiting = document.querySelectorAll('.approval.pending')
-      if (waiting[waiting.length - 1] !== ref.current) return
+      if (lastShown(document.querySelectorAll('.approval.pending')) !== ref.current) return
       e.preventDefault()
       void resolveRef.current('allow-once')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [pending, request])
+  }, [pending, request, viewActive])
 
   // Tell a screen reader a card is waiting; the region lives in App so it exists before the text changes.
   useEffect(() => {
@@ -360,19 +361,18 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   }, [pending, title])
   // Tab from an empty composer lands on the newest waiting card (it sits earlier in the DOM, so Tab would skip past it).
   useEffect(() => {
-    if (!pending || request) return
+    if (!viewActive || !pending || request) return
     const onTab = (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
       const t = e.target as HTMLElement
       if (!(t.tagName === 'TEXTAREA' && t.closest('.composer, .ct-composer') && (t as HTMLTextAreaElement).value === '')) return
-      const waiting = (t.closest('.ct-frame') ?? document).querySelectorAll('.approval.pending') // a coding tab's composer jumps to its own card, not another tab's
-      if (waiting[waiting.length - 1] !== ref.current) return
+      if (lastShown((t.closest('.ct-frame') ?? document).querySelectorAll('.approval.pending')) !== ref.current) return // a coding tab's composer jumps to its own card, not another tab's
       e.preventDefault()
       ref.current?.focus()
     }
     window.addEventListener('keydown', onTab)
     return () => window.removeEventListener('keydown', onTab)
-  }, [pending, request])
+  }, [pending, request, viewActive])
 
   const makeRule = async () => {
     setRuleBusy(true)
