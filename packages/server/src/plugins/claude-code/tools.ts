@@ -294,7 +294,7 @@ export const codeTools: ToolDef[] = [
     properties: {
       action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | end (ENDS the session, keeps worktree and commits; `stop` is the same) | join | import (offers the owner their earlier terminal sessions as a card; you cannot see them)' },
       prompt: S('start: the brief (leave it out to open the session idle in the folder; nothing is sent until the owner types). message: what to tell the session'),
-      repo: S("start: folder name, or an absolute folder path, git repo or not, or a full repository URL (https or ssh: the owner gets one card to clone it) (omit for the one used last). 'scratch' only when the owner asks for a scratch folder: a throwaway folder, no project"),
+      repo: S("start: folder name, absolute path (git or not), or a repository URL (https or ssh: the owner gets a clone card); omit for the last one. 'scratch' only when the owner asks for a throwaway folder"),
       machine: S("start: computer name from Your computers. Omit: where the repo is (several: the cloud one; no folder: Run work on rule). An offline or unpaired name is refused."),
       title: S('start: short title (default: first line of the brief)'),
       engine: S("start: the coding engine in the owner's words, e.g. codex, claude (default: the Bot's setting)"),
