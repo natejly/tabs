@@ -6,6 +6,7 @@ import { ComposeReview } from './composeReview'
 import { CalGrid, type Proposed } from './calview'
 import { zoneOf } from './cal'
 import { Button, Checkbox, Select } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240, 480]
 const durLabel = (m: number) => (m < 60 ? `${m} min` : `${m / 60 === Math.floor(m / 60) ? m / 60 : (m / 60).toFixed(1)} h`)
@@ -87,40 +88,40 @@ export const EventEditor: FC<ReviewProps> = ({ data: d, pending, onEdits }) => {
 
   return (
     <div className="cr" onKeyDown={(e) => { if (!(e.key === 'Enter' && (e.metaKey || e.ctrlKey))) e.stopPropagation() }}>
-      <Row className="wg-head"><strong className="wg-title">{d.mode === 'update' ? 'Change event' : 'New event'}</strong><span className="wg-slot" data-slot="account"><AccountChip account={d?.account} /></span>{f.allDay && <Chip>All day</Chip>}</Row>
-      <label className="cr-f cr-wide"><span>Title</span><input className="input" value={f.title} disabled={!editable} maxLength={300} onChange={(e) => set({ title: e.target.value })} /></label>
+      <Row className="wg-head"><strong className="wg-title">{d.mode === 'update' ? t('Change event') : t('New event')}</strong><span className="wg-slot" data-slot="account"><AccountChip account={d?.account} /></span>{f.allDay && <Chip>{t('All day')}</Chip>}</Row>
+      <label className="cr-f cr-wide"><span>{t('Title')}</span><input className="input" value={f.title} disabled={!editable} maxLength={300} onChange={(e) => set({ title: e.target.value })} /></label>
       <div className="cr-time">
-        <label className="cr-f"><span>Starts</span><input className="input" type={f.allDay ? 'date' : 'datetime-local'} step={STEP * 60} value={f.start} disabled={!editable}
+        <label className="cr-f"><span>{t('Starts')}</span><input className="input" type={f.allDay ? 'date' : 'datetime-local'} step={STEP * 60} value={f.start} disabled={!editable}
           onChange={(e) => { if (!e.target.value) return; const k = f.allDay ? 0 : dur; set({ start: e.target.value, ...(f.allDay ? {} : { end: shift(e.target.value, k > 0 ? k : 60, tz) }) }) }} /></label>
-        <label className="cr-f"><span>Ends</span><input className="input" type={f.allDay ? 'date' : 'datetime-local'} step={STEP * 60} value={f.end} disabled={!editable} aria-invalid={bad}
+        <label className="cr-f"><span>{t('Ends')}</span><input className="input" type={f.allDay ? 'date' : 'datetime-local'} step={STEP * 60} value={f.end} disabled={!editable} aria-invalid={bad}
           onChange={(e) => e.target.value && set({ end: e.target.value })} /></label>
         {!f.allDay && (
-          <label className="cr-f"><span>Length</span>
-            <Select label="Length" value={String(dur)} disabled={!editable} onChange={(v) => set({ end: shift(f.start, Number(v), tz) })} options={durOpts.map((m) => ({ value: String(m), label: DURATIONS.includes(m) ? durLabel(m) : `Custom (${durLabel(m)})` }))} />
+          <label className="cr-f"><span>{t('Length')}</span>
+            <Select label={t('Length')} value={String(dur)} disabled={!editable} onChange={(v) => set({ end: shift(f.start, Number(v), tz) })} options={durOpts.map((m) => ({ value: String(m), label: DURATIONS.includes(m) ? durLabel(m) : `Custom (${durLabel(m)})` }))} />
           </label>
         )}
       </div>
-      {bad && <div className="error-text" role="alert">The end has to be after the start.</div>}
+      {bad && <div className="error-text" role="alert">{t('The end has to be after the start.')}</div>}
       <CalGrid tz={tz} days={[date]} events={events} proposed={proposed} onMove={editable && !f.allDay ? move : undefined} label={`Schedule for ${date} with the new event`} />
       <div className={`cr-conf${hits.length ? ' bad' : ''}`} role="status" aria-live="polite">
-        {hits.length ? hits.map((h) => <div key={h.id}>Overlaps {h.title} {clockLabel(h.startMin)} – {clockLabel(h.endMin)}</div>) : <Meta>{f.allDay ? 'All-day events do not block time.' : 'No conflicts.'}</Meta>}
+        {hits.length ? hits.map((h) => <div key={h.id}>{t('Overlaps {title} {v1} – {v2}', { title: h.title, v1: clockLabel(h.startMin), v2: clockLabel(h.endMin) })}</div>) : <Meta>{f.allDay ? t('All-day events do not block time.') : t('No conflicts.')}</Meta>}
       </div>
-      <label className="cr-f cr-wide"><span>Location</span><input className="input" value={f.location} disabled={!editable} maxLength={200} onChange={(e) => set({ location: e.target.value })} /></label>
+      <label className="cr-f cr-wide"><span>{t('Location')}</span><input className="input" value={f.location} disabled={!editable} maxLength={200} onChange={(e) => set({ location: e.target.value })} /></label>
       <div className="cr-f cr-wide">
-        <span id="cr-att">Attendees {f.attendees.length > 0 && <Meta>(they get an invitation by email)</Meta>}</span>
+        <span id="cr-att">{t('Attendees')} {f.attendees.length > 0 && <Meta>{t('(they get an invitation by email)')}</Meta>}</span>
         <div className="cr-chips" aria-labelledby="cr-att">
           {f.attendees.map((a) => (
             <span key={a} className="wg-chip cr-chip">{a}{editable && <button type="button" aria-label={`Remove ${a}`} onClick={() => set({ attendees: f.attendees.filter((x) => x !== a) })}>×</button>}</span>
           ))}
-          {editable && <input className="cr-add" value={typed} placeholder="Add email" aria-label="Add attendee email" aria-invalid={attErr} autoComplete="off" spellCheck={false} onChange={(e) => setTyped(e.target.value)} onKeyDown={attKey} onBlur={() => typed && addAtt(typed)} />}
+          {editable && <input className="cr-add" value={typed} placeholder={t('Add email')} aria-label={t('Add attendee email')} aria-invalid={attErr} autoComplete="off" spellCheck={false} onChange={(e) => setTyped(e.target.value)} onKeyDown={attKey} onBlur={() => typed && addAtt(typed)} />}
         </div>
-        {attErr && <div className="error-text" role="alert">That is not an email address.</div>}
+        {attErr && <div className="error-text" role="alert">{t('That is not an email address.')}</div>}
       </div>
       <div className="cr-time">
-        <label className="cr-f"><span>Calendar</span>
-          <Select label="Calendar" value={f.calendarId} disabled={!editable || locked.calendar || cals.length < 2} onChange={(v) => set({ calendarId: v })} options={[...(cals.some((c) => c.id === f.calendarId) ? [] : [{ value: f.calendarId, label: f.calendarId === 'primary' ? 'Main calendar' : f.calendarId }]), ...cals.map((c) => ({ value: c.id, label: c.name }))]} />
+        <label className="cr-f"><span>{t('Calendar')}</span>
+          <Select label={t('Calendar')} value={f.calendarId} disabled={!editable || locked.calendar || cals.length < 2} onChange={(v) => set({ calendarId: v })} options={[...(cals.some((c) => c.id === f.calendarId) ? [] : [{ value: f.calendarId, label: f.calendarId === 'primary' ? 'Main calendar' : f.calendarId }]), ...cals.map((c) => ({ value: c.id, label: c.name }))]} />
         </label>
-        <Checkbox disabled={!editable || locked.meet} className="cr-meet" checked={f.meet} onChange={(v) => set({ meet: v })} label={<><span>Google Meet link</span></>} />
+        <Checkbox disabled={!editable || locked.meet} className="cr-meet" checked={f.meet} onChange={(v) => set({ meet: v })} label={<><span>{t('Google Meet link')}</span></>} />
       </div>
     </div>
   )
@@ -140,7 +141,7 @@ export const EventReview: FC<ReviewProps> = (props) => {
   const more = [p.location ? String(p.location) : '', shortList(at)].filter(Boolean).join(' \u00b7 ')
   return (
     <div className="cr-lite">
-      <Row className="wg-head"><strong className="wg-title">{String(p.title || '(no title)')}</strong><span className="wg-slot" data-slot="account"><AccountChip account={d?.account} /></span>{pending && <Button type="button" onClick={() => setEditing(true)} variant="ghost" size="sm">Edit</Button>}</Row>
+      <Row className="wg-head"><strong className="wg-title">{String(p.title || '(no title)')}</strong><span className="wg-slot" data-slot="account"><AccountChip account={d?.account} /></span>{pending && <Button type="button" onClick={() => setEditing(true)} variant="ghost" size="sm">{t('Edit')}</Button>}</Row>
       <div className="cr-when">{when}</div>
       {more && <Meta>{more}</Meta>}
     </div>

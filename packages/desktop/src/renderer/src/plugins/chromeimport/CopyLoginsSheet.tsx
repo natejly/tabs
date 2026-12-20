@@ -4,6 +4,7 @@ import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { Banner, Button, Checkbox, Modal, Select, type SelectOption } from '../../ui'
 import { confirmSensitive, SENSITIVE_WARNING, WARNING } from './lib'
+import { t } from '../../../../shared/i18n'
 import './chromeimport.css'
 
 const ALL = 'all'
@@ -28,7 +29,7 @@ export function CopyLoginsSheet({ onClose, onDone, preset }: { onClose(): void; 
   useEffect(() => { void desktop?.candidates().then(setList).catch(() => setList([])) }, [desktop])
   const shown = useMemo(() => (list ?? []).filter((c) => !q.trim() || c.site.includes(q.trim().toLowerCase())), [list, q])
   if (!desktop) return null
-  const options: SelectOption[] = [{ value: ALL, label: 'All Bots' }, ...bots.map((b) => ({ value: b.id, label: b.name }))]
+  const options: SelectOption[] = [{ value: ALL, label: t('All Bots') }, ...bots.map((b) => ({ value: b.id, label: b.name }))]
   const picked = (list ?? []).filter((c) => on.has(c.site))
   const risky = picked.filter((c) => c.sensitive)
   const confirmed = risky.filter((c) => typed[c.site]?.trim().toLowerCase() === c.site)
@@ -44,23 +45,23 @@ export function CopyLoginsSheet({ onClose, onDone, preset }: { onClose(): void; 
     onDone(); onClose()
   }
   return (
-    <Modal title="Copy logins from my Chrome" onClose={onClose} size="sm" dismissable={!busy}>
+    <Modal title={t('Copy logins from my Chrome')} onClose={onClose} size="sm" dismissable={!busy}>
       <div className="cis">
         <p className="cis-sub">{COPY_NOTE}</p>
         {err && <Banner kind="error" onDismiss={() => setErr('')}>{err}</Banner>}
-        <label className="cis-field">Copy to
-          <Select label="Copy to" value={target} options={options} onChange={setTarget} />
+        <label className="cis-field">{t('Copy to')}
+          <Select label={t('Copy to')} value={target} options={options} onChange={setTarget} />
         </label>
-        <label className="cis-field">Sites you are signed in to
-          <input aria-label="Search sites" type="search" placeholder="Search sites" value={q} onChange={(e) => setQ(e.target.value)} />
+        <label className="cis-field">{t('Sites you are signed in to')}
+          <input aria-label={t('Search sites')} type="search" placeholder={t('Search sites')} value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
-        <div className="cis-wants cis-sites" role="group" aria-label="Sites to copy" data-testid="copy-sites">
-          {list === null && <p className="cis-note">Looking…</p>}
-          {list !== null && list.length === 0 && <p className="cis-note">No signed-in sites found. Import from Chrome first (above).</p>}
-          {list !== null && list.length > 0 && shown.length === 0 && <p className="cis-note">No site matches that.</p>}
+        <div className="cis-wants cis-sites" role="group" aria-label={t('Sites to copy')} data-testid="copy-sites">
+          {list === null && <p className="cis-note">{t('Looking…')}</p>}
+          {list !== null && list.length === 0 && <p className="cis-note">{t('No signed-in sites found. Import from Chrome first (above).')}</p>}
+          {list !== null && list.length > 0 && shown.length === 0 && <p className="cis-note">{t('No site matches that.')}</p>}
           {shown.map((c) => (
             <div key={c.site} className="cis-site">
-              <Checkbox className="cis-want" checked={on.has(c.site)} onChange={(v) => toggle(c.site, v)} label={<><span><strong>{c.site}</strong><span className="cis-s">{[c.cookies ? `${c.cookies} cookie${c.cookies === 1 ? '' : 's'}` : '', c.passwords ? `${c.passwords} saved password${c.passwords === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}{c.sensitive ? ' · can move money or reset accounts' : ''}</span></span></>} />
+              <Checkbox className="cis-want" checked={on.has(c.site)} onChange={(v) => toggle(c.site, v)} label={<><span><strong>{c.site}</strong><span className="cis-s">{[c.cookies ? `${c.cookies} cookie${c.cookies === 1 ? '' : 's'}` : '', c.passwords ? `${c.passwords} saved password${c.passwords === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}{c.sensitive ? t(' · can move money or reset accounts') : ''}</span></span></>} />
               {c.sensitive && on.has(c.site) && (
                 <div className="cis-sens" role="group" aria-label={`Confirm ${c.site}`}>
                   <p className="cis-note">{SENSITIVE_WARNING}</p>
@@ -70,9 +71,9 @@ export function CopyLoginsSheet({ onClose, onDone, preset }: { onClose(): void; 
             </div>
           ))}
         </div>
-        <Checkbox className="cis-want" checked={passwords} onChange={setPasswords} label={<><span><strong>Also copy the saved passwords for these sites</strong><span className="cis-s">Kept encrypted on the server and used only to fill the sign-in form in the Bot’s browser. Never shown to the Bot.</span></span></>} />
+        <Checkbox className="cis-want" checked={passwords} onChange={setPasswords} label={<><span><strong>{t('Also copy the saved passwords for these sites')}</strong><span className="cis-s">{t('Kept encrypted on the server and used only to fill the sign-in form in the Bot’s browser. Never shown to the Bot.')}</span></span></>} />
         {picked.length > 0 && <p className="cis-note">{WARNING}</p>}
-        <div className="cis-act"><Button type="button" size="sm" onClick={onClose} disabled={busy}>Cancel</Button><Button type="button" size="sm" variant="primary" disabled={!ready} loading={busy} onClick={() => void go()}>{picked.length ? `Copy ${picked.length} login${picked.length === 1 ? '' : 's'}` : 'Copy'}</Button></div>
+        <div className="cis-act"><Button type="button" size="sm" onClick={onClose} disabled={busy}>{t('Cancel')}</Button><Button type="button" size="sm" variant="primary" disabled={!ready} loading={busy} onClick={() => void go()}>{picked.length ? `Copy ${picked.length} login${picked.length === 1 ? '' : 's'}` : t('Copy')}</Button></div>
       </div>
     </Modal>
   )

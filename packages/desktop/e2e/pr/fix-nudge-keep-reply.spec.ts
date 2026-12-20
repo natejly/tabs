@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -19,11 +19,11 @@ const script = (env: { fakeScript: string }, retry: Record<string, unknown>) =>
 async function ask(page: Page) {
   const name = `Bot ${String(5 + (nextBot++ % 20)).padStart(2, '0')}`
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer:visible')).toHaveCount(1)
+  await expect(page.locator(`${SHOWN_CHAT} .composer:visible`)).toHaveCount(1)
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill('nudge keep reply'); await box.press('Enter')
 }
-const said = (page: Page, t: string) => page.locator('.assistant .md', { hasText: t })
+const said = (page: Page, t: string) => page.locator(`${SHOWN_CHAT} .assistant .md`, { hasText: t })
 
 test.beforeEach(async ({ page }) => { await page.evaluate(async () => { try { await (window as any).desktop?.setDevMode?.(false) } catch { /* */ } }) })
 

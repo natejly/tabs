@@ -5,6 +5,7 @@ import { detailOf, fileIconOf } from '../lib/downloads'
 import { openItem } from '../lib/stage'
 import { Button, MenuTrigger, type MenuEntry } from '../ui'
 import { Icon } from './icons'
+import { t } from '../../../shared/i18n'
 
 /**
  * One download, as Chrome draws it in the bubble and on its Downloads page: file icon, name, status line, a thin bar while it runs, then the buttons for the state
@@ -16,20 +17,20 @@ export function DownloadRowView({ r, now, botId, onShown }: { r: DownloadRow; no
   if (!d) return null
   const act = (f: () => Promise<boolean | void>, fail: string) => { void f().then((ok) => { if (ok === false) toast(fail) }).catch(() => toast(fail)) }
   const view = () => void d.view(r.id).then((v) => {
-    if (!v) { toast('This file cannot be shown in the browser'); return }
+    if (!v) { toast(t('This file cannot be shown in the browser')); return }
     openItem({ kind: 'dlview', ref: r.id, botId, title: v.name })
     onShown?.()
-  }).catch(() => toast('This file cannot be shown in the browser'))
+  }).catch(() => toast(t('This file cannot be shown in the browser')))
   const done = r.state === 'done'
   const items: MenuEntry[] = [
     ...(done ? [
-      { label: 'Open with default app', icon: 'file' as const, disabled: !r.openable, onSelect: () => act(() => d.open(r.id), 'Could not open the file') },
-      { label: 'Always open files of this type', icon: 'check' as const, checked: r.alwaysOpen, disabled: !r.openable, onSelect: () => act(() => d.alwaysOpen(r.id, !r.alwaysOpen), 'This type cannot open by itself') },
-      { label: 'Show in Finder', icon: 'folder' as const, onSelect: () => act(() => d.reveal(r.id), 'The file is not in its folder any more') },
+      { label: t('Open with default app'), icon: 'file' as const, disabled: !r.openable, onSelect: () => act(() => d.open(r.id), 'Could not open the file') },
+      { label: t('Always open files of this type'), icon: 'check' as const, checked: r.alwaysOpen, disabled: !r.openable, onSelect: () => act(() => d.alwaysOpen(r.id, !r.alwaysOpen), 'This type cannot open by itself') },
+      { label: t('Show in Finder'), icon: 'folder' as const, onSelect: () => act(() => d.reveal(r.id), 'The file is not in its folder any more') },
       'sep' as const,
     ] : []),
-    ...(r.state === 'progress' ? [{ label: 'Cancel', icon: 'x' as const, onSelect: () => act(() => d.cancel(r.id), 'Could not cancel') }] : []),
-    { label: 'Remove from list', icon: 'trash' as const, onSelect: () => act(() => d.remove(r.id), 'Could not remove it') },
+    ...(r.state === 'progress' ? [{ label: t('Cancel'), icon: 'x' as const, onSelect: () => act(() => d.cancel(r.id), 'Could not cancel') }] : []),
+    { label: t('Remove from list'), icon: 'trash' as const, onSelect: () => act(() => d.remove(r.id), 'Could not remove it') },
   ]
   return (
     <li className={`dl-row ${r.state}${r.paused ? ' paused' : ''}`}>

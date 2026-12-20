@@ -1,0 +1,32 @@
+import { useEffect, useRef } from 'react'
+import { useDevMode } from './devMode'
+import { currentItem, layoutOf, useStage, type StageState } from './stage'
+import { useRailHidden } from './railHidden'
+
+type CloseTarget = 'tab' | 'thread' | 'window'
+/** What the menu bar shows of this window (main/appMenu.ts MenuState, minus full screen, which main knows). Pure, so a test reads it. */
+export function menuStateOf(st: StageState, railHidden: boolean, dev: boolean, nav: { back: boolean; fwd: boolean }) {
+  const item = st.shown ? currentItem(st) : undefined
+  const hasBrowserTab = item?.kind === 'web'
+  const closeTarget: CloseTarget = !item ? 'window' : item.kind === 'code' ? 'thread' : 'tab'
+  const l = layoutOf(st)
+  return { hasBrowserTab, hasThread: !!item, closeTarget, stage: st.shown, layout: l === 'hidden' ? 'chat' as const : l, sidebar: !railHidden, dev, canBack: nav.back, canForward: nav.fwd }
+}
+
+/** Tells main what the menu bar needs (labels, checks, enabled flags). Sent on change only; the front page's Back/Forward are sampled once a second while a page is in front. */
+export function useMenuState(): void {
+  const st = useStage(), rail = useRailHidden(), dev = useDevMode()
+  const last = useRef('')
+  useEffect(() => {
+    const send = () => {
+      const wv = [...document.querySelectorAll<HTMLElement>('webview')].find((w) => w.offsetParent !== null) as (HTMLElement & { canGoBack?(): boolean; canGoForward?(): boolean }) | undefined
+      let nav = { back: true, fwd: true }
+      try { if (wv?.canGoBack) nav = { back: wv.canGoBack(), fwd: wv.canGoForward!() } } catch { /* not attached yet */ }
+      const s = menuStateOf(st, rail, dev, nav), k = JSON.stringify(s)
+      if (k !== last.current) { last.current = k; window.desktop?.menuState?.(s) }
+    }
+    send()
+    const id = setInterval(send, 1000)
+    return () => clearInterval(id)
+  }, [st, rail, dev])
+}

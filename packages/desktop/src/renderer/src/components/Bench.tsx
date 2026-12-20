@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { archiveSummary, plural, unusedDays } from '../lib/crew'
 import { Avatar, Modal, Button, Popover } from '../ui'
+import { t } from '../../../shared/i18n'
 
 /** Popover beside the Bench tile: every unused or archived Bot with Archive, Merge into… and Bring back. */
 export function BenchPanel({ items, now, onOpen, onArchive, onMerge, onBringBack, onClose }: {
@@ -16,21 +17,21 @@ export function BenchPanel({ items, now, onOpen, onArchive, onMerge, onBringBack
 }) {
   const [tile] = useState(() => ({ current: document.querySelector<HTMLElement>('.rail [data-id="bench"]') })) // the rail's Bench tile, found once
   return (
-    <Popover anchor={tile.current ? tile : { x: 80, y: 80 }} onClose={onClose} side="right" align="start" offset={10} role="dialog" label="Bench" focus="panel" className="bench-card">
+    <Popover anchor={tile.current ? tile : { x: 80, y: 80 }} onClose={onClose} side="right" align="start" offset={10} role="dialog" label={t('Bench')} focus="panel" className="bench-card">
       <div className="bench-panel">
-        <div className="bench-head">Bench <span className="hint">Unused for 30 days, or archived. Using a Bot brings it back.</span></div>
+        <div className="bench-head">{t('Bench')} <span className="hint">{t('Unused for 30 days, or archived. Using a Bot brings it back.')}</span></div>
         <ul className="bench-list">
           {items.map(({ agent: a, archived }) => (
             <li key={a.id} className="bench-row">
               <Button variant="ghost" className="bench-open" onClick={() => { onClose(); onOpen(a) }} title={`Open ${a.name}`}>
                 <Avatar agent={a} size={28} />
                 <span className="bench-name truncate">{a.name}</span>
-                <span className="hint">{archived ? 'Archived' : `Unused ${plural(unusedDays(a, now), 'day')}`}</span>
+                <span className="hint">{archived ? t('Archived') : `Unused ${plural(unusedDays(a, now), 'day')}`}</span>
               </Button>
               <span className="bench-actions">
-                {!archived && <Button onClick={() => onArchive(a)} variant="ghost" size="sm">Archive</Button>}
-                <Button onClick={() => onMerge(a)} variant="ghost" size="sm">Merge into…</Button>
-                <Button onClick={() => onBringBack(a)} size="sm">Bring back</Button>
+                {!archived && <Button onClick={() => onArchive(a)} variant="ghost" size="sm">{t('Archive')}</Button>}
+                <Button onClick={() => onMerge(a)} variant="ghost" size="sm">{t('Merge into…')}</Button>
+                <Button onClick={() => onBringBack(a)} size="sm">{t('Bring back')}</Button>
               </span>
             </li>
           ))}
@@ -56,13 +57,13 @@ export function ArchiveDialog({ agent, onClose, onDone }: { agent: Agent; onClos
     <Modal title={`Archive ${agent.name}?`} size="sm" onClose={onClose} footer={
       <>
         <span className="spacer" />
-        <Button onClick={onClose}>Cancel</Button>
-        <Button disabled={busy || names === null} loading={busy} onClick={() => void go()} variant="primary">Archive</Button>
+        <Button onClick={onClose}>{t('Cancel')}</Button>
+        <Button disabled={busy || names === null} loading={busy} onClick={() => void go()} variant="primary">{t('Archive')}</Button>
       </>
     }>
       <div className="stack gap-3">
-        <p>It leaves the rail and the ⌘K results. All of its data is kept.</p>
-        <p>{names === null ? 'Checking routines…' : archiveSummary(names)}</p>
+        <p>{t('It leaves the rail and the ⌘K results. All of its data is kept.')}</p>
+        <p>{names === null ? t('Checking routines…') : archiveSummary(names)}</p>
         {err && <div className="error-text" role="alert">{err}</div>}
       </div>
     </Modal>
@@ -92,21 +93,19 @@ export function MergeDialog({ agent, others, onClose, onDone }: { agent: Agent; 
     <Modal title={`Merge ${agent.name} into…`} size="sm" onClose={onClose} footer={
       <>
         <span className="spacer" />
-        <Button onClick={onClose}>Cancel</Button>
-        <Button disabled={busy || !target} loading={busy} onClick={() => void go()} variant="primary">Merge</Button>
+        <Button onClick={onClose}>{t('Cancel')}</Button>
+        <Button disabled={busy || !target} loading={busy} onClick={() => void go()} variant="primary">{t('Merge')}</Button>
       </>
     }>
       <div className="stack gap-3">
         <label className="field">
-          <span>Merge into</span>
-          <select value={into} onChange={(e) => setInto(e.target.value)} aria-label="Merge into">
+          <span>{t('Merge into')}</span>
+          <select value={into} onChange={(e) => setInto(e.target.value)} aria-label={t('Merge into')}>
             {others.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
         </label>
         <p>
-          {counts ? `${plural(counts.files, 'file')}, ${plural(counts.routines, 'routine')}, ${plural(counts.memories, 'memory', 'memories')}` : 'Its files, routines and memories'}
-          {' '}and its crew seats move to {target?.name ?? 'the other Bot'}. Then {agent.name} is archived.
-        </p>
+          {t('{v0} and its crew seats move to {v1}. Then {name} is archived.', { v0: counts ? `${plural(counts.files, 'file')}, ${plural(counts.routines, 'routine')}, ${plural(counts.memories, 'memory', 'memories')}` : 'Its files, routines and memories', v1: target?.name ?? 'the other Bot', name: agent.name })}</p>
         {err && <div className="error-text" role="alert">{err}</div>}
       </div>
     </Modal>

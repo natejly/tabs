@@ -1,7 +1,7 @@
 /* The address and search pill (AddressBar.tsx): Chrome's omnibox look, 36px, fully round, a subtle border. */
 .ab { position: relative; flex: 1; min-width: 200px; height: 34px; display: flex; align-items: center; gap: var(--s-2); padding: 0 12px 0 var(--s-3); border: 1px solid transparent; border-radius: var(--radius-full); background: var(--surface-hover); transition: background var(--dur-hover, 200ms); color: var(--text-3); box-sizing: border-box; }
 .ab:hover { background: var(--glass-fill-hover); }
-.ab.focus { background: var(--surface); color: var(--text); outline: 2px solid var(--info); outline-offset: -1px; }
+.ab.focus { background: var(--surface); color: var(--text); outline: 3px solid var(--focus-ring-color); outline-offset: -1px; }
 /* Editing (chrome-visual-080/085): the popup becomes one rounded frame that wraps the bar (6px sideways, 5px above); the icon and text shift 7 and 6px to line up with its rows. */
 .ab[data-open] { background: transparent; outline: none; padding-left: calc(var(--s-3) + 7px); }
 .ab[data-open] .ab-field { margin-left: -1px; }
@@ -24,9 +24,9 @@
 .ab-drop { position: absolute; top: -5px; left: -6px; right: -6px; min-width: 320px; z-index: 30; max-height: min(70vh, 480px); overflow-y: auto; padding: 39px 0 var(--s-2); animation: ab-fade 82ms ease-out; border: 1px solid var(--overlay-border); border-radius: 16px; background: var(--overlay-bg); box-shadow: var(--overlay-shadow); color: var(--text); -webkit-app-region: no-drag; }
 .ab-drop::before { content: ''; position: absolute; top: 5px; left: 6px; right: 6px; height: 34px; border-radius: var(--radius-full); background: var(--surface); outline: 2px solid var(--info); outline-offset: -1px; pointer-events: none; } /* the bar's own fill and focus ring, inside the frame */
 .ab-rowwrap { position: relative; margin-right: 16px; }
-.ab-row { position: relative; display: flex; align-items: center; gap: var(--s-1); height: 40px; padding: 0 7px 0 4px; border-radius: 0 20px 20px 0; font-size: 14px; cursor: pointer; }
+.ab-row { position: relative; display: flex; align-items: center; gap: var(--s-1); height: 40px; padding: 0 7px 0 4px; border-radius: 0 999px 999px 0; font-size: 14px; cursor: pointer; }
 .ab-row:hover, .ab-row.sel { background: var(--glass-fill-hover); }
-.ab-row.sel::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: 0 2px 2px 0; background: var(--accent); } /* keyboard selection: Chrome's 4px accent bar */
+.ab-row.sel::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: 0 var(--r-tick) var(--r-tick) 0; background: var(--accent); } /* keyboard selection: Chrome's 4px accent bar */
 .ab-row b { font-weight: 700; color: var(--text); }
 .ab-row-sub.url { color: var(--info); } /* addresses read as links (kColorSysPrimary) */
 .ab-row .ab-row-x.ui-btn { display: none; flex: none; width: 24px; height: 24px; border-radius: var(--radius-full); }
@@ -100,7 +100,7 @@
 .wtb-blocked::after { content: ''; position: absolute; left: 50%; top: 50%; width: 18px; height: 1.5px; background: var(--bad); transform: translate(-50%, -50%) rotate(-45deg); pointer-events: none; }
 /* macOS full screen: the browser toolbar leaves the page alone and slides in from the top edge (hover the edge, focus the address, or open its menu), as Chrome's does. */
 .web-fs-hot { display: none; }
-.native-fs .wb-item.web > .wtb { position: absolute; top: 0; left: 0; right: 0; z-index: 30; transform: translateY(-100%); opacity: 0; pointer-events: none; box-shadow: 0 1px 6px rgba(0, 0, 0, .14); transition: transform var(--dur-hover) var(--ease), opacity var(--dur-hover) var(--ease); }
+.native-fs .wb-item.web > .wtb { position: absolute; top: 0; left: 0; right: 0; z-index: 30; transform: translateY(-100%); opacity: 0; pointer-events: none; transition: transform var(--dur-hover) var(--ease), opacity var(--dur-hover) var(--ease); }
 .native-fs .wb-item.web > .web-fs-hot { display: block; position: absolute; top: 0; left: 0; right: 0; height: 10px; z-index: 29; }
 .native-fs .wb-item.web > .web-fs-hot:hover + .wtb, .native-fs .wb-item.web > .wtb:hover, .native-fs .wb-item.web > .wtb:focus-within, .native-fs .wb-item.web > .wtb:has([aria-expanded='true']) { transform: none; opacity: 1; pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .native-fs .wb-item.web > .wtb { transition: none; } }

@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -48,12 +48,12 @@ test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 const bot = () => `Bot ${String(nextBot++ % 24 + 1).padStart(2, '0')}`
 async function ask(page: Page, text: string, name = bot()) {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .composer`)).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   // a message typed in the first moments after switching Bots can be dropped by the composer's draft reset: resend until it shows
   for (let i = 0; i < 4; i++) {
     await box.fill(text); await box.press('Enter')
-    if (await page.locator('.bubble.user', { hasText: text }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
+    if (await page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: text }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
   }
 }
 const dock = (page: Page) => page.locator('.sp-dock')
@@ -100,9 +100,9 @@ test('plan dock: a step waiting on an approval says Needs you and the dock colla
   await expand(page)
   await expect(dock(page)).toHaveAttribute('data-state', 'needs', { timeout: 20_000 })
   await expect(bar(page)).toHaveAttribute('aria-expanded', 'false') // an approval card takes priority: collapsed even though it was open
-  await expect(page.locator('.transcript').getByRole('button', { name: 'Not now' })).toBeVisible()
+  await expect(page.locator(`${SHOWN_CHAT} .transcript`).getByRole('button', { name: 'Not now' })).toBeVisible()
   await shot(page, theme, 'dock-needs-you')
-  await page.locator('.transcript').getByRole('button', { name: 'Not now' }).click()
+  await page.locator(`${SHOWN_CHAT} .transcript`).getByRole('button', { name: 'Not now' }).click()
 })
 
 test('plan dock: Stop takes the running step off the spinner: Stopped, Not finished', async ({ page, theme }) => {
@@ -131,11 +131,11 @@ test('plan dock: a failed step shows as failed, with no Retry (the list is read-
 test('reply bubble sits inside the pane, no avatar, column capped at 1040', async ({ page, env }) => {
   writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(readFileSync(env.fakeScript, 'utf8')), 'ava-hi': { match: 'ava hi', tool: 'none', input: {}, reply: 'Hello there.' } }))
   await ask(page, 'ava hi')
-  const bub = page.locator('.transcript.bubbles .bub-agent .assistant').first()
+  const bub = page.locator(`${SHOWN_CHAT} .transcript.bubbles .bub-agent .assistant`).first()
   await expect(bub).toBeVisible({ timeout: 20_000 })
   await page.waitForTimeout(500) // the enter animation
   await expect(page.locator('.turn-ava')).toHaveCount(0)
-  const a = (await bub.boundingBox())!, t = (await page.locator('.transcript').first().boundingBox())!, c = (await page.locator('.transcript-col').first().boundingBox())!
+  const a = (await bub.boundingBox())!, t = (await page.locator(`${SHOWN_CHAT} .transcript`).first().boundingBox())!, c = (await page.locator(`${SHOWN_CHAT} .transcript-col`).first().boundingBox())!
   expect(a.x).toBeGreaterThanOrEqual(t.x)
   expect(a.x + a.width).toBeLessThanOrEqual(t.x + t.width)
   expect(c.width).toBeLessThanOrEqual(1040)

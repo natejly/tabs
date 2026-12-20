@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openLibraryFile } from '../library'
 import { openSettingsPage } from '../settingsNav'
 
@@ -21,13 +21,13 @@ const flags = async (env: Env) => { const a = ((await api(env, '/api/agents')) a
 
 test('Bot title never has transcript text under it once the chat scrolls', async ({ page }) => {
   // A Bot's own chat has no header bar: the opaque .chat-id name chip sits over the transcript.
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   const long = 'scroll filler '.repeat(40)
   for (let i = 0; i < 8; i++) {
     await box.fill(`${i} ${long}`); await box.press('Enter')
-    await expect(page.locator('.transcript .assistant')).toHaveCount(i + 1, { timeout: 30_000 }) // let the turn finish: a send while busy is a steer, not a new bubble
+    await expect(page.locator(`${SHOWN_CHAT} .transcript .assistant`)).toHaveCount(i + 1, { timeout: 30_000 }) // let the turn finish: a send while busy is a steer, not a new bubble
   }
-  const tr = page.locator('.transcript').first()
+  const tr = page.locator(`${SHOWN_CHAT} .transcript`).first()
   await expect.poll(() => tr.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeGreaterThan(300)
   await tr.evaluate((e) => { e.scrollTop = e.scrollHeight / 2 })
   const id = page.locator('.chat-id')
@@ -61,9 +61,9 @@ test('approval card: friendly title, no raw tool id, scoped buttons', async ({ p
   const s = await call('GET', '/api/settings')
   try {
     await call('PUT', '/api/settings', { ...s, autonomyOverride: true, assistant: { ...s.assistant, decide: false }, approvalModes: Object.fromEntries(Object.keys(s.approvalModes).map((k) => [k, 'needs-approval'])) })
-    const box = page.locator('.composer textarea')
+    const box = shownChat(page).box
     await box.fill('fixdesign write'); await box.press('Enter')
-    const card = page.locator('.approval.pending')
+    const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
     await expect(card).toBeVisible({ timeout: 20_000 })
     await expect(card).toContainText('Write a file')
     await expect(card).not.toContainText('box_write_file')

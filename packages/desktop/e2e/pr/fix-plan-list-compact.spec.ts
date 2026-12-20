@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { call } from '../chatfix'
-import { expect, setMainSize, test } from '../fixtures'
+import { expect, setMainSize, test, shownChat } from '../fixtures'
 import { openStagePanel } from '../stage'
 
 // PLAN_SHOTS=<dir> saves screenshots named by theme.
@@ -26,7 +26,7 @@ test('Todo pane plan card: one card, 15px rows 28px apart, 14px icons', async ({
   await page.reload(); await page.locator('.rail').waitFor()
   await setMainSize(e.app, page, 1440, 900)
   await page.locator('.rail').getByRole('button', { name: 'Plan Bot', exact: true }).click()
-  const area = page.locator('.composer textarea')
+  const area = shownChat(page).box
   await area.fill('plan compact'); await area.press('Enter')
   const panel = await openStagePanel(page, 'Details')
   const card = panel.locator('.plan-card')

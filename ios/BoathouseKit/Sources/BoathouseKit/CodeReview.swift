@@ -28,6 +28,16 @@ public struct CodeFileEntry: Decodable, Equatable, Identifiable, Sendable {
 public struct CodeDirRes: Decodable, Sendable { public var path: String; public var entries: [CodeFileEntry]; public var truncated: Bool? }
 public struct CodeFilePreview: Decodable, Sendable { public var path: String; public var size: Int; public var binary: Bool; public var truncated: Bool; public var text: String }
 
+/// The written review guide (remote-devices-33): a model's reading order and checks for the session's changes. Only the narrative is read here; the measured facts stay on the Mac.
+public struct CodeGuideNarrative: Decodable, Equatable, Sendable {
+    public var summary: String
+    public var order: [String]
+    public var checks: [String]
+    public var model: String
+    public var costUsd: Double?
+}
+public struct CodeGuideRes: Decodable, Sendable { public var narrative: CodeGuideNarrative? }
+
 /// Which changes the review shows.
 public enum DiffScope: Equatable, Hashable, Sendable {
     case session, commit(String), turn(Int)
@@ -100,6 +110,10 @@ public extension BoathouseAPI {
         case .turn(let n): return try await call("GET", "\(b)/diff/turn/\(n)")
         }
     }
+    /// The guide already written for this state of the session, if any. Calls no model.
+    func codeGuide(_ id: String) async throws -> CodeGuideNarrative? { (try await call("GET", "/api/claude-code/sessions/\(seg(id))/review", as: CodeGuideRes.self)).narrative }
+    /// Press of "Write guide": one model call on the Mac, recorded in its usage. The Mac refuses (403) unless "Let a paired phone review code" is on.
+    func codeWriteGuide(_ id: String) async throws -> CodeGuideNarrative? { (try await call("POST", "/api/claude-code/sessions/\(seg(id))/review/guide", body: Empty(), timeout: 180, as: CodeGuideRes.self)).narrative }
     func codeCommits(_ id: String) async throws -> [CodeCommit] { (try await call("GET", "/api/claude-code/sessions/\(seg(id))/commits", as: CodeCommitsRes.self)).commits }
     func codeTurns(_ id: String) async throws -> CodeTurnsRes { try await call("GET", "/api/claude-code/sessions/\(seg(id))/checkpoints") }
     func codeDir(_ id: String, path: String) async throws -> CodeDirRes { try await call("GET", "/api/claude-code/sessions/\(seg(id))/files", query: ["path": path]) }

@@ -6,14 +6,14 @@ import { mcpUrlError, runOAuth } from '../../lib/apps'
 import { parseMcpJson, type Pasted } from '../../lib/mcpJson'
 import { SecretSourceInput } from '../../plugins/secrets/SecretSourceInput'
 import { Banner, Field, Modal, Segmented, Button, Checkbox } from '../../ui'
-import { t } from '../../../../shared/i18n'
+import { t, tn } from '../../../../shared/i18n'
 
 interface Review { tools: { name: string; description: string }[]; hash: string; ticket?: string }
 type Kind = 'url' | 'local'
 
 const Tools = ({ tools }: { tools: Review['tools'] }) => (
   <section aria-label={t('Tools')}>
-    <p className="hint">{t('This server offers {length} tool{v1}. They are third-party code: read them, then add. They are pinned, and you review any later change.', { length: tools.length, v1: tools.length === 1 ? '' : 's' })}</p>
+    <p className="hint">{tn(tools.length, 'This server offers {n} tool. They are third-party code: read them, then add. They are pinned, and you review any later change.', 'This server offers {n} tools. They are third-party code: read them, then add. They are pinned, and you review any later change.')}</p>
     <ul className="list">{tools.map((t) => <li key={t.name}><div className="stack grow"><span className="mono">{t.name}</span><span className="hint app-desc">{t.description}</span></div></li>)}</ul>
   </section>
 )
@@ -129,7 +129,7 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
               <details>
                 <summary>{t('OAuth client ID (only if the server asks for one)')}</summary>
                 <Field label={t('Client ID')}>{(id) => <input id={id} className="input mono" value={clientId} onChange={(e) => setClientId(e.target.value)} />}</Field>
-                <Field label={t('Client secret (optional)')}>{(id) => <input id={id} className="input mono" type="password" autoComplete="off" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} />}</Field>
+                <Field label={t('Client secret (optional)')}>{(id) => <SecretSourceInput id={id} label={t('Client secret')} value={clientSecret} onChange={setClientSecret} input={(p) => <input id={id} className="input mono" type="password" autoComplete="off" value={p.value} onChange={(e) => p.onChange(e.target.value)} />} />}</Field>
               </details>
               {cimd && (
                 <details>
@@ -152,7 +152,7 @@ export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; on
             {env.map((e, i) => (
               <div key={i} className="row gap">
                 <input className="input mono" aria-label={t('Variable name')} placeholder={t('NAME')} value={e.name} disabled={locked} onChange={(ev) => setEnv(env.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)))} />
-                <input className="input mono" type="password" autoComplete="off" aria-label={t('Variable value')} placeholder={t('value')} value={e.value} disabled={locked} onChange={(ev) => setEnv(env.map((x, j) => (j === i ? { ...x, value: ev.target.value } : x)))} />
+                <SecretSourceInput label={t('Variable value')} value={e.value} disabled={locked} onChange={(v) => setEnv(env.map((x, j) => (j === i ? { ...x, value: v } : x)))} input={(p) => <input className="input mono" type="password" autoComplete="off" aria-label={t('Variable value')} placeholder={t('value')} value={p.value} disabled={locked} onChange={(ev) => p.onChange(ev.target.value)} />} />
                 {!locked && <Button type="button" aria-label={t('Remove variable')} onClick={() => setEnv(env.filter((_, j) => j !== i))} size="sm">{t('Remove')}</Button>}
               </div>
             ))}

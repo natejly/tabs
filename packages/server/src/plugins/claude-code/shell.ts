@@ -145,6 +145,21 @@ function sweep(ctx: Ctx, live: (sessionId: string) => boolean): void {
   }
 }
 
+/** Hooks a pty's output into the terminal record (scrollback, subscribers, save) and its end. */
+function wire(ctx: Ctx, sh: OwnerShell, pty: PtyProc, script: boolean): void {
+  everyone.add(sh)
+  if (!exitHook) { exitHook = true; process.once('exit', killAllShells) }
+  pty.stdout.on('data', (d: Buffer | string) => {
+    const chunk = String(d)
+    for (const f of sh.subs) f(chunk)
+    sh.text += chunk
+    if (sh.text.length > SHELL_CAP) { const drop = sh.text.length - SHELL_CAP; sh.text = sh.text.slice(drop); sh.base += drop }
+    saveShell(ctx, sh)
+  })
+  pty.on('close', (code) => { if (!script) { const note = '\r\n[terminal] Process exited\r\n'; sh.text += note; for (const f of sh.subs) f(note) } sh.exitCode = code; sh.endedAt = Date.now(); sh.pty = undefined; for (const f of sh.subs) f(''); saveShell(ctx, sh) })
+  pty.on('error', () => { sh.endedAt ??= Date.now(); sh.pty = undefined })
+}
+
 export interface StartOpts { sessionId: string; cwd: string; /** Run on this paired computer's daemon, in `cwd` there. */ remote?: { machineId: string; label: string; bridge: Bridge }; script?: { pm: string; name: string; /** Absolute path from resolvePm. */ pmPath: string }; cols?: number; rows?: number; exists: (sessionId: string) => boolean }
 export function shellStart(ctx: Ctx, o: StartOpts): OwnerShell {
   sweep(ctx, o.exists)
@@ -163,17 +178,30 @@ export function shellStart(ctx: Ctx, o: StartOpts): OwnerShell {
     title: o.script ? `${o.script.pm} run ${o.script.name}` : `Shell ${n}`, ...(o.remote ? { machine: { id: o.remote.machineId, label: o.remote.label } } : {}), cwd: o.cwd, startedAt: Date.now(), ...(o.script ? { script: o.script.name } : {}), pty, text: '', base: 0, subs: new Set(),
   }
   m.set(sh.id, sh)
-  everyone.add(sh)
-  if (!exitHook) { exitHook = true; process.once('exit', killAllShells) }
-  pty.stdout.on('data', (d: Buffer | string) => {
-    const chunk = String(d)
-    for (const f of sh.subs) f(chunk)
-    sh.text += chunk
-    if (sh.text.length > SHELL_CAP) { const drop = sh.text.length - SHELL_CAP; sh.text = sh.text.slice(drop); sh.base += drop }
-    saveShell(ctx, sh)
-  })
-  pty.on('close', (code) => { if (!o.script) { const note = '\r\n[terminal] Process exited\r\n'; sh.text += note; for (const f of sh.subs) f(note) } sh.exitCode = code; sh.endedAt = Date.now(); sh.pty = undefined; for (const f of sh.subs) f(''); saveShell(ctx, sh) })
-  pty.on('error', () => { sh.endedAt ??= Date.now(); sh.pty = undefined })
+  wire(ctx, sh, pty, !!o.script)
+  return sh
+}
+
+/**
+ * The owner opened or focused a terminal restored after a server restart: a fresh login shell in the saved folder, the restored history kept above it. Never at boot, and nothing that ran before runs again:
+ * only a plain shell comes back (a script terminal stays ended). `cwd` is the folder the caller vetted (the session's worktree or home).
+ */
+export function shellRespawn(ctx: Ctx, sh: OwnerShell, o: { cwd: string; remote?: StartOpts['remote']; cols?: number; rows?: number; exists: (sessionId: string) => boolean }): OwnerShell {
+  if (sh.kind !== 'shell') throw new ShellRefused(409, 'A script run is not restarted. Run it again from the scripts list.')
+  if (!sh.restored || sh.pty) throw new ShellRefused(409, 'That terminal is not waiting to be restarted')
+  sweep(ctx, o.exists)
+  if ([...all(ctx).values()].filter((s) => s.sessionId === sh.sessionId && !s.endedAt).length >= PER_SESSION) throw new ShellRefused(409, `Close a terminal first (${PER_SESSION} at most per session).`)
+  if ([...all(ctx).values()].filter((s) => !s.endedAt).length >= TOTAL) throw new ShellRefused(409, 'Too many terminals are open. Close one first.')
+  const { cmd, args } = shellArgv()
+  const cols = o.cols ?? 100, rows = o.rows ?? 28
+  const pty = o.remote ? remotePty(o.remote.bridge, { machineId: o.remote.machineId, cwd: o.cwd, cols, rows, authorizedBy: 'approval', env: shimEnv(ctx, true) }) : spawnPtyAny(cmd, args, o.cwd, cols, rows, { ...ownerEnv(false), ...shimEnv(ctx, false) })
+  if (!pty) throw new ShellRefused(503, 'This machine cannot open a terminal (node-pty and tmux are both unavailable).')
+  const note = '\r\n[terminal] Restarted. Nothing from before ran again.\r\n'
+  sh.text += note; sh.base += Math.max(0, sh.text.length - SHELL_CAP); sh.text = sh.text.slice(-SHELL_CAP)
+  for (const f of sh.subs) f(note)
+  sh.restored = false; sh.endedAt = undefined; sh.exitCode = null; sh.cwd = o.cwd; sh.pty = pty
+  wire(ctx, sh, pty, false)
+  saveShell(ctx, sh)
   return sh
 }
 
