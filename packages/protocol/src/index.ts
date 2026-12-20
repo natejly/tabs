@@ -248,6 +248,8 @@ export interface Settings {
   secretPasteGuard: boolean
   /** Ctrl+Tab steps through tabs by last visit with a list that stays open while Ctrl is held (off: strip order, as Chrome does). Ctrl+Alt+Tab always does. */
   recentSwitcher: boolean
+  /** Where a link clicked in chat or a terminal opens: a Browser tab beside the chat (default) or the system browser. Alt-click and middle-click use the other one. */
+  openLinksIn: 'tab' | 'system'
   /** Pre-split name of the two above (one switch for both surfaces); read as their fallback only. */
   showToolCalls?: boolean
   /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
@@ -579,6 +581,7 @@ export const DEFAULT_SETTINGS: Settings = {
   largePasteAttach: true,
   secretPasteGuard: true,
   recentSwitcher: false,
+  openLinksIn: 'tab',
   showBotNames: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
@@ -2141,6 +2144,8 @@ export interface DesktopApi {
   /** The remote server the next launch uses (url only, never its token); null when the local one is active. */
   getRemoteServer(): Promise<{ url: string } | null>
   openExternal(url: string): Promise<void>
+  /** Whether Tabs is the macOS default web browser, and (on a click in Settings) asks macOS to make it so. Absent off macOS. */
+  defaultBrowser?: { isDefault(): Promise<boolean>; setDefault(): Promise<boolean> }
   /** Owner tabs only: opens the page in Chrome (the default browser when Chrome is missing). */
   openInChrome?(url: string): Promise<'chrome' | 'default' | 'bad-url'>
   /** HTML files as web pages (main/htmlPages.ts): `open` registers a file or Library file and answers the address its webview loads; `served` lists the Library file ids a page has read (for live reload); `source` is a folder page's own html text (View source). */
