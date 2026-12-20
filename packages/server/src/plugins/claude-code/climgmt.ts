@@ -28,8 +28,8 @@ export const cliEnv = {
    * A sign-in that waits for the browser (`mcp login`, `setup-token`): started as a job, answered with its first link (or what it printed in 15 s), then left to finish.
    * The owner's card follows the job (GET /cli/jobs/:id) to the end, where a long-lived token is printed, and can type a code into it (POST /cli/jobs/:id/input).
    */
-  login: (ctx: Ctx, args: string[]): Promise<{ url?: string; out: string; jobId?: string }> => new Promise((ok) => {
-    const p = spawn(resolve(ctx), args, { cwd: os.homedir(), env: { ...childEnv(), DISABLE_AUTOUPDATER: '1' }, stdio: ['pipe', 'pipe', 'pipe'] })
+  login: (ctx: Ctx, args: string[], bin?: string): Promise<{ url?: string; out: string; jobId?: string }> => new Promise((ok) => {
+    const p = spawn(bin ?? resolve(ctx), args, { cwd: os.homedir(), env: { ...childEnv(), DISABLE_AUTOUPDATER: '1' }, stdio: ['pipe', 'pipe', 'pipe'] })
     const id = crypto.randomBytes(8).toString('hex')
     const job: Job = { out: '', done: false, at: Date.now(), write: (t) => void p.stdin.write(`${t}\n`) }
     jobs.set(id, job)
