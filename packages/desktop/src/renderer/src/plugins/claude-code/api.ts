@@ -27,6 +27,11 @@ export const codeApi = {
   putConfig: (c: CodeConfig) => req<CodeConfig>('PUT', `${B}/config`, c),
   candidates: (machineId?: string) => req<CodeCandidate[]>('GET', `${B}/repos/candidates${machineId ? `?machineId=${encodeURIComponent(machineId)}` : ''}`),
   addRepo: (path: string, machineId?: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos`, { path, ...(machineId ? { machineId } : {}) }),
+  /** Add a project (P25), server's own computer, owner only. Each answers like addRepo. */
+  cloneRepo: (url: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/clone`, { url }),
+  createRepo: (name: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/create`, { name }),
+  initRepo: (id: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/${encodeURIComponent(id)}/init`),
+  publishRepo: (id: string, visibility: 'private' | 'public') => req<{ ok: true; output: string }>('POST', `${B}/repos/${encodeURIComponent(id)}/publish`, { visibility }),
   /** The computers a session can run on, with online state and why one cannot. */
   machines: () => req<CodeMachinesRes>('GET', `${B}/machines`),
   /** Remember the last computer chosen (the new-session default). */
@@ -42,6 +47,8 @@ export const codeApi = {
   commands: (repoId?: string) => req<CodeCommandsRes>('GET', `${B}/commands${repoId ? `?repoId=${encodeURIComponent(repoId)}` : ''}`),
   /** The "@" list on the start page: files of a repo's checkout, secrets never in it. */
   repoFiles: async (repoId: string, q: string) => (await req<{ files: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/files?q=${encodeURIComponent(q)}`)).files,
+  /** A repo's git worktrees (the main checkout first): the start box offers the others to start in. */
+  worktrees: (repoId: string) => req<{ path: string; branch?: string; head: string }[]>('GET', `${B}/repos/${encodeURIComponent(repoId)}/worktrees`),
   /** Owner only: start a session from the New tab (no start card; the owner's Enter is the approval). */
   start: (b: CodeStartReq) => req<CodeStartRes>('POST', `${B}/sessions`, b),
   /** What Claude Code offers in a repo (or the home folder) before any session: models, commands, agents, MCP servers, output styles. */
@@ -100,7 +107,7 @@ export const codeApi = {
   /** Rewind to the end of a turn: the turns that can be rewound to, and where each ended in the event log. */
   rewindPoints: (id: string) => req<{ points: { turn: number; seq: number; conversation: boolean }[]; /** Why there can be none (no worktree of its own). */ none?: string }>('GET', `${B}/sessions/${id}/rewind-points`),
   rewindPlan: (id: string, turn: number) => req<RewindPlan>('GET', `${B}/sessions/${id}/rewind-plan?turn=${turn}`),
-  rewind: (id: string, turn: number) => req<UndoPlan & { conversation: boolean; conversationNote: string | null }>('POST', `${B}/sessions/${id}/rewind`, { turn }),
+  rewind: (id: string, turn: number, files = true) => req<UndoPlan & { conversation: boolean; conversationNote: string | null }>('POST', `${B}/sessions/${id}/rewind`, { turn, ...(files ? {} : { files: false }) }),
   redoTurn: (id: string) => req<UndoPlan>('POST', `${B}/sessions/${id}/redo-turn`, {}),
   /** Every coding session (all Bots), for the Stage's Sessions list. */
   sessions: () => req<CodeSession[]>('GET', `${B}/sessions`),

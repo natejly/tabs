@@ -98,7 +98,7 @@ const Start = z.object({
   repoId: z.string().min(1).max(64).optional(), path: z.string().min(1).max(1000).optional(), machineId: z.string().min(1).max(100).optional(), scratch: z.boolean().optional(), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
   mode: z.enum(CODE_MODES).optional(), effort: z.enum(EFFORTS).optional(),
   /** Claude Code's own options for this session (codeClaude.ts CodeCcOptions; ccopts.ts checks them). */ cc: z.unknown().optional(),
-  workspace: z.enum(['new', 'current']).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().max(50_000).default(''), botId: z.string().min(1).max(100).optional(),
+  workspace: z.enum(['new', 'current']).optional(), worktreePath: z.string().min(1).max(1000).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().max(50_000).default(''), botId: z.string().min(1).max(100).optional(),
   /** Files uploaded from the start page under `stage` (routes.attach.ts start-attachments). */ stage: z.string().regex(STAGE).optional(), attachments: z.array(z.string().max(64)).max(6).optional(),
 })
 
@@ -135,7 +135,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const extra = staged.length ? assemble(b.engine, staged, []) : undefined // refuses a kind the engine cannot take, before anything is created
     const cc = b.engine === 'claude-code' ? validateCc(b.cc, 'owner', ctx.cfg.dataRoot) : undefined
     if (cc?.continueLatest && b.workspace !== 'current' && !b.scratch && repo?.vcs !== 'none') throw new HttpError(400, 'Continuing the latest conversation runs in the folder it was in: pick the current folder')
-    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}), ...(cc ? { cc } : {}) })
+    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : b.worktreePath ? { worktree: b.worktreePath } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}), ...(cc ? { cc } : {}) })
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
     const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
     if (staged.length) adopt(ctx, b.stage!, rec.id, staged) // the first message already names these ids: the files follow the session
