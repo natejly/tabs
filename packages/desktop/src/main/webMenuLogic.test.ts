@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { devKeyAction, isDevToolsKey, webMenuItems, type MenuParams } from './webMenuLogic'
+import { readFileSync } from 'node:fs'
+import { devKeyAction, isDevToolsKey, isPrintKey, webMenuItems, type MenuParams } from './webMenuLogic'
 
 const labels = (p: MenuParams, o: Partial<{ bot: boolean; canGoBack: boolean; canGoForward: boolean }> = {}) =>
   webMenuItems(p, { bot: false, canGoBack: false, canGoForward: false, ...o }).map((i) => (i.separator ? '|' : i.label))
@@ -57,4 +58,20 @@ test('devKeyAction maps F12, console and view-source chords', () => {
   assert.equal(devKeyAction({ ...k, code: 'KeyU', control: true }, false), 'source')
   assert.equal(devKeyAction({ ...k, code: 'KeyJ', control: true, shift: true }, false), 'console')
   assert.equal(devKeyAction({ ...k, code: 'KeyU', meta: true }, true), null)
+})
+
+test('print chord is Cmd+P on the Mac, Ctrl+P elsewhere, nothing with Shift or Alt', () => {
+  const k = { type: 'keyDown', code: 'KeyP', meta: false, control: false, alt: false, shift: false }
+  assert.equal(isPrintKey({ ...k, meta: true }, true), true)
+  assert.equal(isPrintKey({ ...k, control: true }, false), true)
+  assert.equal(isPrintKey({ ...k, meta: true, shift: true }, true), false)
+  assert.equal(isPrintKey({ ...k, control: true }, true), false)
+})
+
+test('every id the page menu can produce has an action in webMenu.ts', () => {
+  const src = readFileSync(new URL('./webMenu.ts', import.meta.url), 'utf8')
+  const p: MenuParams = { linkURL: 'https://a.test/', srcURL: 'https://a.test/x', mediaType: 'image', selectionText: 'https://a.test/', isEditable: true, misspelledWord: 'teh', dictionarySuggestions: ['the'], mediaFlags: { canToggleControls: true, canShowPictureInPicture: true } }
+  const ids = new Set<string>()
+  for (const q of [p, { ...p, mediaType: 'video' }, { ...p, mediaType: 'audio' }, { linkURL: 'https://a.test/' }, {}] as MenuParams[]) for (const bot of [false, true]) for (const i of webMenuItems(q, { bot, canGoBack: true, canGoForward: true })) if (!i.separator && i.enabled !== false && !i.id.startsWith('spell:')) ids.add(i.id)
+  for (const id of ids) assert.ok(new RegExp(`(^|[\\s{,])'?${id}'?:`).test(src), `no action for ${id}`)
 })

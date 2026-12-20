@@ -1,6 +1,7 @@
 import type { Agent, ManifestItem } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { crewsOf } from '../crew/store.js'
+import { inlinedFiles } from '../files/tools.js'
 import { localEmbedCold, warmLocalEmbed } from '../local/index.js'
 
 const MAX_CHARS = 6000, TOP = 5
@@ -21,10 +22,10 @@ export async function notes(ctx: Ctx, agent: Agent, m: { text: string }): Promis
   // Never delay a turn on a cold local engine: warm it up for next time and skip the excerpts now.
   if (ctx.slots.chosen('retrieval') === 'local' && localEmbedCold(ctx)) { warmLocalEmbed(ctx); return undefined }
   let hits
+  const owners = [agent.id, ...crewsOf(ctx, agent.id).map((c) => c.id)]
   try {
     const r = ctx.slots.get('retrieval', { agent })
     const ac = new AbortController()
-    const owners = [agent.id, ...crewsOf(ctx, agent.id).map((c) => c.id)]
     let timer: ReturnType<typeof setTimeout> | undefined
     const timed = new Promise<never>((_, reject) => { timer = setTimeout(() => { ac.abort(); reject(new Error('excerpts timed out')) }, 1500) })
     try {
@@ -36,7 +37,8 @@ export async function notes(ctx: Ctx, agent: Agent, m: { text: string }): Promis
   } catch { return undefined } // no ready provider, the search failed, or it did not finish in time
   const out: string[] = [], items: ManifestItem[] = [], num = new Map<string, number>()
   let used = 0
-  for (const h of hits.filter((h) => !h.source && h.strong)) {
+  const inlined = new Set(inlinedFiles(ctx, agent, owners.slice(1)).map((f) => f.id)) // already in the prompt in full: a passage of one adds nothing
+  for (const h of hits.filter((h) => !h.source && h.strong && !inlined.has(h.ref))) {
     if (out.length >= TOP) break
     const loc = locator(h.meta), where = loc ? `${h.title}:${loc}` : h.title
     const n = num.get(h.ref) ?? num.size + 1 // one number per source, in hit order

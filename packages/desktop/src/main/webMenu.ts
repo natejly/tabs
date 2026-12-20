@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { BrowserWindow, clipboard, dialog, Menu, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { searchUrl } from '../shared/webUrl'
 import { serverToken, serverUrl } from './server'
-import { devKeyAction, webMenuItems, type MenuItem } from './webMenuLogic'
+import { devKeyAction, isPrintKey, webMenuItems, type MenuItem } from './webMenuLogic'
+import { hostOf, tabOf } from './popups'
 
 /** The engine the Open box uses (Settings, Browser); Google when the server cannot be asked. */
 const engine = async (): Promise<string | undefined> => {
@@ -60,10 +61,10 @@ export function installWebMenu(wc: WebContents, bot: boolean): void {
     wc.debugger.sendCommand = ((method: string, ...a: unknown[]) => { if (method.startsWith('Input.')) driven.set(wc, Date.now()); return (send as (m: string, ...r: unknown[]) => Promise<unknown>)(method, ...a) }) as typeof wc.debugger.sendCommand
   }
   wc.on('context-menu', (_e, p) => {
-    const host = wc.hostWebContents, win = host && !host.isDestroyed() ? BrowserWindow.fromWebContents(host) : null
+    const host = hostOf(wc), win = host ? BrowserWindow.fromWebContents(host) : null // a popup's menu goes to the app window behind the tab that opened it
     if (!win || !ownerHere(wc, bot)) return
     const items = webMenuItems(p, { bot, canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward() })
-    const open = (url: string, background = false) => { if (!host!.isDestroyed()) host!.send('web:open', { guestId: wc.id, url, ...(background ? { background: true } : {}) }) }
+    const open = (url: string, background = false) => { if (!host!.isDestroyed()) host!.send('web:open', { guestId: (tabOf(wc) ?? wc).id, url, ...(background ? { background: true } : {}) }) }
     const run: Record<string, () => void> = {
       'open-link': () => open(p.linkURL, true), // Chrome: "Open link in new tab" opens behind the current one
       'copy-link': () => clipboard.writeText(p.linkURL), 'save-link': () => wc.downloadURL(p.linkURL), 'save-image': () => wc.downloadURL(p.srcURL), 'save-media': () => wc.downloadURL(p.srcURL),
@@ -79,5 +80,9 @@ export function installWebMenu(wc: WebContents, bot: boolean): void {
     const tpl = (i: MenuItem): MenuItemConstructorOptions => i.separator ? { type: 'separator' } : { label: i.label, enabled: i.enabled !== false, ...(i.checked !== undefined ? { type: 'checkbox' as const, checked: i.checked } : {}), click: () => (i.id.startsWith('spell:') ? wc.replaceMisspelling(p.dictionarySuggestions[Number(i.id.slice(6))]!) : run[i.id]?.()) }
     Menu.buildFromTemplate(items.map(tpl)).popup({ window: win })
   })
-  wc.on('before-input-event', (e, input) => { const k = devKeyAction(input, process.platform === 'darwin'); if (k && ownerHere(wc, bot)) { e.preventDefault(); devKey(wc, k) } })
+  wc.on('before-input-event', (e, input) => {
+    const mac = process.platform === 'darwin', k = devKeyAction(input, mac)
+    if (k && ownerHere(wc, bot)) { e.preventDefault(); devKey(wc, k) }
+    else if (!bot && isPrintKey(input, mac)) { e.preventDefault(); wc.print() }
+  })
 }

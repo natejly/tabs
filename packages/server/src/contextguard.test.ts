@@ -29,10 +29,10 @@ test('over the trigger: oldest first, at least atLeast, keeps the last N, histor
   const g = guardContext(m, opts())
   assert.equal(JSON.stringify(m), before)
   assert.equal(g.reason, 'pressure')
-  assert.equal(g.cleared, 3) // ~1000 tokens each, 2000 needed -> 3 (the third crosses the line)
+  assert.equal(g.cleared, 4) // ~1000 tokens each: 2000 needed, and on until the estimate is under the 5000 trigger -> 4
   const r = results(g.messages)
-  assert.deepEqual(r.map((b) => b.content === STUB), [true, true, true, false, false, false, false, false])
-  assert.equal(g.kept, 5)
+  assert.deepEqual(r.map((b) => b.content === STUB), [true, true, true, true, false, false, false, false])
+  assert.equal(g.kept, 4)
 })
 
 test('keeps tool_use/tool_result pairing and is_error', () => {
