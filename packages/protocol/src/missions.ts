@@ -33,9 +33,16 @@ export interface MissionStep {
   /** Defaults to 'ask'. */
   mode?: StepMode
   /** Needs no Bot: the step is done when this pull request is merged (polled). */
-  waitMerged?: { url: string }
+  waitMerged?: { url: string; /** 'merged' (default) waits for the merge; 'checks' is done once the checks settle (passed or failed), closed fails. */ until?: 'merged' | 'checks' }
+  /** With `workspace` a git repository: the step works in its own new worktree off this ref (`worktree` records it once made). */
+  baseRef?: string
+  worktree?: { repo: string; branch: string; path: string }
+  /** Model for this step's thread only, e.g. a cheaper one for a read-only step. */
+  model?: string
+  /** Minutes a running step may take before it fails. */
+  timeoutMin?: number
   /** A multiple-choice question the step's Bot asked the owner. It ends when answered, withdrawn or past `expiresAt`. */
-  question?: { text: string; options: string[]; expiresAt: number; cardEntryId?: string; answer?: string; ended?: 'answered' | 'withdrawn' | 'timed_out' }
+  question?: { text: string; options: string[]; /** Option label to one-line description. */ details?: Record<string, string>; /** Option labels that need a typed reason with the answer. */ reasonFor?: string[]; /** A short tag, e.g. "approval". */ kind?: string; expiresAt: number; cardEntryId?: string; answer?: string; reason?: string; answeredAt?: number; answeredBy?: string; ended?: 'answered' | 'withdrawn' | 'timed_out' }
   status: StepStatus
   /** Botthreads side thread of the assignee. */
   threadId?: string
