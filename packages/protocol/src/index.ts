@@ -205,7 +205,37 @@ export interface Settings {
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | AccentId
   radius: 'default' | 'sharp' | 'round'
-  chatWidth: 'narrow' | 'default' | 'wide'
+  chatWidth: 'narrow' | 'default' | 'wide' | 'full'
+  /** Width of an HTML preview card: the chat column, wider, or the full pane. */
+  htmlPreviewWidth: 'chat' | 'wide' | 'full'
+  /** Clock style of message times: the system's, 12-hour or 24-hour. */
+  timestampFormat: 'system' | '12h' | '24h'
+  /** Plan-usage bars show what is left or what is used. */
+  usageShows: 'used' | 'remaining'
+  /** What a screen reader hears from the open chat: status only, status and finished messages, or every step too. */
+  screenReaderAnnouncements: 'status' | 'messages' | 'everything'
+  /** Start the window title with the open chat's status ("Needs approval") and name. */
+  screenReaderWindowTitle: boolean
+  /** Off: code and the terminal share the code font and the prompt follows the interface font. On: three separate fonts. */
+  separateFonts: boolean
+  /** Prompt box text size in px, 12..20 (15 is the look from before this setting). */
+  promptFontSize: number
+  /** Code text size in px, 10..18 (code blocks, diffs, file previews). */
+  codeFontSize: number
+  /** CSS family names; '' = the default. */
+  promptFontFamily: string
+  codeFontFamily: string
+  terminalFontFamily: string
+  /** Smooth (antialiased) text on macOS; off uses the system's default rendering. */
+  fontSmoothing: boolean
+  /** Wrap long lines in code blocks, diffs and file previews by default. */
+  codeWordWrap: boolean
+  /** Ask before deleting a Bot or a crew from the sidebar menu. */
+  confirmDelete: boolean
+  /** Mark a development or nightly build: the window artwork, a version pill, or nothing. */
+  envBadge: 'pill' | 'artwork' | 'none'
+  /** One side-panel width for every Bot, instead of one per Bot. */
+  sharedPanelWidth: boolean
   /** Which side of the chat the ⌘I Stage sits on (the Bot rail stays at the window's left). */
   stageSide: 'right' | 'left'
   /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
@@ -583,6 +613,22 @@ export const DEFAULT_SETTINGS: Settings = {
   accent: 'default',
   radius: 'default',
   chatWidth: 'default',
+  htmlPreviewWidth: 'chat',
+  timestampFormat: 'system',
+  usageShows: 'used',
+  screenReaderAnnouncements: 'status',
+  screenReaderWindowTitle: false,
+  separateFonts: false,
+  promptFontSize: 15,
+  codeFontSize: 13,
+  promptFontFamily: '',
+  codeFontFamily: '',
+  terminalFontFamily: '',
+  fontSmoothing: true,
+  codeWordWrap: false,
+  confirmDelete: true,
+  envBadge: 'pill',
+  sharedPanelWidth: false,
   stageSide: 'right',
   keepAwake: true,
   warnBeforeQuit: true,
@@ -2862,6 +2908,8 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   sparsePaths?: string[]
   /** Run the project file's (.tabs/project.json) setup and settle actions by themselves for sessions the owner starts. Default off: the file is repo content. */
   projectScripts?: boolean
+  /** SHA-256 of the exact `worktreeLayout.create` / `remove` command strings of .tabs/project.json the owner approved on this computer (wtlayout.ts). A changed string no longer matches, so it asks again. */
+  layoutApproved?: { create?: string; remove?: string }
   /** Project settings (Settings > Projects): how the project looks in lists and pickers. Colour is one of PROJECT_COLORS; icon is an emoji or a name from PROJECT_ICONS; iconImage is a path inside the folder. Absent = a monogram, or the folder's own favicon. */
   color?: string; icon?: string; iconImage?: string
   /** Pinned projects sort first in pickers; archived ones leave the pickers (their sessions stay). */
@@ -2872,6 +2920,8 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   ghUser?: string
   /** Per-project overrides of the all-projects settings (projectDefaults.ts). */
   defaults?: import('./projectDefaults.js').CodeProjectDefaults }
+/** What a project file's `worktreeLayout` asks and whether the owner approved those exact strings (Settings > Projects). */
+export interface CodeLayoutView { create?: { command: string; approved: boolean }; remove?: { command: string; approved: boolean } }
 /** The 18 project colours (a name each, so the Settings page uses a select) and the icons a project may use besides an emoji. */
 export const PROJECT_COLORS = ['red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose', 'slate'] as const
 export const PROJECT_ICONS = ['folder', 'code', 'globe', 'cube', 'branch', 'bell', 'check', 'pin'] as const
@@ -2959,6 +3009,8 @@ export interface CodeConfig {
   removeAgentCredits?: boolean
   /** What `git submodule update --init` does in a new task worktree: 'recursive' (default), 'top' level only, or 'skip'. */
   worktreeSubmodules?: 'recursive' | 'top' | 'skip'
+  /** Labs, default off. macOS only: a new task worktree is filled by an APFS copy-on-write copy of a cached checkout of the base commit instead of a full checkout. Falls back to the normal checkout across drives, for sparse checkouts, submodules and LFS repos. */
+  fastWorktree?: boolean
   /** The model that writes commit messages and PR text, `<provider>:<id>`. Default: the background model. */
   writerModel?: string
   /** The model that writes the review guide narrative, `<provider>:<id>`. Default: the background model. */

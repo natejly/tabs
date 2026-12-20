@@ -10,6 +10,7 @@ import { repairStreamingMarkdown } from '../lib/streamRepair'
 import { splitMarkdown, blockStartLine, hasRawHtml } from '../lib/splitMarkdown'
 import { isHtmlPreview, prepEmbeds } from '../lib/embeds'
 import { emit } from '../lib/bus'
+import { codeWrapDefault } from '../lib/codeWrap'
 import { parseConnectLink } from '../lib/connect'
 import { parseMeetingLink } from '../plugins/meetings/lib/text'
 import { tokenizeMentions } from '../lib/mentions'
@@ -123,7 +124,7 @@ export const tableCsv = (t: HTMLTableElement): string => [...t.rows].map((r) => 
 function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?: string }) {
   const [copied, setCopied] = useState(false)
   const [, bump] = useState(0)
-  const [wrap, setWrap] = useState(false)
+  const [wrap, setWrap] = useState(codeWrapDefault)
   const [preview, setPreview] = useState(true)
   const isMd = lang === 'markdown' || lang === 'md'
   // streaming blocks stay plain, and are not remounted when they finish (see MdBlock), so this flips in place

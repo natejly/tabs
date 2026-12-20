@@ -24,6 +24,7 @@ import { OpenInEditor } from '../../../components/OpenInEditor'
 import { viewApi, type FileEntry, type Listing, type Preview } from './viewApi'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
 import './view.css'
+import { codeWrapDefault } from '../../../lib/codeWrap'
 
 /** A viewer preference kept across files and restarts. */
 const usePref = (key: string, init: boolean): [boolean, (v: boolean) => void] => {
@@ -138,7 +139,7 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   const [wrapDef, setWrapDef] = useState(true) // Settings > coding > Word wrap in the file viewer; the Wrap button below overrides it for good once pressed
   useEffect(() => { void api.settings().then((x) => setWrapDef((x.plugins?.['claude-code'] as Record<string, unknown> | undefined)?.fileWrap !== false)).catch(() => {}) }, [])
   const [wrapSet, setWrapSet] = useState<boolean | null>(() => { try { const x = localStorage.getItem('fv.wrap'); return x === null ? null : x === '1' } catch { return null } })
-  const wrap = wrapSet ?? wrapDef
+  const wrap = wrapSet ?? (wrapDef || codeWrapDefault()) // Display > wrap code lines turns it on too
   const setWrap = (v: boolean) => { setWrapSet(v); try { localStorage.setItem('fv.wrap', v ? '1' : '0') } catch { /* private mode */ } }
   const [rendered, setRendered] = usePref('fv.rendered', false) // Markdown / Mermaid: source or rendered
   const [copied, setCopied] = useState(false)
