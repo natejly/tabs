@@ -7,6 +7,7 @@ import { Icon } from '../../components/icons'
 import { Tip, Button, Menu } from '../../ui'
 import { describePoint, placePopover, pointLine, rectToSurface, type OutlineItem, type PointInfo } from '../../lib/canvasPoint'
 import { parseCanvasMsg } from '../../lib/canvasState'
+import { t } from '../../../../shared/i18n'
 
 const CHIPS = ['Make this bigger', 'Change the color', 'Remove this']
 const POP = { w: 340, h: 108 }
@@ -75,15 +76,15 @@ export function usePointAsk({ frame, z, canvasId, agentId, version, title, enabl
 
   const toolbar = enabled ? (
     <>
-      <Tip label={on ? 'Stop pointing (Esc)' : 'Point at part of the page to ask for a change'}>
-        <Button type="button" aria-pressed={on} aria-label="Point at part of the page to ask for a change" style={on ? { background: color, color: INK } : undefined} onClick={() => (on ? off() : setOn(true))} variant="ghost" size="sm" className="canvas-point-btn">
-          <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><polygon points="4,2 4,16 8,12.6 10.6,18 13,16.9 10.4,11.6 15.6,11.4" fill="currentColor" /></svg>Point
+      <Tip label={on ? t('Stop pointing (Esc)') : t('Point at part of the page to ask for a change')}>
+        <Button type="button" aria-pressed={on} aria-label={t('Point at part of the page to ask for a change')} style={on ? { background: color, color: INK } : undefined} onClick={() => (on ? off() : setOn(true))} variant="ghost" size="sm" className="canvas-point-btn">
+          <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><polygon points="4,2 4,16 8,12.6 10.6,18 13,16.9 10.4,11.6 15.6,11.4" fill="currentColor" /></svg>{t('Point')}
         </Button>
       </Tip>
       {on && items.length > 0 && (
         <div className="canvas-elements">
-          <Button ref={elementsBtn} type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)} variant="ghost" size="sm">Elements</Button>
-          {menu && <Menu anchor={elementsBtn} side="top" align="start" label="Page elements" onClose={() => setMenu(false)} items={items.map((it) => ({ label: it.label, onSelect: () => post({ t: 'canvas-point-select', sel: it.sel }) }))} />}
+          <Button ref={elementsBtn} type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)} variant="ghost" size="sm">{t('Elements')}</Button>
+          {menu && <Menu anchor={elementsBtn} side="top" align="start" label={t('Page elements')} onClose={() => setMenu(false)} items={items.map((it) => ({ label: it.label, onSelect: () => post({ t: 'canvas-point-select', sel: it.sel }) }))} />}
         </div>
       )}
     </>

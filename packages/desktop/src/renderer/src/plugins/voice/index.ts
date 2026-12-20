@@ -5,7 +5,7 @@ import type { PluginModule } from '../registry'
 /** Dictation into the message boxes, and Talk mode (a spoken call with a Bot). */
 export const voiceDesktop: DesktopPlugin = {
   id: 'voice',
-  screens: [{ id: 'host', kind: 'panel', slot: 'shell' }, { id: 'talk', kind: 'panel', slot: 'shell' }],
+  screens: [{ id: 'host', kind: 'panel', slot: 'shell' }, { id: 'talk', kind: 'panel', slot: 'shell' }, { id: 'readaloud', kind: 'panel', slot: 'shell' }, { id: 'spoken', kind: 'panel', slot: 'shell' }],
   more: { id: 'voice', label: 'Voice', to: 'settings:voice' },
 }
 

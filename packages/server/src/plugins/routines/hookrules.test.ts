@@ -7,7 +7,9 @@ import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { admit, state } from './hookgate.js'
-import { getPaths, neutralize, passes, putHookConfig, render, replayHeld, signatureOk, listDeliveries, logDelivery, LOG_FILE_MAX } from './hookrules.js'
+import { getPaths, neutralize, passes, putHookConfig, render, replayHeld, handleDelivery, hookSecret, signatureOk, listDeliveries, logDelivery, LOG_FILE_MAX } from './hookrules.js'
+
+const replayHeldO = async (...a: Parameters<typeof replayHeld>) => (await replayHeld(...a)).map((o) => o.outcome)
 
 test('render, filters and signature are exact', () => {
   const root = { body: { a: { b: 'x' }, n: 2 }, headers: { 'x-ev': 'push' } }
@@ -40,6 +42,7 @@ test('webhook: bad signature 401, filter and duplicate skipped, template reaches
     const log = listDeliveries(ctx, r.id)
     assert.deepEqual(log.map((d) => d.outcome), ['duplicate', 'accepted', 'filtered', 'rejected_signature'])
     assert.ok(!('authorization' in log[0]!.headers) && !('x-hub-signature-256' in log[0]!.headers))
+    await new Promise((r) => setTimeout(r, 150)) // let the run the webhook started finish its audit write before the database closes (the extra secret read changed the timing)
   } finally { cleanup() }
 })
 
@@ -64,14 +67,14 @@ test('held replay: expired skipped, others handled like live deliveries, coalesc
     putHookConfig(ctx, r.id, main, { skipOlderSec: 60, template: '{{body.n}}', dedupePath: 'body.id' })
     const got: string[] = []
     const mk = (n: number, receivedAt: number) => ({ routineId: r.id, receivedAt, headers: {}, query: { k }, body: JSON.stringify({ n, id: n }) })
-    const out = replayHeld(ctx, [mk(1, 0), mk(2, 990_000), mk(2, 995_000), { ...mk(3, 1_000_000), routineId: 'nope' }], (_i, t) => (got.push(t), true), 1_000_000)
+    const out = await replayHeld(ctx, [mk(1, 0), mk(2, 990_000), mk(2, 995_000), { ...mk(3, 1_000_000), routineId: 'nope' }], (_i, t) => (got.push(t), true), 1_000_000)
     assert.deepEqual(out.map((o) => o.outcome), ['expired', 'accepted', 'duplicate', 'unknown'])
     assert.equal(got.length, 1)
     assert.deepEqual(listDeliveries(ctx, r.id).map((d) => d.outcome), ['duplicate', 'accepted', 'expired'])
   } finally { cleanup() }
 })
 
-test('sec-5-07: a replayed delivery passes the same gate as a live one: switch, secret, limits, and the secret never reaches the log or the prompt', () => {
+test('sec-5-07: a replayed delivery passes the same gate as a live one: switch, secret, limits, and the secret never reaches the log or the prompt', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([[text('x')]]))
   try {
     const main = ctx.agents.ensureMain().id
@@ -83,17 +86,17 @@ test('sec-5-07: a replayed delivery passes the same gate as a live one: switch, 
     const item = (q?: Record<string, string>) => ({ routineId: r.id, receivedAt: 1, headers: {}, ...(q ? { query: q } : {}), body: '{"a":1}' })
     // allowWebhooks is off: nothing runs, whatever the secret
     ctx.settings.put({ allowWebhooks: false }, 'owner')
-    assert.deepEqual(replayHeld(ctx, [item({ k })], fire, 5).map((o) => o.outcome), ['disabled'])
+    assert.deepEqual(await replayHeldO(ctx, [item({ k })], fire, 5), ['disabled'])
     ctx.settings.put({ allowWebhooks: true }, 'owner')
     // no secret, a wrong one, a near miss, a different case, and a routine that does not exist: all refused, nothing runs
     const bad = [item(), item({ k: 'wrong' }), item({ k: k.slice(0, -1) }), item({ k: k.toUpperCase() }), item({ k: `${k} ` }), { ...item({ k }), routineId: 'nope' }]
-    assert.deepEqual(replayHeld(ctx, bad, fire, 5).map((o) => o.outcome), bad.map(() => 'unknown'))
+    assert.deepEqual(await replayHeldO(ctx, bad, fire, 5), bad.map(() => 'unknown'))
     assert.equal(fired.length, 0)
     // the right secret runs, and k is stripped before logging or templating
-    assert.deepEqual(replayHeld(ctx, [item({ k, x: '1' })], fire, 5).map((o) => o.outcome), ['accepted'])
+    assert.deepEqual(await replayHeldO(ctx, [item({ k, x: '1' })], fire, 5), ['accepted'])
     assert.ok(!fired.join('').includes(k) && !JSON.stringify(listDeliveries(ctx, r.id)).includes(k))
     // the routine's own minute window applies: 60 a minute, the rest come back rate_limited
-    const many = replayHeld(ctx, Array.from({ length: 80 }, () => item({ k })), fire, 5).map((o) => o.outcome)
+    const many = await replayHeldO(ctx, Array.from({ length: 80 }, () => item({ k })), fire, 5)
     assert.ok(many.includes('rate_limited'))
     assert.equal(fired.length, 60, `the routine's own window (60 a minute), not a per-source cap, limits replay: ${fired.length}`)
   } finally { cleanup() }
@@ -124,7 +127,7 @@ test('sec-4-08: deliveries are appended, not rewritten; the file rotates; the ol
   } finally { cleanup() }
 })
 
-test('sec-4-03: wrong keys from a shared source cannot lock out keyed senders; sources are bounded; a 200-item replay is limited by the routine window, not a per-source cap', () => {
+test('sec-4-03: wrong keys from a shared source cannot lock out keyed senders; sources are bounded; a 200-item replay is limited by the routine window, not a per-source cap', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([[text('x')]]))
   try {
     const main = ctx.agents.ensureMain().id
@@ -140,7 +143,7 @@ test('sec-4-03: wrong keys from a shared source cannot lock out keyed senders; s
     assert.ok((state(ctx).bad as unknown as { w: Map<string, unknown> }).w.size <= 5001)
     // replay: 200 items with the right key, one source: the routine's 60 a minute is the limit
     const fired: string[] = []
-    const out = replayHeld(ctx, Array.from({ length: 200 }, () => ({ routineId: r.id, receivedAt: 1, headers: {}, query: { k, n: String(Math.random()) }, body: '{"a":1}' })), (_i, t) => (fired.push(t), true), 100_000).map((o) => o.outcome)
+    const out = await replayHeldO(ctx, Array.from({ length: 200 }, () => ({ routineId: r.id, receivedAt: 1, headers: {}, query: { k, n: String(Math.random()) }, body: '{"a":1}' })), (_i, t) => (fired.push(t), true), 100_000)
     assert.ok(fired.length >= 55 && fired.length <= 60, `got ${fired.length}`)
     assert.equal(out.length - out.filter((o) => o === 'rate_limited').length, fired.length)
   } finally { cleanup() }
@@ -154,5 +157,23 @@ test('sec-4-03: a flood of forged sources cannot reset a real sender\'s counter 
     for (let i = 0; i < 6000; i++) w.hit(`10.${i >> 8}.${i & 255}.1`, 30, 60_000, 1000) // forged sources fill the table
     assert.equal(w.hit('real', 30, 60_000, 1000), 0) // 30th
     assert.ok(w.hit('real', 30, 60_000, 1000) > 0, 'the real sender is still at its limit: its counter was not evicted')
+  } finally { cleanup() }
+})
+
+test('webhook secret reference: resolved at use, an unreadable one or an empty one rejects, a pasted one still works', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([[text('x')]]))
+  try {
+    const main = ctx.agents.ensureMain().id
+    const r = ctx.scheduler.create(main, { name: 'H', prompt: 'p', trigger: { kind: 'webhook' } })
+    const sign = (k: string, raw: string) => 'sha256=' + crypto.createHmac('sha256', k).update(raw).digest('hex')
+    const raw = '{"a":1}'
+    const send = (secret: string | undefined, key: string) => handleDelivery(ctx, r, { headers: { 'x-hub-signature-256': sign(key, raw) }, query: {}, raw }, () => true, 1, secret).outcome
+    putHookConfig(ctx, r.id, main, {}, 'pasted-secret')
+    assert.equal(send(await hookSecret(ctx, r.id), 'pasted-secret'), 'accepted')
+    putHookConfig(ctx, r.id, main, {}, '{{secret:gone:op://v/i/f}}')
+    await assert.rejects(hookSecret(ctx, r.id)) // no such provider: the caller turns this into ''
+    assert.equal(send('', ''), 'rejected_signature') // an empty key never matches, even for a signature made with an empty key
+    assert.equal(send(undefined, 'x'), 'rejected_signature') // an unresolved reference fails closed
+    assert.equal(send('real-from-op', 'real-from-op'), 'accepted') // what the provider returned
   } finally { cleanup() }
 })

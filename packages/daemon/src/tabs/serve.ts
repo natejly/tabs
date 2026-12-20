@@ -54,7 +54,7 @@ export function tailscaleIp(exec: (c: string, a: string[]) => string = (c, a) =>
 export async function openToTailnet(c: Conn, ip = tailscaleIp()): Promise<BindStatus> {
   const b = await api<BindStatus>(c, 'GET', '/api/bind')
   if (b.tailnetIp === ip && !b.restartRequired) return b
-  return api<BindStatus>(c, 'PUT', '/api/bind', { host: ip })
+  try { return await api<BindStatus>(c, 'PUT', '/api/bind', { host: ip }) } catch (e) { throw e instanceof CliError && /^403/.test(e.message) ? new CliError(`Opening the server to your tailnet (${ip}) is done in the Tabs app, because it changes who can reach this computer. Do that there, then run this again.`) : e }
 }
 
 export async function mintCode(c: Conn, o: { owner?: boolean; label?: string } = {}): Promise<{ address: string; code: string; minutes: number; link: string; grant: string; pendingApproval?: boolean; tag?: string }> {

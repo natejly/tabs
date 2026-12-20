@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -173,7 +173,7 @@ test('Bot tab: location asks an approval card in the Bot chat (allow-once or den
   void ev('window.__a = __geo(); 0')
   const c1 = await waitCard()
   expect(c1.title).toBe(`Bot 05 wants to use your location on ${A}`)
-  const card = page.locator('.approval', { hasText: 'wants to use your location' })
+  const card = page.locator(`${SHOWN_CHAT} .approval`, { hasText: 'wants to use your location' })
   await expect(card).toBeVisible()
   await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
   await expect(card.getByRole('button', { name: 'Allow for this chat' })).toHaveCount(0) // allow once or deny only: no rule, no Always
@@ -185,7 +185,7 @@ test('Bot tab: location asks an approval card in the Bot chat (allow-once or den
   // 2. Allow once (clicked on the card): granted for that request; the next request asks again (nothing remembered), and the check stays denied.
   void ev('window.__b = __geo(); 0')
   await waitCard()
-  await page.locator('.approval', { hasText: 'wants to use your location' }).last().getByRole('button', { name: /^Approve/ }).click()
+  await page.locator(`${SHOWN_CHAT} .approval`, { hasText: 'wants to use your location' }).last().getByRole('button', { name: /^Approve/ }).click()
   expect((await ev('__b')).code, 'granted').not.toBe(1)
   expect(await ev("__q('geolocation')"), 'a Bot has no remembered grant').toBe('denied')
   void ev('window.__c = __geo(); 0')

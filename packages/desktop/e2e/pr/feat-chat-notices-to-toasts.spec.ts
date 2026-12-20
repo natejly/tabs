@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { spawnServer } from '../serverProc'
 
 const serverDir = join(dirname(fileURLToPath(import.meta.url)), '../../../server')
@@ -22,7 +22,7 @@ async function open(page: Page, name: string) {
   await page.keyboard.press(`${mod}+k`)
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  await expect(page.locator('.composer:visible')).toHaveCount(1)
+  await expect(page.locator(`${SHOWN_CHAT} .composer:visible`)).toHaveCount(1)
 }
 const send = async (page: Page, text: string) => { const box = page.getByRole('textbox', { name: 'Message' }); await box.fill(text); await box.press('Enter') }
 const toast = (page: Page, text: string | RegExp) => page.locator('[data-sileo-toast]', { hasText: text })
@@ -74,7 +74,7 @@ test('an approval card stays inline', async ({ page, env }) => {
     await call(env, 'PUT', '/api/settings', { ...settings, autonomyOverride: true, assistant: { ...settings.assistant, decide: false }, approvalModes: Object.fromEntries(Object.keys(settings.approvalModes).map((k) => [k, 'needs-approval'])) })
     await open(page, 'Bot 08')
     await send(page, 'toast approve write')
-    await expect(page.locator('.approval.pending')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('[data-sileo-toast]', { hasText: /approv/i })).toHaveCount(0) // an actionable card never moves into a toast
   } finally {
     await call(env, 'POST', '/api/approvals/deny-all').catch(() => {})

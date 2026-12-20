@@ -105,8 +105,8 @@ export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'exp
 export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok', 'acp', 'cursor'] as const // `cursor` = the Cursor SDK engine (plugins/cursor-engine, "Grok Build"): off until the owner signs in, unverified against the real SDK
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
 /** Git hosts a coding session can open a pull/merge request on, each through its own official CLI (plugins/claude-code/forge). */
-export type CodeForge = 'github' | 'gitlab' | 'bitbucket' | 'azure' | 'forgejo'
-export const CODE_FORGE_LABELS: Record<CodeForge, string> = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket', azure: 'Azure DevOps', forgejo: 'Forgejo / Gitea' }
+export type CodeForge = 'github' | 'gitlab' | 'bitbucket' | 'azure' | 'forgejo' | 'gitcafe' | 'tanstack' | 'origin'
+export const CODE_FORGE_LABELS: Record<CodeForge, string> = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket', azure: 'Azure DevOps', forgejo: 'Forgejo / Gitea', gitcafe: 'GitCafe', tanstack: 'TanStack Source', origin: 'Cursor Origin' }
 export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'cursor-cli': 'Cursor', grok: 'Grok', acp: 'Other agent', cursor: 'Cursor SDK' }
 /** What a session's engine is called in copy; a record from before engines has none, and a removed engine (opencode, cursor, acp) shows its raw id. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code'] ?? String(s.engine)
@@ -178,7 +178,7 @@ export interface ChatPrefs { model?: string; effort?: Effort }
 export interface ChatPrefsView extends ChatPrefs { botModel: string; botEffort: Effort; /** false: this chat's model is on a provider that is no longer connected (turns use the Bot's own). */ usable?: false }
 export interface KeyRule { command: string; key: string; when?: string }
 /** Interface languages: `system` follows the computer; `en-XA` is the pseudo-locale (accented, 30% longer) for spotting untranslated and clipped text. Add a real catalog id here and in desktop shared/i18n/locales.ts. */
-export const UI_LANGUAGES = ['system', 'en', 'en-XA'] as const
+export const UI_LANGUAGES = ['system', 'en', 'es', 'en-XA'] as const
 export type UiLanguage = (typeof UI_LANGUAGES)[number]
 
 export interface Settings {
@@ -214,6 +214,8 @@ export interface Settings {
   panelAnimation: number
   /** Voice page: transcribe while recording so the text is ready sooner. */
   voiceStreaming: boolean
+  /** Voice page: live call transcription over the server's realtime socket (OpenAI gpt-live-transcribe). Off by default and unverified: Tabs stores no OpenAI key to test it with. Apple on-device speech stays the phone's default. */
+  voiceLive: boolean
   /** Voice page: where local speech recognition runs. `auto` uses the GPU and falls back to the CPU after one GPU error. */
   voiceDevice: VoiceDevice
   /** Voice page: how long the speech model stays in memory while idle. */
@@ -232,7 +234,8 @@ export interface Settings {
   talkWake: boolean
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
-  accent: 'default' | AccentId
+  /** `default` = the system accent in Dark and Light and the theme's own elsewhere; `system` = the macOS accent in every theme; `ink` = the old near-black or near-white. */
+  accent: 'default' | 'system' | 'ink' | AccentId
   radius: 'default' | 'sharp' | 'round'
   chatWidth: 'narrow' | 'default' | 'wide' | 'full'
   /** Width of an HTML preview card: the chat column, wider, or the full pane. */
@@ -696,6 +699,7 @@ export const DEFAULT_SETTINGS: Settings = {
   contrast: 100,
   panelAnimation: 200,
   voiceStreaming: true,
+  voiceLive: false,
   voiceDevice: 'auto',
   voiceIdleUnload: '10m',
   voiceLanguage: 'auto',
@@ -1394,9 +1398,9 @@ export type UpdateChannel = 'stable' | 'nightly'
 export const UPDATE_CHANNELS: readonly UpdateChannel[] = ['stable', 'nightly']
 /** One coding CLI as Settings and the sidebar Update button see it. */
 export interface ProviderUpdateRow {
-  id: 'claude' | 'codex' | 'cursor' | 'grok'; name: string; installed: boolean; path?: string; version?: string; latest?: string; outdated: boolean
+  id: 'claude' | 'codex' | 'cursor' | 'grok' | 'antigravity'; name: string; installed: boolean; path?: string; version?: string; latest?: string; outdated: boolean
   /** Who owns the install (Homebrew, a node package manager, the CLI's own updater); `unknown` means Tabs cannot update it. */
-  owner: 'brew' | 'npm' | 'pnpm' | 'bun' | 'volta' | 'self' | 'unknown'
+  owner: 'brew' | 'npm' | 'pnpm' | 'bun' | 'volta' | 'self' | 'managed' | 'unknown'
   /** The command that updates it, shown and copyable. */
   updateCommand: string; manual: boolean; installCommand: string
   advisory: { level: 'ok' | 'limited' | 'unsupported' | 'incompatible'; message?: string }
@@ -2303,6 +2307,8 @@ export interface VoiceInfo {
   local: LocalWhisperStatus
   streaming: boolean
   language: string
+  /** Live call transcription over a socket: the switch, and whether a key makes it usable now. Unverified. */
+  live?: { enabled: boolean; ready: boolean }
   /** Spoken replies: OpenAI speech when a key exists (`POST /api/voice/speak`), else this Mac's voice. */
   tts?: { engine: 'openai' | 'local'; voices: string[] }
 }
@@ -2501,6 +2507,8 @@ export interface DesktopApi {
   onA11y?(cb: (s: { vibrancy: boolean; highContrast: boolean }) => void): () => void
   /** The accent for the selected Bot row and owner bubble, already darkened for white text. */
   onGlassAccent?(cb: (a: { fill: string; fg: string }) => void): () => void
+  /** NM-003/NM-004: the macOS colours (`--sys-*`, `#rrggbb[aa]`) and accent, on load, on focus and when the system changes them. */
+  onSystemLook?(cb: (l: { colors: Record<string, string>; accent: { accent: string; fg: string; graphite: boolean; multicolor: boolean }; dark: boolean }) => void): () => void
   getDevMode(): Promise<boolean>
   /** The app's version (app.getVersion()). */
   appVersion?(): Promise<string>
@@ -2541,6 +2549,7 @@ export interface DesktopApi {
     onPopupBlocked(cb: (e: { guestId: number; site: string; count: number }) => void): () => void
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     certProceed(guestId: number, url: string): Promise<boolean>
+    certInfo(guestId: number, url: string): Promise<{ issuer: string; subject: string; validFrom: string; validTo: string; sha256: string } | null>
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
     /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
     onNav(cb: (dir: string) => void): () => void
@@ -2755,7 +2764,7 @@ export interface DesktopApi {
   /** Diagnostics > Resource monitor: power source, Low Power Mode, idle, thermal state, CPU speed limit and Electron's own process metrics. Desktop only. */
   hostSignals(): Promise<HostSignals>
   /** Start an OS drag of a file (Finder, another app); false when it is not an existing absolute file. Desktop only. */
-  startFileDrag(file: string): Promise<boolean>
+  startFileDrag(file: string | string[]): Promise<boolean>
   /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
   /** Open a folder or file on another computer in a local editor over SSH (a deep link built in main from `host`). false = the editor has no remote link or the host is not valid. */
   openRemoteEditor(editor: string, host: string, file: string, pos?: { line: number; column?: number }): Promise<boolean>
@@ -2792,6 +2801,10 @@ export interface DesktopApi {
   /** Focus moved into or out of an <iframe> of this window (canvas, html preview): main then forwards the app's shortcuts a frame would swallow (main/appKeys.ts). */
   /** The effective keybindings (id -> chord): main forwards these from pages and shows them in the menu. */
   setChords?(chords: Record<string, string>): void
+  /** What the menu bar needs to know about the window (front tab, layout, sidebar...): main flips labels, checks and enabled flags (main/appMenu.ts MenuState). */
+  /** The macOS Text Replacements (System Settings > Keyboard), for the composer and opted-in prose fields. */
+  textReplacements?(): Promise<{ on?: number; replace?: string; with?: string }[]>
+  menuState?(state: Record<string, unknown>): void
   frameFocus?(inFrame: boolean): void
   /** Open a doc/canvas/file in its own window (one per item; focuses it if open). Desktop only. */
   popOut?(item: PopOutItem): Promise<void>
@@ -3456,7 +3469,7 @@ export interface CodeNotice { kind: (typeof CODE_NOTICE_KINDS)[number]; /** Plai
 /** A pull request linked to a coding session by hand (the one Tabs opened rides `result.pr`). `watch`: poll it and wake the session's Bots on a failed check, a new comment or review, or a conflict (Settings-free, off until switched on). */
 export interface CodeLinkedPr { url: string; watch?: boolean; /** Last read of the change request (set when linked and by the watch): shown in the header, the Details panel and the session list. */ number?: number; state?: 'open' | 'merged' | 'closed'; checks?: 'pending' | 'passed' | 'failed' | 'none' | 'unknown'; title?: string }
 /** An issue (GitHub, GitLab, Forgejo, Azure DevOps, Linear or Jira) tracked by a coding session (T3 "Linked items"). `title` and `state` are the last read. */
-export interface CodeLinkedIssue { url: string; tracker: 'github' | 'gitlab' | 'forgejo' | 'azure' | 'linear' | 'jira'; scope: string; key: string; displayKey: string; title?: string; state?: 'open' | 'closed' }
+export interface CodeLinkedIssue { url: string; tracker: 'github' | 'gitlab' | 'forgejo' | 'azure' | 'linear' | 'jira' | 'gitcafe' | 'tanstack'; scope: string; key: string; displayKey: string; title?: string; state?: 'open' | 'closed' }
 /** One source-control provider for Settings: its CLI and whether it can open and read change requests from here. `problem` absent = ready. */
 export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub, GitLab, Azure DevOps and Forgejo; Bitbucket has no CLI). */ watch: boolean; /** CI logs and re-run through the Bot's code_pr tool (GitHub, GitLab, Azure DevOps and Forgejo). */ ci: boolean; /** Review threads, line comments and the diff through the Bot's code_pr tool (every provider but Bitbucket; unverified on GitLab, Azure DevOps and Forgejo). */ review?: boolean; /** Off = this provider is not offered when a PR is opened or a repo's host is picked. Default on. */ offer: boolean; /** GitHub only: the signed-in gh logins, to choose one per repository owner. */ accounts?: string[] }
 /** The provider list for Settings plus the GitHub owners of the owner's repos (for the per-owner account choice). */

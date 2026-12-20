@@ -27,6 +27,7 @@ import { FileEditor, type DocView } from './FileEditor'
 import { CodeEditor, CodeView } from './CodeSurface'
 import { useEditorItems } from './EditorLinks'
 import { ReviewChanges, useFileReview } from './ReviewChanges'
+import { t } from '../../../../shared/i18n'
 
 type Versions = (Pick<CanvasVersion, 'version' | 'createdAt' | 'author'> & { label?: string; by?: string })[]
 
@@ -114,7 +115,7 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   }
 
   const revert = async (v: number) => {
-    if (!await askConfirm({ title: `Revert the change in v${v}?`, body: 'Only that change is undone; later edits stay.', confirmLabel: 'Revert', danger: true })) return
+    if (!await askConfirm({ title: `Revert the change in v${v}?`, body: 'Only that change is undone; later edits stay.', confirmLabel: t('Revert'), danger: true })) return
     try { setErr(null); await api.revertDoc(isFile ? 'file' : 'canvas', item.id, v); await load() } catch (e) { setErr((isFile ? fileErrText : errText)(e)) }
   }
   // What a Bot changed since the owner last looked: the Changes view opens first, Keep / Revert settle it.
@@ -139,11 +140,11 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   const keep = useKeepUpdated(canvas, routine)
   // A canvas keeps Reload / View source / Save on its surface (CanvasSurface) and versions in the header chip, so its Share menu has none of them.
   // In a Stage tab the header has no slot buttons, so a canvas's Reload and Keep-updated live in its More menu (Pin comes from the file actions).
-  const menuItems: MenuItem[] = isCanvas ? (host.inTab ? [{ label: 'Reload', icon: 'routines', onSelect: () => { setNonce((n) => n + 1); void load() } }, { label: 'Keep this updated', icon: 'calendar', sub: keep.items }] : []) : isFile
-    ? [...(htmlFile ? [{ label: 'Preview', onSelect: () => openInLibrary({ type: 'preview', id: item.id, kind: 'file', title }, file?.agentId ?? selectedId ?? undefined) } as MenuItem] : []),]
+  const menuItems: MenuItem[] = isCanvas ? (host.inTab ? [{ label: t('Reload'), icon: 'routines', onSelect: () => { setNonce((n) => n + 1); void load() } }, { label: t('Keep this updated'), icon: 'calendar', sub: keep.items }] : []) : isFile
+    ? [...(htmlFile ? [{ label: t('Preview'), onSelect: () => openInLibrary({ type: 'preview', id: item.id, kind: 'file', title }, file?.agentId ?? selectedId ?? undefined) } as MenuItem] : []),]
     : [
-      { label: 'Reload', icon: 'routines', onSelect: () => { setNonce((n) => n + 1); void load() } },
-      ...(text !== undefined ? [{ label: 'View source', checked: mode === 'source', onSelect: () => toggle('source') } as MenuItem] : []),
+      { label: t('Reload'), icon: 'routines', onSelect: () => { setNonce((n) => n + 1); void load() } },
+      ...(text !== undefined ? [{ label: t('View source'), checked: mode === 'source', onSelect: () => toggle('source') } as MenuItem] : []),
       { label: copied ? 'Copied' : 'Copy', onSelect: copy, keepOpen: true },
     ]
   const editorItems = useEditorItems(isFile && canEditFile ? item.id : undefined, file?.name)
@@ -162,9 +163,9 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   const mdEdit = mdFile && editable
   const reviewing = isFile && !!file && !!review.range && showChanges && mode === 'view' && (mdFile || !editing)
   const canvasTools = [
-    { label: 'Reload', icon: 'routines' as const, onClick: () => { setNonce((n) => n + 1); void load() } },
-    { label: 'Versions', icon: 'activity' as const, onClick: () => toggle('history') },
-    { label: 'View source', icon: 'code' as const, pressed: mode === 'source', onClick: () => toggle('source') },
+    { label: t('Reload'), icon: 'routines' as const, onClick: () => { setNonce((n) => n + 1); void load() } },
+    { label: t('Versions'), icon: 'activity' as const, onClick: () => toggle('history') },
+    { label: t('View source'), icon: 'code' as const, pressed: mode === 'source', onClick: () => toggle('source') },
     { label: `Save .${canvas?.format === 'tsx' ? 'tsx' : 'html'}`, icon: 'file' as const, onClick: save },
   ]
   return (
@@ -175,7 +176,7 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
       {host.inTab && keep.dialog}
       {isCanvas && canvas && slot && !host.inTab && createPortal(<CanvasLiveBar canvas={canvas} routine={routine} />, slot)}
       {isFile && review.range && !showChanges && (mdFile || !editing) && mode === 'view' && (
-        <div className="fr-pending row gap" role="status"><span className="grow">{fileBot?.name ?? 'The Bot'} changed this file and you have not reviewed it.</span><Button type="button" onClick={() => setShowChanges(true)} size="sm">Review changes</Button></div>
+        <div className="fr-pending row gap" role="status"><span className="grow">{t('{v0} changed this file and you have not reviewed it.', { v0: fileBot?.name ?? 'The Bot' })}</span><Button type="button" onClick={() => setShowChanges(true)} size="sm">{t('Review changes')}</Button></div>
       )}
       {err && loaded && <div className="viewer-err error-text" role="alert">{err}</div>}
       <div className="viewer-cols">
@@ -202,15 +203,15 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
               : mode === 'history' ? (
                 <>
                 <div className="row gap viewer-history-bar">
-                  <strong className="grow">Version history</strong>
+                  <strong className="grow">{t('Version history')}</strong>
                   {diffs && steps.length > 0 && (
                     <>
-                      <Button type="button" disabled={openRev !== null && steps.indexOf(openRev) === steps.length - 1} onClick={() => step(-1)} variant="ghost" size="sm">Prev</Button>
-                      <Button type="button" disabled={openRev === null || steps.indexOf(openRev) <= 0} onClick={() => step(1)} variant="ghost" size="sm">Next</Button>
+                      <Button type="button" disabled={openRev !== null && steps.indexOf(openRev) === steps.length - 1} onClick={() => step(-1)} variant="ghost" size="sm">{t('Prev')}</Button>
+                      <Button type="button" disabled={openRev === null || steps.indexOf(openRev) <= 0} onClick={() => step(1)} variant="ghost" size="sm">{t('Next')}</Button>
                       <span className="hint">{openRev !== null && steps.includes(openRev) ? `Change ${steps.length - steps.indexOf(openRev)} of ${steps.length}` : `${steps.length} agent change${steps.length === 1 ? '' : 's'}`}</span>
                     </>
                   )}
-                  <Button type="button" onClick={() => setMode('view')} size="sm">Done</Button>
+                  <Button type="button" onClick={() => setMode('view')} size="sm">{t('Done')}</Button>
                 </div>
                 <ul className="list viewer-history" tabIndex={diffs ? 0 : undefined} onKeyDown={stepKey}>
                   {versions === null ? <li><Skeleton lines={3} /></li> : versions.map((v) => {
@@ -223,10 +224,10 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
                         {dv
                           ? <Button type="button" aria-expanded={open} onClick={() => setOpenRev(open ? null : v.version)} variant="ghost" size="sm" className="grow truncate docdiff-head">{revLabel(v)} · {formatRelative(v.createdAt, now)}</Button>
                           : <span className="hint grow truncate">{who(v.author, v.label)} · {formatRelative(v.createdAt, now)}</span>}
-                        {dv && <Button type="button" onClick={() => void revert(v.version)} variant="ghost" size="sm">Revert this change</Button>}
+                        {dv && <Button type="button" onClick={() => void revert(v.version)} variant="ghost" size="sm">{t('Revert this change')}</Button>}
                         {v.version === curVersion
-                          ? <span className="hint">Current</span>
-                          : <Button onClick={() => void restore(v.version).catch((e) => setErr((isFile ? fileErrText : errText)(e)))} variant="ghost" size="sm">Restore</Button>}
+                          ? <span className="hint">{t('Current')}</span>
+                          : <Button onClick={() => void restore(v.version).catch((e) => setErr((isFile ? fileErrText : errText)(e)))} variant="ghost" size="sm">{t('Restore')}</Button>}
                       </div>
                       {open && <LazyDiff kind={isFile ? 'file' : 'canvas'} id={item.id} version={v.version} />}
                     </li>

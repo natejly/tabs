@@ -1,26 +1,26 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openStagePanel } from '../stage'
 
 test.describe('composer drafts and chat a11y', () => {
   test('an unsent draft survives a Bot switch and a reload, and is cleared by send', async ({ page }) => {
     await page.locator('.rail').waitFor()
     await openBotChat(page, 'Bot 07')
-    await page.locator('.composer textarea').fill('draft in seven')
+    await shownChat(page).box.fill('draft in seven')
     await openBotChat(page, 'Bot 06')
-    await expect(page.locator('.composer textarea')).toHaveValue('')
-    await page.locator('.composer textarea').fill('draft in six')
+    await expect(shownChat(page).box).toHaveValue('')
+    await shownChat(page).box.fill('draft in six')
     await openBotChat(page, 'Bot 07')
-    await expect(page.locator('.composer textarea')).toHaveValue('draft in seven')
+    await expect(shownChat(page).box).toHaveValue('draft in seven')
     await page.reload()
     await page.locator('.rail').waitFor()
     await openBotChat(page, 'Bot 06')
-    await expect(page.locator('.composer textarea')).toHaveValue('draft in six')
-    await page.locator('.composer textarea').press('Enter')
-    await expect(page.locator('.composer textarea')).toHaveValue('')
+    await expect(shownChat(page).box).toHaveValue('draft in six')
+    await shownChat(page).box.press('Enter')
+    await expect(shownChat(page).box).toHaveValue('')
     await openBotChat(page, 'Bot 07')
-    await expect(page.locator('.composer textarea')).toHaveValue('draft in seven')
-    await page.locator('.composer textarea').fill('')
+    await expect(shownChat(page).box).toHaveValue('draft in seven')
+    await shownChat(page).box.fill('')
   })
 
   test('the thread cost chip has an accessible name', async ({ page }) => {
@@ -60,7 +60,7 @@ test.describe('keyboard approvals and the Auto check note', () => {
     const box = page.getByRole('textbox', { name: 'Message' })
     await box.fill('kbd write')
     await box.press('Enter')
-    const card = page.locator('.approval.pending')
+    const card = page.locator(`${SHOWN_CHAT} .approval.pending`)
     await expect(card).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('#a11y-live')).toContainText('Approval needed')
     await expect(card).toContainText(/Tab or .*jumps here/)
@@ -76,7 +76,7 @@ test.describe('keyboard approvals and the Auto check note', () => {
     await page.keyboard.press('ControlOrMeta+Shift+a')
     await expect(card).toBeFocused()
     await page.keyboard.press('ControlOrMeta+Enter')
-    await expect(page.locator('.approval.pending')).toHaveCount(0, { timeout: 10_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toHaveCount(0, { timeout: 10_000 })
   })
 
   test('the skip link is the first Tab stop and lands in the composer', async ({ page }) => {
@@ -106,17 +106,17 @@ test.describe('Stop collapse, send chips, long messages', () => {
     const box = page.getByRole('textbox', { name: 'Message' })
     await box.fill('r2 hold calendar')
     await box.press('Enter')
-    await expect(page.locator('.typing-row')).toContainText(/Reading your calendar/, { timeout: 20_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toContainText(/Reading your calendar/, { timeout: 20_000 })
     for (const t of ['r2 later one', 'r2 later two']) {
       await box.fill(t)
       await box.press('Alt+Enter')
-      await expect(page.locator('.row-user', { hasText: t })).toBeVisible()
+      await expect(page.locator(`${SHOWN_CHAT} .row-user`, { hasText: t })).toBeVisible()
     }
     const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
     const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]
     await fetch(`${env.url}/api/interrupt`, { method: 'POST', headers: h, body: JSON.stringify({ agentId: bots.find((b) => b.name === 'Bot 13')!.id }) })
     await expect(page.getByText(/Stopped before the Bot got to your/)).toHaveCount(1, { timeout: 15_000 })
-    for (const t of ['r2 later one', 'r2 later two']) await expect(page.locator('.row-user', { hasText: t }).locator('.steer-chip')).toHaveText('Not sent')
+    for (const t of ['r2 later one', 'r2 later two']) await expect(page.locator(`${SHOWN_CHAT} .row-user`, { hasText: t }).locator('.steer-chip')).toHaveText('Not sent')
   })
 
   test('a 61,000-character message collapses behind Show more', async ({ page }) => {
@@ -125,7 +125,7 @@ test.describe('Stop collapse, send chips, long messages', () => {
     const box = page.getByRole('textbox', { name: 'Message' })
     await box.fill('big ' + 'lorem ipsum '.repeat(5100))
     await box.press('Enter')
-    const row = page.locator('.row-user', { hasText: 'big lorem' })
+    const row = page.locator(`${SHOWN_CHAT} .row-user`, { hasText: 'big lorem' })
     await expect(row.getByRole('button', { name: 'Show more' })).toBeVisible({ timeout: 15_000 })
     expect((await row.getByTestId('user-text').innerText()).length).toBeLessThan(2000)
     await row.getByRole('button', { name: 'Show more' }).click()

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
@@ -31,7 +32,7 @@ test('the command token is its own secret, in cli.json (0600), different from th
     assert.notEqual(t.owner, t.cli)
     assert.equal(ensureCliToken(t.root), t.cli) // stable across restarts
     assert.equal(fs.statSync(path.join(t.root, 'cli.json')).mode & 0o777, 0o600)
-    assert.equal((await t.call(t.cli, 'GET', '/api/settings')).status, 200) // it is an owner for ordinary reads
+    assert.equal((await t.call(t.cli, 'GET', '/api/agents')).status, 200) // it reads what `tabs` itself reads
     assert.equal((await t.call('x'.repeat(64), 'GET', '/api/settings')).status, 401)
   } finally { t.close() }
 })
@@ -191,7 +192,31 @@ test('sec-4-01: default deny: the command token is refused on every owner-only r
     assert.deepEqual(open, [])
     for (const r of ['POST /api/resume', 'POST /api/code-mcp/servers', 'POST /api/skills/install', 'POST /api/pkgs/install']) { const [m, p] = r.split(' ') as [string, string]; assert.ok(!cliMayCall(m, p), r) }
     assert.equal((await t.call(t.cli, 'POST', '/api/resume', {})).status, 403) // the kill switch stays the owner's
-    assert.equal((await t.call(t.cli, 'GET', '/api/settings')).status, 200) // reads and the command's own calls still pass
+    assert.equal((await t.call(t.cli, 'GET', '/api/agents')).status, 200) // the command's own reads and calls still pass
     assert.notEqual((await t.call(t.cli, 'POST', '/api/workflows/store', { key: 'k', value: 1 })).status, 403)
+  } finally { t.close() }
+})
+
+test('sec-4-01: the command token reads only an allowlist: secret-bearing GETs (webhook URL, deliveries, ntfy topic, settings) are 403, and so is every GET nobody named; PUT /api/bind is closed', async () => {
+  const t = await boot()
+  try {
+    const main = t.ctx.agents.ensureMain().id
+    const r = t.ctx.scheduler.create(main, { name: 'H', prompt: 'p', trigger: { kind: 'webhook' } })
+    for (const p of [`/api/routines/${r.id}/webhook`, `/api/routines/${r.id}/webhook/config`, `/api/routines/${r.id}/webhook/deliveries`, '/api/devices/phone', '/api/settings']) {
+      assert.equal((await t.call(t.cli, 'GET', p)).status, 403, `cli GET ${p}`)
+      assert.equal((await t.call(t.cli, 'HEAD', p)).status, 403, `cli HEAD ${p}`)
+      assert.equal((await t.call(t.owner, 'GET', p)).status, 200, `owner GET ${p}`) // only the command token is narrowed
+    }
+    assert.equal((await t.call(t.cli, 'PUT', '/api/bind', { host: '100.64.0.1' })).status, 403)
+    // the general rule: every GET route outside the allowlist is refused, whatever its spelling (a trailing slash, a different case, an encoded dot)
+    const gets = [...new Set(createApp(t.ctx, t.owner).routes.filter((x) => x.method === 'GET' && x.path.startsWith('/api/') && !x.path.includes('*')).map((x) => x.path.replace(/:\w+\??/g, 'x')))]
+    assert.ok(gets.length > 100, `walked ${gets.length} GET routes`)
+    const open: string[] = []
+    for (const p of gets) { if (cliMayCall('GET', p)) continue; const st = (await t.call(t.cli, 'GET', p)).status; if (st !== 403) open.push(`${p} -> ${st}`) }
+    assert.deepEqual(open, [])
+    for (const p of ['/api/agents/', `/api/routines/${r.id}/webhook/`, `/api/routines/${r.id}%2Fwebhook`, `/api/./routines/${r.id}/webhook`, `/api/routines/${r.id}/webhook?x=/api/agents`]) assert.notEqual((await t.call(t.cli, 'GET', p)).status, 200, p)
+    // an unnormalized raw path (fetch would tidy it, a raw socket does not): the allowlist judges the same path the router uses, or refuses
+    const raw = (p: string) => new Promise<{ status: number; body: string }>((res, rej) => { const q = http.request(t.base + p, { method: 'GET', headers: { authorization: `Bearer ${t.cli}` }, setHost: true }, (m) => { let b = ''; m.on('data', (d) => (b += d)); m.on('end', () => res({ status: m.statusCode ?? 0, body: b })) }); q.on('error', rej); q.end() })
+    for (const p of [`/api/agents/%2e%2e/routines/${r.id}/webhook`, `/api/agents/..%2froutines/${r.id}/webhook`, `/api/routines/${r.id}/webhook/../../../agents`, `/api/agents/..;/routines/${r.id}/webhook`]) { const x = await raw(p); assert.ok(x.status !== 200 || !x.body.includes('hooks/'), `${p} -> ${x.status}`) }
   } finally { t.close() }
 })

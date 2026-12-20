@@ -26,12 +26,18 @@ export function pageOf(idOrLabel: string): SettingsPage {
   return p
 }
 
+/** Click Settings unless it is already open. Settings is a modal: the rail button is aria-current=page from the click, a beat before the scrim and `.settings-page` render, and a second click would hit the scrim. */
+async function ensureSettingsOpen(page: Page): Promise<void> {
+  const btn = page.getByRole('button', { name: 'Settings', exact: true })
+  if ((await btn.getAttribute('aria-current')) !== 'page' && !(await page.locator('.settings-scrim').count())) await btn.click()
+}
+
 /** Open Settings (if not already there) and go to the page an old or new id names, by clicking its nav label (or the narrow-window select). Dev-only pages need Dev mode on first. */
 export async function openSettingsPage(page: Page, idOrLabel: string): Promise<void> {
   const bot = BOT_IDS[idOrLabel.toLowerCase().replace(/[\s_&-]+/g, '')]
   if (bot) return openBotSettings(page, bot as 'routines' | 'memory')
   const label = PAGE_LABELS[pageOf(idOrLabel)]
-  if (!(await page.locator('.settings-page').first().isVisible())) await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await ensureSettingsOpen(page)
   await page.locator('.set-nav:visible, select[aria-label="Settings page"]:visible').first().waitFor() // the nav renders a beat after the click: checking tab visibility first sent a wide window to the narrow select
   const tab = page.locator('.set-nav').getByRole('tab', { name: label, exact: true })
   if (await tab.isVisible()) await tab.click()
@@ -41,7 +47,7 @@ export async function openSettingsPage(page: Page, idOrLabel: string): Promise<v
 /** Open a Bot's settings tab (what used to be the Bots and Memory pages) through Settings search, the way an owner finds it: the row's name, then its result. */
 export async function openBotSettings(page: Page, tab: 'routines' | 'memory' | 'spending' | 'model' | 'permissions'): Promise<void> {
   const q = { routines: 'Routines', memory: 'Search memories', spending: 'Daily limit each Bot', model: 'Bot models', permissions: 'Standing permissions' }[tab]
-  if (!(await page.locator('.settings-page').first().isVisible())) await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await ensureSettingsOpen(page)
   await page.getByRole('combobox', { name: 'Search settings' }).fill(q)
   await page.getByRole('option').filter({ hasText: 'On each Bot' }).first().click() // Dev mode adds rows on Agent tuning that can rank first
   await page.getByTestId('bot-settings').getByRole('tab').first().waitFor()

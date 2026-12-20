@@ -5,7 +5,7 @@
 export const SECTION_COUNT = 3
 export const APP_CHORDS: Record<string, string> = {
   new: 'Mod+N', open: 'Mod+K', settings: 'Mod+,', stop: 'Mod+.', stage: 'Mod+I', chatkey: 'Mod+U', fullkey: 'Mod+O', details: 'Mod+Shift+I', dev: 'Mod+Alt+Shift+D', files: 'Mod+Shift+E', downloads: 'Mod+Shift+J', newnote: 'Mod+Shift+N', approval: 'Mod+Shift+A', code: 'Mod+Shift+C', theme: 'Mod+Alt+A', thememode: 'Mod+Alt+Shift+A', themeeditor: 'Mod+Alt+Shift+T', themerescue: 'Mod+Alt+Shift+R',
-  composer: 'Mod+L', sidebar: 'Mod+B', hidesidebar: 'Mod+\\', find: 'Mod+F', findnext: 'Mod+G', findprev: 'Mod+Shift+G', findsel: 'Mod+E', thread: 'Mod+T', reopen: 'Mod+Shift+T', settle: 'Mod+Shift+S', close: 'Mod+W',
+  composer: 'Mod+L', sidebar: 'Mod+B', sidebar2: 'Ctrl+Mod+S', hidesidebar: 'Mod+\\', find: 'Mod+F', findnext: 'Mod+G', findprev: 'Mod+Shift+G', findsel: 'Mod+E', thread: 'Mod+T', reopen: 'Mod+Shift+T', settle: 'Mod+Shift+S', close: 'Mod+W',
   layout: 'Mod+Shift+B', chatonly: 'Mod+Alt+1', splitlayout: 'Mod+Alt+2', fulllayout: 'Mod+Alt+3', split: 'Mod+Shift+\\', splitright: 'Mod+Alt+\\', splitdown: 'Mod+Alt+Shift+\\', prevpane: 'Mod+Alt+[', nextpane: 'Mod+Alt+]',
   history: 'Mod+Y', back: 'Mod+[', forward: 'Mod+]', prevtab: 'Mod+Shift+[', nexttab: 'Mod+Shift+]', ctrltab: 'Ctrl+Tab', ctrltabback: 'Ctrl+Shift+Tab', pgprev: 'Ctrl+PageUp', pgnext: 'Ctrl+PageDown', tabmoveprev: 'Ctrl+Shift+PageUp', tabmovenext: 'Ctrl+Shift+PageDown', prevbot: 'Mod+Alt+ArrowUp', nextbot: 'Mod+Alt+ArrowDown',
   bookmark: 'Mod+D', bookmarkall: 'Mod+Shift+D', bookmarks: 'Mod+Alt+B',
@@ -27,7 +27,7 @@ const CODES: Record<string, string> = { '[': 'BracketLeft', ']': 'BracketRight',
 const codeOf = (key: string, shift: boolean, alt: boolean): string | undefined => CODES[key] ?? (alt && /^[A-Za-z]$/.test(key) ? `Key${key.toUpperCase()}` : (shift || alt) && /^[0-9]$/.test(key) ? `Digit${key}` : undefined)
 const parse = (chord: string) => {
   const p = chord.split('+'), key = p[p.length - 1]!
-  return { bare: p[0] !== 'Mod' && p[0] !== 'Ctrl', mod: p[0] === 'Mod', ctrl: p[0] === 'Ctrl', shift: p.includes('Shift'), alt: p.includes('Alt'), key, code: codeOf(key, p.includes('Shift'), p.includes('Alt')) }
+  return { bare: p[0] !== 'Mod' && p[0] !== 'Ctrl', mod: p[0] === 'Mod', ctrl: p[0] === 'Ctrl', both: p[0] === 'Ctrl' && p[1] === 'Mod', shift: p.includes('Shift'), alt: p.includes('Alt'), key, code: codeOf(key, p.includes('Shift'), p.includes('Alt')) }
 }
 let PARSED = Object.values(APP_CHORDS).map(parse)
 const WEB = Object.values(WEB_CHORDS).map(parse)
@@ -43,7 +43,8 @@ export function isAppChord(i: KeyInput, mac: boolean, ownerTab = false): boolean
   const cmd = mac ? i.meta : i.control
   for (const c of ownerTab ? OWNER : PARSED) {
     if (c.shift !== i.shift || c.alt !== i.alt) continue
-    if (c.bare ? (i.control || i.meta) : c.ctrl ? !(i.control && !i.meta) : !(cmd && (mac ? !i.control : !i.meta))) continue // Mod: the platform's key alone; Ctrl: Control without ⌘
+    if (c.both) { if (!(mac && i.control && i.meta)) continue } // Ctrl+Mod: Control and ⌘ together (⌃⌘S); only the Mac has the pair
+    else if (c.bare ? (i.control || i.meta) : c.ctrl ? !(i.control && !i.meta) : !(cmd && (mac ? !i.control : !i.meta))) continue // Mod: the platform's key alone; Ctrl: Control without ⌘
     if (c.code ? i.code === c.code : i.key.toLowerCase() === c.key.toLowerCase()) return true
   }
   return false
@@ -65,3 +66,29 @@ export function webMeaning(i: KeyInput, mac: boolean, web: boolean): WebMeaning 
   if (!i.shift && !i.alt && /^[1-9]$/.test(i.key)) return { t: 'jump', n: i.key === '9' ? 'last' : Number(i.key) }
   return null
 }
+
+/** The key press a chord makes (as the page would see it), for a menu click that replays the chord into the window (main/appMenu.ts): the renderer's key handlers then run it as if typed. `mac`: Mod is ⌘. */
+export function chordToKey(chord: string, mac: boolean): KeyInput {
+  const p = chord.split('+'), raw = p[p.length - 1]!, mods = p.slice(0, -1)
+  const shift = mods.includes('Shift'), alt = mods.includes('Alt')
+  const key = raw.length === 1 ? (shift ? raw.toUpperCase() : raw.toLowerCase()) : raw
+  const code = codeOf(raw, shift, alt) ?? (raw.length === 1 && /[A-Za-z]/.test(raw) ? `Key${raw.toUpperCase()}` : /^[0-9]$/.test(raw) ? `Digit${raw}` : raw === ',' ? 'Comma' : raw === '.' ? 'Period' : raw)
+  return { key, code, shift, alt, meta: mods.includes('Mod') && mac, control: mods.includes('Ctrl') || (mods.includes('Mod') && !mac) }
+}
+
+/**
+ * Chords a Cocoa text field already owns (Chromium gives text fields the macOS key bindings) and the ones the system keeps (hide, minimise, quit, preferences, full screen, emoji).
+ * No app chord may be one of these: while a field has focus the app would take the key from the text. A Shift variant of an arrow or Backspace chord (selection) counts as the same chord.
+ */
+export const RESERVED_COCOA: readonly string[] = [
+  ...[...'AEKYFBNPOTDH'].map((l) => `Ctrl+${l}`), 'Alt+ArrowLeft', 'Alt+ArrowRight', 'Alt+Backspace', 'Mod+ArrowLeft', 'Mod+ArrowRight', 'Mod+Backspace', 'Ctrl+Mod+Space', 'Ctrl+Mod+Q',
+]
+/** System chords whose meaning the app must keep (⌘H hide, ⌘M minimise, ⌘Q quit, ⌘, Settings, ⌘` next window, ⌃⌘F full screen). */
+export const RESERVED_SYSTEM: readonly string[] = ['Mod+H', 'Mod+M', 'Mod+Q', 'Mod+,', 'Mod+`', 'Ctrl+Mod+F']
+const MODS = ['Ctrl', 'Mod', 'Alt', 'Shift']
+const canon = (chord: string): string => { const p = chord.split('+'), key = p[p.length - 1]!; return [...MODS.filter((m) => p.slice(0, -1).includes(m) && !(m === 'Shift' && /^(Arrow(Left|Right)|Backspace)$/.test(key))), key.length === 1 ? key.toUpperCase() : key].join('+') }
+const COCOA = new Set(RESERVED_COCOA.map(canon)), SYSTEM = new Set(RESERVED_SYSTEM.map(canon))
+/** 'cocoa' when a text field owns the chord, 'system' when the system does, else null. */
+export const reservedChord = (chord: string): 'cocoa' | 'system' | null => (COCOA.has(canon(chord)) ? 'cocoa' : SYSTEM.has(canon(chord)) ? 'system' : null)
+/** App chords that ship on a reserved chord on purpose: Back and Forward (Chrome's ⌘←/→, only while no field has focus: WEB_CHORDS) and Settings (⌘, is the system's own Settings key). */
+export const RESERVED_ALLOWED: readonly string[] = ['webback', 'webforward', 'settings']

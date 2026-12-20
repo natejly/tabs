@@ -41,7 +41,7 @@ export function hookRoutes(app: Hono, ctx: Ctx): void {
     if (Number(c.req.header('content-length') ?? 0) > MAX_BODY) return no(refuse(ctx, src, { reason: 'too_large', status: 413, error: 'payload too large' }))
     const body = await readCapped(c.req.raw, MAX_BODY)
     if (body === null) return no(refuse(ctx, src, { reason: 'too_large', status: 413, error: 'payload too large' }))
-    const v = deliver(ctx, r, { headers, query, raw: body }, src, now)
+    const v = await deliver(ctx, r, { headers, query, raw: body }, src, now)
     return v.refusal ? no(v.refusal) : c.json(v.body, 202)
   })
 }

@@ -1,9 +1,9 @@
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
 test('Plan first combines with the mode chip, and Shift+Tab does not cycle the mode', async ({ page }) => {
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
-  const box = page.locator('.composer textarea')
-  const chip = page.locator('.composer-meta').getByRole('button', { name: /^Mode:/ })
+  const box = shownChat(page).box
+  const chip = page.locator(`${SHOWN_CHAT} .composer-meta`).getByRole('button', { name: /^Mode:/ })
 
   const before = (await chip.getAttribute('aria-label'))!
   await chip.click()
