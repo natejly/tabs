@@ -169,6 +169,8 @@ interface Live {
   steerEnd?: NodeJS.Timeout
   /** Main-thread tool calls in flight (a subagent's own calls carry a `parent_tool_use_id` and are not counted): when the last one answers, the session is between steps and held owner words go in (`deliverOwnerNow`). */
   mainTools?: Set<string>
+  /** WebFetch/WebSearch calls in flight: their results are a stranger's words, so the session is tainted when one answers. */
+  webTools?: Set<string>
   /** Main-thread tool calls that got their result (capped): a task launched by one of them and not in `bgLevel` is a foreground call that is over. */
   mainDone?: Set<string>
   /** Task ids of the latest `background_tasks_changed` of THIS process (REPLACE list): what the CLI itself holds in the background. Undefined until one arrives (older CLI); a restart is a new Live, so it starts empty. */
@@ -436,6 +438,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         if (t.trim()) { const sub = trackSub(s, parent, {}); addEvent(ctx, s.id, { kind: 'text', text: t.slice(0, 20_000), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent, ...onModel } : {}) }); if (!parent) (s.lastText = redactSecrets(t.slice(0, LAST)), lastFull.set(s.id, t)) }
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
+        if (b.name === 'WebFetch' || b.name === 'WebSearch') (l.webTools ??= new Set()).add(b.id)
         if (!parent) { (l.mainTools ??= new Set()).add(b.id); l.toolSince ??= clock.now() } // a call is in flight: a quiet build or test run is not a stall (Codex sends nothing while a command runs); a turn cap, if the owner set one, still ends a hung one
         const sub = trackSub(s, parent, b)
         addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent, ...onModel } : {}) })
@@ -452,6 +455,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     let between = false // the last main-thread tool call just answered: only the model's next step is in flight
     for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
       if (b.type === 'tool_result' && b.tool_use_id) {
+        if (l.webTools?.delete(b.tool_use_id)) { s.tainted = true; s.taintSources = [...new Set([...(s.taintSources ?? []), 'web'])] } // saved with the event below
         const images = s.engine ? [] : keepImages(ctx, s.id, b.content) // a screenshot or an image Read: shown on its row
         addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, ...outputTail(textOf(b.content)), isError: !!b.is_error, ...(images.length ? { images } : {}) })
         if (!m.parent_tool_use_id) { const d = (l.mainDone ??= new Set()); d.add(b.tool_use_id); if (d.size > 200) d.delete(d.values().next().value!) }

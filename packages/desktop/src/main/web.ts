@@ -12,7 +12,7 @@ import { isHtmlSession } from './htmlPages'
 import { isPreviewOrigin } from '../shared/previewUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
-import { boundHover, boundPick, pickJs, type PickBox, type PickedElement } from '../shared/pickElement'
+import { boundComponent, boundHover, boundPick, pickJs, reactJs, type PickBox, type PickedElement } from '../shared/pickElement'
 import { remoteServer, serverToken, serverUrl } from './server'
 import { shareRefusal } from './remote'
 import { registrableDomain, type ChromeCookie } from '@boathouse/protocol'
@@ -216,7 +216,8 @@ export async function webPick(guestId: number, x: number, y: number, commit: boo
     // A page in a busy loop never answers: give up after 2 s (the overlay then asks again on the next move).
     let timer: ReturnType<typeof setTimeout> | undefined
     const raw = await Promise.race([wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: pickJs(x / zoom, y / zoom, commit) }]), new Promise<null>((r) => { timer = setTimeout(() => r(null), 2000) })]).finally(() => clearTimeout(timer))
-    if (commit) { const element = boundPick(raw, { url: wc.getURL(), title: wc.getTitle() }); return element ? { ok: true, zoom, element } : { ok: false } }
+    if (commit) { const element = boundPick(raw, { url: wc.getURL(), title: wc.getTitle() }); if (element) { const c = await Promise.race([wc.executeJavaScript(reactJs(x / zoom, y / zoom)).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 500))]); const component = boundComponent(c); if (component) element.component = component }
+      return element ? { ok: true, zoom, element } : { ok: false } }
     const hover = boundHover(raw)
     return hover ? { ok: true, zoom, hover } : { ok: false }
   } catch { return { ok: false } }
@@ -266,6 +267,15 @@ const pinnedGuests = new Map<number, string>()
 const ownerGuest = (guestId: number): WebContents | null => {
   const wc = Number.isInteger(guestId) ? webContents.fromId(guestId) : undefined
   return wc && !wc.isDestroyed() && wc.getType() === 'webview' && wc.session === webSession() ? wc : null
+}
+/** The tab's session history for the long-press Back/Forward list. */
+export function webNavList(guestId: number): { entries: { title: string; url: string }[]; index: number } {
+  const h = ownerGuest(guestId)?.navigationHistory
+  return h ? { entries: h.getAllEntries().map((e) => ({ title: e.title, url: e.url })), index: h.getActiveIndex() } : { entries: [], index: 0 }
+}
+export function webGoToIndex(guestId: number, index: number): void {
+  const h = ownerGuest(guestId)?.navigationHistory
+  if (h && Number.isInteger(index) && index >= 0 && index < h.length()) h.goToIndex(index)
 }
 /** The app window says this owner page is pinned (its home address) or no longer is (null). */
 export function webPinned(guestId: number, home: string | null): void {
