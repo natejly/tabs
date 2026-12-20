@@ -2,6 +2,7 @@ import { useRef, useState, type FocusEvent, type InputHTMLAttributes, type Keybo
 import { SEARCH_ENGINES, type SearchEngineId } from '@boathouse/protocol'
 import { addrParts } from '../lib/browserTab'
 import { Icon } from './icons'
+import { SiteInfoButton } from './SiteInfo'
 import './addressbar.css'
 
 /** "Search Google or type a URL": names the engine the owner picked (Google when none, as webTarget does). */
@@ -12,7 +13,7 @@ export const addressPlaceholder = (engine?: SearchEngineId): string => `Search $
  * `page` is the address of the page on show: while the field is idle it reads as a lock and the host in bold with the rest dimmed; focusing it selects the whole address.
  * What Enter means (go to the address or search) is the caller's, through lib/webUrl webTarget.
  */
-export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdown, page, readOnly, placeholder, label = 'Address and search bar', inputRef, inputProps, className }: {
+export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdown, page, siteInfo, readOnly, placeholder, label = 'Address and search bar', inputRef, inputProps, className }: {
   value: string
   onChange?(v: string, e: InputEvent): void
   onKeyDown?(e: KeyboardEvent<HTMLInputElement>): void
@@ -21,6 +22,8 @@ export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdo
   /** The suggestion list (components/AddressSuggest.tsx): drawn under the pill, over whatever is below it. */
   dropdown?: ReactNode
   page?: string
+  /** The icon opens the site-information bubble (the owner's web tab). */
+  siteInfo?: boolean
   readOnly?: boolean
   placeholder: string
   label?: string
@@ -34,7 +37,9 @@ export function AddressBar({ value, onChange, onKeyDown, onFocus, onBlur, dropdo
   const idle = !!parts && !focus && value === page // the clean view only while the text is the page's own address
   return (
     <div className={`ab${focus ? ' focus' : ''}${className ? ` ${className}` : ''}`} data-testid="omnibox" data-idle={idle || undefined}>
-      <span className={`ab-ico${parts?.secure && !focus ? ' ok' : ''}`}><Icon name={parts && !focus ? (parts.secure ? 'lock' : 'info') : 'search'} size={16} /></span>
+      {siteInfo && page && parts && !focus
+        ? <SiteInfoButton url={page} />
+        : <span className={`ab-ico${parts?.secure && !focus ? ' ok' : ''}`}><Icon name={parts && !focus ? (parts.secure ? 'lock' : 'info') : 'search'} size={16} /></span>}
       <div className="ab-field">
         {idle && <span className="ab-shown truncate" aria-hidden="true"><strong>{parts.host}</strong><span>{parts.rest}</span></span>}
         <input {...inputProps} ref={inputRef} className="ab-input" aria-label={label} value={value} placeholder={placeholder} readOnly={readOnly} spellCheck={false} autoComplete="off"

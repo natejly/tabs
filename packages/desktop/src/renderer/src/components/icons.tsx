@@ -14,6 +14,8 @@ const P = {
   search: 'M7 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM14 14l-3.5-3.5',
   plus: 'M8 3v10M3 8h10',
   chevron: 'M6 3.5 10.5 8 6 12.5',
+  arrowLeft: 'M13 8H3M7 4 3 8l4 4',
+  arrowRight: 'M3 8h10M9 4l4 4-4 4',
   chevronLeft: 'M10 3.5 5.5 8 10 12.5',
   panel: 'M2.5 3h11v10h-11zM10 3v10',
   layoutFull: 'M2.5 3h11v10h-11zM5 5.5h6v5H5z',
