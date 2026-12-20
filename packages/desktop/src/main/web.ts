@@ -268,6 +268,15 @@ const ownerGuest = (guestId: number): WebContents | null => {
   const wc = Number.isInteger(guestId) ? webContents.fromId(guestId) : undefined
   return wc && !wc.isDestroyed() && wc.getType() === 'webview' && wc.session === webSession() ? wc : null
 }
+/** The tab's session history for the long-press Back/Forward list. */
+export function webNavList(guestId: number): { entries: { title: string; url: string }[]; index: number } {
+  const h = ownerGuest(guestId)?.navigationHistory
+  return h ? { entries: h.getAllEntries().map((e) => ({ title: e.title, url: e.url })), index: h.getActiveIndex() } : { entries: [], index: 0 }
+}
+export function webGoToIndex(guestId: number, index: number): void {
+  const h = ownerGuest(guestId)?.navigationHistory
+  if (h && Number.isInteger(index) && index >= 0 && index < h.length()) h.goToIndex(index)
+}
 /** The app window says this owner page is pinned (its home address) or no longer is (null). */
 export function webPinned(guestId: number, home: string | null): void {
   const wc = ownerGuest(guestId)
