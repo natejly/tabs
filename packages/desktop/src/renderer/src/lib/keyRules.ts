@@ -2,6 +2,7 @@ import type { KeyRule } from '@boathouse/protocol'
 import { DEFAULT_CHORDS, EXTRA_CHORDS, chordOf, effective, whenOk } from '../../../shared/keybindings'
 import { isTypingTarget } from './keynav'
 import { emit } from './bus'
+import { undoLast } from './undoStack'
 
 const SYNTH = '__keyRule'
 const CODE: Record<string, string> = { '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash' }
@@ -44,7 +45,7 @@ function sendNext(mac: boolean) {
   emit('send-next')
   setTimeout(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', altKey: true, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true })), 0)
 }
-const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac) })
+const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac), undo: () => undoLast() })
 
 /** Capture-phase listener for the owner's keybinding rules (Settings > Keybindings): a rebound key replays as the command's default chord, the default of a rebound or unbound command goes quiet, and the extra keys (F6, Shift+F10) run here. Returns the remover. */
 export function installKeyRules(rules: () => readonly KeyRule[], mac: boolean): () => void {
