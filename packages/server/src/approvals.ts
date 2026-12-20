@@ -845,7 +845,7 @@ export class Approvals {
     const id = row.approval_id
     const a = ctx.agents.get(row.bot_id)!
     const e = ctx.tx.get(rec.entryId)
-    const b = (e?.body.kind === 'approval' ? e.body : undefined) as { title?: string; summary?: string; intent?: string; presentation?: { title?: string } } | undefined
+    const b = (e?.body.kind === 'approval' ? e.body : undefined) as { title?: string; summary?: string; intent?: string; detail?: string; command?: string; detailCut?: true; presentation?: { title?: string } } | undefined
     const surface = row.surface as Surface
     const timer = setTimeout(() => this.finish(id, 'expired', EXPIRED_REASON, 'mode'), Math.max(0, row.expires_at - Date.now()))
     timer.unref?.()
