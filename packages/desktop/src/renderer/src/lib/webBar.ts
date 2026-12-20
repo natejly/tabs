@@ -13,7 +13,7 @@ export interface WebBar {
   shared: { id: string; label: string }[]
   act: {
     back(): void; forward(): void; reload(): void; stop(): void; find(): void
-    copyLink(): void; openInChrome(): void; inspect(): void; importLogins(): void
+    copyLink(): void; openInChrome(): void; inspect(): void; print(): void; hardReload(): void; viewSource(): void; importLogins(): void
     fill(id: string): void; stopSharing(id: string): void
     /** The toolbar Bot chip's two actions; in Full the rail's Bot chip carries them in its menu. */
     ask(): void; hand(): void
@@ -41,6 +41,7 @@ export const webMoreItems = (bar: WebBar): MenuEntry[] => [
   ...(bar.file ? [] : [{ label: 'Open in Chrome', icon: 'globe', disabled: !bar.url, onSelect: bar.act.openInChrome } as MenuEntry]),
   { label: bar.file ? 'Copy file path' : 'Copy link', icon: 'copy', disabled: !bar.url, onSelect: bar.act.copyLink },
   ...(bar.file ? [{ label: 'View source', icon: 'code', onSelect: bar.file.source } as MenuEntry] : []),
+  ...(bar.file ? [] : [{ label: 'Print…', icon: 'file', disabled: !bar.url, onSelect: bar.act.print } as MenuEntry, { label: 'Hard reload', icon: 'routines', disabled: !bar.url, onSelect: bar.act.hardReload } as MenuEntry, { label: 'View page source', icon: 'code', disabled: !bar.url, onSelect: bar.act.viewSource } as MenuEntry]),
   { label: 'Inspect', icon: 'code', onSelect: bar.act.inspect },
   ...(bar.file ? [] : [{ label: 'Import sign-ins…', icon: 'key', onSelect: bar.act.importLogins } as MenuEntry]),
   ...(bar.saved.length ? ['sep' as const, ...bar.saved.map((l): MenuEntry => ({ label: `Fill ${l.label} · ${l.host}`, icon: 'key', onSelect: () => bar.act.fill(l.id) }))] : []),

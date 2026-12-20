@@ -39,6 +39,16 @@ export function PrimitivesGallery() {
   ]
   return (
     <div id="prim" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 24, height: '100vh', overflowY: 'auto', background: 'var(--bg)', color: 'var(--text)' }}>
+      <section data-testid="p-glass" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: 16, background: 'var(--glass-rail-bg)', borderRadius: 12 }}>
+        {/* Liquid Glass primitives (ui/glass.css): inert until html.glass is on; the markup is the same either way */}
+        <div className="g-capsule" style={{ display: 'flex', alignItems: 'center', width: 200 }}><input placeholder="Search" aria-label="Glass capsule" /></div>
+        <button type="button" className="g-round" aria-label="Glass round">+</button>
+        <button type="button" className="g-round lg" aria-label="Glass round large">+</button>
+        <button type="button" className="g-round accent" aria-label="Glass round accent">+</button>
+        <div className="g-bar" style={{ width: 220 }}>Glass bar</div>
+        <div className="g-panel" style={{ padding: 12 }}>Glass panel</div>
+        <div className="g-surface" style={{ padding: 12 }}>Glass surface</div>
+      </section>
       <section data-testid="p-buttons" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <Button variant="primary" icon="check">Approve</Button>
         <Button>Export</Button>
