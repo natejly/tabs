@@ -28,7 +28,7 @@ import { addBot, removeBot } from './control.js'
 import { sessionPages } from './browsermcp.js'
 import { ownerSendWith } from './routes.attach.js'
 import { EFFORTS, switchModel } from './modelswitch.js'
-import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
+import { ownerOrPhone as ownerOrPhoneFor, ownerOrReviewPhone } from './ownerphone.js'
 import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, withdrawQueued } from './runner.js'
 import { save } from './save.js'
 import { endSession } from './endsession.js'
@@ -274,7 +274,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   // The task's changes against the base it started from, per file with a capped patch (the card's Diff). Read-only.
   app.get('/api/claude-code/sessions/:id/diff', async (c) => {
-    const no = ownerOrPhone(c); if (no) return no
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = get(c.req.param('id'))
     const other = onOtherComputer(ctx, s) // the folder is on a paired computer: read it there, never on this disk
     if (!other && !fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone, so there is no diff to show.')

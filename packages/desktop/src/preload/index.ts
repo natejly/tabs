@@ -27,8 +27,11 @@ const api: DesktopApi = {
   getDevMode: () => ipcRenderer.invoke('desktop:getDevMode'),
   appVersion: () => ipcRenderer.invoke('desktop:appVersion'),
   setDevMode: (v) => ipcRenderer.invoke('desktop:setDevMode', v),
+  getRemoteOnly: () => ipcRenderer.invoke('desktop:getRemoteOnly'),
+  setRemoteOnly: (v) => ipcRenderer.invoke('desktop:setRemoteOnly', v),
   setVisibleChat: (id) => ipcRenderer.invoke('desktop:setVisibleChat', id),
   setViewingCode: (ids) => ipcRenderer.invoke('desktop:setViewingCode', ids),
+  setCodeUnread: (n) => ipcRenderer.invoke('desktop:setCodeUnread', n),
   getRemoteServer: () => ipcRenderer.invoke('desktop:getRemoteServer'),
   listBackends: () => ipcRenderer.invoke('desktop:listBackends'),
   backendStatus: () => ipcRenderer.invoke('desktop:backendStatus'),
@@ -51,6 +54,7 @@ const api: DesktopApi = {
   machineId: () => ipcRenderer.invoke('desktop:machineId'),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
   openInChrome: (url) => ipcRenderer.invoke('desktop:openInChrome', url),
+  setChords: (chords) => ipcRenderer.send('desktop:chords', chords),
   frameFocus: (inFrame) => ipcRenderer.send('desktop:frameFocus', inFrame === true),
   htmlPage: {
     open: (src) => ipcRenderer.invoke('htmlpage:open', src),
@@ -211,6 +215,7 @@ const api: DesktopApi = {
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
   },
+  onCodeToast: (cb) => sub('desktop:codeToast', (raw: unknown) => { const t = raw as { target?: unknown; text?: unknown }; if (typeof t?.target === 'string' && typeof t.text === 'string') cb({ target: t.target, text: t.text }) }),
   onFullScreen: (cb) => sub('desktop:fullscreen', (on: unknown) => cb(on === true)),
   onWindowHidden: (cb) => {
     const h = () => cb()

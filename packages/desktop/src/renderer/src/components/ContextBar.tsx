@@ -58,7 +58,7 @@ export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick
   return (
     <ContextRing ref={root} pct={pct} expanded={open} popup={devMode ? undefined : 'dialog'} onPress={() => { if (devMode) openPanel(agentId, 'Context'); else setOpen((v) => !v) }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       {data && !devMode && (open || hover) && (
-        <div className="ctx-pop" role="dialog" aria-label="Context breakdown">
+        <div className="ctx-pop g-surface" role="dialog" aria-label="Context breakdown">
           <div className="ctx-head"><strong>Context {pct}% full</strong><span>{data.used ? `${data.used.toLocaleString()} / ${data.window.toLocaleString()} tokens` : `~${estimate.toLocaleString()} tokens before your first message`}</span></div>
           <ContextBreakdown breakdown={data.breakdown} total={total} />
           <div className="ctx-cached">Cached: {data.cachedPct}%</div>
