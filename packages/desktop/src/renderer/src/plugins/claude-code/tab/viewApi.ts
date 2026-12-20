@@ -5,7 +5,7 @@ import { bearerProtocol, wsUrl } from '../../computer/screen'
 const B = '/api/claude-code/sessions'
 const at = (id: string) => `${B}/${encodeURIComponent(id)}`
 
-export interface ShellInfo { id: string; kind: 'shell' | 'script'; title: string; script?: string; /** Set when the shell runs on another computer (through its daemon). */ machineId?: string; machineLabel?: string; cwd?: string; startedAt: number; live: boolean; exitCode: number | null; /** Claude Code is running in it now. */ claude?: true; /** Bots it was handed to. */ bots?: string[] }
+export interface ShellInfo { id: string; kind: 'shell' | 'script'; title: string; script?: string; /** Set when the shell runs on another computer (through its daemon). */ machineId?: string; machineLabel?: string; cwd?: string; startedAt: number; live: boolean; exitCode: number | null; /** The command in front in it now (its tab label); absent at a prompt. */ running?: string; /** Claude Code is running in it now. */ claude?: true; /** Bots it was handed to. */ bots?: string[] }
 export interface FileEntry { name: string; path: string; kind: 'dir' | 'file' | 'link'; size?: number; ignored?: boolean; blocked?: boolean }
 export interface Listing { path: string; entries: FileEntry[]; truncated: boolean }
 /** `version` only on a whole text file the owner may edit: a save hands it back, and the server refuses if the file changed since. */
@@ -15,11 +15,16 @@ export interface Slice { path: string; size: number; offset: number; next: numbe
 export interface ScriptInfo { name: string; command: string; pre?: string; post?: string }
 /** `pmPath` is the package manager's absolute path outside the worktree (null with `pmError` when there is none); `changed` lists package-manager files that differ from the session's base. */
 export interface Scripts { pm: string; pmPath: string | null; pmError?: string; scripts: ScriptInfo[]; baseKnown: boolean; changed: string[] }
+/** One action of the project's `.tabs/project.json`; `live` are servers it started (their preview URL). */
+export interface ProjectAction { id: string; name: string; command: string; runOnWorktreeCreate?: boolean; runOnSettle?: boolean; autoOpenPreview?: boolean }
+export interface ProjectActions { actions: ProjectAction[]; auto: boolean; live: { id: string; previewUrl: string }[] }
 export interface TermPage { text: string; next: number; reset: boolean; source: 'pty' | 'log' }
 
 export interface Details {
   machine: string; cwd: string; editors: { id: string; label: string }[]; live: boolean; forge?: string; folderGone: boolean
   branch?: string
+  /** Commits behind and ahead of origin (sessions on another computer only; for the others the git view says). */
+  behind?: number; ahead?: number
   /** `base` null = nothing to compare with, so these are the uncommitted changes. */
   changes?: { add: number; del: number; files: number; base: string | null }
 }
@@ -30,6 +35,7 @@ export const detailsApi = {
   get: (id: string) => req<Details>('GET', `${at(id)}/details`),
   branches: (id: string) => req<{ current: string; branches: string[]; remote?: string[] }>('GET', `${at(id)}/branches`),
   switchBranch: (id: string, name: string, create?: boolean) => req<{ branch: string }>('POST', `${at(id)}/branch`, { name, ...(create ? { create } : {}) }),
+  checkoutPr: (id: string, pr: string) => req<{ branch: string; line: string }>('POST', `${at(id)}/checkout-pr`, { pr }),
   pull: (id: string) => req<{ line: string }>('POST', `${at(id)}/pull`, {}),
   ports: async (id: string) => (await req<{ ports: ServerPort[] }>('GET', `${at(id)}/ports`)).ports,
   lineage: async (id: string) => (await req<{ items: LineageItem[] }>('GET', `${at(id)}/lineage`)).items,
@@ -37,9 +43,13 @@ export const detailsApi = {
 
 /** The Terminal and Files views' routes. All owner-only on the server (a phone gets 403). */
 export const viewApi = {
+  actions: (id: string) => req<ProjectActions>('GET', `${at(id)}/actions`),
+  /** `command` is the text the owner saw: the server refuses (409) if the project file says something else now. */
+  runAction: (id: string, aid: string, command: string) => req<{ ok: boolean; code: number | null; output: string; previewUrl?: string; running?: boolean; timedOut?: boolean }>('POST', `${at(id)}/actions/${encodeURIComponent(aid)}/run`, { command }),
+  stopAction: (id: string, aid: string) => req<{ stopped: boolean }>('DELETE', `${at(id)}/actions/${encodeURIComponent(aid)}/run`),
   scripts: (id: string) => req<Scripts>('GET', `${at(id)}/scripts`),
   files: (id: string, path: string, ignored: boolean) => req<Listing>('GET', `${at(id)}/files?path=${encodeURIComponent(path)}${ignored ? '&ignored=1' : ''}`),
-  find: async (id: string, q: string) => (await req<{ files: string[] }>('GET', `${at(id)}/find?q=${encodeURIComponent(q)}`)).files,
+  find: async (id: string, q: string) => { const r = await req<{ files: string[]; ranges?: [number, number][][] }>('GET', `${at(id)}/find?q=${encodeURIComponent(q)}`); return r.files.map((path, i) => ({ path, ranges: r.ranges?.[i] ?? [] })) },
   grep: (id: string, q: string, o: { matchCase: boolean; word: boolean; regex: boolean }) => req<{ hits: { path: string; line: number; text: string; ranges: [number, number][] }[]; files: number; truncated: boolean }>('GET', `${at(id)}/grep?q=${encodeURIComponent(q)}${o.matchCase ? '&case=1' : ''}${o.word ? '&word=1' : ''}${o.regex ? '&regex=1' : ''}`),
   file: (id: string, path: string) => req<Preview>('GET', `${at(id)}/file?path=${encodeURIComponent(path)}`),
   range: (id: string, path: string, offset: number) => req<Slice>('GET', `${at(id)}/file/range?path=${encodeURIComponent(path)}&offset=${offset}`),

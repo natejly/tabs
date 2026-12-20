@@ -4,7 +4,7 @@ import { dropAll } from './attach.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
 import { pollWatches } from './prwatch.js'
 import { discard, pollPrs, refresh, sharedWorktree } from './finish.js'
-import { syncRemotes } from './pull.js'
+import { syncRemotes, watchGit } from './pull.js'
 import { ownWorktree } from './ship.js'
 import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
@@ -34,6 +34,7 @@ import { afterTheFact } from './engines.js'
 import { watchStartEngines } from './startengines.js'
 import { startAutoMove } from './automove.js'
 import { watchPeers } from './peers.js'
+import { sweepLifecycle } from './lifesweep.js'
 
 afterTheFact.needsHuman = needsHuman // engines whose agent decides what it asks check unasked calls against this policy
 
@@ -89,7 +90,7 @@ const plugin: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
-  collections: ['claude_code_peers', 'claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside'],
+  collections: ['claude_code_peers', 'claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside', 'claude_code_groups'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
   context: (ctx, a, has) => { const c = has('code') ? codeContext(ctx, a.id) : undefined; return c ? `${c} ${ORCHESTRATE}` : undefined }, // the guidance rides only with a repo or a running session, so a Bot with no coding setup carries no extra line
@@ -128,9 +129,11 @@ const plugin: PluginManifest = {
     pending = []
     const t = setInterval(() => {
       tick(ctx)
+      try { sweepLifecycle(ctx) } catch { /* the sweep never stops the tick */ }
       if (!recovering) void pollPrs(ctx).catch(() => {}) // about every 2 min per session, never overlapping; not while boot facts are being written to the same records
       if (!recovering) void pollWatches(ctx).catch(() => {}) // watched pull requests, about every 2 min each
       if (!recovering) void syncRemotes(ctx).catch(() => {}) // fresh ahead/behind, and the optional fast-forward
+      if (!recovering) void watchGit(ctx).catch(() => {}) // a `codegit` event when a session's branch state changes, so Details need not poll
       if (sweeping) return
       sweeping = true
       void watch(ctx).catch(() => {}).finally(() => { sweeping = false })

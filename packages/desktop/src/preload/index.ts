@@ -31,6 +31,7 @@ const api: DesktopApi = {
   setRemoteOnly: (v) => ipcRenderer.invoke('desktop:setRemoteOnly', v),
   setVisibleChat: (id) => ipcRenderer.invoke('desktop:setVisibleChat', id),
   setViewingCode: (ids) => ipcRenderer.invoke('desktop:setViewingCode', ids),
+  setCodeUnread: (n) => ipcRenderer.invoke('desktop:setCodeUnread', n),
   getRemoteServer: () => ipcRenderer.invoke('desktop:getRemoteServer'),
   listBackends: () => ipcRenderer.invoke('desktop:listBackends'),
   backendStatus: () => ipcRenderer.invoke('desktop:backendStatus'),
@@ -53,6 +54,7 @@ const api: DesktopApi = {
   machineId: () => ipcRenderer.invoke('desktop:machineId'),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
   openInChrome: (url) => ipcRenderer.invoke('desktop:openInChrome', url),
+  setChords: (chords) => ipcRenderer.send('desktop:chords', chords),
   frameFocus: (inFrame) => ipcRenderer.send('desktop:frameFocus', inFrame === true),
   htmlPage: {
     open: (src) => ipcRenderer.invoke('htmlpage:open', src),
@@ -70,6 +72,8 @@ const api: DesktopApi = {
     dev: (guestId, k) => ipcRenderer.invoke('desktop:webDev', guestId, k),
     capture: (guestId) => ipcRenderer.invoke('desktop:webCapture', guestId),
     appearance: (guestId, mode) => ipcRenderer.invoke('desktop:webAppearance', guestId, mode),
+    zoom: (guestId, op) => ipcRenderer.invoke('desktop:webZoom', guestId, op),
+    onZoom: (cb) => sub('web:zoom', cb),
     navList: (guestId) => ipcRenderer.invoke('desktop:webNavList', guestId),
     goToIndex: (guestId, index) => ipcRenderer.invoke('desktop:webGoToIndex', guestId, index),
     onFavicon: (cb) => sub('web:favicon', cb),
@@ -124,15 +128,16 @@ const api: DesktopApi = {
   },
   botLogins: { candidates: () => ipcRenderer.invoke('botLogins:candidates'), copy: (req) => ipcRenderer.invoke('botLogins:copy', req) },
   chromeOwner: {
-    profiles: () => ipcRenderer.invoke('chromeOwner:profiles'),
-    run: (profile, want) => ipcRenderer.invoke('chromeOwner:run', profile, want),
+    sources: () => ipcRenderer.invoke('chromeOwner:sources'),
+    profiles: (source) => ipcRenderer.invoke('chromeOwner:profiles', source),
+    run: (profile, want, source) => ipcRenderer.invoke('chromeOwner:run', profile, want, source),
     onProgress: (cb) => sub('chromeOwner:progress', cb),
     status: () => ipcRenderer.invoke('chromeOwner:status'),
     removeAll: () => ipcRenderer.invoke('chromeOwner:removeAll'),
     passwords: { list: () => ipcRenderer.invoke('chromeOwner:pwList'), remove: (id) => ipcRenderer.invoke('chromeOwner:pwRemove', id), removeAll: () => ipcRenderer.invoke('chromeOwner:pwRemoveAll') },
     autofill: { list: (g) => ipcRenderer.invoke('chromeOwner:afList', g), fill: (g, id) => ipcRenderer.invoke('chromeOwner:afFill', g, id), enabled: () => ipcRenderer.invoke('chromeOwner:afEnabled'), setEnabled: (on) => ipcRenderer.invoke('chromeOwner:afSetEnabled', on), onFocus: (cb) => sub('chromeOwner:afFocus', cb), e2eSeed: (l) => ipcRenderer.invoke('chromeOwner:e2eSeed', l) },
     loginForm: (g) => ipcRenderer.invoke('chromeOwner:loginForm', g),
-    runSite: (g, profile) => ipcRenderer.invoke('chromeOwner:runSite', g, profile),
+    runSite: (g, profile, source) => ipcRenderer.invoke('chromeOwner:runSite', g, profile, source),
     sites: (q) => ipcRenderer.invoke('chromeOwner:sites', q),
     favorites: () => ipcRenderer.invoke('chromeOwner:favorites'),
     home: () => ipcRenderer.invoke('chromeOwner:home'),
@@ -143,6 +148,7 @@ const api: DesktopApi = {
     suggest: (t) => ipcRenderer.invoke('chromeOwner:suggest', t),
     clearHistory: () => ipcRenderer.invoke('chromeOwner:clearHistory'),
   },
+  omnibox: { suggest: (engine, q) => ipcRenderer.invoke('omnibox:suggest', engine, q), clipboardText: () => ipcRenderer.invoke('omnibox:clipboardText') },
   openWidgetUrl: (url) => ipcRenderer.invoke('desktop:openWidgetUrl', url),
   saveDelivered: (key, name, data) => ipcRenderer.invoke('desktop:saveDelivered', key, name, data),
   exportDoc: (name, format, payload, assets) => ipcRenderer.invoke('desktop:exportDoc', name, format, payload, assets),
@@ -198,6 +204,14 @@ const api: DesktopApi = {
     },
   },
   pluginsRefresh: () => ipcRenderer.invoke('plugins:refresh'),
+  snapShot: {
+    getSettings: () => ipcRenderer.invoke('snapShot:getSettings'),
+    setSettings: (patch) => ipcRenderer.invoke('snapShot:setSettings', patch),
+    capture: () => ipcRenderer.invoke('snapShot:capture'),
+    permissions: () => ipcRenderer.invoke('snapShot:permissions'),
+    onCapture: (cb) => sub('snapShot:captured', cb),
+    onError: (cb) => sub('snapShot:error', cb),
+  },
   shortcuts: {
     getQuick: () => ipcRenderer.invoke('shortcuts:getQuick'),
     setQuick: (accel) => ipcRenderer.invoke('shortcuts:setQuick', accel),
@@ -213,7 +227,9 @@ const api: DesktopApi = {
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
   },
+  onCodeToast: (cb) => sub('desktop:codeToast', (raw: unknown) => { const t = raw as { target?: unknown; text?: unknown }; if (typeof t?.target === 'string' && typeof t.text === 'string') cb({ target: t.target, text: t.text }) }),
   onFullScreen: (cb) => sub('desktop:fullscreen', (on: unknown) => cb(on === true)),
+  onQuitHint: (cb) => sub('desktop:quitHint', () => cb()),
   onWindowHidden: (cb) => {
     const h = () => cb()
     ipcRenderer.on('desktop:windowHidden', h)

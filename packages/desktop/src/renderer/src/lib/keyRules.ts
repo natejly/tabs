@@ -1,0 +1,89 @@
+import type { KeyRule } from '@boathouse/protocol'
+import { DEFAULT_CHORDS, EXTRA_CHORDS, chordOf, effective, whenOk } from '../../../shared/keybindings'
+import { isTypingTarget } from './keynav'
+import { emit } from './bus'
+import { undoLast } from './undoStack'
+
+const SYNTH = '__keyRule'
+const CODE: Record<string, string> = { '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash' }
+/** The key press a default chord stands for, so a rebound key can be replayed as it: handlers keep reading their own chord, and the rules only translate. */
+function initOf(chord: string, mac: boolean): KeyboardEventInit {
+  const p = chord.split('+'), k = p[p.length - 1]!
+  const mod = p[0] === 'Mod'
+  return { key: k.length === 1 ? (p.includes('Shift') ? k.toUpperCase() : k.toLowerCase()) : k, code: CODE[k] ?? (/^[A-Z]$/i.test(k) ? `Key${k.toUpperCase()}` : /^\d$/.test(k) ? `Digit${k}` : k),
+    shiftKey: p.includes('Shift'), altKey: p.includes('Alt'), metaKey: mod && mac, ctrlKey: (mod && !mac) || p[0] === 'Ctrl', bubbles: true, cancelable: true }
+}
+
+const AREAS = ['.rail', '.cs-chat', '.tp', '.stage'] // .tp: a terminal pane on the Stage (before .stage: focus inside it matches both)
+const shown = (el: Element | null): el is HTMLElement => !!el && (el as HTMLElement).offsetParent !== null
+/** F6 / Shift+F6: move focus to the next / previous area (sidebar, chat, tabs), wrapping. */
+function cycleArea(dir: 1 | -1) {
+  const vis = AREAS.filter((s) => shown(document.querySelector(s)))
+  if (!vis.length) return
+  const cur = vis.findIndex((s) => document.activeElement?.closest(s))
+  const to = vis[(cur + dir + vis.length * 2) % vis.length]!
+  if (to === '.cs-chat') return emit('focus-composer')
+  const root = document.querySelector<HTMLElement>(to)!
+  if (to === '.tp') return void root.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus()
+  root.querySelector<HTMLElement>('[data-nav-item][aria-current], [data-nav-item], [role="tab"][aria-selected="true"], button, [href], input, [tabindex="0"]')?.focus()
+}
+/** Shift+F10: the context menu of the focused item, as a right click on it. */
+function openMenu() {
+  const el = document.activeElement as HTMLElement | null
+  if (!el || el === document.body) return
+  const r = el.getBoundingClientRect()
+  el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 8, clientY: r.bottom - 4 }))
+}
+/** F2: rename the focused sidebar item (the Sidebar listens); false when focus is not on one. */
+function renameFocused(): boolean {
+  const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.rail [data-id]')?.dataset.id
+  if (!id) return false
+  emit('rename-item', id)
+  return true
+}
+/** Send the message in the box (the Composer listens), then go to the next Bot, as Alt+Down does. */
+function sendNext(mac: boolean) {
+  emit('send-next')
+  setTimeout(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', altKey: true, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true })), 0)
+}
+/** Quote the selection of a reply into the session's message box (the transcript's selection bar listens); false when nothing is selected, so the key reaches the page. */
+function citeSelection(): boolean {
+  const d = { done: false }
+  emit('cite-selection', d)
+  return d.done
+}
+/** Replay Opt+Up / Opt+Down on the focused element: KeyNav steps the open thread's messages (so a rebound key gets the same typing checks as the default). */
+function turn(dir: 'ArrowUp' | 'ArrowDown') {
+  const ev = new KeyboardEvent('keydown', { key: dir, code: dir, altKey: true, bubbles: true, cancelable: true })
+  ;(ev as unknown as Record<string, unknown>)[SYNTH] = true // keyRules ignores it: no loop
+  ;(document.activeElement ?? document.body).dispatchEvent(ev)
+}
+const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac), citeselection: citeSelection, undo: () => undoLast(), recentnext: () => emit('recent-switch', 1), recentprev: () => emit('recent-switch', -1), turnprev: () => turn('ArrowUp'), turnnext: () => turn('ArrowDown') })
+
+/** Capture-phase listener for the owner's keybinding rules (Settings > Keybindings): a rebound key replays as the command's default chord, the default of a rebound or unbound command goes quiet, and the extra keys (F6, Shift+F10) run here. Returns the remover. */
+export function installKeyRules(rules: () => readonly KeyRule[], mac: boolean): () => void {
+  const onKey = (e: KeyboardEvent) => {
+    if ((e as unknown as Record<string, unknown>)[SYNTH]) return
+    const k = chordOf(e, mac)
+    if (!k) return
+    const eff = effective(rules())
+    const at = (e.target as Element | null)?.closest?.bind(e.target) as ((s: string) => Element | null) | undefined
+    const ctx = { typing: isTypingTarget(e.target), terminal: !!at?.('.xterm'), editor: !!at?.('.cm-editor, [data-md-editor]'), web: !!at?.('.screen-frame'), modal: !!document.querySelector('[aria-modal="true"]:not(.fullview), [role="menu"]'),
+      composer: !!at?.('textarea[aria-label="Message"]'), sidebar: !!at?.('.rail'), chat: !!at?.('.cs-chat'), stage: !!at?.('.stage') }
+    const stop = () => { e.preventDefault(); e.stopImmediatePropagation() }
+    const hit = Object.entries(eff).find(([id, b]) => b.key === k && (b.custom || id in EXTRA_CHORDS) && whenOk(b.when, ctx))
+    if (hit) {
+      const [id] = hit
+      const act = actions(mac)[id]
+      if (act) { if (!ctx.modal && act() !== false) stop(); return }
+      const def = DEFAULT_CHORDS[id]
+      if (def && def !== k) { stop(); const ev = new KeyboardEvent('keydown', initOf(def, mac)); (ev as unknown as Record<string, unknown>)[SYNTH] = true; ;(e.target ?? document).dispatchEvent(ev) }
+      return
+    }
+    // A default chord whose command moved or was unbound stays quiet, unless something else is bound to it now.
+    const moved = Object.keys(DEFAULT_CHORDS).some((id) => DEFAULT_CHORDS[id] === k && !(id in EXTRA_CHORDS) && eff[id]?.key !== k)
+    if (moved && !Object.values(eff).some((b) => b.key === k)) stop()
+  }
+  window.addEventListener('keydown', onKey, true)
+  return () => window.removeEventListener('keydown', onKey, true)
+}

@@ -12,7 +12,8 @@ import { claimGoal, cleanGoal, endGoal, goalDelivered, goalLine } from './goal.j
 import { fitImage } from './imagefit.js'
 import { engineOptions, sessionContext } from './handoff.js'
 import { mentionTail, recentPrs } from './mentionctx.js'
-import { liveRec, note, ownerSend, save } from './runner.js'
+import { compactOnReturn } from './idlecompact.js'
+import { idleSinceOf, liveRec, note, ownerSend, save, steer } from './runner.js'
 import { sessions, type Rec } from './store.js'
 import { onOtherComputer, remoteFileRef, remoteRepoFiles } from './remotefiles.js'
 
@@ -42,7 +43,10 @@ export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ qu
   }
   const named = mentionTail(b.models, b.prs)
   if (named) extra = { blocks: [], refs: [], ...extra, tail: `${extra?.tail ?? ''}\n\n${named}` }
-  const r = await ownerSend(ctx, s.id, b.text.trim() || SEEN, b.steer === true, extra)
+  const say = b.text.trim() || SEEN
+  const cur = liveRec(ctx, s.id) ?? s
+  if (compactOnReturn({ mode: ctx.settings.get().codeIdleCompaction, engine: cur.engine, tokens: cur.context?.tokens, idleSince: cur.state === 'idle' ? idleSinceOf(ctx, s.id) : undefined, now: Date.now() })) await steer(ctx, s.id, '/compact', 'next').catch(() => undefined)
+  const r = await ownerSend(ctx, s.id, (liveRec(ctx, s.id) ?? s).ultrathink && say !== SEEN && !say.startsWith('/') ? `Ultrathink: ${say}` : say, b.steer === true, extra) // the Ultrathink option: Claude Code reads the word as a request to think harder
   markSent(ctx, items)
   return r
 }

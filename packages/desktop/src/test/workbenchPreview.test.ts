@@ -3,14 +3,23 @@ import assert from 'node:assert/strict'
 import { findPreviewUrls, isPreviewNav, isPreviewOrigin, parsePreviewUrl, PREVIEW_REFUSAL } from '../shared/previewUrl'
 import { guardAttach, isAppRequest, previewPartition } from '../main/previewGuard'
 
-test('origin allowlist: loopback http only', () => {
-  for (const ok of ['http://localhost', 'http://localhost:5173/a?b#c', 'http://127.0.0.1:3000', 'http://[::1]:8080/x']) assert.equal(isPreviewOrigin(ok), true, ok)
+test('origin allowlist: loopback over http or https only', () => {
+  for (const ok of ['http://localhost', 'http://localhost:5173/a?b#c', 'http://127.0.0.1:3000', 'http://[::1]:8080/x', 'https://localhost:3000', 'https://127.0.0.1:8443/x', 'https://[::1]:3000', 'http://app.localhost:3000', 'https://a.b-c.localhost:5173/x']) assert.equal(isPreviewOrigin(ok), true, ok)
   for (const bad of [
-    'https://localhost:3000', 'http://example.com', 'http://localhost.evil.com', 'http://127.0.0.1.evil.com:3000', 'http://evil.com/localhost',
+    // what the https and *.localhost relaxation must still refuse
+    'https://localhost.evil.com', 'https://evil.com/localhost', 'https://app.localhost.evil.com', 'https://evil.com/.localhost', 'https://notlocalhost', 'https://xlocalhost:3000', 'http://.localhost', 'https://-a.localhost', 'https://a..localhost', 'https://localhost@evil.com', 'https://user:pw@app.localhost', 'https://app.localhost.', 'ftp://localhost', 'ws://localhost:3000', 'wss://app.localhost',
+    'http://example.com', 'http://localhost.evil.com', 'http://127.0.0.1.evil.com:3000', 'http://evil.com/localhost',
     'http://user:pw@localhost:3000', 'http://localhost@evil.com', 'http://0.0.0.0:3000', 'file:///etc/passwd', 'canvas://c/a/1', 'javascript:alert(1)', 'about:blank', '', 'not a url',
   ]) assert.equal(isPreviewOrigin(bad), false, bad)
   assert.equal(isPreviewNav('about:blank'), true)
   assert.equal(isPreviewNav('https://example.com'), false)
+})
+
+test('https and *.localhost: parsed and found in text, look-alikes still refused', () => {
+  assert.deepEqual(parsePreviewUrl('https://localhost:3000'), { ok: true, url: 'https://localhost:3000/' })
+  assert.deepEqual(parsePreviewUrl('app.localhost:3000/x'), { ok: true, url: 'http://app.localhost:3000/x' })
+  for (const bad of ['app.localhost.evil.com:3000', 'https://app.localhost.evil.com', 'evil.com/app.localhost', 'https://evil.localhost@evil.com']) assert.equal(parsePreviewUrl(bad).ok, false, bad)
+  assert.deepEqual(findPreviewUrls('Vite at https://localhost:5173/ and Rails at http://app.localhost:3000/x, not https://app.localhost.evil.com/ or https://evil.com/localhost'), ['https://localhost:5173/', 'http://app.localhost:3000/x'])
 })
 
 test('parsePreviewUrl normalises typed input and refuses the rest', () => {

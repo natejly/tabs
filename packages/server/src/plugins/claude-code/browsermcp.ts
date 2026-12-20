@@ -86,7 +86,7 @@ const DESCRIPTION = "A browser tab of your own inside the owner's Tabs app: the 
 
 /** Sessions of a live host: an engine that is not wired to hand the server over (see each engine's query.ts) gets none. The browser only for a Bot that has the browser tool on, the orchestration tools for any session that may delegate (delegate.ts); an outside agent's session gets neither. */
 export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
-  if ((engineFor(s) && s.engine !== 'codex') || hosts(ctx).has(s.id)) return
+  if ((engineFor(s) && s.engine !== 'codex' && s.engine !== 'acp') || hosts(ctx).has(s.id)) return
   if (s.parent?.agentId?.startsWith('outside:') || s.taintSources?.includes('outside-agent')) return // an outside agent's session is untrusted from its first word: no browser
   const browser = !!botOf(ctx, s), orch = canOrchestrate(s), media = !s.remote
   if (!browser && !orch && !media) return
@@ -135,12 +135,12 @@ export const sdkEnv = (ctx: Ctx, id: string): Record<string, string> => { const 
 
 const mcpFile = (ctx: Ctx, id: string): string => path.join(ctx.cfg.dataRoot, 'jobs', `claude-${id}.mcp.json`)
 /** The TUI's `--mcp-config` file (mode 0600, next to the hooks settings file, deleted when the session ends): the bearer never rides in argv (the TUI's `env -i` pairs are argv too, so no env route there). */
-export function writeMcpConfig(ctx: Ctx, id: string): string | undefined {
+export function writeMcpConfig(ctx: Ctx, id: string, extra: Record<string, unknown> = {}): string | undefined {
   const h = hosts(ctx).get(id)
-  if (!h) return undefined
+  if (!h && !Object.keys(extra).length) return undefined
   const f = mcpFile(ctx, id)
   fs.mkdirSync(path.dirname(f), { recursive: true })
-  fs.writeFileSync(f, JSON.stringify({ mcpServers: serversOf(h, h.host.token) }), { mode: 0o600 })
+  fs.writeFileSync(f, JSON.stringify({ mcpServers: { ...extra, ...(h ? serversOf(h, h.host.token) : {}) } }), { mode: 0o600 }) // extra: the servers the owner approved in Settings > Tools (code-mcp)
   fs.chmodSync(f, 0o600)
   return f
 }

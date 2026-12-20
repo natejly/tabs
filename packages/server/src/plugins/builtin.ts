@@ -20,6 +20,7 @@ import claudeCode from './claude-code/index.js'
 import codexCli from './codex-cli/index.js'
 import cursorCli from './cursor-cli/index.js'
 import grokCli from './grok-cli/index.js'
+import acpEngine from './acp-engine/index.js'
 import claudePlan from './claude-plan/index.js'
 import code from './code/index.js'
 import computer from './computer/index.js'
@@ -35,6 +36,7 @@ import google from './google/index.js'
 import imessage from './imessage/index.js'
 import mac from './mac/index.js'
 import mcp from './mcp/index.js'
+import codeMcp from './code-mcp/index.js'
 import meetings from './meetings/index.js'
 import memory from './memory/index.js'
 import optmem from './optmem/index.js'
@@ -62,6 +64,7 @@ import web from './web/index.js'
 import botcomputer from './botcomputer/index.js'
 import watches from './watches/index.js'
 import devicepanel from './devicepanel/index.js'
+import pulls from './pulls/index.js'
 import homewidgets from './homewidgets/index.js'
 import type { SlotId } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
@@ -70,7 +73,7 @@ import { runtimeRows } from './local/index.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, packages, transcription, providers, local, vault, onboarding, secrets, devices, meetings, activity, keepawake, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, codexCli, cursorCli, grokCli, briefings, capture, boathouseBrowser, backup, librarybackup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, recommended, python, botthreads, chatprefs, missions, usage, botcomputer, watches, devicepanel, homewidgets]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, codeMcp, packages, transcription, providers, local, vault, onboarding, secrets, devices, meetings, activity, keepawake, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, codexCli, cursorCli, grokCli, acpEngine, briefings, capture, boathouseBrowser, backup, librarybackup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, recommended, python, botthreads, chatprefs, missions, usage, botcomputer, watches, devicepanel, pulls, homewidgets]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']

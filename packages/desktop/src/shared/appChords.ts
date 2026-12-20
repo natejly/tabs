@@ -5,9 +5,10 @@
 export const SECTION_COUNT = 3
 export const APP_CHORDS: Record<string, string> = {
   new: 'Mod+N', open: 'Mod+K', settings: 'Mod+,', stop: 'Mod+.', stage: 'Mod+I', chatkey: 'Mod+U', fullkey: 'Mod+O', details: 'Mod+Shift+I', dev: 'Mod+Alt+Shift+D', files: 'Mod+Shift+E', newnote: 'Mod+Shift+N', approval: 'Mod+Shift+A', code: 'Mod+Shift+C',
-  composer: 'Mod+L', sidebar: 'Mod+B', hidesidebar: 'Mod+\\', find: 'Mod+F', findnext: 'Mod+G', findprev: 'Mod+Shift+G', findsel: 'Mod+E', thread: 'Mod+T', reopen: 'Mod+Shift+T', close: 'Mod+W',
+  composer: 'Mod+L', sidebar: 'Mod+B', hidesidebar: 'Mod+\\', find: 'Mod+F', findnext: 'Mod+G', findprev: 'Mod+Shift+G', findsel: 'Mod+E', thread: 'Mod+T', reopen: 'Mod+Shift+T', settle: 'Mod+Shift+S', close: 'Mod+W',
   layout: 'Mod+Shift+B', chatonly: 'Mod+Alt+1', splitlayout: 'Mod+Alt+2', fulllayout: 'Mod+Alt+3', split: 'Mod+Shift+\\', splitright: 'Mod+Alt+\\', splitdown: 'Mod+Alt+Shift+\\', prevpane: 'Mod+Alt+[', nextpane: 'Mod+Alt+]',
   history: 'Mod+Y', back: 'Mod+[', forward: 'Mod+]', prevtab: 'Mod+Shift+[', nexttab: 'Mod+Shift+]', ctrltab: 'Ctrl+Tab', ctrltabback: 'Ctrl+Shift+Tab', prevbot: 'Mod+Alt+ArrowUp', nextbot: 'Mod+Alt+ArrowDown',
+  pinthread: 'Mod+Alt+P', copypr: 'Mod+Alt+C', copyprnum: 'Mod+Alt+K',
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`agent:${n}`, `Mod+${n}`])),
   ...Object.fromEntries(Array.from({ length: SECTION_COUNT }, (_, i) => [`section:${i + 1}`, `Ctrl+${i + 1}`])),
 }
@@ -19,17 +20,22 @@ const CODES: Record<string, string> = { '[': 'BracketLeft', ']': 'BracketRight',
 const codeOf = (key: string, shift: boolean, alt: boolean): string | undefined => CODES[key] ?? (alt && /^[A-Za-z]$/.test(key) ? `Key${key.toUpperCase()}` : (shift || alt) && /^[0-9]$/.test(key) ? `Digit${key}` : undefined)
 const parse = (chord: string) => {
   const p = chord.split('+'), key = p[p.length - 1]!
-  return { mod: p[0] === 'Mod', ctrl: p[0] === 'Ctrl', shift: p.includes('Shift'), alt: p.includes('Alt'), key, code: codeOf(key, p.includes('Shift'), p.includes('Alt')) }
+  return { bare: p[0] !== 'Mod' && p[0] !== 'Ctrl', mod: p[0] === 'Mod', ctrl: p[0] === 'Ctrl', shift: p.includes('Shift'), alt: p.includes('Alt'), key, code: codeOf(key, p.includes('Shift'), p.includes('Alt')) }
 }
-const PARSED = Object.values(APP_CHORDS).map(parse)
-const OWNER = [...PARSED, ...Object.values(OWNER_TAB_CHORDS).map(parse)]
+let PARSED = Object.values(APP_CHORDS).map(parse)
+let OWNER = [...PARSED, ...Object.values(OWNER_TAB_CHORDS).map(parse)]
+/** The chords in force: the defaults plus the owner's rebinds (settings.keybindings; the renderer tells main, main/keyRules.ts). Chords with no menu item (F6, Shift+F10) are included, so a page forwards them too. */
+export function setActiveChords(chords: readonly string[]): void {
+  PARSED = chords.map(parse)
+  OWNER = [...PARSED, ...Object.values(OWNER_TAB_CHORDS).map(parse)]
+}
 
 /** Is this key press one of the app's shortcuts? `ownerTab`: it came from an owner's Browser tab, which also takes ⌘R. */
 export function isAppChord(i: KeyInput, mac: boolean, ownerTab = false): boolean {
   const cmd = mac ? i.meta : i.control
   for (const c of ownerTab ? OWNER : PARSED) {
     if (c.shift !== i.shift || c.alt !== i.alt) continue
-    if (c.ctrl ? !(i.control && !i.meta) : !(cmd && (mac ? !i.control : !i.meta))) continue // Mod: the platform's key alone; Ctrl: Control without ⌘
+    if (c.bare ? (i.control || i.meta) : c.ctrl ? !(i.control && !i.meta) : !(cmd && (mac ? !i.control : !i.meta))) continue // Mod: the platform's key alone; Ctrl: Control without ⌘
     if (c.code ? i.code === c.code : i.key.toLowerCase() === c.key.toLowerCase()) return true
   }
   return false

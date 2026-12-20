@@ -23,7 +23,7 @@ Outcomes: outcome_set {goal, check} makes you own a standing result: a routine t
 
 const codeSchema = z.object({
   repoId: z.string().min(1).max(200), engine: z.enum(CODE_ENGINES).optional(), model: z.string().regex(/^[A-Za-z0-9][\w.:/[\]-]{0,99}$/).optional(), effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
-  destination: z.enum(['new', 'continue', 'fresh']), sessionId: z.string().max(100).optional(), send: z.enum(['queue', 'steer']).default('queue'),
+  destination: z.enum(['new', 'continue', 'fresh']), sessionId: z.string().max(100).optional(), send: z.enum(['queue', 'steer']).default('queue'), settle: z.boolean().optional(),
 })
 /** The owner's code target and gate script: the project must exist, and a gate needs its Settings switch (it runs a shell command). */
 function checkCodeGate(ctx: Parameters<typeof repoOf>[0], b: { code?: z.infer<typeof codeSchema> | null; gate?: string | null }): void {
@@ -74,13 +74,14 @@ const routines: PluginManifest = {
     app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).filter((r) => !r.internal && (!c.req.query('sessionId') || r.code?.sessionId === c.req.query('sessionId'))).map((r) => pub(ctx, r))))
     app.patch('/api/routines/:id', async (c) => {
       // Unknown keys (feed, agentId, trigger...) are dropped by zod: a client cannot set or clear `feed`.
-      const b = z.object({ paused: z.boolean().optional(), name: z.string().min(1).max(100).optional(), reminder: z.string().min(1).max(500).optional(), prompt: z.string().trim().min(1).max(20_000).optional(), cron: z.string().min(1).max(100).optional(), at: z.number().int().optional(), code: codeSchema.optional(), gate: z.string().max(2000).optional() }).parse(await c.req.json())
+      const b = z.object({ paused: z.boolean().optional(), name: z.string().min(1).max(100).optional(), reminder: z.string().min(1).max(500).optional(), prompt: z.string().trim().min(1).max(20_000).optional(), cron: z.string().min(1).max(100).optional(), at: z.number().int().optional(), code: codeSchema.nullable().optional(), gate: z.string().max(2000).nullable().optional() }).parse(await c.req.json())
       checkCodeGate(ctx, b)
       if (Object.entries(b).some(([k, v]) => k !== 'paused' && v !== undefined)) { const no = denyNonOwner(c); if (no) return no } // a phone pauses and resumes; the prompt, schedule and name are the owner's
       const r = mine(c.req.param('id'))
       if (b.cron !== undefined && r.trigger.kind !== 'cron' && r.trigger.kind !== 'webhook') throw new HttpError(400, 'Only a scheduled or webhook routine can take a schedule')
       if (b.at !== undefined && r.trigger.kind !== 'once') throw new HttpError(400, 'Only a one-time routine has a time')
-      const { at, ...rest } = b
+      const { at, gate, ...more } = b
+      const rest = { ...more, ...(gate !== undefined ? { gate: gate || null } : {}) } // null (or an empty gate) clears
       // A one-off moves its time; a webhook routine switched to a schedule becomes a cron one (the secret is dropped by the scheduler).
       const trigger = at !== undefined ? { kind: 'once' as const, at } : b.cron !== undefined && r.trigger.kind === 'webhook' ? { kind: 'cron' as const, cron: b.cron } : undefined
       if (b.prompt !== undefined && r.reminder) throw new HttpError(400, 'A reminder has a message, not a prompt')

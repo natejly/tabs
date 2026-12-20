@@ -17,6 +17,7 @@ import { on } from '../../../lib/bus'
 import { takeOpenFile } from './openFile'
 import { openFileTab } from './fileTab'
 import { ReviewSelection } from './ReviewSelection'
+import { useReviews } from './reviewComments'
 import { OpenInEditor } from '../../../components/OpenInEditor'
 import { viewApi, type FileEntry, type Listing, type Preview } from './viewApi'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
@@ -51,9 +52,14 @@ function Code({ name, text, line, wrap, review }: { name: string; text: string; 
     setHit(parseFloat(getComputedStyle(el.querySelector('pre')!).paddingTop) + (line - 1) * lh)
   }, [line, wrap])
   const lines = Math.max(1, text.replace(/\n$/, '').split('\n').length)
+  const kept = useReviews(review?.sid ?? '') // comments and quotes waiting in the composer show a bar beside their lines (line numbers only line up without wrapping)
+  const [metric, setMetric] = useState<{ lh: number; pad: number } | null>(null)
+  useEffect(() => { const pre = box.current?.querySelector('pre'); if (pre) { const cs = getComputedStyle(pre); setMetric({ lh: parseFloat(cs.lineHeight) || 18, pad: parseFloat(cs.paddingTop) || 0 }) } }, [wrap, text])
+  const marks = review && !wrap && metric ? kept.filter((i) => i.path === review.path && i.start !== undefined && !i.old) : []
   return (
     <div className="fr-code" data-testid="files-code" data-wrap={wrap || undefined} ref={box}>
       {review && <ReviewSelection root={box} sid={review.sid} mode="file" path={review.path} />}
+      {marks.map((i) => <div key={i.id} className="fr-mark" style={{ top: metric!.pad + (i.start! - 1) * metric!.lh, height: ((i.end ?? i.start!) - i.start! + 1) * metric!.lh }} aria-hidden="true" />)}
       {hit !== null && <div className="fr-hit" style={{ top: hit }} aria-hidden="true" />}
       <pre className="fr-gutter" aria-hidden="true">{Array.from({ length: lines }, (_, i) => i + 1).join('\n')}</pre>
       <pre className="fr-src"><code>{body}</code></pre>
@@ -204,7 +210,7 @@ export default function FilesView({ session, setDirty }: TabCtx) {
     const t = q.trim()
     if (!t) { setHits(null); return }
     let live = true
-    const h = setTimeout(() => { viewApi.find(id, t).then((f) => live && setHits(f), () => live && setHits([])) }, 200)
+    const h = setTimeout(() => { viewApi.find(id, t).then((f) => live && setHits(f.map((x) => x.path)), () => live && setHits([])) }, 200)
     return () => { live = false; clearTimeout(h) }
   }, [q, id])
   useEffect(() => { // Go to file / Search in files (Finder.tsx) hand a path over, possibly before this view mounted

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Agent } from '@boathouse/protocol'
-import { useApp } from '../context'
+import { notifyError, useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { webTarget } from '../../../shared/webUrl'
 import { Avatar, Button, Menu, MenuTrigger, type MenuEntry } from '../ui'
@@ -8,6 +8,8 @@ import { Icon } from './icons'
 import { DownloadsButton } from './DownloadsButton'
 import { AddressBar, addressPlaceholder } from './AddressBar'
 import { useAddressSuggest } from './AddressSuggest'
+import { openFromOmnibox } from '../lib/webTab'
+import type { OmniOpen } from '../lib/omniSuggest'
 import './addressbar.css'
 
 /**
@@ -15,9 +17,11 @@ import './addressbar.css'
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ slim, zoom, onFind, more, blocked, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, onPick, onAsk, onHand, onTakeBack }: {
   /** A pinned site's workspace: only back, forward, reload, the address, Find and the ⋯ menu (no Bot chip, point-at or downloads). */
   slim?: boolean
+  /** The page is zoomed away from the default: a percent chip beside the address, its menu steps or resets. */
+  zoom?: { percent: number; by(op: 'in' | 'out' | 'reset'): void }
   onFind?(): void
   /** The page's ⋯ menu (back, find, Chrome, sign-ins...). */
   more: MenuEntry[]
@@ -49,14 +53,14 @@ export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, ur
   onHand(): void
   onTakeBack(): void
 }) {
-  const { settings } = useApp()
+  const { settings, patchSettings } = useApp()
   const input = useRef<HTMLInputElement>(null)
   const [text, setText] = useState(url)
   useEffect(() => { if (document.activeElement !== input.current) setText(url) }, [url]) // a page that navigates on its own updates the field, never what is being typed
   useEffect(() => { if (focusToken) input.current?.focus() }, [focusToken])
   // Typed text or a chosen row: webTarget says whether it is an address or a search.
-  const go = (v: string) => { const t = webTarget(v, settings.searchEngine); if (t) act.go(t.url) }
-  const sug = useAddressSuggest({ enabled: !driver, text, setText, url, tabId, ...(settings.searchEngine ? { engine: settings.searchEngine } : {}), input, go })
+  const go = (v: string, open: OmniOpen = 'same') => { const t = webTarget(v, settings.searchEngine); if (t) (open === 'same' || open === 'com' ? act.go(t.url) : openFromOmnibox(botId, t.url, open, tabId)) }
+  const sug = useAddressSuggest({ enabled: !driver, text, setText, url, tabId, ...(settings.searchEngine ? { engine: settings.searchEngine } : {}), suggest: settings.searchSuggestions === true, input, go })
   // Long-press (or right-click) Back / Forward: the pages behind or ahead, nearest first.
   const [past, setPast] = useState<{ dir: 'back' | 'fwd'; el: HTMLElement; rows: MenuEntry[] } | null>(null)
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -86,7 +90,14 @@ export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, ur
       <Button key={loading ? 'stop' : 'reload'} variant="ghost" className="wtb-reload" icon={loading ? 'x' : 'routines'} aria-label={loading ? 'Stop loading' : 'Reload'} tip={loading ? 'Stop loading' : 'Reload'} disabled={!url} onClick={loading ? act.stop : act.reload} />
       {file
         ? <div className="wtb-file" role="group" aria-label="File page" title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />File</span><span className="wtb-file-name truncate">{file.name}</span></div>
-        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} page={url || undefined} siteInfo inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
+        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
+      {zoom && (
+        <MenuTrigger label="Page zoom" side="bottom" align="end" items={[
+          { label: 'Zoom in', icon: 'plus', onSelect: () => zoom.by('in') },
+          { label: 'Zoom out', icon: 'minus', onSelect: () => zoom.by('out') },
+          { label: 'Reset', icon: 'x', onSelect: () => zoom.by('reset') },
+        ]}>{(p) => <Button {...p} variant="secondary" size="sm" className="wtb-zoom" icon="search" aria-label={`Page zoom ${zoom.percent}%`} tip="Page zoom">{zoom.percent}%</Button>}</MenuTrigger>
+      )}
       {blocked && (
         <MenuTrigger label="Popup blocked" side="bottom" align="end" items={[
           { label: 'Allow this popup', icon: 'check', onSelect: () => blocked.answer(false) },

@@ -1,4 +1,4 @@
-import type { CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
 export interface TerminalRow { engine: NativeEngine; id: string; title: string; cwd: string; branch?: string; updatedAt: number; running: boolean; repo?: { id: string; label: string } }
@@ -44,7 +44,9 @@ export const codeApi = {
   /** `machineId`: a computer other than the server: Claude Code, Codex and Cursor as that computer (or its own Tabs server) can run them. Omitted: this server's own list (the cached one). */
   engines: async (machineId?: string) => (await req<{ engines: CodeEngineView[] }>('GET', `${B}/start-engines${machineId ? `?machineId=${encodeURIComponent(machineId)}` : ''}`)).engines,
   /** The "/" menu's skills and commands for a repo (and the owner's own): names and one-line descriptions, read-only. */
-  commands: (repoId?: string) => req<CodeCommandsRes>('GET', `${B}/commands${repoId ? `?repoId=${encodeURIComponent(repoId)}` : ''}`),
+  commands: (repoId?: string, engine?: string, fresh?: boolean) => req<CodeCommandsRes>('GET', `${B}/commands?${new URLSearchParams({ ...(repoId ? { repoId } : {}), ...(engine ? { engine } : {}), ...(fresh ? { fresh: '1' } : {}) })}`),
+  /** One skill's instructions (no header) for "View instructions" and the `:name` expander. */
+  skillBody: (name: string, repoId?: string, engine?: string) => req<SkillBodyRes>('GET', `${B}/skill-body?${new URLSearchParams({ name, ...(repoId ? { repoId } : {}), ...(engine ? { engine } : {}) })}`),
   /** The "@" list on the start page: files of a repo's checkout, secrets never in it. */
   repoFiles: async (repoId: string, q: string) => (await req<{ files: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/files?q=${encodeURIComponent(q)}`)).files,
   /** A repo's git worktrees (the main checkout first): the start box offers the others to start in. */
@@ -94,40 +96,67 @@ export const codeApi = {
   },
   term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `${B}/sessions/${id}/term?after=${after}`),
   /** The task's changes against its base, per file with a capped patch. 409 with a plain reason when the folder is gone. */
-  diff: (id: string, o: { scope?: 'worktree'; base?: string; ws?: boolean; ctx?: number } = {}) => {
+  diff: (id: string, o: { scope?: 'worktree'; base?: string; ws?: boolean; ctx?: number; file?: string } = {}) => {
     const q = new URLSearchParams()
     if (o.scope) q.set('scope', o.scope)
     if (o.base) q.set('base', o.base)
     if (o.ws) q.set('w', '1')
     if (o.ctx !== undefined) q.set('u', String(o.ctx))
+    if (o.file) q.set('file', o.file)
     return req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff${q.size ? `?${q}` : ''}`)
   },
   /** Branches (local and remote) the Diff view can compare against. */
   refs: (id: string) => req<{ refs: string[] }>('GET', `${B}/sessions/${id}/refs`),
   /** Diff v2 (owner only). The recorded turns of a session worktree; 409 when it is not one Boathouse made. */
   checkpoints: (id: string) => req<{ turns: { turn: number; at: number }[]; latest: number | null; redo: { at: number; turn: number } | null; /** Why the list is empty for good (no worktree of its own). */ none?: string }>('GET', `${B}/sessions/${id}/checkpoints`),
-  turnDiff: (id: string, turn: number) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/turn/${turn}`),
+  turnDiff: (id: string, turn: number, file?: string, ws = false) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/turn/${turn}${file ? `?file=${encodeURIComponent(file)}${ws ? '&ws=1' : ''}` : ws ? '?ws=1' : ''}`),
+  /** A run of turns: the start of `from` to the end of `to`. */
+  turnsDiff: (id: string, from: number, to: number, file?: string, ws = false) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/turns?from=${from}&to=${to}${file ? `&file=${encodeURIComponent(file)}` : ''}${ws ? '&ws=1' : ''}`),
   commits: (id: string) => req<{ commits: { sha: string; at: string; subject: string }[] }>('GET', `${B}/sessions/${id}/commits`),
-  commitDiff: (id: string, sha: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/commit/${sha}`),
+  commitDiff: (id: string, sha: string, file?: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/commit/${sha}${file ? `?file=${encodeURIComponent(file)}` : ''}`),
   /** Dry run of Undo (or Redo): exactly which files would change. Writes nothing. */
   undoPlan: (id: string, kind: 'undo' | 'redo', turn?: number) => req<UndoPlan>('GET', `${B}/sessions/${id}/undo-plan?kind=${kind}${turn ? `&turn=${turn}` : ''}`),
   /** Put back what `turn` changed (only that turn's files). Refuses whole when anything changed since. */
   undoTurn: (id: string, turn: number) => req<UndoPlan>('POST', `${B}/sessions/${id}/undo-turn`, { turn }),
   /** Rewind to the end of a turn: the turns that can be rewound to, and where each ended in the event log. */
-  rewindPoints: (id: string) => req<{ points: { turn: number; seq: number; conversation: boolean }[]; /** Why there can be none (no worktree of its own). */ none?: string }>('GET', `${B}/sessions/${id}/rewind-points`),
+  rewindPoints: (id: string) => req<{ points: { turn: number; seq: number; conversation: boolean; /** False: nothing is recorded for the files, only the conversation can go back. */ files?: boolean }[]; /** Why there can be none (no worktree of its own). */ none?: string }>('GET', `${B}/sessions/${id}/rewind-points`),
   rewindPlan: (id: string, turn: number) => req<RewindPlan>('GET', `${B}/sessions/${id}/rewind-plan?turn=${turn}`),
   rewind: (id: string, turn: number, files = true) => req<UndoPlan & { conversation: boolean; conversationNote: string | null }>('POST', `${B}/sessions/${id}/rewind`, { turn, ...(files ? {} : { files: false }) }),
   redoTurn: (id: string) => req<UndoPlan>('POST', `${B}/sessions/${id}/redo-turn`, {}),
   /** Every coding session (all Bots), for the Stage's Sessions list. */
-  sessions: () => req<CodeSession[]>('GET', `${B}/sessions`),
+  sessions: (o: { settled?: false } = {}) => req<CodeSession[]>('GET', `${B}/sessions${o.settled === false ? '?settled=0' : ''}`),
+  /** The Archive page's list: archived sessions only. */
+  archivedSessions: () => req<CodeSession[]>('GET', `${B}/sessions?archived=1`),
+  /** One page of Settled (the server pages it): newest settled first, or by creation. */
+  settledPage: (offset: number, limit: number, sort: 'updated' | 'created') => req<{ rows: CodeSession[]; total: number }>('GET', `${B}/settled?offset=${offset}&limit=${limit}&sort=${sort}`),
+  /** `until` is a time in ms (or SNOOZE_FOREVER); null wakes it. */
+  snooze: (id: string, until: number | null) => req<CodeSession>('POST', `${B}/sessions/${id}/snooze`, { until }),
+  archive: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/archive`, { on }),
+  autoSettle: (id: string, never: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/auto-settle`, { never }),
   /** Full-text search over Boathouse sessions (owner only). */
   search: (q: string) => req<CodeSearchHit[]>('GET', `${B}/search?q=${encodeURIComponent(q)}`),
+  unread: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/unread`, { on }),
   pin: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/pin`, { on }),
   /** Owner only: rename (one line, 1 to 200 characters). */
   rename: (id: string, title: string) => req<CodeRenameRes>('PATCH', `${B}/sessions/${encodeURIComponent(id)}`, { title }),
   /** Owner only: remove a stopped session and its worktree. 409 while live or for a scratch session. */
   del: (id: string) => req<{ ok: true }>('DELETE', `${B}/sessions/${encodeURIComponent(id)}`),
   settle: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/settle`, { on }),
+  /** The owner's drag order of the pinned sessions, first to last. */
+  pinOrder: (ids: string[]) => req<{ ok: true }>('POST', `${B}/sessions/pin-order`, { ids }),
+  /** A fresh title from the first brief. */
+  regenTitle: (id: string) => req<{ title: string }>('POST', `${B}/sessions/${id}/regen-title`, {}),
+  groups: () => req<CodeGroup[]>('GET', `${B}/groups`),
+  createGroup: (name: string, color: string) => req<CodeGroup>('POST', `${B}/groups`, { name, color }),
+  patchGroup: (id: string, p: { name?: string; color?: string; pinned?: boolean }) => req<CodeGroup>('PATCH', `${B}/groups/${id}`, p),
+  deleteGroup: (id: string) => req<{ ok: true }>('DELETE', `${B}/groups/${id}`),
+  setGroup: (id: string, groupId: string | null) => req<CodeSession>('POST', `${B}/sessions/${id}/group`, { groupId }),
+  /** Repo id -> the repository its folder is a checkout of (origin remote), for Group by repository. */
+  identities: () => req<Record<string, string | null>>('GET', `${B}/repo-identities`),
+  /** The pull requests on a session (the one it opened plus those linked by hand). */
+  linkedPrs: (id: string) => req<CodeLinkedPr[]>('GET', `${B}/sessions/${encodeURIComponent(id)}/prs`),
+  linkPr: (id: string, url: string) => req<CodeLinkedPr[]>('POST', `${B}/sessions/${encodeURIComponent(id)}/prs`, { url }),
+  unlinkPr: (id: string, url: string) => req<CodeLinkedPr[]>('DELETE', `${B}/sessions/${encodeURIComponent(id)}/prs`, { url }),
   /** The owner's own Claude Code and Codex sessions for an approved repo (read-only). */
   nativeSessions: (repo: string) => req<NativeListing>('GET', `${B}/import?repo=${encodeURIComponent(repo)}`),
   nativeTranscript: (engine: NativeEngine, id: string) => req<NativeTranscript>('GET', `${B}/import/transcript?engine=${engine}&id=${encodeURIComponent(id)}`),
@@ -136,7 +165,7 @@ export const codeApi = {
   allSessions: () => req<(TerminalRow & { adopted?: string; messages: number })[]>('GET', `${B}/import/all`),
   adopt: (engine: NativeEngine, id: string, repo: string, botId: string) => req<{ session: CodeSession; already: boolean; warning?: string }>('POST', `${B}/import/adopt`, { engine, id, repo, botId }),
 }
-export type RewindPlan = UndoPlan & { /** Why only the files are rewound (null: the conversation is cut too). */ conversationNote: string | null }
+export type RewindPlan = UndoPlan & { /** Why only the files are rewound (null: the conversation is cut too). */ conversationNote: string | null; /** No file checkpoints for this session: only the conversation goes back. */ filesOff?: boolean }
 export interface UndoPlan { restore: string[]; remove: string[]; skipped: { path: string; reason: string }[]; conflicts?: { path: string; reason: string }[]; notes: string[] }
 
 /** Other computers' Tabs servers this one is linked to. They own the sessions started on them; this app lists and drives those through its own server (owner only). */
