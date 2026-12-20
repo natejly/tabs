@@ -17,8 +17,8 @@ final class ApprovalButtonsTests: XCTestCase {
         XCTAssertEqual(ApprovalRules.ui(approval(), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow])
         XCTAssertEqual(ApprovalRules.ui(approval(strength: "touchid", chatScope: "x"), nowMs: 0).buttons, [])
     }
-    func testUnattendedAddsRule() {
-        XCTAssertEqual(ApprovalRules.ui(approval(unattended: true, expiresAt: 1000), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow, .makeRule])
+    func testUnattendedHasNoRuleButton() {
+        XCTAssertEqual(ApprovalRules.ui(approval(unattended: true, expiresAt: 1000), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow])
     }
     func testTouchIdHasNoButtonsAndANote() {
         let ui = ApprovalRules.ui(approval(strength: "touchid"), nowMs: 0)
@@ -26,11 +26,11 @@ final class ApprovalButtonsTests: XCTestCase {
         XCTAssertEqual(ui.note, "Needs your Mac")
     }
     func testExpired() {
-        XCTAssertEqual(ApprovalRules.ui(approval(.expired), nowMs: 0).buttons, [.makeRule])
+        XCTAssertEqual(ApprovalRules.ui(approval(.expired), nowMs: 0).buttons, [])
         // a pending unattended card past its deadline reads as expired
         let late = ApprovalRules.ui(approval(unattended: true, expiresAt: 500), nowMs: 600)
         XCTAssertEqual(late.status, .expired)
-        XCTAssertEqual(late.buttons, [.makeRule])
+        XCTAssertEqual(late.buttons, [])
     }
     func testMissingHashDisablesApprove() {
         let ui = ApprovalRules.ui(approval(hash: nil), nowMs: 0)
