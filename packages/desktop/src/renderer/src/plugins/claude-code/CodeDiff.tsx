@@ -20,7 +20,7 @@ import { Marks, ReviewSelection } from './tab/ReviewSelection'
 import { covers, useMarks } from './tab/reviewComments'
 import { codeApi, type UndoPlan } from './api'
 import './diff.css'
-import { buildTree, diffSummary, firstChangedLine, isTestFile, matchLines, parsePatch, patchHash, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
+import { groupRepos, repoTree, buildTree, diffSummary, firstChangedLine, isTestFile, matchLines, parsePatch, patchHash, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
 import { codeWrapDefault } from '../../lib/codeWrap'
 import { clock } from '../../lib/timeFormat'
 
@@ -148,12 +148,13 @@ function Files({ sid, data, empty, hideTests, setHideTests, layoutDef, session, 
   const [treeOn, setTreeOn] = usePref<'on' | 'off'>('boathouse.diff.tree', 'on', ['on', 'off'])
   const [treeW, setTreeW] = useState<number>(() => { try { return Math.max(140, Math.min(480, Number(localStorage.getItem('boathouse.diff.treeW')) || 200)) } catch { return 200 } })
   const hl = useHl()
-  const files = useMemo(() => { const all = data.files.map((f) => full[f.path] ?? f); return hideTests ? all.filter((f) => !isTestFile(f.path)) : all }, [data.files, hideTests, full])
+  const groups = useMemo(() => groupRepos(data.files), [data.files]) // a multi-repository turn diff: files grouped by repository
+  const files = useMemo(() => { const all = (groups?.files ?? data.files).map((f) => full[f.path] ?? f); return hideTests ? all.filter((f) => !isTestFile(f.path)) : all }, [data.files, groups, hideTests, full])
   const hidden = data.files.length - files.length // eslint-disable-line react-hooks/exhaustive-deps -- full only swaps patches
   const n = files.length
   const parsed = useMemo(() => files.map((f) => parsePatch(f.patch, full[f.path] ? 200_000 : undefined)), [files]) // eslint-disable-line react-hooks/exhaustive-deps
   const stats = useMemo(() => new Map(files.map((f, i) => [f.path, { f, p: parsed[i]! }])), [files, parsed])
-  const tree = useMemo(() => buildTree(files.map((f) => f.path)), [files])
+  const tree = useMemo(() => (groups ? repoTree({ repos: groups.repos, files }) : buildTree(files.map((f) => f.path))), [files, groups])
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(n > 3 ? files.slice(1).map((f) => f.path) : []))
   const [shut, setShut] = useState<Set<string>>(() => new Set())
   const [active, setActive] = useState<string | null>(null)
@@ -229,7 +230,7 @@ function Files({ sid, data, empty, hideTests, setHideTests, layoutDef, session, 
             <div className="cd-grip" role="separator" aria-orientation="vertical" aria-label="Resize file tree" onPointerDown={dragTree} />
           </nav>
         )}
-        <div className="cd-files" ref={filesEl}>{files.map((f, i) => <FileDiff key={f.path} f={f} p={parsed[i]!} open={!collapsed.has(f.path)} onToggle={() => setCollapsed((c) => flip(c, f.path))} layout={shown} hl={hl} viewed={viewed[f.path] === patchHash(f.patch)} onViewed={(v) => setViewed(f.path, f.patch, v)} sid={sid} session={session} onFull={loadFile ? async () => { const g = await loadFile(f.path); if (g) setFull((m) => ({ ...m, [f.path]: g })) } : undefined} hits={hitsOf(f.path)} cur={cur?.path === f.path ? cur.l : -1} />)}</div>
+        <div className="cd-files" ref={filesEl}>{files.map((f, i) => <Fragment key={f.path}>{groups && f.repo !== files[i - 1]?.repo && <h3 className="cd-repo">{f.repo}</h3>}<FileDiff f={f} p={parsed[i]!} open={!collapsed.has(f.path)} onToggle={() => setCollapsed((c) => flip(c, f.path))} layout={shown} hl={hl} viewed={viewed[f.path] === patchHash(f.patch)} onViewed={(v) => setViewed(f.path, f.patch, v)} sid={sid} session={session} onFull={loadFile ? async () => { const g = await loadFile(f.path); if (g) setFull((m) => ({ ...m, [f.path]: g })) } : undefined} hits={hitsOf(f.path)} cur={cur?.path === f.path ? cur.l : -1} /></Fragment>)}</div>
       </div>
     </div>
   )
@@ -335,8 +336,8 @@ function TurnPane({ id, turn, setTurn, ht, live, ws }: { id: string; turn: numbe
   )
 }
 
-function CommitsPane({ id, commit, setCommit, ht, live }: { id: string; commit: string | null; setCommit: (s: string) => void; ht: HT; live: number }) {
-  const cms = usePoll(() => codeApi.commits(id), null, id)
+function CommitsPane({ id, repo, commit, setCommit, ht, live }: { id: string; repo: string; commit: string | null; setCommit: (s: string) => void; ht: HT; live: number }) {
+  const cms = usePoll(() => codeApi.commits(id, repo), null, `${id}:${repo}`)
   const seen = useRef(live)
   useEffect(() => { if (seen.current !== live) { seen.current = live; void cms.reload() } }, [live, cms.reload])
   const commits = cms.data?.commits ?? []
@@ -349,7 +350,7 @@ function CommitsPane({ id, commit, setCommit, ht, live }: { id: string; commit: 
       {cms.err ? <Banner kind="error" onRetry={() => void cms.reload()}>{cms.err}</Banner>
         : !cms.data ? <Skeleton lines={4} />
         : sel === null ? <p className="hint">No commits on this branch yet.</p>
-        : <View sid={id} {...ht} live={live} k={`c:${id}:${sel}`} load={(file) => codeApi.commitDiff(id, sel, file)} empty="This commit changed no files." />}
+        : <View sid={id} {...ht} live={live} k={`c:${id}:${sel}:${repo}`} load={(file) => codeApi.commitDiff(id, sel, file, repo)} empty="This commit changed no files." />}
     </>
   )
 }
@@ -363,6 +364,13 @@ export function CodeDiff({ id, title, agentId }: { id: string; title?: string; a
   const [turn, setTurn] = useState<number | null>(null)
   const [commit, setCommit] = useState<string | null>(null)
   const [base, setBase] = useState('') // '' = the base the task started from
+  const [refs, setRefs] = useState<string[]>([])
+  const [repo, setRepo] = useState('') // multi-repository session: which repository Branch, Uncommitted and Commits read ('' = the session's own); Turn shows them all, grouped
+  const [repos, setRepos] = useState<{ name: string; cwd: string; primary?: true }[]>([])
+  const repoQ = repos.length > 1 ? repo || (repos.find((r) => r.primary) ?? repos[0]!).name : '' // '' = one repository: nothing to pick
+  const other = mode !== 'turn' && repoQ !== '' && !repos.find((r) => r.name === repoQ)?.primary // not the session's own folder: its files are outside the session cwd
+  useEffect(() => { setRefs([]); setBase('') }, [repoQ])
+  useEffect(() => { void codeApi.sessionRepos(id).then((r) => setRepos(r.repos.filter((x) => !x.submodule)), () => {}) }, [id, rev])
   const [goto, setGoto] = useState<Goto | undefined>()
   const [dflt, setDflt] = useState<Record<string, unknown>>({}) // Settings > coding: what the toolbar starts with
   useEffect(() => { void api.settings().then((s) => setDflt(s.plugins?.['claude-code'] ?? {})).catch(() => {}) }, [])
@@ -371,29 +379,29 @@ export function CodeDiff({ id, title, agentId }: { id: string; title?: string; a
     take()
     return on('code:open-diff', (d) => { if ((d as { sessionId?: string } | undefined)?.sessionId === id) take() })
   }, [id])
-  const [refs, setRefs] = useState<string[]>([])
   const [wrap, setWrap] = usePref<'on' | 'off'>('boathouse.diff.wrap', dflt.diffWrap === true || codeWrapDefault() ? 'on' : 'off', ['on', 'off'])
   const [ws, setWs] = usePref<'on' | 'off'>('boathouse.diff.ignoreWs', dflt.diffIgnoreWs === true ? 'on' : 'off', ['on', 'off'])
   const [ctxN, setCtxN] = usePref<'3' | '10' | '25' | '100'>('boathouse.diff.context', (['10', '25', '100'] as const).find((x) => x === dflt.diffContext) ?? '3', ['3', '10', '25', '100'])
   const [cb, setCb] = usePref<'on' | 'off'>('boathouse.diff.colorblind', dflt.diffColorblind === true ? 'on' : 'off', ['on', 'off'])
   const [hideT, setHideT] = usePref<'on' | 'off'>('boathouse.diff.hideTests', dflt.diffHideTests === true ? 'on' : 'off', ['on', 'off'])
-  const ht: HT = { hideTests: hideT === 'on', setHideTests: (v) => setHideT(v ? 'on' : 'off'), layoutDef: dflt.diffLayout === 'split' ? 'split' : 'stacked', session: title !== undefined ? { id, agentId: agentId as CodeSession['agentId'], title } : undefined, goto }
-  useEffect(() => { if (mode === 'branch' && refs.length === 0) void codeApi.refs(id).then((r) => setRefs(r.refs), () => {}) }, [mode, id, refs.length])
+  const ht: HT = { hideTests: hideT === 'on', setHideTests: (v) => setHideT(v ? 'on' : 'off'), layoutDef: dflt.diffLayout === 'split' ? 'split' : 'stacked', session: title !== undefined && !other ? { id, agentId: agentId as CodeSession['agentId'], title } : undefined, goto }
+  useEffect(() => { if (mode === 'branch' && refs.length === 0) void codeApi.refs(id, repoQ).then((r) => setRefs(r.refs), () => {}) }, [mode, id, refs.length, repoQ])
   const [live, setLive] = useState(0) // bumped (debounced) by the session's code:update, so the open diff and turn list follow the agent
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined
     const off = on('code:update', (d) => { if ((d as { sessionId?: string } | undefined)?.sessionId !== id) return; clearTimeout(t); t = setTimeout(() => setLive((n) => n + 1), 1000) })
     return () => { off(); clearTimeout(t) }
   }, [id])
-  const opts = { ws: ws === 'on', ctx: ctxN === '3' ? undefined : Number(ctxN) }
+  const opts = { ws: ws === 'on', ctx: ctxN === '3' ? undefined : Number(ctxN), ...(repoQ ? { repo: repoQ } : {}) }
   const git = mode === 'branch' || mode === 'worktree'
   const [cwd, setCwd] = useState('')
   useEffect(() => { if (typeof window.desktop?.openInEditor === 'function') void codeApi.session(id).then((s) => setCwd(s.cwd), () => {}) }, [id])
   return (
-    <CwdCtx.Provider value={cwd}>
+    <CwdCtx.Provider value={other ? repos.find((r) => r.name === repoQ)?.cwd ?? '' : cwd}>
     <div className={`code-page cd${wrap === 'on' ? ' cd-wrap' : ''}${cb === 'on' ? ' cd-cb' : ''}`} aria-label="Diff">
       <div className="cd-bar">
         <Segmented label="Show" value={mode} options={[{ value: 'branch', label: 'Branch' }, { value: 'worktree', label: 'Uncommitted' }, { value: 'turn', label: 'Turn' }, { value: 'commits', label: 'Commits' }]} onChange={(m) => setMode(m as Mode)} />
+        {repos.length > 1 && (mode === 'turn' ? <span className="hint">All repositories</span> : <Pick label="Repository" value={repoQ} options={repos.map((r) => ({ value: r.name, label: r.name }))} onChange={(v) => { setRepo(v); setCommit(null) }} />)}
         {mode === 'branch' && refs.length > 0 && <Pick label="Compare against" value={base} options={[{ value: '', label: 'Task base' }, ...refs.map((r) => ({ value: r, label: r }))]} onChange={setBase} />}
         <span className="grow" />
         {git && <Button size="sm" variant="ghost" icon="redo" aria-label="Refresh diff" tip="Refresh" onClick={() => setRev((r) => r + 1)} />}
@@ -407,10 +415,10 @@ export function CodeDiff({ id, title, agentId }: { id: string; title?: string; a
         {git && <Select label="Context lines" value={ctxN} options={[{ value: '3', label: '3 lines' }, { value: '10', label: '10 lines' }, { value: '25', label: '25 lines' }, { value: '100', label: '100 lines' }]} onChange={(v) => setCtxN(v as typeof ctxN)} />}
       </div>
       {sheet && title !== undefined && <CommitSheet id={id} title={title} onClose={() => setSheet(false)} onDone={(text, _ok, url) => { if (url) showToast(text, { action: { label: 'Open PR', run: () => void window.desktop.openExternal(url) } }); else toast(text); setRev((r) => r + 1); emit('code:update', { sessionId: id }) }} />}
-      {mode === 'branch' && <View sid={id} {...ht} live={live} k={`b:${id}:${rev}:${base}:${ws}:${ctxN}`} load={(file) => codeApi.diff(id, { ...(base ? { base } : {}), ...opts, ...(file ? { file } : {}) })} />}
-      {mode === 'worktree' && <View sid={id} {...ht} live={live} k={`w:${id}:${rev}:${ws}:${ctxN}`} load={(file) => codeApi.diff(id, { scope: 'worktree', ...opts, ...(file ? { file } : {}) })} empty="No uncommitted changes." />}
+      {mode === 'branch' && <View sid={id} {...ht} live={live} k={`b:${id}:${rev}:${base}:${ws}:${ctxN}:${repoQ}`} load={(file) => codeApi.diff(id, { ...(base ? { base } : {}), ...opts, ...(file ? { file } : {}) })} />}
+      {mode === 'worktree' && <View sid={id} {...ht} live={live} k={`w:${id}:${rev}:${ws}:${ctxN}:${repoQ}`} load={(file) => codeApi.diff(id, { scope: 'worktree', ...opts, ...(file ? { file } : {}) })} empty="No uncommitted changes." />}
       {mode === 'turn' && <TurnPane id={id} turn={turn} setTurn={setTurn} ht={ht} live={live} ws={opts.ws} />}
-      {mode === 'commits' && <CommitsPane id={id} commit={commit} setCommit={setCommit} ht={ht} live={live} />}
+      {mode === 'commits' && <CommitsPane id={id} repo={repoQ} commit={commit} setCommit={setCommit} ht={ht} live={live} />}
     </div>
     </CwdCtx.Provider>
   )
