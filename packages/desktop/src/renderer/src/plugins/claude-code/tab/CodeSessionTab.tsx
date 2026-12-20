@@ -1,3 +1,4 @@
+import { FolderGone, SideChatHost } from './SideChat'
 import { ordered } from './ordered'
 import { EnvPicker } from '../EnvPicker'
 import { useCodeMachines } from '../useCodeMachines'
@@ -32,6 +33,7 @@ import { approvalView, buildRows, needsYou, planTextFor, phaseOf, planAskId, que
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { AgentsRunning } from './AgentsRunning'
+import { openSubagentTab } from './subagentTab'
 import { subagentModel } from './subagentModel'
 import { Todos } from './Todos'
 import { ElicitCard } from './ElicitCard'
@@ -369,6 +371,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     else if (k === 'findfile' || k === 'search') setFinder(k === 'findfile' ? 'file' : 'text')
     else if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
     else if (k === 'model' || k === 'effort' || k === 'effort+' || k === 'effort-') root.current?.querySelector<HTMLButtonElement>('[data-testid="ct-model"]:not(:disabled)')?.dispatchEvent(new CustomEvent('ct-open', { detail: k }))
+    else if (k === 'branch') { if (!details) { setDetails(true); setDetailsOpen(true) } setTimeout(() => emit('code:branches', { sessionId: id }), details ? 0 : 150) } // the picker lives in the Details panel
     else if (k === 'ask') root.current?.querySelector<HTMLElement>(ASK_CARD)?.focus() // the request's card itself (approval, plan, question), never a button inside it; focus only: answering is ⌘↵ on the card, so a stray key never approves
     else if (k === 'stop') { if (s.live && (s.state === 'running' || s.state === 'waiting')) (unresponsive ? end() : stopTurn()) }
     else if (k === 'next' || k === 'prev') { const to = stepSession(stageGet().items, tab.id, k === 'next' ? 1 : -1); if (to) stageDispatch({ t: 'focus', id: to }) }
@@ -401,6 +404,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
         {goal && <GoalLine goal={goal} busy={busy} onClear={() => void setGoal(null)} />}
       </header>
+      <FolderGone s={s} />
+      <SideChatHost s={s} front={front} />
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}{lowMem && <> <Button size="sm" onClick={() => retry(true)}>Resume anyway</Button></>}</Banner>}
       {needsYou(s) && w && !inlineAsk && ( // the card pinned under the transcript is the ask; the banner only points at one answered in chat
         <div className="ct-needs" role="status" data-testid="ct-needs">
@@ -420,7 +425,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
       )}
       {s.elicit && <div className="ct-ask"><ElicitCard key={s.elicit.id} sessionId={s.id} e={s.elicit} onDone={afterAnswer} /></div>}
-      <AgentsRunning n={agentsUp} models={upModels} />
+      <AgentsRunning n={agentsUp} models={upModels} agents={upRows.map((r) => ({ id: r.id, label: r.summary.replace(/^Subagent /, '') }))} onOpen={(tid) => { const r = upRows.find((x) => x.id === tid); if (r) openSubagentTab(s, { id: r.id, label: r.summary.replace(/^Subagent /, '') }) }} />
       <Todos todos={todos} />
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
       {s.notice && s.notice.kind !== 'failed' && !limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-notice" data-kind={s.notice.kind}>{(s.notice.kind === 'offline' || s.notice.kind === 'restarting') && <Spinner />}<span className="truncate" title={s.notice.text}>{s.notice.text}</span></p>}
