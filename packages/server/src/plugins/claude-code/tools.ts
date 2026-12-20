@@ -101,7 +101,7 @@ const shipSentence = (i: Record<string, unknown>): string => {
 }
 /** Starts whose card the owner approved (the loop calls `approved` only after a real approval): only those authorise the push and PR. */
 const startApproved = new Set<string>()
-const startKey = (i: Record<string, unknown>): string => JSON.stringify([i.repo, i.prompt, i.title, i.branch, i.worktree, i.resume, i.engine, i.model, i.effort, i.profile, i.permissionMode])
+const startKey = (agentId: string, i: Record<string, unknown>): string => JSON.stringify([agentId, i.repo, i.prompt, i.title, i.branch, i.worktree, i.resume, i.engine, i.model, i.effort, i.profile, i.permissionMode])
 
 /** A Bot's stop of a session the owner sent input to in the last 10 minutes (control.ts ownerActive): one card in every mode. `_ownerActive` is what `destructive` reads; `_sensitive: 'override'` marks the Bot overriding the owner; Skip approves it like everything else. */
 const OWNER_ACTIVE = { _ownerActive: true, _sensitive: 'override' } as const
@@ -310,7 +310,7 @@ export const codeTools: ToolDef[] = [
       const act = actionOf(i)
       if ((act === 'start' || act === 'message') && typeof i.prompt === 'string') { const cmd = commandRefusal(i.prompt); if (cmd) throw new Error(`Not ${act === 'start' ? 'started' : 'sent'}: ${cmd}`) } // before any card is raised
       if ((act === 'start' || act === 'message') && permModeOf(i) === BYPASS) { const why = bypassProblem(c.ctx, {}, c.turn.tainted); if (why) throw new Error(`Not ${act === 'start' ? 'started' : 'sent'}: ${why}`) } // the owner's switch and the taint, before any card
-      const { _sensitive: _never, _ownerActive: _no, _push: _pu, _join: _jn, _who: _wh, _home: _hm, _agentDecides: _ad, _end: _en, _endQ: _eq, scratch: _sc, ...clean } = i // the model never supplies a card class
+      const { _sensitive: _never, _ownerActive: _no, _push: _pu, _join: _jn, _who: _wh, _home: _hm, _agentDecides: _ad, inCheckout: _ic, _end: _en, _endQ: _eq, scratch: _sc, ...clean } = i // the model never supplies a card class
       if (act === 'message' || act === 'finish') {
         const s = which(c, i.session)
         if (s.continuedOn) throw new Error(continuedText(s)) // before any card: it cannot be sent to
@@ -361,7 +361,8 @@ export const codeTools: ToolDef[] = [
       const mark = AGENT_DECIDES_OF(eng)
       if (scratch) return { ...mapped, ...mark, scratch: true, shipPreview: { mode: 'branch', why: SCRATCH_WHY } } // the card says where it works: no repo to name, nothing to push
       if (repo) noClash(c, startCwd(repo.path, wk, opt(q.resume)), opt(q.resume)) // the same default create() uses
-      if (!repo || opt(q.resume) || wk !== 'new') return { ...mapped, ...mark }
+      if (repo && !opt(q.resume) && wk !== 'new') return { ...mapped, ...mark, inCheckout: true, _sensitive: 'override' } // 'none' or a folder: it works in the owner's own checkout, so it always takes a card
+      if (!repo || opt(q.resume)) return { ...mapped, ...mark }
       const branch = defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60), config(c.ctx).branchPrefix)
       const url = await git(repo.path, ['remote', 'get-url', 'origin']).catch(() => undefined)
       const why = url === undefined ? 'There is no origin remote' : await forgeProblem(url, repo.forge)
@@ -380,11 +381,11 @@ export const codeTools: ToolDef[] = [
       const base = CODE_ENGINE_LABELS[(i.engine as keyof typeof CODE_ENGINE_LABELS) ?? 'claude-code'] ?? 'Claude Code'
       const named = x ? engineFor({ engine: i.engine as CodeEngineId | undefined })?.describe?.(x.ctx, typeof i.model === 'string' ? i.model : undefined) : undefined // the configured agent and the command that will run, not just "Other agent"
       const label = `${named ? `${named.name} (runs: ${named.runs})` : base}${typeof i.profileName === 'string' && i.profileName ? ` on the ${i.profileName} account` : ''}`
-      return `Start ${label} in ${i.scratch === true ? 'a scratch folder, no project' : String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? (typeof i.model === 'string' && i.model ? i.model : label))}` : ''}${shipSentence(i)}${i.permissionMode === BYPASS ? BYPASS_CARD : ''}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`
+      return `Start ${label} in ${i.scratch === true ? 'a scratch folder, no project' : String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? (typeof i.model === 'string' && i.model ? i.model : label))}` : ''}${i.inCheckout === true ? ` It works in your own checkout of ${String(i.repo ?? 'the repo')}, not a separate copy; its edits cannot be undone from Tabs.` : ''}${shipSentence(i)}${i.permissionMode === BYPASS ? BYPASS_CARD : ''}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`
     },
     detail: (i) => { const { shipPreview: _p, action, ...rest } = i; return action === 'start' ? `${shipSentence(i).trim()}\n\n${JSON.stringify(rest, null, 2)}`.trim() : String(i.prompt ?? '') },
-    approved(i) { if (i.action === 'start') { startApproved.add(startKey(i)); if (startApproved.size > 50) startApproved.delete(startApproved.values().next().value!) } },
-    async run(i, c) {
+    approved(i, c) { if (i.action === 'start') { startApproved.add(startKey(c.t.agent.id, i)); if (startApproved.size > 50) startApproved.delete(startApproved.values().next().value!) } },
+    async run(i, c) { try {
       const act = actionOf(i)
       if (act === 'join') {
         const r = pickSession(c.ctx, c.t.agent.id, opt(i.session), { pool: joinable(c.ctx, c.t.agent.id) })
@@ -455,11 +456,13 @@ export const codeTools: ToolDef[] = [
       const repo = approved ?? ('repo' in r ? r.repo : undefined)!
       const wt = opt(i.worktree) ?? (!resume && isServerMachine(c.ctx, repo.machineId) ? 'new' : undefined) // another computer's session works in the folder itself
       noClash(c, startCwd(repo.path, wt, resume), resume)
-      const authorised = startApproved.delete(startKey(i)) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
+      const key = startKey(c.t.agent.id, i)
+      const authorised = startApproved.has(key) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
       const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again in a few minutes, do not give up on the task; this cannot be overridden from here.`
       if (bypass) auditMode(c.ctx, s, BYPASS, c.t.agent.id, 'start')
       return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}${bypass ? ' in bypass-permissions mode (no approval cards)' : ''}${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}${s.profile ? ` (${s.profile.name} account)` : ''}. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends, fails, is stopped by the owner or waits on the owner, they are notified directly with measured facts and you are woken to tell them in plain words: do not poll. Use code_status only when the owner asks.`
+      } finally { if (i.action === 'start') startApproved.delete(startKey(c.t.agent.id, i)) } // an early return (an Allow card, a clash, an account problem) must not leave the approval behind for a later start
     },
   },
   {
