@@ -94,6 +94,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.open-links-in', 'Open links in', 'general', { key: 'openLinksIn', kw: ['chat links', 'terminal links', 'system browser', 'in-app tab', 'default browser', 'link target'] }),
   e('general.default-browser', 'Default web browser', 'general', { scope: 'mac', kw: ['make default', 'http', 'https', 'links from other apps', 'html files'] }),
   e('general.browser-zoom', 'Default page zoom', 'general', { key: 'browserZoom', kw: ['zoom', 'magnify', 'page size', 'text size', 'percent', 'browser', '125%', '150%'] }),
+  e('general.browser-recording-fps', 'Screen recording frame rate', 'general', { key: 'browserRecordingFps', kw: ['record', 'recording', 'video', 'mp4', 'webm', 'fps', 'screen', 'browser'] }),
+  e('general.browser-recording-overlays', 'Show keys and clicks in recordings', 'general', { key: 'browserRecordingOverlays', kw: ['record', 'recording', 'video', 'overlay', 'keys', 'mouse', 'clicks', 'password', 'browser'] }),
   // Voice
   e('voice.transcribe-with', 'Transcribe with', 'voice', { scope: 'mac', kw: ['dictation', 'speech', 'whisper', 'openai', 'engine', 'local', 'microphone', 'mic'] }),
   e('voice.language', 'Language', 'voice', { key: 'voiceLanguage', kw: ['dictation', 'speech', 'auto', 'detect', 'english', 'multilingual', 'translate'] }),
