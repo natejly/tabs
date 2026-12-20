@@ -27,6 +27,8 @@ import { clearHelp, useHelpLine } from './lib/helpme'
 import { RailEdge, RailSheet } from './components/RailResizer'
 import { initRail, toggleRail, useRailHidden } from './lib/railHidden'
 import { useForwardedKeys } from './lib/forwardedKeys'
+import { useMenuState } from './lib/menuState'
+import { installTextReplace } from './lib/textReplace'
 import { Icon } from './components/icons'
 import { unreadTitle, useCodeUnread } from './lib/codeUnread'
 import { BotWebHost } from './components/BotWebHost'
@@ -76,6 +78,8 @@ function Shell() {
   const { view, selected, selectedCrew, editor, setEditor, offline, authExpired, navigate } = useApp()
   const railOff = useRailHidden()
   useForwardedKeys()
+  useMenuState()
+  useEffect(() => installTextReplace(() => window.desktop?.textReplacements?.() ?? Promise.resolve([])), [])
   useEffect(() => { if (POP_APP) document.documentElement.setAttribute('data-rail-hidden', '') }, []) // no sidebar in a chat, session or tab window
   const color = botColorOf(selected ?? undefined)
   const botVars = useMemo(() => botStyle(color), [color])
