@@ -206,6 +206,8 @@ function sendingOne<T>(id: string, f: (id: string) => Promise<T>): Promise<T> {
 
 export type BrowserBackend = 'auto' | 'app' | 'cloud'
 export interface BotBackendInfo { backend: BrowserBackend | null; effective: BrowserBackend; global: BrowserBackend; running: 'app' | 'cloud' | null; appConnected: boolean }
+export interface OpenVsxHit { ext: string; name: string; description: string; version: string; downloads: number; rating: number; ratings: number; updated: string; url: string; icon?: string }
+export interface EnvThemeInfo { id: string; name: string; base: 'light' | 'dark'; image?: string; error?: string }
 export const api = {
   // agents
   agents: async () => list<Agent>(await req('GET', '/api/agents'), 'agents'),
@@ -648,6 +650,18 @@ export const api = {
     const conn = await getConnection()
     const res = await fetch(`${conn.url}/api/agents/${agentId}/display/screenshot`, { headers: { authorization: `Bearer ${conn.token}` } })
     if (!res.ok) throw new ApiError(res.status, 'No screenshot right now')
+    return URL.createObjectURL(await res.blob())
+  },
+  // themes: Open VSX search and install, and the server's themes folder
+  openVsxSearch: (q: string, sort: string, offset = 0) => req<{ total: number; offset: number; items: OpenVsxHit[] }>('GET', `/api/themes/openvsx/search?q=${encodeURIComponent(q)}&sort=${sort}&offset=${offset}`),
+  openVsxInstall: (ext: string) => req<{ version: string; ids: string[]; skipped: string[] }>('POST', '/api/themes/openvsx/install', { ext }),
+  envThemes: () => req<{ current: { id: string; setAt: number } | null; themes: EnvThemeInfo[] }>('GET', '/api/themes/environment'),
+  envThemeAdd: (id: string, follow: boolean, pick: boolean) => req<{ ids: string[] }>('POST', `/api/themes/environment/${encodeURIComponent(id)}/add`, { follow, pick }),
+  /** A published theme's background image as an object URL (revoke it when done). */
+  envThemeBackground: async (id: string): Promise<string> => {
+    const conn = await getConnection()
+    const res = await fetch(`${conn.url}/api/themes/environment/${encodeURIComponent(id)}/background`, { headers: { authorization: `Bearer ${conn.token}` } })
+    if (!res.ok) throw new ApiError(res.status, 'No background image')
     return URL.createObjectURL(await res.blob())
   },
   // missions

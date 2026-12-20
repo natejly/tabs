@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { CliError, connect, sinceOf } from './client.js'
 import { install, uninstall } from './install.js'
-import { localChecks, parseVars } from './misc.js'
+import { localChecks } from './misc.js'
 import { pick } from './project.js'
 import { serverLaunch, tailscaleIp } from './serve.js'
 import { splitGlobal } from './main.js'
@@ -36,12 +36,10 @@ test('a project is found by id, label or folder; ambiguity and misses say what e
   assert.throws(() => pick(repos, 'nope'), /Known: App, app, Docs/)
 })
 
-test('since accepts durations and dates; theme files accept CSS lines or JSON', () => {
+test('since accepts durations and dates', () => {
   assert.equal(sinceOf('2h', 10_000_000), 10_000_000 - 7_200_000)
   assert.equal(sinceOf('2026-12-01'), Date.parse('2026-12-01'))
   assert.equal(sinceOf('soon'), undefined)
-  assert.deepEqual(parseVars(':root { --accent: #336699; --radius: 8px }'), { '--accent': '#336699', '--radius': '8px' })
-  assert.deepEqual(parseVars('{"accent":"red","--b":"1"}'), { '--accent': 'red', '--b': '1' })
 })
 
 test('the owner token goes only to a server that owns the same data root', async () => {
