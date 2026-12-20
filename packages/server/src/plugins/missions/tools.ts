@@ -15,14 +15,16 @@ const stepItem = {
     effects: { type: 'array', items: { type: 'string', enum: MISSION_STEP_EFFECTS }, description: 'send, spend or delete when the step does any of them; [] otherwise' },
     returns: { type: 'array', items: { type: 'string' }, description: 'Typed values later steps need, as "name:type" with type string, number or boolean, e.g. "pr_count:number"; [] for none' },
     workspace: S('Absolute directory the step works in; "" for none'),
-    mode: { type: 'string', enum: MISSION_STEP_MODES, description: '"read_only" when the step only reads; "ask" otherwise' },
+    mode: { type: 'string', enum: MISSION_STEP_MODES, description: '"read_only" when the step only reads; "ask" otherwise. "auto_accept_edits" (needs a workspace) and "full_access" are only requests: the owner gets a card and decides' },
+    environment: S('Name of a linked computer (Your computers) to run the step on; "" for this one'),
+    issue: S('An issue address whose title and body the step should work from (shown to it as untrusted text); "" for none'),
     waitForPr: S('A GitHub pull request URL: the step then needs no Bot and waits on that pull request; "" for a normal step'),
     waitUntil: { type: 'string', enum: ['merged', 'checks'], description: 'With waitForPr: "merged" is done when it merges, "checks" when its checks pass or fail; "merged" otherwise' },
     baseRef: S('With a workspace that is a git repository: the branch the step\'s own new worktree starts from; "" to work in the directory itself'),
     model: S('Model for this step only, e.g. a cheaper one for reading; "" for the Bot\'s own'),
     timeoutMinutes: { type: 'number', description: 'Minutes the step may run before it fails, 1 to 1440; 0 for no limit' },
   },
-  required: ['title', 'brief', 'assignee', 'dependsOn', 'expect', 'effects', 'returns', 'workspace', 'mode', 'waitForPr', 'waitUntil', 'baseRef', 'model', 'timeoutMinutes'],
+  required: ['title', 'brief', 'assignee', 'dependsOn', 'expect', 'effects', 'returns', 'workspace', 'mode', 'environment', 'issue', 'waitForPr', 'waitUntil', 'baseRef', 'model', 'timeoutMinutes'],
 }
 
 const lead = (kinds: string[]) => (ctx: Parameters<NonNullable<ToolDef['when']>>[0], _agent: unknown, session?: string): boolean => {

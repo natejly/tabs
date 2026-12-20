@@ -11,6 +11,7 @@ import { pick } from './project.js'
 import { serverLaunch, tailscaleIp } from './serve.js'
 import { splitGlobal } from './main.js'
 import { answerJson } from './thread.js'
+import { logLine, runLine, waitText, workflow } from './workflow.js'
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'tabs-cli-'))
 
@@ -75,4 +76,44 @@ test('tailscale ip: a missing binary and a non-tailnet answer give instructions'
   assert.throws(() => tailscaleIp(() => { throw Object.assign(new Error('x'), { code: 'ENOENT' }) }), /not installed/)
   assert.throws(() => tailscaleIp(() => '192.168.1.5\n'), /no 100/)
   assert.equal(tailscaleIp(() => '100.99.2.50\n'), '100.99.2.50')
+})
+
+/** The workflow commands against a stand-in server: they send the owner token like every other tabs command, use the same routes the app uses, and read commands only read. */
+test('tabs workflow list, show, answer, cancel and logs call the /api/workflows routes with the owner token', async () => {
+  const { createServer } = await import('node:http')
+  const seen: { method: string; url: string; auth: string | undefined; body: string }[] = []
+  const run = { id: 'abcdef1234567890abcdef12', workflow: 'ship', version: '2', status: 'waiting', title: 'Ship it', tags: [], startedAt: 1_700_000_000_000, updatedAt: 1, waiting: { kind: 'ask', name: 'ok?', text: 'Merge now?', options: ['yes', 'no'] } }
+  const srv = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', (c) => chunks.push(c as Buffer))
+    req.on('end', () => {
+      seen.push({ method: req.method ?? '', url: req.url ?? '', auth: req.headers.authorization, body: Buffer.concat(chunks).toString() })
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify(req.url?.startsWith('/api/workflows/runs/') && req.method === 'GET' ? { ...run, journal: [{ id: 'j1', runId: run.id, name: 'ok?', kind: 'ask', state: 'ok', value: 'yes', at: 1_700_000_001_000, data: { reason: 'green' } }] } : req.url?.startsWith('/api/workflows/runs') && req.method === 'GET' ? [run] : run))
+    })
+  })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  const url = `http://127.0.0.1:${(srv.address() as import('node:net').AddressInfo).port}`
+  const conn = async () => ({ url, token: 'owner-token', dataRoot: '/x' })
+  try {
+    assert.equal(await workflow(['list'], {}, conn), 0)
+    assert.equal(await workflow(['show', 'abcdef12'], {}, conn), 2) // waiting on a question: exit 2, like thread --wait
+    assert.equal(await workflow(['answer', 'abcdef12', 'yes', '--reason', 'green'], {}, conn), 0)
+    assert.equal(await workflow(['cancel', 'abcdef12'], {}, conn), 0)
+    assert.equal(await workflow(['logs', 'abcdef12'], {}, conn), 0)
+  } finally { srv.close() }
+  assert.ok(seen.every((r) => r.auth === 'Bearer owner-token'))
+  const post = seen.find((r) => r.url.endsWith('/answer'))!
+  assert.equal(post.url, `/api/workflows/runs/${run.id}/answer`)
+  assert.deepEqual(JSON.parse(post.body), { name: 'ok?', choice: 'yes', reason: 'green' })
+  assert.ok(seen.some((r) => r.method === 'POST' && r.url === `/api/workflows/runs/${run.id}/cancel`))
+  assert.ok(seen.filter((r) => r.method === 'GET').length >= 4)
+  await assert.rejects(workflow(['answer', 'abcdef12'], {}, conn), (e: Error) => e instanceof CliError && /Give the answer/.test(e.message))
+})
+
+test('a run line says what it waits on, and a journal line carries the answer reason', () => {
+  assert.match(waitText({ status: 'waiting', waiting: { kind: 'ask', name: 'a', text: 'Go?', options: ['y', 'n'] } }), /asks: Go\? \[y \| n\]/)
+  assert.match(waitText({ status: 'failed', error: 'boom' }), /boom/)
+  assert.match(runLine({ id: 'abcdef1234', workflow: 'w', version: '1', status: 'done', tags: [], startedAt: 1, updatedAt: 1 }), /^abcdef12  done/)
+  assert.match(logLine({ id: 'x', runId: 'r', name: 'n', kind: 'ask', state: 'ok', value: 'yes', at: 1, data: { reason: 'why' } }), /\(reason: why\)/)
 })
