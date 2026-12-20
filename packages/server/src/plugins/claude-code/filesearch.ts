@@ -1,13 +1,64 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { HttpError } from '../../util.js'
+import { execFile } from 'node:child_process'
 import { allFiles } from './attach.js'
+import { MAX_INDEX } from './searchindex.js'
 
 export interface SearchOpts { matchCase?: boolean; word?: boolean; regex?: boolean }
 export interface SearchHit { path: string; line: number; text: string; ranges: [number, number][] }
 export interface SearchResult { hits: SearchHit[]; files: number; truncated: boolean }
 
 const MAX_HITS = 500, PER_FILE = 100, MAX_BYTES = 1_000_000, BUDGET_MS = 4000, LINE = 300
+
+export interface FileMatch { path: string; ranges: [number, number][] }
+
+/** Lower case with accents dropped, one output unit per input unit so match positions line up with the original path. */
+const fold = (s: string): string => {
+  if (/^[\x00-\x7f]*$/.test(s)) return s.toLowerCase()
+  let o = ''
+  for (const ch of s) { const f = ch.normalize('NFD').charAt(0).toLowerCase(); o += f.length === ch.length ? f : ch }
+  return o
+}
+const merge = (r: [number, number][]): [number, number][] => {
+  const out: [number, number][] = []
+  for (const [a, b] of [...r].sort((x, y) => x[0] - y[0])) { const l = out[out.length - 1]; if (l && a <= l[1]) l[1] = Math.max(l[1], b); else out.push([a, b]) }
+  return out
+}
+
+/**
+ * Go to file's match: every word of `q` somewhere in the path (a basename hit ranks first), else the letters of `q` in order (a fuzzy match, tighter spans first).
+ * Case and accents never matter. `tier` orders the results; `ranges` mark the matched characters.
+ */
+export function fuzzyMatch(file: string, q: string): (FileMatch & { tier: number; span: number }) | null {
+  const f = fold(file), base = f.lastIndexOf('/') + 1
+  const words = fold(q).split(/\s+/).filter(Boolean)
+  if (!words.length) return { path: file, ranges: [], tier: 1, span: 0 }
+  const sub: [number, number][] = []
+  let inBase = true
+  for (const w of words) {
+    let i = f.indexOf(w, base)
+    if (i < 0) { inBase = false; i = f.indexOf(w) }
+    if (i < 0) { sub.length = 0; break }
+    sub.push([i, i + w.length])
+  }
+  if (sub.length === words.length) return { path: file, ranges: merge(sub), tier: inBase ? 0 : 1, span: 0 }
+  const letters = words.join('')
+  for (const from of base ? [base, 0] : [0]) {
+    const at: number[] = []
+    let j = from
+    for (const c of letters) { j = f.indexOf(c, j); if (j < 0) break; at.push(j++) }
+    if (at.length === letters.length) return { path: file, ranges: merge(at.map((i) => [i, i + 1] as [number, number])), tier: 2, span: at[at.length - 1]! - at[0]! }
+  }
+  return null
+}
+
+/** The picker's list: matches in order with the ranges to highlight. */
+export function rankMatches(files: string[], q: string, limit = 200): FileMatch[] {
+  const hits: NonNullable<ReturnType<typeof fuzzyMatch>>[] = []
+  for (const f of files) { const m = fuzzyMatch(f, q); if (m) hits.push(m) }
+  return hits.sort((a, b) => a.tier - b.tier || a.span - b.span || a.path.length - b.path.length || a.path.localeCompare(b.path)).slice(0, limit).map(({ path: p, ranges }) => ({ path: p, ranges }))
+}
 
 /** The query as a global RegExp, or a 400 that says why it is not one. */
 export function queryRegex(q: string, o: SearchOpts): RegExp {
@@ -30,13 +81,31 @@ export function searchText(rel: string, text: string, re: RegExp, left = PER_FIL
   return out
 }
 
+let rgMissing = false
+/**
+ * Files that contain the plain-text query, from ripgrep, so the regex pass reads only those. Null when ripgrep cannot narrow it (not installed, regex mode, non-ASCII text, an error).
+ * Never follows links, ignores no config, and only ever narrows: the worktree list still decides what may be searched.
+ */
+function rgFiles(cwd: string, q: string, o: SearchOpts): Promise<Set<string> | null> {
+  if (rgMissing || o.regex || /[^\x20-\x7e]/.test(q)) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    execFile('rg', ['--no-config', '--no-messages', '--files-with-matches', '--null', '--fixed-strings', '--no-ignore', '--hidden', '--max-filesize', '1M', o.matchCase ? '--case-sensitive' : '--ignore-case', '-e', q, '.'], { cwd, timeout: 3000, maxBuffer: 16 * 1024 * 1024, env: { PATH: process.env.PATH ?? '' } }, (err, out) => {
+      if (err) { const c = (err as { code?: unknown }).code; if (c === 'ENOENT') rgMissing = true; resolve(c === 1 ? new Set() : null); return }
+      resolve(new Set(String(out).split('\0').filter(Boolean).map((f) => path.normalize(f))))
+    })
+  })
+}
+
 /**
  * Content search over the worktree's tracked and new files (never ignored, never secrets: the same list the @file picker uses). Plain files only, no links, 1 MB and text only.
- * ponytail: reads files in-process (no ripgrep, no watched index, no .ignore file); a time budget of 4 s bounds it. Add an rg path and an index if big repos feel slow.
+ * The file list is the watched index (25,000 entries, .gitignore and .ignore honoured); ripgrep narrows plain-text queries to the files that contain them, then the same regex pass finds the lines.
+ * A time budget of 4 s bounds the pass.
  */
 export async function searchContents(cwd: string, q: string, o: SearchOpts): Promise<SearchResult> {
   const re = queryRegex(q, o)
-  const { files } = await allFiles(cwd, true)
+  const all = (await allFiles(cwd)).files.slice(0, MAX_INDEX)
+  const near = await rgFiles(cwd, q, o)
+  const files = near ? all.filter((f) => near.has(path.normalize(f))) : all
   const hits: SearchHit[] = []
   const end = Date.now() + BUDGET_MS
   let truncated = false, matched = 0

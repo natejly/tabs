@@ -1,9 +1,9 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { OwnerCounts, OwnerProfile, OwnerWant } from '@boathouse/protocol'
+import type { BrowserSourceId, OwnerCounts, OwnerProfile, OwnerSource, OwnerWant } from '@boathouse/protocol'
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Icon } from '../../components/icons'
 import { Banner, Modal, Button, Checkbox } from '../../ui'
-import { DEFAULT_WANT, doneLine, KEYCHAIN_NOTE, profileOption, stepsOf, STAYS_LOCAL, tiles, WANTS } from './ownerLib'
+import { COOKIES_ONLY, DEFAULT_WANT, doneLine, profileOption, sourceNote, stepsOf, STAYS_LOCAL, tiles, WANTS } from './ownerLib'
 import './chromeimport.css'
 
 /**
@@ -12,6 +12,8 @@ import './chromeimport.css'
  */
 export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline = false }: { onClose(): void; onImported?(c: OwnerCounts): void; onOpenFavorites?(): void; /** First-run step: the same body in the page instead of a Modal. Skip and Continue both call `onClose`. */ inline?: boolean }) {
   const api = window.desktop.chromeOwner
+  const [sources, setSources] = useState<OwnerSource[]>([])
+  const [source, setSource] = useState<BrowserSourceId>('chrome')
   const [profiles, setProfiles] = useState<OwnerProfile[]>([])
   const [profile, setProfile] = useState('Default')
   const [want, setWant] = useState<OwnerWant>({ ...DEFAULT_WANT })
@@ -21,20 +23,30 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
   const [err, setErr] = useState('')
   useEffect(() => {
     if (!api) return
-    void api.profiles().then((p) => { setProfiles(p); if (p[0] && !p.some((x) => x.dir === 'Default')) setProfile(p[0].dir) }).catch(() => {})
+    void api.sources().then((l) => { setSources(l); if (l.length && !l.some((x) => x.id === 'chrome')) setSource(l[0]!.id) }).catch(() => {})
     return api.onProgress(setAt)
   }, [api])
+  useEffect(() => {
+    if (!api) return
+    let dead = false
+    void api.profiles(source).then((p) => { if (dead) return; setProfiles(p); setProfile(p.some((x) => x.dir === 'Default') ? 'Default' : p[0]?.dir ?? 'Default') }).catch(() => {})
+    return () => { dead = true }
+  }, [api, source])
   if (!api) return null
-  const steps = stepsOf(want)
+  const cur = sources.find((x) => x.id === source)
+  const name = cur?.name ?? 'Chrome'
+  const cookiesOnly = !!cur && cur.engine !== 'chromium'
+  const eff: OwnerWant = cookiesOnly ? { ...want, ...COOKIES_ONLY } : want // Firefox, Zen and Safari bring cookies only
+  const steps = stepsOf(eff)
   const go = async () => {
     setPhase('run'); setErr(''); setAt(steps[0]?.key ?? null)
-    const r = await api.run(profile, want).catch((e) => ({ ok: false as const, error: String(e?.message ?? e) }))
+    const r = await api.run(profile, eff, source).catch((e) => ({ ok: false as const, error: String(e?.message ?? e) }))
     if (!r.ok) { setErr(r.error); setPhase('pick'); return }
-    setRes({ counts: r.counts, skipped: r.skipped, want: { ...want } })
+    setRes({ counts: r.counts, skipped: r.skipped, want: { ...eff } })
     setPhase('done'); onImported?.(r.counts)
   }
-  const title = phase === 'run' ? 'Importing from Chrome' : phase === 'done' ? 'Imported from Chrome' : inline ? 'Bring your browser' : 'Bring your Chrome into Tabs'
-  const sub = phase === 'run' ? 'This takes a few seconds.' : phase === 'done' ? (inline ? 'You are signed in where you were in Chrome.' : 'Tabs is ready to use as your browser.') : inline ? 'Optional. Import from Chrome so you stay signed in. Tabs is your browser too.' : 'Pick a profile and what to bring over.'
+  const title = phase === 'run' ? `Importing from ${name}` : phase === 'done' ? `Imported from ${name}` : inline ? 'Bring your browser' : `Bring your ${name} into Tabs`
+  const sub = phase === 'run' ? 'This takes a few seconds.' : phase === 'done' ? (inline ? `You are signed in where you were in ${name}.` : 'Tabs is ready to use as your browser.') : inline ? 'Optional. Import from your browser so you stay signed in. Tabs is your browser too.' : 'Pick a profile and what to bring over.'
   const now = Math.max(0, steps.findIndex((s) => s.key === at))
   const body = (
       <div className="cis">
@@ -42,19 +54,26 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
         {err && <Banner kind="error" onDismiss={() => setErr('')}>{err}</Banner>}
         {phase === 'pick' && (
           <>
-            <label className="cis-field">Chrome profile
-              <select aria-label="Chrome profile" value={profile} onChange={(e) => setProfile(e.target.value)}>
+            {sources.length > 1 && (
+              <label className="cis-field">Browser
+                <select aria-label="Browser" value={source} onChange={(e) => setSource(e.target.value as BrowserSourceId)}>
+                  {sources.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="cis-field">{name} profile
+              <select aria-label={`${name} profile`} value={profile} onChange={(e) => setProfile(e.target.value)}>
                 {profiles.map((p) => <option key={p.dir} value={p.dir}>{profileOption(p)}</option>)}
                 {!profiles.length && <option value="Default">Default</option>}
               </select>
             </label>
             <div className="cis-wants">
-              {WANTS.map((w) => (
+              {WANTS.filter((w) => !cookiesOnly || w.key === 'cookies').map((w) => (
                 <Checkbox key={w.key} className="cis-want" checked={want[w.key]} onChange={(v) => setWant({ ...want, [w.key]: v })} label={<><span><strong>{w.title}</strong><span className="cis-s">{w.sub}</span></span></>} />
               ))}
             </div>
             <p className="cis-note">{STAYS_LOCAL}</p>
-            <p className="cis-note">{KEYCHAIN_NOTE}</p>
+            <p className="cis-note">{sourceNote(cur ?? { id: 'chrome', name: 'Chrome', engine: 'chromium' })}</p>
             <div className="cis-act"><Button type="button" onClick={onClose} size="sm">{inline ? 'Skip for now' : 'Cancel'}</Button><Button type="button" disabled={!steps.length} onClick={() => void go()} variant="primary" size="sm">Import</Button></div>
           </>
         )}
@@ -72,7 +91,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
             <div className="cis-tiles">{tiles(res.counts, res.want).map((t) => <div key={t.l}><strong>{t.n}</strong><span>{t.l}</span></div>)}</div>
             <p className="cis-line" role="status">{doneLine(res.counts, res.want)}</p>
             {res.skipped > 0 && <p className="cis-note">{res.skipped.toLocaleString('en-US')} cookies could not be read.</p>}
-            <p className="cis-note">Remove it any time in {SETTINGS_PATHS.browser}. Your Chrome profile is not touched.</p>
+            <p className="cis-note">Remove it any time in {SETTINGS_PATHS.browser}. Your {name} profile is not touched.</p>
             <div className="cis-act">
               <button type="button" className={inline ? 'btn sm primary' : 'btn sm'} onClick={onClose}>{inline ? 'Continue' : 'Done'}</button>
               {!inline && res.want.bookmarks && <Button type="button" onClick={() => { onOpenFavorites?.(); onClose() }} variant="primary" size="sm">Open my favorites</Button>}

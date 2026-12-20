@@ -1,0 +1,65 @@
+import { DEFAULT_SNAPSHOT_SETTINGS, type SnapShotSettings } from '@boathouse/protocol'
+import { useCallback, useEffect, useState } from 'react'
+import { errText } from '../api'
+import { Button, Select, Switch } from '../ui'
+import { SettingRow } from './settingRow'
+import { ShortcutField } from './ShortcutField'
+
+const SOUNDS = [{ value: 'off', label: 'Off' }, { value: 'pop', label: 'Soft pop' }, { value: 'shutter', label: 'Camera shutter' }]
+
+/** Settings > Keybindings > SnapShots: capture the frontmost window of another app into the draft. Device-local (main keeps it in settings.json), off by default. */
+export function SnapShotRows() {
+  const api = window.desktop?.snapShot
+  const [s, setS] = useState<SnapShotSettings | null>(null)
+  const [perms, setPerms] = useState<{ screen: boolean; accessibility: boolean } | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const refresh = useCallback(() => { void api?.permissions().then(setPerms).catch(() => {}) }, [api])
+  useEffect(() => { void api?.getSettings().then(setS).catch(() => {}); refresh() }, [api, refresh])
+  useEffect(() => { window.addEventListener('focus', refresh); return () => window.removeEventListener('focus', refresh) }, [refresh])
+  if (!api || !s) return null
+  const save = async (patch: Partial<SnapShotSettings>) => {
+    setErr(null)
+    const r = await api.setSettings(patch).catch((e) => ({ ok: false as const, error: errText(e), settings: s }))
+    setS(r.settings)
+    if (!r.ok) setErr(r.error)
+  }
+  const mac = /Mac/i.test(navigator.platform)
+  return (
+    <>
+      <SettingRow setting="shortcuts.snapshot" label="SnapShots" desc="A shortcut captures the frontmost window of another app and puts it in the open draft. Off until you turn it on.">
+        {() => <Switch checked={s.enabled} label="SnapShots" onChange={(v) => void save({ enabled: v })} />}
+      </SettingRow>
+      {s.enabled && (
+        <>
+          <SettingRow setting="shortcuts.snapshot-key" label="SnapShots shortcut" desc="A key with at least one modifier. Esc while recording resets it.">
+            {(id) => <ShortcutField id={id} ariaLabel="SnapShots shortcut" value={s.shortcut} defaultValue={DEFAULT_SNAPSHOT_SETTINGS.shortcut} onChange={(a) => void save({ shortcut: a })} />}
+          </SettingRow>
+          <SettingRow setting="shortcuts.snapshot-text" label="Include app text" desc="Also attaches the window's text and controls as a file, read through Accessibility. Apps that expose nothing attach the image only.">
+            {() => <Switch checked={s.includeText} label="Include app text" onChange={(v) => void save({ includeText: v })} />}
+          </SettingRow>
+          <SettingRow setting="shortcuts.snapshot-sound" label="SnapShot sound">
+            {(id) => <Select id={id} label="SnapShot sound" value={s.sound} options={SOUNDS} onChange={(v) => void save({ sound: v as SnapShotSettings['sound'] })} />}
+          </SettingRow>
+          <SettingRow setting="shortcuts.snapshot-flash" label="Screen flash" desc="A brief white flash over the captured window.">
+            {() => <Switch checked={s.flash} label="Screen flash" onChange={(v) => void save({ flash: v })} />}
+          </SettingRow>
+          <SettingRow setting="shortcuts.snapshot-animation" label="Fly into the composer" desc="The capture shrinks toward the draft. Skipped when the system asks for reduced motion.">
+            {() => <Switch checked={s.animation} label="Fly into the composer" onChange={(v) => void save({ animation: v })} />}
+          </SettingRow>
+          {mac && perms && (
+            <SettingRow setting="shortcuts.snapshot-perms" label="SnapShot permissions" desc={`Screen Recording: ${perms.screen ? 'allowed' : 'not allowed'}. Accessibility (for app text): ${perms.accessibility ? 'allowed' : 'not allowed'}. A small helper opens beside System Settings to guide you.`}>
+              {() => (
+                <>
+                  {!perms.screen && <Button type="button" onClick={() => void window.desktop.openPrivacyPane('screen')}>Allow Screen Recording</Button>}
+                  {!perms.accessibility && <Button type="button" onClick={() => void window.desktop.openPrivacyPane('accessibility')}>Allow Accessibility</Button>}
+                  <Button type="button" variant="ghost" onClick={() => void api.capture().then((r) => { if (!r.ok) setErr(r.error) })}>Try it now</Button>
+                </>
+              )}
+            </SettingRow>
+          )}
+        </>
+      )}
+      {err && <div className="error-text" role="alert">{err}</div>}
+    </>
+  )
+}
