@@ -5,6 +5,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
 import { useChatPrefs } from '../lib/chatPrefs'
+import { effortStepKey, stepLevel } from '../lib/composerMode'
 import { Button, Popover, Tip } from '../ui'
 import { Icon } from './icons'
 import { ProviderLogo } from './ProviderLogo'
@@ -183,6 +184,21 @@ export function ComposerModel({ agentId }: { agentId: string }) {
       const inThisChat = !!t && !!t.closest && (el.closest('.composer')?.contains(t) || t === document.body || !t.closest('input, textarea, [contenteditable="true"], .composer'))
       if (!inThisChat) return // another composer, or another text field, owns the key
       e.preventDefault(); toggleRef.current()
+    }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [])
+  const stepRef = useRef<(d: -1 | 1) => void>(() => {})
+  stepRef.current = (d) => { if (hasEffort && !dead) pickEffort(stepLevel(LEVELS.map((l) => l.id), effort, d)) }
+  useEffect(() => { // Ctrl+Shift+, / . in this chat's composer, with the same yielding rules as the picker key above
+    const h = (e: KeyboardEvent) => {
+      const d = effortStepKey(e)
+      if (!d || e.defaultPrevented || e.isComposing) return
+      const el = root.current
+      if (!el || !el.getClientRects().length || document.querySelector('[role="dialog"]:not(.mp-card), [role="menu"], [aria-modal="true"]')) return
+      const t = e.target as HTMLElement | null
+      if (!t || !(el.closest('.composer')?.contains(t) || t === document.body)) return
+      e.preventDefault(); stepRef.current(d)
     }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)

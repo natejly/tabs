@@ -3,7 +3,7 @@ import { MoreSec } from '../pages/common'
 import { PluginSettings } from './PluginSurfaces'
 
 /** Registry ids that live inside the collapsed section (search opens it before it scrolls to one). */
-const INSIDE = /^models\.(coding-engine|codex|cursor|acp-agents|engine-accounts|accounts\.)/
+const INSIDE = /^models\.(coding-engine|coding-models|codex|cursor|acp-agents|engine-accounts|accounts\.)/
 let reveal = false
 export const revealCodingAgents = (id: string): void => { if (INSIDE.test(id)) { reveal = true; window.dispatchEvent(new Event('coding-agents-reveal')) } }
 

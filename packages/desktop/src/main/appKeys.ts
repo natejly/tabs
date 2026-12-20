@@ -1,5 +1,23 @@
-import { app, ipcMain, type WebContents } from 'electron'
+import { app, ipcMain, Menu, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { APP_CHORDS, setActiveChords } from '../shared/appChords'
+import { remapAccelerators, toAccelerator, type MenuTpl } from './menuLogic'
+import { menuTpl } from './menuTpl'
 import { forwardsKey } from './webGuard'
+
+let baseMenu: MenuTpl[] | null = null
+/** The renderer's effective chords (id -> chord, shared/keybindings.ts effective()): what a page forwards, and the keys the menu shows. */
+function applyChords(eff: Record<string, string>): void {
+  setActiveChords(Object.values(eff))
+  const map: Record<string, string | null> = {}
+  for (const [id, def] of Object.entries(APP_CHORDS)) {
+    const to = id in eff ? toAccelerator(eff[id]!) : null
+    if (to !== toAccelerator(def)) map[toAccelerator(def)] = to
+  }
+  const live = Menu.getApplicationMenu()
+  if (!live || (!baseMenu && !Object.keys(map).length)) return
+  baseMenu ??= live.items.map(menuTpl) as MenuTpl[]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(remapAccelerators(baseMenu, map) as MenuItemConstructorOptions[]))
+}
 
 /**
  * Keys typed inside an <iframe> of an app window (canvas, html preview, file viewer) never reach the app's keydown listeners, and every such frame is sandboxed, so nothing in the
@@ -7,6 +25,11 @@ import { forwardsKey } from './webGuard'
  * here and sent back as `web:key`, which the renderer replays (lib/forwardedKeys.ts). Same list and same replay as web pages (main/web.ts).
  */
 export function installAppKeys(): void {
+  ipcMain.on('desktop:chords', (_e, eff: unknown) => {
+    if (!eff || typeof eff !== 'object' || Object.keys(eff).length > 300) return
+    const ok = Object.entries(eff).every(([id, k]) => /^[a-z][a-z0-9:]{0,40}$/.test(id) && typeof k === 'string' && /^[A-Za-z0-9+\[\]\\,.\/;'`=-]{1,40}$/.test(k))
+    if (ok) applyChords(eff as Record<string, string>)
+  })
   const inFrame = new WeakSet<WebContents>()
   ipcMain.on('desktop:frameFocus', (e, on) => { if (on === true) inFrame.add(e.sender); else inFrame.delete(e.sender) })
   app.on('web-contents-created', (_e, wc) => {

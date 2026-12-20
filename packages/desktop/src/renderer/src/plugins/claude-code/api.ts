@@ -94,21 +94,22 @@ export const codeApi = {
   },
   term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `${B}/sessions/${id}/term?after=${after}`),
   /** The task's changes against its base, per file with a capped patch. 409 with a plain reason when the folder is gone. */
-  diff: (id: string, o: { scope?: 'worktree'; base?: string; ws?: boolean; ctx?: number } = {}) => {
+  diff: (id: string, o: { scope?: 'worktree'; base?: string; ws?: boolean; ctx?: number; file?: string } = {}) => {
     const q = new URLSearchParams()
     if (o.scope) q.set('scope', o.scope)
     if (o.base) q.set('base', o.base)
     if (o.ws) q.set('w', '1')
     if (o.ctx !== undefined) q.set('u', String(o.ctx))
+    if (o.file) q.set('file', o.file)
     return req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff${q.size ? `?${q}` : ''}`)
   },
   /** Branches (local and remote) the Diff view can compare against. */
   refs: (id: string) => req<{ refs: string[] }>('GET', `${B}/sessions/${id}/refs`),
   /** Diff v2 (owner only). The recorded turns of a session worktree; 409 when it is not one Boathouse made. */
   checkpoints: (id: string) => req<{ turns: { turn: number; at: number }[]; latest: number | null; redo: { at: number; turn: number } | null; /** Why the list is empty for good (no worktree of its own). */ none?: string }>('GET', `${B}/sessions/${id}/checkpoints`),
-  turnDiff: (id: string, turn: number) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/turn/${turn}`),
+  turnDiff: (id: string, turn: number, file?: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/turn/${turn}${file ? `?file=${encodeURIComponent(file)}` : ''}`),
   commits: (id: string) => req<{ commits: { sha: string; at: string; subject: string }[] }>('GET', `${B}/sessions/${id}/commits`),
-  commitDiff: (id: string, sha: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/commit/${sha}`),
+  commitDiff: (id: string, sha: string, file?: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/commit/${sha}${file ? `?file=${encodeURIComponent(file)}` : ''}`),
   /** Dry run of Undo (or Redo): exactly which files would change. Writes nothing. */
   undoPlan: (id: string, kind: 'undo' | 'redo', turn?: number) => req<UndoPlan>('GET', `${B}/sessions/${id}/undo-plan?kind=${kind}${turn ? `&turn=${turn}` : ''}`),
   /** Put back what `turn` changed (only that turn's files). Refuses whole when anything changed since. */
@@ -122,6 +123,7 @@ export const codeApi = {
   sessions: () => req<CodeSession[]>('GET', `${B}/sessions`),
   /** Full-text search over Boathouse sessions (owner only). */
   search: (q: string) => req<CodeSearchHit[]>('GET', `${B}/search?q=${encodeURIComponent(q)}`),
+  unread: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/unread`, { on }),
   pin: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/pin`, { on }),
   /** Owner only: rename (one line, 1 to 200 characters). */
   rename: (id: string, title: string) => req<CodeRenameRes>('PATCH', `${B}/sessions/${encodeURIComponent(id)}`, { title }),
