@@ -24,7 +24,8 @@ import { runScreenshots } from './screenshot'
 import { logsDir } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { installWorkspace } from './workspaceMain'
-import { lifecycle } from './state'
+import { lifecycle, state } from './state'
+import { confirmQuit } from './windowLifecycle'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
 import { startUpdater } from './updater'
@@ -288,7 +289,15 @@ if (!e2e && !app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => { /* tray keeps the app alive; only Quit quits */ })
   let quitTimer: NodeJS.Timeout | undefined
-  app.on('before-quit', () => {
+  let quitConfirmed = false
+  let signalQuit = false
+  app.on('before-quit', (e) => {
+    // Running Bots: ask before quitting (not on a signal, an update restart or e2e, which must not hang on a dialog).
+    if (!quitConfirmed && !signalQuit && !e2e && state.runs.size > 0) {
+      e.preventDefault()
+      void confirmQuit(mainWindow, state.runs.size).then((ok) => { if (!ok) return void (lifecycle.isQuitting = false); quitConfirmed = true; app.quit() })
+      return
+    }
     lifecycle.isQuitting = true
     // If something cancels the quit, will-quit never fires: undo the flag so the window hides to tray again.
     clearTimeout(quitTimer)
@@ -296,7 +305,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     quitTimer.unref()
   })
   // Electron skips before-quit/will-quit on a signal; route SIGTERM/SIGINT through a normal quit so children are stopped.
-  for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => quitOnSignal({ quit: () => app.quit(), exit: (c) => app.exit(c) })(sig))
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => { signalQuit = true; quitOnSignal({ quit: () => app.quit(), exit: (c) => app.exit(c) })(sig) })
   app.on('will-quit', () => {
     clearTimeout(quitTimer)
     desktopPlugins.release()
