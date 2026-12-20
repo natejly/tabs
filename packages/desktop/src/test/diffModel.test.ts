@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildTree, isTestFile, matchLines, parsePatch, patchHash, toSplit } from '../renderer/src/plugins/claude-code/diffModel'
+import { buildTree, firstChangedLine, isTestFile, matchLines, parsePatch, patchHash, toSplit } from '../renderer/src/plugins/claude-code/diffModel'
 
 const patch = 'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,4 +1,5 @@\n keep\n-old1\n-old2\n+new1\n+new2\n+new3\n tail\n\\ No newline at end of file\n'
 
@@ -46,4 +46,9 @@ test('a commit sha is read from a bare id or a forge commit URL, nothing else', 
   assert.equal(shaOfUrl('https://gitlab.com/a/b/-/commit/abcdef1?x=1'), 'abcdef1')
   assert.equal(shaOfUrl('https://example.com/commit/xyz'), undefined)
   assert.ok(SHA.test('abcdef1') && !SHA.test('abcdef') && !SHA.test('ABCDEF1'))
+})
+
+test('open in editor starts at the first added line', () => {
+  assert.deepEqual(firstChangedLine(parsePatch(patch).lines), { line: 2 })
+  assert.equal(firstChangedLine(parsePatch('diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,2 +1,1 @@\n-x\n y\n').lines), undefined)
 })

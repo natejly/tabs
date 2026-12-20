@@ -16,7 +16,7 @@ export function phaseOf(s: Pick<CodeSession, 'phase' | 'state' | 'live' | 'files
 }
 
 /** Claude Code and Codex enforce Ask first; Cursor's print mode and Grok's headless mode have no approval hook, so the agent decides. Mirrors the server's `enforcesAsk` capability. */
-export const enforcesAsk = (s: Pick<CodeSession, 'engine'>): boolean => s.engine !== 'cursor-cli' && s.engine !== 'grok'
+export const enforcesAsk = (s: Pick<CodeSession, 'engine'>): boolean => s.engine !== 'cursor-cli' && s.engine !== 'grok' && s.engine !== 'acp'
 
 /** A session is needs-you when it waits on an approval, a question or a post-restart resume. */
 export const needsYou = (s: Pick<CodeSession, 'waiting' | 'state'>): boolean => s.state === 'waiting' && !!s.waiting
@@ -147,8 +147,9 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
           plans.set(e.id, row); rows.push(row)
           break
         }
-        if (e.name === 'TodoWrite') { // the checklist above the composer shows it 
+        if (e.name === 'TodoWrite') { // the checklist above the composer shows it; ACP's first one per turn is also its plan
           const todos = todosFrom(e.input)
+          if (o.engine === 'acp' && !e.agent && !shown && todos.length) { shown = true; rows.push({ kind: 'plan', seq: e.seq, id: e.id, text: todos.map((t) => `- [${t.status === 'completed' ? 'x' : ' '}] ${t.content}`).join('\n'), status: 'shown' }) }
           break
         }
         const input = e.name === 'Agent' || e.name === 'Task' ? salvage(e.input) : e.input

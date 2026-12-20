@@ -124,7 +124,7 @@ export function groupNotes(notes: DeskNote[]): { agentId: string; sessionId?: st
 export function validCodeNote(v: unknown): CodeNote | null {
   const n = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
   if (typeof n.sessionId !== 'string' || !n.sessionId || typeof n.agentId !== 'string' || !n.agentId || typeof n.text !== 'string' || !(CODE_NOTE_KINDS as readonly unknown[]).includes(n.kind)) return null
-  return { sessionId: n.sessionId, agentId: n.agentId, kind: n.kind as CodeNote['kind'], ...(typeof n.ask === 'string' ? { ask: n.ask as CodeNote['ask'] } : {}), ...(typeof n.approvalId === 'string' && n.approvalId.length <= 200 ? { approvalId: n.approvalId } : {}), title: typeof n.title === 'string' ? n.title : '', text: clip(redact(n.text.replace(/\s+/g, ' ').trim()), 140) }
+  return { sessionId: n.sessionId, agentId: n.agentId, kind: n.kind as CodeNote['kind'], ...(typeof n.ask === 'string' ? { ask: n.ask as CodeNote['ask'] } : {}), ...(typeof n.approvalId === 'string' && n.approvalId.length <= 200 ? { approvalId: n.approvalId } : {}), ...(n.how === 'banner' || n.how === 'sound' || n.how === 'both' ? { how: n.how } : {}), ...(n.toast === true ? { toast: true } : {}), title: typeof n.title === 'string' ? n.title : '', text: clip(redact(n.text.replace(/\s+/g, ' ').trim()), 140) }
 }
 /** A coding note becomes a system banner only when the owner is away and Settings › Notifications (`budget.ntfy`) has not switched banners off. */
 export const codeBanner = (enabled: boolean | undefined, how: 'native' | 'none'): boolean => enabled !== false && how === 'native'
@@ -141,8 +141,8 @@ export function shouldNotify(o: { enabled?: boolean; approval: boolean; focused:
   return !o.focused || !o.visible || o.visibleChat !== o.agentId
 }
 
-/** Dock badge text: pending approval count, empty when none or stopped. */
-export const badgeLabel = (pending: number, halted: boolean): string => (pending > 0 && !halted ? String(pending) : '')
+/** Dock badge text: pending approval count, else the unread coding sessions; empty when none or stopped. */
+export const badgeLabel = (pending: number, halted: boolean, unread = 0): string => (halted ? '' : pending > 0 ? String(pending) : unread > 0 ? String(unread) : '')
 
 /** Ids out of a `GET /api/approvals` body; null when the shape is wrong (keep the old set). */
 export function parseApprovals(body: unknown): string[] | null {
