@@ -225,6 +225,7 @@ export const api = {
   botidAppend: (agentId: string, text: string) => req<Agent>('POST', '/api/botid/append', { agentId, text }),
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
+  threadTags: (id: string, sid: string, tags: string[]) => req<import('@boathouse/protocol').ThreadInfo>('POST', `/api/agents/${id}/threads/${encodeURIComponent(sid)}/tags`, { tags }),
   threads: (id: string) => req<import('@boathouse/protocol').ThreadInfo[]>('GET', `/api/agents/${id}/threads`),
   context: (id: string) => req<ContextResponse>('GET', `/api/agents/${id}/context`),
   systemPrompt: (id: string) => req<SystemPromptResponse>('GET', `/api/agents/${id}/context/system`),
