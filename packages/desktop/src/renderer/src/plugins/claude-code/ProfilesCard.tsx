@@ -1,9 +1,11 @@
-import { CODE_ENGINE_LABELS, PROFILE_ENGINES, PROFILE_NAME_MAX, type EngineProfile, type ProfileEngine, type ProfileLogin, type ProfilesRes, type ProfileStatus } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, LAUNCH_ENGINES, PROFILE_BADGE_MAX, PROFILE_COLORS, PROFILE_ENGINES, PROFILE_NAME_MAX, isProfileEngine, profileInitials, type EngineProfile, type ProfileEngine, type ProfileLogin, type ProfilesRes, type ProfileStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, errText } from '../../api'
 import { useApp } from '../../context'
 import { ExtLink } from '../../components/ExtLink'
-import { askConfirm, Button, Skeleton } from '../../ui'
+import { askConfirm, Button, Select, Skeleton } from '../../ui'
+import { AccountBadge } from './AccountBadge'
+import { LaunchEditor } from './LaunchEditor'
 import { profilesApi } from './api'
 
 const NOTE: Record<ProfileEngine, string> = {
@@ -60,6 +62,9 @@ function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; r
   const [editing, setEditing] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [showHint, setShowHint] = useState(false)
+  const [more, setMore] = useState(false)
+  const [badgeText, setBadgeText] = useState(p.badge ?? '')
+  const style = async (o: { color?: string; badge?: string }) => { try { await profilesApi.style(p.id, o); setErr(null); reload() } catch (e) { setErr(errText(e)) } }
   const alive = useRef(true)
   useEffect(() => () => void (alive.current = false), [])
   const check = useCallback(async () => {
@@ -77,7 +82,7 @@ function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; r
   return (
     <li className="stack gap-2" aria-label={`${CODE_ENGINE_LABELS[engine]} account ${p.name}`}>
       <div className="row gap">
-        {editing === null ? <strong className="grow">{p.name}</strong> : (
+        {editing === null ? <><AccountBadge p={p} /><strong className="grow">{p.name}</strong></> : (
           <form className="row gap grow" onSubmit={(e) => { e.preventDefault(); void rename() }}>
             <input type="text" aria-label="Account name" maxLength={PROFILE_NAME_MAX} value={editing} onChange={(e) => setEditing(e.target.value)} autoFocus />
             <Button type="submit" size="sm">Save</Button><Button size="sm" onClick={() => { setEditing(null); setErr(null) }}>Cancel</Button>
@@ -87,12 +92,20 @@ function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; r
         <span className={`badge ${b.cls}`.trim()} title={devMode ? st?.hint : undefined}>{b.text}</span>
         <Button size="sm" disabled={busy} onClick={() => void check()}>Check</Button>
         {needsHint && !(devMode || showHint) && <Button size="sm" onClick={() => setShowHint(true)}>Set up</Button>}
+        <Button size="sm" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Hide environment' : 'Environment'}</Button>
         {!p.default && editing === null && <><Button size="sm" onClick={() => setEditing(p.name)}>Rename</Button><Button size="sm" onClick={() => void remove()}>Remove</Button></>}
       </div>
       {needsHint && (devMode || showHint
         ? <p className="hint" role="alert">{st!.hint}</p>
         : <p className="hint">{st!.state === 'not_installed' ? 'This engine is not set up on this computer yet.' : 'Something is wrong with this account.'}</p>)}
       {!p.default && st?.state !== 'signed_in' && st?.state !== 'not_installed' && <SignIn engine={engine} p={p} onDone={() => void check()} />}
+      {more && !p.default && (
+        <div className="row gap" role="group" aria-label={`Look of ${p.name}`}>
+          <Select label="Colour" value={p.color ?? ''} options={[{ value: '', label: 'No colour' }, ...PROFILE_COLORS.map((c) => ({ value: c, label: c[0]!.toUpperCase() + c.slice(1) }))]} onChange={(c) => void style({ color: c })} />
+          <input type="text" aria-label="Badge" placeholder={profileInitials(p.name)} maxLength={PROFILE_BADGE_MAX} value={badgeText} onChange={(e) => setBadgeText(e.target.value)} onBlur={() => { if (badgeText !== (p.badge ?? '')) void style({ badge: badgeText }) }} style={{ width: 64 }} />
+        </div>
+      )}
+      {more && isProfileEngine(engine) && <LaunchEditor engine={engine} profile={p.id} />}
       {err && <p className="error-text" role="alert">{err}</p>}
     </li>
   )
@@ -138,6 +151,12 @@ export function ProfilesCard() {
       <p className="hint">Keep a work and a personal login for the same coding engine. Pick the account when you start a session, or tell a Bot ("use my work Claude"). Tabs never reads a login: each CLI keeps its own in its own folder. OpenCode and other agents have no accounts.</p>
       {!all && !note && <Skeleton lines={2} />}
       {all && PROFILE_ENGINES.map((e) => <Group key={e} engine={e} list={all[e]} reload={reload} />)}
+      {all && LAUNCH_ENGINES.filter((e) => !isProfileEngine(e)).map((e) => (
+        <section key={e} className="stack gap-3" style={{ borderTop: '1px solid var(--border, rgba(128,128,128,.28))', paddingTop: 14 }} role="group" aria-label={`${CODE_ENGINE_LABELS[e]} environment`} data-setting={`models.launch.${e}`}>
+          <h4>{CODE_ENGINE_LABELS[e]}</h4>
+          <LaunchEditor engine={e} profile="default" />
+        </section>
+      ))}
       {note && <div className="error-text" role="alert">{note}</div>}
     </div>
   )
