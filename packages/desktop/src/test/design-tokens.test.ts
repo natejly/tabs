@@ -236,7 +236,7 @@ test('plan dock: radius 12 hairline, frosted, 28px rows of 13px text, 16px icons
 
 // Liquid Glass (ui/glass.css, liquid-*.css): gated on html.glass, a fixed blur budget, and the token set (docs/ui/REFERENCE.md, Materials).
 const strip2 = (f: string) => readFileSync(new URL(`../renderer/src/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-const glassFiles = ['ui/glass.css', 'liquid-sidebar.css', 'liquid-chat.css', 'liquid-overlay.css'].map((name) => ({ name, css: strip2(name) }))
+const glassFiles = ['ui/glass.css', 'liquid-sidebar.css', 'liquid-chat.css', 'liquid-overlay.css', 'liquid-tabs.css'].map((name) => ({ name, css: strip2(name) }))
 const rules = (c: string): { sel: string; body: string }[] => [...c.matchAll(/(?:^|(?<=[}{;]))\s*([^{}@;]+?)\s*\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }))
 
 test('glass is gated: every rule in the glass files starts with html.glass, no -pop/-menu classes', () => {
