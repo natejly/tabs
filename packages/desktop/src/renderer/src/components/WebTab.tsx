@@ -23,7 +23,9 @@ import { forgetOrigin, rememberOrigin, setDriven } from '../lib/drivenTabs'
 import { useHandedTabs } from '../lib/handedTabs'
 import { useOwnerDriving } from '../lib/ownerDriving'
 import { takeBack } from '../lib/handOff'
-import { Button, ContextMenu, Tip } from '../ui'
+import { showToast } from '../lib/toast'
+import { Button, Combobox, ContextMenu, Tip } from '../ui'
+import { DEVICES, clampSize, rotate, type Appearance, type DeviceSize } from '../../../shared/devices'
 import { useLinkBubble } from '../lib/linkBubble'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
 import { HTML_PARTITION, addressOfSource, codeContext, filePathOf, parsePageUrl } from '../../../shared/htmlPage'
@@ -171,7 +173,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const closePop = useCallback(() => setPop(false), [])
   // A page asked for camera, microphone, location, notifications or the clipboard (main/sitePermsMain.ts). Allow/Block is remembered for the site; closing this, leaving the page or waiting 60 s denies once.
   const [perm, setPerm] = useState<{ reqId: string; origin: string; kinds: SitePermKind[] } | null>(null)
-  const answerPerm = useCallback((allow: boolean | null) => { if (!perm) return; setPerm(null); void window.desktop.web?.permissionAnswer(perm.reqId, allow).catch(() => {}) }, [perm])
+  const answerPerm = useCallback((allow: boolean | 'once' | null) => { if (!perm) return; setPerm(null); void window.desktop.web?.permissionAnswer(perm.reqId, allow).catch(() => {}) }, [perm])
   const dismissPerm = useCallback(() => answerPerm(null), [answerPerm])
   // Clickjacking guard (as Chrome): the buttons ignore input for the first half second, so a click aimed at the page cannot land on Allow.
   const [armed, setArmed] = useState(false)
@@ -468,6 +470,17 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }), [focused, url]) // eslint-disable-line react-hooks/exhaustive-deps
   // The toolbar is the top rail's one row: this page publishes its address, state and actions for it (lib/webBar.ts).
   const act = useRef<WebBar['act'] | null>(null)
+  // Device toolbar (CSS size only) and the per-tab colour scheme; the Bot's resize and appearance actions use the same ideas on its own tabs.
+  const [deviceBar, setDeviceBar] = useState(false)
+  const [device, setDevice] = useState<DeviceSize | null>(null)
+  const [appearance, setAppearanceState] = useState<Appearance>('system')
+  const drag = (e: React.PointerEvent) => {
+    if (!device) return
+    const from = { x: e.clientX, y: e.clientY, ...device }
+    const move = (m: PointerEvent) => setDevice(clampSize(from.w + m.clientX - from.x, from.h + m.clientY - from.y))
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
   act.current = {
     back: () => { try { wv.current?.goBack() } catch { /* not ready */ } }, forward: () => { try { wv.current?.goForward() } catch { /* not ready */ } },
     reload: () => wv.current?.reload(), stop: () => wv.current?.stop(),
@@ -488,13 +501,23 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     fill: (id) => { const l = saved.find((x) => x.id === id); if (l) void fillLogin(l) },
     stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
     ask: () => void askBot(), hand: openHand,
+    toggleDevice: () => setDeviceBar((o) => { if (o) setDevice(null); return !o }),
+    capture: () => {
+      const g = guestId()
+      void (g === null ? Promise.resolve(null) : window.desktop.web!.capture(g)).then((f) => {
+        if (!f) return toast('Could not capture this page')
+        showToast('Screenshot saved', { ms: 8000, action: { label: 'Reveal', run: () => void window.desktop.revealPath(f).catch(() => {}) } })
+        void navigator.clipboard?.writeText(f).catch(() => {}) // the path, ready to paste
+      })
+    },
+    setAppearance: (m) => { const g = guestId(); if (g !== null) void window.desktop.web!.appearance(g, m).then((ok) => { if (ok) setAppearanceState(m); else toast('Could not change the page appearance') }) },
   }
   const proxy = useMemo<WebBar['act']>(() => ({
     back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
     copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), viewSource: () => act.current!.viewSource(), importLogins: () => act.current!.importLogins(),
-    fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), hand: () => act.current!.hand(),
+    fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), toggleDevice: () => act.current!.toggleDevice(), capture: () => act.current!.capture(), setAppearance: (m) => act.current!.setAppearance(m), hand: () => act.current!.hand(),
   }), [])
-  const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource])
+  const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, appearance, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, appearance])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
   const toggleMute = useCallback(() => { try { const m = !wv.current!.isAudioMuted(); wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
   useEffect(() => { setTabLive(tab.id, { loading, audible, muted, crashed, mute: toggleMute }) }, [tab.id, loading, audible, muted, crashed, toggleMute])
@@ -523,6 +546,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           <span className="web-perm-t"><Icon name="lock" size={14} /> {permOrigin(perm.origin)} wants to {wantsText(perm.kinds)}. <span className="hint">Remembered for this site; change it in {SETTINGS_PATHS.browser}.</span></span>
           <span className="web-perm-act">
             <button type="button" className="btn sm primary" disabled={!armed} onClick={() => answerPerm(true)}>Allow</button>
+            <Button size="sm" disabled={!armed} onClick={() => answerPerm('once')}>Allow this time</Button>
             <button type="button" className="btn sm" disabled={!armed} onClick={() => answerPerm(false)}>Block</button>
             <button type="button" className="btn sm ghost icon" aria-label="Not now" onClick={dismissPerm}><Icon name="x" size={12} /></button>
           </span>
@@ -558,8 +582,18 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         </div>
       )}
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
-      <div className="web-stage">
-        {(!fsrc || fileUrl) && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
+      {deviceBar && !fsrc && (
+        <div className="web-device" role="toolbar" aria-label="Device toolbar">
+          <Combobox label="Device" value={device ? (DEVICES.find((d) => d.w === device.w && d.h === device.h || d.h === device.w && d.w === device.h)?.name ?? 'Custom') : 'Fill'} options={['Fill', 'Custom', ...DEVICES.map((d) => d.name)]}
+            onChange={(v) => { const d = DEVICES.find((x) => x.name === v); setDevice(d ? { w: d.w, h: d.h } : v === 'Custom' ? { w: 600, h: 800 } : null) }} />
+          <span className="hint">{device ? `${device.w} × ${device.h}` : 'Fills the tab'}</span>
+          <Button size="sm" variant="ghost" disabled={!device} onClick={() => device && setDevice(rotate(device))}>Rotate</Button>
+          <Button size="sm" variant="ghost" onClick={() => act.current?.toggleDevice()}>Close</Button>
+        </div>
+      )}
+      <div className={device && deviceBar ? 'web-stage web-stage-device' : 'web-stage'}>
+        {(!fsrc || fileUrl) && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view', ...(device && deviceBar ? { style: { width: device.w, height: device.h } } : {}) })}
+        {device && deviceBar && <div className="web-device-grip" role="separator" aria-label="Resize the page" style={{ left: `calc(50% + ${device.w / 2 - 12}px)`, top: device.h - 12 }} onPointerDown={drag} />}
         {bubble && <div className={`web-bubble${dodge ? ' right' : ''}`} role="status" onMouseEnter={() => setDodge((d) => !d)}>{bubble}</div>}
         {source !== null && <pre className="viewer-source web-source" aria-label="Source" tabIndex={0}>{source}</pre>}
         {picking && gid !== null && <PickOverlay guestId={gid} onPick={(e) => void picked(e)} onCancel={stopPick} />}

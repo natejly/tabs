@@ -196,6 +196,10 @@ At most 3 CSS blur layers on screen (native vibrancy does not count), none anima
 
 Flat, no blur: sidebar, sidebar search, rows, round buttons, header capsule, composer capsule, omnibox, web toolbar, toasts (92% fill), quick entry (native vibrancy window), the plan dock. `design-tokens.test.ts` fails on a fourth blur surface.
 
+### Chat (Liquid Glass on)
+
+The chat header is a `.g-bar` floating 3px from the top; the composer floats as `[.g-round +] [.g-capsule field] [.g-round trailing]` 10px from the left, right and bottom (model, effort and context become pills above it while it is focused or has text). The transcript scrolls under both, with a `.g-edge` strip at each end. Owner messages are `--glass-accent` bubbles (radius `--gr-bubble`, `--glass-on-accent` text); Bot replies stay unbubbled on the solid panel. Styles live in `liquid-chat.css`; `ComposerShell` renders the extra `cshell-lead`, `cshell-field`, `cshell-trail` and `cshell-meta` wrappers only while the option is on.
+
 ### Fallbacks
 
 - Reduce Transparency (live, main re-syncs vibrancy): solid fills, no blur, no sheen, rim kept; the slider is ignored.
