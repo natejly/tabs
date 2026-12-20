@@ -53,7 +53,6 @@ import { useEnterIds } from '../lib/useEnterIds'
 import { useGlass } from '../lib/glass'
 import { mainPreview, setThreads, threadsLoaded, threadsOf, useThreadsTick } from '../lib/threads'
 import { railTime } from '../lib/railTime'
-import { t } from '../../../shared/i18n'
 
 const FOOT: { view: View; label: string; icon: 'library' | 'gear' }[] = [
   { view: 'library', get label() { return t('Library') }, icon: 'library' },
