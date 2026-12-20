@@ -282,16 +282,13 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab, onCloseMany }: { tab?
         </>}
         {mode && bots.some((b) => b.id !== tab.botId) && entry({ label: 'Send to…', run: () => setSub('send') })}
         {tab.kind === 'web' && !isFileRef(tab.ref) && webUrlOf(tab.ref) && !isPinned(tab.ref) && entry({ label: 'Pin to sidebar', run: () => { onClose(); if (!pinTab(tab)) toast('Could not pin this page') } })}
-<<<<<<< HEAD
         {tab.preview && entry({ label: 'Keep open', run: () => { onClose(); stageDispatch({ t: 'pin', id: tab.id }) } })}
-=======
         {tab.kind === 'web' && <>
           {entry({ label: 'Reload', run: () => { onClose(); emit('web-reload', { id: tab.id, hard: false }) } })}
           {entry({ label: 'Hard reload', run: () => { onClose(); emit('web-reload', { id: tab.id, hard: true }) } })}
           {webUrlOf(tab.ref) && !isFileRef(tab.ref) && entry({ label: 'Duplicate', run: () => { onClose(); openWebTab(tab.botId, webUrlOf(tab.ref)!, { from: tab.id }) } })}
           <div className="bs-menu-sep" role="separator" />
         </>}
->>>>>>> origin/build
         {entry({ label: 'Close tab', run: () => { onClose(); onCloseTab() } })}
         {entry({ label: 'Close other tabs', run: () => { onClose(); onCloseMany('others') } })}
         {entry({ label: 'Close tabs to the right', run: () => { onClose(); onCloseMany('right') } })}
