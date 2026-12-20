@@ -1,12 +1,13 @@
 import './plan.css'
 import type { CodeQuestionCard } from '@boathouse/protocol'
-import { useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { errText } from '../../../api'
 import { Banner, Button, Checkbox, RadioGroup } from '../../../ui'
 import { buildAnswers } from '../../core/widgets'
 import { usePoll } from '../../coding/hooks'
 import { tabApi } from './api'
 import { visible } from './clean'
+import { PlainMarkdown } from './PlainMarkdown'
 
 /** What the engine asks its owner (a Claude question, a Codex question, a post-restart resume card): options and a free-text box per question; the answer goes back to the engine. */
 export function QuestionCard({ sessionId, entryId, onDone }: { sessionId: string; entryId: string; onDone(): void }) {
@@ -20,27 +21,44 @@ function Form({ sessionId, q, onDone }: { sessionId: string; q: CodeQuestionCard
   const [others, setOthers] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [step, setStep] = useState(0)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const last = q.questions.length - 1
+  const x = q.questions[Math.min(step, last)]!
   const answers = buildAnswers(q.questions, picks, others)
+  const here = (picks[x.id]?.length ?? 0) > 0 || (others[x.id] ?? '').trim() !== ''
   const send = async (body: { answers?: string; dismiss?: boolean }) => {
     setBusy(true); setErr(null)
     try { await tabApi.answerQuestion(sessionId, { entryId: q.entryId, ...body }); onDone() } catch (e) { setErr(errText(e)); setBusy(false) }
   }
+  const pick = (id: string) => {
+    if (x.multi) return setPicks((p) => ({ ...p, [x.id]: (p[x.id] ?? []).includes(id) ? (p[x.id] ?? []).filter((i) => i !== id) : [...(p[x.id] ?? []), id] }))
+    setPicks((p) => ({ ...p, [x.id]: [id] }))
+    if (step < last) { clearTimeout(timer.current); timer.current = setTimeout(() => setStep((n) => Math.min(n + 1, last)), 200) } // a single choice moves on by itself
+  }
+  const onKey = (e: KeyboardEvent) => { // 1-9 pick the nth option unless a text box has the key
+    if (e.target instanceof HTMLInputElement && e.target.type === 'text' || e.metaKey || e.ctrlKey || e.altKey) return
+    const o = /^[1-9]$/.test(e.key) ? x.options[Number(e.key) - 1] : undefined
+    if (o) { e.preventDefault(); pick(o.id) }
+  }
   return (
-    <section className="ct-question ct-askroot" data-testid="ct-question" aria-label="Question from the agent" tabIndex={-1}>
-      <header className="ct-plan-head"><strong className="truncate">{visible(q.title)}</strong></header>
-      {q.questions.map((x) => (
-        <div key={x.id} className="ct-q">
-          {x.header && <span className="ct-q-head">{visible(x.header)}</span>}
-          <strong className="ct-q-text">{visible(x.question)}</strong>
-          {x.multi
-            ? x.options.map((o) => <Checkbox key={o.id} label={visible(o.label)} checked={(picks[x.id] ?? []).includes(o.id)} onChange={(on) => setPicks((p) => ({ ...p, [x.id]: on ? [...(p[x.id] ?? []), o.id] : (p[x.id] ?? []).filter((i) => i !== o.id) }))} />)
-            : <RadioGroup label={visible(x.question)} value={picks[x.id]?.[0] ?? ''} options={x.options.map((o) => ({ value: o.id, label: visible(o.label) }))} onChange={(v) => setPicks((p) => ({ ...p, [x.id]: [v] }))} />}
-          <input className="ct-plan-reason" aria-label={`Other answer for ${x.question}`} placeholder="Other…" maxLength={500} value={others[x.id] ?? ''} onChange={(e) => setOthers((p) => ({ ...p, [x.id]: e.target.value }))} />
-        </div>
-      ))}
+    <section className="ct-question ct-askroot" data-testid="ct-question" aria-label="Question from the agent" tabIndex={-1} onKeyDown={onKey}>
+      <header className="ct-plan-head"><strong className="truncate">{visible(q.title)}</strong>{last > 0 && <span className="ct-q-head">{step + 1} of {last + 1}</span>}</header>
+      <div key={x.id} className="ct-q">
+        {x.header && <span className="ct-q-head">{visible(x.header)}</span>}
+        <div className="ct-q-text"><PlainMarkdown text={visible(x.question)} /></div>
+        {x.multi
+          ? x.options.map((o, n) => <Checkbox key={o.id} label={`${n < 9 ? `${n + 1}. ` : ''}${visible(o.label)}`} checked={(picks[x.id] ?? []).includes(o.id)} onChange={() => pick(o.id)} />)
+          : <RadioGroup label={visible(x.question)} value={picks[x.id]?.[0] ?? ''} options={x.options.map((o, n) => ({ value: o.id, label: `${n < 9 ? `${n + 1}. ` : ''}${visible(o.label)}` }))} onChange={pick} />}
+        <input className="ct-plan-reason" aria-label={`Other answer for ${x.question}`} placeholder="Other…" maxLength={500} value={others[x.id] ?? ''} onChange={(e) => setOthers((p) => ({ ...p, [x.id]: e.target.value }))} />
+      </div>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="ct-plan-actions">
-        <Button size="sm" variant="primary" disabled={busy || !answers || answers.length > 4000} onClick={() => answers && void send({ answers })}>{q.decided ? 'Override' : 'Send answer'}</Button>
+        {step > 0 && <Button size="sm" variant="ghost" disabled={busy} onClick={() => { clearTimeout(timer.current); setStep(step - 1) }}>Previous</Button>}
+        {step < last
+          ? <Button size="sm" variant="primary" disabled={busy || !here} onClick={() => setStep(step + 1)}>Next</Button>
+          : <Button size="sm" variant="primary" disabled={busy || !answers || answers.length > 4000} onClick={() => answers && void send({ answers })}>{q.decided ? 'Override' : 'Send answer'}</Button>}
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => void send({ dismiss: true })}>{q.decided ? 'Keep' : 'Dismiss'}</Button>
       </div>
     </section>
