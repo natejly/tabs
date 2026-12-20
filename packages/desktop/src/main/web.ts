@@ -27,6 +27,7 @@ import { confirmExternal, installLeavePrompt } from './pageDialogs'
 import { offerBotDownload } from './botDownloads'
 import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
+import { isPromptableExternally } from './external'
 import { ICON_PROBE_JS, manifestIcons, rankIcons, type IconCandidate } from '../shared/siteIcon'
 
 /**
@@ -94,7 +95,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
     installPopupHandling(wc, { bot: isBotSession(wc.session), file, external: (u) => confirmExternal(wc, u) }) // window.open, target=_blank and popups: main/popups.ts
     const nav = (e: { preventDefault(): void }, url: string) => {
-      if (!file) { if (!isWebNav(url)) { e.preventDefault(); if (/^(mailto|tel):/i.test(url) && !isBotSession(wc.session)) confirmExternal(wc, url) } return }
+      if (!file) { if (!isWebNav(url)) { e.preventDefault(); if (isPromptableExternally(url) && !isBotSession(wc.session)) confirmExternal(wc, url) } return }
       const here = parsePageUrl(wc.getURL())?.token, to = parsePageUrl(url)?.token
       if (here && to === here) return // another page of the same file folder
       e.preventDefault() // never to another file page or to a data folder; a web address opens as a Browser tab
