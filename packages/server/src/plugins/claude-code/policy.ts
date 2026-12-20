@@ -794,6 +794,7 @@ export function classify(i: PolicyInput): R {
     case 'mcp__boathouse__delegate_task': case 'mcp__boathouse__task_send': case 'mcp__boathouse__task_cancel': return G(`${i.toolName} starts or steers a helper session the owner sees: the session's own mode decides`) // never early-allowed (prompts.ask): Ask cards it, Skip waives it, as for any MCP tool
     case 'mcp__boathouse__send_to_owner': return A('shows the owner a file from the session folder; the tool checks the path and type')
     case 'mcp__boathouse__rename_session': return A('renames this session only; the tool validates the title and refuses a recent owner name')
+    case 'mcp__boathouse__request_secret': return A('asks the owner for a secret in a private card; the owner types it, nothing runs without them')
     default: return G(`${i.toolName} is not a known tool`)
   }
 }
