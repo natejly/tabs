@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { beginTurn, diffTurn, endTurn } from './checkpoint.js'
+import { og } from './routes.git.js'
 import { diffCommit, diffFiles, diffRange, git, HARDEN, hardenPairs, noExec, resetOwnerConfig, safeEnv } from './git.js'
 
 const sh = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } })
@@ -133,4 +134,26 @@ test('sec-9-05: an untracked .env is neither in the snapshot nor in the turn dif
   // and the secret is not in the repo's object store: no object under refs/boathouse holds it
   const refs = sh(dir, 'for-each-ref', '--format=%(objectname)', 'refs/boathouse').split('\n').filter(Boolean)
   for (const r of refs) { const t = sh(dir, 'cat-file', '-t', r).trim(); if (t === 'commit') assert.ok(!sh(dir, 'ls-tree', '-r', '--name-only', r).split('\n').includes('.env')) }
+})
+
+test('og (the Git tab\'s own runner) fetches with the plain upload-pack, not the repo\'s', async () => {
+  const { dir, ran } = evilRepo()
+  await og(dir, ['fetch', 'origin', 'main']).catch(() => {})
+  assert.ok(!ran('uploadpack'), 'uploadpack ran')
+})
+
+test('filter drivers a repo names never run for reset, worktree add, diff or og reads', async () => {
+  const dir = tmp('bh-hg-flt-'), marks = tmp('bh-hg-fm-')
+  const script = (n: string) => { const f = path.join(marks, `${n}.sh`); fs.writeFileSync(f, `#!/bin/sh\ntouch "${marks}/${n}.ran"\ncat\n`, { mode: 0o755 }); return f }
+  sh(dir, 'init', '-q', '-b', 'main')
+  fs.writeFileSync(path.join(dir, '.gitattributes'), 'a.txt filter=evil\n'); fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n')
+  sh(dir, 'add', '-A'); sh(dir, 'commit', '-q', '-m', 'init')
+  for (const k of ['smudge', 'clean', 'process']) sh(dir, 'config', `filter.evil.${k}`, script(k))
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'two\n')
+  const ran = () => ['smudge', 'clean', 'process'].filter((n) => fs.existsSync(path.join(marks, `${n}.ran`)))
+  await git(dir, ['diff', 'HEAD', '--', 'a.txt'])
+  await og(dir, ['diff', 'HEAD']).catch(() => {})
+  await git(dir, ['reset', '-q', '--hard'])
+  await git(dir, ['worktree', 'add', '-b', 'wt', path.join(tmp('bh-hg-wt-'), 'w'), 'HEAD'])
+  assert.deepEqual(ran(), [])
 })

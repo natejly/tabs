@@ -456,7 +456,7 @@ t('git env: every allowlisted git call runs with the credential-free environment
     assert.equal(c.env?.GIT_CONFIG_COUNT, String(ours.length)); assert.equal(c.env?.GIT_EXTERNAL_DIFF, undefined)
     assert.equal(c.env?.ANTHROPIC_API_KEY, undefined)
   }
-  assert.ok(calls[1]!.env?.GIT_ATTR_SOURCE && calls[2]!.env?.GIT_ATTR_SOURCE && !calls[0]!.env?.GIT_ATTR_SOURCE) // snapshots read no .gitattributes; a plain status keeps them
+  assert.ok(calls.every((c) => c.env?.GIT_ATTR_SOURCE)) // no call reads .gitattributes (filters in .git/config)
 })
 
 t('policy: the owner\'s credential folders under home win over "inside the worktree": a session whose folder is HOME still asks for .codex/auth.json', hold, async (x) => {

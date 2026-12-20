@@ -6,7 +6,8 @@ import type { Detected } from '../../uploads/detect.js'
 import { describeOriginal, quoted } from './describe.js'
 import { epubChapter, listArchive, readEntry, sqlitePage } from './inspect.js'
 import { inspectIn } from './inspectjob.js'
-import { passwordAttempt } from './inspectroutes.js'
+import { passwordAttempt, guessing } from './inspectroutes.js'
+import { PasswordError } from './unlock.js'
 import { zipReader } from './zipcrypt.js'
 
 /** One 512-byte tar header; `size` is written as given (so a hostile one can be). */
@@ -141,5 +142,15 @@ describe('password guesses are limited (sec-9-15)', () => {
     assert.throws(() => passwordAttempt('files/f1', t0 + 11), (e: { status?: number }) => e.status === 429)
     passwordAttempt('files/f2', t0 + 11) // another file is its own count
     passwordAttempt('files/f1', t0 + 61_000)
+  })
+})
+
+describe('only wrong passwords count (sec-9-15)', () => {
+  it('eleven reads with a password that works all succeed; wrong ones fill the limit', async () => {
+    const ok = async () => 'fine'
+    for (let i = 0; i < 11; i++) assert.equal(await guessing('files/ok', 'right', ok), 'fine')
+    const bad = async () => { throw new PasswordError(true) }
+    for (let i = 0; i < 10; i++) await assert.rejects(guessing('files/bad', 'nope', bad), PasswordError)
+    await assert.rejects(guessing('files/bad', 'nope', ok), (e: { status?: number }) => e.status === 429)
   })
 })
