@@ -52,7 +52,7 @@ export class ProviderUpdates {
     return this.d.providers.map((p) => {
       const s = this.seen.get(p.id)
       const installed = !!s?.bin
-      const plan = s?.bin ? updatePlan(p, s.bin) : undefined
+      const plan = s?.bin ? (p.managed?.owns(s.bin) ? { owner: 'managed' as const, display: 'Tabs downloads updates of its own copy', manual: false } : updatePlan(p, s.bin)) : undefined
       const cur = parseVersion(s?.installed), lat = parseVersion(s?.latest)
       return {
         id: p.id, name: p.name, installed, ...(s?.bin ? { path: s.bin } : {}), ...(s?.installed ? { version: s.installed } : {}), ...(s?.latest ? { latest: s.latest } : {}),
@@ -75,11 +75,21 @@ export class ProviderUpdates {
     for (const id of ids) {
       if (ac.signal.aborted) { job.results[id] = { ok: false, error: 'Cancelled' }; continue }
       job.current = id
-      const def = byId(id), s = this.seen.get(id)
+      const def = this.d.providers.find((p) => p.id === id) ?? byId(id), s = this.seen.get(id)
       const plan = kind === 'install' ? def?.install : s?.bin && def ? updatePlan(def, s.bin) : undefined
+      const onLine = (l: string) => { job.log.push(l); if (job.log.length > 40) job.log.shift() }
+      const managed = async (): Promise<{ code: number | null }> => { try { await def!.managed!.run({ onLine, signal: ac.signal }); return { code: 0 } } catch (e) { onLine(ac.signal.aborted ? 'Cancelled' : String((e as Error).message)); return { code: 1 } } }
+      if (kind === 'update' && def?.managed && s?.bin && def.managed.owns(s.bin)) { // an install Tabs keeps itself updates by downloading again
+        job.log.push('$ download the managed runtime')
+        const r = await managed()
+        job.results[id] = r.code === 0 ? { ok: true } : { ok: false, error: ac.signal.aborted ? 'Cancelled' : 'The download failed' }
+        if (r.code !== 0) this.failedAt.set(id, this.d.now())
+        this.d.changed(); continue
+      }
       if (!def || !plan || (!plan.argv && !plan.script)) { job.results[id] = { ok: false, error: kind === 'install' ? 'Unknown provider' : `${def?.name ?? id} is not installed` }; continue }
       job.log.push(`$ ${plan.display}`)
-      const r = await this.d.exec(plan, { onLine: (l) => { job.log.push(l); if (job.log.length > 40) job.log.shift() }, signal: ac.signal })
+      let r = await this.d.exec(plan, { onLine, signal: ac.signal })
+      if (kind === 'install' && r.code !== 0 && def.managed && !ac.signal.aborted) { onLine("The vendor's installer did not finish. Downloading Tabs' managed runtime instead."); r = await managed() }
       job.results[id] = r.code === 0 ? { ok: true } : { ok: false, error: ac.signal.aborted ? 'Cancelled' : r.code === null ? `Could not run ${plan.display.split(' ')[0]}. Is it installed?` : `Exited with code ${r.code}` }
       if (r.code !== 0) this.failedAt.set(id, this.d.now())
       this.d.changed()

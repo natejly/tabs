@@ -75,6 +75,9 @@ export function VoicePage({ save }: { save: Save }) {
         <SettingRow setting="voice.streaming" label={t('Streaming transcription')} desc={t('Shows the words while you speak, so they are ready sooner. Local models only. Turn it off if your Mac falls behind.')}>
           <Switch checked={settings.voiceStreaming} label={t('Streaming transcription')} onChange={(v) => void save({ voiceStreaming: v })} />
         </SettingRow>
+        <SettingRow setting="voice.live" label={t('Live call transcription (unverified)')} desc={t('Streams a call to OpenAI over a socket for faster transcripts. Needs an OpenAI key, which Tabs does not store yet, so it is untested here. Off keeps Apple on-device speech on the phone.')}>
+          <Switch checked={settings.voiceLive} label={t('Live call transcription')} onChange={(v) => void save({ voiceLive: v })} />
+        </SettingRow>
       </Sec>
       {talk && (
         <Sec title={t('Talk mode')}>
