@@ -77,3 +77,16 @@ test('go stops polling readyState once the tab is blocked on a dialog (audit A04
   assert.equal(await B.go(s, 't1', 'https://example.com/'), undefined)
   assert.equal(evals, 0)
 })
+
+import { keyEvent as _ke, pointerOf as _po, shortHref as _sh } from './session.js'
+test('a21: keys, pointer options and link paths', () => {
+  assert.equal(_ke('F5').windowsVirtualKeyCode, 116)
+  assert.equal(_ke('F12').key, 'F12')
+  const plus = _ke('ctrl++')
+  assert.equal(plus.key, '+'); assert.equal(plus.modifiers, 2)
+  assert.deepEqual(_po({ button: 'right', clickCount: 2, modifiers: ['shift', 'ctrl'] }), { button: 'right', clickCount: 2, modifiers: 10 })
+  assert.throws(() => _po({ clickCount: 4 }), /clickCount/)
+  assert.throws(() => _po({ modifiers: ['hyper'] }), /modifiers/)
+  assert.equal(_sh('https://a.example/x/y?token=secret#f', 'https://a.example/'), '/x/y')
+  assert.equal(_sh('https://b.example/p?q=1', 'https://a.example/'), 'b.example/p')
+})

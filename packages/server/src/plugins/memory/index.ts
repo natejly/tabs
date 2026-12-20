@@ -72,7 +72,7 @@ const tools: ToolDef[] = [
       const block = scope === 'owner' ? ownerWriteBlock(c) : undefined
       if (block) return `${OWNER_REFUSAL} (Why: ${ownerBlockReason(block, c)}.)`
       // Labelled by what this turn had read when the call was written; an earlier turn's read (the chat latch) gates owner writes but does not mark the Bot's own notes. ponytail: first source only.
-      const source = seenAtCall(c).sources[0]
+      const seen = seenAtCall(c), source = seen.sources[0] ?? (seen.tainted ? 'outside' : undefined)
       return rememberLine(c.ctx, c.t.agent, str(i.text, 'text'), { scope, ...(source ? { source } : {}) })
     },
   },
