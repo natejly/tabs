@@ -22,7 +22,7 @@ const HOME_REL: { rel: string; prefix?: boolean }[] = [
   { rel: '.claude/.credentials', prefix: true },
   { rel: '.npmrc' }, { rel: '.netrc' }, { rel: '.git-credentials' }, { rel: '.config/gh' }, { rel: '.docker/config.json' }, { rel: '.kube/config' },
   { rel: '.pypirc' }, { rel: '.cargo/credentials.toml' }, { rel: '.config/op' }, { rel: '.claude.json' }, { rel: 'Library/Mail' },
-  { rel: 'Library/Application Support/Arc' }, { rel: 'Library/Application Support/Microsoft Edge' }, { rel: 'Library/Application Support/Slack' }, { rel: 'Library/Application Support/1Password' },
+  { rel: 'Library/Application Support/Arc' }, { rel: 'Library/Application Support/Chromium' }, { rel: 'Library/Application Support/Vivaldi' }, { rel: 'Library/Application Support/com.operasoftware.Opera' }, { rel: 'Library/Application Support/net.imput.helium' }, { rel: 'Library/Application Support/zen' }, { rel: 'Library/Containers/com.apple.Safari' }, { rel: 'Library/Application Support/Microsoft Edge' }, { rel: 'Library/Application Support/Slack' }, { rel: 'Library/Application Support/1Password' },
   // Linux: browser profiles (incl. snap), keyrings, password stores, chat and mail clients. .ssh, .gnupg, .aws, .config/gcloud, .config/gh and .config/op above already cover Linux.
   { rel: '.config/google-chrome' }, { rel: '.config/chromium' }, { rel: '.config/BraveSoftware' }, { rel: '.config/microsoft-edge' }, { rel: '.mozilla' },
   { rel: 'snap/chromium' }, { rel: 'snap/firefox' }, { rel: '.local/share/keyrings' }, { rel: '.password-store' },

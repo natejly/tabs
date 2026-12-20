@@ -29,14 +29,14 @@ export function chromeMacos(ctx: Ctx): BrowserLogins {
   }
   return {
     label: 'Chrome on macOS',
-    async origins(profile) {
+    async origins(profile, browser) {
       const machine = macFor()
-      const f = await ask({ type: 'chrome_origins', requestId: uid(), ...(profile ? { profile } : {}), authorizedBy: 'approval' }, ORIGINS_TIMEOUT_MS, machine)
+      const f = await ask({ type: 'chrome_origins', requestId: uid(), ...(profile ? { profile } : {}), ...(browser ? { browser } : {}), authorizedBy: 'approval' }, ORIGINS_TIMEOUT_MS, machine)
       return { machine: machine?.label ?? 'your Mac', profiles: f.profiles ?? [], origins: f.origins ?? [] }
     },
-    async cookies(sites, profile) {
+    async cookies(sites, profile, browser) {
       const machine = macFor()
-      const f = await ask({ type: 'chrome_cookies', requestId: uid(), origins: sites, ...(profile ? { profile } : {}), authorizedBy: 'approval' }, COOKIES_TIMEOUT_MS, machine)
+      const f = await ask({ type: 'chrome_cookies', requestId: uid(), origins: sites, ...(profile ? { profile } : {}), ...(browser ? { browser } : {}), authorizedBy: 'approval' }, COOKIES_TIMEOUT_MS, machine)
       return { cookies: f.cookies ?? [], skipped: f.skipped ?? {}, ...(machine ? { machine: machine.label } : {}) }
     },
   }
