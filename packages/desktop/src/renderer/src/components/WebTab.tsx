@@ -90,6 +90,7 @@ const FAIL_WORDS: [RegExp, string][] = [
 ]
 const failReason = (d: string): string => FAIL_WORDS.find(([re]) => re.test(d))?.[1] ?? 'The page failed to load.'
 
+const STUCK = 'This page stopped responding.'
 export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const { agents, toast, settings, select, navigate, selected, subscribeCanvas } = useApp()
   const wv = useRef<Webview | null>(null)
@@ -279,6 +280,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       // After an address is typed the field closes and focus falls to the page body: hand it to the page so Space, arrows and Tab work at once. Never takes it from the composer or another field.
       ['did-stop-loading', () => { setLoading(false); sync(); afterLoad(); if (focusedRef.current && !handedRef.current && (document.activeElement === document.body || !document.activeElement)) el.focus() }],
       ['did-navigate', () => { setLh('navigate'); sync() }], ['did-navigate-in-page', sync],
+      // back, forward, reload and links leave the old failure card behind otherwise; a failed load reports again through did-fail-load
+      ['did-start-navigation', (e) => { const n = e as Event & { isMainFrame: boolean; isInPlace: boolean }; if (n.isMainFrame && !n.isInPlace) { setFail(''); setFailMore(null) } }],
+      ['render-process-gone', (e) => { setLoading(false); setFail(`The page's process ended (${(e as Event & { reason?: string }).reason ?? 'crashed'}). Try again to reload it.`); setFailMore(null) }],
+      ['unresponsive', () => setFail(STUCK)], ['responsive', () => setFail((f) => (f === STUCK ? '' : f))],
       ['enter-html-full-screen', () => setLh('enter-fs')], ['leave-html-full-screen', () => setLh('leave-fs')],
       ['page-title-updated', (e) => { const t = (e as Event & { title: string }).title; setPageTitle(t); setTitleRef.current(t || webLabel(el.getURL())) }],
       ['did-fail-load', (e) => { const f = e as Event & { errorCode: number; errorDescription: string; isMainFrame: boolean; validatedURL: string }; if (f.isMainFrame && f.errorCode !== -3) { setFail(failReason(f.errorDescription)); setFailMore({ code: errCode(f.errorDescription), host: failHost(f.validatedURL) }) } }],

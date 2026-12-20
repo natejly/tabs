@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { join } from 'node:path'
-import { isAppRequest } from './previewGuard'
+import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails, zoomedLevel } from './webGuard'
 import { permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
@@ -51,7 +51,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     ses.setPermissionCheckHandler(permissionCheck(bot))
     // A Bot's session also gets the server's SSRF guard on every request (redirects, subresources, other frames): a Bot tab can never reach a private or metadata address.
     ses.webRequest.onBeforeRequest((d, cb) => {
-      if (isAppRequest(d.url, appUrls())) return cb({ cancel: true })
+      if (isAppRequest(d.url, appUrls()) || isAppLoopbackPort(d.url, appUrls())) return cb({ cancel: true }) // any loopback spelling of the server's port too
       if (!bot) return cb({ cancel: false })
       void botRequestBlocked(d.url, lookupAll).then((cancel) => cb({ cancel }), () => cb({ cancel: true }))
     })
