@@ -143,7 +143,7 @@ export function TermView({ load, open, onData, onResize, surface, fontSize, scre
 
       const t = new Terminal({
         disableStdin: !dataRef.current, cursorBlink: !!dataRef.current, scrollback: 5000, allowProposedApi: true, ...(fontSize ? { fontSize } : {}), screenReaderMode: !!screenReader,
-        fontFamily: pick('--mono', 'ui-monospace, monospace'),
+        fontFamily: pick('--term-mono', pick('--mono', 'ui-monospace, monospace')), // Settings > Appearance > Terminal font (applies to terminals opened after the change)
         theme: themeOf(),
       })
       if (surface) {
