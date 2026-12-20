@@ -180,6 +180,7 @@ export const codeApi = {
   del: (id: string) => req<{ ok: true }>('DELETE', `${B}/sessions/${encodeURIComponent(id)}`),
   settle: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/settle`, { on }),
   /** The owner's drag order of the pinned sessions, first to last. */
+  manualOrder: (ids: string[]) => req<{ ok: true }>('POST', `${B}/sessions/manual-order`, { ids }),
   pinOrder: (ids: string[]) => req<{ ok: true }>('POST', `${B}/sessions/pin-order`, { ids }),
   /** A fresh title from the first brief. */
   regenTitle: (id: string) => req<{ title: string }>('POST', `${B}/sessions/${id}/regen-title`, {}),
