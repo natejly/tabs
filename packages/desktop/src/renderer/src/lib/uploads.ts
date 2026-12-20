@@ -5,8 +5,11 @@ const MB = 1_048_576
 const KINDS: Record<string, UploadKind> = {
   pdf: 'pdf', docx: 'docx', xlsx: 'xlsx', xls: 'xlsx', pptx: 'pptx', csv: 'csv',
   png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', md: 'text', txt: 'text', json: 'text',
+  // Code, markup and tables open highlighted or rendered; the rest are originals the viewers browse (archives, databases, books, fonts, audio, disk images, OpenDocument).
+  ...Object.fromEntries(['html', 'htm', 'tsv', 'py', 'ts', 'tsx', 'js', 'jsx', 'mjs', 'sh', 'bash', 'go', 'rs', 'java', 'kt', 'swift', 'c', 'h', 'cpp', 'rb', 'php', 'sql', 'css', 'yaml', 'yml', 'toml', 'xml', 'ini', 'log', 'cc', 'hpp'].map((e) => [e, 'text'])),
+  ...Object.fromEntries(['zip', 'jar', 'tar', 'gz', 'tgz', 'dmg', 'sqlite', 'sqlite3', 'db', 'epub', 'woff', 'woff2', 'ttf', 'otf', 'mp3', 'm4a', 'wav', 'ogg', 'oga', 'flac', 'aac', 'odt', 'ods', 'odp'].map((e) => [e, 'other'])),
 }
-export const SUPPORTED = 'PDF, DOCX, XLSX, XLS, PPTX, CSV, PNG, JPEG, GIF, WEBP, MD, TXT or JSON'
+export const SUPPORTED = 'PDF, DOCX, XLSX, XLS, PPTX, CSV, PNG, JPEG, GIF, WEBP, MD, TXT, JSON, source code, archives, SQLite, EPUB, fonts, audio or OpenDocument'
 export const ACCEPT = Object.keys(KINDS).map((e) => `.${e}`).join(',')
 
 export const kindOfName = (name: string): UploadKind | undefined => KINDS[/\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '']

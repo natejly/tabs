@@ -53,8 +53,8 @@ export const tabApi = {
   unattach: (id: string, aid: string) => req<{ ok: true }>('DELETE', `${B}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`),
   /** Blob for a thumbnail. */
   attachment: async (id: string, aid: string): Promise<Blob> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`))).blob(),
-  prs: (id: string, q: string) => req<CodePrsRes>('GET', `${B}/${encodeURIComponent(id)}/open-prs?q=${encodeURIComponent(q)}`),
-  files: (id: string, q: string) => req<CodeMentionsRes>('GET', `${B}/${encodeURIComponent(id)}/mentions?q=${encodeURIComponent(q)}`),
+  prs: (id: string, q: string) => req<CodePrsRes>('GET', `${B}/${encodeURIComponent(id)}/prs?q=${encodeURIComponent(q)}`),
+  files: (id: string, q: string, agent?: string) => req<CodeMentionsRes>('GET', `${B}/${encodeURIComponent(id)}/mentions?q=${encodeURIComponent(q)}${agent ? `&agent=${encodeURIComponent(agent)}` : ''}`),
   goal: (id: string, text: string | null, key?: string) => req<{ goal: CodeGoal | null }>('PUT', `${B}/${encodeURIComponent(id)}/goal`, { text, ...(key ? { key } : {}) }), // `key`: this change's id, so a retried request is one change
   /** Owner only: Claude Code's own mid-session controls (codeClaude.ts). `applied`: now (SDK), typed (live terminal) or next-start (not running). */
   control: (id: string, c: CodeControl) => req<CodeControlRes>('POST', `${B}/${encodeURIComponent(id)}/control`, c),
@@ -68,6 +68,8 @@ export const tabApi = {
   saveMemory: (id: string, path: string, text: string) => req<{ ok: true }>('PUT', `${B}/${encodeURIComponent(id)}/memory`, { path, text }),
   /** Claude Code's debug log (a session started with the debug option). */
   debugLog: (id: string) => req<{ text: string; on: boolean }>('GET', `${B}/${encodeURIComponent(id)}/debug-log`),
+  /** A workflow's script (its Workflow call's own, or the file Claude Code kept). */
+  workflowScript: (id: string, task: string) => req<{ script: string; path?: string; truncated: boolean }>('GET', `${B}/${encodeURIComponent(id)}/workflow-script?task=${encodeURIComponent(task)}`),
   /** Bash mode (`!cmd`): runs in the session's folder; the command and its output ride the next message. */
   bash: (id: string, command: string) => req<{ ok: boolean; code: number; output: string }>('POST', `${B}/${encodeURIComponent(id)}/bash`, { command }),
   /** A picture a tool returned (its tool row's thumbnail). */

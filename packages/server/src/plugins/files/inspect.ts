@@ -1,6 +1,9 @@
 import Database from 'better-sqlite3'
 import JSZip from 'jszip'
+import path from 'node:path'
 import zlib from 'node:zlib'
+import { bufferSource, listDiskImage, type ByteSource } from './dmg.js'
+import { zipDirectory, zipIsEncrypted, zipRead, type ZipEntry } from './zipcrypt.js'
 
 /**
  * Read-only looks inside files the Files viewer cannot render itself: archives, SQLite databases and EPUB books. Everything runs on the
@@ -17,7 +20,7 @@ const ext = (n: string) => /\.([a-z0-9]+)$/i.exec(n)?.[1]?.toLowerCase() ?? ''
 export function inspectKind(name: string): InspectKind | undefined {
   const e = ext(name)
   if (e === 'epub') return 'epub'
-  if (['zip', 'jar', 'tar', 'gz', 'tgz'].includes(e)) return 'archive'
+  if (['zip', 'jar', 'tar', 'gz', 'tgz', 'dmg'].includes(e)) return 'archive'
   if (['sqlite', 'sqlite3', 'db'].includes(e)) return 'sqlite'
   if (['woff', 'woff2', 'ttf', 'otf'].includes(e)) return 'font'
   if (['mp3', 'm4a', 'wav', 'ogg', 'oga', 'flac', 'aac'].includes(e)) return 'audio'
@@ -57,6 +60,7 @@ function gunzip(b: Buffer, name: string): { bytes: Buffer; inner: string } {
 async function open(bytes: Buffer, name: string) {
   const e = ext(name)
   if (e === 'zip' || e === 'jar' || e === 'epub') {
+    if (e !== 'epub' && zipIsEncrypted(bytes)) return { enc: zipDirectory(bytes), bytes }
     const z = await JSZip.loadAsync(bytes)
     return { zip: z as JSZip }
   }
@@ -66,20 +70,51 @@ async function open(bytes: Buffer, name: string) {
   throw new Error("That file isn't a readable archive")
 }
 
-export async function listArchive(bytes: Buffer, name: string): Promise<{ entries: ArchiveEntry[]; truncated: boolean }> {
-  const a = await open(bytes, name)
+/** A password-protected zip is only listed once the password opens its first file; the listing itself names no secrets, but the prompt comes first. */
+function zipPassword(enc: ZipEntry[], bytes: Buffer, password: string | undefined): void {
+  const probe = enc.filter((x) => !x.dir && x.flags & 1).sort((a, b) => a.csize - b.csize)[0]
+  if (probe) zipRead(bytes, probe, password, ENTRY_MAX)
+}
+
+export interface Listing { entries: ArchiveEntry[]; truncated: boolean; volume?: string }
+export async function listArchive(bytes: Buffer | ByteSource, name: string, password?: string): Promise<Listing> {
+  if (ext(name) === 'dmg') {
+    const d = listDiskImage(Buffer.isBuffer(bytes) ? bufferSource(bytes) : bytes)
+    return { entries: d.entries.slice(0, LIST_MAX), truncated: d.entries.length > LIST_MAX, volume: d.volume }
+  }
+  const buf = bytes as Buffer
+  const a = await open(buf, name)
   let entries: ArchiveEntry[]
-  if (a.zip) entries = Object.values(a.zip.files).slice(0, LIST_MAX + 1).map((f) => ({ name: f.name.replace(/\/$/, ''), size: (f as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0, dir: f.dir, modified: f.date?.getTime() }))
+  if (a.enc) { zipPassword(a.enc, buf, password); entries = a.enc.slice(0, LIST_MAX + 1).map((f) => ({ name: f.name, size: f.size, dir: f.dir, modified: f.modified })) }
+  else if (a.zip) entries = Object.values(a.zip.files).slice(0, LIST_MAX + 1).map((f) => ({ name: f.name.replace(/\/$/, ''), size: (f as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0, dir: f.dir, modified: f.date?.getTime() }))
   else if (a.tar) entries = tarEntries(a.tar).map(({ at: _at, ...e }) => e)
   else entries = [{ name: a.inner!, size: a.single!.length, dir: false }]
   return { entries: entries.slice(0, LIST_MAX), truncated: entries.length > LIST_MAX }
 }
 
 export type EntryRead = { kind: 'text'; text: string } | { kind: 'image'; mediaType: string; base64: string } | { kind: 'none'; reason: string }
-export async function readEntry(bytes: Buffer, name: string, entry: string): Promise<EntryRead> {
-  const a = await open(bytes, name)
+const classify = (data: Buffer, entry: string): EntryRead => {
+  const mt = IMG[ext(entry)]
+  if (mt) return { kind: 'image', mediaType: mt, base64: data.toString('base64') }
+  if (data.includes(0)) return { kind: 'none', reason: 'Binary file' }
+  return { kind: 'text', text: data.toString('utf8') }
+}
+export async function readEntry(bytes: Buffer | ByteSource, name: string, entry: string, password?: string): Promise<EntryRead> {
+  if (ext(name) === 'dmg') {
+    const d = listDiskImage(Buffer.isBuffer(bytes) ? bufferSource(bytes) : bytes), f = d.entries.find((x) => x.name === entry && !x.dir)
+    if (!f) throw new Error('No such entry')
+    if (f.size > ENTRY_MAX) return { kind: 'none', reason: 'Larger than 1 MB' }
+    return classify(d.read(entry, ENTRY_MAX), entry)
+  }
+  const buf = bytes as Buffer
+  const a = await open(buf, name)
   let data: Buffer | undefined
-  if (a.zip) {
+  if (a.enc) {
+    const f = a.enc.find((x) => x.name === entry && !x.dir)
+    if (!f) throw new Error('No such entry')
+    if (f.size > ENTRY_MAX) return { kind: 'none', reason: 'Larger than 1 MB' }
+    data = zipRead(buf, f, password, ENTRY_MAX)
+  } else if (a.zip) {
     const f = a.zip.file(entry)
     if (!f) throw new Error('No such entry')
     const size = (f as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0
@@ -92,10 +127,7 @@ export async function readEntry(bytes: Buffer, name: string, entry: string): Pro
     data = a.tar.subarray(t.at, t.at + t.size)
   } else data = a.single!.length > ENTRY_MAX ? undefined : a.single
   if (!data) return { kind: 'none', reason: 'Larger than 1 MB' }
-  const mt = IMG[ext(entry)]
-  if (mt) return { kind: 'image', mediaType: mt, base64: data.toString('base64') }
-  if (data.includes(0)) return { kind: 'none', reason: 'Binary file' }
-  return { kind: 'text', text: data.toString('utf8') }
+  return classify(data, entry)
 }
 
 const cell = (v: unknown): string | number | null =>
@@ -119,13 +151,34 @@ export function sqlitePage(bytes: Buffer, table?: string, page = 0): SqlitePage 
   } finally { db.close() }
 }
 
-export interface EpubBook { chapters: { href: string; title: string }[]; chapter: number; html: string }
+export interface EpubBook { chapters: { href: string; title: string }[]; chapter: number; html: string; text: string }
 const strip = (h: string) => h
   .replace(/<(script|style|iframe|object|embed|link|meta|base)\b[\s\S]*?(<\/\1>|$)/gi, '')
   .replace(/<(script|iframe|object|embed|link|meta|base)\b[^>]*>/gi, '')
   .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
   .replace(/\s(src|href|xlink:href)\s*=\s*("\s*(?!data:|#)[^"]*"|'\s*(?!data:|#)[^']*')/gi, '')
-/** Spine order from the OPF; the chapter body is stripped of scripts, styles and every external reference before the client frames it. */
+/** What a book may bring into a chapter: pictures, audio, video and caption tracks from inside the book itself, each capped; nothing is fetched from anywhere else. */
+const MEDIA: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', oga: 'audio/ogg', wav: 'audio/wav', mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', vtt: 'text/vtt' }
+const RES_EACH = 4 * 1024 * 1024, RES_TOTAL = 16 * 1024 * 1024
+async function inlineMedia(z: JSZip, html: string, chapterHref: string): Promise<string> {
+  const dir = path.posix.dirname(chapterHref)
+  const found = new Map<string, string | undefined>()
+  let total = 0
+  for (const m of html.matchAll(/<(img|audio|video|source|track)\b[^>]*?\s(?:src)\s*=\s*"([^"]+)"/gi)) {
+    const src = m[2]!
+    if (found.has(src) || /^[a-z][a-z0-9+.-]*:|^\/\//i.test(src)) continue
+    const mt = MEDIA[ext(src.split(/[?#]/)[0]!)]
+    const f = mt ? z.file(path.posix.normalize(path.posix.join(dir, decodeURIComponent(src.split(/[?#]/)[0]!)))) : null
+    const size = (f as unknown as { _data?: { uncompressedSize?: number } } | null)?._data?.uncompressedSize ?? 0
+    if (!f || !mt || size > RES_EACH || total + size > RES_TOTAL) { found.set(src, undefined); continue }
+    total += size
+    found.set(src, `data:${mt};base64,${(await f.async('nodebuffer')).toString('base64')}`)
+  }
+  return html.replace(/(<(?:img|audio|video|source|track)\b[^>]*?\ssrc\s*=\s*")([^"]+)(")/gi, (all, a: string, src: string, c: string) => (found.get(src) ? a + found.get(src) + c : all))
+}
+const plain = (h: string) => h.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '').replace(/<\/(p|div|h[1-6]|li|tr|br)>|<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')
+  .replace(/&(lt|gt|quot|apos|amp|nbsp);/g, (_, e: string) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&', nbsp: ' ' } as Record<string, string>)[e]!).replace(/\n{3,}/g, '\n\n').trim()
+/** Spine order from the OPF with titles from the book's own table of contents; the chapter body is stripped of scripts, styles and every external reference before the client frames it. */
 export async function epubChapter(bytes: Buffer, index = 0): Promise<EpubBook> {
   const z = await JSZip.loadAsync(bytes)
   const rd = async (p: string) => { const f = z.file(p); if (!f) throw new Error('Not a readable EPUB'); return f.async('string') }
@@ -133,19 +186,31 @@ export async function epubChapter(bytes: Buffer, index = 0): Promise<EpubBook> {
   if (!opfPath) throw new Error('Not a readable EPUB')
   const opf = await rd(opfPath), dir = opfPath.includes('/') ? opfPath.replace(/[^/]*$/, '') : ''
   const manifest = new Map<string, string>()
+  let toc: string | undefined
   for (const m of opf.matchAll(/<item\b[^>]*>/g)) {
     const id = /\bid="([^"]+)"/.exec(m[0])?.[1], href = /\bhref="([^"]+)"/.exec(m[0])?.[1]
     if (id && href) manifest.set(id, decodeURIComponent(href))
+    if (href && (/properties="[^"]*\bnav\b/.test(m[0]) || /application\/x-dtbncx\+xml/.test(m[0]))) toc = dir + decodeURIComponent(href)
+  }
+  const titles = new Map<string, string>()
+  if (toc) {
+    try {
+      const t = await rd(toc), tdir = path.posix.dirname(toc)
+      const add = (href: string, label: string) => { const k = path.posix.normalize(path.posix.join(tdir, decodeURIComponent(href.split('#')[0]!))); if (label.trim() && !titles.has(k)) titles.set(k, plain(label).replace(/\s+/g, ' ').trim()) }
+      for (const m of t.matchAll(/<a\b[^>]*\bhref="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) add(m[1]!, m[2]!)
+      for (const m of t.matchAll(/<navPoint\b[\s\S]*?<text>([^<]*)<\/text>[\s\S]*?<content\b[^>]*\bsrc="([^"]+)"/gi)) add(m[2]!, m[1]!)
+    } catch { /* titles fall back to Chapter N */ }
   }
   const chapters = [...opf.matchAll(/<itemref\b[^>]*\bidref="([^"]+)"/g)].map((m) => manifest.get(m[1]!)).filter((h): h is string => !!h).slice(0, 500)
-    .map((href, i) => ({ href: dir + href, title: `Chapter ${i + 1}` }))
+    .map((href, i) => ({ href: dir + href, title: titles.get(path.posix.normalize(dir + href)) ?? `Chapter ${i + 1}` }))
   if (!chapters.length) throw new Error('This EPUB has no chapters')
   const n = Math.min(Math.max(0, Math.floor(index) || 0), chapters.length - 1)
   const f = z.file(chapters[n]!.href)
   if (!f) throw new Error('Chapter missing from the EPUB')
   const raw = await f.async('string')
   const title = /<title>([^<]+)<\/title>/i.exec(raw)?.[1]?.trim()
-  if (title) chapters[n]!.title = title
-  const body = /<body\b[^>]*>([\s\S]*)<\/body>/i.exec(raw)?.[1] ?? raw
-  return { chapters, chapter: n, html: strip(body).slice(0, 2 * 1024 * 1024) }
+  if (title && chapters[n]!.title.startsWith('Chapter ')) chapters[n]!.title = title
+  const body = (/<body\b[^>]*>([\s\S]*)<\/body>/i.exec(raw)?.[1] ?? raw).slice(0, 2 * 1024 * 1024)
+  const html = strip(await inlineMedia(z, body, chapters[n]!.href))
+  return { chapters, chapter: n, html, text: plain(strip(body)).slice(0, 300_000) }
 }

@@ -6,16 +6,16 @@ import { PassThrough } from 'node:stream'
 import type { AuthorizedBy } from '@boathouse/protocol'
 import type { Bridge } from '../../bridge.js'
 import { spawnRemote, type RemoteProcess } from '../../bridge-spawn.js'
-import { spawnPtyAny, type PtyProc } from './term.js'
-import { loginShell, ownerEnv } from './shellenv.js'
-export { loginShell, ownerEnv } // the readers that only need the env helpers import './shellenv.js' (the viewroutes test pins who may touch this registry module)
+import { ptyEnv, spawnPtyAny, type PtyProc } from './term.js'
+import { absolutePath } from './worktreefiles.js'
+import { shimEnv } from './browsershim.js'
 
 /** Test seam: the stream that carries a remote shell. */
 export const remoteShell = { spawn: spawnRemote }
 
 /** A shell on another computer: its daemon owns the pty (`spawn` with `pty`), this wraps the stream as a PtyProc. A refusal or an offline machine is printed into the terminal. */
-function remotePty(bridge: Bridge, r: { machineId: string; cwd: string; cols: number; rows: number; authorizedBy: AuthorizedBy }): PtyProc {
-  const p: RemoteProcess = remoteShell.spawn(bridge, { machineId: r.machineId, command: '$SHELL', args: ['-l'], lookup: true, cwd: r.cwd, env: { TERM: 'xterm-256color' }, pty: { cols: r.cols, rows: r.rows }, authorizedBy: r.authorizedBy, onStderr: () => {} })
+function remotePty(bridge: Bridge, r: { machineId: string; cwd: string; cols: number; rows: number; authorizedBy: AuthorizedBy; env?: Record<string, string> }): PtyProc {
+  const p: RemoteProcess = remoteShell.spawn(bridge, { machineId: r.machineId, command: '$SHELL', args: ['-l'], lookup: true, cwd: r.cwd, env: { TERM: 'xterm-256color', ...r.env }, pty: { cols: r.cols, rows: r.rows }, authorizedBy: r.authorizedBy, onStderr: () => {} })
   const stdout = new PassThrough()
   p.stdout.on('data', (d: string) => stdout.write(d))
   p.on('error', (e: Error) => { stdout.write(`\r\n\x1b[31m${e.message}\x1b[0m\r\n`) })
@@ -107,6 +107,24 @@ function restoreAll(ctx: Ctx): Map<string, OwnerShell> {
   return m
 }
 
+/** Where the owner's login shell lives: $SHELL when it is an executable absolute path, else zsh, bash or sh. */
+export function loginShell(env: Record<string, string | undefined> = process.env): string {
+  for (const c of [env.SHELL, '/bin/zsh', '/bin/bash', '/bin/sh']) {
+    if (c && c.startsWith('/')) { try { fs.accessSync(c, fs.constants.X_OK); return c } catch { /* next */ } }
+  }
+  return '/bin/sh'
+}
+
+/**
+ * The env of an owner terminal: the scrubbed server env, with only absolute PATH entries (a relative one such as a literal `~/.dotnet/tools` would resolve inside the worktree,
+ * which the agent controls). A script run also loses the ssh agent socket: project code must not sign in as the owner.
+ */
+export function ownerEnv(script: boolean, base: Record<string, string> = ptyEnv()): Record<string, string> {
+  const e: Record<string, string> = { ...base, PATH: absolutePath(base.PATH).join(':') }
+  if (script) delete e.SSH_AUTH_SOCK
+  return e
+}
+
 /** A plain terminal is `<login shell> -l` in the worktree. */
 export function shellArgv(env?: Record<string, string | undefined>): { cmd: string; args: string[] } {
   return { cmd: loginShell(env), args: ['-l'] }
@@ -137,7 +155,7 @@ export function shellStart(ctx: Ctx, o: StartOpts): OwnerShell {
   if (o.remote && o.script) throw new ShellRefused(409, 'Project scripts run on the server; open a plain terminal on this computer instead.')
   const { cmd, args } = o.script ? scriptArgv(o.script.pmPath, o.script.name) : shellArgv()
   const cols = o.cols ?? 100, rows = o.rows ?? 28
-  const pty = o.remote ? remotePty(o.remote.bridge, { machineId: o.remote.machineId, cwd: o.cwd, cols, rows, authorizedBy: 'approval' }) : spawnPtyAny(cmd, args, o.cwd, cols, rows, ownerEnv(!!o.script)) // 'approval': the owner opened it themselves (owner-only route)
+  const pty = o.remote ? remotePty(o.remote.bridge, { machineId: o.remote.machineId, cwd: o.cwd, cols, rows, authorizedBy: 'approval', env: shimEnv(ctx, true) }) : spawnPtyAny(cmd, args, o.cwd, cols, rows, { ...ownerEnv(!!o.script), ...(o.script ? {} : shimEnv(ctx, false)) }) // 'approval': the owner opened it themselves (owner-only route)
   if (!pty) throw new ShellRefused(503, 'This machine cannot open a terminal (node-pty and tmux are both unavailable).')
   const n = [...m.values()].filter((s) => s.sessionId === o.sessionId && s.kind === (o.script ? 'script' : 'shell')).length + 1
   const sh: OwnerShell = {

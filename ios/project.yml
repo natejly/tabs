@@ -34,6 +34,7 @@ targets:
       - package: BoathouseKit
       - target: BoathouseWidgets
       - target: BoathouseShare
+      - target: BoathouseControls
     info:
       path: Boathouse/Resources/Info.plist
       properties:
@@ -47,15 +48,15 @@ targets:
         NSSupportsLiveActivities: true
         BoathouseAppGroup: group.$(BOATHOUSE_BUNDLE_ID)
         UIApplicationShortcutItems:
-          - UIApplicationShortcutItemType: com.natejly.boathouse.ask
-            UIApplicationShortcutItemTitle: Ask the main Bot
-            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeCompose
           - UIApplicationShortcutItemType: com.natejly.boathouse.newbot
             UIApplicationShortcutItemTitle: New Bot
             UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeAdd
         NSCameraUsageDescription: Boathouse uses the camera to scan the pairing QR code and to attach photos to a message.
         NSFaceIDUsageDescription: Boathouse uses Face ID to keep your chats private when you open the app.
         NSPhotoLibraryUsageDescription: Boathouse reads the photos you choose to attach to a message.
+        NSMicrophoneUsageDescription: Boathouse uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.
+        NSSpeechRecognitionUsageDescription: Boathouse transcribes on this phone when the Mac cannot.
+        UIBackgroundModes: [audio]
         # ATS: plain http must work to a Tailscale address such as http://100.99.2.50:4000. Measured on the simulator: the default policy
         # fails with "App Transport Security policy requires a secure connection" (-1022), and NSAllowsLocalNetworking does not cover
         # 100.64.0.0/10. ATS cannot except an IP range, so the only thing that works is NSAllowsArbitraryLoads. The app enforces the real
@@ -69,6 +70,25 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID)
         CODE_SIGN_ENTITLEMENTS: $(BOATHOUSE_ENTITLEMENTS)
+  BoathouseControls:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: BoathouseControls
+        excludes: [Info.plist]
+      - path: Boathouse/App/TalkIntent.swift
+    info:
+      path: BoathouseControls/Info.plist
+      properties:
+        CFBundleDisplayName: Boathouse
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: NO
+        PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID).controls
+        SKIP_INSTALL: YES
   BoathouseWidgets:
     type: app-extension
     platform: iOS
