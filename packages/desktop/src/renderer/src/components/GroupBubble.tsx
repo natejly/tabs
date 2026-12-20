@@ -1,16 +1,17 @@
 import { useEffect, useRef } from 'react'
 import { editGroup, GROUP_COLORS, ungroup, type TabGroup } from '../lib/tabGroups'
 import { LayerPortal } from './BotWebHost'
+import { useDismiss } from '../ui/hooks'
 
 /** Chrome's group editor bubble: a name field, the nine colours, then new tab in group, ungroup and close group. It sits in the webview layer, above the page (like the tab menu). */
 export function GroupBubble({ group, anchor, onClose, onNewTab, onCloseGroup }: { group: TabGroup; anchor: HTMLElement; onClose(): void; onNewTab(): void; onCloseGroup(): void }) {
   const ref = useRef<HTMLDivElement>(null)
+  useDismiss({ active: true, onDismiss: onClose, inside: [ref] }) // Escape and an outside press
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('input')?.focus()
-    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' || (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT')) { e.stopPropagation(); onClose() } }
-    document.addEventListener('pointerdown', down); document.addEventListener('keydown', key, true); window.addEventListener('blur', onClose)
-    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key, true); window.removeEventListener('blur', onClose) }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') { e.stopPropagation(); onClose() } }
+    document.addEventListener('keydown', key, true); window.addEventListener('blur', onClose)
+    return () => { document.removeEventListener('keydown', key, true); window.removeEventListener('blur', onClose) }
   }, [onClose])
   const row = (label: string, run: () => void) => <button type="button" role="menuitem" className="bs-menu-item" onClick={() => { onClose(); run() }}>{label}</button>
   return (

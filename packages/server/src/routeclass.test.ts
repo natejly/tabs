@@ -169,16 +169,16 @@ const CLASS: Record<string, Class> = {
   'POST /api/insight/report': 'owner',
   'PUT /api/local-endpoint': 'owner',
   'PUT /api/meetings/prefs': 'owner',
-  'POST /api/missions': 'owner',
-  'PATCH /api/missions/:id': 'owner',
-  'POST /api/missions/:id/done': 'owner',
-  'POST /api/missions/:id/fork': 'owner',
-  'POST /api/missions/:id/pause': 'owner',
-  'POST /api/missions/:id/replan': 'owner',
-  'POST /api/missions/:id/resume': 'owner',
-  'POST /api/missions/:id/review': 'owner',
-  'POST /api/missions/:id/start': 'owner',
-  'POST /api/missions/:id/stop': 'owner',
+  'POST /api/missions': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
+  'PATCH /api/missions/:id': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
+  'POST /api/missions/:id/done': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
+  'POST /api/missions/:id/fork': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
+  'POST /api/missions/:id/pause': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
+  'POST /api/missions/:id/replan': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
+  'POST /api/missions/:id/resume': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
+  'POST /api/missions/:id/review': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
+  'POST /api/missions/:id/start': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
+  'POST /api/missions/:id/stop': 'device', // A07a: denyNonApp lets the app clients (iOS, desktop) through; a bare device or the side panel still gets 403
   'DELETE /api/pkgs/:id': 'owner',
   'POST /api/pkgs/:id/check': 'owner',
   'PUT /api/pkgs/catalog': 'owner',
@@ -332,8 +332,8 @@ const CLASS: Record<string, Class> = {
   'PUT /api/proactive/config': 'device',
   'POST /api/proactive/sweep': 'device',
   'POST /api/recovery/:id/dismiss': 'device',
-  'POST /api/routines': 'device',
-  'DELETE /api/routines/:id': 'device',
+  'POST /api/routines': 'owner', // A26: a new routine runs unattended under the owner's name
+  'DELETE /api/routines/:id': 'owner', // A26
   'PATCH /api/routines/:id': 'mixed',
   'POST /api/routines/:id/run': 'device',
   'POST /api/sendPrompt': 'device',
@@ -555,7 +555,7 @@ test('device-OK routes stay open: routines, files, memories, crews, approvals de
   await withServer(async ({ ctx, dev }) => {
     const main = ctx.agents.ensureMain().id
     const ok = async (m: string, p: string, b?: unknown) => assert.notEqual((await dev(m, p, b ?? {})).status, 403, `${m} ${p}`)
-    await ok('POST', '/api/routines', { agentId: main, name: 'r', prompt: 'p', trigger: { kind: 'cron', cron: '0 9 * * *' } })
+    assert.equal((await dev('POST', '/api/routines', { agentId: main, name: 'r', prompt: 'p', trigger: { kind: 'cron', cron: '0 9 * * *' } })).status, 403) // A26: creating a routine is the owner's
     await ok('POST', '/api/routines/x/run')
     await ok('PATCH', '/api/routines/x', { paused: true })
     await ok('POST', '/api/files/x/rename', { name: 'a' })

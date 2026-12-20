@@ -82,6 +82,7 @@ const oneLine = (e: CodeEvent): string => {
     case 'note': return e.from ? `${SENT[e.from]}${e.botId ? ` (${e.botId.slice(0, 8)})` : ''}: ${flat1(e.text.replace(/^(Owner|Bot|Relay)( \(queued\))?: /, ''), 120)}` : `note (not from a sender): ${flat1(e.text, 120)}`
     case 'queue': return `queued message${e.count === 1 ? '' : 's'}: ${e.count} ${e.state === 'sent' ? 'sent' : 'not delivered'}`
     case 'rewind': return `rewound to turn ${e.to}`
+    case 'mcp_app': return `app view: ${flat1(e.title, 80)}`
     case 'media': return `sent ${e.items.length} file${e.items.length === 1 ? '' : 's'} to the owner`
   }
 }

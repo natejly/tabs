@@ -7,7 +7,8 @@ import { openItem } from '../../../lib/stage'
 import { Icon } from '../../../components/icons'
 import { loadHighlight } from '../../../components/Markdown'
 import { langOf } from '../../../lib/fileReview'
-import { askConfirm, Banner, Button, Checkbox, ContextMenu, EmptyState, Skeleton, Tip, type MenuEntry } from '../../../ui'
+import { askConfirm, Banner, Button, Checkbox, EmptyState, Skeleton, Tip, type MenuEntry } from '../../../ui'
+import { ContextMenu } from '../../../ui/Menu' // the new one: this menu is built from MenuEntry rows, not the legacy MenuItem
 import { emit } from '../../../lib/bus'
 import { clampTreeW, fileIcon, flattenChain } from './filesTree'
 import type { TabCtx } from './index'
@@ -127,7 +128,7 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb }: {
     <div className="fv-preview" data-testid="files-preview">
       <div className="fv-head">
         {onBack && <Button size="sm" variant="ghost" className="fv-back" onClick={onBack}>Files</Button>}
-        <span className="fv-path truncate" title={path}>{path.split('/').map((seg, i, a) => i === a.length - 1 ? <span key={i}>{seg}</span> : <span key={i}>onCrumb ? <button type="button" className="fv-crumb" onClick={() => onCrumb(a.slice(0, i + 1).join('/'))}>{seg}</button> : seg/</span>)}{dirty && <span className="fv-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes"> ●</span>}</span>
+        <span className="fv-path truncate" title={path}>{path.split('/').map((seg, i, a) => i === a.length - 1 ? <span key={i}>{seg}</span> : <span key={i}>{onCrumb ? <button type="button" className="fv-crumb" onClick={() => onCrumb(a.slice(0, i + 1).join('/'))}>{seg}</button> : seg}/</span>)}{dirty && <span className="fv-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes"> ●</span>}</span>
         {p && <span className="hint tnum">{kb(p.size)}</span>}
         {saved && <span className="hint" role="status" data-testid="files-saved">Saved</span>}
         {p && !p.binary && !media && !p.truncated && <Button size="sm" variant="ghost" data-testid="files-copy" onClick={() => void navigator.clipboard.writeText(draft ?? p.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? 'Copied' : 'Copy'}</Button>}
