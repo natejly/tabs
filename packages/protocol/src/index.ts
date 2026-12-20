@@ -183,6 +183,10 @@ export interface Settings {
   agentBox: string | null
   /** Default for "Run work on" (a Bot's own choice or specific machine beats it). */
   runOn: RunOnSetting
+  /** Unverified, off by default: with two or more computers that have the same project, a new coding session starts on the one with the most free CPU and memory (see LoadWeight). */
+  loadBalancing: boolean
+  /** Per computer (machine id): how often load balancing picks it. A missing id is `normal`. */
+  loadWeights: Record<string, LoadWeight>
   /** Owner-chosen name of this server instance ("sliger-ubuntu"); '' = the computer's own host name. Read through instanceNameOf(). */
   instanceName: string
   /** The Background model (stored key kept from the old reviewer setting): titles, activity line, memory, quick checks, auto-approval, routing, workers. The default value means "the Bot's provider low tier" (server lowModel). */
@@ -654,6 +658,8 @@ export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
   agentBox: null,
   runOn: 'auto',
+  loadBalancing: false,
+  loadWeights: {},
   instanceName: '',
   reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
@@ -881,6 +887,10 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 /** "Run work on": `auto` = the cloud computer unless the task needs the local one. */
 export const RUN_ON = ['cloud', 'local'] as const
 export type RunOn = (typeof RUN_ON)[number]
+/** Load balancing: `prefer` doubles a computer's score, `less` halves it, `manual` keeps it out of automatic picks. */
+export type LoadWeight = 'prefer' | 'normal' | 'less' | 'manual'
+export const LOAD_WEIGHTS: readonly LoadWeight[] = ['prefer', 'normal', 'less', 'manual']
+export const LOAD_WEIGHT_LABELS: Record<LoadWeight, string> = { prefer: 'Prefer', normal: 'Normal', less: 'Less often', manual: 'Manual only' }
 export type RunOnSetting = 'auto' | RunOn
 export const CODE_RUNS_ON = ['mac', 'box'] as const
 export type CodeRunsOn = (typeof CODE_RUNS_ON)[number]

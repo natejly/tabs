@@ -20,6 +20,8 @@ export const tabApi = {
   engines: () => req<CodeEnginesRes>('GET', '/api/claude-code/engines'),
   /** End this session and start a new one in the same worktree on another engine. */
   continueOn: (id: string, engine: CodeEngineId, model?: string, prompt?: string, profile?: string) => req<CodeHandoffRes>('POST', `${B}/${encodeURIComponent(id)}/continue`, { engine, ...(model ? { model } : {}), ...(profile && profile !== 'default' ? { profile } : {}), ...(prompt ? { prompt } : {}) }),
+  /** Continue on another computer's Tabs server with the code (commits, edits, new files). Owner only; this copy becomes read-only. */
+  continueOnMachine: (id: string, target: string, clone: boolean) => req<{ id: string; peer: string; machine: string }>('POST', `${B}/${encodeURIComponent(id)}/continue-on-machine`, { target, ...(clone ? { clone } : {}) }),
   /** A new worktree from the session's HEAD, or from the end of checkpoint `turn`. The original keeps running. */
   fork: (id: string, turn?: number) => req<CodeHandoffRes>('POST', `${B}/${encodeURIComponent(id)}/fork`, turn ? { turn } : {}),
   /** A side chat of this session (owner only): a new session in the same folder that starts from its record; hidden from the list. */
