@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { kvGet, kvSet } from '../../db.js'
 import { log } from '../../log.js';
 import { redactSecrets } from '../../redact.js'
-import { CODE_NOTIFY_LABELS, CODE_NOTIFY_MODES, DEFAULT_CODE_NOTIFY, DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
+import { CODE_NOTIFY_HOW_LABELS, CODE_NOTIFY_HOWS, CODE_NOTIFY_LABELS, CODE_NOTIFY_MODES, DEFAULT_CODE_NOTIFY, DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
 import { codeEventText, termAppend, termIsPty } from './term.js'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { CodeAttachmentRef, CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@boathouse/protocol'
@@ -43,6 +43,9 @@ export const CODE_SETTINGS: SettingsSchema = { fields: [
   { key: 'cliPath', kind: 'text', label: 'Claude CLI path', desc: 'Empty uses the bundled binary, then the CLI on PATH.', default: '' },
   { key: 'defaultAgentId', kind: 'text', label: 'Default Bot', desc: 'Empty means none.', default: '' },
   { key: 'notify', kind: 'select', label: 'Notifications', desc: 'Tell me when a coding session needs me, finishes, fails or its pull request is merged.', options: CODE_NOTIFY_MODES.map((value) => ({ value, label: CODE_NOTIFY_LABELS[value] })), default: DEFAULT_CODE_NOTIFY },
+  { key: 'notifyHow', kind: 'select', label: 'How to tell me', desc: 'On this Mac: a banner, a sound, or both.', options: CODE_NOTIFY_HOWS.map((value) => ({ value, label: CODE_NOTIFY_HOW_LABELS[value] })), default: 'both' },
+  { key: 'notifyToast', kind: 'toggle', label: 'Toast instead of a banner while Tabs is in front', desc: 'When you are in the app on another tab, a session that needs you, finishes or fails shows as a toast inside Tabs instead of a system banner.', default: false },
+  { key: 'rowLayout', kind: 'text', label: 'Session rows', desc: 'Which details each coding-session row shows and on which line (set from Settings > Coding).', default: '' },
   { key: 'codingReportTo', kind: 'select', label: 'When a coding session you started finishes', desc: "The Bot tells you in a sentence or two what the session found and what is left (one Bot turn), or stays quiet.", options: [{ value: 'bot', label: 'Tell the Bot in its chat' }, { value: 'none', label: "Don't" }], default: 'bot' },
   { key: 'sendMedia', kind: 'toggle', label: 'Let coding agents send me files', desc: 'A session may show you screenshots, charts, recordings, PDFs and other files in its chat (its send_to_owner tool). Only files from its own folder, never secrets.', default: true },
   { key: 'mediaMaxMb', kind: 'number', label: 'Largest file an agent may send (MB)', desc: '0 uses the built-in limits (images 20, video 200, audio 50, PDF 50, text 5, other files 25).', min: 0, max: 2000, default: 0 },

@@ -37,7 +37,7 @@ export function createTray(showWindow: () => void, quit: () => void): void {
         { label: 'Quit', click: quit },
       ]),
     )
-    app.dock?.setBadge(badgeLabel(state.approvals.size, state.halted))
+    app.dock?.setBadge(badgeLabel(state.approvals.size, state.halted, state.unreadCode))
     tray?.setTitle(state.approvals.size > 0 && !state.halted ? String(state.approvals.size) : '')
   }
   onStateChange(refresh)
