@@ -555,6 +555,7 @@ Modal dialog: three widths, focus moves in and is trapped, the page behind is in
 | `bare?` | `boolean` |  |
 | `className?` | `string` |  |
 | `scrimClassName?` | `string` |  |
+| `escapeKeepsFields?` | `boolean` |  |
 | `onKeyDown?` | `KeyboardEventHandler<HTMLDivElement>` |  |
 | `children` | `ReactNode` |  |
 
@@ -816,7 +817,7 @@ if (hasOpenLayer()) return // a menu or dialog is open: skip the global shortcut
 
 Closes a layer on Escape and on a press outside it, but only while it is the innermost layer: Escape in a menu inside a dialog closes the menu and leaves the dialog. `inside` lists the elements a press may land on without dismissing (the layer itself, its trigger).
 
-Signature: `useDismiss(o: { active: boolean; onDismiss: () => void; inside: RefObject<Element | null>[]; escape?: boolean; outside?: boolean })`
+Signature: `useDismiss(o: { active: boolean; onDismiss: () => void; inside: RefObject<Element | null>[]; /** 'not-in-fields': Escape typed in a text field, select or editable is the field's (Settings). */ escape?: boolean | 'not-in-fields'; outside?: boolean })`
 
 ```tsx
 useDismiss({ active: open, onDismiss: close, inside: [panelRef, triggerRef] })
