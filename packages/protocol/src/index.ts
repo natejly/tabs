@@ -1545,6 +1545,8 @@ export interface UsageRangeResponse {
   routes: { route: string; usd: number; calls: number; included: boolean }[]
   /** True when some paid call has no known price (its usd is 0). */
   unpriced: boolean
+  /** Prompt-cache split: hitRate = cacheRead / (input + cacheRead); savedUsd = what the cache reads would have cost at the full input price, minus what they did (priced, non-plan calls only). */
+  cache: { input: number; cacheRead: number; cacheWrite: number; hitRate: number; savedUsd: number }
 }
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
 export interface CredentialRequest { machineId: string; label: string }
