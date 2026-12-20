@@ -36,11 +36,11 @@ test('app views: app.tsx present for exactly the old keys, notReady flags match,
 })
 
 test('desktop descriptors keep their registration order', () => {
-  assert.deepEqual(pluginDesktops.map((d) => d.id), ['meetings', 'chromeimport', 'coding', 'avatar', 'steerplan', 'library'])
+  assert.deepEqual(pluginDesktops.map((d) => d.id), ['meetings', 'chromeimport', 'botcomputer', 'watches', 'coding', 'avatar', 'steerplan', 'library'])
 })
 
 test('surfaces exist for exactly the old panel/settings owners', () => {
-  assert.deepEqual(ids(/^surfaces\.tsx$/), ['avatar', 'chromeimport', 'claude-code', 'claude-plan', 'codex-cli', 'coding', 'cursor-cli', 'grok-cli', 'library', 'meetings', 'steerplan', 'waiting'])
+  assert.deepEqual(ids(/^surfaces\.tsx$/), ['avatar', 'botcomputer', 'chromeimport', 'claude-code', 'claude-plan', 'codex-cli', 'coding', 'cursor-cli', 'grok-cli', 'library', 'meetings', 'steerplan', 'waiting', 'watches'])
   const s = (id: string) => read(`plugins/${id}/surfaces.tsx`)
   assert.match(s('meetings'), /panels.*host: MeetingHost/)
   assert.ok(!fs.existsSync(path.join(R, 'plugins/notch')), 'the notch plugin is gone')

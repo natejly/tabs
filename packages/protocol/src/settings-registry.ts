@@ -122,6 +122,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('devices.paired', 'Paired devices', 'connections', { kw: ['pair a phone', 'tailscale', 'qr', 'code', 'phone', 'revoke'], was: ['Pair a phone'] }),
   e('devices.pair-home', 'Connect to another Tabs', 'advanced', { scope: 'mac', kw: ['remote server', 'home'], was: ['Pair this computer with a home device'] }),
   e('devices.phone-access', 'Phone access', 'advanced/server', { scope: 'mac', tier: 'dev', cond: true, kw: ['tailscale', 'bind'] }),
+  e('devices.server', 'This server', 'connections', { kw: ['name', 'computer name', 'hostname'] }),
   e('devices.capture', 'Browser & Mac capture', 'advanced/server', { tier: 'dev', kw: ['token', 'extension'] }),
 
   // Shortcuts (the page was Voice & shortcuts until voice was archived)
@@ -169,7 +170,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('health.checklist', 'Setup', 'advanced', { cond: true, scope: 'mac', kw: ['bot computer checklist', 'docker', 'runtime', 'image', 'phone access'], was: ['System'] }),
   e('health.server', 'Serving', 'backends', { tier: 'everyday', scope: 'mac', kw: ['server', 'remote', 'url', 'local', 'switch', 'pair', 'home', 'linux', 'backend'], was: ['Server', 'Backends'] }),
   e('health.kill-switch', 'Stop all', 'safety', { kw: ['halt', 'resume', 'kill switch'] }),
-  e('health.local-exec', 'Commands on this Mac', 'safety', { scope: 'mac', kw: ['commands', 'run on this mac'], was: ['Local execution'] }),
+  e('health.local-exec', 'Commands on this computer', 'safety', { scope: 'mac', kw: ['commands', 'run on this mac', 'mac'], was: ['Local execution', 'Commands on this Mac'] }),
   e('health.webhooks', 'Let other apps start routines', 'advanced', { key: 'allowWebhooks', kw: ['webhook', 'web link'], was: ['Incoming webhooks'] }),
 
   // Memory

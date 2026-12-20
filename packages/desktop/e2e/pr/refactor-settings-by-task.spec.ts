@@ -55,7 +55,7 @@ test('General holds get started, look and feel, the menu bar and the browser; ti
   await expect(page.getByRole('combobox', { name: 'Unfinished work' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Dev mode' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Voice', exact: true })).toHaveCount(0)
-  for (const n of ['Notifications', 'Check-ins', 'Quick checks', 'Save long replies as files', 'Let other apps start routines', 'Commands on this Mac']) {
+  for (const n of ['Notifications', 'Check-ins', 'Quick checks', 'Save long replies as files', 'Let other apps start routines', 'Commands on this computer']) {
     await expect(page.locator('.settings-page').getByLabel(n, { exact: true }), n).toHaveCount(0) // not the Notifications nav tab
   }
   await expect(page.getByRole('button', { name: 'Stop all' })).toHaveCount(0)
@@ -175,14 +175,14 @@ test('Setup checklist (Dev mode, Engines & Macs): Phone access reports and links
   await setDev(page, false)
 })
 
-test('Safety: Stop all, What Bots can do, Your data; Commands on this Mac and Your rules are Dev mode; other-app starts are on Advanced; a Bot that never asks is changed in its editor', async ({ page, env }) => {
+test('Safety: Stop all, What Bots can do, Your data; Commands on this computer and Your rules are Dev mode; other-app starts are on Advanced; a Bot that never asks is changed in its editor', async ({ page, env }) => {
   await openSettings(page)
   await tab(page, 'Safety')
   const heads = await page.locator('.settings-page h2.sec-title').allTextContents()
   const at = (h: string) => heads.findIndex((x) => x.startsWith(h))
   expect(['Stop everything', 'What Bots can do', 'Your data'].map(at).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1]!)), heads.join(' | ')).toBe(true)
   await expect(page.locator('[data-setting="health.kill-switch"]').getByRole('button', { name: 'Stop all' })).toBeVisible()
-  await expect(page.getByRole('combobox', { name: 'Commands on this Mac' })).toHaveCount(0) // Dev mode
+  await expect(page.getByRole('combobox', { name: 'Commands on this computer' })).toHaveCount(0) // Dev mode
   await expect(page.getByRole('region', { name: 'Your rules', exact: true })).toHaveCount(0)
   await tab(page, 'Advanced')
   await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toBeVisible()
@@ -190,9 +190,9 @@ test('Safety: Stop all, What Bots can do, Your data; Commands on this Mac and Yo
   await openSettings(page)
   await tab(page, 'Agent tuning')
   const fine = page.getByRole('region', { name: 'Approvals by area', exact: true })
-  await expect(fine.getByRole('combobox', { name: 'Commands on this Mac' })).toBeVisible()
-  // Commands on this Mac keeps its confirm flow: Always allow stays disabled until "I understand".
-  await fine.getByRole('combobox', { name: 'Commands on this Mac' }).selectOption('always')
+  await expect(fine.getByRole('combobox', { name: 'Commands on this computer' })).toBeVisible()
+  // Commands on this computer keeps its confirm flow: Always allow stays disabled until "I understand".
+  await fine.getByRole('combobox', { name: 'Commands on this computer' }).selectOption('always')
   await expect(page.getByRole('button', { name: 'Always allow' })).toBeDisabled()
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toHaveCount(0)
