@@ -50,9 +50,9 @@ export interface StageState {
   /** The Stage's share of the window width while the chat shows beside it. */
   ratio: number
   mru: string[]
-  /** Full: the Stage fills the window and the chat opens from the Bot name. Not persisted. */
+  /** Full: the Stage fills the window and the chat opens from the Bot name. Saved with the layout, so a maximized panel comes back after a restart. */
   full: boolean
-  /** Tabs closed this session, newest first (⌘⇧T reopens). Not persisted. */
+  /** Recently closed tabs, newest first (⌘⇧T reopens). Kept across restarts (saveState, own key). */
   closed: StageItem[]
 }
 export const CLOSED_MAX = 10
@@ -401,10 +401,18 @@ export function sanitizeState(raw: unknown): StageState {
   const half = typeof r.half === 'number' && Number.isFinite(r.half) ? clampHalf(r.half) : HALF_DEFAULT
   const y = Array.isArray(r.rows) ? r.rows : []
   const rows: [number, number] = [typeof y[0] === 'number' && Number.isFinite(y[0]) ? clampHalf(y[0]) : HALF_DEFAULT, typeof y[1] === 'number' && Number.isFinite(y[1]) ? clampHalf(y[1]) : HALF_DEFAULT]
-  return { items, current: current ?? null, split, half, rows, pane: null, shown, ratio, mru, full: false, closed: [] }
+  return { items, current: current ?? null, split, half, rows, pane: null, shown, ratio, mru, full: shown && r.full === true, closed: [] }
 }
 
+const CLOSED_KEY = 'boathouse.stage.closed'
+/** Recently closed tabs survive a restart (Chrome's Recently closed): kept apart from the open tabs, so closing the last tab still leaves them. */
+const readClosed = (st: Store): StageItem[] => { try { return readItems(JSON.parse(st.getItem(scoped(CLOSED_KEY)) ?? '[]')).slice(0, CLOSED_MAX) } catch { return [] } }
 export function loadState(st: Store = localStorage): StageState {
+  const s = loadOpenState(st)
+  const closed = readClosed(st)
+  return closed.length ? { ...s, closed } : s
+}
+function loadOpenState(st: Store): StageState {
   try {
     const cur = st.getItem(scoped(KEY))
     if (cur) return sanitizeState(JSON.parse(cur))
@@ -418,8 +426,9 @@ export function loadState(st: Store = localStorage): StageState {
 }
 export function saveState(s: StageState, st: Store = localStorage): void {
   try {
+    if (s.closed.length) st.setItem(scoped(CLOSED_KEY), JSON.stringify(s.closed.slice(0, CLOSED_MAX).map(({ dirty: _d, ...i }) => ({ ...i, title: i.title.slice(0, 200) })))); else st.removeItem(scoped(CLOSED_KEY))
     if (!s.items.length) return st.removeItem(scoped(KEY))
-    st.setItem(scoped(KEY), JSON.stringify({ v: 3, items: s.items.map(({ dirty: _d, ...i }) => ({ ...i, title: i.title.slice(0, 200), ...(i.item ? { item: { ...i.item, title: i.item.title.slice(0, 200) } } : {}) })), current: s.current, split: s.split, half: s.half, rows: s.rows, shown: s.shown, ratio: s.ratio, mru: s.mru }))
+    st.setItem(scoped(KEY), JSON.stringify({ v: 3, items: s.items.map(({ dirty: _d, ...i }) => ({ ...i, title: i.title.slice(0, 200), ...(i.item ? { item: { ...i.item, title: i.item.title.slice(0, 200) } } : {}) })), current: s.current, split: s.split, half: s.half, rows: s.rows, shown: s.shown, ratio: s.ratio, mru: s.mru, full: s.full }))
   } catch { /* private mode */ }
 }
 

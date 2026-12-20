@@ -1,4 +1,4 @@
-import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, PROJECT_COLORS, PROJECT_ICONS, type CodeConfig, type CodeForge, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
+import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, PROJECT_COLORS, PROJECT_ICONS, type CodeConfig, type CodeForge, type CodeLayoutView, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { notifyError, useApp } from '../../context'
@@ -97,6 +97,28 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
   )
 }
 
+/** The project file's worktreeLayout commands, shown whole so the owner approves exactly what will run (a changed command asks again). */
+function LayoutField({ r }: { r: CodeRepo }) {
+  const [v, setV] = useState<CodeLayoutView | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => { codeApi.layout(r.id).then(setV).catch(() => setV(null)) }, [r.id])
+  if (!v || (!v.create && !v.remove)) return null
+  const act = (p: Promise<CodeLayoutView>) => { setErr(''); p.then(setV).catch((e) => setErr(errText(e))) }
+  const row = (w: 'create' | 'remove') => v[w] && <div key={w} className="stack gap-1"><code>{w}: {v[w]!.command}</code><span className="hint">{v[w]!.approved ? 'Approved' : 'Not approved: it will not run'}</span></div>
+  const todo = (['create', 'remove'] as const).filter((w) => v[w] && !v[w]!.approved)
+  return <Field label="Worktree layout commands">
+    {() => <div className="stack gap-2">
+      {row('create')}{row('remove')}
+      <span className="hint">From .tabs/project.json. With an approved create command, a new task builds its workspace with it (10 minute limit, one at a time) instead of a plain worktree; remove runs before the workspace is cleaned up. Only you can approve, and a changed command asks again.</span>
+      <div className="row gap-2">
+        {todo.length > 0 && <Button onClick={() => act(codeApi.approveLayout(r.id, Object.fromEntries(todo.map((w) => [w, v[w]!.command]))))}>Approve exactly these commands</Button>}
+        {(v.create?.approved || v.remove?.approved) && <Button onClick={() => act(codeApi.revokeLayout(r.id))}>Withdraw approval</Button>}
+      </div>
+      {err && <Banner kind="error">{err}</Banner>}
+    </div>}
+  </Field>
+}
+
 function RepoCard({ r, saved, logins, patch, remove }: { r: CodeRepo; saved: number; logins: string[]; patch(p: Partial<CodeRepo>): void; remove(): void }) {
   const [branches, setBranches] = useState<string[] | null>(null)
   const plain = isPlainFolder(r) // no base branch, git host, hooks or worktree edits to configure
@@ -152,6 +174,7 @@ function RepoCard({ r, saved, logins, patch, remove }: { r: CodeRepo; saved: num
       {!plain && <Field label="Project file scripts">
         {(id) => <><select id={id} value={r.projectScripts ? 'on' : 'off'} onChange={(e) => patch({ projectScripts: e.target.value === 'on' })}><option value="off">Run only when I click (default)</option><option value="on">Also run setup and settle actions by themselves</option></select><span className="hint">Actions come from .tabs/project.json in this project's folder. With this on, actions marked runOnWorktreeCreate run when you start a task in a new worktree, and runOnSettle ones when it finishes. Output appears in the session. Bot-started and untrusted sessions never run them.</span></>}
       </Field>}
+      {!plain && <LayoutField r={r} />}
       <Field label="Trust this project">
         {(id) => <><select id={id} value={r.trusted ? 'on' : 'off'} onChange={(e) => patch({ trusted: e.target.value === 'on' })}><option value="off">Not trusted (default)</option><option value="on">Trusted: new sessions start at Act on its own</option></select><span className="hint">Sessions you start here run without asking, except sending as you, payments, force pushes and saved secrets. You can still pick another mode per session.</span></>}
       </Field>

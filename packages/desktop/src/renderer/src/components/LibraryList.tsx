@@ -1,4 +1,5 @@
 import type { LibraryItem } from '@boathouse/protocol'
+import { canDragOut, prepareDragOut, startDragOut } from '../lib/fileDragOut'
 import { useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { FILE_MIME, packDrag, unpackDrag } from '../lib/filetree'
 import { crumbs, kindLabel, type ListEntry, type ListFile, type ListFolder } from '../lib/libraryView'
@@ -12,12 +13,13 @@ import { FileMenu } from './FileMenu'
 import { Icon } from './icons'
 import { InlineName } from './InlineName'
 import { ExternalMenu } from './LibraryCard'
+import { clock } from '../lib/timeFormat'
 
 const when = (ms: number): string => {
   if (!ms) return ''
   const d = new Date(ms), now = new Date()
   const day = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
-  return d.toDateString() === now.toDateString() ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : day
+  return d.toDateString() === now.toDateString() ? clock(d) : day
 }
 
 interface Props {
@@ -140,7 +142,7 @@ function FileRow({ e, on, setSel, ...p }: { e: ListFile; on: boolean; sel: boole
   const isFresh = !!i.open && p.fresh.includes(i.open.id)
   const bot = p.bot(i)
   const src = p.flat ? sourceLine(i, bot) : ''
-  const draggable = p.canMove && i.open?.type === 'file'
+  const draggable = (p.canMove || canDragOut()) && i.open?.type === 'file'
   const editing = p.naming === i.open?.id
   const icon = <span className="lib-lico" aria-hidden="true"><span className={`lib-licon t-${badgeOf(i).tint}`}><Icon name={i.kind === 'canvas' ? 'canvas' : fileIconOf(i.title)} size={16} /></span></span>
   const cells = <><span className="lib-lkind">{kindLabel(i)}</span><span className="lib-lwhen tnum">{when(i.updatedAt)}</span><span className="lib-lsize tnum">{i.size ? fmtSize(i.size) : '--'}</span></>
@@ -172,7 +174,8 @@ function FileRow({ e, on, setSel, ...p }: { e: ListFile; on: boolean; sel: boole
   return (
     <li className="lib-lrow-li" role="presentation">
       <div className="lib-lrow" data-fresh={isFresh || undefined} draggable={draggable || undefined}
-        onDragStart={draggable ? (ev) => { ev.dataTransfer.setData(FILE_MIME, packDrag({ id: i.open!.id, agentId: p.agentId })); ev.dataTransfer.effectAllowed = 'move' } : undefined}>
+        onPointerEnter={draggable ? () => prepareDragOut(i.open!.id) : undefined}
+        onDragStart={draggable ? (ev) => { if (startDragOut(ev, i.open!.id)) return; if (!p.canMove) { ev.preventDefault(); return } ev.dataTransfer.setData(FILE_MIME, packDrag({ id: i.open!.id, agentId: p.agentId })); ev.dataTransfer.effectAllowed = 'move' } : undefined}>
         {i.open
           ? <FileMenu f={{ type: i.open.type, id: i.open.id, name: i.title, version: i.open.version, agentId: i.agentId, kind: i.open.fileKind, pinned: i.pinned }} onChanged={p.onChanged} onTrashing={(pr) => p.onTrashing(i, pr)}>{main}</FileMenu>
           : i.external ? <ExternalMenu url={i.external.url}>{main}</ExternalMenu> : main}

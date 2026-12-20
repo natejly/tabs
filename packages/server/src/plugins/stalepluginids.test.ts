@@ -23,13 +23,13 @@ test('the owner’s two stale combinations clean up on the first boot with no er
   const err = mock.method(log, 'error', () => {})
   const warn = mock.method(log, 'warn', () => {})
   try {
-    const a = seed(ctx, 'A', ['botintro', 'voice', 'chromectl'])
-    const b = seed(ctx, 'B', ['voice', 'opencode', 'cursor-engine'])
+    const a = seed(ctx, 'A', ['botintro', 'chromectl'])
+    const b = seed(ctx, 'B', ['opencode', 'cursor-engine'])
     await recover(ctx)
     const migrateErrors = err.mock.calls.filter((c) => c.arguments[0] === 'migrate')
     assert.deepEqual(migrateErrors.map((c) => c.arguments[1]), [])
     const pa = ctx.agents.get(a)!.plugins!, pb = ctx.agents.get(b)!.plugins!
-    for (const gone of ['botintro', 'voice', 'chromectl', 'opencode', 'cursor-engine']) assert.ok(!pa.includes(gone) && !pb.includes(gone), gone)
+    for (const gone of ['botintro', 'chromectl', 'opencode', 'cursor-engine']) assert.ok(!pa.includes(gone) && !pb.includes(gone), gone)
     assert.ok(pa.includes('boathouse-browser'), 'chromectl becomes the in-app browser') // the browser plugin's own migrate ran
     assert.ok(pa.includes('memory') && pb.includes('memory'))
     assert.equal(warn.mock.calls.filter((c) => /unknown plugin/.test(String(c.arguments[1]))).length, 0)

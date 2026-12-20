@@ -10,6 +10,7 @@ import { repairStreamingMarkdown } from '../lib/streamRepair'
 import { splitMarkdown, blockStartLine, hasRawHtml } from '../lib/splitMarkdown'
 import { isHtmlPreview, prepEmbeds } from '../lib/embeds'
 import { emit } from '../lib/bus'
+import { codeWrapDefault } from '../lib/codeWrap'
 import { parseConnectLink } from '../lib/connect'
 import { parseMeetingLink } from '../plugins/meetings/lib/text'
 import { tokenizeMentions } from '../lib/mentions'
@@ -19,7 +20,8 @@ import { MermaidBlock } from './MermaidBlock'
 import { EmbedCtx, HtmlPreview, MdImg, type Embeds } from './MdEmbed'
 import { Button, ContextMenu, MenuTrigger, type MenuEntry } from '../ui'
 import { ALERTS, gridCsv, gridHtml, gridMarkdown, gridText, parseAlert, type Grid } from '../lib/mdActions'
-import { parseFileLink } from '../../../shared/fileLink'
+import { parseFileLink, relativeTo } from '../../../shared/fileLink'
+import { FileLinkCtx, MEDIA, OutsideFile } from './fileLinkEnv'
 import { openIn } from '../lib/editorPref'
 import { PR_LINK, PrLink } from '../plugins/pulls/PrLink'
 
@@ -122,7 +124,7 @@ export const tableCsv = (t: HTMLTableElement): string => [...t.rows].map((r) => 
 function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?: string }) {
   const [copied, setCopied] = useState(false)
   const [, bump] = useState(0)
-  const [wrap, setWrap] = useState(false)
+  const [wrap, setWrap] = useState(codeWrapDefault)
   const [preview, setPreview] = useState(true)
   const isMd = lang === 'markdown' || lang === 'md'
   // streaming blocks stay plain, and are not remounted when they finish (see MdBlock), so this flips in place
@@ -157,16 +159,24 @@ function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?
 const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => {
   if (href && PR_LINK.test(href)) return <PrLink href={href}>{children}</PrLink> // a GitHub pull request: hover card, opens in-app
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
-  const fl = typeof window !== 'undefined' && typeof window.desktop?.openInEditor === 'function' ? parseFileLink(href) : null
+  const [outside, setOutside] = useState(false)
+  const env = useContext(FileLinkCtx)
+  const fl = typeof window !== 'undefined' && typeof window.desktop?.openInEditor === 'function' ? parseFileLink(href, env?.cwd) : null
   const pos = fl?.line ? { line: fl.line, column: fl.column } : undefined
+  const rel = fl ? relativeTo(fl.path, env?.cwd) : null
+  const copy = (t: string) => void navigator.clipboard.writeText(t).catch(() => {})
+  /** A click: the session's Files view for a path in its folder; a read-only panel for one outside it; the editor where there is no session. */
+  const open = () => { if (!fl) return; if (env && rel) env.openFile(rel, fl.line); else if (env) setOutside(true); else void openIn(fl.path, pos) }
   return (<>
   <a
     href={href}
+    draggable={fl ? true : undefined}
+    onDragStart={fl ? (e) => { e.dataTransfer.setData('text/plain', fl.path); e.dataTransfer.setData('text/uri-list', `file://${fl.path.split('/').map(encodeURIComponent).join('/')}`) } : undefined}
     onContextMenu={fl ? (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } : undefined}
     onAuxClick={(e) => { if (e.button === 1 && href && !fl) { e.preventDefault(); noteVisit(href); const d = { href, beside: false, handled: false, alt: true }; emit('open-link', d); if (!d.handled) void window.desktop.openExternal(href).catch(() => {}) } }} // middle-click: the other target
     onClick={(e) => {
       e.preventDefault()
-      if (fl) return void openIn(fl.path, pos)
+      if (fl) return open()
       const ml = parseMeetingLink(href)
       if (ml) return emit('meeting:open', ml)
       const cl = href && parseConnectLink(href)
@@ -183,10 +193,16 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
     {children}
   </a>
   {menu && fl && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
+    ...(env ? [{ label: rel ? 'Open file' : 'Open read-only', icon: 'file' as const, onSelect: open }] : []),
     { label: 'Open in editor', icon: 'code', onSelect: () => void openIn(fl.path, pos) },
+    ...(env && rel && env.openDiff ? [{ label: 'Open diff', icon: 'file' as const, onSelect: () => env.openDiff!(rel) }] : []),
+    ...(env && rel ? [{ label: MEDIA.test(fl.path) ? 'Preview' : 'Open in tab', icon: 'file' as const, onSelect: () => env.openTab(rel) }] : []),
     { label: 'Reveal in Finder', icon: 'folder', onSelect: () => void window.desktop.revealPath?.(fl.path).catch(() => {}) },
-    { label: 'Copy path', icon: 'copy', onSelect: () => void navigator.clipboard.writeText(fl.path).catch(() => {}) },
+    ...(typeof window.desktop.downloadFile === 'function' ? [{ label: 'Download', icon: 'download' as const, onSelect: () => void window.desktop.downloadFile(fl.path).catch(() => {}) }] : []),
+    ...(rel ? [{ label: 'Copy relative path', icon: 'copy' as const, onSelect: () => copy(rel) }] : []),
+    { label: 'Copy path', icon: 'copy', onSelect: () => copy(fl.path) },
   ]} />}
+  {outside && fl && <OutsideFile path={fl.path} line={fl.line} onClose={() => setOutside(false)} />}
   </>)
 }
 

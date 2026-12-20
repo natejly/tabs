@@ -31,6 +31,19 @@ test('attach: JavaScript is pinned on (owner and Bot tabs) beside the hardening,
   }
 })
 
+test('profiles: Private and a named profile attach with their own partition; a malformed one is pinned to Default', () => {
+  for (const partition of ['boathouse-web-private', 'persist:boathouse-web-p-abc12345']) {
+    const params = { src: 'about:blank', partition }
+    assert.equal(isWebPartition(partition), true)
+    assert.equal(guardWebAttach({}, params), true)
+    assert.equal(params.partition, partition)
+  }
+  const evil = { src: 'about:blank', partition: 'persist:boathouse-web-p-../x' }
+  assert.equal(isWebPartition(evil.partition), false)
+  assert.equal(guardWebAttach({}, evil), true)
+  assert.equal(evil.partition, WEB_PARTITION)
+})
+
 test('popups: a web address opens as a tab, anything else is dropped (permissions: sitePerms.test.ts)', () => {
   assert.deepEqual(webPopup('https://example.com/a'), { open: true, url: 'https://example.com/a' })
   for (const u of ['javascript:void(0)', 'file:///x', 'data:text/html,x', 'chrome://gpu', '']) assert.deepEqual(webPopup(u), { open: false }, u)
@@ -188,7 +201,7 @@ test('popups: window.open with features is a popup window, target=_blank and ⌘
   for (const u of ['file:///etc/hosts', 'javascript:1', 'chrome://gpu', 'data:text/html,x']) assert.deepEqual(popupDecision(u, 'new-window', ''), { kind: 'deny' }, u)
   assert.deepEqual(popupDecision('https://a.com/x', 'foreground-tab', ''), { kind: 'tab', url: 'https://a.com/x', background: false })
   assert.deepEqual(popupDecision('https://a.com/x', 'background-tab', ''), { kind: 'tab', url: 'https://a.com/x', background: true }) // ⌘/Ctrl-click, middle-click
-  assert.deepEqual(popupDecision('https://a.com/x', 'new-window', ''), { kind: 'tab', url: 'https://a.com/x', background: false }) // shift-click: no second browser window, so a foreground tab
+  assert.deepEqual(popupDecision('https://a.com/x', 'new-window', ''), { kind: 'popup', width: 1000, height: 700 }) // shift-click opens a window, as Chrome (was a foreground tab before row chrome-behavior-061)
   for (const d of ['background-tab', 'foreground-tab']) for (const u of ['file:///x', 'javascript:1', 'chrome://gpu', 'data:text/html,x', 'about:blank']) assert.deepEqual(popupDecision(u, d, ''), { kind: 'deny' }, `${d} ${u}`)
   for (const u of ['about:blank', 'file:///x', 'javascript:1']) assert.deepEqual(popupDecision(u, 'foreground-tab', ''), { kind: 'deny' }, u)
   assert.equal(popupDecision('https://a.com/', 'other', '').kind, 'tab')

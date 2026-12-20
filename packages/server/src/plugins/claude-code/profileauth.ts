@@ -11,6 +11,7 @@ import { config } from './store.js'
 import { codexVersion, NOT_INSTALLED as CODEX_MISSING, resolveCodex, startServer, type Server } from '../codex-cli/cli.js'
 import { handshake, Rpc } from '../codex-cli/rpc.js'
 import { ensureDir, type StoredProfile } from './profiles.js'
+import { launchOf } from './enginelaunch.js'
 
 /**
  * Status and sign-in of an engine account. Both go through the CLI or SDK itself, pointed at the profile's folder: `claude auth status --json`, Codex's `account/read`. No file in the folder is ever opened, and no token, address or key is read or shown: only a short plain plan or method label.
@@ -39,10 +40,10 @@ const claudeEnv = (dir?: string): Record<string, string> => Object.fromEntries(O
 const run = (bin: string, args: string[], env: Record<string, string>): Promise<{ code: number | string; out: string }> =>
   new Promise((resolve) => { execFile(bin, args, { timeout: 8000, env: env as NodeJS.ProcessEnv, maxBuffer: 256 * 1024, killSignal: 'SIGKILL' }, (err, out) => resolve({ code: err ? ((err as NodeJS.ErrnoException).code ?? 1) : 0, out: String(out ?? '') })) }) // exit 1 (signed out) still prints its JSON
 
-async function claudeStatus(ctx: Ctx, dir: string | undefined): Promise<ProfileStatus> {
+async function claudeStatus(ctx: Ctx, dir: string | undefined, extra: Record<string, string> = {}): Promise<ProfileStatus> {
   const bin = deps.claudeBin(ctx)
   if (!bin) return { state: 'not_installed', hint: 'Claude Code is not installed.' }
-  const env = claudeEnv(dir)
+  const env = { ...claudeEnv(dir), ...extra } // the account's own API key or endpoint counts as its sign-in
   const st = await run(bin, ['auth', 'status', '--json'], env)
   if (st.code === 'ENOENT' || st.code === 'EACCES') return { state: 'not_installed', hint: 'Claude Code is not installed.' }
   let loggedIn = false, method: string | undefined, plan: string | undefined
@@ -50,10 +51,10 @@ async function claudeStatus(ctx: Ctx, dir: string | undefined): Promise<ProfileS
   return loggedIn ? { state: 'signed_in', ...(plan ? { plan } : {}), ...(method ? { method } : {}) } : { state: 'signed_out', hint: 'Not signed in.' }
 }
 
-async function codexStatus(dir: string | undefined): Promise<ProfileStatus> {
+async function codexStatus(dir: string | undefined, env: Record<string, string> = {}): Promise<ProfileStatus> {
   const bin = resolveCodex()
   if (!bin) return { state: 'not_installed', hint: CODEX_MISSING }
-  const server = startServer(bin, os.tmpdir(), process.env, { ...(dir ? { home: dir } : {}) })
+  const server = startServer(bin, os.tmpdir(), process.env, { ...(dir ? { home: dir } : {}), env })
   try {
     const rpc = new Rpc(server)
     void server.exited.then(() => rpc.failAll(new Error('Codex exited')))
@@ -67,7 +68,9 @@ async function codexStatus(dir: string | undefined): Promise<ProfileStatus> {
 export function profileStatus(ctx: Ctx, p: EngineProfile): Promise<ProfileStatus> {
   let dir: string | undefined
   try { dir = folder(ctx, p) } catch (e) { return Promise.resolve({ state: 'error', hint: e instanceof Error ? e.message.slice(0, 200) : 'The account folder is not usable' }) }
-  return p.engine === 'claude-code' ? claudeStatus(ctx, dir) : codexStatus(dir)
+  let ln: Record<string, string> = {}
+  try { ln = launchOf(ctx, { engine: p.engine, ...(p.default ? {} : { profile: { id: p.id, name: p.name } }) }).env } catch { /* an unreadable secret: status runs without it */ }
+  return p.engine === 'claude-code' ? claudeStatus(ctx, dir, ln) : codexStatus(dir, ln)
 }
 
 // ---- sign-in ----

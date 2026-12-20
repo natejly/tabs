@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { USAGE_FEATURES } from '@boathouse/protocol'
 import { usageRangeReport } from './index.js'
-import { featureGroup, foldRows, isBackground, rangeDays } from './range.js'
+import { featureGroup, foldRows, isBackground, normalize, rangeDays } from './range.js'
 import { makeCtx } from '../../testutil.js'
 
 test('every raw source maps to one feature, and main vs background follows it', () => {
@@ -60,4 +60,39 @@ test('fold: cache hit rate and savings', () => {
   assert.equal(f.cache.hitRate, 0.75)
   assert.ok(f.cache.savedUsd > 0)
   assert.equal(foldRows([], []).cache.hitRate, 0)
+})
+
+test('hourly bars over 7 days, tier split, aliases, filter and re-pricing of $0 paid rows', () => {
+  const { ctx } = makeCtx({ async stream() { throw new Error('no') }, async review() { return { verdict: 'allow', reason: '' } as never } } as never)
+  const tok = (n: number) => ({ input: n, output: n, cacheRead: 0, cacheWrite: 0, serverTools: 0 })
+  ctx.usage.now = () => Date.parse('2026-11-10T09:15:00Z')
+  ctx.usage.record({ agentId: 'a', source: 'codex', model: 'openai:gpt-6.1-sol', tokens: tok(1e6), tier: 'fast' })
+  ctx.usage.record({ agentId: 'a', source: 'user', model: 'openai:gpt-6.1-sol', tokens: tok(1e6) })
+  ctx.usage.now = () => Date.parse('2026-11-12T12:30:00Z')
+  const rep = usageRangeReport(ctx, '7d', 'hour')
+  assert.equal(rep.granularity, 'hour'); assert.equal(rep.buckets.length, 7 * 24)
+  assert.equal(rep.buckets.filter((b) => b.usd > 0).length, 1); assert.ok(rep.buckets.find((b) => b.usd > 0)!.tokens > 0)
+  assert.deepEqual(rep.speed.map((s) => s.key), ['standard', 'fast']); assert.equal(rep.speed[1]!.calls, 1)
+  assert.ok(rep.costByType.input > 0 && rep.costByType.output > 0)
+  assert.equal(usageRangeReport(ctx, '90d', 'hour').granularity, 'day') // 90 days is always daily
+  const rows = [{ bucket: 'd', agent_id: 'a', source: 'user', model: 'openai:old', billing: 'api_key' as const, n: 1, usd: 0, tokens: 2e6, inp: 1e6, out: 1e6 }, { bucket: 'd', agent_id: 'a', source: 'user', model: 'openai:gpt-6.1-sol', billing: 'api_key' as const, n: 1, usd: 1, tokens: 10 }]
+  const cfg = { priceOverrides: {}, aliases: { 'openai:old': 'openai:gpt-6.1-sol' }, filter: { mode: 'off' as const, models: [] }, retentionDays: 90 }
+  assert.deepEqual(normalize(rows, cfg).map((r) => r.model), ['openai:gpt-6.1-sol', 'openai:gpt-6.1-sol'])
+  assert.equal(normalize(rows, { ...cfg, aliases: {}, filter: { mode: 'exclude', models: ['openai:old'] } }).length, 1)
+  assert.equal(normalize(rows, { ...cfg, aliases: {}, filter: { mode: 'include', models: ['openai:old'] } }).length, 1)
+})
+
+test('a Usage price override prices a model, retention prunes per-call history', () => {
+  const { ctx } = makeCtx({ async stream() { throw new Error('no') }, async review() { return { verdict: 'allow', reason: '' } as never } } as never)
+  ctx.settings.put({ usageConfig: { priceOverrides: { 'openai:mystery': { in: 2, out: 4 } } } }, 'owner')
+  assert.equal(ctx.usage.record({ model: 'openai:mystery', tokens: { input: 1e6, output: 1e6, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }), 6)
+  ctx.settings.put({ usageConfig: { priceOverrides: {} } }, 'owner')
+  assert.equal(ctx.usage.record({ model: 'openai:mystery', tokens: { input: 1e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }), 0)
+  assert.throws(() => ctx.settings.put({ usageConfig: { aliases: { a: 'b', b: 'c' } } }, 'owner'))
+  const old = ctx.usage.now() - 200 * 86_400_000
+  ctx.db.prepare('UPDATE usage_calls SET at=? WHERE rowid=1').run(old)
+  ctx.settings.put({ usageConfig: { retentionDays: 0 } }, 'owner'); ctx.usage.prune()
+  assert.equal((ctx.db.prepare('SELECT COUNT(*) AS n FROM usage_calls').get() as { n: number }).n, 2)
+  ctx.settings.put({ usageConfig: { retentionDays: 30 } }, 'owner'); ctx.usage.prune()
+  assert.equal((ctx.db.prepare('SELECT COUNT(*) AS n FROM usage_calls').get() as { n: number }).n, 1)
 })
