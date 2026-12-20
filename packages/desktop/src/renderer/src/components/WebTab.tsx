@@ -373,7 +373,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setPopupBlocked(e.count > 0 ? { site: e.site, count: e.count } : null)
   }), [])
   const answerPopup = (answer: boolean | null) => { const g = ready.current && wv.current ? wv.current.getWebContentsId() : null; setPopupBlocked(null); if (g !== null) void window.desktop.web?.popupAnswer(g, answer) }
-  useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name} to Downloads` : `Could not save ${e.name}`) }), [focused, toast])
+  useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name}` : `Could not save ${e.name}`) }), [focused, toast])
   // The query is shared by every tab (Chrome's find pasteboard): a new bar opens with it already searched.
   const openFind = useCallback(() => {
     const q = lastFind()
