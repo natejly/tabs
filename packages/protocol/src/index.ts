@@ -2041,6 +2041,8 @@ export interface DesktopApi {
     pageText(guestId: number): Promise<{ ok: true; title: string; url: string; selection: string; text: string; chars: number; truncated: boolean } | { ok: false; error: string }>
     /** "Point at" (owner tabs): the element under a point (px from the webview's top-left), read in main in an isolated world and bounded. `commit` false = hover (tag and box), true = the pick. */
     pick(guestId: number, x: number, y: number, commit: boolean): Promise<{ ok: true; zoom: number; hover?: { tag: string; box: { x: number; y: number; w: number; h: number } }; element?: { tag: string; role?: string; name?: string; selector: string; text: string; html: string; box: { x: number; y: number; w: number; h: number }; url: string; title: string } } | { ok: false }>
+    /** Annotation: a cropped picture (PNG base64) of the rectangle (px from the webview's top-left). */
+    shot(guestId: number, x: number, y: number, w: number, h: number): Promise<{ ok: true; png: string; width: number; height: number } | { ok: false }>
     /** The wheel over the pick overlay, passed to the page under it. */
     pickWheel(guestId: number, x: number, y: number, dx: number, dy: number): void
     /** A page asked for camera, microphone, location, notifications or the clipboard: the host shows the prompt. `onPermissionEnd` = the request is over (tab left, timed out). */
@@ -2806,6 +2808,8 @@ export type CodeEvent = CodeEventBase &
     | { kind: 'status'; state: CodeSessionState }
     /** The agent deliberately sent the owner files (its `send_to_owner` tool): images, video, audio, PDFs and other files, with an optional caption (the agent's words, shown as text). */
     | { kind: 'media'; items: CodeMediaRef[]; caption?: string }
+    /** An MCP App view the session's own MCP server linked to a tool call (the HTML stays on the server; the tab fetches it by `ref`). */
+    | { kind: 'mcp_app'; ref: string; title: string; toolUseId: string }
     /** The server's own word on held owner messages (the ones logged as "(queued)"): `sent` = that many went to the model (one joined message), `dropped` = that many never will (the session ended; `stopped` = the owner pressed Stop, which keeps no offer to send again). The tab clears its queue from this, never from guessing. */
     | { kind: 'queue'; state: 'sent' | 'dropped' | 'withdrawn'; count: number; stopped?: true; /** `withdrawn`: the log position (seq) of the owner row the owner took back (Edit or Remove), which the tab drops. */ of?: number }
     | { kind: 'rewind'; /** Rewound to the end of this turn. */ to: number; /** The log position where that turn ended: rows after it, up to this event, are void. */ after: number }

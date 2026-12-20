@@ -24,7 +24,11 @@ import { machineRoutes } from './routes.machines.js'
 import { outsideRoutes } from './outside.js'
 import { claudeRoutes } from './routes.claude.js'
 import { peerRoutes } from './routes.peers.js'
+<<<<<<< HEAD
 import { prRoutes } from './routes.prs.js'
+=======
+import { codeAppRoutes } from './routes.mcpapps.js'
+>>>>>>> origin/build
 
 export function codeRoutes(app: Hono, ctx: Ctx): void {
   const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('claude-code') ? c.json({ error: 'off', message: `Claude Code is off. Turn it on from ${SETTINGS_PATHS.apps}` }, 404) : next()
@@ -54,4 +58,5 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   termRoutes(app, ctx)
   outsideRoutes(app, ctx)
   claudeRoutes(app, ctx)
+  codeAppRoutes(app, ctx)
 }
