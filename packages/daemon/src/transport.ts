@@ -42,6 +42,9 @@ export interface TransportOpts {
   watchStallMs?: number // reconnect if the stream is silent this long (server heartbeats every 10 s)
   minBackoffMs?: number
   maxBackoffMs?: number
+  /** Reconnect wait once the server has refused the credential for good (revoked computer): doubles from here to authMaxBackoffMs. Default 30 s / 5 min. */
+  authMinBackoffMs?: number
+  authMaxBackoffMs?: number
   /** The server's chosen command level for this computer (null = its own setting) and its name for it; sent on connect, on change and with every heartbeat. */
   onConfig?: (c: { permission: PermissionLevel | null; name?: string }) => void
   /** Called on HTTP 401 (single-flight). Return a fresh credential to continue, or never return (e.g. exit). */
@@ -83,9 +86,10 @@ export function createTransport(o: TransportOpts) {
   const headers = { authorization: `Bearer ${o.credential}`, 'x-machine-id': o.machineId }
   const requestTimeoutMs = o.requestTimeoutMs ?? 30_000
   let reauth: Promise<void> | null = null
+  let authRefused = false // the re-mint failed or there is none: the server will keep saying no
   const unauthorized = (used: string) => {
     if (!o.onUnauthorized || used !== headers.authorization) return
-    reauth ??= o.onUnauthorized().then((c) => { headers.authorization = `Bearer ${c}` }).finally(() => { reauth = null })
+    reauth ??= o.onUnauthorized().then((c) => { headers.authorization = `Bearer ${c}` }).catch((e) => { authRefused = true; throw e }).finally(() => { reauth = null })
     return reauth
   }
   let dropWatch: ((why: string) => void) | undefined // tears down the live watch so everything reconnects on fresh sockets
@@ -269,7 +273,7 @@ export function createTransport(o: TransportOpts) {
       arm() // also bounds the wait for response headers: a wedged tunnel accepts the GET and never answers
       const r = await fetch(base + '/uc/watch', { headers: { ...headers, accept: 'text/event-stream' }, signal: ac.signal })
       if (r.status === 401) await unauthorized(used)
-      if (!r.ok || !r.body) throw new Error(`/uc/watch -> HTTP ${r.status}`)
+      if (!r.ok || !r.body) throw Object.assign(new Error(`/uc/watch -> HTTP ${r.status}`), { status: r.status })
       arm()
       const parser = new SseParser()
       const dec = new TextDecoder()
@@ -323,14 +327,20 @@ export function createTransport(o: TransportOpts) {
     const min = o.minBackoffMs ?? 1000
     const max = o.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS
     let backoff = min
+    let authWait = 0
     let held: string | undefined // a stall-abort line, quiet only if the reconnect lands promptly
     let flush: ReturnType<typeof setTimeout> | undefined
     const report = () => { clearTimeout(flush); if (held) log(held); held = undefined }
     while (!o.signal.aborted) {
-      try { await watchOnce(() => { backoff = min; clearTimeout(flush); if (held) o.debug?.(held); held = undefined; log('connected'); o.onStatus?.({ connected: true }) }) } catch (e) {
+      try { await watchOnce(() => { backoff = min; authWait = 0; authRefused = false; clearTimeout(flush); if (held) o.debug?.(held); held = undefined; log('connected'); o.onStatus?.({ connected: true }) }) } catch (e) {
         if (o.signal.aborted) break
         report() // an earlier stall that never reconnected keeps its normal line
         const why = describeError(e) // "ECONNREFUSED", not fetch's bare "fetch failed"
+        const st = (e as { status?: number }).status
+        if (authRefused || st === 403 || (st === 401 && !o.onUnauthorized)) { // revoked: minutes, not seconds, so it neither floods the server's audit log nor burns CPU
+          authWait = Math.min(Math.max(authWait * 2, o.authMinBackoffMs ?? 30_000), o.authMaxBackoffMs ?? 300_000)
+          backoff = Math.max(backoff, authWait)
+        }
         if (!stalled) o.onStatus?.({ connected: false, error: why }) // a stall-abort reconnects at once: not worth a status flip
         const m = `disconnected: ${why}; retry in ~${backoff} ms`
         if (stalled) { held = m; flush = setTimeout(report, o.stallQuietMs ?? 5000); flush.unref?.() } else log(m)
