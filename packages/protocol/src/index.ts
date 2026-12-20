@@ -190,8 +190,12 @@ export interface Settings {
   stageSide: 'right' | 'left'
   /** Keep the Mac awake (no app suspension) while any Bot run or coding session is active. */
   keepAwake: boolean
-  /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery. */
-  powerProfile: 'balanced' | 'battery'
+  /** Balanced indexes on mains and trickles on battery; battery saver also pauses indexing on battery; performance ignores battery. */
+  powerProfile: 'balanced' | 'performance' | 'battery'
+  /** Pause background indexing while the screen is locked. */
+  pauseWhenLocked: boolean
+  /** Pause background indexing while macOS Low Power Mode is on. */
+  pauseWhenLowPower: boolean
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
   /** Chat message bubbles: auto = on unless Dev mode. */
@@ -496,6 +500,8 @@ export const DEFAULT_SETTINGS: Settings = {
   stageSide: 'right',
   keepAwake: true,
   powerProfile: 'balanced',
+  pauseWhenLocked: true,
+  pauseWhenLowPower: true,
   searchEngine: 'google',
   messageBubbles: 'on',
   showBotToolCalls: true,
@@ -1841,6 +1847,8 @@ export interface LocalSettings {
   halted?: boolean
   /** Desktop only: show Tasks, Routines, models and approval controls; absent = off. */
   devMode?: boolean
+  /** Desktop only: with a remote server active, never fall back to this Mac's own server (the app runs as a thin client). */
+  remoteOnly?: boolean
   /** Pre-rename name of `devMode`; read as a fallback only. */
   advancedMode?: boolean
   /** Desktop only: the old single remote server. Read as a fallback when `backends` is absent; kept mirrored to the active remote backend so an older build still follows it. Holds a secret; settings.json is 0600. */
@@ -2008,10 +2016,15 @@ export interface DesktopApi {
   /** The app's version (app.getVersion()). */
   appVersion?(): Promise<string>
   setDevMode(on: boolean): Promise<void>
+  /** Thin-client mode: with a remote active, never start or fall back to the local server. */
+  getRemoteOnly?(): Promise<boolean>
+  setRemoteOnly?(on: boolean): Promise<void>
   /** Tells main which Bot's chat is on screen (null: not a chat view) so approvals for other chats still notify while focused. */
   setVisibleChat?(agentId: string | null): Promise<void>
   /** The coding sessions whose tab is on screen right now (ids), so a note about one the owner is looking at stays quiet. */
   setViewingCode?(sessionIds: string[]): Promise<void>
+  /** How many coding sessions are unread: the dock badge (when no approval is pending) and the window title mirror it. */
+  setCodeUnread?(count: number): Promise<void>
   /** The remote server the next launch uses (url only, never its token); null when the local one is active. */
   getRemoteServer(): Promise<{ url: string } | null>
   openExternal(url: string): Promise<void>
@@ -2221,6 +2234,8 @@ export interface DesktopApi {
   onWindowHidden?(cb: () => void): () => void
   /** macOS native full screen entered or left (the window's traffic lights go away). Fires once on load if already full screen. Returns an unsubscribe. */
   onFullScreen?(cb: (on: boolean) => void): () => void
+  /** A coding note delivered as an in-app toast (Settings > Coding): the target to open and the words. */
+  onCodeToast?(cb: (t: { target: string; text: string }) => void): () => void
   /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */
   touchid?: {
     available(): Promise<boolean>
@@ -2799,6 +2814,8 @@ export interface CodeSession {
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
   pinnedAt?: number
   settledAt?: number
+  /** Unread: set when a turn finishes, fails or asks for the owner (or by Mark as unread); cleared when the owner opens the session or marks it read. Kept on the server so every device agrees. */
+  unreadAt?: number
   /** The browser pages this live session has open. Only the session route's owner answer carries it; never the list, never a paired device. */
   pages?: CodePage[]
   /** What Claude Code reported it offers (models, commands, agents, MCP servers, tools): codeClaude.ts. */
@@ -2984,6 +3001,7 @@ export * from './codeMode.js'
 export * from './codeCommands.js'
 export * from './codeScratch.js'
 export * from './codeNote.js'
+export * from './codeRowLayout.js'
 export * from './noticeClass.js'
 export * from './engineProfiles.js'
 

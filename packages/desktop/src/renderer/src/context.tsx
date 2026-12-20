@@ -58,6 +58,8 @@ interface AppState {
   agents: Agent[]
   /** Rail folders and order (crews plugin). `setCrews` is the optimistic update. */
   crews: CrewsState
+  /** The crews list has been read at least once (a failed first read leaves it empty, which is not "no crews"). */
+  crewsReady: boolean
   setCrews(s: CrewsState): void
   /** Live floor per crew (who is thinking, whether it is running). */
   crewFloors: Record<string, CrewFloor>
@@ -169,7 +171,7 @@ export const useAppOptional = (): AppState | null => useContext(Ctx)
 /** Provider for a pop-out window: just enough of AppState for the viewers (live canvas events, defaults for the rest). Docking sends the item back to the main window. */
 export function PopOutProvider({ subscribeCanvas, children }: { subscribeCanvas: AppState['subscribeCanvas']; children: ReactNode }) {
   const value = useMemo(() => ({
-    agents: [], crews: { crews: [], layout: EMPTY_LAYOUT }, exchanges: {}, settings: DEFAULT_SETTINGS, devMode: false, selectedId: null, selected: null,
+    agents: [], crews: { crews: [], layout: EMPTY_LAYOUT }, crewsReady: false, exchanges: {}, settings: DEFAULT_SETTINGS, devMode: false, selectedId: null, selected: null,
     subscribeCanvas, openBeside: (item: PanelItem) => void Promise.resolve(window.desktop.dock?.(item as never)).catch(() => {}),
   }) as unknown as AppState, [subscribeCanvas])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
@@ -188,6 +190,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => { if (ready) { const t = setTimeout(() => setSplash(false), 360); return () => clearTimeout(t) } }, [ready])
   const [agents, setAgents] = useState<Agent[]>([])
   const [crews, setCrews] = useState<CrewsState>({ crews: [], layout: EMPTY_LAYOUT })
+  const [crewsReady, setCrewsReady] = useState(false)
   const [crewFloors, setCrewFloors] = useState<Record<string, CrewFloor>>({})
   const [exchanges, setExchanges] = useState<Record<string, BotExchange>>({})
   const [mutedPairs, setMutedPairs] = useState<Muted[]>([])
@@ -241,7 +244,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(async () => {
     const [a, t, r, m, s, sec] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings(), api.crews().catch(() => null)])
-    if (sec) setCrews(sec)
+    if (sec) { setCrews(sec); setCrewsReady(true) }
     setAgents(a); setTasks((cur) => t.map((x) => { const c = cur.find((y) => y.id === x.id); return c && x.status === 'running' && c.status !== 'running' ? c : x }).concat(cur.filter((c) => !t.some((x) => x.id === c.id)))); // a slow snapshot must not turn a task the stream already finished back into running
     setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
     api.instance().then((i) => { setInstance(i); setModelsHost(i.name) }).catch(() => {}) // an older server has none: copy falls back to "this computer"
@@ -288,8 +291,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready) return // defaults would overwrite the pre-painted look until Settings loads
     window.desktop.setTheme?.(settings.theme).catch(() => {})
+    applyLook(settings) // first: the quick-entry window main rebuilds for the new switch paints from this cached look
     window.desktop.setGlass?.(settings.liquidGlass !== false).catch(() => {})
-    applyLook(settings)
     if (settings.theme !== 'system') return
     const mq = matchMedia('(prefers-color-scheme: dark)') // System: repaint when the OS flips
     const on = () => applyLook(settings)
@@ -390,6 +393,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
+  useEffect(() => window.desktop.onCodeToast?.((t) => showToast(t.text, { id: `code:${t.target}`, action: { label: 'Open', run: () => navRef.current(t.target) } })), [])
   useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on); if (!on) restoreAfterFullScreen() }), []) // the Bot pill sits by the traffic lights, which native full screen removes
   useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
   // Open a chat, session or tab in this window: a pop-out window does it for its own thing when it is ready, and the main window does it when that window is docked.
@@ -509,7 +513,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'canvas') { if (m.data.type !== 'meta') canvasToStage(m.data); canvasSubs.current.forEach((cb) => cb(m.data)) }
-      else if (m.channel === 'crews') setCrews(m.data)
+      else if (m.channel === 'crews') { setCrews(m.data); setCrewsReady(true) }
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
       else if (m.channel === 'machine') { setMachines((l) => upsertById(l, m.data, (x) => x.machineId)); void revalidateStartCoding(true) }
@@ -554,7 +558,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(() => ({
     toast: showToast,
-    agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, instance, settings,
+    agents, crews, crewsReady, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, instance, settings,
     reloadSettings: refreshSettings,
     patchSettings,
     activity, devMode, setDevMode, page, setPage,
@@ -573,7 +577,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     editor, setEditor,
     refreshAgents, refreshRoutines, removeAgent, patchAgent,
     agentName: (id) => nameForId(agents, crews.crews, id),
-  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas, patchSettings, openTab, openBeside, openInLibrary, eventAt, refreshAgents, refreshRoutines, removeAgent, patchAgent, refreshSettings])
+  }), [agents, crews, crewsReady, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas, patchSettings, openTab, openBeside, openInLibrary, eventAt, refreshAgents, refreshRoutines, removeAgent, patchAgent, refreshSettings])
   besideRef.current = openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = openBeside }, [openBeside])
