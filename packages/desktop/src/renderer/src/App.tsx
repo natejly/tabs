@@ -4,6 +4,7 @@ import { PinnedWorkspaces } from './components/PinnedWorkspaces'
 import { KeepAlive } from './components/KeepAlive'
 import { OpenBox } from './components/OpenBox'
 import { RecentSwitcher } from './components/RecentSwitcher'
+import { TabSearch } from './components/TabSearch'
 import { NewTabHarness } from './components/NewTabHarness'
 import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
@@ -134,6 +135,7 @@ function Shell() {
       <Omnibox />
       <OpenBox />
       <RecentSwitcher />
+      <TabSearch />
       <NewTabHarness />
       <PluginPanels slot="overlay" />
       <ShortcutHints />

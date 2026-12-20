@@ -121,7 +121,7 @@ export interface AcpAgentInput { id?: string; preset?: string; name?: string; co
 /** What Settings > Connections > Codex shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */
 export interface CodexStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** How Codex is signed in. A ChatGPT sign-in only runs attended chats. */ auth?: 'chatgpt' | 'apiKey'; plan?: string; /** The ChatGPT plan's rate-limit windows (5-hour, weekly), when signed in with ChatGPT and Codex reported them. */ windows?: PlanWindow[]; enabled: boolean; /** The models Codex offers (empty until it is installed). Ids are Codex's own, e.g. `gpt-5.1-codex`. */ models: { id: string; label: string; isDefault?: boolean }[] }
 /** What Settings shows about the Cursor CLI (`cursor-agent`). `ready` = installed and signed in with the owner's own Cursor login. */
-export interface CursorStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** The signed-in account's email, when `cursor-agent status` shows one. */ account?: string; enabled: boolean; /** The models the CLI lists (`auto` when it lists none). */ models: { id: string; label: string; isDefault?: boolean }[] }
+export interface CursorStatus { /** Quota windows parsed from the CLI's status text; unverified against the real CLI. */ windows?: PlanWindow[]; state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** The signed-in account's email, when `cursor-agent status` shows one. */ account?: string; enabled: boolean; /** The models the CLI lists (`auto` when it lists none). */ models: { id: string; label: string; isDefault?: boolean }[] }
 /** What Settings shows about the Grok CLI (`grok`). The same shape as the Cursor one: `ready` = installed and signed in with the owner's own login. */
 export type GrokStatus = CursorStatus
 /** In-app Codex sign-in (device code): the owner opens `url`, enters `code`, and Codex stores its own login. Boathouse never sees the token. */
@@ -256,6 +256,8 @@ export interface Settings {
   secretPasteGuard: boolean
   /** Ctrl+Tab steps through tabs by last visit with a list that stays open while Ctrl is held (off: strip order, as Chrome does). Ctrl+Alt+Tab always does. */
   recentSwitcher: boolean
+  /** Where a link clicked in chat or a terminal opens: a Browser tab beside the chat (default) or the system browser. Alt-click and middle-click use the other one. */
+  openLinksIn: 'tab' | 'system'
   /** Pre-split name of the two above (one switch for both surfaces); read as their fallback only. */
   showToolCalls?: boolean
   /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
@@ -332,6 +334,8 @@ export interface Settings {
   rerank: boolean
   /** Dev mode › Health: one inbox item a day when failures in the last 24 h reach `threshold`. Off by default. */
   healthDigest: HealthDigestSettings
+  /** Usage page: price overrides, model aliases, model filter, history retention. */
+  usageConfig: UsageConfig
   /** Owner-defined OpenAI-compatible providers. Written only by the owner (providers routes); keys live sealed, never here. */
   customProviders: CustomProvider[]
   /** Per-model corrections (context window, vision, reasoning, prices). Dev mode › Models › Model details. */
@@ -343,6 +347,17 @@ export interface Settings {
 }
 export interface HealthDigestSettings { enabled: boolean; threshold: number }
 export const DEFAULT_HEALTH_DIGEST: HealthDigestSettings = { enabled: false, threshold: 5 }
+/** Usage page settings: price overrides (USD per 1M tokens), alias model ids merged into another model's totals, a model include/exclude filter, and how long the per-call ledger is kept. */
+export interface UsagePriceOverride { in: number; out: number; cacheRead?: number; cacheWrite?: number }
+export interface UsageConfig {
+  priceOverrides: Record<string, UsagePriceOverride>
+  aliases: Record<string, string>
+  filter: { mode: 'off' | 'include' | 'exclude'; models: string[] }
+  /** Days of per-call history kept; 0 = forever. */
+  retentionDays: number
+}
+export const DEFAULT_USAGE_CONFIG: UsageConfig = { priceOverrides: {}, aliases: {}, filter: { mode: 'off', models: [] }, retentionDays: 90 }
+export const USAGE_RETENTION_OPTIONS = [30, 60, 90, 180, 365, 0] as const
 /** Actions that still need the owner, even when the Bot decides other approvals. Editable in Dev mode. */
 export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system', 'permanent-delete', 'account-security'] as const
 export type DangerId = (typeof DANGER_IDS)[number]
@@ -591,6 +606,7 @@ export const DEFAULT_SETTINGS: Settings = {
   largePasteAttach: true,
   secretPasteGuard: true,
   recentSwitcher: false,
+  openLinksIn: 'tab',
   showBotNames: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
@@ -631,6 +647,7 @@ export const DEFAULT_SETTINGS: Settings = {
   planOnly: false,
   rerank: false,
   healthDigest: DEFAULT_HEALTH_DIGEST,
+  usageConfig: DEFAULT_USAGE_CONFIG,
   customProviders: [],
   modelOverrides: {},
   fallbackModel: '',
@@ -1628,14 +1645,16 @@ export interface UsageResponse {
   budget: Settings['budget']
 }
 /** Usage page periods: today (hourly bars), the last 7 or 30 days, or this month so far. */
-export const USAGE_RANGES = ['today', '7d', '30d', 'month'] as const
+export const USAGE_RANGES = ['today', '7d', '30d', 'month', '90d'] as const
 export type UsageRange = (typeof USAGE_RANGES)[number]
 /** What a call was for, in the owner's words (server/src/plugins/usage/range.ts maps raw ledger `source` values to these). */
 export const USAGE_FEATURES = ['chat', 'voice', 'routines', 'workers', 'code', 'memory', 'titles', 'checks', 'other'] as const
 export type UsageFeature = (typeof USAGE_FEATURES)[number]
-export interface UsageRangeBucket { key: string; usd: number; /** Spend per Bot id ('' = no Bot). */ byBot: Record<string, number> }
+export interface UsageRangeBucket { key: string; usd: number; /** Spend per Bot id ('' = no Bot). */ byBot: Record<string, number>; /** Processed tokens (input + output + cache) in the bucket, and per Bot id. */ tokens: number; tokensByBot: Record<string, number> }
 export interface UsageRangeResponse {
   range: UsageRange
+  /** 'hour' buckets are `YYYY-MM-DDTHH`, 'day' buckets `YYYY-MM-DD`. Today is always hourly; a longer range is hourly only when asked (up to 30 days). */
+  granularity: 'hour' | 'day'
   /** Local days (YYYY-MM-DD) of this period and of the one before it, inclusive. */
   from: string; to: string; prevFrom: string; prevTo: string
   total: number; prevTotal: number; calls: number; prevCalls: number
@@ -1650,7 +1669,14 @@ export interface UsageRangeResponse {
   unpriced: boolean
   /** Prompt-cache split: hitRate = cacheRead / (input + cacheRead); savedUsd = what the cache reads would have cost at the full input price, minus what they did (priced, non-plan calls only). */
   cache: { input: number; cacheRead: number; cacheWrite: number; hitRate: number; savedUsd: number }
+  /** Priced spend split by what it paid for (input, output, cache reads, cache writes), from tokens x the model's price. */
+  costByType: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  /** Spend, calls and tokens by service speed: 'standard' or the tier name ('fast'). */
+  speed: { key: string; usd: number; calls: number; tokens: number }[]
 }
+/** One subscription window pooled in Limits. `percent` is used 0-100; `resetsAt` is epoch ms. */
+export interface UsageLimitAccount { provider: 'claude' | 'codex' | 'cursor' | 'grok'; account?: string; plan?: string; windows: PlanWindow[]; checkedAt: number; /** True when the numbers come from parsing a CLI's text output that has not been checked against the real CLI. */ unverified?: boolean }
+export interface UsageLimitsResponse { accounts: UsageLimitAccount[] }
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
 export interface CredentialRequest { machineId: string; label: string }
 export interface CredentialResponse { credential: string }
@@ -2171,6 +2197,8 @@ export interface DesktopApi {
   /** The remote server the next launch uses (url only, never its token); null when the local one is active. */
   getRemoteServer(): Promise<{ url: string } | null>
   openExternal(url: string): Promise<void>
+  /** Whether Tabs is the macOS default web browser, and (on a click in Settings) asks macOS to make it so. Absent off macOS. */
+  defaultBrowser?: { isDefault(): Promise<boolean>; setDefault(): Promise<boolean> }
   /** Owner tabs only: opens the page in Chrome (the default browser when Chrome is missing). */
   openInChrome?(url: string): Promise<'chrome' | 'default' | 'bad-url'>
   /** HTML files as web pages (main/htmlPages.ts): `open` registers a file or Library file and answers the address its webview loads; `served` lists the Library file ids a page has read (for live reload); `source` is a folder page's own html text (View source). */
@@ -2183,7 +2211,7 @@ export interface DesktopApi {
   }
   /** Browser tabs (main/web.ts). Popups and swallowed shortcuts arrive as events; logins move main <-> server only, so no cookie value reaches the page code. */
   web?: {
-    onOpen(cb: (e: { guestId: number; url: string; /** Opened behind the current tab (⌘/Ctrl-click, middle-click, "Open link in new tab"): stay on this tab. */ background?: boolean }) => void): () => void
+    onOpen(cb: (e: { guestId: number; url: string; /** Opened behind the current tab (⌘/Ctrl-click, middle-click, "Open link in new tab"): stay on this tab. */ background?: boolean; /** "Open link in new window": a fresh tab shown in its own window. */ window?: boolean }) => void): () => void
     onDownload(cb: (e: { name: string; ok: boolean }) => void): () => void
     /** A page tried to open a popup or window with no click behind it and was blocked (main/popups.ts). `count` 0 = clear the chip (the tab navigated or it was answered). */
     onPopupBlocked(cb: (e: { guestId: number; site: string; count: number }) => void): () => void
@@ -2345,6 +2373,9 @@ export interface DesktopApi {
   canvasPage(js: string): Promise<string | null>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
+  /** Native file drag out (P25, T3 fileDrag): stage a copy under the app's folder, then call startDrag from the dragstart event. macOS and Windows only. */
+  stageDrag(key: string, name: string, data: ArrayBuffer): Promise<boolean>
+  startDrag(key: string): void
   /** Open a private copy of a Word/Excel/PowerPoint file in the OS default app and watch it for saves. Main issues the id. Desktop only. */
   openOfficeCopy(name: string, data: Uint8Array): Promise<{ id: string } | { error: string }>
   /** The copy's current bytes (undefined once closed). */
@@ -2358,7 +2389,15 @@ export interface DesktopApi {
   /** Start an OS drag of a file (Finder, another app); false when it is not an existing absolute file. Desktop only. */
   startFileDrag(file: string): Promise<boolean>
   /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
-  openInEditor(file: string, editor?: 'cursor' | 'vscode' | 'vscode-insiders' | 'vscodium' | 'trae' | 'windsurf' | 'zed' | 'xcode' | 'finder' | 'terminal' | 'default', pos?: { line: number; column?: number }): Promise<'vscode' | 'cursor' | 'default' | false>
+  /** Open a folder or file on another computer in a local editor over SSH (a deep link built in main from `host`). false = the editor has no remote link or the host is not valid. */
+  openRemoteEditor(editor: string, host: string, file: string, pos?: { line: number; column?: number }): Promise<boolean>
+  /** Editor ids whose app is installed on this computer (see EDITOR_APPS in main/openInEditor.ts). */
+  installedEditors(): Promise<string[]>
+  /** Copy a file into the Downloads folder (never overwriting) and show it in Finder. Returns the new path, or false for a missing or out-of-bounds path. */
+  downloadFile(file: string): Promise<string | false>
+  /** A text file under the home or temp folder, read-only, capped at 1 MB. `truncated` when cut. false = not a readable text file. */
+  readTextFile(file: string): Promise<{ text: string; truncated: boolean } | false>
+  openInEditor(file: string, editor?: string, pos?: { line: number; column?: number }): Promise<'vscode' | 'cursor' | 'default' | false>
   /** Open a file with the operating system's default app. Desktop only. */
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane | 'screen' | 'accessibility'): Promise<void>
@@ -2797,6 +2836,10 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   gitHooks?: boolean
   /** The owner trusts this project: a session they start in it defaults to Act on its own (sending as you, payments and saved secrets still ask). Default off. */
   trusted?: boolean
+  /** Cleanup rules for this repo only: 'off' or its own rules. Missing = follow `CodeConfig.cleanup`. */
+  cleanup?: 'off' | CodeCleanupRules
+  /** Folders a new worktree checks out (sparse checkout, cone mode); repo-relative. Missing or empty = everything. */
+  sparsePaths?: string[]
   /** Run the project file's (.tabs/project.json) setup and settle actions by themselves for sessions the owner starts. Default off: the file is repo content. */
   projectScripts?: boolean
   /** Project settings (Settings > Projects): how the project looks in lists and pickers. Colour is one of PROJECT_COLORS; icon is an emoji or a name from PROJECT_ICONS; iconImage is a path inside the folder. Absent = a monogram, or the folder's own favicon. */
@@ -2816,6 +2859,22 @@ export const PROJECT_ICONS = ['folder', 'code', 'globe', 'cube', 'branch', 'bell
 export interface CodeGroup { id: string; name: string; color: string; createdAt: number; pinnedAt?: number }
 /** How the Sessions list groups project folders: checkouts of one repository as one project, by folder path, or never merged. */
 export const SIDEBAR_GROUPINGS = ['repository', 'path', 'separate'] as const
+/** Worktree cleanup rules (wtcleanup.ts). A worktree goes when ANY rule matches and nothing can be lost: never one a live or shared session holds, never one with unpushed commits. */
+export interface CodeCleanupRules {
+  enabled: boolean
+  /** Days since the session last did anything. */
+  inactiveDays?: number
+  /** Days since the session was settled (marked done). */
+  settledDays?: number
+  /** When its pull request is merged. */
+  onMerged?: boolean
+  /** When the branch has no commits of its own and the folder is clean. */
+  noCommits?: boolean
+  /** What stops a removal: 'uncommitted' (default) = any change or new file git sees; 'files' = also ignored files such as node_modules; 'tracked' = only edited tracked files, so new untracked files are deleted with the folder. */
+  keep?: 'uncommitted' | 'files' | 'tracked'
+}
+/** One run of the cleanup (also GET /api/claude-code/cleanup/report): what went, what stayed and why, what no session owns. */
+export interface CodeCleanupReport { at: number; dryRun: boolean; removed: { id: string; title: string; path: string; rule: string; bytes?: number }[]; kept: { id: string; title: string; path: string; why: string }[]; orphaned: { path: string; branch?: string }[]; failed: { id?: string; path: string; why: string }[]; files: { captures: number; logs: number }; bytes: number }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2855,6 +2914,15 @@ export interface CodeConfig {
   worktreeFolder?: string
   /** Remove a finished or merged task's worktree when nothing can be lost. Default true. */
   autoCleanup?: boolean
+  /** Deleting a session whose worktree nothing else uses: 'ask' (the delete dialog offers it, ticked) or 'always' or 'never' remove it or not without asking. Plain remove only: git keeps anything that holds work. Default 'ask'. */
+  deleteWorktreeWithThread?: 'ask' | 'always' | 'never'
+  /** Automatic worktree cleanup rules (off until `enabled`): runs at startup, on a change and hourly. A repo's own `cleanup` overrides it. */
+  cleanup?: CodeCleanupRules
+  /** Days to keep browser captures and rotated logs; 0 or missing = keep. */
+  captureRetentionDays?: number
+  logRetentionDays?: number
+  /** Clone into `<projects root>/<host>/<owner>/<repo>` instead of `<projects root>/<repo>` (T3 "Clone into host folders"). Default off. */
+  cloneHostFolders?: boolean
   /** Fast-forward a clean, idle checkout with no commits of its own when its branch is behind origin (checked after each background fetch). Default off. */
   autoPull?: boolean
   /** Where a session starts when nobody said (all projects; a project's own default wins). Missing = the engine's own default. */

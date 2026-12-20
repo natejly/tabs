@@ -4,23 +4,33 @@ export interface MenuParams {
   isEditable?: boolean; mediaFlags?: { isLooping?: boolean; isControlsVisible?: boolean; canToggleControls?: boolean; canShowPictureInPicture?: boolean }; misspelledWord?: string; dictionarySuggestions?: string[]
   editFlags?: { canUndo?: boolean; canRedo?: boolean; canCut?: boolean; canCopy?: boolean; canPaste?: boolean; canSelectAll?: boolean }
 }
-export interface MenuItem { id: string; label?: string; enabled?: boolean; checked?: boolean; separator?: true }
-/** Ids the installer maps to actions: open-link, copy-link, open-image, copy-image, copy-image-url, copy, search, spell:<n>, undo, redo, cut, paste, paste-plain, select-all, back, forward, reload, print, inspect, save-link, save-image, save-media, copy-media-url, open-media, loop, controls, pip, go-url, save-page, add-dict. */
+export interface MenuItem { id: string; label?: string; enabled?: boolean; checked?: boolean; separator?: true; submenu?: MenuItem[] }
+/** Ids the installer maps to actions: open-link, copy-link, open-image, copy-image, copy-image-url, copy, search, spell:<n>, undo, redo, cut, paste, paste-plain, select-all, back, forward, reload, print, inspect, save-link, save-image, save-media, copy-media-url, open-media, loop, controls, pip, go-url, save-page, add-dict, open-link-window, copy-email, copy-highlight, lens, translate, translate-sel, view-source, spell-toggle, lang:<code>, dir:<ltr|rtl|auto>, emoji. */
 export const SEP: MenuItem = { id: 'sep', separator: true }
 
 /** A selection that is one web address (Chrome's "Go to <url>"): http(s) only, no spaces. */
 export const selectionUrl = (sel: string): string | undefined => (/^https?:\/\/[^\s/$.?#][^\s]*$/i.test(sel) ? sel : undefined)
 const clip = (s: string): string => (s.length > 30 ? s.slice(0, 30) + '…' : s)
 
+/** Chrome's "Copy link to highlight": the page URL with a #:~:text= fragment for the selection (long selections as start,end). */
+export function highlightUrl(page: string, sel: string): string | undefined {
+  const t = sel.replace(/\s+/g, ' ').trim()
+  if (!t || !/^https?:/i.test(page)) return undefined
+  const enc = (x: string) => encodeURIComponent(x).replace(/-/g, '%2D')
+  const w = t.split(' '), frag = t.length > 300 && w.length > 6 ? `${enc(w.slice(0, 3).join(' '))},${enc(w.slice(-3).join(' '))}` : enc(t)
+  return `${page.split('#')[0]}#:~:text=${frag}`
+}
+const mailOf = (u: string): string | undefined => (/^mailto:/i.test(u) ? decodeURIComponent(u.slice(7).split('?')[0]!) : undefined)
+
 const isWeb = (u: string | undefined): u is string => !!u && /^https?:\/\//i.test(u)
 
 /** Chrome's order, only the groups that apply: link, image, selection, editable, page; Inspect always last. A Bot's tab has no "open in new tab" or search (the owner's tabs only). */
-export function webMenuItems(p: MenuParams, o: { bot: boolean; canGoBack: boolean; canGoForward: boolean }): MenuItem[] {
+export function webMenuItems(p: MenuParams, o: { bot: boolean; canGoBack: boolean; canGoForward: boolean; spell?: { enabled: boolean; active: string[]; available: string[] }; emoji?: boolean }): MenuItem[] {
   const f = p.editFlags ?? {}
   const sel = (p.selectionText ?? '').trim()
   const groups: MenuItem[][] = []
-  if (p.linkURL) groups.push([...(!o.bot && isWeb(p.linkURL) ? [{ id: 'open-link', label: 'Open link in new tab' }] : []), ...(!o.bot && isWeb(p.linkURL) ? [{ id: 'save-link', label: 'Save link as…' }] : []), { id: 'copy-link', label: 'Copy link address' }])
-  if (p.mediaType === 'image' && p.srcURL) groups.push([...(!o.bot && isWeb(p.srcURL) ? [{ id: 'open-image', label: 'Open image in new tab' }] : []), ...(!o.bot && isWeb(p.srcURL) ? [{ id: 'save-image', label: 'Save image as…' }] : []), { id: 'copy-image', label: 'Copy image' }, { id: 'copy-image-url', label: 'Copy image address' }])
+  if (p.linkURL) groups.push([...(!o.bot && isWeb(p.linkURL) ? [{ id: 'open-link', label: 'Open link in new tab' }] : []), ...(!o.bot && isWeb(p.linkURL) ? [{ id: 'open-link-window', label: 'Open link in new window' }, { id: 'save-link', label: 'Save link as…' }] : []), { id: 'copy-link', label: 'Copy link address' }, ...(mailOf(p.linkURL) ? [{ id: 'copy-email', label: 'Copy email address' }] : [])])
+  if (p.mediaType === 'image' && p.srcURL) groups.push([...(!o.bot && isWeb(p.srcURL) ? [{ id: 'open-image', label: 'Open image in new tab' }] : []), ...(!o.bot && isWeb(p.srcURL) ? [{ id: 'save-image', label: 'Save image as…' }] : []), { id: 'copy-image', label: 'Copy image' }, { id: 'copy-image-url', label: 'Copy image address' }, ...(!o.bot && isWeb(p.srcURL) ? [{ id: 'lens', label: 'Search image with Google Lens' }] : [])])
   if ((p.mediaType === 'video' || p.mediaType === 'audio') && isWeb(p.srcURL)) {
     const v = p.mediaType === 'video', m = p.mediaFlags ?? {}, n = v ? 'video' : 'audio'
     groups.push([
@@ -33,7 +43,7 @@ export function webMenuItems(p: MenuParams, o: { bot: boolean; canGoBack: boolea
   }
   if (sel) {
     const go = selectionUrl(sel)
-    const g: MenuItem[] = [...(p.isEditable ? [] : [{ id: 'copy', label: 'Copy' }]), ...(!o.bot ? [{ id: 'search', label: `Search the web for “${clip(sel)}”` }, ...(go ? [{ id: 'go-url', label: `Go to ${clip(go)}` }] : [])] : []), ...(p.isEditable ? [] : [{ id: 'print', label: 'Print…' }])]
+    const g: MenuItem[] = [...(p.isEditable ? [] : [{ id: 'copy', label: 'Copy' }]), ...(!o.bot ? [{ id: 'search', label: `Search the web for “${clip(sel)}”` }, ...(go ? [{ id: 'go-url', label: `Go to ${clip(go)}` }] : []), { id: 'translate-sel', label: 'Translate selection' }] : []), ...(p.isEditable ? [] : [...(!o.bot ? [{ id: 'copy-highlight', label: 'Copy link to highlight' }] : []), { id: 'print', label: 'Print…' }])]
     if (g.length) groups.push(g)
   }
   if (p.isEditable) {
@@ -46,8 +56,17 @@ export function webMenuItems(p: MenuParams, o: { bot: boolean; canGoBack: boolea
       { id: 'cut', label: 'Cut', enabled: !!f.canCut }, { id: 'copy', label: 'Copy', enabled: !!f.canCopy }, { id: 'paste', label: 'Paste', enabled: !!f.canPaste },
       { id: 'paste-plain', label: 'Paste and match style', enabled: !!f.canPaste }, { id: 'select-all', label: 'Select all', enabled: f.canSelectAll !== false },
     ])
+    if (!o.bot) {
+      const sp = o.spell
+      const langs = (sp?.available ?? []).map((c): MenuItem => ({ id: `lang:${c}`, label: c, checked: sp!.active.includes(c) }))
+      groups.push([
+        ...(sp ? [{ id: 'spell-toggle', label: 'Check spelling while typing', checked: sp.enabled }, ...(langs.length ? [{ id: 'spell-langs', label: 'Spelling languages', submenu: langs }] : [])] : []),
+        { id: 'dir', label: 'Writing direction', submenu: [{ id: 'dir:auto', label: 'Default' }, { id: 'dir:ltr', label: 'Left to right' }, { id: 'dir:rtl', label: 'Right to left' }] },
+        ...(o.emoji ? [{ id: 'emoji', label: 'Emoji' }] : []),
+      ])
+    }
   }
-  if (!groups.length) groups.push([{ id: 'back', label: 'Back', enabled: o.canGoBack }, { id: 'forward', label: 'Forward', enabled: o.canGoForward }, { id: 'reload', label: 'Reload' }, SEP, ...(!o.bot ? [{ id: 'save-page', label: 'Save page as…' }] : []), { id: 'print', label: 'Print…' }])
+  if (!groups.length) groups.push([{ id: 'back', label: 'Back', enabled: o.canGoBack }, { id: 'forward', label: 'Forward', enabled: o.canGoForward }, { id: 'reload', label: 'Reload' }, SEP, ...(!o.bot ? [{ id: 'save-page', label: 'Save page as…' }] : []), { id: 'print', label: 'Print…' }, ...(!o.bot ? [{ id: 'translate', label: 'Translate page' }, SEP, { id: 'view-source', label: 'View page source' }] : [])])
   groups.push([{ id: 'inspect', label: 'Inspect' }])
   return groups.flatMap((g, i) => (i ? [SEP, ...g] : g))
 }

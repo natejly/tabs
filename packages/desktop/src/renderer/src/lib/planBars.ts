@@ -14,3 +14,14 @@ export const windowTitle = (w: PlanWindow, now = Date.now()): string => `${w.lab
 
 /** "Resets 3:40 PM" today, "Resets Sun 5:00 AM" on another day. */
 export const resetText = (ms: number, now = Date.now()): string => `Resets ${fmtReset(ms, now)}`
+
+/** Length of a quota window from its kind ("five_hour", "seven_day", "weekly", "monthly"), else undefined. */
+const WINDOW_MS: [RegExp, number][] = [[/five.?hour|5.?hour|session/i, 5 * 3_600_000], [/seven.?day|week/i, 7 * 86_400_000], [/month/i, 30 * 86_400_000], [/day|24.?h/i, 86_400_000]]
+/** Pace against even spending: how far over or under an even burn the window is ("12 points ahead of pace"). Empty when the window length or reset time is unknown. */
+export function paceText(w: PlanWindow, now = Date.now()): string {
+  const len = WINDOW_MS.find(([re]) => re.test(w.kind))?.[1]
+  if (!len || !w.resetsAt || typeof w.percent !== 'number') return ''
+  const even = clamp((1 - (w.resetsAt - now) / len) * 100)
+  const d = Math.round(w.percent - even)
+  return Math.abs(d) < 5 ? 'On pace' : d > 0 ? `${d} points ahead of an even pace` : `${-d} points under an even pace`
+}
