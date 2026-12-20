@@ -7,9 +7,6 @@ export const env = { execFile: promisify(execFile) as (file: string, args: strin
 export class GhRefused extends Error {}
 const FIELDS = 'url,number,state,isDraft,headRefName,statusCheckRollup'
 export const WATCH_FIELDS = 'url,number,state,isDraft,headRefName,headRefOid,mergeable,reviewDecision,statusCheckRollup,comments,reviews'
-/** Pull requests page (plugins/pulls): owner-only reads and actions. */
-export const LIST_FIELDS = 'number,title,url,state,isDraft,repository,author,updatedAt,labels'
-export const DETAIL_FIELDS = 'number,title,url,state,isDraft,body,labels,reviewRequests,reviews,comments,commits,statusCheckRollup,mergeable,mergeStateStatus,reviewDecision,headRefName,baseRefName,author,autoMergeRequest,updatedAt'
 export const RUN_FIELDS = 'databaseId,name,conclusion,status,headSha'
 type Pat = string | ((a: string) => boolean)
 /** The only gh invocations the server can make. `pr create` is never one of them: the worker runs that. */
@@ -20,13 +17,6 @@ const SHAPES: Pat[][] = [
   ['pr', 'view', (a) => /^(?!-)[\w./:@-]{1,300}$/.test(a), '--json', WATCH_FIELDS],
   ['pr', 'comment', (a) => /^(?!-)[\w./:@-]{1,300}$/.test(a), '--body', (a) => a.length > 0 && a.length <= 20_000],
   ['pr', 'review', (a) => /^(?!-)[\w./:@-]{1,300}$/.test(a), (a) => a === '--approve' || a === '--request-changes' || a === '--comment', '--body', (a) => a.length <= 20_000],
-  // plugins/pulls routes only (owner presses); a worker's Bash never reaches this list, and policy.ts still asks on gh pr merge.
-  ['search', 'prs', '--state', 'open', (a) => a === '--review-requested' || a === '--author', '@me', '--json', LIST_FIELDS, '--limit', '50'],
-  ['pr', 'view', (a) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(a), '--json', DETAIL_FIELDS],
-  ['pr', 'merge', (a) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(a), (a) => a === '--merge' || a === '--squash' || a === '--rebase'],
-  ['pr', 'merge', (a) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(a), '--auto', (a) => a === '--merge' || a === '--squash' || a === '--rebase'],
-  ['pr', (a) => ['ready', 'close', 'reopen', 'update-branch'].includes(a), (a) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(a)],
-  ['pr', 'ready', (a) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(a), '--undo'],
   ['run', 'list', '--branch', (a) => /^(?!-)[\w./@-]{1,300}$/.test(a), '--json', RUN_FIELDS, '--limit', '20'],
   ['run', 'view', (a) => /^\d{1,15}$/.test(a), '--log-failed'],
   ['run', 'rerun', (a) => /^\d{1,15}$/.test(a), '--failed'],

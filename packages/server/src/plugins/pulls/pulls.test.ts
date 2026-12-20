@@ -1,19 +1,39 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { actionArgs, detailOf, rowOf } from './pulls.js'
+import { ghAllowed, PREVIEW_FIELDS } from './ghrun.js'
+import { actionCalls, breakdownOf, detailOf, kindOf, rowOf } from './pulls.js'
 
 const url = 'https://github.com/a/b/pull/7'
-test('rowOf rejects non-GitHub PR urls and reads repo', () => {
+test('rowOf rejects non-GitHub PR urls, reads graphql nodes and rolls checks up', () => {
   assert.equal(rowOf({ url: 'https://evil.test/a/b/pull/7', number: 7 }), undefined)
-  assert.equal(rowOf({ url, number: 7, title: 't', repository: { nameWithOwner: 'a/b' }, author: { login: 'me' } })?.repo, 'a/b')
+  const r = rowOf({ url, number: 7, title: 't', repository: { nameWithOwner: 'a/b' }, author: { login: 'me' }, reviewDecision: 'CHANGES_REQUESTED', labels: { nodes: [{ name: 'bug' }] }, reviewRequests: { nodes: [{ requestedReviewer: { login: 'x' } }] }, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }] } })!
+  assert.deepEqual([r.repo, r.checks, r.decision, r.labels, r.reviewers], ['a/b', 'failed', 'changes requested', ['bug'], ['x']])
 })
-test('detailOf orders the timeline and maps state', () => {
-  const d = detailOf({ url, number: 7, state: 'MERGED', commits: [{ committedDate: '2026-01-02', messageHeadline: 'c' }], comments: [{ createdAt: '2026-01-01', body: 'hi', author: { login: 'x' } }], reviews: [], statusCheckRollup: [{ name: 'ci', conclusion: 'FAILURE' }] })!
+test('detailOf orders the timeline, flags bots, stale and dismissed reviews', () => {
+  const d = detailOf({ url, number: 7, state: 'MERGED', headRefOid: 'new', commits: [{ committedDate: '2026-01-04', messageHeadline: 'c' }], comments: [{ id: 'C1', createdAt: '2026-01-01', body: 'hi', author: { login: 'dependabot[bot]' }, reactionGroups: [{ content: 'HEART', users: { totalCount: 2 }, viewerHasReacted: true }] }], reviews: [{ id: 'R1', submittedAt: '2026-01-02', state: 'DISMISSED', commit: { oid: 'old' }, author: { login: 'y' } }], statusCheckRollup: [{ name: 'ci', conclusion: 'FAILURE' }], files: [{ path: 'a.test.ts', additions: 3, deletions: 1 }, { path: 'src/a.ts', additions: 5, deletions: 0 }] })!
   assert.equal(d.state, 'merged'); assert.equal(d.checks, 'failed')
-  assert.deepEqual(d.timeline.map((t) => t.kind), ['comment', 'commit'])
+  assert.deepEqual(d.timeline.map((t) => t.kind), ['comment', 'review', 'commit'])
+  assert.equal(d.timeline[0]!.bot, true); assert.equal(d.timeline[0]!.reactions[0]!.mine, true)
+  assert.equal(d.timeline[1]!.stale, true); assert.equal(d.timeline[1]!.dismissed, true)
+  assert.deepEqual(d.breakdown, { code: 5, tests: 4, mocks: 0, generated: 0, docs: 0 })
 })
-test('actionArgs', () => {
-  assert.deepEqual(actionArgs('merge', url), ['pr', 'merge', url, '--squash'])
-  assert.deepEqual(actionArgs('auto-merge', url, 'rebase'), ['pr', 'merge', url, '--auto', '--rebase'])
-  assert.deepEqual(actionArgs('draft', url), ['pr', 'ready', url, '--undo'])
+test('change kinds by path', () => {
+  assert.deepEqual(['pnpm-lock.yaml', 'docs/a.ts', 'x/__mocks__/m.ts', 'src/a.spec.ts', 'src/a.ts'].map(kindOf), ['generated', 'docs', 'mocks', 'tests', 'code'])
+  assert.equal(breakdownOf([]).code, 0)
+})
+test('every action builds a call the allowlist accepts, and nothing else is accepted', () => {
+  const base = { url, id: 'PR_abc=', branch: 'feat/x', method: 'rebase' as const }
+  for (const action of ['merge', 'auto-merge', 'disable-auto', 'ready', 'draft', 'close', 'reopen', 'update-branch', 'revert', 'dequeue', 'delete-branch', 'maintainer-edits'] as const)
+    for (const call of actionCalls({ ...base, action, deleteBranch: true, comment: 'why', rebase: true }, 'squash')) assert.ok(ghAllowed(call), call.join(' '))
+  assert.deepEqual(actionCalls({ url, action: 'merge' }, 'squash')[0], ['pr', 'merge', url, '--squash'])
+  assert.ok(ghAllowed(['pr', 'view', url, '--json', PREVIEW_FIELDS]))
+  assert.ok(!ghAllowed(['pr', 'create'])); assert.ok(!ghAllowed(['pr', 'merge', 'https://evil.test/a/b/pull/1', '--squash'])); assert.ok(!ghAllowed(['api', '-X', 'DELETE', 'repos/a/b/git/refs/heads/../x']))
+  assert.ok(!ghAllowed(['api', 'graphql', '-f', 'query=mutation{deleteRepo}', '-f', 'id=x']))
+})
+
+import { glabRow } from './glab.js'
+test('glabRow maps a merge request and rejects odd addresses', () => {
+  const r = glabRow({ iid: 4, title: 'T', web_url: 'https://gitlab.com/g/p/-/merge_requests/4', state: 'opened', draft: true, author: { username: 'u' }, head_pipeline: { status: 'failed' }, labels: ['x'], references: { full: 'g/p!4' } })!
+  assert.deepEqual([r.repo, r.checks, r.draft, r.host, r.state], ['g/p', 'failed', true, 'gitlab', 'open'])
+  assert.equal(glabRow({ iid: 4, web_url: 'http://evil/x/-/merge_requests/4' }), undefined)
 })
