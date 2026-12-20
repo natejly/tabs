@@ -14,6 +14,7 @@ import { webUrlOf } from '../lib/webTab'
 import { Favicon } from './Favicon'
 import { Icon } from './icons'
 import { Button } from '../ui'
+import { t } from '../../../shared/i18n'
 
 /**
  * The web tab's address field as Chrome's omnibox: focusing it lists where the owner is likely to go (open tabs, pinned sites, most visited, recent), typing
@@ -160,7 +161,7 @@ export function useAddressSuggest(o: {
   }
 
   const dropdown = shown ? (
-    <div id={listId} className="ab-drop" role="listbox" aria-label="Address suggestions" data-testid="addr-suggest" onMouseDown={(e) => e.preventDefault()}>
+    <div id={listId} className="ab-drop" role="listbox" aria-label={t('Address suggestions')} data-testid="addr-suggest" onMouseDown={(e) => e.preventDefault()}>
       {rows.map((r, i) => {
         const hit = r.kind === 'site' || r.kind === 'tab' || r.kind === 'pin', sw = switchOf(r)
         const bold = (s: string) => { const [x, m, y] = hit ? matchSplit(s, o.text) : [s, '', '']; return m ? <>{x}<b>{m}</b>{y}</> : s }
@@ -170,11 +171,11 @@ export function useAddressSuggest(o: {
               <span className="ab-row-ico">{r.kind === 'search' || r.kind === 'suggest' || r.kind === 'go' ? <Icon name={r.kind === 'go' ? 'globe' : 'search'} size={16} /> : <Favicon url={r.url} size={16} />}</span>
               <span className="ab-row-t truncate">{bold(r.label)}</span>
               <span className={`ab-row-sub truncate${r.kind === 'site' || r.kind === 'tab' || r.kind === 'pin' || r.kind === 'go' ? ' url' : ''}`}>{bold(r.sub)}</span>
-              {r.kind === 'tab' && <span className="ab-row-hint">Switch to tab</span>}
-              {r.kind === 'pin' && <span className="ab-row-hint">Pinned site</span>}
+              {r.kind === 'tab' && <span className="ab-row-hint">{t('Switch to tab')}</span>}
+              {r.kind === 'pin' && <span className="ab-row-hint">{t('Pinned site')}</span>}
               {r.forget && <Button variant="ghost" size="sm" icon="x" tabIndex={-1} className="ab-row-x" aria-label={`Remove ${r.label} from history`} tip="Remove from history" onClick={(e) => { e.stopPropagation(); forgetRow(r) }} />}
             </div>
-            {sw && <div className="ab-acts"><Button size="sm" tabIndex={-1} className={`ab-act${act && i === sel ? ' on' : ''}`} onClick={() => switchTo(sw.id)}>Switch to this tab</Button></div>}
+            {sw && <div className="ab-acts"><Button size="sm" tabIndex={-1} className={`ab-act${act && i === sel ? ' on' : ''}`} onClick={() => switchTo(sw.id)}>{t('Switch to this tab')}</Button></div>}
           </div>
         )
       })}

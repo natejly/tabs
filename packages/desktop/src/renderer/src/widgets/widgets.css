@@ -19,13 +19,13 @@
 .wg-avatar { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: var(--radius-full); background: var(--accent-soft); color: var(--text-2); font-size: 11px; font-weight: 600; }
 .wg-people { gap: calc(var(--s-1) / 2); }
 .wg-actions { display: flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; padding-top: var(--s-1); }
-.wg-actions .btn.armed, .wg-actions .ui-btn.armed { border-color: var(--accent); color: var(--accent); }
+.wg-actions .btn.armed, .wg-actions .ui-btn.armed { border-color: var(--accent); color: var(--accent-text); }
 .wg-compose { display: flex; flex-direction: column; gap: var(--s-1); width: 100%; }
 .wg .textarea { width: 100%; font-size: var(--fs-1); resize: vertical; }
 .wg-line { display: flex; gap: var(--s-2); width: 100%; padding: calc(var(--s-1) / 2) 0; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
 .wg-line:disabled { cursor: default; }
 .wg-line:hover:not(:disabled) { background: var(--surface-hover); }
-.wg-line:focus-visible, .wg-task:focus-within { outline: 2px solid var(--text-2); outline-offset: 1px; }
+.wg-line:focus-visible, .wg-task:focus-within { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; }
 .wg-time { flex: none; width: 11em; white-space: nowrap; color: var(--text-2); }
 .wg-task { display: flex; align-items: center; gap: var(--s-2); min-width: 0; cursor: pointer; border-radius: var(--radius-sm); }
 .wg-task.done > span:not(.wg-chip) { text-decoration: line-through; color: var(--text-2); }
@@ -49,7 +49,7 @@
 @media (hover: none) { .wg-df-sec { position: static; opacity: 1; pointer-events: auto; padding-left: 24px; } .wg-df { display: block; } }
 .wg-meta-line { color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
 .wg-shot { display: block; width: 100%; margin: var(--s-1) 0; padding: 0; border: 0; background: none; cursor: pointer; }
-.wg-shot:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; border-radius: var(--radius-lg); }
+.wg-shot:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; border-radius: var(--radius-lg); }
 .wg-shot img { width: 100%; display: block; border-radius: var(--radius-lg); }
 
 /* ===== calendar grid (day / week), event preview + editor ===== */
@@ -58,8 +58,8 @@
 .wg-slot:empty { display: none; } /* account chip lands here (data-slot="account") */
 .cg { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; --cg-line: color-mix(in srgb, var(--border) 80%, transparent); }
 .cg-bar { display: flex; justify-content: flex-end; align-items: center; gap: var(--s-2); }
-.cg-link { background: none; border: 0; padding: 0 2px; color: var(--accent); font: inherit; font-size: var(--fs-1); cursor: pointer; border-radius: var(--radius-sm); }
-.cg-link:focus-visible, .cg-day:focus-visible, .cg-ev:focus-visible { outline: 2px solid var(--text-2); outline-offset: 1px; }
+.cg-link { background: none; border: 0; padding: 0 2px; color: var(--accent-text); font: inherit; font-size: var(--fs-1); cursor: pointer; border-radius: var(--radius-sm); }
+.cg-link:focus-visible, .cg-day:focus-visible, .cg-ev:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; }
 .cg-cols { display: grid; grid-template-columns: 44px repeat(var(--n), minmax(0, 1fr)); column-gap: 2px; }
 .cg-head .cg-day { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 2px 0; background: none; border: 0; color: var(--text-2); font: inherit; font-size: var(--fs-1); border-radius: var(--radius-sm); }
 button.cg-day { cursor: pointer; }
@@ -89,7 +89,7 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 .cg-ev.new { z-index: 2; background: color-mix(in srgb, var(--accent) 20%, var(--surface)); border: 1.5px dashed var(--accent); border-left-width: 1.5px; touch-action: none; }
 .cg-ev.new.drag { cursor: grab; }
 .cg-ev.new.bad { border-color: var(--bad); background: var(--bad-soft); }
-.cg-ev.new:focus-visible { outline: 2px solid var(--text-2); outline-offset: 1px; }
+.cg-ev.new:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; }
 .cg-new { font-size: var(--fs-0); font-weight: 500; padding: 0 4px; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-fg); }
 .cg-ev.new.bad .cg-new { background: var(--bad); color: var(--accent-fg); }
 .cg-grip { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
@@ -109,7 +109,7 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 .cr-chip { display: inline-flex; align-items: center; gap: 4px; }
 .cr-chip button { background: none; border: 0; padding: 0 2px; color: var(--text-2); cursor: pointer; font: inherit; line-height: 1; }
 .cr-add { flex: 1; min-width: 120px; border: 0; background: none; color: var(--text); font: inherit; outline: none; padding: 2px 4px; }
-.cr-chips:focus-within { outline: 2px solid var(--text-2); outline-offset: 1px; }
+.cr-chips:focus-within { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; }
 .approval-more summary { cursor: pointer; color: var(--text-3); font-size: var(--fs-1); }
 @media (prefers-reduced-motion: reduce) { .cg-ev, .cg-ev * { transition: none; } .cg-scroll { scroll-behavior: auto; } }
 
@@ -129,7 +129,7 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 .wg-bubble.them { background: var(--surface-hover); color: var(--text); }
 .wg-attach { font-size: var(--fs-1); opacity: 0.8; }
 .wg-link-btn { align-self: flex-start; background: none; border: 0; padding: 0; color: inherit; font: inherit; font-size: var(--fs-1); text-decoration: underline; cursor: pointer; }
-.wg-link-btn:focus-visible { outline: 2px solid var(--text-2); outline-offset: 1px; }
+.wg-link-btn:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; }
 /* Apps > Messages */
 .list > li.imsg-perm { flex-direction: column; align-items: stretch; }
 .imsg-name { flex: 1 0 8rem; min-width: 0; }
@@ -158,11 +158,11 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 .cc-md { max-height: 320px; overflow: auto; font-size: var(--fs-1); }
 .cc-note { color: var(--text-2); overflow-wrap: anywhere; }
 .cc-wait { display: flex; flex-direction: column; gap: 2px; padding: var(--s-1) var(--s-2); background: var(--warn-soft); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
-.cc-detail { color: var(--text-2); white-space: pre-wrap; font-family: var(--font-mono, monospace); font-size: 12px; }
+.cc-detail { color: var(--text-2); white-space: pre-wrap; font-family: var(--mono); font-size: 12px; }
 .cc-error { color: var(--bad); overflow-wrap: anywhere; }
-.cc-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-align: left; border-radius: var(--radius-sm); }
+.cc-link { background: none; border: 0; padding: 0; color: var(--accent-text); font: inherit; cursor: pointer; text-align: left; border-radius: var(--radius-sm); }
 .cc-link:hover { text-decoration: underline; }
-.cc-link:focus-visible { outline: 2px solid var(--text-2); outline-offset: 1px; }
+.cc-link:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 1px; }
 .cc-steer { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--fs-1); padding: var(--s-1) var(--s-2); color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .cc-more { margin-left: auto; position: relative; }
 .cc-more > summary { list-style: none; cursor: pointer; color: var(--text-2); padding: 0 var(--s-2); border-radius: var(--radius-sm); user-select: none; }

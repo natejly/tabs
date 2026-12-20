@@ -160,7 +160,7 @@ test('scrolling keys on a long page: ArrowDown/S, ArrowUp/W, Space, Shift+Space'
 test('Alt+Up/Down jump between messages in a transcript', async ({ page }) => {
   for (let i = 0; i < 6; i++) { await composer(page).fill(`turn-${i} ${'x '.repeat(40)}`); await composer(page).press('Enter'); await page.waitForTimeout(600) }
   await page.locator('body').click({ position: { x: 5, y: 5 } })
-  const sc = () => page.evaluate(() => document.querySelector<HTMLElement>('.transcript')!.scrollTop)
+  const sc = () => page.evaluate(() => document.querySelector<HTMLElement>('.cs-chat .chat:not([hidden] *) .transcript')!.scrollTop)
   await page.keyboard.press('Alt+ArrowUp'); const a = await sc()
   await page.keyboard.press('Alt+ArrowUp'); await expect.poll(sc).toBeLessThanOrEqual(a)
   await page.keyboard.press('Alt+ArrowDown'); await expect.poll(sc).toBeGreaterThanOrEqual(0)

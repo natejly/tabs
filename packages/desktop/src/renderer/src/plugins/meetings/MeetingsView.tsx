@@ -11,6 +11,7 @@ import { Banner, Button } from '../../ui'
 import { LiveStatus } from './LiveStatus'
 import { useRecorder } from './hooks'
 import { MeetingsSettings } from './MeetingsSettings'
+import { t, localeTag } from '../../../../shared/i18n'
 
 const STATE: Record<Meeting['state'], string> = { recording: 'Recording', processing: 'Writing notes…', ended: 'Ended', failed: 'Failed' }
 
@@ -28,18 +29,18 @@ export function MeetingsView({ plugin }: { plugin: AppRow }) {
   const live = r.phase === 'recording' || r.phase === 'processing'
   return (
     <>
-      <Sec title="Meetings" actions={live ? <LiveStatus /> : <Button onClick={() => recorder.openDialog({ title: '' })} variant="primary">Start meeting</Button>}>
+      <Sec title={t('Meetings')} actions={live ? <LiveStatus /> : <Button onClick={() => recorder.openDialog({ title: '' })} variant="primary">{t('Start meeting')}</Button>}>
         <ErrorBanner error={err} onRetry={load} />
         {setup && !setup.transcriber.ready && (
-          <Banner kind="warn">{setup.transcriber.hint} <Button onClick={() => navigate('settings')} size="sm">Open Settings</Button></Banner>
+          <Banner kind="warn">{setup.transcriber.hint} <Button onClick={() => navigate('settings')} size="sm">{t('Open Settings')}</Button></Banner>
         )}
-        {rows && rows.length === 0 && <p className="hint">No meetings yet.</p>}
+        {rows && rows.length === 0 && <p className="hint">{t('No meetings yet.')}</p>}
         {rows && rows.length > 0 && (
           <ul className="list">{rows.map((m) => (
             <li key={m.id}>
               <button type="button" className="li-btn" onClick={() => (m.fileId ? openBeside({ type: 'file', id: m.fileId, title: `${m.title}.md`, kind: 'md' }, m.agentId) : openBeside({ type: 'meeting', id: m.id, title: m.title }, m.agentId))}>
                 <strong className="grow truncate">{m.title}</strong>
-                <span className="hint">{new Date(m.startedAt).toLocaleDateString()}</span>
+                <span className="hint">{new Date(m.startedAt).toLocaleDateString(localeTag())}</span>
                 <span className="badge">{STATE[m.state]}</span>
               </button>
             </li>

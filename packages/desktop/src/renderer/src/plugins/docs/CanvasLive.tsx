@@ -6,6 +6,7 @@ import { Icon } from '../../components/icons'
 import { buildCron, FREQUENCIES, WEEKDAYS, type Frequency } from '../../lib/routines'
 import { REFRESH_PRESETS, refreshing, statusLine } from '../../lib/canvasLive'
 import { ContextMenu, Modal, Tip, useNow, type MenuLeaf, Button, Field, Select } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 const PRESENCE_MS = 4000
 
@@ -32,11 +33,11 @@ function CustomSchedule({ onClose, onPick }: { onClose(): void; onPick(cron: str
   const [time, setTime] = useState('08:00')
   const [dow, setDow] = useState('1')
   return (
-    <Modal size="sm" title="Keep this updated" onClose={onClose} footer={<><Button type="button" onClick={onClose}>Cancel</Button><Button type="button" onClick={() => onPick(buildCron(freq, time, dow))} variant="primary">Keep updated</Button></>}>
+    <Modal size="sm" title={t('Keep this updated')} onClose={onClose} footer={<><Button type="button" onClick={onClose}>{t('Cancel')}</Button><Button type="button" onClick={() => onPick(buildCron(freq, time, dow))} variant="primary">{t('Keep updated')}</Button></>}>
       <div className="stack gap">
-        <Field label="How often">{(id) => <Select id={id} label="How often" value={freq} onChange={(v) => setFreq(v as Frequency)} options={FREQUENCIES} />}</Field>
-        {freq === 'weekly' && <Field label="Day">{(id) => <Select id={id} label="Day" value={dow} onChange={setDow} options={WEEKDAYS} />}</Field>}
-        <label className="stack gap">{freq === 'hourly' ? 'Minute past the hour' : 'Time'}<input className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
+        <Field label={t('How often')}>{(id) => <Select id={id} label={t('How often')} value={freq} onChange={(v) => setFreq(v as Frequency)} options={FREQUENCIES} />}</Field>
+        {freq === 'weekly' && <Field label={t('Day')}>{(id) => <Select id={id} label={t('Day')} value={dow} onChange={setDow} options={WEEKDAYS} />}</Field>}
+        <label className="stack gap">{freq === 'hourly' ? t('Minute past the hour') : t('Time')}<input className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
       </div>
     </Modal>
   )
@@ -52,9 +53,9 @@ export function useKeepUpdated(canvas: Canvas | null, routine?: Routine) {
   const keep = (cron: string) => { if (!canvas) return; setCustom(false); setErr(null); void api.keepCanvasUpdated(canvas.id, cron).catch(fail) }
   const items: MenuLeaf[] = canvas ? [
     ...REFRESH_PRESETS.map((p): MenuLeaf => ({ label: p.label, checked: routine?.cron === p.cron, onSelect: () => keep(p.cron) })),
-    { label: 'Custom…', onSelect: () => setCustom(true) },
-    ...(routine && linked ? [{ label: 'Refresh now', onSelect: () => void api.runRoutine(routine.id).catch(fail) }] : []),
-    ...(linked ? [{ label: 'Stop keeping updated', onSelect: () => void api.stopCanvasUpdates(canvas.id).catch(fail) }] : []),
+    { label: t('Custom…'), onSelect: () => setCustom(true) },
+    ...(routine && linked ? [{ label: t('Refresh now'), onSelect: () => void api.runRoutine(routine.id).catch(fail) }] : []),
+    ...(linked ? [{ label: t('Stop keeping updated'), onSelect: () => void api.stopCanvasUpdates(canvas.id).catch(fail) }] : []),
   ] : []
   const paused = routine ? routine.state !== 'active' : false
   const text = canvas ? statusLine({ updatedAt: canvas.updatedAt, linked, nextRunAt: routine?.nextRunAt, paused, now }) : ''
@@ -68,8 +69,8 @@ export function CanvasLiveBar({ canvas, routine }: { canvas: Canvas; routine?: R
   return (
     <>
       <span className="canvas-status hint" title={k.err ?? k.text}>{k.linked && <span className="live-dot" aria-hidden="true" />}<span className="truncate">{k.err ?? k.text}</span></span>
-      <Tip label={k.linked ? 'Keeping this updated' : 'Keep this updated'}><Button type="button" aria-label="Keep this updated" aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="routines" size={14} /></Button></Tip>
-      <Tip label={canvas.pinned ? 'Unpin' : 'Pin'}><Button type="button" aria-label={canvas.pinned ? 'Unpin' : 'Pin'} aria-pressed={!!canvas.pinned} onClick={() => void api.pinCanvas(canvas.id, !canvas.pinned).catch(() => {})} variant="ghost" size="sm" className="icon"><Icon name="pin" size={14} /></Button></Tip>
+      <Tip label={k.linked ? t('Keeping this updated') : t('Keep this updated')}><Button type="button" aria-label={t('Keep this updated')} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="routines" size={14} /></Button></Tip>
+      <Tip label={canvas.pinned ? t('Unpin') : t('Pin')}><Button type="button" aria-label={canvas.pinned ? t('Unpin') : t('Pin')} aria-pressed={!!canvas.pinned} onClick={() => void api.pinCanvas(canvas.id, !canvas.pinned).catch(() => {})} variant="ghost" size="sm" className="icon"><Icon name="pin" size={14} /></Button></Tip>
       {at && <ContextMenu x={at.x} y={at.y} items={k.items} onClose={() => setAt(null)} />}
       {k.dialog}
     </>

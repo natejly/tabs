@@ -8,7 +8,7 @@ import { tabApi } from './api'
 import { capped, visible } from './clean'
 import { taskLive } from './claude'
 import type { Row } from './model'
-import { t } from '../../../../../shared/i18n'
+import { t, tn } from '../../../../../shared/i18n'
 
 /** "Workflow started" in the transcript (WorkflowOpeningBlock): the name, the agents its script runs grouped under it, the script, and Stop entire workflow, which ends the workflow and leaves the session running. */
 export function WorkflowBlock({ row, session, sessionId }: { row: Extract<Row, { kind: 'workflow' }>; session: CodeSession; sessionId?: string }) {
@@ -29,7 +29,7 @@ export function WorkflowBlock({ row, session, sessionId }: { row: Extract<Row, {
       <header>
         <Icon name="redo" size={12} /> <strong>{t('Workflow started')}</strong> {visible(title)}
         {task && <span className="ct-task-st"> {task.status.replace(/_/g, ' ')}</span>}
-        {agents.length > 0 && <span className="tnum"> {t(' · {length} agent{v1}', { length: agents.length, v1: agents.length === 1 ? '' : 's' })}</span>}
+        {agents.length > 0 && <span className="tnum"> {tn(agents.length, ' · {n} agent', ' · {n} agents')}</span>}
         {live && sessionId && <Button size="sm" variant="ghost" className="ct-task-stop" data-testid="ct-workflow-stop" disabled={busy} onClick={() => void stop()}>{t('Stop entire workflow')}</Button>}
       </header>
       {row.description && row.description !== title && <p className="ct-line">{visible(row.description)}</p>}

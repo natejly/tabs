@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { gotoUrl } from '../stage'
 
 // App shortcuts work whatever has focus (a page, a Bot's page, a canvas iframe), and the Show sidebar button, the Bot pill and the traffic lights share the top rail's centreline.
@@ -149,7 +149,7 @@ test('⌘B works from a Bot\'s browser tab and from a canvas iframe', async ({ p
 
   // a canvas card's iframe: its keys never reached the app's listeners, and it is sandboxed (nothing in it can listen for us)
   await run('gs make the canvas')
-  const card = page.locator('.transcript .canvas-card:has(iframe)').first()
+  const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   const frame = page.frames().find((f) => f.url().startsWith('canvas://'))!
   await frame.evaluate(RECORD)
@@ -171,7 +171,7 @@ test('⌘B works from a Bot\'s browser tab and from a canvas iframe', async ({ p
   await press(main, { code: 'b', mods: ['meta'] }, false) // put the sidebar back
   await expect(html).not.toHaveAttribute('data-rail-hidden', /.*/)
   // focus back in the app: ⌘B is the app's own again (not replayed, not doubled)
-  await page.locator('.composer textarea').click()
+  await shownChat(page).box.click()
   await press(main, { code: '\\', mods: ['meta'] }, false)
   await expect(html).toHaveAttribute('data-rail-hidden', /.*/)
   await press(main, { code: '\\', mods: ['meta'] }, false)

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { openLibraryTab } from '../library'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 const SHOTS = process.env.CANVAS_SHOTS
 const TSX = `import { Section, Table } from 'boathouse/canvas'
@@ -29,7 +29,7 @@ test('canvas viewer: edge to edge, no inner header, zoom, presence chip, expande
   const box = page.locator('.composer textarea[placeholder^="Message Kite"]') // a Main chat is open after boot (#828): wait for Kite's own composer
   await box.fill('make the canvas tools page')
   await box.press('Enter')
-  const card = page.locator('.transcript .canvas-card:has(iframe)').first()
+  const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   await expect(card.locator('.canvas-card-head')).toBeVisible() // the inline card keeps its compact header
   await card.getByRole('button', { name: 'Open in new tab' }).click()

@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 // Tool calls read like Claude Code / Codex CLI lines: faint one-line text, no cards, no where chips. Transcript is stubbed (server untouched); Dev mode shows tool cards.
 // TOOL_ROWS_SHOT=before|after saves a screenshot of the opened group (large window only) under e2e/artifacts/tool-rows-faint-text/.
@@ -48,7 +48,7 @@ test('tool rows and the group toggle are borderless faint lines, no where labels
   const rows = group.locator('.tool-head')
   await rows.nth(6).click() // the failed row opens: expanded details are plain too
   await page.waitForTimeout(400)
-  if (SHOT && size.width >= 1600) { mkdirSync(OUT, { recursive: true }); await page.locator('.chat:visible').first().screenshot({ path: join(OUT, `${SHOT}-${theme}.png`) }) }
+  if (SHOT && size.width >= 1600) { mkdirSync(OUT, { recursive: true }); await page.locator(`${SHOWN_CHAT}:visible`).first().screenshot({ path: join(OUT, `${SHOT}-${theme}.png`) }) }
 
   const flat = (el: Element) => { const s = getComputedStyle(el); return { border: s.borderTopWidth + ' ' + s.borderTopStyle, bg: s.backgroundColor, radius: s.borderTopLeftRadius } }
   const isFlat = (f: { border: string; bg: string }) => f.border.startsWith('0px') || f.border.endsWith('none')
@@ -69,7 +69,7 @@ test('tool rows and the group toggle are borderless faint lines, no where labels
   const pres = await group.locator('.tool-body pre').first().evaluate(flat)
   expect(isFlat(pres), 'details block has no border').toBe(true)
 
-  const text = await page.locator('.transcript').first().innerText()
+  const text = await page.locator(`${SHOWN_CHAT} .transcript`).first().innerText()
   expect(text).not.toContain('A paired computer')
   expect(text).not.toContain('Your computer')
   expect(text).not.toContain("(Bot's computer)")

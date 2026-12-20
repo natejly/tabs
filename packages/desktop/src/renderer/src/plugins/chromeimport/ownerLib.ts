@@ -1,4 +1,5 @@
 import type { OwnerCounts, OwnerProfile, OwnerSource, OwnerWant } from '@boathouse/protocol'
+import { localeTag } from '../../../../shared/i18n'
 
 /** The pure side of the owner's Chrome import sheet and Settings page: fixed copy, counts as words. */
 export const STAYS_LOCAL = 'Stays on this Mac. Bots never see your passwords or logins unless you hand a page to one.'
@@ -10,7 +11,7 @@ export const WANTS: { key: keyof OwnerWant; title: string; sub: string; step: st
 ]
 /** What the sheet opens with. Passwords are on: they stay sealed in main and fill only for the owner. The per-Bot sensitive-sites control is separate and off. */
 export const DEFAULT_WANT: OwnerWant = { cookies: true, passwords: true, bookmarks: true, history: true }
-export const fmt = (n: number): string => n.toLocaleString('en-US')
+export const fmt = (n: number): string => n.toLocaleString(localeTag())
 export const profileOption = (p: OwnerProfile): string => (p.email ? `${p.name} (${p.email})` : p.name)
 
 /** "Signed in on 214 sites · 388 passwords · 97 bookmarks · 12,400 pages of history" (only what was asked for). */

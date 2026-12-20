@@ -41,7 +41,7 @@ import { CodingFind } from './CodingFind'
 import { FindTarget } from './FindTarget'
 import { holder } from './findRows'
 import { pointBefore, pointFor, rewoundRanges, runsOf, type Point } from './rewind'
-import { t } from '../../../../../shared/i18n'
+import { t, localeTag } from '../../../../../shared/i18n'
 
 const WINDOW = 300
 
@@ -67,7 +67,7 @@ export function Clipped({ text, max = 4000 }: { text: string; max?: number }) {
 function LongText({ text, max = 20_000, onCommit }: { text: string; max?: number; onCommit?(sha: string): void }) {
   const [all, setAll] = useState(false)
   if (all || text.length <= max) return <PlainMarkdown text={visible(text)} onCommit={onCommit} />
-  return <><PlainMarkdown text={visible(text.slice(0, max))} onCommit={onCommit} /><Button size="sm" variant="ghost" className="ct-showmore" data-testid="ct-showmore" onClick={() => setAll(true)}>{t('Show all ({v0} more characters)', { v0: (text.length - max).toLocaleString('en-US') })}</Button></>
+  return <><PlainMarkdown text={visible(text.slice(0, max))} onCommit={onCommit} /><Button size="sm" variant="ghost" className="ct-showmore" data-testid="ct-showmore" onClick={() => setAll(true)}>{t('Show all ({v0} more characters)', { v0: (text.length - max).toLocaleString(localeTag()) })}</Button></>
 }
 /** Under a reply, on hover: Copy message, Fork from this response, Read aloud, Reply, and when it was said. */
 function TextActions({ sid, row, rw }: { sid: string; row: Extract<Row, { kind: 'text' }>; rw: RowsProps['rw'] }) {
@@ -80,7 +80,7 @@ function TextActions({ sid, row, rw }: { sid: string; row: Extract<Row, { kind: 
       {row.at ? <time className="hint ct-time" dateTime={new Date(row.at).toISOString()} title={msgTime(row.at)}>{clock(row.at)}</time> : null}
       <Button size="sm" variant="ghost" icon={copied ? 'check' : 'copy'} data-testid="copy-message" aria-label={copied ? t('Copied') : t('Copy message')} tip={copied ? 'Copied' : 'Copy message'} onClick={copy} />
       {pt && <Button size="sm" variant="ghost" icon="branch" data-testid="fork-from-response" aria-label={t('Fork from this response')} tip="Fork from this response" onClick={() => rw!.onFork!(pt.turn)} />}
-      {aloud.supported && <Button size="sm" variant="ghost" icon={aloud.on ? 'stop' : 'speaker'} aria-label={aloud.on ? t('Stop reading') : t('Read aloud')} aria-pressed={aloud.on} tip={aloud.on ? 'Stop reading' : 'Read aloud'} onClick={() => aloud.toggle(row.text)} />}
+      {aloud.supported && <Button size="sm" variant="ghost" icon={aloud.on ? 'stop' : 'speaker'} aria-label={aloud.on ? t('Stop reading') : t('Read aloud')} aria-pressed={aloud.on} tip={aloud.on ? 'Stop reading' : 'Read aloud'} onClick={(e) => aloud.toggle(row.text, e.currentTarget)} />}
       <ReplyButton sid={sid} seq={row.seq} text={row.text} />
     </div>
   )
@@ -305,7 +305,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
       <DiffOpen.Provider value={diffOpen}>
       <div className="ct-lane" ref={lane} onClick={(e) => { const c = lane.current && collectImages(lane.current, e.target); if (c) setLb(c) }} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
         {rows.length === 0 && <p className="hint ct-empty">{t('Nothing yet. It starts writing here.')}</p>}
-        {all.length > list.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>{t('Show {v0} earlier ({v1} not shown)', { v0: Math.min(WINDOW, all.length - list.length), v1: (all.length - list.length).toLocaleString('en-US') })}</Button></div>}
+        {all.length > list.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>{t('Show {v0} earlier ({v1} not shown)', { v0: Math.min(WINDOW, all.length - list.length), v1: (all.length - list.length).toLocaleString(localeTag()) })}</Button></div>}
         {drawn}
         {partial ? <PartialRow text={partial} /> : null}
         {sendNow && <div className="ct-owner ct-queue-row" data-testid="ct-queue"><Button size="sm" className="ct-queue-now" data-testid="ct-send-now" tip={fg ? 'Send it now: it stops the agents running and interrupts the step' : 'Send it now: it interrupts the step that is running'} aria-label={fg ? `Send now (stops ${agentCount(fg)})` : undefined} disabled={sendNow.busy} onClick={sendNow.run}>{fg ? `Send now (stops ${agentCount(fg)})` : t('Send now')}</Button></div>}

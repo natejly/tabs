@@ -55,12 +55,16 @@ export interface WorkflowJournalEntry {
   error?: string
   at: number
   /** Facts replay needs: the agent thread, the sleep's wake time, the child run. */
-  data?: { threadId?: string; wakeAt?: number; childId?: string; /** A pool place (kind `queue`): the pool, its limit, whether the run holds the place now, and whether it held one before a pause (it then goes ahead of the queue). */ pool?: string; limit?: number; held?: boolean; resumed?: boolean; runLevel?: boolean }
+  data?: { /** The owner's reason typed with an answer (R key). */ reason?: string; threadId?: string; wakeAt?: number; childId?: string; /** A pool place (kind `queue`): the pool, its limit, whether the run holds the place now, and whether it held one before a pause (it then goes ahead of the queue). */ pool?: string; limit?: number; held?: boolean; resumed?: boolean; runLevel?: boolean }
 }
 
 export interface WorkflowDefinitionView { name: string; version: string; description?: string; file: string; latest: boolean; loadedAt: number; runs: number }
 export interface WorkflowLoadError { file: string; line?: number; message: string; at: number }
-export interface WorkflowsView { enabled: boolean; folder: string; definitions: WorkflowDefinitionView[]; errors: WorkflowLoadError[] }
+export interface WorkflowsView { enabled: boolean; folder: string; definitions: WorkflowDefinitionView[]; errors: WorkflowLoadError[]; /** Per workflow: the mode its agent steps run in when the step itself names none (owner-set). */ modes: Record<string, 'auto_accept_edits' | 'full_access'> }
+/** A computer whose runs the Workflows page can show: this one, or a linked server. */
+export interface WorkflowServer { id: string; label: string; online: boolean; self?: boolean }
+/** A run with the computer it lives on (the merged view labels each row). */
+export interface WorkflowRunRow extends WorkflowRun { server?: { id: string; label: string } }
 export interface WorkflowRunView extends WorkflowRun { journal: WorkflowJournalEntry[] }
 
 /** Where a signal goes (P83): one run's named wait, or whichever run of a workflow waits on a channel. */

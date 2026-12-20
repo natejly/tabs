@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, openBotChat, test, SHOWN_CHAT } from '../fixtures'
 import { openSessions } from '../stage'
 
 // A message waiting for the running turn can be taken back: Edit (button, or Up arrow in an empty box) puts its words in the composer, Remove drops it,
@@ -15,9 +15,9 @@ test.beforeEach(async ({ env }) => {
 test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
-const user = (page: Page, t: string) => page.locator('.bubble.user', { hasText: t })
+const user = (page: Page, t: string) => page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: t })
 async function say(page: Page, text: string, key = 'Enter') { await box(page).fill(text); await box(page).press(key) }
-const bubbles = (page: Page, t: string) => page.locator('.bubble.user').filter({ hasText: t })
+const bubbles = (page: Page, t: string) => page.locator(`${SHOWN_CHAT} .bubble.user`).filter({ hasText: t })
 
 test.describe('Bot chat', () => {
   test('Edit puts the words back in the composer; saving queues the edited message and the model reads only that', async ({ page }) => {
@@ -47,15 +47,15 @@ test.describe('Bot chat', () => {
     await say(page, 'qe seq go')
     await say(page, 'qe older')
     await say(page, 'qe newer')
-    await expect(page.locator('.bubble.user.queued')).toHaveCount(2)
+    await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`)).toHaveCount(2)
     await box(page).press('ArrowUp')
     await expect(box(page)).toHaveValue('qe newer') // the newest, not the oldest
     await expect(bubbles(page, 'qe newer')).toHaveCount(0)
     await box(page).press('Escape') // cancel the edit: the original goes back in line
     await expect(user(page, 'qe newer')).toHaveClass(/queued/)
     await expect(box(page)).toHaveValue('')
-    await expect(page.locator('.bubble.user.queued').last()).toContainText('qe newer') // still last: queued messages stay at the bottom
-    await user(page, 'qe older').getByRole('button', { name: 'Remove queued message' }).or(page.locator('.bubble.user', { hasText: 'qe older' }).locator('xpath=ancestor::*[contains(@class,"msg") or contains(@class,"row")][1]').getByRole('button', { name: 'Remove queued message' })).first().click()
+    await expect(page.locator(`${SHOWN_CHAT} .bubble.user.queued`).last()).toContainText('qe newer') // still last: queued messages stay at the bottom
+    await user(page, 'qe older').getByRole('button', { name: 'Remove queued message' }).or(page.locator(`${SHOWN_CHAT} .bubble.user`, { hasText: 'qe older' }).locator('xpath=ancestor::*[contains(@class,"msg") or contains(@class,"row")][1]').getByRole('button', { name: 'Remove queued message' })).first().click()
     await expect(bubbles(page, 'qe older')).toHaveCount(0)
     await expect(page.getByText('qe seq done')).toBeVisible({ timeout: 40_000 })
     await expect(bubbles(page, 'qe older')).toHaveCount(0) // never delivered

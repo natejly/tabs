@@ -57,7 +57,10 @@ const prepare: NonNullable<ToolDef['prepare']> = async (raw, c) => {
   const { device: _d, deviceId: _id, machine: ref, ...input } = raw // a model-supplied deviceId must never steer a call
   const { ctx } = c
   const secret = !!JSON.stringify(input).match(new RegExp(PLACEHOLDER.source))
-  const explicit = typeof ref === 'string' && ref.trim() ? ctx.bridge.named(ref).machineId : undefined // unknown, unpaired or offline: a plain error that lists what is there
+  // A workflow or mission step's environment pins every host call of its chat to that computer, whatever the model names.
+  const pin = ctx.plugins.list().map((m) => { try { return m.pinMachine?.(ctx, c.t.mSessionId) } catch { return undefined } }).find(Boolean)
+  const want = pin ?? (typeof ref === 'string' ? ref : undefined)
+  const explicit = want && want.trim() ? ctx.bridge.named(want).machineId : undefined // unknown, unpaired or offline: a plain error that lists what is there
   const interactive = c.turn.source === 'user'
   let needsLocal = ctx.approvals.ownerSaidLocal(c.t.mSessionId) ? 'you asked for it' : undefined
   if (!needsLocal && [input.path, input.cwd].some((p) => typeof p === 'string' && LOCAL_PATH.test(p))) {

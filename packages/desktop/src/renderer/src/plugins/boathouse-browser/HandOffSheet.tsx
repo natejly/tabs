@@ -6,6 +6,7 @@ import { botStyleOf } from '../../lib/botColor'
 import { handOff, type HandOffPage, type HandOffResult } from '../../lib/handOff'
 import { canShareLogin, HAND_NOTE, IDENTITY_HINT, isIdentitySite, HAND_TASK_DEFAULT, HAND_TASK_LABEL, HAND_TITLE, LOGIN_HINT, LOGIN_LABEL, SENSITIVE_REASON } from '../../lib/webTab'
 import { Avatar, Button, Popover } from '../../ui'
+import { t } from '../../../../shared/i18n'
 import './handoff.css'
 
 /**
@@ -60,7 +61,7 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
       <div className="hos-head"><Avatar agent={bot} size={36} /><div><div className="hos-title">{HAND_TITLE(bot.name)}</div><div className="hos-page truncate">{page.title || site || page.url}</div></div></div>
       <label className="hos-field" htmlFor={ids.task}>{HAND_TASK_LABEL(bot.name)}</label>
       <input id={ids.task} className="hos-input" value={task} data-autofocus onFocus={(e) => e.currentTarget.select()} onChange={(e) => setTask(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !busy) { e.preventDefault(); void go() } }} />
-      <label className="hos-field" htmlFor={ids.bot}>Hand to</label>
+      <label className="hos-field" htmlFor={ids.bot}>{t('Hand to')}</label>
       <select id={ids.bot} className="hos-input" value={bot.id} onChange={(e) => onBot(e.target.value)}>{bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
       {site && (
         <label className={`check hos-share${can ? '' : ' off'}`}>
@@ -72,8 +73,8 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
       <p className="hos-note">{HAND_NOTE(bot.name)}</p>
       {err && <p className="hos-err" role="alert">{err}</p>}
       <div className="hos-act">
-        <Button size="sm" onClick={onClose}>Cancel</Button>
-        <Button size="sm" className="hos-go" disabled={busy} loading={busy} onClick={() => void go()}>Hand off</Button>
+        <Button size="sm" onClick={onClose}>{t('Cancel')}</Button>
+        <Button size="sm" className="hos-go" disabled={busy} loading={busy} onClick={() => void go()}>{t('Hand off')}</Button>
       </div>
     </Popover>}
     </>
