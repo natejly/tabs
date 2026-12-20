@@ -201,7 +201,15 @@ export interface Settings {
   /** Work rows (commands, edits, subagents) in a Claude Code / Codex coding tab. Off hides them; messages, media, errors and approvals always show. */
   showCodeToolCalls: boolean
   /** Which Bot-chat tool calls stay in the transcript while they are shown: all, or only the ones that failed or are still running. */
-  toolCallFilter: 'all' | 'failures'
+  toolCallFilter: 'all' | 'failures' | 'zen'
+  /** While a turn runs, Enter hands the message to it (steer) or waits for the turn's end (queue). */
+  followUpDefault: 'steer' | 'queue'
+  /** Images are shrunk to 2000 px before they are sent; off keeps originals up to 10 MB. */
+  resizeImages: boolean
+  /** Installed skills of the Bot show in the slash menu. */
+  slashSkills: boolean
+  /** Opening a chat lands on your last message instead of the newest. */
+  openAtLastMessage: boolean
   /** Composer send key: Enter; ⌘/Ctrl+Enter only once the text has a second line; or always ⌘/Ctrl+Enter. Shift+Enter is always a newline. */
   sendShortcut: 'enter' | 'modMultiline' | 'mod'
   /** Bot replies while they stream: wait for the whole reply, or show each finished paragraph or code block as it completes. */
@@ -502,6 +510,10 @@ export const DEFAULT_SETTINGS: Settings = {
   showCodeToolCalls: true,
   toolCallFilter: 'all',
   sendShortcut: 'enter',
+  followUpDefault: 'steer',
+  resizeImages: true,
+  slashSkills: true,
+  openAtLastMessage: false,
   responseStreaming: 'full',
   largePasteAttach: true,
   secretPasteGuard: true,

@@ -26,6 +26,7 @@ import { DeleteScratchDialog, TurnIntoProjectDialog } from './ScratchActions'
 import { limitUntil } from '../status'
 import { enforcesAsk } from './model'
 import { useEngineCommands } from './useCommands'
+import { compactChipShows, compactLabel } from './compactChip'
 
 /** Permission chip: the session's own mode when the owner started it with one (then Skip permissions is offered too), else the owning Bot's three steps (the gate reads the Bot's autonomy). An engine that cannot enforce Ask shows who decides instead. `open` is held by the composer so `/mode` can open it. */
 function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; setOpen(v: boolean): void }) {
@@ -85,6 +86,13 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   useEffect(() => on('code-insert', (d) => { const r = d as { sessionId: string; text: string }; if (r.sessionId !== s.id) return; setText((t) => (t ? `${t}\n\n${r.text}` : r.text)); area.current?.focus() }), [s.id]) // a pick on a file page of this session: its file, selector and element (WebTab)
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
   const limit = !!limitUntil(s)
+  // Compact before send: a long Claude session whose prompt cache has lapsed offers /compact first; the chip is a switch for the next send.
+  const idleSince = useRef(Date.now())
+  const [now, setNow] = useState(Date.now())
+  const [compactFirst, setCompactFirst] = useState(false)
+  useEffect(() => { if (running) idleSince.current = Date.now() }, [running])
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t) }, [])
+  const compactChip = compactChipShows({ claude: isClaude(s), running: !!running, tokens: s.context?.tokens ?? 0, idleMs: now - idleSince.current, sleeping: !!s.sleepingAt })
   const mac = /Mac/.test(navigator.platform)
   const unresponsive = running && /^Not responding/.test(s.step ?? '')
   const [caret, setCaret] = useState(0)
@@ -198,6 +206,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     if (g && onGoal) { if (goalBusy.current) return; setText(''); if (!(await sendGoal(g.text))) setText((cur) => cur || t); return }
     const cmd = resolveCommand(t, all)
     if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { setText(''); setRefs([]) } return }
+    if (compactChip && compactFirst) { if (!(await onSend('/compact', false))) return; setCompactFirst(false) } // Compact and send: the summary first, the message queues behind it
     const msg = withReviews(t, reviews), sentReviews = reviews.length
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
     const others = keptSessions(t, picked)
@@ -231,12 +240,13 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
         <Tip label={s.live ? 'Attach a picture, PDF or text file' : 'This session has closed. Send a message to wake it, then attach.'}><Button ref={plusBtn} size="sm" variant="ghost" icon="plus" className="cshell-icon" aria-label="Attach files" aria-haspopup={extra.length ? 'menu' : undefined} aria-expanded={extra.length ? plusOpen : undefined} disabled={!s.live} onClick={() => (extra.length ? setPlusOpen((o) => !o) : pickFile.current?.click())} /></Tip>
         {plusOpen && <Menu anchor={plusBtn} side="top" align="start" label="Add" items={[{ label: 'Attach files…', icon: 'attach', onSelect: () => pickFile.current?.click() }, ...extra.map((a): MenuEntry => ({ label: a.label, onSelect: () => void a.run(ctx) }))]} onClose={() => setPlusOpen(false)} />}
         <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />
+        {compactChip && <Tip label="The prompt cache has lapsed, so this send re-reads the whole conversation. Compact first to shrink it."><Button size="sm" variant={compactFirst ? 'secondary' : 'ghost'} className="ct-chip" aria-pressed={compactFirst} data-testid="ct-compact" onClick={() => setCompactFirst((v) => !v)}>{compactLabel(s.context?.tokens ?? 0)}</Button></Tip>}
         {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
         {s.scratch && <span className="ct-chip" title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder</span>}
       </>}
       right={<><ContextDial context={s.context} /><ModelChip s={s} /></>}
       send={<>
-        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length && !reviews.length) || att.busy} onClick={() => void go(false)} />}
+        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : compactChip && compactFirst ? 'Compact, then send' : undefined} disabled={(!text.trim() && !att.ids.length && !reviews.length) || att.busy} onClick={() => void go(false)} />}
       </>}
     >
       <textarea

@@ -1,5 +1,6 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { enterSends, LARGE_PASTE_CHARS } from '../lib/composerPrefs'
+import { enterSends, folderPathText, pasteBecomesFile, promptLengthError, recallStep, redirectsToComposer } from '../lib/composerPrefs'
+import { isRemoteServer } from '../plugins/claude-code/FolderBrowser'
 import type { AttachmentRef, Entry, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
@@ -56,7 +57,9 @@ const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', 
 type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
-export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending, above }: {
+export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending, above }: {
+  /** The owner's earlier prompts in this chat, newest first: Up / Down in an empty box walks them. */
+  history?: string[]
   /** The newest waiting message the owner can take back (Up arrow in an empty box edits it). */
   queuedTail?: Entry
   /** Rendered first in the floating wrap, so it sits above the composer instead of under it. */
@@ -159,6 +162,17 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   const [caret, setCaret] = useState(0)
   const pendingCaret = useRef<number | null>(null)
   const last = useRef<(Payload & { queue: boolean }) | null>(null)
+  const recall = useRef({ at: -1, draft: '' }) // ArrowUp history: where the walk is, and the draft typed before it began
+  const walk = (dir: 'up' | 'down'): boolean => {
+    const h = history ?? [], r = recall.current
+    const walking = r.at >= 0 && text === h[r.at]
+    if (!walking) { if (dir === 'down' || text) return false; recall.current = { at: -1, draft: '' } }
+    const step = recallStep(h, walking ? r.at : -1, dir, recall.current.draft)
+    if (!step) return walking
+    recall.current = { at: step.at, draft: recall.current.draft }
+    setText(step.text); pendingCaret.current = step.text.length
+    return true
+  }
   const [reply, setReply] = useState<{ entryId: string; quote: string } | null>(null)
   useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); if (active.current) area.current?.focus() } }), [agentId])
   useEffect(() => on('composer-add-image', (d) => { const r = d as { agentId: string; image: ImageInput }; if (r.agentId === agentId) setImages((cur) => [...cur, r.image]) }), [agentId])
@@ -209,11 +223,21 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   const [, bumpArgs] = useState(0)
   useEffect(() => { void argCmd?.prepare?.().then(() => bumpArgs((n) => n + 1)) }, [argCmd])
   const argChoices = argCmd?.complete ? argCmd.complete(argMatch![2]!.trim()) : []
+  const [skills, setSkills] = useState<{ name: string; description: string }[]>([])
+  const botSkills = agents.find((x) => x.id === agentId)?.skills
+  useEffect(() => { // fetched when the owner first types "/", then kept for this Bot
+    if (!typing || isCrew || settings.slashSkills === false || !botSkills?.length) return
+    void api.skills().then((all) => setSkills(all.filter((k) => botSkills.includes(k.name)))).catch(() => {})
+  }, [typing, isCrew, botSkills?.join(','), settings.slashSkills]) // eslint-disable-line react-hooks/exhaustive-deps
   const slashItems: Item[] = argCmd?.complete
     ? argChoices.map((o) => ({ key: o.value, left: o.value, right: o.label, pick: (run) => (run && o.value.toLowerCase() === argMatch![2]!.trim().toLowerCase() ? void runCommand(argCmd, o.value) : setText(`/${argCmd.name} ${o.value}`)) }))
     : modelArg
     ? choices.map((m) => ({ key: m.id, left: m.id === 'default' ? 'default' : m.id, right: m.label, pick: () => setText(`/model ${m.id}`) }))
-    : matches.map((c) => ({ key: c.name, left: `/${c.name}${c.args ? ` ${c.args}` : ''}`, right: c.description, pick: (run) => pickCommand(c, run) }))
+    : [
+      ...matches.map((c) => ({ key: c.name, left: `/${c.name}${c.args ? ` ${c.args}` : ''}`, right: c.description, pick: (run: boolean) => pickCommand(c, run) })),
+      // The Bot's installed skills, after the commands: picking one asks the Bot to use it.
+      ...(typing && !isCrew && settings.slashSkills !== false ? skills.filter((k) => k.name.toLowerCase().startsWith(text.slice(1).toLowerCase()) && !COMMANDS.some((c) => c.name === k.name)).map((k) => ({ key: `skill-${k.name}`, left: `/${k.name}`, right: k.description, pick: () => { setText(`Use the ${k.name} skill: `); area.current?.focus() } })) : []),
+    ]
   // "@": pick a Bot / crew / @everyone from the known set; the chip is stored with the message.
   const mq = typing || modelArg || argChoices.length ? null : mentionQuery(text, caret)
   useEffect(() => setIdx(0), [mq?.query])
@@ -309,7 +333,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
     if (errors.length) setAttachErr(errors.join('\n'))
     if (!imgs.length) return
     setPreparing((n) => n + imgs.length) // images still decoding count as uploading: Enter must not send the text without them
-    const done = await Promise.allSettled(imgs.map(prepareImage)) // one bad image must not drop the others
+    const done = await Promise.allSettled(imgs.map((f) => prepareImage(f, settings.resizeImages !== false))) // one bad image must not drop the others
     setPreparing((n) => n - imgs.length)
     const added = done.flatMap((d) => (d.status === 'fulfilled' ? [d.value] : []))
     if (added.length) setImages((cur) => [...cur, ...added])
@@ -319,6 +343,8 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   // Files can be dropped anywhere in the window (Electron would otherwise just ignore a drop outside the composer). Other drop zones preventDefault first.
   const add = useRef(addFiles)
   add.current = addFiles
+  const addTextRef = useRef(addToText)
+  addTextRef.current = addToText
   const attachLibrary = async (id: string) => {
     const f = await api.file(id)
     const body = f.blobId ? new Blob([await api.bytes(`/api/files/${id}/blob`)]) : new Blob([f.text], { type: 'text/plain' })
@@ -356,11 +382,47 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
         return
       }
       const fs = active.current ? dropFiles(e) : null
-      if (fs) { e.preventDefault(); void add.current(fs) }
+      if (fs) {
+        e.preventDefault()
+        // A folder dropped from Finder inserts its path (nothing uploads); needs the server on this computer, which is where the path means something.
+        const dirs: string[] = [], rest: File[] = []
+        Array.from(e.dataTransfer?.items ?? []).forEach((it) => { const f = it.getAsFile(); if (!f) return; const d = it.webkitGetAsEntry?.()?.isDirectory ? window.desktop?.pathForFile?.(f) : ''; if (d) dirs.push(d); else rest.push(f) })
+        if (!dirs.length) return void add.current(fs)
+        void isRemoteServer().then((remote) => { if (remote) setToast('Folders can only be dropped when the server runs on this computer'); else addTextRef.current(folderPathText(dirs)) })
+        if (rest.length) void add.current(rest)
+      }
     }
     window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop)
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop) }
   }, [])
+  // Typing or pasting while focus sits on the transcript (not in a field) goes to the composer; a digit stays with an open question's option shortcuts.
+  const redirect = useRef<(e: KeyboardEvent) => void>(() => {})
+  redirect.current = (e) => {
+    if (!active.current || e.defaultPrevented || halted) return
+    const t = e.target as Element | null
+    if (t && t !== document.body && !t.closest?.('.transcript')) return
+    if (t?.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]') || document.querySelector('[role="dialog"], [role="menu"]')) return
+    if (!redirectsToComposer({ key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, isComposing: e.isComposing }, waiting)) return
+    e.preventDefault()
+    setText((x) => x + e.key)
+    area.current?.focus()
+  }
+  useEffect(() => { const on = (e: KeyboardEvent) => redirect.current(e); window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on) }, [])
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (!active.current || e.defaultPrevented || halted) return
+      const t = e.target as Element | null
+      if (t && t !== document.body && !t.closest?.('.transcript')) return
+      if (t?.closest?.('input, textarea, select, [contenteditable="true"]') || document.querySelector('[role="dialog"], [role="menu"]')) return
+      const files = [...(e.clipboardData?.files ?? [])], pasted = e.clipboardData?.getData('text/plain') ?? ''
+      if (!files.length && !pasted) return
+      e.preventDefault()
+      area.current?.focus()
+      if (files.length) void add.current(files); else setText((x) => x + pasted)
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [halted]) // eslint-disable-line react-hooks/exhaustive-deps
   const removeDoc = (d: Doc) => {
     setDocs((cur) => cur.filter((x) => x.key !== d.key))
     if (d.ref) void api.deleteAttachment(d.ref.id).catch(notifyError)
@@ -419,6 +481,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   pickRef.current = pickPage
   const attachItems: MenuItem[] = [
     { label: 'Attach files…', icon: 'file', onSelect: () => fileInput.current?.click() },
+    ...(window.desktop?.pickFolder ? [{ label: 'Folder…', icon: 'folder' as const, onSelect: () => { void isRemoteServer().then(async (remote) => { if (remote) return setToast('Folders can only be added when the server runs on this computer'); const p = await window.desktop.pickFolder().catch(() => null); if (p) { addToText(folderPathText([p])); area.current?.focus() } }) } }] : []),
     { label: 'Open pages', icon: 'globe', sub: pages.map((p) => ({ label: pageLabel(p), onSelect: () => pickPage(p.tabId) })) },
   ]
   const ready = docs.filter((d) => d.ref)
@@ -431,8 +494,10 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
    */
   const restoring = useRef(false)
   useEffect(() => { if (restoring.current) { restoring.current = false; send('steer') } }, [resend]) // eslint-disable-line react-hooks/exhaustive-deps
-  const send = (mode: 'steer' | 'queue' | 'now' | 'parallel' = 'steer') => {
+  const send = (asked: 'steer' | 'queue' | 'now' | 'parallel' = 'steer') => {
+    const mode = asked === 'steer' && busy && settings.followUpDefault === 'queue' ? 'queue' : asked // Settings > Chat > Follow-ups: Enter waits for the turn's end
     const queue = mode === 'queue'
+    if (promptLengthError(text)) return
     if (cmd && parsed) return void runCommand(cmd, parsed.args)
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
@@ -450,6 +515,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
     addPending({ id: payload.messageId, agentId, text: t, images, mentions: payload.mentions, replyTo: payload.replyTo, queued: (busy && mode !== 'parallel') || queue })
     setReply(null)
     setPageContext(agentId, null)
+    recall.current = { at: -1, draft: '' }
     setText('')
     setChips([])
     setImages([])
@@ -467,6 +533,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   }
 
   const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
+  const lengthErr = promptLengthError(text)
   const hasContent = text.trim().length > 0 || images.length > 0 || ready.length > 0
   const actions = composerButtons(busy, hasContent)
   const stopShows = busy && !hasContent && !halted // the send button is Stop while a reply runs and the box is empty; typing turns it back into Send (steer)
@@ -540,6 +607,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
           </div>
         )}
         {attachErr && <div className="attach-error error-text pre-wrap" role="alert">{attachErr}</div>}
+        {lengthErr && <div className="attach-error error-text" role="alert">{lengthErr}</div>}
         </>}
         left={<>
           <Tip label={pages.length ? 'Attach' : 'Attach files'} side="top"><button type="button" className={`btn ghost icon cshell-icon${glass ? ' g-round' : ''}`} aria-label={pages.length ? 'Attach' : 'Attach files'} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
@@ -562,7 +630,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
           <>
           {busy && <Tip label={`Answer this as a separate request, alongside the running one (${mac ? '⌘⌥' : 'Ctrl+Alt+'}Enter)`} side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('parallel')}>New request</Button></Tip>}
           {busy && devMode && <Tip label="Queue for after this turn (Alt+Enter)" side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('queue')}>Queue</Button></Tip>}
-          <Tip label={busy ? `Queues for the running turn's next step (Enter). ${mac ? '⌘' : 'Ctrl+'}Enter sends now.` : 'Send (Enter)'} side="top"><button type="submit" className={`btn primary icon send cshell-send${glass ? ' g-round accent' : ''}`} disabled={halted || uploading || failed || !hasContent} aria-busy={uploading}
+          <Tip label={busy ? `Queues for the running turn's next step (Enter). ${mac ? '⌘' : 'Ctrl+'}Enter sends now.` : 'Send (Enter)'} side="top"><button type="submit" className={`btn primary icon send cshell-send${glass ? ' g-round accent' : ''}`} disabled={halted || uploading || failed || !hasContent || !!lengthErr} aria-busy={uploading}
               aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
             </button></Tip>
@@ -581,7 +649,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
               const inline = pasteInline.current
               pasteInline.current = false
               const pasted = e.clipboardData.getData('text/plain')
-              if (!files.length && !inline && settings.largePasteAttach !== false && pasted.length >= LARGE_PASTE_CHARS) { e.preventDefault(); void addFiles([new File([pasted], `pasted-text-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}.txt`, { type: 'text/plain' })]); return }
+              if (!files.length && !inline && pasteBecomesFile(pasted, text, settings.largePasteAttach !== false)) { e.preventDefault(); void addFiles([new File([pasted], `pasted-text-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}.txt`, { type: 'text/plain' })]); return }
               if (files.length) { e.preventDefault(); void addFiles(files); return }
               const found = !inline && settings.secretPasteGuard !== false ? detectSecrets(pasted) : []
               if (found.length) { e.preventDefault(); setSecrets((l) => [...l, ...found.map((f) => ({ id: ++secretId.current, ...f }))]) }
@@ -604,7 +672,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
                 if (now && !hasContent) { if (busy) void api.sendNow(agentId, isCrew ? undefined : sessionId).catch((err) => setError(errText(err))); return }
                 send(mode)
               }
-              else if (e.key === 'ArrowUp' && !text && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing && editUp()) e.preventDefault() // like Claude Code: pull the newest waiting message back for editing (nothing waiting: the key does what it always did)
+              else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing && (e.key === 'ArrowUp' && !text && editUp() || walk(e.key === 'ArrowUp' ? 'up' : 'down'))) e.preventDefault() // like Claude Code: pull the newest waiting message back for editing (nothing waiting: the key does what it always did)
               else if (e.key === 'Escape' && !e.nativeEvent.isComposing && editing) { if (editing) { setText(editing.text); setImages(editing.images); restoring.current = true; setResend((n) => n + 1) } } // cancel the edit: the original goes back in line
               else if (e.key === 'Escape' && !e.nativeEvent.isComposing) { if (busy && !halted) void stop(); else area.current?.blur() } // the pickers took Esc above; now it interrupts a running turn (the text stays), else leaves the box (⌘L comes back)
             }}

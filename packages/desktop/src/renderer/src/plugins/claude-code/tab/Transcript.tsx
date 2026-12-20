@@ -6,7 +6,7 @@ import { JumpToLatest, useJumpToLatest } from '../../../components/JumpToLatest'
 import { useApp } from '../../../context'
 import { capped, isEngineNote, visible } from './clean'
 import { agentCount, buildRows, foregroundWait, needsYou, reportedModels, type Row } from './model'
-import { buildTimeline, withoutWork, type Item } from './timeline'
+import { buildTimeline, withoutWork, zenItems, type Item } from './timeline'
 import { AgentCard, AgentGroup, ApprovalRow, ChangesCard, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
 import { freshSeqs } from './fresh'
 import { RowSession } from './ToolThumbs'
@@ -125,7 +125,8 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const live = session.live && session.state === 'running'
   const approval = w?.kind === 'approval' && !waitingPlan && w.toolName !== 'ExitPlanMode' ? { title: w.title.split('\n')[0]!, ...((w.command ?? w.detail) ? { command: w.command ?? w.detail } : {}) } : undefined
   const built = useMemo(() => buildTimeline(shown, { engine: session.engine, live, open: session.live, waitingPlan, ...(approval ? { approval } : {}) }), [shown, session.engine, live, session.live, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
-  const all = useMemo(() => (showTools ? built : withoutWork(built)), [built, showTools])
+  const filter = settings.toolCallFilter // Settings > Chat > Tool calls: Hide successful keeps failures, Zen drops work rows and the narration between turns' first and last replies
+  const all = useMemo(() => (filter === 'zen' ? zenItems(withoutWork(built)) : showTools ? (filter === 'failures' ? withoutWork(built, true) : built) : withoutWork(built)), [built, showTools, filter])
   const list = useMemo(() => all.slice(-limit), [all, limit])
   // Items that arrive while the tab is open rise in; what was there when it opened, or pages in from "Show earlier", just appears.
   const top = useRef<number | null>(null)
