@@ -78,7 +78,7 @@ function TabCard({ guest, title, sub, notes }: { guest?: () => number | null; ti
 export function TabGlyph({ item, bot, size = 16 }: { item: StageItem; bot?: Agent; size?: number }) {
   const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
   const fileSrc = item.kind === 'web' ? fileSourceOf(item.ref) : null // an HTML file shown as a page keeps its file badge
-  const isFile = !!fileSrc || !bot && (item.kind === 'file' || item.kind === 'dlview' || (item.kind === 'preview' && item.item?.kind === 'file')) && /\.[a-z0-9]+$/i.test(item.title)
+  const isFile = !!fileSrc || !bot && (item.kind === 'file' || item.kind === 'dlview' || item.kind === 'downloads' || (item.kind === 'preview' && item.item?.kind === 'file')) && /\.[a-z0-9]+$/i.test(item.title)
   if (isFile) return <FileBadge name={fileSrc ? fileTitle(fileSrc) : item.title} />
   if (bot) return <Avatar agent={bot} size={size} />
   if (item.kind === 'pane') return <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={size} />

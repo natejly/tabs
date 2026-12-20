@@ -471,7 +471,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   toggleRef.current = toggleDevMode
   useEffect(() => {
     const off = on('toggle-dev', () => toggleRef.current())
-    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current(); else if (v === 'rail:toggle') toggleRail(true); else if (v === 'history:open') emit('open-history') })
+    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current(); else if (v === 'rail:toggle') toggleRail(true); else if (v === 'history:open') emit('open-history'); else if (v === 'downloads:open') emit('open-downloads') })
     return off
   }, [])
   useEffect(() => {
