@@ -1,5 +1,5 @@
 import type { CodeCleanupReport, CodeSetupView } from '@boathouse/protocol'
-import type { CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
 export interface TerminalRow { engine: NativeEngine; id: string; title: string; cwd: string; branch?: string; updatedAt: number; running: boolean; repo?: { id: string; label: string } }
@@ -45,7 +45,9 @@ export const codeApi = {
   /** `machineId`: a computer other than the server: Claude Code, Codex and Cursor as that computer (or its own Tabs server) can run them. Omitted: this server's own list (the cached one). */
   engines: async (machineId?: string) => (await req<{ engines: CodeEngineView[] }>('GET', `${B}/start-engines${machineId ? `?machineId=${encodeURIComponent(machineId)}` : ''}`)).engines,
   /** The "/" menu's skills and commands for a repo (and the owner's own): names and one-line descriptions, read-only. */
-  commands: (repoId?: string) => req<CodeCommandsRes>('GET', `${B}/commands${repoId ? `?repoId=${encodeURIComponent(repoId)}` : ''}`),
+  commands: (repoId?: string, engine?: string, fresh?: boolean) => req<CodeCommandsRes>('GET', `${B}/commands?${new URLSearchParams({ ...(repoId ? { repoId } : {}), ...(engine ? { engine } : {}), ...(fresh ? { fresh: '1' } : {}) })}`),
+  /** One skill's instructions (no header) for "View instructions" and the `:name` expander. */
+  skillBody: (name: string, repoId?: string, engine?: string) => req<SkillBodyRes>('GET', `${B}/skill-body?${new URLSearchParams({ name, ...(repoId ? { repoId } : {}), ...(engine ? { engine } : {}) })}`),
   /** The "@" list on the start page: files of a repo's checkout, secrets never in it. */
   repoFiles: async (repoId: string, q: string) => (await req<{ files: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/files?q=${encodeURIComponent(q)}`)).files,
   /** A repo's git worktrees (the main checkout first): the start box offers the others to start in. */
@@ -130,7 +132,15 @@ export const codeApi = {
   rewind: (id: string, turn: number, files = true) => req<UndoPlan & { conversation: boolean; conversationNote: string | null }>('POST', `${B}/sessions/${id}/rewind`, { turn, ...(files ? {} : { files: false }) }),
   redoTurn: (id: string) => req<UndoPlan>('POST', `${B}/sessions/${id}/redo-turn`, {}),
   /** Every coding session (all Bots), for the Stage's Sessions list. */
-  sessions: () => req<CodeSession[]>('GET', `${B}/sessions`),
+  sessions: (o: { settled?: false } = {}) => req<CodeSession[]>('GET', `${B}/sessions${o.settled === false ? '?settled=0' : ''}`),
+  /** The Archive page's list: archived sessions only. */
+  archivedSessions: () => req<CodeSession[]>('GET', `${B}/sessions?archived=1`),
+  /** One page of Settled (the server pages it): newest settled first, or by creation. */
+  settledPage: (offset: number, limit: number, sort: 'updated' | 'created') => req<{ rows: CodeSession[]; total: number }>('GET', `${B}/settled?offset=${offset}&limit=${limit}&sort=${sort}`),
+  /** `until` is a time in ms (or SNOOZE_FOREVER); null wakes it. */
+  snooze: (id: string, until: number | null) => req<CodeSession>('POST', `${B}/sessions/${id}/snooze`, { until }),
+  archive: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/archive`, { on }),
+  autoSettle: (id: string, never: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/auto-settle`, { never }),
   /** Full-text search over Boathouse sessions (owner only). */
   search: (q: string) => req<CodeSearchHit[]>('GET', `${B}/search?q=${encodeURIComponent(q)}`),
   unread: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/unread`, { on }),
