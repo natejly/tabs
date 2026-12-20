@@ -83,3 +83,8 @@ html[data-input='key'] .bs-tab[data-fresh] { animation: none; }
 .bs-aud[data-muted] { color: var(--text-3); text-decoration: line-through; opacity: .7; }
 .bs-aud[data-muted]::after { content: ''; position: absolute; width: 14px; height: 1.5px; background: currentColor; transform: rotate(-45deg); }
 @media (prefers-reduced-motion: reduce) { .bs-spin { animation-duration: 2s; } }
+
+/* Pinned tab (Chrome's "Pin tab"): favicon only, 64 px, no close button. */
+.top-rail .bs-tab[data-pinned], .bs-tab[data-pinned] { flex: 0 0 64px; width: 64px; min-width: 64px; }
+.bs-tab[data-pinned] .bs-title { display: none; }
+.bs-tab[data-pinned] .bs-body { justify-content: center; padding: 0; }

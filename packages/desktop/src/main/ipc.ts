@@ -34,7 +34,7 @@ import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
-import { ownerGoogleSignedIn, webFavicon, webPageIcon, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShare, webTake } from './web'
+import { ownerGoogleSignedIn, webFavicon, webPageIcon, webAppearance, webCapture, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
 import { registerBotLoginCopy } from './botLoginCopy'
 import { sealer } from './seal'
@@ -111,8 +111,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   handle('desktop:setGlass', (on) => deps.quick.setGlass(on === true))
   handle('desktop:setTheme', (t) => {
-    if (!THEMES.some((x) => x.id === t)) throw new Error('Invalid theme')
-    nativeTheme.themeSource = themeById(t).base // native chrome follows the theme's light/dark base
+    if (t !== 'system' && !THEMES.some((x) => x.id === t)) throw new Error('Invalid theme')
+    nativeTheme.themeSource = t === 'system' ? 'system' : themeById(t as string).base // native chrome follows the theme's light/dark base, or the OS
   })
   // Touch ID (macOS) or a confirm dialog elsewhere; the device key is sealed with safeStorage and enrolled with the local server once.
   const keyFile = () => dataFile('touchid.key')
@@ -135,6 +135,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:touchidReveal', (id, reason) => touchid.reveal(String(id), String(reason).slice(0, 200)))
   handle('desktop:touchidAuthorize', (id, reason) => touchid.authorize(String(id), String(reason).slice(0, 200)))
   handle('desktop:getDevMode', () => getDevMode())
+  handle('desktop:appVersion', () => app.getVersion())
   handle('desktop:setDevMode', (v) => {
     if (typeof v !== 'boolean') throw new Error('Invalid value')
     setDevMode(v)
@@ -280,6 +281,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webPickWheel', (guestId, x, y, dx, dy) => webPickWheel(Number(guestId), Number(x), Number(y), Number(dx), Number(dy)))
   handle('desktop:webPageIcon', (guestId) => webPageIcon(Number(guestId)))
   handle('desktop:webDev', (guestId, k) => webDev(Number(guestId), k === 'console' ? 'console' : 'source'))
+  handle('desktop:webCapture', (guestId) => webCapture(Number(guestId)))
+  handle('desktop:webAppearance', (guestId, mode) => webAppearance(Number(guestId), String(mode)))
   handle('desktop:webNavList', (guestId) => webNavList(Number(guestId)))
   handle('desktop:webGoToIndex', (guestId, i) => webGoToIndex(Number(guestId), Number(i)))
   handle('desktop:webPinned', (guestId, home) => webPinned(Number(guestId), typeof home === 'string' ? home : null))
