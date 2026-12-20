@@ -130,7 +130,7 @@ async function wtIn(ctx: Ctx, sid: string, name: string, args: Record<string, un
   if (name !== WT_WRITE) return callWtRead(ctx, sid, name)
   const rec = liveRec(ctx, sid)
   if (rec) {
-    const v = await ask(ctx, rec, `mcp__${SERVER}__${name}`, args, signal, { host: true })
+    const v = await ask(ctx, rec, `mcp__${SERVER}__${name}`, args, signal, { host: true, displayName: 'Move this thread to a new worktree', title: 'Move this thread to a worktree' })
     if (v.behavior !== 'allow') return errResult(`Not done: ${v.message}`)
     args = v.updatedInput ?? args
   }

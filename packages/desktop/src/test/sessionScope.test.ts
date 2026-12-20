@@ -14,3 +14,10 @@ test('the project and computer filter lists each one once and narrows the list',
   assert.deepEqual(inScope(list, 'a', 'm2').map((x) => x.id), ['3'])
   assert.equal(inScope(list, '', '').length, 3)
 })
+
+test('several projects and computers can be ticked at once; none ticked is everything', () => {
+  const list = [s('1', 'a'), s('2', 'b', 'm2'), s('3', 'c', 'm2'), s('4', 'a', 'm3')]
+  assert.deepEqual(inScope(list, ['a', 'c'], []).map((x) => x.id), ['1', '3', '4'])
+  assert.deepEqual(inScope(list, ['a', 'c'], ['m2']).map((x) => x.id), ['3'])
+  assert.equal(inScope(list, [], []).length, 4)
+})
