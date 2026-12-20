@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { REMOVED_SETTINGS, SETTINGS_REGISTRY, searchRemoved, SETTINGS_SURFACES, SURFACES, entriesFor, searchSettings, settingsEntry } from './index.js'
 
-const PAGES = ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'voice', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server']
+const PAGES = ['general', 'appearance', 'chat', 'backends', 'models', 'tools', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server']
 const BOT_TABS = ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/spending', 'bot/computer']
 
 test('registry ids are unique, dotted, and name a real Settings page', () => {

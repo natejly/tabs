@@ -43,10 +43,10 @@ export function SideChatDialog({ s, initial = '', onClose }: { s: CodeSession; i
 }
 
 /** Where a session can move: the projects on its own computer, or no project at all. `folderGone` words it as the recovery step. */
-export function MoveProjectDialog({ s, folderGone = false, onClose, onDone }: { s: CodeSession; folderGone?: boolean; onClose: () => void; onDone?: () => void }) {
+export function MoveProjectDialog({ s, folderGone = false, initial = '', onClose, onDone }: { s: CodeSession; folderGone?: boolean; /** Project to have picked already (a row dropped on its folder). */ initial?: string; onClose: () => void; onDone?: () => void }) {
   const { machines } = useCodeMachines()
   const [repos, setRepos] = useState<{ id: string; label: string; machineId?: string }[] | null>(null)
-  const [to, setTo] = useState('')
+  const [to, setTo] = useState(initial)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => { void codeApi.config().then((c) => setRepos(c.repos)).catch((e) => { setRepos([]); setErr(errText(e)) }) }, [])

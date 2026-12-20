@@ -9,7 +9,7 @@ export type CodeBotsRes = { bots: string[] }
 export interface CodeRenameReq { title: string }
 export type CodeRenameRes = { title: string }
 /** One row of GET /api/claude-code/sessions/:id/lineage (owner only). `Delegated by` names the parent of a helper; `Helper` is each child of a session that delegated (engine, phase and live say how it is going). */
-export interface CodeLineageItem { id?: string; agentId?: string; title: string; relation: string; state?: string; engine?: CodeEngineId; phase?: string; live?: boolean; /** This fork or side chat's reply was already merged back into the session it came from. */ mergedBack?: boolean }
+export interface CodeLineageItem { id?: string; /** A helper's creation time: the parent's transcript draws its "Created thread" row there. */ createdAt?: number; agentId?: string; title: string; relation: string; state?: string; engine?: CodeEngineId; phase?: string; live?: boolean; /** This fork or side chat's reply was already merged back into the session it came from. */ mergedBack?: boolean }
 export type CodeLineageRes = { items: CodeLineageItem[] }
 
 /** `code_status` blocks until one (`any`) or every (`all`) listed session reaches needs_you, ready, failed or done, or a capped timeout. */
