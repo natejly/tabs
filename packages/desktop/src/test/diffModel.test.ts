@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildTree, parsePatch, toSplit } from '../renderer/src/plugins/claude-code/diffModel'
+import { buildTree, isTestFile, matchLines, parsePatch, patchHash, toSplit } from '../renderer/src/plugins/claude-code/diffModel'
 
 const patch = 'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,4 +1,5 @@\n keep\n-old1\n-old2\n+new1\n+new2\n+new3\n tail\n\\ No newline at end of file\n'
 
@@ -29,4 +29,13 @@ test('buildTree: folders first, single-child folders joined', () => {
   const src = t[1]!
   assert.deepEqual(src.children.map((n) => n.name), ['a/b', 'x.ts'])
   assert.deepEqual(src.children[0]!.children.map((n) => n.path), ['src/a/b/c.ts', 'src/a/b/d.ts'])
+})
+
+test('isTestFile, patchHash and matchLines', () => {
+  assert.ok(['a.test.ts', 'x/b.spec.tsx', 'pkg/tests/c.ts', 'd_test.go', 'src/test_e.py'].every(isTestFile))
+  assert.ok(!['src/latest.ts', 'contest/a.ts', 'a.ts'].some(isTestFile))
+  assert.equal(patchHash('abc'), patchHash('abc'))
+  assert.notEqual(patchHash('abc'), patchHash('abd'))
+  assert.deepEqual(matchLines([{ text: 'Foo' }, { text: 'bar' }, { text: 'foobar' }], 'FOO'), [0, 2])
+  assert.deepEqual(matchLines([{ text: 'x' }], ''), [])
 })
