@@ -78,3 +78,8 @@ test('/stop is the turn, /end is the session; the queue count survives a stopped
   assert.equal(queueAfter(2, [{ seq: 1, at: 1, kind: 'queue', state: 'sent', count: 2 }]), 0)
   assert.equal(queueAfter(2, [{ seq: 1, at: 1, kind: 'result', costUsd: 0, turns: 1, durationMs: 1, subtype: 'success' }]), 2)
 })
+
+test('a usage-limit wait that ends on another day carries the day', () => {
+  const far = s({ phase: 'needs_you', live: true, state: 'waiting', step: 'Resumes at Sat Dec 20 17:25' })
+  assert.deepEqual([statusOf(far).until, statusOf(far).label], ['Sat Dec 20 17:25', 'Waiting until Sat Dec 20 17:25'])
+})
