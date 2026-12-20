@@ -8,7 +8,7 @@ import type { DownloadPrefs, DownloadRow } from '@boathouse/protocol'
 import { forwardsKey } from './webGuard'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { WEB_PARTITION } from '../shared/webUrl'
-import { DL_PARTITION, DL_SCHEME, VIEW_CSP, canOpenWithApp, capList, extOf, markMissing, parseList, parsePrefs, resolveDownload, toRow, viewIdOf, viewType, viewUrl, withType, type DownloadEntry } from '../shared/downloads'
+import { DL_PARTITION, DL_SCHEME, VIEW_CSP, canOpenWithApp, capList, extOf, markMissing, parseList, persistable, parsePrefs, resolveDownload, toRow, viewIdOf, viewType, viewUrl, withType, type DownloadEntry } from '../shared/downloads'
 import { t } from '../shared/i18n'
 
 /**
@@ -35,7 +35,7 @@ function setPrefs(p: DownloadPrefs): DownloadPrefs {
   return p
 }
 const rows = (): DownloadRow[] => markMissing(items(), existsSync).map((e) => toRow(e, { paused: live.get(e.id)?.isPaused(), alwaysOpen: prefs().alwaysOpen }))
-const save = () => { try { writeFileAtomic(file(), JSON.stringify({ items: items() })) } catch (e) { console.error('[desktop] downloads list not saved:', (e as Error).message) } }
+const save = () => { try { writeFileAtomic(file(), JSON.stringify({ items: persistable(items()) })) } catch (e) { console.error('[desktop] downloads list not saved:', (e as Error).message) } }
 let pending: ReturnType<typeof setTimeout> | undefined
 function changed(persist: boolean): void {
   if (persist) save()
@@ -66,14 +66,15 @@ function quarantine(path: string): Promise<void> {
  * An owner download was accepted: follow it to the end. Normally it saves into Downloads at `path`; with "Ask where to save" on, a native Save panel opens (starting at `path`) and the
  * file is followed once the owner has picked a place (Cancel in the panel ends the download before it is ever listed).
  */
-export function trackDownload(item: DownloadItem, path: string): void {
-  if (!prefs().ask) { item.setSavePath(path); follow(item, path, false); return }
+export function trackDownload(item: DownloadItem, path: string, priv = false): void {
+  if (!prefs().ask) { item.setSavePath(path); follow(item, path, false, priv); return }
   item.setSaveDialogOptions({ defaultPath: path, title: t('Save as') })
-  item.once('updated', () => { const p = item.getSavePath(); if (p) follow(item, p, true) })
+  item.once('updated', () => { const p = item.getSavePath(); if (p) follow(item, p, true, priv) })
 }
 
-function follow(item: DownloadItem, path: string, asked: boolean): void {
-  const e: DownloadEntry = { id: randomUUID(), name: basename(path), path, url: item.getURL(), mime: item.getMimeType(), received: 0, total: Math.max(0, item.getTotalBytes()), started: Date.now(), ended: 0, state: 'progress', ...(asked ? { asked: true } : {}) }
+/** `priv`: a Private profile's download is listed while the app runs but never written to downloads.json (its address included); the file itself is the owner's own save. */
+function follow(item: DownloadItem, path: string, asked: boolean, priv: boolean): void {
+  const e: DownloadEntry = { id: randomUUID(), name: basename(path), path, url: item.getURL(), mime: item.getMimeType(), received: 0, total: Math.max(0, item.getTotalBytes()), started: Date.now(), ended: 0, state: 'progress', ...(asked ? { asked: true } : {}), ...(priv ? { private: true } : {}) }
   list = capList([e, ...items()])
   live.set(e.id, item)
   item.on('updated', () => { e.received = item.getReceivedBytes(); e.total = Math.max(0, item.getTotalBytes()); changed(false) })
@@ -130,7 +131,7 @@ export function installDownloads(o: { handle: (channel: string, fn: (...args: an
   handle('downloads:clear', () => { list = items().filter((x) => x.state === 'progress'); changed(true) })
   handle('downloads:retry', (id) => {
     const e = entry(id)
-    if (!e || (e.state !== 'failed' && e.state !== 'cancelled') || !/^https?:\/\//i.test(e.url)) return false
+    if (!e || e.private || (e.state !== 'failed' && e.state !== 'cancelled') || !/^https?:\/\//i.test(e.url)) return false // a Private download is not retried through the Default session
     list = items().filter((x) => x !== e); changed(true)
     ownerSession().downloadURL(e.url) // a new row, through the same owner will-download path
     return true
