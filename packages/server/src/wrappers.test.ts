@@ -82,3 +82,39 @@ test('commandRefusal: namespaced plugin commands and invisible marks are refused
   for (const t of ['/code-review:code-review', '/frontend-design:x do it', '/plugin:cmd', '/a.b:c-d x', '/goal x', '\u200b/goal x', '\u202e /compact', ' \n/review:pr 12', '/Plugin:Cmd']) assert.ok(commandRefusal(t), JSON.stringify(t))
   for (const t of ['/etc/hosts', '/tmp/x', '/usr/bin/env', 'see /goal', 'plain words', '/ 5', '']) assert.equal(commandRefusal(t), undefined, JSON.stringify(t))
 })
+
+// ---- review round: shell keywords, `sudo -s 'str'`, g-prefixed and opaque wrappers, `bash -c --`, xcrun case ----
+test('shell keywords in front of a command do not hide it', () => {
+  for (const c of ['! rm -rf ~', 'while true; do rm -rf ~; done', 'if x; then rm -rf ~; fi', 'coproc rm -rf ~', '{ rm -rf ~; }', 'if x; then ! sudo rm -rf ~; fi', 'x || ! nice rm -rf ~']) {
+    assert.equal(isDestructive(c), true, c)
+    assert.equal(clobbersFiles(c), true, c)
+  }
+  for (const c of ['if x; then git push --force origin main; fi', '! git reset --hard', 'while true; do git push -f; done']) assert.equal(forceOrReset(c), true, c)
+  assert.equal(isDestructive('if x; then ls; fi'), false)
+})
+test('a program word that is a whole command line is unreadable: fail closed', () => {
+  for (const c of ["sudo -s 'rm -rf ~'", 'sudo -i "rm -rf ~"', 'doas -s "rm -rf ~"', "sudo -s 'git push --force'"]) {
+    assert.equal(isDestructive(c), true, c)
+    assert.equal(clobbersFiles(c), true, c)
+    assert.equal(forceOrReset(c), true, c)
+  }
+})
+test('g-prefixed coreutils and opaque runners', () => {
+  for (const w of ['gtimeout 5 X', 'gnice -n 5 X', 'genv FOO=1 X', 'gstdbuf -oL X', 'gnohup X', 'GTIMEOUT 5 X']) assert.equal(isDestructive(w.replace('X', BAD)), true, w)
+  assert.equal(isDestructive('gtimeout 5 ls'), false)
+  for (const c of ['su -c "rm -rf ~"', 'chroot /x rm', 'strace rm', 'parallel rm ::: x', 'systemd-run rm', 'sandbox-exec -p x rm', 'unshare rm', 'nsenter rm', 'script -q /dev/null rm', 'runuser -u x rm', 'pkexec rm']) assert.equal(isDestructive(c), true, c)
+  assert.equal(peel(['gtimeout', '5', 'ls']).rest[0], 'ls')
+  assert.deepEqual(allowKeys('Bash', { command: 'gtimeout 5 make test' }), ['Bash:make test'])
+  assert.deepEqual(allowKeys('Bash', { command: 'ssh host ls' }), [])
+  assert.deepEqual(allowKeys('Bash', { command: 'su -c ls' }), [])
+})
+test('bash -c -- script is read', () => {
+  assert.equal(isDestructive("bash -c -- 'rm -rf ~'"), true)
+  assert.equal(clobbersFiles("sh -c -- 'rm x'"), true)
+  assert.equal(forceOrReset("bash -lc -- 'git push -f'"), true)
+})
+test('xcrun in any case still asks', () => {
+  for (const c of ['XCRUN swift a', 'Xcrun swift a', '/usr/bin/XCRUN swift a', 'xcrun swift a']) assert.notEqual(rule(c), 'allow', c)
+  assert.equal(rule('XCRUN --find clang'), 'allow')
+})
+test('commandRefusal folds fullwidth letters', () => assert.ok(commandRefusal('\uff0f\uff47oal x') || commandRefusal('/\uff47oal x')))

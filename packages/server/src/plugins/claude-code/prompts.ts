@@ -40,7 +40,7 @@ const audit = (ctx: Ctx, rec: Rec, toolName: string, decision: 'allow' | 'deny',
 const MULTI = new Set(['git', 'pnpm', 'npm', 'yarn', 'npx', 'docker', 'cargo', 'go', 'gh', 'glab', 'tea', 'az', 'make', 'swift', 'xcodebuild', 'kubectl', 'terraform'])
 const FORGE_CLI = new Set(['glab', 'tea', 'az'])
 /** Programs an Always-allow is never remembered for: shells, eval and every wrapper that is not transparent (sudo, doas, exec, xargs, busybox, xcrun). Transparent wrappers (env, nice, timeout...) are peeled and the program inside is what is remembered. */
-const OPAQUE = new Set([...SHELL_NAMES, 'eval', ...Object.keys(WRAPPERS).filter((k) => !PLAIN_WRAPPERS.has(k))])
+const OPAQUE = new Set([...SHELL_NAMES, 'eval', 'ssh', ...Object.keys(WRAPPERS).filter((k) => !PLAIN_WRAPPERS.has(k))])
 /**
  * What "Always allow for this session" remembers: the tool name, or for Bash `Bash:<program>` / `Bash:<program> <subcommand>` per segment.
  * ponytail: segment-level prefixes only, not a shell parser. Substitutions, redirects, wrappers (sh -c, sudo, env, xargs) and a lone & are

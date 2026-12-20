@@ -2,7 +2,7 @@ import { MIN_ROUTINE_INTERVAL_MIN, type DangerId, type Persistence } from '@boat
 import type { DB } from './db.js'
 import { kvGet, kvSet } from './db.js'
 import type { Ctx } from './ctx.js'
-import { apiMergeWrite, azInvokeWrite, gitForceOrReset, graphqlFromFile, parse, SHELL_NAMES, stripInertHeredocs, unwrap, wordsAfter } from './destructive.js'
+import { apiMergeWrite, azInvokeWrite, gitForceOrReset, graphqlFromFile, parse, SHELL_NAMES, shellScript, stripInertHeredocs, unwrap, wordsAfter } from './destructive.js'
 
 export const GAP_MS = 30 * 60 * 1000
 export const CHECKIN_MS = 20 * 60 * 1000
@@ -233,8 +233,8 @@ export function forceOrReset(cmd: string): boolean {
     if (name === 'git') return gitForceOrReset(u.args)
     if (mergeArgs(name, u.args) || repoDelete(name, u.args)) return true // merge is the owner's on every forge, in every form
     if (SHELL_NAMES.includes(name)) {
-      const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
-      return i >= 0 && i + 1 < u.args.length && forceOrReset(u.args[i + 1])
+      const sc = shellScript(u.args)
+      return sc !== undefined && forceOrReset(sc)
     }
     return name === 'eval' && forceOrReset(u.args.join(' '))
   })

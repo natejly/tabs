@@ -402,4 +402,7 @@ test('a box whose image has no box-provision is refused, never run as root; the 
   await b.box.exec('a1', 'id')
   const run = b.calls.find((c) => c[0] === 'run')!
   assert.ok(!run.some((x) => x.includes('/home/chrome')), 'no browser volume in the fallback')
+  assert.equal(run[run.indexOf('--user') + 1], '1000:1000', 'the fallback never runs as root')
+  assert.ok(b.calls.some((c) => c[0] === 'exec' && c.includes('root') && c.at(-1)!.includes('chown node:node /home/box')), 'home handed to the node user')
+  assert.ok(!a.calls.some((c) => c.includes('--user')), 'isolated images keep their own users')
 })

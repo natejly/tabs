@@ -562,7 +562,7 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   if (name === 'swift') { const { sub } = subOf(args); return ['build', 'test', 'package'].includes(sub ?? '') ? A(`swift ${sub}`) : G('swift') }
   if (name === 'make' || name === 'gmake' || name === 'just') return args.some((x) => DEPLOYY.test(x)) ? Q('make target looks like a deploy') : A('make')
   if (name === 'xcodebuild') return args.some((x) => /^(archive|-exportArchive|-exportNotarizedApp)$/.test(x)) ? Q('xcodebuild archive/export') : A('xcodebuild build/test')
-  if (name === 'xcrun') return XCRUN_READ(args) ? A('xcrun read-only') : Q('xcrun runs a developer tool (swift, simctl and the rest) that can run code or change the simulators')
+  if (name.toLowerCase() === 'xcrun') return XCRUN_READ(args) ? A('xcrun read-only') : Q('xcrun runs a developer tool (swift, simctl and the rest) that can run code or change the simulators')
   if (/^(pip3?|uv|poetry|python3?)$/.test(name)) {
     const venv = /venv|\.venv/.test(a[0]!) || !!process.env.VIRTUAL_ENV
     if (name.startsWith('python') && (args[0] === '-m' && ['pytest', 'venv', 'compileall', 'unittest', 'mypy', 'ruff', 'black', 'pip'].includes(args[1] ?? ''))) return args[1] === 'pip' && !venv ? G('pip outside a venv') : A(`python -m ${args[1]}`)
