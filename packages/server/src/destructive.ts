@@ -44,6 +44,7 @@ export const parse = (s: string): string[][] => {
     } else if (c === '$' && s[i + 1] === '(') { has = true; i = subst(i + 2, ')') }
     else if (c === '`') { has = true; i = subst(i + 1, '`') }
     else if (c === '#' && !has) { while (i < s.length && s[i] !== '\n') i++ }
+    else if (c === '&' && (/[<>]$/.test(w) || s[i + 1] === '>') && s[i + 1] !== '&') { w += c; has = true; i++ } // `2>&1`, `>&2`, `&>f`: redirect words, not a background `&`
     else if (';&|\n()'.includes(c)) { cmd(); i++ }
     else if ((c === '{' || c === '}') && !has && (i + 1 >= s.length || /[\s;]/.test(s[i + 1]))) { cmd(); i++ }
     else if (/\s/.test(c)) { word(); i++ }
@@ -113,9 +114,10 @@ export const WRAPPERS: Record<string, { val?: RegExp; pos?: number; plain: boole
   doas: { val: /^-[uC]$/, plain: false }, exec: { val: /^-a$/, plain: false }, busybox: { plain: false }, xcrun: { val: /^(-?-sdk|-?-toolchain|--log)$/, plain: false },
   xargs: { val: /^(-[nIPLdsEa]|--(max-args|replace|max-procs|max-lines|delimiter|max-chars|eof|arg-file))$/, plain: false },
 }
-for (const k of ['timeout', 'nice', 'env', 'stdbuf', 'nohup']) WRAPPERS[`g${k}`] = WRAPPERS[k]! // Homebrew coreutils spell these with a g
+const G_NAMES = ['timeout', 'nice', 'env', 'stdbuf', 'nohup', 'xargs', 'time', 'command']
+for (const k of G_NAMES) WRAPPERS[`g${k}`] = WRAPPERS[k]! // Homebrew coreutils and findutils spell these with a g
 /** Programs that run a command line whose grammar peel does not read (su -c, chroot dir cmd, parallel :::...): the inner command is never known, so they are opaque and peel reports them unsure. */
-export const OPAQUE_RUNNERS = ['su', 'pkexec', 'runuser', 'script', 'strace', 'parallel', 'unshare', 'nsenter', 'chroot', 'systemd-run', 'sandbox-exec']
+export const OPAQUE_RUNNERS = ['su', 'pkexec', 'runuser', 'script', 'strace', 'parallel', 'unshare', 'nsenter', 'chroot', 'systemd-run', 'sandbox-exec', 'ssh']
 for (const k of OPAQUE_RUNNERS) WRAPPERS[k] = { plain: false }
 /** Shell keywords that can stand in front of a command (`then rm -rf ~`, `! rm x`, `do ...`, `{ ...`): the command after them is what runs. `time` is a wrapper, not listed. */
 const SHELL_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', 'coproc', '{', '}'])
@@ -145,7 +147,7 @@ export function peel(argv: string[], names?: ReadonlySet<string>): Peeled {
   for (;;) {
     while (a.length && (ASSIGN.test(a[0]) || SHELL_KEYWORDS.has(a[0]))) { if (SHELL_KEYWORDS.has(a[0])) a.shift(); else envs.push(a.shift()!) }
     const w0 = a.length ? base(a[0]).toLowerCase() : ''
-    const w = /^g(?:timeout|nice|env|stdbuf|nohup)$/.test(w0) ? w0.slice(1) : w0 // gtimeout is timeout
+    const w = G_NAMES.some((k) => w0 === `g${k}`) ? w0.slice(1) : w0 // gtimeout is timeout
     const spec = Object.hasOwn(WRAPPERS, w0) && (!names || names.has(w0)) ? WRAPPERS[w0] : undefined
     if (!spec) break
     wraps.push(a.shift()!)
@@ -196,12 +198,13 @@ export function peel(argv: string[], names?: ReadonlySet<string>): Peeled {
 }
 
 /** Program and args of one simple command with redirections, VAR=x prefixes and wrappers (sudo, env, xargs...) stripped. `unsure`: the wrapper operands or the program word cannot be read, so callers treat the command as a hit. */
+const REDIR = /^(?:\d*|&)[<>]/
 export const unwrap = (argv: string[]): { name: string; args: string[]; unsure?: string } | undefined => {
   const a: string[] = []
   // ponytail: redirections are dropped by shape, so a quoted '>' operand is dropped too
   for (let k = 0; k < argv.length; k++) {
-    if (!/^\d*[<>]/.test(argv[k])) a.push(argv[k])
-    else if (/^\d*[<>]+$/.test(argv[k])) k++
+    if (!REDIR.test(argv[k])) a.push(argv[k])
+    else if (/^(?:\d*|&)[<>]+&?$/.test(argv[k])) k++
   }
   const p = peel(a)
   if (p.unsure) return { name: '', args: [], unsure: p.unsure }
@@ -209,7 +212,7 @@ export const unwrap = (argv: string[]): { name: string; args: string[]; unsure?:
   const name = base(p.rest[0]).toLowerCase()
   if (!name || /[$*?\s;&|<>()`]/.test(p.rest[0])) return { name: '', args: [], unsure: 'program word' } // `$X -rf ~`, `$(echo rm) x`, `/bin/r?`: what runs is not known
   const args = p.rest.slice(1)
-  if (p.wraps.some((x) => base(x).toLowerCase() === 'xargs')) args.push('*') // appended paths are unknown and many: treated as a glob
+  if (p.wraps.some((x) => /^g?xargs$/.test(base(x).toLowerCase()))) args.push('*') // appended paths are unknown and many: treated as a glob
   return { name, args }
 }
 
