@@ -3,6 +3,8 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { summarize, useDesktopUpdate, useProviderUpdates } from '../lib/updates'
 import { Button, Dialog } from '../ui'
+import { t } from '../../../shared/i18n'
+import { rich } from '../lib/i18nRich'
 
 type Step = 'confirm' | 'working' | 'restart' | 'done'
 const COUNTDOWN = 10
@@ -45,31 +47,31 @@ export function UpdateEverything({ onClose }: { onClose: () => void }) {
   const failed = job?.done ? Object.entries(job.results).filter(([, r]) => !r.ok) : []
   const name = (id: string) => state?.rows.find((r) => r.id === id)?.name ?? id
   return (
-    <Dialog title="Update Tabs" size="md" onClose={onClose} footer={
-      step === 'confirm' ? <><Button variant="ghost" onClick={onClose}>Not now</Button><Button variant="primary" onClick={() => void run()}>Update</Button></>
-        : step === 'working' ? <><Button variant="ghost" onClick={() => void api.providerUpdateCancel().then(set).catch(() => {})}>Cancel</Button></>
-        : step === 'restart' ? <><Button variant="ghost" onClick={onClose}>Later</Button><Button variant="primary" onClick={() => void window.desktop.updates?.install()}>Restart now</Button></>
-        : <Button variant="primary" onClick={onClose}>Done</Button>}>
+    <Dialog title={t('Update Tabs')} size="md" onClose={onClose} footer={
+      step === 'confirm' ? <><Button variant="ghost" onClick={onClose}>{t('Not now')}</Button><Button variant="primary" onClick={() => void run()}>{t('Update')}</Button></>
+        : step === 'working' ? <><Button variant="ghost" onClick={() => void api.providerUpdateCancel().then(set).catch(() => {})}>{t('Cancel')}</Button></>
+        : step === 'restart' ? <><Button variant="ghost" onClick={onClose}>{t('Later')}</Button><Button variant="primary" onClick={() => void window.desktop.updates?.install()}>{t('Restart now')}</Button></>
+        : <Button variant="primary" onClick={onClose}>{t('Done')}</Button>}>
       {err && <p className="hint" role="alert">{err}</p>}
       {step === 'confirm' && (
         <ul className="set-list">
-          {sum.app && <li>Tabs {app?.next ?? 'update'} (restarts the app)</li>}
-          {sum.updatable.map((r) => <li key={r.id}>{r.name} {r.version ?? ''} to {r.latest}</li>)}
-          {sum.skipped.map((r) => <li key={r.id} className="hint">{r.name} is not managed by Tabs. Update it yourself with <code>{r.updateCommand}</code>.</li>)}
+          {sum.app && <li>{t('Tabs {v0} (restarts the app)', { v0: app?.next ?? 'update' })}</li>}
+          {sum.updatable.map((r) => <li key={r.id}>{t('{name} {v1} to {latest}', { name: r.name, v1: r.version ?? '', latest: r.latest })}</li>)}
+          {sum.skipped.map((r) => <li key={r.id} className="hint">{rich('{name} is not managed by Tabs. Update it yourself with <c>{cmd}</c>.', { c: (x) => <code>{x}</code> }, { name: r.name, cmd: r.updateCommand })}</li>)}
         </ul>
       )}
-      {step === 'confirm' && sum.app && paused > 0 && <p className="hint">{paused} {paused === 1 ? 'chat is' : 'chats are'} working and will pause when Tabs restarts. They pick up again afterwards.</p>}
+      {step === 'confirm' && sum.app && paused > 0 && <p className="hint">{t('{paused} {v1} working and will pause when Tabs restarts. They pick up again afterwards.', { paused, v1: paused === 1 ? 'chat is' : 'chats are' })}</p>}
       {step === 'working' && (
         <>
-          <p>{job && !job.done ? `Updating ${name(job.current ?? '')}…` : app && (app.phase === 'downloading' || app.phase === 'available') ? `Downloading Tabs ${app.next ?? ''}…` : 'Working…'}</p>
+          <p>{job && !job.done ? `Updating ${name(job.current ?? '')}…` : app && (app.phase === 'downloading' || app.phase === 'available') ? `Downloading Tabs ${app.next ?? ''}…` : t('Working…')}</p>
           {job && <pre className="set-log">{job.log.slice(-8).join('\n')}</pre>}
         </>
       )}
       {failed.length > 0 && step !== 'confirm' && (
-        <p role="alert">{failed.map(([id, r]) => `${name(id)}: ${r.error}`).join('. ')}. <Button size="sm" onClick={() => void run()}>Try again</Button></p>
+        <p role="alert">{failed.map(([id, r]) => `${name(id)}: ${r.error}`).join('. ')}. <Button size="sm" onClick={() => void run()}>{t('Try again')}</Button></p>
       )}
-      {step === 'restart' && <p>Tabs {app?.next} is ready. Restarting in {left} s.</p>}
-      {step === 'done' && <p>{failed.length ? 'Finished with errors.' : 'Everything is up to date.'}</p>}
+      {step === 'restart' && <p>{t('Tabs {next} is ready. Restarting in {left} s.', { next: app?.next, left })}</p>}
+      {step === 'done' && <p>{failed.length ? t('Finished with errors.') : t('Everything is up to date.')}</p>}
     </Dialog>
   )
 }

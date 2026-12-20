@@ -102,7 +102,7 @@ export function SshEnvironments() {
               <span className="hint">{e.host ? `${e.user ? `${e.user}@` : ''}${e.host}${e.port ? `:${e.port}` : ''} · ` : ''}{stageText(e)}{e.runtimeVersion ? ` · runtime ${e.runtimeVersion}` : ''}</span>
               {e.error && <span className="hint error">{e.error}</span>}
               {e.forwards.map((f) => (
-                <span key={f.id} className="row gap-2 hint">Port {f.remotePort} on {e.label} is at <span className="mono">127.0.0.1:{f.localPort}</span>
+                <span key={f.id} className="row gap-2 hint">{t('Port {port} on {label} is at', { port: f.remotePort, label: e.label })} <span className="mono">127.0.0.1:{f.localPort}</span>
                   <Button size="sm" variant="ghost" onClick={() => act(() => req('DELETE', `/api/ssh/envs/${e.id}/forwards/${f.id}`))}>{t('Stop')}</Button></span>
               ))}
             </div>

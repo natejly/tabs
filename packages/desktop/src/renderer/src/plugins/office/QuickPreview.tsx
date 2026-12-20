@@ -3,6 +3,7 @@ import { api, errText } from '../../api'
 import { Button, Skeleton } from '../../ui'
 import { OfficeView } from './OfficeView'
 import type { OfficeKind } from './types'
+import { t } from '../../../../shared/i18n'
 
 const PdfView = lazy(() => import('../docs/PdfView'))
 
@@ -35,8 +36,8 @@ export function LegacyQuick({ id, name }: { id: string; name: string }) {
   if (state === 'wait') return <Skeleton lines={6} />
   if (state === 'none') return (
     <div className="ql-none" role="status">
-      <span>Preview needs LibreOffice, which is not installed on this machine.</span>
-      <Button type="button" onClick={() => void open()}>Open in default app</Button>
+      <span>{t('Preview needs LibreOffice, which is not installed on this machine.')}</span>
+      <Button type="button" onClick={() => void open()}>{t('Open in default app')}</Button>
       {note && <span className="error-text">{note}</span>}
     </div>
   )

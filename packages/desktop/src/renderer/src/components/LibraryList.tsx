@@ -14,12 +14,12 @@ import { Icon } from './icons'
 import { InlineName } from './InlineName'
 import { ExternalMenu } from './LibraryCard'
 import { clock } from '../lib/timeFormat'
-import { t } from '../../../shared/i18n'
+import { t, tn, localeTag } from '../../../shared/i18n'
 
 const when = (ms: number): string => {
   if (!ms) return ''
   const d = new Date(ms), now = new Date()
-  const day = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+  const day = d.toLocaleDateString(localeTag(), { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
   return d.toDateString() === now.toDateString() ? clock(d) : day
 }
 
@@ -121,7 +121,7 @@ function FolderRow({ f, on, over, setSel, setDir, onTrashFolder, drop, naming, o
         {naming === `dir:${f.path}` ? (
           <div className="lib-lmain editing">
             <span className="lib-lname"><span className="lib-lico" aria-hidden="true"><Icon name="folder" size={16} /></span><InlineName value={f.name} label={`Rename ${f.name}`} onCommit={onNameCommit} onCancel={onNameCancel} /></span>
-            <span className="lib-lkind">{t('Folder')}</span><span className="lib-lwhen tnum">{when(f.updatedAt)}</span><span className="lib-lsize tnum">{t('{count} item{v1}', { count: f.count, v1: f.count === 1 ? '' : 's' })}</span>
+            <span className="lib-lkind">{t('Folder')}</span><span className="lib-lwhen tnum">{when(f.updatedAt)}</span><span className="lib-lsize tnum">{tn(f.count, '{n} item', '{n} items')}</span>
           </div>
         ) : <button type="button" className="lib-lmain" role="option" aria-selected={on} tabIndex={on ? 0 : -1} data-lib-key={`dir:${f.path}`} data-nav-item="" onFocus={setSel}
           onClick={() => setDir(f.path)}
@@ -129,7 +129,7 @@ function FolderRow({ f, on, over, setSel, setDir, onTrashFolder, drop, naming, o
           <span className="lib-lname"><span className="lib-lico" aria-hidden="true"><Icon name="folder" size={16} /></span><span className="lib-ltext">{f.name}</span></span>
           <span className="lib-lkind">{t('Folder')}</span>
           <span className="lib-lwhen tnum">{when(f.updatedAt)}</span>
-          <span className="lib-lsize tnum">{t('{count} item{v1}', { count: f.count, v1: f.count === 1 ? '' : 's' })}</span>
+          <span className="lib-lsize tnum">{tn(f.count, '{n} item', '{n} items')}</span>
         </button>}
         <Tip label={t('More')}><Button type="button" aria-label={`More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} variant="ghost" size="sm" className="icon" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }}><Icon name="moreH" size={14} /></Button></Tip>
         {at && <ContextMenu x={at.x} y={at.y} items={items} onClose={() => setAt(null)} />}

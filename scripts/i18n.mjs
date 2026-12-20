@@ -30,7 +30,7 @@ export function counts() {
 }
 export function catalog() {
   const m = {}
-  for (const f of [...ROOTS.flatMap((r) => walk(r))]) for (const u of used(f, read(f))) m[u.msg] = u.one ? { one: u.one, other: u.msg } : u.msg
+  for (const f of [...ROOTS, join(desk, 'src/shared')].flatMap((r) => walk(r))) for (const u of used(f, read(f))) m[u.msg] = u.one ? { one: u.one, other: u.msg } : u.msg
   // Settings row names and page names live in the protocol package (shared with the server and the phone); the desktop translates them where it shows them.
   const proto = join(root, 'packages/protocol/src')
   for (const mt of read(join(proto, 'settings-registry.ts')).matchAll(/\be\('[^']+',\s*'((?:[^'\\]|\\.)*)'/g)) m[mt[1].replace(/\\'/g, "'")] ??= mt[1].replace(/\\'/g, "'")

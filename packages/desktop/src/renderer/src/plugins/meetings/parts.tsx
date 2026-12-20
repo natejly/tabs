@@ -5,12 +5,13 @@ import { on } from '../../lib/bus'
 import { clock, nearestSegment } from './lib/text'
 import { Markdown } from '../../components/Markdown'
 import { Button, Tip } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 export function More({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button type="button" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)} variant="ghost" size="sm">More</Button>
+      <Button type="button" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)} variant="ghost" size="sm">{t('More')}</Button>
       {open && <span className="row gap" role="menu">{children}</span>}
     </>
   )
@@ -19,8 +20,8 @@ export function More({ children }: { children: ReactNode }) {
 export function Expanded({ text, busy }: { text: string; busy: boolean }) {
   if (!text && !busy) return null
   return (
-    <section className="mt-expanded" aria-label="Expanded notes">
-      <div className="row gap-2"><strong className="grow">Expanded notes</strong>{busy && <span className="hint">Expanding…</span>}</div>
+    <section className="mt-expanded" aria-label={t('Expanded notes')}>
+      <div className="row gap-2"><strong className="grow">{t('Expanded notes')}</strong>{busy && <span className="hint">{t('Expanding…')}</span>}</div>
       {text && <Markdown text={text} />}
     </section>
   )
@@ -29,12 +30,12 @@ export function Expanded({ text, busy }: { text: string; busy: boolean }) {
 export function HintCard({ title, hits, open, onDismiss }: { title: string; hits: RetrievalHit[]; open(h: RetrievalHit): void; onDismiss(): void }) {
   return (
     <div className="mt-hint">
-      <div className="row gap-2"><strong className="grow truncate">{title.length > 90 ? `${title.slice(0, 90)}…` : title}</strong><Button aria-label="Dismiss" onClick={onDismiss} variant="ghost" size="sm">×</Button></div>
-      {hits.length === 0 && <p className="hint">Nothing found.</p>}
+      <div className="row gap-2"><strong className="grow truncate">{title.length > 90 ? `${title.slice(0, 90)}…` : title}</strong><Button aria-label={t('Dismiss')} onClick={onDismiss} variant="ghost" size="sm">×</Button></div>
+      {hits.length === 0 && <p className="hint">{t('Nothing found.')}</p>}
       {hits.map((h, i) => (
         <div key={i} className="stack">
           <span>{h.snippet}</span>
-          <span className="row gap-2"><span className="hint grow truncate">{h.title}</span><Button disabled={!h.fileId} onClick={() => open(h)} size="sm">Open</Button></span>
+          <span className="row gap-2"><span className="hint grow truncate">{h.title}</span><Button disabled={!h.fileId} onClick={() => open(h)} size="sm">{t('Open')}</Button></span>
         </div>
       ))}
     </div>
@@ -68,18 +69,18 @@ export function Transcript({ meetingId, segments, speakers, onRenamed }: { meeti
     try { await api.renameSpeaker(id, n); setErr(null); onRenamed() } catch (e) { setErr(errText(e)) }
   }
   const who = (s: MeetingSegment) => {
-    if (s.track === 'me') return <strong>Me</strong>
-    if (!s.speaker) return <strong>Them</strong>
+    if (s.track === 'me') return <strong>{t('Me')}</strong>
+    if (!s.speaker) return <strong>{t('Them')}</strong>
     if (editing === s.speaker) {
-      return <input className="mt-rename" aria-label="Speaker name" autoFocus defaultValue={names.get(s.speaker) ?? ''} onBlur={(e) => { if (e.target.dataset.done) return; e.target.dataset.done = '1'; void rename(s.speaker!, e.target.value) }} // once: Enter blurs, and removal can blur again
+      return <input className="mt-rename" aria-label={t('Speaker name')} autoFocus defaultValue={names.get(s.speaker) ?? ''} onBlur={(e) => { if (e.target.dataset.done) return; e.target.dataset.done = '1'; void rename(s.speaker!, e.target.value) }} // once: Enter blurs, and removal can blur again
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.dataset.done = '1'; setEditing(null) } }} />
     }
-    return <Tip label="Rename"><button className="mt-speaker" onClick={() => setEditing(s.speaker!)}>{names.get(s.speaker) ?? 'Them'}</button></Tip>
+    return <Tip label={t('Rename')}><button className="mt-speaker" onClick={() => setEditing(s.speaker!)}>{names.get(s.speaker) ?? t('Them')}</button></Tip>
   }
   return (
-    <div className="mt-transcript" aria-label="Transcript">
+    <div className="mt-transcript" aria-label={t('Transcript')}>
       {err && <p className="error-text" role="alert">{err}</p>}
-      {segments.length === 0 ? <p className="hint">Lines appear about 30 seconds after someone speaks.</p> : (
+      {segments.length === 0 ? <p className="hint">{t('Lines appear about 30 seconds after someone speaks.')}</p> : (
         <ul>{segments.map((s) => (
           <li key={s.id} ref={(el) => { if (el) rows.current.set(s.id, el); else rows.current.delete(s.id) }} className={hl === s.id ? 'mt-hl' : undefined}>
             <span className="tnum muted">{clock(s.t0)}</span> {who(s)} {s.text}

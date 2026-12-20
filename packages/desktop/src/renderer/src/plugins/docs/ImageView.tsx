@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { Skeleton, Tip } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 /** Fit to pane; click toggles 100%. Bytes become a blob URL (the app never points <img> at the server, which needs a header). */
 export default function ImageView({ load, mediaType, name }: { load(): Promise<ArrayBuffer>; mediaType: string; name: string }) {
@@ -17,7 +18,7 @@ export default function ImageView({ load, mediaType, name }: { load(): Promise<A
   if (!url) return <Skeleton lines={5} />
   return (
     <div className={`image-view${full ? ' full' : ''}`}>
-      <Tip label={full ? 'Click to fit' : 'Click for 100%'}><button type="button" className="img-fit" aria-label="Toggle fit" onClick={() => setFull((v) => !v)}><img src={url} alt={name} /></button></Tip>
+      <Tip label={full ? t('Click to fit') : t('Click for 100%')}><button type="button" className="img-fit" aria-label={t('Toggle fit')} onClick={() => setFull((v) => !v)}><img src={url} alt={name} /></button></Tip>
     </div>
   )
 }

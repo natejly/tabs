@@ -8,6 +8,7 @@ import { LiveMeeting } from './LiveMeeting'
 import { NotesView } from './NotesView'
 import { Expanded, More, Transcript } from './parts'
 import { Button } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 /** The meeting in the side viewer: the live screen while recording, then the notes view; "Back to the transcript" shows rough notes and transcript. */
 export function MeetingPage({ item }: { item: PanelItem }) {
@@ -46,12 +47,12 @@ function Past({ id, title }: { id: string; title: string }) {
   if (m && view && m.state === 'ended' && !transcript) return <NotesView m={m} view={view} onBack={() => setTranscript(true)} />
   return (
     <div className="mt-page">
-      <header className="mt-head"><h2 className="truncate">{m?.title ?? title}</h2>{m && <span className="mt-chip">{m.state === 'ended' ? 'Ended' : m.state === 'failed' ? 'Failed' : m.state === 'processing' ? 'Writing notes…' : 'Recording elsewhere'}</span>}</header>
+      <header className="mt-head"><h2 className="truncate">{m?.title ?? title}</h2>{m && <span className="mt-chip">{m.state === 'ended' ? t('Ended') : m.state === 'failed' ? t('Failed') : m.state === 'processing' ? t('Writing notes…') : t('Recording elsewhere')}</span>}</header>
       {err && <p className="error-text" role="alert">{err}</p>}
       {m?.error && <p className="error-text" role="alert">{errText(m.error)}</p>}
       <div className="mt-cols">
         <div className="mt-col">
-          <textarea className="mt-notes" aria-label="Meeting notes" readOnly value={m?.notes ?? ''} />
+          <textarea className="mt-notes" aria-label={t('Meeting notes')} readOnly value={m?.notes ?? ''} />
           <Expanded text={m?.expanded ?? ''} busy={expanding} />
         </div>
         <div className="mt-col">
@@ -59,11 +60,11 @@ function Past({ id, title }: { id: string; title: string }) {
         </div>
       </div>
       <footer className="mt-foot">
-        {view && <Button onClick={() => setTranscript(false)}>Notes view</Button>}
-        {m?.fileId && <Button onClick={() => openBeside({ type: 'file', id: m.fileId!, title: `${m.title}.md`, kind: 'md' }, m.agentId)}>Open notes</Button>}
+        {view && <Button onClick={() => setTranscript(false)}>{t('Notes view')}</Button>}
+        {m?.fileId && <Button onClick={() => openBeside({ type: 'file', id: m.fileId!, title: `${m.title}.md`, kind: 'md' }, m.agentId)}>{t('Open notes')}</Button>}
         {m && m.state !== 'recording' && <More>
-          <Button type="button" role="menuitem" disabled={expanding} onClick={() => void expand()} size="sm">Expand</Button>
-          <Button type="button" role="menuitem" disabled={busy} loading={busy} onClick={() => void regenerate()} size="sm">Regenerate</Button>
+          <Button type="button" role="menuitem" disabled={expanding} onClick={() => void expand()} size="sm">{t('Expand')}</Button>
+          <Button type="button" role="menuitem" disabled={busy} loading={busy} onClick={() => void regenerate()} size="sm">{t('Regenerate')}</Button>
         </More>}
       </footer>
     </div>

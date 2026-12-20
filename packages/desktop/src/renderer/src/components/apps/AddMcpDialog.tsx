@@ -6,14 +6,14 @@ import { mcpUrlError, runOAuth } from '../../lib/apps'
 import { parseMcpJson, type Pasted } from '../../lib/mcpJson'
 import { SecretSourceInput } from '../../plugins/secrets/SecretSourceInput'
 import { Banner, Field, Modal, Segmented, Button, Checkbox } from '../../ui'
-import { t } from '../../../../shared/i18n'
+import { t, tn } from '../../../../shared/i18n'
 
 interface Review { tools: { name: string; description: string }[]; hash: string; ticket?: string }
 type Kind = 'url' | 'local'
 
 const Tools = ({ tools }: { tools: Review['tools'] }) => (
   <section aria-label={t('Tools')}>
-    <p className="hint">{t('This server offers {length} tool{v1}. They are third-party code: read them, then add. They are pinned, and you review any later change.', { length: tools.length, v1: tools.length === 1 ? '' : 's' })}</p>
+    <p className="hint">{tn(tools.length, 'This server offers {n} tool. They are third-party code: read them, then add. They are pinned, and you review any later change.', 'This server offers {n} tools. They are third-party code: read them, then add. They are pinned, and you review any later change.')}</p>
     <ul className="list">{tools.map((t) => <li key={t.name}><div className="stack grow"><span className="mono">{t.name}</span><span className="hint app-desc">{t.description}</span></div></li>)}</ul>
   </section>
 )

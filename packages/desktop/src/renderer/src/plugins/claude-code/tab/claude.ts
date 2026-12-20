@@ -2,6 +2,7 @@ import { CODE_BYPASS_HINT, CODE_BYPASS_LABEL, CODE_BYPASS_MODE, CODE_CC_MODE_HIN
 import { useEffect, useState } from 'react'
 import type { MenuEntry } from '../../../ui'
 import { tabApi } from './api'
+import { localeTag } from '../../../../../shared/i18n'
 
 /** Pure pieces of Claude Code's own surfaces in the tab (controls, chips, bash mode, caps): the components render these, the tests check them. */
 
@@ -69,7 +70,7 @@ export function bashCommand(text: string, s: Pick<CodeSession, 'engine'>): strin
 }
 export const bashLine = (r: { code: number }): string => `Ran it (exit ${r.code}); the command and its output go with your next message`
 
-const n = (x: number): string => x.toLocaleString('en-US')
+const n = (x: number): string => x.toLocaleString(localeTag())
 export function contextChip(c: CodeSession['context']): { text: string; tip: string; warn: boolean } | null {
   if (!c) return null
   const pct = Math.round(c.pct)
@@ -86,7 +87,7 @@ export function compact(x: number): string {
 export const ctxLine = (c: NonNullable<CodeSession['context']>): string => `${Math.round(c.pct)}% \u00b7 ${compact(c.tokens)} / ${compact(c.max)}`
 
 const LIMIT_KIND: Record<string, string> = { five_hour: '5-hour limit', seven_day: 'Weekly limit', seven_day_opus: 'Weekly Opus limit', seven_day_sonnet: 'Weekly Sonnet limit', overage: 'Extra usage limit' }
-export function rateChip(r: CodeSession['rateLimit'], fmt: (ms: number) => string = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })): { text: string; tip: string } | null {
+export function rateChip(r: CodeSession['rateLimit'], fmt: (ms: number) => string = (ms) => new Date(ms).toLocaleString(localeTag(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })): { text: string; tip: string } | null {
   if (!r || r.status === 'allowed') return null
   const kind = r.kind ? (LIMIT_KIND[r.kind] ?? r.kind.replace(/_/g, ' ')) : 'Usage limit'
   return { text: r.status === 'rejected' ? 'Limit reached' : 'Near limit', tip: `${kind}${r.resetsAt ? `, resets ${fmt(r.resetsAt)}` : ''}` }
