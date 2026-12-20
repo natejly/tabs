@@ -4,7 +4,7 @@ import type { WorkspaceInfo } from '@boathouse/protocol'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { rememberSecret } from '@boathouse/protocol/redact'
 import { getBackendState, getRemoteServer, touchBackend } from './local-settings'
-import { attachDecision, isServerCommand, pidAlive, rotateLog, sseBackoffMs } from './logic'
+import { attachDecision, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
 import { app } from 'electron'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
@@ -101,7 +101,11 @@ export async function ensureServer(): Promise<void> {
 /** Spawns the server and respawns it with backoff whenever it exits on its own. */
 function supervise(env: Record<string, string>): void {
   const started = Date.now()
+  // The server runs for days and holds server.log open: cap it while it runs, not only at spawn.
+  const cap = setInterval(() => rotateLogInPlace(`${logsDir()}/server.log`), 60_000)
+  cap.unref()
   const onExit = (code: number | null, signal: string | null) => {
+    clearInterval(cap)
     reportServerExit(code, signal, stopping || lifecycle.isQuitting)
     if (spawned?.pid === pid) spawned = null
     try { if (lockedPid() === pid) rmSync(pidFile()) } catch { /* already gone */ }
