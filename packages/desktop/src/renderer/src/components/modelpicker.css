@@ -21,6 +21,7 @@
 .mp-radio { display: grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: var(--radius-full); border: 1.5px solid var(--border-strong); color: var(--accent-fg); }
 .mp-radio.on { background: var(--text); border-color: var(--text); color: var(--bg); }
 .mp-via { flex: none; margin-left: auto; font-size: var(--fs-0); color: var(--text-3); }
+.mp-group { margin: var(--s-2) var(--s-2) 0; font-size: var(--fs-0); font-weight: 600; color: var(--text-3); }
 .mp-none, .mp-err { margin: var(--s-2); font-size: var(--fs-1); color: var(--text-3); }
 .mp-err { color: var(--bad); }
 .mp-foot { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin: 0; padding: var(--s-2) var(--s-3); border-top: 1px solid var(--border); color: var(--text-2); font-size: var(--fs-1); }

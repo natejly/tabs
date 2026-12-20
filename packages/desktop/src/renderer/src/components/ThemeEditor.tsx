@@ -86,6 +86,7 @@ export function ThemeEditor({ id, themes, onSave, onClose }: { id: string; theme
   const save = (): void => {
     const saved = { ...draft, label: draft.label.trim(), css: draft.css?.trim() ? draft.css : undefined }
     if (!saved.css) delete saved.css
+    if (saved.source?.kind === 'env') delete saved.source // an edit is the owner's own: `tabs theme set` never overwrites it
     onSave(existing ? themes.map((c) => (c.id === saved.id ? saved : c)) : [...themes, saved], saved)
   }
   const canSave = draft.label.trim().length > 0 && !nameTaken && !cssWhy && (existing !== undefined || themes.length < CUSTOM_THEME_LIMIT)
@@ -189,7 +190,7 @@ export function CustomThemeList({ themes, onChange, onImport }: { themes: Custom
   return (
     <div className="te-list">
       {themes.map((c) => (
-        <div key={c.id} className="te-item"><span className="te-swatch" style={{ background: themeFromCustom(c).t.bg, borderColor: themeFromCustom(c).t.accent }} aria-hidden /><span className="te-name">{c.label}<span className="hint"> {c.base}</span></span>
+        <div key={c.id} className="te-item"><span className="te-swatch" style={{ background: themeFromCustom(c).t.bg, borderColor: themeFromCustom(c).t.accent }} aria-hidden /><span className="te-name">{c.label}<span className="hint"> {c.base}{c.source?.kind === 'openvsx' ? ` · ${c.source.ext}` : c.source?.kind === 'env' ? ' · published by this computer' : ''}</span></span>
           <Tip label="Edit"><Button variant="ghost" size="sm" icon="edit" aria-label={`Edit ${c.label}`} onClick={() => openThemeEditor(c.id)} /></Tip>
           <Tip label="Duplicate"><Button variant="ghost" size="sm" icon="copy" aria-label={`Duplicate ${c.label}`} onClick={() => copy(c)} /></Tip>
           <Tip label="Export JSON"><Button variant="ghost" size="sm" icon="download" aria-label={`Export ${c.label}`} onClick={() => downloadTheme(c)} /></Tip>
