@@ -46,7 +46,7 @@ test('sign-in offer: bring one site from Chrome, then fill; Not now hides it; Im
     await page.keyboard.press(`${MOD}+t`)
     const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill(`${base}/home`); await f.press('Enter')
     await expect(page.locator('.web-view')).toBeVisible()
-    await expect(page.locator('.web-offer')).toHaveCount(0) // a page with no sign-in form offers nothing
+    await expect(page.locator('.infobar')).toHaveCount(0) // a page with no sign-in form offers nothing
 
     // The login page: nothing saved yet, so it offers to bring this site from Chrome
     await env.app.evaluate(({ webContents }, u) => { void webContents.getAllWebContents().find((w) => w.getType() === 'webview')?.loadURL(u) }, `${base}/login`)
@@ -76,7 +76,7 @@ test('sign-in offer: bring one site from Chrome, then fill; Not now hides it; Im
     // Not now hides it for the host
     await env.app.evaluate(({ webContents }, u) => { void webContents.getAllWebContents().find((w) => w.getType() === 'webview')?.loadURL(u) }, `${base}/login?again`)
     await expect(offer).toContainText('Fill your saved login')
-    await offer.getByRole('button', { name: 'Not now' }).click()
+    await offer.getByRole('button', { name: 'Close' }).click()
     await expect(offer).toHaveCount(0)
 
     // Import sign-ins is the sheet, not a trip to Settings, and needs no Dev mode
