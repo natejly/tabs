@@ -3,6 +3,7 @@ import { accessSync, constants, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, isAbsolute } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
+import { deprioritize } from './memprotect.js'
 import { ptyModule, PtyChild, scriptArgv } from './pty.js'
 import type { SpawnGuard } from './spawnreg.js'
 import type { SupChild } from './supervisor.js'
@@ -70,7 +71,7 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
       else { child = plain(command, f.args); mode = 'line'; note = 'No terminal is available on this computer (no node-pty, no script): line mode. Full-screen programs and colors will not work.' }
     }
   } else child = plain(command, f.args)
-  if (child.pid && !sup) { live.add(child.pid); guard?.spawned(id, child.pid) } // a supervised child is never tracked: nothing may kill it when this daemon dies
+  if (child.pid && !sup) { deprioritize(child.pid); live.add(child.pid); guard?.spawned(id, child.pid) } // a supervised child is never tracked: nothing may kill it when this daemon dies
   const replay = f.replay === true
   const base0 = sup?.base ?? 0
   let unacked = 0 // stdout bytes the server has not acknowledged
