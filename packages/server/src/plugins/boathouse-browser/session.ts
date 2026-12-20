@@ -384,8 +384,8 @@ export async function setAppearance(s: Session, targetId: string, mode: string):
   await s.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode === 'system' ? '' : mode }] }, await sidOf(s, targetId))
 }
 /** What desktop main knows without asking the page (so it works while an alert() blocks it): loading, and the JS dialog the tab is blocked on. The hidden browser reports neither a dialog nor loading. */
-export const pageState = async (s: Session, targetId: string): Promise<{ loading: boolean; dialog?: { type: string; message: string } }> =>
-  s.l.desktop ? await s.cdp.send('Boathouse.status', { targetId }) as { loading: boolean; dialog?: { type: string; message: string } } : { loading: (await evalIn<string>(s, targetId, 'document.readyState').catch(() => 'complete')) !== 'complete' }
+export const pageState = async (s: Session, targetId: string): Promise<{ loading: boolean; dialog?: { type: string; message: string }; chooser?: { multiple: boolean } }> =>
+  s.l.desktop ? await s.cdp.send('Boathouse.status', { targetId }) as { loading: boolean; dialog?: { type: string; message: string }; chooser?: { multiple: boolean } } : { loading: (await evalIn<string>(s, targetId, 'document.readyState').catch(() => 'complete')) !== 'complete' }
 /** Viewport as the page sees it, in CSS pixels. */
 export async function viewport(s: Session, targetId: string): Promise<string> {
   const m = await s.cdp.send('Page.getLayoutMetrics', {}, await sidOf(s, targetId)) as { cssVisualViewport?: { clientWidth?: number; clientHeight?: number } }
