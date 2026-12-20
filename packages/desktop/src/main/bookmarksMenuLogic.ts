@@ -18,7 +18,7 @@ export function bookmarksSubmenu(items: Bookmark[], bar: boolean, send: (act: st
     { type: 'separator' },
     { label: msg('Bookmark This Tab'), ...key('CmdOrCtrl+D'), click: () => send('star-front') },
     { label: msg('Bookmark All Tabs'), ...key('CmdOrCtrl+Shift+D'), click: () => send('all') },
-    { label: BAR_ITEM, type: 'checkbox', checked: bar, ...key('CmdOrCtrl+Shift+B'), click: () => send('bar') },
+    { label: BAR_ITEM, type: 'checkbox', checked: bar, click: () => send('bar') },
     { type: 'separator' },
     ...nodes(t.bar, send),
     ...(t.bar.length ? [{ type: 'separator' } as MenuTpl] : []),
@@ -29,5 +29,5 @@ export function bookmarksSubmenu(items: Bookmark[], bar: boolean, send: (act: st
 /** The menu tree with the Bookmarks submenu rebuilt and the View menu's "Always Show Bookmarks Bar" check set. */
 export function withBookmarks(menu: MenuTpl[], items: Bookmark[], bar: boolean, send: (act: string) => void): MenuTpl[] {
   return menu.map((m) => m.label === 'Bookmarks' ? { ...m, submenu: bookmarksSubmenu(items, bar, send) }
-    : m.role?.toLowerCase() === 'viewmenu' && m.submenu ? { ...m, submenu: m.submenu.map((i) => i.label === BAR_ITEM ? { ...i, checked: bar } : i) } : m)
+    : (m.role?.toLowerCase() === 'viewmenu' || m.label === 'View') && m.submenu ? { ...m, submenu: m.submenu.map((i) => i.label === BAR_ITEM ? { ...i, checked: bar } : i) } : m)
 }
