@@ -105,7 +105,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     const popup = (wc.getType() === 'window' || isPopupBuild()) && isWebSession(wc.session) // an OAuth-style popup is guarded like the tab that opened it (in its session: the owner's, or a Bot's)
     if (!guest && !popup) return
     wc.setWebRTCIPHandlingPolicy(file ? pageWebRtcPolicy(false) : 'default_public_interface_only') // a file page: no UDP until htmlPages.ts sees the owner's internet switch on
-    installPopupHandling(wc, { bot: isBotSession(wc.session), file, external: (u) => confirmExternal(wc, u) }) // window.open, target=_blank and popups: main/popups.ts
+    installPopupHandling(wc, { bot: isBotSession(wc.session), file, external: (u) => confirmExternal(wc, u), confirmLink: confirmFileLink }) // window.open, target=_blank and popups: main/popups.ts
     const nav = (e: { preventDefault(): void }, url: string) => {
       if (!file) { if (!isWebNav(url)) { e.preventDefault(); if (isPromptableExternally(url) && !isBotSession(wc.session) && takeGesture(wc)) confirmExternal(wc, url) } return }
       const here = parsePageUrl(wc.getURL())?.token, to = parsePageUrl(url)?.token

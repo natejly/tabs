@@ -4,7 +4,6 @@ import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { popupDecision, popupTitle } from './webGuard'
 import { isWebUrl, siteOfUrl } from '../shared/webUrl'
 import { isPromptableExternally } from './external'
-import { confirmFileLink } from './pageDialogs'
 import { isPrivateSession } from './privateSession'
 import { POPUP_BAR_H, gestureActive, originStrip, popupAllowed, popupBounds, withPopupAllowed } from '../shared/popupPolicy'
 
@@ -136,11 +135,11 @@ function openPopup(opener: WebContents, o: { owner: boolean; width: number; heig
  * Wires window.open and link handling for one web guest (`file`: an HTML file page; `bot`: a Bot's session) or for a popup window opened by one (nested popups follow the tab behind them).
  * Returns nothing: the handler lives on `wc`.
  */
-export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: boolean; external?: (url: string) => void }): void {
+export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: boolean; external?: (url: string) => void; confirmLink?: (wc: WebContents, url: string, open: () => void) => void }): void { // confirmLink is injected by web.ts (main/pageDialogs.ts imports web.ts, so popups.ts must not import it)
   wc.setWindowOpenHandler(({ url, disposition, features }) => {
     if (o.file) { // a link out of a file page opens as a Browser tab (the web, in the owner's session); a file page never opens a window
       const host = wc.hostWebContents
-      if (isWebUrl(url) && host && !host.isDestroyed() && takeGesture(wc)) confirmFileLink(wc, url, () => { if (!host.isDestroyed()) host.send('web:open', { guestId: wc.id, url, ...(disposition === 'background-tab' ? { background: true } : {}) }) }) // asked first, with the whole address
+      if (isWebUrl(url) && host && !host.isDestroyed() && takeGesture(wc) && o.confirmLink) o.confirmLink(wc, url, () => { if (!host.isDestroyed()) host.send('web:open', { guestId: wc.id, url, ...(disposition === 'background-tab' ? { background: true } : {}) }) }) // asked first, with the whole address
       return { action: 'deny' }
     }
     const tab = tabOf(wc), host = hostOf(wc)
