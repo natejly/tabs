@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { parseCsv } from '../../lib/csv'
 import { Button } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 const MAX_ROWS = 1000
 const NUM = /^-?[\d,]*\.?\d+%?$/
@@ -15,8 +16,8 @@ export function CsvView({ text, delim = ',' }: { text: string; delim?: string })
   return (
     <div className="csv-view">
       <div className="csv-bar">
-        <span className="hint tnum">{body.length} row{body.length === 1 ? '' : 's'}, {cols} column{cols === 1 ? '' : 's'}</span>
-        <Button type="button" onClick={() => setSrc((v) => !v)} variant="ghost" size="sm">{src ? 'View table' : 'View source'}</Button>
+        <span className="hint tnum">{t('{length} row{v1}, {cols} column{v3}', { length: body.length, v1: body.length === 1 ? '' : 's', cols, v3: cols === 1 ? '' : 's' })}</span>
+        <Button type="button" onClick={() => setSrc((v) => !v)} variant="ghost" size="sm">{src ? t('View table') : t('View source')}</Button>
       </div>
       {src ? <pre className="viewer-source">{text}</pre> : (
         <div className="csv-scroll">
@@ -26,7 +27,7 @@ export function CsvView({ text, delim = ',' }: { text: string; delim?: string })
               {shown.map((r, i) => <tr key={i}>{Array.from({ length: cols }, (_, c) => <td key={c} className={NUM.test(r[c] ?? '') ? 'num' : undefined}>{r[c]}</td>)}</tr>)}
             </tbody>
           </table>
-          {body.length > MAX_ROWS && <p className="hint pad">Showing the first {MAX_ROWS} of {body.length} rows. View source for the rest.</p>}
+          {body.length > MAX_ROWS && <p className="hint pad">{t('Showing the first {MAX_ROWS} of {length} rows. View source for the rest.', { MAX_ROWS, length: body.length })}</p>}
         </div>
       )}
     </div>

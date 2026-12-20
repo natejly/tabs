@@ -7,6 +7,7 @@ import { botStyleOf } from '../../lib/botColor'
 import { actionPrompt } from './lib/liveSay'
 import { clock } from './lib/text'
 import { Button } from '../../ui'
+import { t, localeTag } from '../../../../shared/i18n'
 
 const empty = (v: MeetingNotesView) => !v.summary && !v.decisions.length && !v.actions.length && !v.questions.length
 
@@ -28,27 +29,27 @@ export function NotesView({ m, view, onBack }: { m: Meeting; view: MeetingNotesV
     try { setSaved(await api.meetingBrief(m.id)) } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
   const openFile = (id: string, title: string) => openBeside({ type: 'file', id, title, kind: 'md' }, m.agentId)
-  const when = new Date(m.startedAt).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
+  const when = new Date(m.startedAt).toLocaleDateString(localeTag(), { weekday: 'long', month: 'long', day: 'numeric' })
   return (
     <div className="mt-page lm-notes-view bot-scope" style={botStyleOf(bot)}>
       <header className="lm-head">
         <BotCrewmate agent={bot ?? { id: m.agentId }} mood="celebrating" size={40} label={`${name}, done`} />
-        <div className="lm-title"><h2 className="truncate">{m.title} notes</h2><span className="hint">{when} · {clock((m.endedAt ?? m.startedAt) - m.startedAt)}</span></div>
+        <div className="lm-title"><h2 className="truncate">{t('{title} notes', { title: m.title })}</h2><span className="hint">{when} · {clock((m.endedAt ?? m.startedAt) - m.startedAt)}</span></div>
       </header>
       {err && <p className="error-text" role="alert">{err}</p>}
-      {empty(view) && <p className="hint">These notes have no summary sections. Open the notes file for the full text.</p>}
+      {empty(view) && <p className="hint">{t('These notes have no summary sections. Open the notes file for the full text.')}</p>}
       {view.summary && <p className="lm-summary">{view.summary}</p>}
       <div className="lm-groups">
         {view.decisions.length > 0 && (
-          <section aria-label="Decisions"><h3 className="lm-h">Decisions</h3>
+          <section aria-label={t('Decisions')}><h3 className="lm-h">{t('Decisions')}</h3>
             {view.decisions.map((d, i) => <div key={i} className="lm-item">{d}</div>)}
           </section>
         )}
         {view.actions.length > 0 && (
-          <section aria-label="Action items"><h3 className="lm-h">Action items</h3>
+          <section aria-label={t('Action items')}><h3 className="lm-h">{t('Action items')}</h3>
             {view.actions.map((a, i) => (
               <div key={i} className="lm-item row">
-                <span className="grow">{a.text}{a.done ? ' (done)' : ''}<span className="hint"> {[a.owner, a.due].filter(Boolean).join(' · ')}</span></span>
+                <span className="grow">{a.text}{a.done ? t(' (done)') : ''}<span className="hint"> {[a.owner, a.due].filter(Boolean).join(' · ')}</span></span>
                 {!a.done && <Button disabled={asked.has(i)} onClick={() => void ask(i)} size="sm">{asked.has(i) ? `Asked ${name}` : `Ask ${name} to do this`}</Button>}
               </div>
             ))}
@@ -56,16 +57,16 @@ export function NotesView({ m, view, onBack }: { m: Meeting; view: MeetingNotesV
         )}
       </div>
       {view.questions.length > 0 && (
-        <section aria-label="Still open"><h3 className="lm-h">Still open</h3>
+        <section aria-label={t('Still open')}><h3 className="lm-h">{t('Still open')}</h3>
           {view.questions.map((q, i) => <div key={i} className="lm-item">{q}</div>)}
         </section>
       )}
       <footer className="mt-foot">
         {saved
-          ? <Button onClick={() => openFile(saved.fileId, `${m.title} (brief).md`)} variant="primary">Saved to Library: open</Button>
-          : <Button disabled={busy || empty(view)} loading={busy} onClick={() => void save()} variant="primary">Save to Library</Button>}
-        <Button onClick={() => openFile(view.fileId, `${m.title}.md`)}>Open full notes</Button>
-        <Button onClick={onBack}>Back to the transcript</Button>
+          ? <Button onClick={() => openFile(saved.fileId, `${m.title} (brief).md`)} variant="primary">{t('Saved to Library: open')}</Button>
+          : <Button disabled={busy || empty(view)} loading={busy} onClick={() => void save()} variant="primary">{t('Save to Library')}</Button>}
+        <Button onClick={() => openFile(view.fileId, `${m.title}.md`)}>{t('Open full notes')}</Button>
+        <Button onClick={onBack}>{t('Back to the transcript')}</Button>
       </footer>
     </div>
   )
