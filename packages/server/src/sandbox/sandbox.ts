@@ -30,6 +30,8 @@ export interface SandboxOpts {
    * so nothing they start can outlive them, and can exec only the runtime's python (or node).
    */
   host?: { exec: string[] }
+  /** The turn's Stop: kills the job's process group. */
+  signal?: AbortSignal
 }
 export interface SandboxResult {
   code: number | null
@@ -37,7 +39,7 @@ export interface SandboxResult {
   stdout: string
   stderr: string
   timedOut: boolean
-  killedFor?: 'timeout' | 'memory' | 'size'
+  killedFor?: 'timeout' | 'memory' | 'size' | 'abort'
   outDir: string
   /** Output entries deleted after the run: links, special files, hard-linked files. */
   removed: string[]
@@ -214,6 +216,8 @@ export async function runSandboxed(o: SandboxOpts): Promise<SandboxResult> {
     const cap = (s: NodeJS.ReadableStream) => { let b = Buffer.alloc(0); s.on('data', (c: Buffer) => { if (b.length < maxStdio) b = Buffer.concat([b, c.subarray(0, maxStdio - b.length)]) }); return () => b.toString('utf8') }
     const out = cap(child.stdout), err = cap(child.stderr)
     const timer = setTimeout(() => kill('timeout'), timeoutMs)
+    const onAbort = () => kill('abort')
+    if (o.signal?.aborted) onAbort(); else o.signal?.addEventListener('abort', onAbort, { once: true })
     // ponytail: RSS/size are sampled every 500 ms, so a fast allocator or writer can overshoot the cap before it is killed; ulimit -f bounds single files exactly.
     const poll = setInterval(() => {
       try { if (groupRss(pgid) > memBytes) kill('memory'); else if (dirBytes(outDir) + dirBytes(tmp) > maxOut) kill('size') } catch { /* dir mid-change */ }
@@ -222,7 +226,7 @@ export async function runSandboxed(o: SandboxOpts): Promise<SandboxResult> {
       child.on('error', (e) => { res({ code: -1, signal: String(e) }) })
       child.on('close', (code, signal) => res({ code, signal }))
     })
-    clearTimeout(timer); clearInterval(poll)
+    clearTimeout(timer); clearInterval(poll); o.signal?.removeEventListener('abort', onAbort)
     try { process.kill(-pgid, 'SIGKILL') } catch { /* nothing left, the usual case */ } // stragglers that outlived the leader
     sweepJob(marker)
     liveGroups.delete(pgid)
