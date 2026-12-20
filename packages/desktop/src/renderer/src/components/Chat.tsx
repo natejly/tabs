@@ -1,4 +1,5 @@
 import type { Agent, AgentStatus, Entry, PlanItem } from '@boathouse/protocol'
+import { finishedBlocks } from '../lib/composerPrefs'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
@@ -26,7 +27,8 @@ import { setChatInfo } from '../lib/chatInfo'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, ChatIdentity, EmptyState, SkeletonList, Tip, Button } from '../ui'
 import { Composer } from './Composer'
-import { useViewActive } from './KeepAlive'
+import { useStreamActive, useViewActive } from './KeepAlive'
+import { lastEditable } from '../lib/queuedEdit'
 import { ThreadFind } from './ThreadFind'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
@@ -49,6 +51,7 @@ import { dedupeArtifacts, foldCards, isDocCard } from '../lib/artifactCards'
 import { ScreenThumb } from '../plugins/computer/ScreenCard'
 import { BotPageCards } from '../plugins/boathouse-browser/PageCard'
 import { pageCardSlot } from '../lib/pageCard'
+import { useGlass } from '../lib/glass'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import { JumpToLatest } from './JumpToLatest'
@@ -79,7 +82,10 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   // Stale-while-revalidate: a cached chat renders on the first frame (no skeleton); load() refreshes it behind.
   const cached = useRef(getChat(chatKey(agentId, sessionId))).current
   const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
+  const glass = useGlass()
+  const streamOk = useStreamActive() && !readOnly // a read-only old thread needs no stream, and a pane without a slot would take one of the browser's 6 connections
   const [stored, setEntries] = useState<Entry[]>(cached?.entries ?? [])
+  const [storedKey, setStoredKey] = useState(() => chatKey(agentId, sessionId)) // which chat `stored` belongs to: a thread switch must not write the old rows under the new key
   const [loaded, setLoaded] = useState(!!cached)
   // The owner's sends show the moment they are made (lib/pendingSends): merged in until the server's copy, same id, replaces them.
   const pendingSends = usePendingSends()
@@ -116,16 +122,16 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     setError(null)
     shown.current = new Set([sessionId])
     const c = force ? undefined : getChat(chatKey(agentId, sessionId))
-    setEntries(c?.entries ?? [])
-    if (c) { setHasMore(c.hasMore); setLoaded(true) }
+    if (!force) { setEntries(c?.entries ?? []); setStoredKey(chatKey(agentId, sessionId)); setHasMore(c?.hasMore ?? false); setLoaded(!!c) } // a forced reload keeps what is shown and merges the fetch into it
+    const base = force ? entriesRef.current : c?.entries
     api.transcript(agentId, undefined, FETCH, sessionId)
       .then((r) => {
         if (cancelled) return
-        const { gap } = dropGap(c?.entries, [], r.entries, FETCH)
+        const { gap } = dropGap(base, [], r.entries, FETCH)
         if (gap) { const from = r.entries[0]!.seq; setEntries((cur) => cur.filter((e) => e.seq >= from)) } // stale cache, hole before the page: start over from the page
         add(r.entries) // merges into the cached/live entries by id and updatedSeq, never replaces them
-        const older = !gap && !!c?.entries[0] && !!r.entries[0] && c.entries[0].seq < r.entries[0].seq // cache already reaches further back
-        setHasMore(older ? c!.hasMore : r.entries.length >= FETCH)
+        const older = !gap && !!base?.[0] && !!r.entries[0] && base[0].seq < r.entries[0].seq // what is held already reaches further back
+        if (!(older && !c)) setHasMore(older ? c!.hasMore : r.entries.length >= FETCH) // forced reload that holds older rows keeps hasMore
         setLoadGen((n) => n + 1)
         setLoaded(true)
         fetched.current = true
@@ -139,7 +145,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const viewedAt = useRef(Date.now()) // when this agent/session came into view: a reply made before it is history, not an arrival
   useEffect(() => { fetched.current = false; viewedAt.current = Date.now() }, [agentId, sessionId])
   // Keep the cache current (cheap Map write; storage is debounced inside).
-  useEffect(() => { if (loaded && stored.length) putChat(chatKey(agentId, sessionId), { entries: stored, hasMore, hasPrev: false }, fetched.current) }, [loaded, stored, hasMore, agentId, sessionId])
+  useEffect(() => { if (loaded && stored.length && storedKey === chatKey(agentId, sessionId)) putChat(storedKey, { entries: stored, hasMore, hasPrev: false }, fetched.current) }, [loaded, stored, storedKey, hasMore, agentId, sessionId])
   useEffect(() => { if (!crew) api.prewarm(agentId) }, [agentId, crew])
   // The global stream writes every Bot's entries into the cache while this chat is hidden: pin it while shown, and on show take what arrived (no round trip), then the stream's `since` replay catches up behind it.
   useEffect(() => (vis ? pinChat(chatKey(agentId, sessionId)) : undefined), [vis, agentId, sessionId])
@@ -155,7 +161,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   // Wait for the transcript so `since` starts from what we already have.
   useEvents(
     {
-      enabled: vis,
+      enabled: streamOk,
       agentId,
       getSince: () => maxUpdatedSeq(entriesRef.current),
       onResync: () => load(true),
@@ -336,7 +342,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const showTools = settings.showBotToolCalls !== false
   const ordered = useMemo(() => chatOrder(shownEntries), [shownEntries])
   const leaving = useLeavingCards(ordered, devMode, chatKey(agentId, sessionId)) // a card just answered collapses out before it leaves the feed
-  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(ordered.filter((e) => (visibleEntry(e, devMode, showTools) || leaving.has(e.entryId)) && !announcedByDock(e, dock)))), [ordered, devMode, showTools, dock, leaving])
+  const failuresOnly = settings.toolCallFilter === 'failures', paragraphs = settings.responseStreaming === 'paragraph' && !devMode
+  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(ordered.filter((e) => (visibleEntry(e, devMode, showTools, failuresOnly, paragraphs) || leaving.has(e.entryId)) && !announcedByDock(e, dock)).map((e) => e.body.kind === 'assistant_text' && e.body.streaming && paragraphs ? { ...e, body: { ...e.body, text: finishedBlocks(e.body.text) } } : e))), [ordered, devMode, showTools, failuresOnly, paragraphs, dock, leaving])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const qStart = items.findIndex((it) => 'entry' in it && isQueuedEntry(it.entry)) // chatOrder put held messages last: they render below the live tail
   const qAt = qStart < 0 ? items.length : qStart
@@ -422,7 +429,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
 
   const toggle = (
     <Tip label={`${detailsOpen ? 'Hide' : 'Show'} details`}>
-      <Button type="button" data-shortcut="stage" aria-label={detailsOpen ? 'Hide details' : 'Show details'} aria-pressed={detailsOpen} onClick={toggleDetails} variant="ghost" className={`icon${detailsOpen ? ' on' : ''}`}>
+      <Button type="button" data-shortcut="stage" aria-label={detailsOpen ? 'Hide details' : 'Show details'} aria-pressed={detailsOpen} onClick={toggleDetails} variant="ghost" className={`icon${detailsOpen ? ' on' : ''}${glass ? ' g-round' : ''}`}>
         <Icon name="panel" />
       </Button>
     </Tip>
@@ -432,7 +439,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const chatName = th && !th.main ? threadTitle(th) : agent?.name
   const identity = agent && (readOnly ? <ChatIdentity agent={agent} status={hdrStatus} label={chatName} /> : <BotPillMenu agent={agent} status={hdrStatus} label={chatName} sessionId={sessionId} onFresh={startFresh} />)
   const header = bare ? null : crew ? crewHeader?.(toggle) : agent && (
-    <div className="chat-bar">
+    <div className={glass ? 'chat-bar g-bar' : 'chat-bar'}>
       {identity}
       <div className="chat-float">{toggle}</div>
     </div>
@@ -502,7 +509,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>
       </div>
-      {showJump && <JumpToLatest onClick={jump} className="chat-jump" />}
+      {showJump && <JumpToLatest onClick={jump} className={glass ? 'chat-jump g-round lg' : 'chat-jump'} />}
       </div>
 
       {totals && totals.turns > 0 && (
@@ -513,7 +520,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
         </div>
       )}
       {!readOnly && (
-        <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
+        <Composer queuedTail={lastEditable(entries)} agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
           above={<>{agent && !crew && <PluginPanels slot="chat-dock" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} />}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
           onNewChat={startFresh}
           onPane={(tab) => openPanel(agentId, tab)} />
@@ -523,6 +530,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   return (
     <div className="chat-layout">
       <section ref={sectionRef} className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
+        {glass && <><div className="g-edge top" aria-hidden /><div className="g-edge bottom" aria-hidden /></>}
         {header}
         {body}
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}

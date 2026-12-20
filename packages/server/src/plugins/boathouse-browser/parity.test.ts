@@ -226,10 +226,10 @@ test('status: url, title, loading, dialog, size and who holds the tab; works whi
   const { ctx, act, st } = setup()
   controlFor(ctx).now = () => 1_000
   const out = await act({ action: 'status' })
-  assert.deepEqual(out.split('\n'), ['url: https://allowed.example/', 'title: Page A', 'loading: no', 'dialog: none', 'size: 800x600', 'held by: nobody'])
+  assert.deepEqual(out.split('\n'), ['url: https://allowed.example/', 'title: Page A', 'loading: no', 'dialog: none', 'file chooser: none', 'size: 800x600', 'held by: nobody'])
   ownerInput(ctx, bot, 'tA'); st.loading = true; st.dialog = { type: 'confirm', message: 'Delete everything?' }
   const d = (await act({ action: 'status' })).split('\n')
-  assert.deepEqual(d.slice(2), ['loading: yes', 'dialog: confirm "Delete everything?" (answer it with dialog)', 'size: not read while a dialog is open', 'held by: the owner (using it right now)'])
+  assert.deepEqual(d.slice(2), ['loading: yes', 'dialog: confirm "Delete everything?" (answer it with dialog)', 'file chooser: none', 'size: not read while a dialog is open', 'held by: the owner (using it right now)'])
 })
 
 test('dialog: accept or dismiss what is open; a leave-page prompt is never accepted; no dialog is said plainly; accept classifies like a click', async () => {

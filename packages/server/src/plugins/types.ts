@@ -49,7 +49,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** Anthropic server-side tools (e.g. web_search). Never deferred. */
   serverTools?: ToolParam[]
   /** Tools to use instead of `tools`/`serverTools` for this turn's model provider (Anthropic included). */
-  forProvider?(provider: AnyProviderId, ctx: Ctx, agent: Agent): { tools?: ToolDef[]; serverTools?: ToolParam[] }
+  forProvider?(provider: AnyProviderId, ctx: Ctx, agent: Agent, readOnly?: boolean): { tools?: ToolDef[]; serverTools?: ToolParam[] }
   /** Tool names whose results are untrusted content: reading one taints the turn (P5). Server tool names allowed. */
   untrusted?: string[]
   /**
@@ -247,7 +247,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * On `finished`/`failed`/`stalled` a returned line rides on the message that wakes the Bot, so a plugin can tell the model what it changed because of it.
    */
   taskEvent?(ctx: Ctx, e: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task }): string | void
-  onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string }): void
+  onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string; /** The Bot-to-Bot messages dropped from the stopped run's queue (their senders are still waiting). */ dropped?: BotFrom[] }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
   /** Start fresh cut this chat's history (session `sessionId`, and its derived sessions `<sessionId>:<guest>`): drop state that pointed into it. */
   onChatCut?(ctx: Ctx, agentId: string, sessionId: string): void

@@ -13,6 +13,9 @@ export function afterFresh(entries: Entry[]): Entry[] {
   return at < 0 ? entries : entries.slice(at + 1)
 }
 
+/** kv key of the updatedSeq high-water mark, and how far ahead it is reserved (one kv write per RESERVE bumps). */
+const UPD_KEY = 'updatedSeqMark', UPD_RESERVE = 1000
+
 /**
  * The only output channel. `seq` is per-agent monotonic and fixed at creation;
  * every add/update stamps a fresh global `updatedSeq` so SSE replay can resume.
@@ -20,7 +23,14 @@ export function afterFresh(entries: Entry[]): Entry[] {
 export class Transcript {
   private upd: number
   constructor(private db: DB, private hub: Hub) {
-    this.upd = (db.prepare('SELECT MAX(updated_seq) AS m FROM entries').get() as { m: number | null }).m ?? 0
+    // Never lower than a value clients may already hold: the high-water mark outlives deleted Bots (whose rows held the top values) and is reserved ahead, so a restart skips at most RESERVE.
+    this.upd = Math.max((db.prepare('SELECT MAX(updated_seq) AS m FROM entries').get() as { m: number | null }).m ?? 0, Number(kvGet(db, UPD_KEY)) || 0)
+    this.reserved = this.upd
+  }
+  private reserved: number
+  private next(): number {
+    if (++this.upd > this.reserved) { this.reserved = this.upd + UPD_RESERVE; kvSet(this.db, UPD_KEY, String(this.reserved)) }
+    return this.upd
   }
 
   /** Set by createCtx: the owning plugin's CardSpec for a widget. Kept out of core's knowledge of any plugin. */
@@ -38,7 +48,7 @@ export class Transcript {
   add(agentId: string, sessionId: string, body: EntryBody, authorAgentId?: string, entryId = uid()): Entry {
     body = this.withCard(body)
     const seq = (this.db.prepare('SELECT COALESCE(MAX(seq),0)+1 AS n FROM entries WHERE agent_id=?').get(agentId) as { n: number }).n
-    const entry: Entry = { seq, updatedSeq: ++this.upd, entryId, agentId, sessionId, body, createdAt: Date.now() }
+    const entry: Entry = { seq, updatedSeq: this.next(), entryId, agentId, sessionId, body, createdAt: Date.now() }
     if (authorAgentId) entry.authorAgentId = authorAgentId
     this.db
       .prepare('INSERT INTO entries(entry_id,agent_id,session_id,seq,updated_seq,kind,data) VALUES(?,?,?,?,?,?,?)')
@@ -54,7 +64,7 @@ export class Transcript {
   update(entryId: string, patch: Partial<EntryBody>): Entry | undefined {
     const old = this.get(entryId)
     if (!old) return undefined
-    const entry: Entry = { ...old, updatedSeq: ++this.upd, body: this.withCard({ ...old.body, ...patch } as EntryBody) }
+    const entry: Entry = { ...old, updatedSeq: this.next(), body: this.withCard({ ...old.body, ...patch } as EntryBody) }
     this.db.prepare('UPDATE entries SET updated_seq=?, data=? WHERE entry_id=?').run(entry.updatedSeq, JSON.stringify(entry), entryId)
     this.hub.publish('entry', entry)
     return entry
@@ -139,16 +149,22 @@ export class Transcript {
   /** Newest owner/assistant text per agent (raw, capped): the expanded sidebar's preview line. Held and still-empty entries are skipped. */
   lastTexts(): Record<string, string> {
     const w = "kind IN ('user_message','assistant_text') AND json_extract(data,'$.body.text')<>'' AND COALESCE(json_extract(data,'$.body.held'),0)=0 AND json_extract(data,'$.body.text') NOT LIKE '%NO!_REPLY%' ESCAPE '!'"
-    // bare column + MAX(seq): SQLite takes t from the max row, one pass
-    const rows = this.db.prepare(`SELECT agent_id AS id, substr(json_extract(data,'$.body.text'),1,400) AS t, MAX(seq) FROM entries WHERE ${w} GROUP BY agent_id`).all() as { id: string; t: string }[]
-    return Object.fromEntries(rows.map((r) => [r.id, r.t]))
+    // Per Bot, newest first through the (agent_id, seq) index and stop at the first hit: no table-wide JSON scan on every client reconnect.
+    const one = this.db.prepare(`SELECT substr(json_extract(data,'$.body.text'),1,400) AS t FROM entries WHERE agent_id=? AND ${w} ORDER BY seq DESC LIMIT 1`)
+    const out: Record<string, string> = {}
+    for (const id of this.agentIds()) { const r = one.get(id) as { t: string } | undefined; if (r) out[id] = r.t }
+    return out
   }
+
+  private agentIds(): string[] { return (this.db.prepare('SELECT DISTINCT agent_id AS id FROM entries').all() as { id: string }[]).map((r) => r.id) }
 
   /** Bots whose chat ends on an error: agent id -> session id and seq of the newest outcome entry (noise kinds skipped), listed only when that entry is an `error`. */
   lastFailed(): Record<string, { sessionId: string; seq: number }> {
     const noise = [...OUTCOME_NOISE].map((k) => `'${k}'`).join(',')
-    const rows = this.db.prepare(`SELECT agent_id AS id, session_id AS s, kind, MAX(seq) AS seq FROM entries WHERE kind NOT IN (${noise}) GROUP BY agent_id`).all() as { id: string; s: string; kind: string; seq: number }[]
-    return Object.fromEntries(rows.filter((r) => r.kind === 'error').map((r) => [r.id, { sessionId: r.s, seq: r.seq }]))
+    const one = this.db.prepare(`SELECT session_id AS s, kind, seq FROM entries WHERE agent_id=? AND kind NOT IN (${noise}) ORDER BY seq DESC LIMIT 1`)
+    const out: Record<string, { sessionId: string; seq: number }> = {}
+    for (const id of this.agentIds()) { const r = one.get(id) as { s: string; kind: string; seq: number } | undefined; if (r?.kind === 'error') out[id] = { sessionId: r.s, seq: r.seq } }
+    return out
   }
 
   /** The tool_call entry for a Claude tool_use id (restart recovery). */
@@ -349,7 +365,7 @@ export class Messages {
    * If the session ends with unanswered tool_use blocks (crash/restart), answer them so the next request is valid.
    * `known` may supply the real result of a tool that finished before the crash (P6: never re-run it).
    */
-  repair(sessionId: string, known?: (toolUseId: string) => { content: string; isError: boolean } | undefined, why = 'Interrupted before the tool finished.'): void {
+  repair(sessionId: string, known?: (toolUseId: string) => { content: string; isError: boolean } | undefined, why = 'Interrupted before the tool reported back. The call may have run partly or fully; check before repeating it.'): void {
     const last = this.last(sessionId)
     if (last?.role !== 'assistant' || !Array.isArray(last.content)) return
     const uses = last.content.filter((b) => b.type === 'tool_use')

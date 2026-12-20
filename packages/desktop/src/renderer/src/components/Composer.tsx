@@ -1,4 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { enterSends, LARGE_PASTE_CHARS } from '../lib/composerPrefs'
 import type { AttachmentRef, Entry, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
@@ -13,6 +14,8 @@ import { editQueued } from '../lib/queuedEdit'
 import { setChatPrefs } from '../lib/chatPrefs'
 import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
 import { ComposerPageChip } from './PageChip'
+import { PastedSecretChips, type PendingSecret } from './PastedSecretChips'
+import { detectSecrets, uniqueName } from '../lib/secretPaste'
 import { ComposerShell } from './ComposerShell'
 import { PluginPanels } from './PluginSurfaces'
 import { pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
@@ -40,6 +43,7 @@ import { scoped } from '../lib/workspace'
 import type { OutboxEntry } from '../lib/outbox'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { useViewActive } from './KeepAlive'
+import { useGlass } from '../lib/glass'
 import { showToast } from '../lib/toast'
 import { getDraft, setDraft } from '../lib/composerDrafts'
 
@@ -75,6 +79,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
 }) {
   const { agents, crews, devMode, setEditor, openBeside, refreshAgents, patchAgent, view, page, settings } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
+  const glass = useGlass()
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
   // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
   const warm = () => { if (!isCrew) api.prewarm(agentId) }
@@ -87,7 +92,30 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   const [images, setImages] = useState<ImageInput[]>([])
   const [docs, setDocs] = useState<Doc[]>([])
   const [attachErr, setAttachErr] = useState<string | null>(null)
+  const [preparing, setPreparing] = useState(0)
   const dropped = useRef(new Set<string>()) // chips removed while still uploading
+  const pasteInline = useRef(false)
+  const [secrets, setSecrets] = useState<PendingSecret[]>([])
+  const secretId = useRef(0)
+  const patchSecret = (id: number, p: Partial<PendingSecret>) => setSecrets((l) => l.map((s) => (s.id === id ? { ...s, ...p } : s)))
+  const addToText = (t: string) => setText((x) => (x && !/\s$/.test(x) ? `${x} ${t}` : x + t))
+  const secure = async (ids: number[]) => {
+    const taken = new Set((await api.vault().catch(() => [])).map((r) => r.name))
+    for (const id of ids) {
+      const s = secrets.find((x) => x.id === id); if (!s) continue
+      const name = uniqueName(s.name, taken); taken.add(name)
+      patchSecret(id, { busy: true })
+      try {
+        await api.saveSecret({ name, kind: 'api_key', value: s.value, tools: [], sites: [], note: 'Pasted into the composer', useWithoutAsking: false, touchid: false })
+        addToText(`{{vault:${name}}}`); setSecrets((l) => l.filter((x) => x.id !== id))
+      } catch (e) { patchSecret(id, { busy: false }); setError(errText(e)) }
+    }
+  }
+  const pasteRaw = async (id: number) => {
+    const s = secrets.find((x) => x.id === id)
+    if (!s || !await askConfirm({ title: 'Paste the key as text?', body: 'The key goes to the model and stays in the chat history. Securing it keeps the value out of both.', confirmLabel: 'Paste as is', danger: true })) return
+    addToText(s.value); setSecrets((l) => l.filter((x) => x.id !== id))
+  }
   const inflight = useRef(0) // sends in flight; a steered send waits on the server's triage, and Enter must not be swallowed meanwhile
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -133,6 +161,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
   const last = useRef<(Payload & { queue: boolean }) | null>(null)
   const [reply, setReply] = useState<{ entryId: string; quote: string } | null>(null)
   useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); if (active.current) area.current?.focus() } }), [agentId])
+  useEffect(() => on('composer-add-image', (d) => { const r = d as { agentId: string; image: ImageInput }; if (r.agentId === agentId) setImages((cur) => [...cur, r.image]) }), [agentId])
   useEffect(() => on('focus-composer', () => { if (active.current) area.current?.focus() }), [])
   // Edit a waiting message: the server has withdrawn it, its words come back here; saving sends it again (at the end of what is waiting); Esc sends the original back unchanged.
   const [editing, setEditing] = useState<{ text: string; images: ImageInput[] } | null>(null)
@@ -279,10 +308,13 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
     }
     if (errors.length) setAttachErr(errors.join('\n'))
     if (!imgs.length) return
-    try {
-      const added = await Promise.all(imgs.map(prepareImage))
-      setImages((cur) => [...cur, ...added])
-    } catch (e) { setError(errText(e)) }
+    setPreparing((n) => n + imgs.length) // images still decoding count as uploading: Enter must not send the text without them
+    const done = await Promise.allSettled(imgs.map(prepareImage)) // one bad image must not drop the others
+    setPreparing((n) => n - imgs.length)
+    const added = done.flatMap((d) => (d.status === 'fulfilled' ? [d.value] : []))
+    if (added.length) setImages((cur) => [...cur, ...added])
+    const bad = done.find((d): d is PromiseRejectedResult => d.status === 'rejected')
+    if (bad) setError(errText(bad.reason))
   }
   // Files can be dropped anywhere in the window (Electron would otherwise just ignore a drop outside the composer). Other drop zones preventDefault first.
   const add = useRef(addFiles)
@@ -390,7 +422,8 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
     { label: 'Open pages', icon: 'globe', sub: pages.map((p) => ({ label: pageLabel(p), onSelect: () => pickPage(p.tabId) })) },
   ]
   const ready = docs.filter((d) => d.ref)
-  const { uploading, failed } = chipState(docs)
+  const { uploading: docsUploading, failed } = chipState(docs)
+  const uploading = docsUploading || preparing > 0
   /**
    * While a turn runs: Enter hands the message to it (read at its next tool result, like Claude Code); ⌘/Ctrl+Enter sends it now, cutting the step in flight (an empty box pushes what is waiting);
    * ⌘/Ctrl+Alt+Enter, or the New request button, answers it as a separate request alongside the turn; Alt+Enter (dev mode) and the Queue button wait for the turn's end.
@@ -403,6 +436,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
     if (cmd && parsed) return void runCommand(cmd, parsed.args)
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
+    if (secrets.length) return setToast('Secure or remove the pasted keys first')
     if (uploading) return setToast('Still uploading. Press Enter when it finishes') // before the empty guard, which would drop a file-only Enter silently
     if ((!t && images.length === 0 && ready.length === 0) || halted || failed) return
     if (t && images.length === 0 && ready.length === 0 && !pageCtx && showHelp(t, { view, page })) { setText(''); return }
@@ -467,6 +501,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
       )}
       {unknown && <div className="hint slash-hint" role="status">Unknown command — press Enter again to send as a message</div>}
       {waiting && hasContent && !popup && !unknown && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
+      <PastedSecretChips items={secrets} onName={(id, name) => patchSecret(id, { name })} onSecure={(id) => void secure([id])} onSecureAll={() => void secure(secrets.map((s) => s.id))} onRaw={(id) => void pasteRaw(id)} onRemove={(id) => setSecrets((l) => l.filter((s) => s.id !== id))} />
       <ComposerShell
         as="form" barClass="composer-meta" ref={formRef as React.Ref<HTMLElement>} data-toast-clear dragging={dragging}
         className={`composer${plan ? ' mode-plan' : ''}`}
@@ -507,7 +542,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
         {attachErr && <div className="attach-error error-text pre-wrap" role="alert">{attachErr}</div>}
         </>}
         left={<>
-          <Tip label={pages.length ? 'Attach' : 'Attach files'} side="top"><button type="button" className="btn ghost icon cshell-icon" aria-label={pages.length ? 'Attach' : 'Attach files'} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
+          <Tip label={pages.length ? 'Attach' : 'Attach files'} side="top"><button type="button" className={`btn ghost icon cshell-icon${glass ? ' g-round' : ''}`} aria-label={pages.length ? 'Attach' : 'Attach files'} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
             onClick={(e) => { if (!pages.length) return fileInput.current?.click(); const r = e.currentTarget.getBoundingClientRect(); setAttachMenu({ x: r.left, y: r.top - 8 }) }}>
             <Icon name="plus" />
           </button></Tip>
@@ -522,12 +557,12 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
         </> : undefined}
         send={<>
           {stopShows ? (
-            <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className="send stop cshell-send" aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
+            <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className={`send stop cshell-send${glass ? ' g-round accent' : ''}`} aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
           ) : (
           <>
           {busy && <Tip label={`Answer this as a separate request, alongside the running one (${mac ? '⌘⌥' : 'Ctrl+Alt+'}Enter)`} side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('parallel')}>New request</Button></Tip>}
           {busy && devMode && <Tip label="Queue for after this turn (Alt+Enter)" side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('queue')}>Queue</Button></Tip>}
-          <Tip label={busy ? `Queues for the running turn's next step (Enter). ${mac ? '⌘' : 'Ctrl+'}Enter sends now.` : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send cshell-send" disabled={halted || uploading || failed || !hasContent} aria-busy={uploading}
+          <Tip label={busy ? `Queues for the running turn's next step (Enter). ${mac ? '⌘' : 'Ctrl+'}Enter sends now.` : 'Send (Enter)'} side="top"><button type="submit" className={`btn primary icon send cshell-send${glass ? ' g-round accent' : ''}`} disabled={halted || uploading || failed || !hasContent} aria-busy={uploading}
               aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
             </button></Tip>
@@ -543,9 +578,16 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
             onFocus={warm}
             onPaste={(e) => {
               const files = [...e.clipboardData.files]
-              if (files.length) { e.preventDefault(); void addFiles(files) }
+              const inline = pasteInline.current
+              pasteInline.current = false
+              const pasted = e.clipboardData.getData('text/plain')
+              if (!files.length && !inline && settings.largePasteAttach !== false && pasted.length >= LARGE_PASTE_CHARS) { e.preventDefault(); void addFiles([new File([pasted], `pasted-text-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}.txt`, { type: 'text/plain' })]); return }
+              if (files.length) { e.preventDefault(); void addFiles(files); return }
+              const found = !inline && settings.secretPasteGuard !== false ? detectSecrets(pasted) : []
+              if (found.length) { e.preventDefault(); setSecrets((l) => [...l, ...found.map((f) => ({ id: ++secretId.current, ...f }))]) }
             }}
             onKeyDown={(e) => {
+              if ((e.key === 'v' || e.key === 'V') && e.shiftKey && (mac ? e.metaKey : e.ctrlKey)) pasteInline.current = true // ⌘/Ctrl+Shift+V pastes a long text inline
               if (isModeCycleKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); cycleMode(); return }
               if (isPlanKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); togglePlan(); return }
               if (popup) {
@@ -554,6 +596,7 @@ export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentNa
                 if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
               }
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if (!enterSends(settings.sendShortcut, isApproveKey(e, mac), text)) return // the owner's send shortcut: this Enter is a newline
                 if (isApproveKey(e, mac) && !hasContent && waiting) return // ⌘↵ in an empty box approves the waiting card (ApprovalCardView listens on the window): send-now must not eat it
                 e.preventDefault()
                 const mode = enterSend(e, mac, devMode), now = mode === 'now' || mode === 'parallel'

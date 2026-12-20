@@ -263,8 +263,8 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const expiring = approval.status === 'pending' && typeof approval.expiresAt === 'number'
   const now = useNow(1000, expiring)
   const remaining = expiring ? approval.expiresAt! - now : Infinity
-  // Display only; the server is authoritative.
-  const status: Approval['status'] = approval.status === 'pending' ? (guess ?? (remaining <= 0 ? 'expired' : 'pending')) : approval.status
+  // The server is authoritative: it settles an expired card and updates the entry. The client clock may be skewed (remote backend), so a pending card keeps its buttons until that update lands.
+  const status: Approval['status'] = approval.status === 'pending' ? (guess ?? 'pending') : approval.status
   // Unattended and Touch ID cards always show the clock; attended ones (12 hours) only in the last 5 minutes.
   const showClock = expiring && (approval.unattended === true || touchid || remaining < 5 * 60_000)
   const pending = status === 'pending'
@@ -327,12 +327,16 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   }
 
   // Focus stays in the composer when a card arrives, so the ⌘↵ the button advertises must also work from an empty composer or the page body. The newest waiting card takes it.
+  const mountedAt = useRef(Date.now())
   const resolveRef = useRef(resolve)
   resolveRef.current = resolve
   useEffect(() => {
     if (!pending || request || ref.current?.closest('.ct-ask')) return // a coding tab's card answers only to ⌘↵ while it has the focus: a stray press from the page body must not approve it
     const onKey = (e: KeyboardEvent) => {
-      if (!isApproveKey(e, MAC_KEYS) || e.defaultPrevented) return
+      // Holding ⌘↵ to send auto-repeats: a repeat, a card off screen, or one that arrived a moment ago must not be approved by it.
+      if (!isApproveKey(e, MAC_KEYS) || e.defaultPrevented || e.repeat || Date.now() - mountedAt.current < 600) return
+      const box = ref.current?.getBoundingClientRect()
+      if (!box || box.bottom <= 0 || box.top >= window.innerHeight) return
       const t = e.target as HTMLElement
       const inComposer = t.tagName === 'TEXTAREA' && !!t.closest('.composer') && (t as HTMLTextAreaElement).value === ''
       if (t !== document.body && !inComposer) return
@@ -409,7 +413,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
         <div className="approval-row">
           <button type="button" className="approval-line" aria-expanded={open} title={resolvedLine(approval, status, botName, false)} onClick={() => setOpen((o) => !o)}>{line}</button>
           {/* Undo for a denial: the Bot asks again through the normal gate. An approved action already ran, so it has none. */}
-          {status === 'denied' && agentId && !undone && <button type="button" className="approval-undo" onClick={() => { setUndone(true); api.sendPrompt(agentId, `I changed my mind about "${title.replace(/\?+$/, '')}". Ask me to approve it again.`).catch((e) => { setUndone(false); setErr(approvalErr(e)) }) }}>Undo</button>}
+          {status === 'denied' && agentId && !undone && <button type="button" className="approval-undo" onClick={() => { setUndone(true); api.sendPrompt(agentId, `I changed my mind about the request I denied (${approval.approvalId}). Ask me to approve it again.`).catch((e) => { setUndone(false); setErr(approvalErr(e)) }) }}>Undo</button>}
         </div>
       )}
       {(!resolved || open) && <>
@@ -470,7 +474,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       {pending && !request && <div className="approval-hint">From the message box: Tab or <Kbd>⇧⌘A</Kbd> jumps here.</div>}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
       {pending && showClock && (
-        <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
+        <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(Math.max(0, remaining))}</div>
       )}
       {pending && request && <RequestForm approval={approval} request={request} busy={busy} setBusy={setBusy} setErr={setErr} dev={dev} />}
       {(pending || canRule) && !(pending && request) && (

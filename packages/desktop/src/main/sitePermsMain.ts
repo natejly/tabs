@@ -1,10 +1,11 @@
 // Electron half of the Browser tab's per-site permissions (policy: sitePerms.ts). Owner tabs prompt in the app and remember the answer; a Bot's camera, microphone and location wait on an approval card in that Bot's chat.
-import { ipcMain, session, systemPreferences, type Session, type WebContents } from 'electron'
+import { BrowserWindow, desktopCapturer, dialog, ipcMain, session, systemPreferences, type Session, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { botOfPartition, type SitePermKind } from '@boathouse/protocol'
 import type { IpcHandle } from './ipc'
 import { getSitePermissions, setSitePermissions } from './local-settings'
+import { WEB_PARTITION } from '../shared/webUrl'
 import { serverToken, serverUrl } from './server'
 import { checkAllowed, decide, dismissKey, forgetSite, rememberAnswer, sameOrigin, setSitePerm, topOrigin, type PermDetails } from './sitePerms'
 
@@ -56,7 +57,7 @@ function askOwner(wc: WebContents, origin: string, kinds: SitePermKind[]): Promi
       if (!host.isDestroyed()) host.send('web:permission-end', { reqId })
       resolve(allow)
     }
-    const off = whileOpen(wc, PROMPT_MS, (timedOut) => end(false, false, timedOut)) // a timeout counts as a dismissal, leaving the page does not
+    const off = whileOpen(wc, PROMPT_MS, () => end(false, false)) // neither a timeout nor leaving the page counts as a dismissal: a prompt on a hidden keep-alive tab is invisible, and three of them must not deny the site until restart
     held.set(reqId, { host, wcId: wc.id, end })
     host.send('web:permission', { reqId, guestId: wc.id, origin, kinds })
   })
@@ -106,9 +107,26 @@ export function registerSitePermsIpc(handle: IpcHandle): void {
   // Answered only by the window that was asked, and only while the request is pending.
   ipcMain.handle('web:permission-answer', (e, reqId: unknown, allow: unknown) => {
     const h = typeof reqId === 'string' ? held.get(reqId) : undefined
-    if (h && e.sender === h.host) h.end(allow === true, typeof allow === 'boolean', allow === null)
+    if (h && e.sender === h.host) h.end(allow === true || allow === 'once', typeof allow === 'boolean', allow === null)
   })
   handle('web:sitePermissions:get', () => getSitePermissions())
   handle('web:sitePermissions:set', (origin, kind, value) => setSitePermissions(setSitePerm(getSitePermissions(), String(origin), String(kind), String(value))))
+  handle('web:clearSiteData', async (origin) => { const u = new URL(String(origin)); if (u.protocol === 'http:' || u.protocol === 'https:') await session.fromPartition(WEB_PARTITION).clearStorageData({ origin: u.origin }) })
   handle('web:sitePermissions:forget', (origin) => setSitePermissions(forgetSite(getSitePermissions(), String(origin))))
+}
+
+/** `ses.setDisplayMediaRequestHandler`: getDisplayMedia (Meet, Zoom, Loom) on an owner tab asks which screen to share; a Bot's page, a page that is not showing, or a cancel gets nothing.
+ *  ponytail: screens only (the OS picker for windows needs a thumbnail grid), add a window list when asked. */
+export const displayMediaRequest = (bot: boolean) => (req: { frame: { top?: unknown } | null; videoRequested: boolean }, cb: (streams: { video?: Electron.DesktopCapturerSource }) => void): void => {
+  if (bot || !req.videoRequested) return cb({})
+  void (async () => {
+    try {
+      const screens = (await desktopCapturer.getSources({ types: ['screen'] })).slice(0, 4)
+      if (!screens.length) return cb({})
+      const w = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+      const o = { type: 'question' as const, buttons: [...screens.map((s) => s.name.slice(0, 40)), 'Cancel'], defaultId: screens.length, cancelId: screens.length, title: 'Share your screen', message: 'A page wants to share your screen', detail: 'Choose what to share.' }
+      const r = await (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o))
+      cb(screens[r.response] ? { video: screens[r.response]! } : {})
+    } catch { cb({}) } // no screen-recording permission, or the dialog failed: refuse
+  })()
 }

@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Agent } from '@boathouse/protocol'
 import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { webTarget } from '../../../shared/webUrl'
-import { Avatar, Button, MenuTrigger, type MenuEntry } from '../ui'
+import { Avatar, Button, Menu, MenuTrigger, type MenuEntry } from '../ui'
 import { Icon } from './icons'
 import { DownloadsButton } from './DownloadsButton'
 import { AddressBar, addressPlaceholder } from './AddressBar'
@@ -15,7 +15,7 @@ import './addressbar.css'
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, onPick, onAsk, onHand, onTakeBack }: {
   /** A pinned site's workspace: only back, forward, reload, the address, Find and the ⋯ menu (no Bot chip, point-at or downloads). */
   slim?: boolean
   onFind?(): void
@@ -39,6 +39,8 @@ export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, ur
   driver?: Agent
   /** The owner is using the tab right now: the mark reads "You're driving". */
   paused?: boolean
+  /** The tab's session history (long-press or right-click Back / Forward lists it). */
+  hist?: { list(): Promise<{ entries: { title: string; url: string }[]; index: number }>; goTo(index: number): void }
   act: { back(): void; forward(): void; reload(): void; stop(): void; go(url: string): void }
   /** Point-at mode is on. */
   picking?: boolean
@@ -55,18 +57,36 @@ export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, ur
   // Typed text or a chosen row: webTarget says whether it is an address or a search.
   const go = (v: string) => { const t = webTarget(v, settings.searchEngine); if (t) act.go(t.url) }
   const sug = useAddressSuggest({ enabled: !driver, text, setText, url, tabId, ...(settings.searchEngine ? { engine: settings.searchEngine } : {}), input, go })
+  // Long-press (or right-click) Back / Forward: the pages behind or ahead, nearest first.
+  const [past, setPast] = useState<{ dir: 'back' | 'fwd'; el: HTMLElement; rows: MenuEntry[] } | null>(null)
+  const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const held = useRef(false)
+  const openPast = (dir: 'back' | 'fwd', el: HTMLElement) => {
+    void hist?.list().then(({ entries, index }) => {
+      const at = dir === 'back' ? entries.slice(0, index).map((e, i) => ({ e, i })).reverse() : entries.slice(index + 1).map((e, i) => ({ e, i: index + 1 + i }))
+      if (at.length) setPast({ dir, el, rows: at.slice(0, 15).map(({ e, i }): MenuEntry => ({ label: e.title || e.url, onSelect: () => hist.goTo(i) })) })
+    }).catch(() => {})
+  }
+  const press = (dir: 'back' | 'fwd') => ({
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => { if (e.button !== 0) return; held.current = false; const el = e.currentTarget; hold.current = setTimeout(() => { held.current = true; openPast(dir, el) }, 500) },
+    onPointerUp: () => { if (hold.current) clearTimeout(hold.current) },
+    onPointerLeave: () => { if (hold.current) clearTimeout(hold.current) },
+    onContextMenu: (e: React.MouseEvent<HTMLElement>) => { e.preventDefault(); openPast(dir, e.currentTarget) },
+    onClickCapture: (e: React.MouseEvent) => { if (held.current) { held.current = false; e.stopPropagation() } }, // the release after a long press is not a click
+  })
   const items: MenuEntry[] = bot ? [
     { label: `Ask ${bot.name} about this page`, icon: 'chat', disabled: !url, onSelect: onAsk },
     ...(file ? [] : [{ label: `Hand this tab to ${bot.name}`, icon: 'share', disabled: !url, onSelect: onHand } as MenuEntry]),
   ] : []
   return (
     <div className="wtb" role="toolbar" aria-label="Browser">
-      <Button variant="ghost" icon="chevron" className="wtb-back" aria-label="Back" tip="Back" disabled={!nav.back} onClick={act.back} />
-      <Button variant="ghost" icon="chevron" className="wtb-fwd" aria-label="Forward" tip="Forward" disabled={!nav.fwd} onClick={act.forward} />
-      <Button variant="ghost" icon={loading ? 'x' : 'routines'} aria-label={loading ? 'Stop loading' : 'Reload'} tip={loading ? 'Stop loading' : 'Reload'} disabled={!url} onClick={loading ? act.stop : act.reload} />
+      <Button variant="ghost" icon="arrowLeft" className="wtb-back" aria-label="Back" tip="Back" disabled={!nav.back} onClick={act.back} {...(hist ? press('back') : {})} />
+      <Button variant="ghost" icon="arrowRight" className="wtb-fwd" aria-label="Forward" tip="Forward" disabled={!nav.fwd} onClick={act.forward} {...(hist ? press('fwd') : {})} />
+      {past && <Menu anchor={{ current: past.el } as RefObject<HTMLElement>} label={past.dir === 'back' ? 'Back history' : 'Forward history'} items={past.rows} onClose={() => setPast(null)} />}
+      <Button key={loading ? 'stop' : 'reload'} variant="ghost" className="wtb-reload" icon={loading ? 'x' : 'routines'} aria-label={loading ? 'Stop loading' : 'Reload'} tip={loading ? 'Stop loading' : 'Reload'} disabled={!url} onClick={loading ? act.stop : act.reload} />
       {file
         ? <div className="wtb-file" role="group" aria-label="File page" title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />File</span><span className="wtb-file-name truncate">{file.name}</span></div>
-        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} page={url || undefined} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
+        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} page={url || undefined} siteInfo inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
       {blocked && (
         <MenuTrigger label="Popup blocked" side="bottom" align="end" items={[
           { label: 'Allow this popup', icon: 'check', onSelect: () => blocked.answer(false) },
@@ -78,7 +98,7 @@ export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, ur
       {!slim && <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label="Point at an element" aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />}
       {!slim && <DownloadsButton botId={botId} />}
       {slim && <Button variant="ghost" icon="search" aria-label="Find in page" tip="Find in page" disabled={!url} onClick={onFind} />}
-      <MenuTrigger label="More" items={more} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" aria-label="More" tip="More" />}</MenuTrigger>
+      <MenuTrigger label="More" items={more} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreV" aria-label="More" tip="More" />}</MenuTrigger>
       {!slim && (driver
         ? <div className="wtb-drive bot-scope" style={botStyleOf(driver)} role="status" aria-label={paused ? `You are driving, ${driver.name} is paused` : `${driver.name} is driving`}>
             <Avatar agent={driver} size={20} /><span className="wtb-drive-t truncate" title={paused ? `You're driving. ${driver.name} is paused.` : undefined}>{paused ? `You're driving. ${driver.name} is paused.` : `${driver.name} is driving`}</span>

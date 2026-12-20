@@ -139,6 +139,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const ip = clientKey(c)
     const p = pairing(ctx)
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
+    if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return c.json({ error: 'Send JSON' }, 415) // text/plain is a no-preflight "simple" request any web page can fire
     const b = completeBody.parse(await c.req.json())
     const replay = p.replayOf(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip })
     if (replay) {
@@ -146,7 +147,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
       return c.json(replay)
     }
     // Code first (without spending it) so a caller with no valid code learns nothing about paired ids; then the paired check, so a refused re-pair keeps the code. An expired or revoked row is replaceable.
-    const done = p.check(b.code)
+    const done = p.check(b.code, ip)
     if (done === 'expired') return c.json({ error: 'That code expired. Get a new code on the computer that runs the server.', reason: 'expired' }, 400)
     if (done !== 'ok') return c.json({ error: 'That code is wrong or was already used. Get a new code on the computer that runs the server.', reason: 'wrong' }, 400)
     // A machine id the server already knows (hello or credential) is replaceable only when its own device row is revoked or expired; a credential-only machine is never claimable here.
@@ -155,7 +156,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (b.machineId && (ctx.bridge.isHome(b.machineId) || (existing && !replaceable))) return c.json({ error: 'That computer is already paired.' }, 409)
     if (b.machineId && !existing && ctx.bridge.known(b.machineId)) return c.json({ error: 'This server already knows that computer from a connection that was not paired. Remove it in Settings › Devices first, then pair again.' }, 409)
     const { grant, secrets, label: named, by, scope } = p.minted()! // read before complete() burns the code; the redeemer never chooses it
-    p.complete(b.code)
+    p.complete(b.code, ip)
     const deviceToken = crypto.randomBytes(32).toString('hex')
     const deviceId = b.machineId ?? uid()
     const now = Date.now()

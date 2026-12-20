@@ -1,4 +1,4 @@
-import { engineLabel, codeCommands, filterCommands, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { engineLabel, codeCommands, filterCommands, type CodeMentionModel, type CodeMentionPr, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
@@ -17,10 +17,11 @@ import { showSuggestion, SuggestionChip } from './CcParts'
 import { bashCommand, bashLine, isClaude } from './claude'
 import { composerActions } from './index'
 import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerExtras'
+import { addReview, refOf, removeReview, useReviews, withReviews } from './reviewComments'
 import { tabApi } from './api'
 import { gitCommit, gitPr } from './gitCommands'
 import { ContinueDialog, openSession } from './Handoff'
-import { keptSessions, mentionRows, sessionToken } from './mentions'
+import { keptModels, keptPrs, keptSessions, mentionRows, prAt, prRows, sessionToken } from './mentions'
 import { DeleteScratchDialog, TurnIntoProjectDialog } from './ScratchActions'
 import { limitUntil } from '../status'
 import { enforcesAsk } from './model'
@@ -31,6 +32,10 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
   const { agents, settings, refreshAgents, patchAgent } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const btn = useRef<HTMLButtonElement>(null)
+  const [mods, setMods] = useState<CodeMentionModel[]>([]) // the @ list's third group: models, to steer delegation
+  const [pickedModels, setPickedModels] = useState<string[]>([])
+  const [prs, setPrs] = useState<CodeMentionPr[] | null>(null) // the # list
+  const [pickedPrs, setPickedPrs] = useState<number[]>([])
   const [picked, setPicked] = useState<CodeMode | undefined>() // the answer to our own change, until the session read catches up
   useEffect(() => setPicked(undefined), [s.startMode])
   if (!enforcesAsk(s)) return <Tip label="This agent decides what to ask. Tabs cannot make it ask first."><Button variant="ghost" size="sm" className="ct-perm cshell-txt cshell-perm" aria-label="Agent decides what to ask">Agent decides</Button></Tip>
@@ -62,6 +67,8 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
  * the bubble stays muted until it does). ⌘Enter sends now: it cuts the step in flight and everything queued goes in order. ⌘Enter on an empty box does that for what is already queued (nothing, while idle). Esc interrupts a running turn
  * (the @ and / lists take Esc first).
  */
+/** A Files-tree row dragged onto the composer carries its worktree path under this type (Files.tsx). */
+const TREE_FILE = 'application/x-tabs-file'
 export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopping, onView, busy, queued, onSendQueued }: {
   s: CodeSession
   /** Up arrow in an empty box: take the newest waiting message back for editing (absent: nothing waits). */ editLast?(): void
@@ -95,29 +102,44 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const [picked, setPicked] = useState<{ id: string; token: string }[]>([])
   const [scratchDlg, setScratchDlg] = useState<{ kind: 'project'; name?: string } | { kind: 'discard' } | null>(null) // /project and /discard, scratch sessions only
   const att = useAttach(s)
+  const reviews = useReviews(s.id) // quoted lines and comments from the diff, files and transcript
   const area = useRef<HTMLTextAreaElement>(null)
   const pickFile = useRef<HTMLInputElement>(null)
   const found = useEngineCommands(s.scratch ? undefined : s.repoId, (s.engine ?? 'claude-code') === 'claude-code')
   const all = codeCommands(s.engine, 'session', found, { scratch: !!s.scratch })
   const at = hush ? undefined : mentionAt(text, caret)
-  const slashQ = hush || at ? undefined : slashQuery(text)
+  const hash = hush || at ? undefined : prAt(text, caret)
+  const slashQ = hush || at || hash ? undefined : slashQuery(text)
   const cmds = slashQ !== undefined ? filterCommands(all, slashQ) : []
   useEffect(() => { // the @ list: the worktree's files (secrets are never in it), re-asked as the word changes
-    if (!at) { setFiles(null); setSess([]); return }
+    if (!at) { setFiles(null); setSess([]); setMods([]); return }
     let dead = false
-    const t = setTimeout(() => void tabApi.files(s.id, at.query).then((r) => { if (!dead) { setFiles(r.files); setSess(r.sessions ?? []); setPick(0) } }).catch(() => { if (!dead) { setFiles([]); setSess([]) } }), 120)
+    const t = setTimeout(() => void tabApi.files(s.id, at.query).then((r) => { if (!dead) { setFiles(r.files); setSess(r.sessions ?? []); setMods(r.models ?? []); setPick(0) } }).catch(() => { if (!dead) { setFiles([]); setSess([]); setMods([]) } }), 120)
     return () => { dead = true; clearTimeout(t) }
   }, [at?.query, !!at, s.id]) // eslint-disable-line react-hooks/exhaustive-deps -- `at` is derived from the two it names
-  const rows: Row[] = at && files ? mentionRows(files, sess) : slashQ !== undefined ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
-  const open = !!(at && files) || (slashQ !== undefined && !!cmds.length)
+  useEffect(() => { // the # list: open pull requests, re-asked as the word changes
+    if (!hash) { setPrs(null); return }
+    let dead = false
+    const t = setTimeout(() => void tabApi.prs(s.id, hash.query).then((r) => { if (!dead) { setPrs(r.prs); setPick(0) } }).catch(() => { if (!dead) setPrs([]) }), 150)
+    return () => { dead = true; clearTimeout(t) }
+  }, [hash?.query, !!hash, s.id]) // eslint-disable-line react-hooks/exhaustive-deps -- `hash` is derived from the two it names
+  const rows: Row[] = hash && prs ? prRows(prs) : at && files ? mentionRows(files, sess, mods) : slashQ !== undefined ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
+  const open = !!(hash && prs?.length) || !!(at && files) || (slashQ !== undefined && !!cmds.length)
   const choose = (i: number) => {
     const r = rows[i]
     if (!r) return
-    if (at) {
-      const word = r.key.startsWith('session:') ? r.label : `@${r.key}` // a session mention reads as its title; a file as its path
+    if (hash && r.key.startsWith('pr:')) {
+      const word = r.label
+      setText(`${text.slice(0, hash.start)}${word} ${text.slice(caret)}`); setPrs(null)
+      setPickedPrs((a) => (a.includes(Number(r.key.slice(3))) ? a : [...a, Number(r.key.slice(3))]))
+      const c = hash.start + word.length + 1
+      requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(c, c); setCaret(c) })
+    } else if (at) {
+      const word = r.key.startsWith('session:') || r.key.startsWith('model:') ? r.label : `@${r.key}` // a session mention reads as its title; a file as its path
       const next = `${text.slice(0, at.start)}${word} ${text.slice(caret)}`
       setText(next); setFiles(null)
       if (r.key.startsWith('session:')) setPicked((a) => (a.some((x) => x.id === r.key.slice(8)) ? a : [...a, { id: r.key.slice(8), token: sessionToken(r.desc ?? '') }]))
+      else if (r.key.startsWith('model:')) setPickedModels((a) => (a.includes(r.key.slice(6)) ? a : [...a, r.key.slice(6)]))
       else setRefs((a) => (a.includes(r.key) ? a : [...a, r.key]))
       const c = at.start + word.length + 1
       requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(c, c); setCaret(c) })
@@ -164,7 +186,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     setEditing(null)
     const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues
     const t = text.trim()
-    if ((!t && !att.ids.length) || att.busy) return
+    if ((!t && !att.ids.length && !reviews.length) || att.busy) return
     const bash = bashCommand(t, s)
     if (bash !== null) { // bash mode: runs now in the session's folder; Claude Code sees it with the next message
       if (gitBusy) return
@@ -176,27 +198,33 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     if (g && onGoal) { if (goalBusy.current) return; setText(''); if (!(await sendGoal(g.text))) setText((cur) => cur || t); return }
     const cmd = resolveCommand(t, all)
     if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { setText(''); setRefs([]) } return }
+    const msg = withReviews(t, reviews), sentReviews = reviews.length
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
     const others = keptSessions(t, picked)
+    const models = keptModels(t, pickedModels), prNums = keptPrs(t, pickedPrs)
     // Words alone clear at once so the next message can be typed and sent while this one is in flight; a refusal puts them back unless something new was typed. Attachments keep the old order: cleared only once accepted.
-    const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}) }
-    if (att.ids.length) { if (await onSend(t, steer, extras)) { setText(''); setRefs([]); setPicked([]); att.clear(); att.setNotice(null) }; return }
+    const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}), ...(models.length ? { models } : {}), ...(prNums.length ? { prs: prNums } : {}) }
+    if (att.ids.length) { if (await onSend(msg, steer, extras)) { removeReview(s.id); setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.clear(); att.setNotice(null) }; return }
     const [r0, p0] = [refs, picked]
-    setText(''); setRefs([]); setPicked([]); att.setNotice(null)
-    if (!(await onSend(t, steer, extras))) { setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } // the words stay in the transcript as a failed send with Retry
+    setText(''); setRefs([]); setPicked([]); setPickedModels([]); setPickedPrs([]); att.setNotice(null); if (sentReviews) removeReview(s.id)
+    if (!(await onSend(msg, steer, extras))) { for (const { id: _id, ...r } of reviews) addReview(s.id, r); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } // the words stay in the transcript as a failed send with Retry
   }
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const ctx = { session: s }
-  const showStop = running && (unresponsive || (!text.trim() && !att.ids.length)) // Codex-style: Stop takes the send button's place until something is typed (Enter still sends)
+  const showStop = running && (unresponsive || (!text.trim() && !att.ids.length && !reviews.length)) // Codex-style: Stop takes the send button's place until something is typed (Enter still sends)
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
     <ComposerShell
-      className="ct-composer" barClass="ct-bar" dragging={dragging} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}
+      className="ct-composer" barClass="ct-bar" dragging={dragging} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(TREE_FILE)) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); const tree = e.dataTransfer.getData(TREE_FILE); if (tree) { e.preventDefault(); setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}@${tree} `); area.current?.focus(); return } if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}
       top={<>
-      {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and sessions' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
+      {open && <Picker rows={rows} active={pick} onPick={choose} label={hash ? 'Pull requests' : at ? 'Files, sessions and models' : 'Commands'} testid={at || hash ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}
       <AttachStrip items={att.items} onRemove={att.remove} />
+      {reviews.length > 0 && <ul className="ct-att" aria-label="Review comments" data-testid="ct-reviews">
+        {reviews.map((r) => <li key={r.id} className="ct-att-chip rc-chip" title={r.comment ? `${r.comment}\n\n${r.excerpt}` : r.excerpt}><span className="ct-att-name truncate"><span className="rc-ref">{refOf(r)}</span>{r.comment ? `: ${r.comment}` : ''}</span><Button size="sm" variant="ghost" icon="x" className="ct-att-x" aria-label={`Remove ${refOf(r)}`} onClick={() => removeReview(s.id, r.id)} /></li>)}
+        <li className="ct-att-chip rc-chip"><Button size="sm" variant="secondary" disabled={att.busy} onClick={() => void go(false)}>Send {reviews.length} {reviews.length === 1 ? 'comment' : 'comments'}</Button></li>
+      </ul>}
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       </>}
       left={<>
@@ -208,7 +236,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       </>}
       right={<><ContextDial context={s.context} /><ModelChip s={s} /></>}
       send={<>
-        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length) || att.busy} onClick={() => void go(false)} />}
+        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length && !reviews.length) || att.busy} onClick={() => void go(false)} />}
       </>}
     >
       <textarea

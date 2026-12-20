@@ -1,11 +1,12 @@
-import { app, BrowserWindow, session, webContents, type Session, type WebContents } from 'electron'
-import { existsSync } from 'node:fs'
+import { app, BrowserWindow, ipcMain, session, webContents, type Session, type WebContents } from 'electron'
+import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dataFile } from './paths'
 import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { join } from 'node:path'
-import { isAppRequest } from './previewGuard'
+import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails, zoomedLevel } from './webGuard'
-import { permissionCheck, permissionRequest } from './sitePermsMain'
+import { displayMediaRequest, permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { parsePageUrl } from '../shared/htmlPage'
 import { isHtmlSession } from './htmlPages'
@@ -15,11 +16,12 @@ import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { boundComponent, boundHover, boundPick, pickJs, reactJs, type PickBox, type PickedElement } from '../shared/pickElement'
 import { remoteServer, serverToken, serverUrl } from './server'
 import { shareRefusal } from './remote'
-import { registrableDomain, type ChromeCookie } from '@boathouse/protocol'
+import { botOfPartition, registrableDomain, type ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
-import { installWebMenu } from './webMenu'
+import { devKey, installWebMenu } from './webMenu'
 import { isReserved, trackDownload } from './downloads'
-import { installLeavePrompt } from './pageDialogs'
+import { confirmExternal, installLeavePrompt } from './pageDialogs'
+import { offerBotDownload } from './botDownloads'
 import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
 import { ICON_PROBE_JS, manifestIcons, rankIcons, type IconCandidate } from '../shared/siteIcon'
@@ -37,10 +39,13 @@ export const isBotSession = (s: Session): boolean => botSessions.has(s)
 export const agentPreviewSessions = new WeakSet<Session>()
 export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s)
 
+/** Guests whose focus is in a text field (preload/popupGesture.ts reports it): ⌘I/U/K stay with the page there. */
+const editing = new Set<number>()
 export function installWebGuard(appUrls: () => string[]): void {
   installPopupIpc()
+  ipcMain.on('web:editing', (e, on: unknown) => { if (on === true) editing.add(e.sender.id); else editing.delete(e.sender.id) })
   const locked = new WeakSet<Session>() // each session (the owner's, and one per Bot) is configured once
-  const lock = (ses: Session, bot: boolean) => {
+  const lock = (ses: Session, bot: boolean, botId?: string | null) => {
     if (locked.has(ses)) return
     locked.add(ses)
     if (bot) botSessions.add(ses)
@@ -49,15 +54,16 @@ export function installWebGuard(appUrls: () => string[]): void {
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/googleSignin.cjs'), matches: ['https://accounts.google.com/*'] }) // Google sign-in only (the script re-checks the host): Electron's empty window.chrome is what it rejects
     ses.setPermissionRequestHandler(permissionRequest(bot)) // per-site policy: main/sitePerms.ts
     ses.setPermissionCheckHandler(permissionCheck(bot))
+    ses.setDisplayMediaRequestHandler(displayMediaRequest(bot)) // screen sharing: the owner picks a screen, a Bot's page gets nothing
     // A Bot's session also gets the server's SSRF guard on every request (redirects, subresources, other frames): a Bot tab can never reach a private or metadata address.
     ses.webRequest.onBeforeRequest((d, cb) => {
-      if (isAppRequest(d.url, appUrls())) return cb({ cancel: true })
+      if (isAppRequest(d.url, appUrls()) || isAppLoopbackPort(d.url, appUrls())) return cb({ cancel: true }) // any loopback spelling of the server's port too
       if (!bot) return cb({ cancel: false })
       void botRequestBlocked(d.url, lookupAll).then((cancel) => cb({ cancel }), () => cb({ cancel: true }))
     })
     ses.on('will-download', (_e, item, wc) => {
       const host = hostOf(wc) // a popup's download reports to the tab that opened it
-      if (bot) { console.warn('[desktop] a Bot tab download was blocked'); return item.cancel() } // a Bot's page never writes to the owner's Downloads (and a Bot has no download list)
+      if (bot) return botId ? offerBotDownload(item, botId, wc) : item.cancel() // a Bot's page never writes to the owner's Downloads: the owner is asked, and the file goes to the Bot's own folder (main/botDownloads.ts)
       if (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL())) return item.cancel()
       const dir = app.getPath('downloads')
       const name = downloadName(item.getFilename(), (n) => existsSync(join(dir, n)) || isReserved(join(dir, n)))
@@ -70,16 +76,16 @@ export function installWebGuard(appUrls: () => string[]): void {
     wc.on('will-attach-webview', (e, prefs, params) => {
       if (!isWebPartition(params.partition)) return // the Preview guard handles its own
       if (!guardWebAttach(prefs as unknown as Record<string, unknown>, params)) return e.preventDefault()
-      lock(session.fromPartition(params.partition!), params.partition !== WEB_PARTITION)
+      lock(session.fromPartition(params.partition!), params.partition !== WEB_PARTITION, botOfPartition(params.partition))
     })
     const file = wc.getType() === 'webview' && isHtmlSession(wc.session) // an HTML file shown as a page (main/htmlPages.ts): guarded like an owner tab, but it never leaves its own file origin
     const guest = wc.getType() === 'webview' && (isWebSession(wc.session) || file)
     const popup = (wc.getType() === 'window' || isPopupBuild()) && isWebSession(wc.session) // an OAuth-style popup is guarded like the tab that opened it (in its session: the owner's, or a Bot's)
     if (!guest && !popup) return
     wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
-    installPopupHandling(wc, { bot: isBotSession(wc.session), file }) // window.open, target=_blank and popups: main/popups.ts
+    installPopupHandling(wc, { bot: isBotSession(wc.session), file, external: (u) => confirmExternal(wc, u) }) // window.open, target=_blank and popups: main/popups.ts
     const nav = (e: { preventDefault(): void }, url: string) => {
-      if (!file) { if (!isWebNav(url)) e.preventDefault(); return }
+      if (!file) { if (!isWebNav(url)) { e.preventDefault(); if (/^(mailto|tel):/i.test(url) && !isBotSession(wc.session)) confirmExternal(wc, url) } return }
       const here = parsePageUrl(wc.getURL())?.token, to = parsePageUrl(url)?.token
       if (here && to === here) return // another page of the same file folder
       e.preventDefault() // never to another file page or to a data folder; a web address opens as a Browser tab
@@ -100,6 +106,11 @@ export function installWebGuard(appUrls: () => string[]): void {
     // frees Chromium's SSLErrorHandler before Electron's app-level emit reads its URL (use-after-free, electron/electron#55799, open in 45.6.0)
     installLeavePrompt(wc, isBotSession(wc.session))
     installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
+    wc.on('before-input-event', (e, input) => { // ⌘= ⌘+ ⌘- ⌘0 zoom the page, not the app (a popup too)
+      if (input.type !== 'keyDown' || !(process.platform === 'darwin' ? input.meta : input.control) || input.alt) return
+      const z = zoomedLevel(input.key, wc.getZoomLevel())
+      if (z !== null) { e.preventDefault(); wc.setZoomLevel(z) }
+    })
     if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
     if (!isBotSession(wc.session) && !file) { // a file page and a Bot's visits and favicons never feed the owner's autocomplete
@@ -109,11 +120,8 @@ export function installWebGuard(appUrls: () => string[]): void {
       wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
     }
     wc.on('before-input-event', (e, input) => {
-      if (input.type === 'keyDown' && (process.platform === 'darwin' ? input.meta : input.control) && !input.alt) {
-        const z = zoomedLevel(input.key, wc.getZoomLevel()) // ⌘= ⌘+ ⌘- ⌘0 zoom the page, not the app
-        if (z !== null) { e.preventDefault(); wc.setZoomLevel(z); return }
-      }
       if (!forwardsKey(input, process.platform === 'darwin', !isBotSession(wc.session))) return
+      if (editing.has(wc.id) && !input.shift && !input.alt && /^[iuk]$/i.test(input.key)) return // ⌘I/U/K are italic, underline and link in a rich-text field: the page keeps them while a field has focus
       const host: WebContents | null = wc.hostWebContents
       if (!host || host.isDestroyed()) return
       e.preventDefault()
@@ -228,6 +236,17 @@ export function webPickWheel(guestId: number, x: number, y: number, dx: number, 
   if (wc && [dx, dy].every((n) => Number.isFinite(n) && Math.abs(n) <= 5000)) wc.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: -dx, deltaY: -dy })
 }
 
+/** The owner's annotation: a cropped picture of the page (px from the webview's top-left), as PNG base64. The renderer paints the marks on it. */
+export async function webShot(guestId: number, x: number, y: number, w: number, h: number): Promise<{ ok: true; png: string; width: number; height: number } | { ok: false }> {
+  const wc = pickGuest(guestId, x, y)
+  if (!wc || ![w, h].every((n) => Number.isFinite(n) && n >= 8 && n <= 8000)) return { ok: false }
+  try {
+    const img = await wc.capturePage({ x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) })
+    const s = img.getSize()
+    return s.width && s.height ? { ok: true, png: img.toPNG().toString('base64'), width: s.width, height: s.height } : { ok: false }
+  } catch { return { ok: false } }
+}
+
 // ---- favicons: fetched here (the renderer's CSP blocks remote images), sent as data: URLs, cached per origin in memory and in a small file ----
 const FAV_MAX = 150
 let favs: Map<string, string> | null = null
@@ -268,6 +287,42 @@ const ownerGuest = (guestId: number): WebContents | null => {
   const wc = Number.isInteger(guestId) ? webContents.fromId(guestId) : undefined
   return wc && !wc.isDestroyed() && wc.getType() === 'webview' && wc.session === webSession() ? wc : null
 }
+/** The tab's session history for the long-press Back/Forward list. */
+export function webNavList(guestId: number): { entries: { title: string; url: string }[]; index: number } {
+  const h = ownerGuest(guestId)?.navigationHistory
+  return h ? { entries: h.getAllEntries().map((e) => ({ title: e.title, url: e.url })), index: h.getActiveIndex() } : { entries: [], index: 0 }
+}
+/** Saved captures older than this are deleted on the next capture (a fixed retention). */
+const CAPTURE_DAYS = 30
+/** The camera button: the whole page as a PNG in <data>/browser-artifacts, the path back (null when the page cannot be captured). */
+export async function webCapture(guestId: number): Promise<string | null> {
+  const wc = ownerGuest(guestId)
+  if (!wc) return null
+  try {
+    const png = (await wc.capturePage()).toPNG()
+    if (!png.length) return null
+    const dir = dataFile('browser-artifacts')
+    mkdirSync(dir, { recursive: true })
+    for (const f of readdirSync(dir)) { try { const p = join(dir, f); if (f.endsWith('.png') && Date.now() - statSync(p).mtimeMs > CAPTURE_DAYS * 864e5) unlinkSync(p) } catch { /* gone already */ } }
+    const file = join(dir, `tab-${new Date().toISOString().replace(/[:.]/g, '-')}.png`)
+    writeFileSync(file, png)
+    return file
+  } catch { return null }
+}
+/** The tab's prefers-color-scheme: light or dark, or system to go back to following the Mac. */
+export async function webAppearance(guestId: number, mode: string): Promise<boolean> {
+  const wc = ownerGuest(guestId)
+  if (!wc || !['system', 'light', 'dark'].includes(mode)) return false
+  try {
+    if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
+    await wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode === 'system' ? '' : mode }] })
+    return true
+  } catch { return false }
+}
+export function webGoToIndex(guestId: number, index: number): void {
+  const h = ownerGuest(guestId)?.navigationHistory
+  if (h && Number.isInteger(index) && index >= 0 && index < h.length()) h.goToIndex(index)
+}
 /** The app window says this owner page is pinned (its home address) or no longer is (null). */
 export function webPinned(guestId: number, home: string | null): void {
   const wc = ownerGuest(guestId)
@@ -300,4 +355,10 @@ export async function webPageIcon(guestId: number): Promise<string | null> {
     }
   } catch { /* the page went away */ }
   return null
+}
+
+/** Developer > View Source / JavaScript Console from the app menu, for one owner tab. */
+export function webDev(guestId: number, k: 'console' | 'source'): void {
+  const wc = ownerGuest(guestId)
+  if (wc) devKey(wc, k)
 }
