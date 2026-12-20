@@ -7,6 +7,8 @@ import { panelItemOf } from '../lib/library'
 import { groupJump, modeOf, slashMatch, pagesOf, tabModel, type BoxAct, type BoxComputer, type BoxStars, type LocalServer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
 import { boxExists } from '../lib/stagePanes'
 import { useCommands } from '../lib/useCommands'
+import { useBookmarks } from '../lib/bookmarks'
+import { sameKey } from '../../../shared/bookmarks'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { useStage } from '../lib/stage'
 import { webUrlOf } from '../lib/webTab'
@@ -14,6 +16,7 @@ import { webTarget } from '../../../shared/webUrl'
 import { codeApi } from '../plugins/claude-code/api'
 import { terminalsApi } from '../plugins/coding/api'
 import { AddressBar, addressPlaceholder } from './AddressBar'
+import { BookmarksBar } from './BookmarksBar'
 import { Favicon } from './Favicon'
 import { FileThumb } from './FileThumb'
 import { Button } from '../ui'
@@ -108,7 +111,13 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     files: files.filter((f) => f.pinned),
     sessions: coding ? pinnedSessions : [],
   }), [crews.layout.pins, agents, files, pinnedSessions, coding])
-  const model = useMemo(() => tabModel(text, { stars, servers, commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, botId, coding, terminal: terminalOn, engine: settings.searchEngine }), [text, sites, home, pages, files, servers, computer, botId, coding, terminalOn, settings.searchEngine, cmds.commands, stars])
+  const mine = useBookmarks().items
+  const homeAll = useMemo(() => { // our own bookmarks first (the bar, then the rest), then Chrome's imported ones the owner has not copied
+    const own = mine.filter((b) => b.kind === 'url' && b.url).sort((a, b) => (a.parent === 'bar' ? 0 : 1) - (b.parent === 'bar' ? 0 : 1) || a.pos - b.pos).map((b): OwnerSite => ({ kind: 'bookmark', title: b.title, url: b.url!, at: b.at, ...(b.parent === 'bar' ? { bar: true } : {}) }))
+    const seen = new Set(own.map((o) => sameKey(o.url)))
+    return { ...home, bookmarks: [...own, ...home.bookmarks.filter((h) => !seen.has(sameKey(h.url)))] }
+  }, [mine, home])
+  const model = useMemo(() => tabModel(text, { stars, servers, commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home: homeAll, pages, files, computer, botId, coding, terminal: terminalOn, engine: settings.searchEngine }), [text, sites, homeAll, pages, files, servers, computer, botId, coding, terminalOn, settings.searchEngine, cmds.commands, stars])
   const { sections, all } = model
   const groups = useMemo(() => sections.flatMap((s) => s.rows.map(() => ({ group: s.id }))), [sections])
   useEffect(() => setIdx(0), [text])
@@ -139,6 +148,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const common = (r: BoxRow) => ({ id: `${listId}-${at(r)}`, role: 'option' as const, 'aria-selected': at(r) === idx, 'data-kind': r.kind, onMouseMove: () => setIdx(at(r)), onClick: (e: React.MouseEvent) => pick(r, modeOf(e)) })
   return (
     <div className="ntp" data-testid="newtab" onKeyDown={onKey}>
+      <BookmarksBar open={(url, how) => onPick({ do: 'web', url }, how === 'same' ? 'open' : how === 'tab' ? 'beside' : 'background')} />
       <div className="ntp-col">
         <AddressBar value={text + comp} onChange={type} inputRef={input} label="Search or type an address" placeholder={addressPlaceholder(settings.searchEngine)}
           onPasteGo={(t) => { const w = webTarget(t, settings.searchEngine); if (w) onPick({ do: 'web', url: w.url }, 'open') }}
