@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
@@ -56,7 +56,7 @@ const patchSchema = z
     modelOverrides: z.record(z.string().min(1).max(250), modelOverride),
     effort: z.enum(['low', 'medium', 'high']),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
-    theme: z.enum(THEME_IDS),
+    theme: z.enum(THEME_SETTINGS),
     fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
     density: z.enum(['compact', 'default', 'comfortable']),
     accent: z.enum(['default', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
@@ -333,8 +333,8 @@ export class SettingsStore {
     // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
     // webPages was removed (page maps are always on); an older client still sending it (or taskLocation, or voiceAckMs from the archived voice feature) is accepted and ignored.
     const { halted: _halted, webPages: _webPages, taskLocation: _tl, voiceAckMs: _va, ...rest } = (patch ?? {}) as Record<string, unknown>
-    // An older client (phone, older desktop) may still send a removed theme or 'system' in its whole-object PUT: coerce like the migration instead of 400ing the whole save. 'system' keeps the current theme.
-    if (typeof rest.theme === 'string' && REMOVED_THEMES.includes(rest.theme)) rest.theme = rest.theme === 'system' ? this.get().theme : migrateTheme(rest.theme, false)
+    // An older client (phone, older desktop) may still send a removed theme in its whole-object PUT: coerce like the migration instead of 400ing the whole save. 'system' is a live theme again (follow the OS).
+    if (typeof rest.theme === 'string' && rest.theme !== 'system' && REMOVED_THEMES.includes(rest.theme)) rest.theme = migrateTheme(rest.theme, false)
     const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const cur = this.get()
