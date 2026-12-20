@@ -23,6 +23,8 @@ import { CodeComposer } from './Composer'
 import { GoalLine } from './ComposerExtras'
 import { Pages } from './Pages'
 import { secondaryViews } from './index'
+import { Finder } from './Finder'
+import { requestOpenFile } from './openFile'
 import { codeKey, keyReaches, stepSession, type CodeKey } from './keys'
 import { approvalView, buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, reportedModels, runningAgents, todosOf } from './model'
 import { PlanCard } from './PlanCard'
@@ -160,6 +162,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [moving, setMoving] = useState(false)
   const mac = /Mac/.test(navigator.platform)
   const keyAct = useRef<(k: CodeKey) => void>(() => {})
+  const [finder, setFinder] = useState<'file' | 'text' | null>(null) // ⌘P Go to file, ⌘⇧F Search in files
   useEffect(() => on('stop-run', () => { // ⌘. stops the front coding tab's turn too (the Bot chat beside it takes the same event)
     if (stageGet().current === tab.id && !modalOpen()) keyAct.current('stop')
   }), [tab.id])
@@ -356,6 +359,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   escAct.current = () => { if (s.live && (s.state === 'running' || s.state === 'waiting') && !unresponsive) stopTurn() } // an unresponsive turn is the Force stop button's, not Esc's
   keyAct.current = (k) => {
     if (k === 'dock') setDock((o) => !o)
+    else if (k === 'findfile' || k === 'search') setFinder(k === 'findfile' ? 'file' : 'text')
     else if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
     else if (k === 'ask') root.current?.querySelector<HTMLElement>(ASK_CARD)?.focus() // the request's card itself (approval, plan, question), never a button inside it; focus only: answering is ⌘↵ on the card, so a stray key never approves
     else if (k === 'stop') { if (s.live && (s.state === 'running' || s.state === 'waiting')) (unresponsive ? end() : stopTurn()) }
@@ -370,6 +374,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const diffView = views.find((v) => v.id === 'diff') // a turn's Changes card opens it
   return (
     <div className="ct-frame">
+      {finder && <Finder id={id} mode={finder} onClose={() => setFinder(null)} onPick={(path, line) => { setFinder(null); requestOpenFile(id, path, line); const v = secondaryViews.find((x) => x.id === 'files'); if (v) openView(s, v.id, v.label) }} />}
     <div className="ct" ref={root} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
       <header className="ct-head">
         <div className="ct-row">

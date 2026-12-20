@@ -36,6 +36,8 @@ export const detailsApi = {
 export const viewApi = {
   scripts: (id: string) => req<Scripts>('GET', `${at(id)}/scripts`),
   files: (id: string, path: string, ignored: boolean) => req<Listing>('GET', `${at(id)}/files?path=${encodeURIComponent(path)}${ignored ? '&ignored=1' : ''}`),
+  find: async (id: string, q: string) => (await req<{ files: string[] }>('GET', `${at(id)}/find?q=${encodeURIComponent(q)}`)).files,
+  grep: (id: string, q: string, o: { matchCase: boolean; word: boolean; regex: boolean }) => req<{ hits: { path: string; line: number; text: string; ranges: [number, number][] }[]; files: number; truncated: boolean }>('GET', `${at(id)}/grep?q=${encodeURIComponent(q)}${o.matchCase ? '&case=1' : ''}${o.word ? '&word=1' : ''}${o.regex ? '&regex=1' : ''}`),
   file: (id: string, path: string) => req<Preview>('GET', `${at(id)}/file?path=${encodeURIComponent(path)}`),
   saveFile: (id: string, path: string, text: string, version: string) => req<{ path: string; size: number; version: string }>('PUT', `${at(id)}/file`, { path, text, version }),
   shells: (id: string) => req<ShellInfo[]>('GET', `${at(id)}/shells`),
