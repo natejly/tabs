@@ -228,6 +228,8 @@ export interface Settings {
   resizeImages: boolean
   /** Installed skills of the Bot show in the slash menu. */
   slashSkills: boolean
+  /** Skill names hidden from the `$` and `/` menus and from the agents (Claude Code, Codex and Bots). */
+  disabledSkills: string[]
   /** Opening a chat lands on your last message instead of the newest. */
   openAtLastMessage: boolean
   /** Composer send key: Enter; ⌘/Ctrl+Enter only once the text has a second line; or always ⌘/Ctrl+Enter. Shift+Enter is always a newline. */
@@ -562,6 +564,7 @@ export const DEFAULT_SETTINGS: Settings = {
   subagentClick: 'tab',
   resizeImages: true,
   slashSkills: true,
+  disabledSkills: [],
   openAtLastMessage: false,
   responseStreaming: 'full',
   largePasteAttach: true,

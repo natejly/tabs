@@ -357,7 +357,8 @@ export function assertSafe(o: Options, bypass = false): void {
   if (o.settings && typeof o.settings === 'object' && settingsGrantBypass(o.settings)) throw new Error('settings may not turn on bypassPermissions or auto mode')
 }
 /** Tabs's fixed deny list plus the owner's own (Settings), on both paths. */
-export const denyRules = (ctx: Ctx): string[] => [...DENY_RULES, ...(config(ctx).denyRules ?? [])]
+/** `disabledSkills` (Settings > Chat) also hides each skill from the agent: Claude Code's own `Skill(name)` deny rule. */
+export const denyRules = (ctx: Ctx): string[] => [...DENY_RULES, ...(config(ctx).denyRules ?? []), ...(ctx.settings.get().disabledSkills ?? []).map((n) => `Skill(${n})`)]
 /** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named. Claude Code uses the CLI login only. */
 /** `env -i` drops the TERM tmux sets, and the app has no locale when launched from Finder: without these the TUI renders plain, colorless and without box drawing. */
 export function ttyEnv(e: Record<string, string | undefined>): Record<string, string | undefined> {
