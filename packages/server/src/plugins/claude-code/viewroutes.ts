@@ -20,8 +20,9 @@ import { liveActions, runProjectAction, stopAction } from './projectactions.js'
 import { claudeUnder } from './procs.js'
 import { handTerminal, takeBackTerminal } from './termhand.js'
 import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
-import { listFiles } from './attach.js'
-import { searchContents } from './filesearch.js'
+import { allFiles } from './attach.js'
+import { MAX_INDEX } from './searchindex.js'
+import { rankMatches, searchContents } from './filesearch.js'
 import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, readRange, readRaw, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
 
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
@@ -109,7 +110,8 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
   app.get(`${base}/find`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const s = wt(c.req.param('id'))
-    return c.json({ files: await listFiles(s.cwd, (c.req.query('q') ?? '').slice(0, 200), 200).catch(() => []) })
+    const matches = await allFiles(s.cwd).then((a) => rankMatches(a.files.slice(0, MAX_INDEX), (c.req.query('q') ?? '').slice(0, 200), 200), () => [])
+    return c.json({ files: matches.map((m) => m.path), ranges: matches.map((m) => m.ranges) })
   })
   app.get(`${base}/grep`, async (c) => {
     const no = denyNonOwner(c); if (no) return no

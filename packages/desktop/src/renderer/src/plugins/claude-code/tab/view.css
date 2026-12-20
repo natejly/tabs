@@ -57,6 +57,7 @@
 .fd-where { flex: none; max-width: 40%; color: var(--text-2); }
 .fd-line { min-width: 0; white-space: pre; }
 .fd-line mark { background: transparent; color: var(--text); font-weight: 700; text-decoration: underline; }
+.fd-file mark { background: transparent; color: var(--text); font-weight: 700; text-decoration: underline; }
 .fd-none, .fd-foot { padding: var(--s-2); }
 
 /* File viewers: wrap, line hit, media, markdown, notebook (FileViews.tsx) */
