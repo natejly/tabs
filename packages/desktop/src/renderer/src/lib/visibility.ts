@@ -23,7 +23,7 @@ export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(typ
 /** Widget cards the owner answers or acknowledges; once `done` they leave the chat (the choice already reached the Bot). Informational cards (delivered files, results) are not here. */
 const SETTLES_WHEN_DONE = new Set([
   'core.choice', 'core.confirm', 'core.plan', 'core.questions', 'core.notice', 'core.connect',
-  'computer.newfiles', 'computer.handoff', 'claude-code.allow_repo', 'claude-code.questions', 'claude-code.import', 'google.draft', 'google.event',
+  'computer.newfiles', 'computer.handoff', 'claude-code.allow_repo', 'claude-code.questions', 'claude-code.import', 'claude-code.link-machine', 'google.draft', 'google.event',
 ])
 
 /**

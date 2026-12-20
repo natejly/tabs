@@ -53,3 +53,16 @@ test('merge with cleaned message pins the head and the call is allowed', () => {
   assert.ok(ghAllowed(actionCalls({ url, action: 'auto-merge' }, 'merge', 'cleaned', 'abc1234')[0]!))
   assert.deepEqual(actionCalls({ url, action: 'merge' }, 'squash', 'cleaned')[0], ['pr', 'merge', url, '--squash']) // no head, no custom message
 })
+
+import { azureRow, teaRow } from './hosts.js'
+test('azure and forgejo rows: mapped, other hosts and other repos dropped', () => {
+  const a = azureRow({ pullRequestId: 3, title: 'T', status: 'active', isDraft: true, createdBy: { uniqueName: 'Me@x.io', displayName: 'Me' }, repository: { name: 'r', webUrl: 'https://dev.azure.com/o/p/_git/r', project: { name: 'p' } }, reviewers: [{ uniqueName: 'b@x.io', vote: -10 }] })!
+  assert.deepEqual([a.row.url, a.row.repo, a.row.draft, a.row.decision, a.row.host, a.author], ['https://dev.azure.com/o/p/_git/r/pullrequest/3', 'p/r', true, 'changes requested', 'azure', 'me@x.io'])
+  assert.equal(azureRow({ pullRequestId: 3, repository: { webUrl: 'http://evil/x' } }), undefined)
+  const remote = { host: 'git.example.org', path: '/o/r' }
+  const f = teaRow({ index: '4', title: 'WIP: x', state: 'open', url: 'https://git.example.org/o/r/pulls/4', author: 'Ann' }, remote, 'open')!
+  assert.deepEqual([f.row.number, f.row.draft, f.row.repo, f.row.host, f.author], [4, true, 'o/r', 'forgejo', 'ann'])
+  assert.equal(teaRow({ index: '4', url: 'https://evil.example/o/r/pulls/4' }, remote, 'all'), undefined)
+  assert.equal(teaRow({ index: '4', url: 'https://git.example.org/other/r/pulls/4' }, remote, 'all'), undefined)
+  assert.equal(teaRow({ index: '4', state: 'closed', url: 'https://git.example.org/o/r/pulls/4' }, remote, 'open'), undefined)
+})
