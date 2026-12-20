@@ -9,7 +9,7 @@ export const APP_CHORDS: Record<string, string> = {
   layout: 'Mod+Shift+B', chatonly: 'Mod+Alt+1', splitlayout: 'Mod+Alt+2', fulllayout: 'Mod+Alt+3', split: 'Mod+Shift+\\', splitright: 'Mod+Alt+\\', splitdown: 'Mod+Alt+Shift+\\', prevpane: 'Mod+Alt+[', nextpane: 'Mod+Alt+]',
   history: 'Mod+Y', back: 'Mod+[', forward: 'Mod+]', prevtab: 'Mod+Shift+[', nexttab: 'Mod+Shift+]', ctrltab: 'Ctrl+Tab', ctrltabback: 'Ctrl+Shift+Tab', pgprev: 'Ctrl+PageUp', pgnext: 'Ctrl+PageDown', tabmoveprev: 'Ctrl+Shift+PageUp', tabmovenext: 'Ctrl+Shift+PageDown', prevbot: 'Mod+Alt+ArrowUp', nextbot: 'Mod+Alt+ArrowDown',
   bookmark: 'Mod+D', bookmarkall: 'Mod+Shift+D', bookmarks: 'Mod+Alt+B',
-  newwindow: 'Mod+Alt+N', privatewindow: 'Mod+Alt+Shift+N', pinthread: 'Mod+Alt+P', copypr: 'Mod+Alt+C', copyprnum: 'Mod+Alt+K', openeditor: 'Mod+Shift+O', wsmode: 'Mod+Shift+X', wtthread: 'Mod+Alt+N',
+  newwindow: 'Mod+Alt+N', privatewindow: 'Mod+Alt+Shift+N', popout: 'Mod+Alt+O', pinthread: 'Mod+Alt+P', copypr: 'Mod+Alt+C', copyprnum: 'Mod+Alt+K', openeditor: 'Mod+Shift+O', wsmode: 'Mod+Shift+X', wtthread: 'Mod+Alt+N',
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`agent:${n}`, `Mod+${n}`])),
   ...Object.fromEntries(Array.from({ length: SECTION_COUNT }, (_, i) => [`section:${i + 1}`, `Ctrl+${i + 1}`])),
 }

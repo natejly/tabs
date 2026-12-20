@@ -51,7 +51,7 @@ import { dictateShortcut, getDictation } from '../lib/dictation'
 import { useViewActive } from './KeepAlive'
 import { useGlass } from '../lib/glass'
 import { showToast } from '../lib/toast'
-import { getDraft, setDraft } from '../lib/composerDrafts'
+import { getDraft, setDraft, subscribeDrafts } from '../lib/composerDrafts'
 import { useComposerStash } from './ComposerStash'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -194,6 +194,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     if (draftOwner.current !== agentId) { draftOwner.current = agentId; setText(getDraft(agentId)); return }
     setDraft(agentId, text)
   }, [agentId, text])
+  // The same chat in another window (a pop-out) changed the draft: show it, unless this window is the one being typed in.
+  useEffect(() => subscribeDrafts(() => { const d = getDraft(agentId); if (!document.hasFocus()) setText((t) => (t === d ? t : d)) }), [agentId])
 
   const active = useRef(true)
   const viewActive = useViewActive()
