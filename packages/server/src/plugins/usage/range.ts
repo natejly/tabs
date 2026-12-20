@@ -1,6 +1,7 @@
 import { USAGE_FEATURES, resolveTimezone } from '@boathouse/protocol'
 import type { BillingSource, UsageFeature, UsageRange, UsageRangeBucket, UsageRangeResponse } from '@boathouse/protocol'
 import type { DB } from '../../db.js'
+import { priceOf } from '../../providers/models.js'
 import { dayOf, isPriced, payerOf } from '../../usage.js'
 
 /** Raw ledger `source` -> the feature the Usage page shows. The ONE place this mapping lives. */
@@ -36,18 +37,22 @@ export function rangeDays(range: UsageRange, today: string): { from: string; to:
   return { from: addDays(today, 1 - n), to: today, prevFrom: addDays(today, 1 - 2 * n), prevTo: addDays(today, -n) }
 }
 
-interface Row { bucket: string; agent_id: string; source: string; model: string; billing: BillingSource; n: number; usd: number; tokens: number }
+interface Row { bucket: string; agent_id: string; source: string; model: string; billing: BillingSource; n: number; usd: number; tokens: number; inp?: number; cr?: number; cw?: number }
 const isPlan = (billing: BillingSource) => billing === 'subscription'
 
 /** Pure fold of ledger rows into the report body (tested without a database). */
-export function foldRows(rows: Row[], keys: string[]): Pick<UsageRangeResponse, 'total' | 'calls' | 'buckets' | 'bots' | 'models' | 'features' | 'routes' | 'unpriced'> {
+export function foldRows(rows: Row[], keys: string[]): Pick<UsageRangeResponse, 'total' | 'calls' | 'cache' | 'buckets' | 'bots' | 'models' | 'features' | 'routes' | 'unpriced'> {
   const buckets = new Map<string, UsageRangeBucket>(keys.map((k) => [k, { key: k, usd: 0, byBot: {} }]))
   const bots = new Map<string, { id: string; usd: number; calls: number; models: Map<string, number> }>()
   const models = new Map<string, UsageRangeResponse['models'][number]>()
   const feats = new Map<UsageFeature, { key: UsageFeature; usd: number; calls: number }>()
   const routes = new Map<string, { route: string; usd: number; calls: number; included: boolean }>()
   let total = 0, calls = 0, unpriced = false
+  const cache = { input: 0, cacheRead: 0, cacheWrite: 0, hitRate: 0, savedUsd: 0 }
   for (const r of rows) {
+    cache.input += r.inp ?? 0; cache.cacheRead += r.cr ?? 0; cache.cacheWrite += r.cw ?? 0
+    const pr = r.cr ? priceOf(r.model) : undefined // a cache read bills at pr.cr x the input rate: the rest is saved
+    if (pr && !isPlan(r.billing)) cache.savedUsd += (r.cr! * (1 - pr.cr) * pr.in) / 1e6
     total += r.usd; calls += r.n
     if (!isPlan(r.billing) && r.billing !== 'local' && r.usd === 0 && r.tokens > 0 && !isPriced(r.model)) unpriced = true
     const b = buckets.get(r.bucket)
@@ -68,6 +73,7 @@ export function foldRows(rows: Row[], keys: string[]): Pick<UsageRangeResponse, 
   const bySpend = <T extends { usd: number; calls: number }>(a: T[]) => a.sort((x, y) => y.usd - x.usd || y.calls - x.calls)
   return {
     total, calls, unpriced,
+    cache: { ...cache, hitRate: cache.input + cache.cacheRead > 0 ? cache.cacheRead / (cache.input + cache.cacheRead) : 0 },
     buckets: [...buckets.values()],
     bots: bySpend([...bots.values()].map((b) => ({ id: b.id, usd: b.usd, calls: b.calls, topModel: [...b.models].sort((x, y) => y[1] - x[1])[0]?.[0] }))),
     models: bySpend([...models.values()]),
@@ -91,11 +97,11 @@ export function rangeReport(db: DB, o: { range: UsageRange; now: number; timezon
   let keys: string[]
   if (o.range === 'today') {
     keys = Array.from({ length: 24 }, (_, h) => `${today}T${String(h).padStart(2, '0')}`)
-    rows = (db.prepare('SELECT at, agent_id, source, model, billing, usd, input+output+cache_read+cache_write AS tokens FROM usage_calls WHERE day=?').all(today) as { at: number; agent_id: string; source: string; model: string; billing: BillingSource; usd: number; tokens: number }[])
-      .map((r) => ({ bucket: `${today}T${hourOf(r.at, tz)}`, agent_id: r.agent_id, source: r.source, model: r.model, billing: r.billing, n: 1, usd: r.usd, tokens: r.tokens }))
+    rows = (db.prepare('SELECT at, agent_id, source, model, billing, usd, input, cache_read, cache_write, input+output+cache_read+cache_write AS tokens FROM usage_calls WHERE day=?').all(today) as { at: number; agent_id: string; source: string; model: string; billing: BillingSource; usd: number; tokens: number; input: number; cache_read: number; cache_write: number }[])
+      .map((r) => ({ bucket: `${today}T${hourOf(r.at, tz)}`, agent_id: r.agent_id, source: r.source, model: r.model, billing: r.billing, n: 1, usd: r.usd, tokens: r.tokens, inp: r.input, cr: r.cache_read, cw: r.cache_write }))
   } else {
     keys = Array.from({ length: daysBetween(d.from, d.to) + 1 }, (_, i) => addDays(d.from, i))
-    rows = db.prepare(`SELECT day AS bucket, agent_id, source, model, billing, COUNT(*) AS n, SUM(usd) AS usd, SUM(input+output+cache_read+cache_write) AS tokens
+    rows = db.prepare(`SELECT day AS bucket, agent_id, source, model, billing, COUNT(*) AS n, SUM(usd) AS usd, SUM(input+output+cache_read+cache_write) AS tokens, SUM(input) AS inp, SUM(cache_read) AS cr, SUM(cache_write) AS cw
       FROM usage_calls WHERE day>=? AND day<=? GROUP BY day, agent_id, source, model, billing`).all(d.from, d.to) as Row[]
   }
   return { range: o.range, ...d, prevTotal: prev.usd, prevCalls: prev.n, ...foldRows(rows, keys) }
