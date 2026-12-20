@@ -75,7 +75,8 @@ interface Webview extends HTMLElement {
   loadURL(url: string): Promise<void>
   executeJavaScript(code: string): Promise<unknown>
   findInPage(text: string, o?: { forward?: boolean; findNext?: true }): number
-  stopFindInPage(a: 'clearSelection'): void
+  stopFindInPage(a: 'clearSelection' | 'keepSelection'): void
+  isAudioMuted(): boolean; setAudioMuted(muted: boolean): void
   focus(): void
 }
 

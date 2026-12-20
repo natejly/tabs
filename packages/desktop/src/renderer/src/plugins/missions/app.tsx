@@ -1,6 +1,7 @@
 import type { AppRow, MissionView } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
+import { useStreamActive } from '../../components/KeepAlive'
 import { useEvents } from '../../useEvents'
 import { ErrorBanner, Sec } from '../../pages/common'
 import { Button } from '../../ui'
@@ -60,7 +61,7 @@ export function MissionsView({ plugin }: { plugin: AppRow }) {
   const [err, setErr] = useState<unknown>(null)
   const load = useCallback(() => { api.missions().then((r) => { setRows(r); setErr(null) }).catch(setErr) }, [])
   useEffect(load, [load])
-  useEvents({ onOpen: load, onMessage: (e) => { if (e.channel === 'missions') setRows((p) => p && (p.some((x) => x.id === e.data.id) ? p.map((x) => (x.id === e.data.id ? e.data : x)) : [e.data, ...p])) } }, [])
+  useEvents({ enabled: useStreamActive(), onOpen: load, onMessage: (e) => { if (e.channel === 'missions') setRows((p) => p && (p.some((x) => x.id === e.data.id) ? p.map((x) => (x.id === e.data.id ? e.data : x)) : [e.data, ...p])) } }, [])
   const run = (p: Promise<unknown>) => { p.then(() => setErr(null)).catch(setErr).finally(load) }
   if (!plugin.enabledGlobally) return null
   return (

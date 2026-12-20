@@ -38,7 +38,7 @@ test('traffic lights sit left at a 14px inset and centred on the top rail; the d
   assert.match(side, /import \{ RAIL_MIN \} from '\.\.\/\.\.\/\.\.\/main\/frame'/)
   assert.doesNotMatch(side, /const RAIL_MIN =/)
   assert.doesNotMatch(side, /usePane|Splitter|railWidth\)/, 'the sidebar is a fixed-width rail: no resize pane')
-  assert.match(side, /style=\{\{ width: RAIL_MIN \}\}/)
+  assert.match(side, /style=\{glass \? undefined : \{ width: RAIL_MIN \}\}/) // glass themes size the rail from the stylesheet
   assert.match(read('../main/window.ts'), /\.\.\.darwinFrame\(process\.platform\)/)
 
 })
