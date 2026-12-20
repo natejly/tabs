@@ -1,5 +1,6 @@
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
+import { peel, WRAPPERS } from '../../destructive.js'
 import { real } from '../claude-code/realpath.js'
 import { under } from '../claude-code/secretpaths.js'
 import { botRoot, homeOf, ownerSecret } from './home.js'
@@ -29,7 +30,7 @@ const MAIL = /^(sendmail|mail|mailx|msmtp|mutt|swaks|osascript|imsg|ssmtp|postfi
 const MONEY = /^(stripe|aws|gcloud|az|doctl|flyctl|fly|heroku|vercel|netlify|terraform|pulumi|kubectl|eksctl|railway|wrangler|ibmcloud)$/
 const DESTRUCTIVE = /^(rm|rmdir|mv|dd|truncate|shred|chmod|chown|chgrp|ln|unlink|cp|install|rsync)$/
 const NEVER = /^(sudo|su|doas|pkexec|crontab|at|batch|systemctl|launchctl|service|docker|podman|nsenter|chroot|mount|umount|kill|pkill|killall|setsid|nohup-root|passwd|useradd|visudo|iptables|ufw|tmux|screen|reboot|shutdown|halt)$/
-const WRAPPERS = /^(env|nohup|time|timeout|nice|ionice|command|exec|xargs|stdbuf|watch|busybox)$/
+const shq = (t: string): string => `'${t.replace(/'/g, `'\\''`)}'`
 
 /** Split a command line on its separators so each simple command is judged alone. Quoting is respected well enough to keep `;` inside a quoted string whole. */
 export function segments(cmd: string): string[][] {
@@ -70,18 +71,20 @@ export function classify(i: PolicyInput): Verdict {
   for (const seg of segments(command)) {
     const toks = [...seg]
     while (toks.length && /^[A-Za-z_]\w*=/.test(toks[0]!)) toks.shift()
-    const head = toks[0] ? word(toks[0]) : ''
+    const head = toks[0] ? word(toks[0]).toLowerCase() : ''
     if (!head) continue
     const args = toks.slice(1)
     if (NEVER.test(head)) { set({ v: 'deny', why: `"${head}" is not available on your computer. To run something on a schedule, use a watch; to stop a process, use computer_stop.` }); continue }
-    if (WRAPPERS.test(head)) { // judge what the wrapper runs, as one more command
-      const inner = args.filter((a) => !a.startsWith('-') && !/^\d+[smhd]?$/.test(a)).join(' ')
-      if (inner) set(classify({ ...i, command: inner }))
+    if (Object.hasOwn(WRAPPERS, head)) { // judge the real command the wrapper runs (its own flags and values removed, the command's kept whole), as one more command
+      const p = peel(toks, new Set([head])) // one wrapper at a time: what is left is judged again, so `env sudo ls` still meets the sudo rule
+      if (p.unsure) { set(i.autonomy === 'report' ? { v: 'deny', why: `Cannot tell what "${head}" runs (${p.unsure}); not allowed while you only report.` } : { v: 'queue', kind: 'untrusted_code', why: `Cannot tell what "${head}" runs (${p.unsure})` }); continue }
+      if (p.rest.length && !p.noExec) set(classify({ ...i, command: p.rest.map(shq).join(' ') }))
       continue
     }
     if (/^(sh|bash|zsh|dash|ksh|fish)$/.test(head) && args.includes('-c')) { set({ v: 'queue', kind: 'untrusted_code', why: 'Runs a nested shell command' }); continue }
     // Paths: the Bot's own folder is home; anything else is the owner's or another Bot's.
-    for (const a of args.concat(head.includes('/') ? [toks[0]!] : [])) {
+    // a redirect target in any spelling (`>/abs`, `2>~/x`, `&>>/abs`, `a>/abs`, `</abs`) is a path too: every piece after a `<` or `>` is checked, and so is the program word itself
+    for (const a of [toks[0]!, ...args].flatMap((t) => (/[<>]/.test(t) ? [t, ...t.split(/[<>]+/).slice(1)] : [t]))) {
       const m = /^(?:--?[\w-]+=)?(.+)$/.exec(a)
       const p = m?.[1] ?? a
       if (!PATHISH.test(p) || /^[a-z]+:\/\//i.test(p)) continue

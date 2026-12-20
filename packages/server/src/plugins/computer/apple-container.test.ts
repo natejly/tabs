@@ -39,7 +39,7 @@ test('apple prepare: same image and volumes, drops flags the CLI does not have, 
   assert.deepEqual(spec.args.slice(-2), ['sleep', 'infinity'])
   assert.ok(joined.includes('-v boathouse-box-a1:/home/box'))
   assert.ok(joined.includes('-v boathouse-box-a1-chrome:/home/chrome'))
-  assert.ok(joined.includes('--cap-drop NET_RAW') && joined.includes('--label boathouse.clone=1'))
+  assert.ok(joined.includes('--cap-drop ALL') && joined.includes('--cap-add CHOWN') && joined.includes('--label boathouse.clone=1'))
   assert.ok(!joined.includes('--security-opt') && !joined.includes('--pids-limit'))
   assert.ok(joined.includes('--init'))
   assert.ok(joined.includes('--memory 2G') && joined.includes('--shm-size 512M'))

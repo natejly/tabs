@@ -2,7 +2,7 @@ import { MIN_ROUTINE_INTERVAL_MIN, type DangerId, type Persistence } from '@boat
 import type { DB } from './db.js'
 import { kvGet, kvSet } from './db.js'
 import type { Ctx } from './ctx.js'
-import { apiMergeWrite, azInvokeWrite, gitForceOrReset, graphqlFromFile, parse, stripInertHeredocs, unwrap, wordsAfter } from './destructive.js'
+import { apiMergeWrite, azInvokeWrite, gitForceOrReset, graphqlFromFile, parse, SHELL_NAMES, stripInertHeredocs, unwrap, wordsAfter } from './destructive.js'
 
 export const GAP_MS = 30 * 60 * 1000
 export const CHECKIN_MS = 20 * 60 * 1000
@@ -215,7 +215,7 @@ const anyCmd = (cmd: string, hit: (name: string, a: string[]) => boolean): boole
   const u = unwrap(argv)
   if (!u) return false
   const name = u.name.toLowerCase()
-  if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) { const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)); return i >= 0 && i + 1 < u.args.length && anyCmd(u.args[i + 1], hit) }
+  if (SHELL_NAMES.includes(name)) { const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)); return i >= 0 && i + 1 < u.args.length && anyCmd(u.args[i + 1], hit) }
   return name === 'eval' ? anyCmd(u.args.join(' '), hit) : hit(name, u.args)
 })
 /** Is this command a merge on any forge (for the card heading, which says merge rather than force-push). */
@@ -228,10 +228,11 @@ export function forceOrReset(cmd: string): boolean {
   return parse(cmd).some((argv) => {
     const u = unwrap(argv)
     if (!u) return false
+    if (u.unsure) return true // fails closed: operands that cannot be read are a floor hit
     const name = u.name.toLowerCase()
     if (name === 'git') return gitForceOrReset(u.args)
     if (mergeArgs(name, u.args) || repoDelete(name, u.args)) return true // merge is the owner's on every forge, in every form
-    if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) {
+    if (SHELL_NAMES.includes(name)) {
       const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
       return i >= 0 && i + 1 < u.args.length && forceOrReset(u.args[i + 1])
     }
