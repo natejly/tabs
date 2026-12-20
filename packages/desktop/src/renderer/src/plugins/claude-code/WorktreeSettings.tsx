@@ -14,7 +14,11 @@ const MODES = [
   { value: 'folder', label: 'One folder for every repo' },
   { value: 'perRepo', label: 'A folder per repo' },
 ]
-const WORKTREE_KEYS = ['branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull'] as const
+const STYLES = [
+  { value: 'repo', label: "Follow the repository's recent commits (default)" },
+  { value: 'conventional', label: 'Conventional Commits' },
+]
+const WORKTREE_KEYS = ['branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'commitStyle', 'commitNotes'] as const
 
 /** Carry the latest worktree settings into a whole-config save made from an older draft (ReposSettings), so it cannot undo them. */
 export function keepWorktree(draft: CodeConfig, cur: CodeConfig): CodeConfig {
@@ -30,7 +34,9 @@ export function WorktreeSettings() {
   const { machines } = useCodeMachines()
   const folder = useFolderPicker(machines.find((m) => m.server)) // worktrees are made by the server, on its own computer
   const [prefix, setPrefix] = useState('')
+  const [notes, setNotes] = useState('')
   const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { if (config) setNotes(config.commitNotes ?? '') }, [config?.commitNotes]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (config) setPrefix(config.branchPrefix ?? '') }, [config?.branchPrefix]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!config) return null
   const save = async (edit: (c: CodeConfig) => CodeConfig) => {
@@ -68,6 +74,12 @@ export function WorktreeSettings() {
       </SettingRow>
       <SettingRow setting="coding.auto-pull" label="Keep checkouts up to date" desc="Fast-forward a session's branch to origin when it is behind, but only when the checkout is clean, idle and has no commits of its own. Off by default.">
         <Switch checked={config.autoPull === true} label="Keep checkouts up to date" onChange={(v) => void save((c) => ({ ...c, autoPull: v }))} />
+      </SettingRow>
+      <SettingRow setting="coding.commit-style" label="Commit and PR wording" desc="How the Commit dialog words the commit message and the pull request title and description it writes.">
+        <div className="stack gap-2">
+          <Select label="Commit and PR wording" value={config.commitStyle ?? 'repo'} options={STYLES} onChange={(v) => void save((c) => ({ ...c, commitStyle: v as CodeConfig['commitStyle'] }))} />
+          <textarea className="textarea" rows={2} maxLength={500} aria-label="Extra writing instructions" placeholder="Extra instructions (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => { const v = notes.trim(); if (v !== (config.commitNotes ?? '')) void save((c) => { const { commitNotes: _n, ...rest } = c; return v ? { ...rest, commitNotes: v } : rest }) }} />
+        </div>
       </SettingRow>
       <GlobalSetup />
       {err && <Banner kind="error">{err}</Banner>}

@@ -66,6 +66,7 @@ const Config = z.object({
   codexGlobalSetup: z.boolean().optional(), // owner-only with the rest of this route: loads the owner's own Codex plugins, apps and MCP servers into Codex sessions
   branchPrefix: z.string().max(40).optional().superRefine(async (p, x) => { const m = await checkPrefix(p ?? ''); if (m) x.addIssue({ code: 'custom', message: m }) }),
   worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(), autoPull: z.boolean().optional(),
+  commitStyle: z.enum(['repo', 'conventional']).optional(), commitNotes: z.string().max(500).optional(),
   permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean(), /* E16: accepted for old clients, ignored */ agentDecides: z.boolean().optional() }).optional(),
 })
 
