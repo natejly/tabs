@@ -19,6 +19,7 @@ import { sendContent, sendMode, sendNote } from '../lib/sendTab'
 import { withMotion } from '../lib/motion'
 import { clipTabHits } from '../lib/stripHit'
 import { flipDeltas, holdWidths, playFlip, releaseWidths, tabLefts } from '../lib/stripMotion'
+import { cardDelay } from '../lib/hoverCard'
 import { tabTip, tabTitle, useTabMeta } from '../lib/tabKinds'
 import { tabBadge } from '../lib/library'
 import { isHanded, newWebTab, openWebTab, webUrlOf } from '../lib/webTab'
@@ -60,6 +61,19 @@ export const BS_MIME = 'application/x-boathouse-tab'
 /** The icon of a panel tab. */
 export const PANE_ICON: Record<string, IconName> = { Details: 'info', Computer: 'computer', Library: 'library', Context: 'brain', Meetings: 'calendar' }
 
+/** The hover card's body (mounted only while the card is open): title, domain, notes, and for a live page its memory and a preview picture, fetched on open. */
+function TabCard({ guest, title, sub, notes }: { guest?: () => number | null; title: string; sub: string; notes: string[] }) {
+  const [info, setInfo] = useState<{ memoryMb?: number; preview?: string }>({})
+  useEffect(() => {
+    const g = guest?.()
+    if (g == null) return
+    let live = true
+    void window.desktop.web?.hoverInfo(g).then((i) => { if (live) setInfo(i) }).catch(() => {})
+    return () => { live = false }
+  }, [guest])
+  return <>{info.preview && <img className="ui-card-img" src={info.preview} alt="" />}<div className="ui-card-title">{title}</div>{sub && <div className="ui-card-sub">{sub}</div>}{[...notes, info.memoryMb ? `Memory ${info.memoryMb} MB` : ''].filter(Boolean).map((t) => <div key={t} className="ui-card-sub">{t}</div>)}</>
+}
+
 /** A tab's glyph (the strip's chip and the pane picker's card): a Bot's page wears the Bot's face, a file its type badge, a page its favicon. */
 export function TabGlyph({ item, bot, size = 16 }: { item: StageItem; bot?: Agent; size?: number }) {
   const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
@@ -97,7 +111,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   const owner = bot && item.kind === 'web' ? `Driven by ${bot.name}, in ${bot.name}'s browser` : ownerLine(item, bot?.name)
   const host = (() => { try { return new URL(url ?? '').host } catch { return '' } })()
   const liveNote = lv.crashed ? 'Page crashed' : lv.loading ? 'Loading' : lv.muted ? 'Muted' : lv.audible ? 'Playing audio' : ''
-  const card = <><div className="ui-card-title">{title}</div>{(host || tabTip(item)) && <div className="ui-card-sub">{host || tabTip(item)}</div>}{[liveNote, owner].filter(Boolean).map((t) => <div key={t} className="ui-card-sub">{t}</div>)}</>
+  const card = <TabCard guest={lv.guest} title={title} sub={host || tabTip(item)} notes={[liveNote, owner]} />
   const label = grouped && item.kind === 'codeview' ? title.split(' \u00b7 ')[0]! : title
   const labelEl = useRef<HTMLSpanElement>(null)
   const [fade, setFade] = useState(false) // the label's text does not fit: its tail fades (Chrome's FADE_TAIL); a name that fits is whole
@@ -120,7 +134,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMark(null) }} onDragEnd={() => setMark(null)}
       onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME), after = mark === 'after'; setMark(null); if (from) { e.preventDefault(); onDropTab(from, item.id, after) } }}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose(true) } }}>
-      <Tooltip card side="bottom" label={card}><button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onMouseDown={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !on) stageDispatch({ t: 'focus', id: item.id }) }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
+      <Tooltip card side="bottom" delay={(el) => cardDelay((el.closest('.bs-tab') ?? el).getBoundingClientRect().width)} label={card}><button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onMouseDown={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !on) stageDispatch({ t: 'focus', id: item.id }) }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
         <span className="bs-ico">{lv.crashed ? <span className="bs-sad" role="img" aria-label="Page crashed"><Icon name="warn" size={14} /></span> : lv.loading ? <span className="bs-spin" role="img" aria-label="Loading" /> : <TabGlyph item={item} bot={bot} size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span ref={labelEl} className="bs-title" data-fade={fade || undefined} data-preview={item.preview || undefined}>{label}</span>
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
