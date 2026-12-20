@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { getLocale, msg, pseudo, registerCatalog, resolveLocale, setLocale, t, tn, type Entry } from '../shared/i18n'
+import { getCatalog, getLocale, loadLocale, msg, pseudo, registerCatalog, resolveLocale, setLocale, t, tn, type Entry } from '../shared/i18n'
 
 test('resolveLocale: system picks the first language with a catalog, never the pseudo-locale', () => {
-  assert.equal(resolveLocale('system', ['fr-FR', 'en-GB']), 'en')
+  assert.equal(resolveLocale('system', ['it-IT', 'en-GB']), 'en')
   assert.equal(resolveLocale(undefined, ['en-XA']), 'en')
   assert.equal(resolveLocale('en-XA', []), 'en-XA')
   assert.equal(resolveLocale('xx', ['en']), 'en')
+  assert.equal(resolveLocale('system', ['de-AT']), 'de')
+  assert.equal(resolveLocale('system', ['ja-JP']), 'ja')
+  // regional and script aliases: any Portuguese is pt-BR, only simplified Chinese is zh-Hans
+  for (const tag of ['pt', 'pt-PT', 'pt-BR']) assert.equal(resolveLocale('system', [tag]), 'pt-BR')
+  for (const tag of ['zh', 'zh-CN', 'zh-SG', 'zh-Hans', 'zh-Hans-CN']) assert.equal(resolveLocale('system', [tag]), 'zh-Hans')
+  for (const tag of ['zh-TW', 'zh-HK', 'zh-Hant', 'zh-Hant-TW']) assert.equal(resolveLocale('system', [tag, 'en']), 'en')
+  assert.equal(resolveLocale('zh-Hans', []), 'zh-Hans')
 })
 
 test('t and tn: English is the key, vars fill, plurals follow the locale', () => {
@@ -34,6 +41,7 @@ test('pseudo-locale keeps placeholders and lengthens text', () => {
 
 test('Spanish: system language picks es, plural forms and dates and numbers follow it', async () => {
   const { fmtDate, fmtList, fmtNumber, localeTag } = await import('../shared/i18n')
+  await loadLocale('es')
   assert.equal(resolveLocale('system', ['es-MX', 'en-US']), 'es')
   setLocale('es')
   assert.equal(t('Cancel'), 'Cancelar')
@@ -51,23 +59,43 @@ test('Spanish: system language picks es, plural forms and dates and numbers foll
   assert.equal(t('Cancel'), 'Cancel')
 })
 
-test('every shipped locale has every key of en.json, with matching placeholders, tags and plural forms', async () => {
+test('a key a locale lacks shows English, a plural falls back to the English forms; catalogs load on demand', async () => {
+  assert.equal(getCatalog('de'), undefined) // not loaded until chosen
+  await loadLocale('de')
+  assert.ok(getCatalog('de'))
+  registerCatalog('de', { 'Save': 'Speichern' })
+  setLocale('de')
+  try {
+    assert.equal(t('Save'), 'Speichern')
+    assert.equal(t('Cancel {x}', { x: 1 }), 'Cancel 1')
+    assert.equal(tn(1, '{n} file', '{n} files'), '1 file')
+    assert.equal(tn(3, '{n} file', '{n} files'), '3 files')
+  } finally { setLocale('en') }
+  await loadLocale('en') // no loader: a no-op
+})
+
+test('every key a shipped locale has keeps the English placeholders, tags and the plural forms the language needs', async () => {
   const { readFileSync } = await import('node:fs')
-  const { LOCALES, getCatalog } = await import('../shared/i18n')
+  const { LOCALES } = await import('../shared/i18n')
   const en = JSON.parse(readFileSync((await import('node:path')).join(process.cwd(), 'i18n/en.json'), 'utf8')) as Record<string, string | { one: string; other: string }>
   const ph = (s: string) => [...new Set(s.match(/\{[A-Za-z0-9_]+\}|<\/?[a-z][a-z0-9]*>/g) ?? [])].sort().join(',')
   const shipped = LOCALES.filter((l) => l.id !== 'en' && !l.pseudo)
-  assert.ok(shipped.length >= 1)
+  assert.ok(shipped.length >= 10)
   for (const { id } of shipped) {
+    await loadLocale(id)
     const cat = getCatalog(id)
     assert.ok(cat, `${id}: no catalog registered`)
-    for (const k of Object.keys(cat)) assert.ok(k in en, `${id}: not in en.json: ${k}`)
-    for (const [k, src] of Object.entries(en)) {
-      const v: Entry | undefined = cat[k]
-      assert.ok(v !== undefined, `${id}: missing ${k}`)
+    const cats = new Intl.PluralRules(id).resolvedOptions().pluralCategories
+    // A key the catalog lacks is allowed (it shows English; scripts/i18n.mjs release-check requires them all before a release). A key it has must be right.
+    for (const [k, v] of Object.entries(cat) as [string, Entry][]) {
+      const src = en[k]
+      assert.ok(src !== undefined, `${id}: not in en.json: ${k}`)
       const forms: string[] = typeof v === 'string' ? [v] : (Object.values(v) as string[])
       assert.ok(forms.length > 0 && forms.every((f) => f.length > 0), `${id}: empty translation for ${k}`)
-      if (typeof src !== 'string') assert.ok(typeof v !== 'string' && v.other, `${id}: plural message needs forms: ${k}`)
+      if (typeof src !== 'string') {
+        assert.ok(typeof v !== 'string', `${id}: plural message needs forms: ${k}`)
+        for (const c of cats) assert.ok(v[c as Intl.LDMLPluralRule], `${id}: plural form "${c}" missing in "${k}"`)
+      }
       const allowed = typeof src === 'string' ? [ph(src)] : [ph(src.one), ph(src.other)]
       for (const f of forms) assert.ok(allowed.includes(ph(f)), `${id}: placeholders or tags differ in "${k}" => "${f}"`)
     }

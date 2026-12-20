@@ -2,6 +2,7 @@
 // Interface-language tooling (docs/i18n.md).
 //   node scripts/i18n.mjs check              fail on new hard-coded text (the ratchet) or a stale source catalog
 //   node scripts/i18n.mjs extract            rewrite packages/desktop/i18n/en.json (every t()/tn()/msg() message)
+//   node scripts/i18n.mjs release-check     fail when any shipped locale lacks a key of en.json (the top-up before a release; between releases a gap shows English)
 //   node scripts/i18n.mjs baseline           record today's counts as the new ceiling (only ever lower it)
 //   node scripts/i18n.mjs codemod <files..>  wrap hard-coded text in t() (then run extract and baseline)
 import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
@@ -57,6 +58,18 @@ if (cmd === 'check') {
   if (bad.length) { console.error(bad.join('\n')); process.exit(1) }
   const left = Object.values(now).reduce((a, b) => a + b, 0)
   console.log(`i18n ok: ${Object.keys(catalog()).length} messages, ${left} hard-coded strings left (ceiling ${Object.values(base).reduce((a, b) => a + b, 0)})`)
+} else if (cmd === 'release-check') {
+  const en = readJson(CATALOG, {}), dir = join(desk, 'src/shared/locales'), bad = []
+  const ph = (x) => [...new Set(x.match(/\{[A-Za-z0-9_]+\}|<\/?[a-z][a-z0-9]*>/g) ?? [])].sort().join(',')
+  for (const f of readdirSync(dir).filter((n) => n.endsWith('.json')).sort()) {
+    const id = f.slice(0, -5), cat = readJson(join(dir, f), {}), cats = new Intl.PluralRules(id).resolvedOptions().pluralCategories
+    const missing = Object.keys(en).filter((k) => !(k in cat))
+    for (const k of Object.keys(en)) if (k in cat && typeof en[k] !== 'string' && (typeof cat[k] !== 'object' || cats.some((c) => !cat[k][c]))) bad.push(`${id}: plural forms (${cats.join(', ')}) incomplete: ${k}`)
+    if (missing.length) bad.push(`${id}: ${missing.length} of ${Object.keys(en).length} keys missing, for example ${JSON.stringify(missing[0])}`)
+    console.log(`${id}: ${Object.keys(en).length - missing.length}/${Object.keys(en).length}`)
+  }
+  if (bad.length) { console.error(bad.join('\n') + '\nTranslate the missing keys into every shipped locale before releasing.'); process.exit(1) }
+  console.log('i18n release-check ok')
 } else if (cmd === 'extract') {
   write(CATALOG, catalog()); console.log(`wrote ${rel(CATALOG)}: ${Object.keys(catalog()).length} messages`)
 } else if (cmd === 'baseline') {
@@ -72,4 +85,4 @@ if (cmd === 'check') {
     if (count) { writeFileSync(f, text); total += count; console.log(`${a}: ${count}`) }
   }
   console.log(`${total} edits`)
-} else { console.error('usage: i18n.mjs check | extract | baseline | codemod <files>'); process.exit(2) }
+} else { console.error('usage: i18n.mjs check | release-check | extract | baseline | codemod <files>'); process.exit(2) }
