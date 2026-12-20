@@ -281,7 +281,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const item = (label: string, click: () => void, accelerator?: string) => () => new MenuItem({ label, click, ...(accelerator ? { accelerator, registerAccelerator: false } : {}) })
     const sep = () => new MenuItem({ type: 'separator' })
     if (menu) {
-      appendToMenu(menu.items, 'fileMenu', sep, item('Open Location…', web('open-location')), item('Print…', web('print'), 'CmdOrCtrl+P'))
+      appendToMenu(menu.items, 'fileMenu', sep, item('New Window', () => navigate('browser:window'), 'CmdOrCtrl+Alt+N'), item('New Private Window', () => navigate('browser:private-window'), 'CmdOrCtrl+Alt+Shift+N'), sep, item('Open Location…', web('open-location')), item('Print…', web('print'), 'CmdOrCtrl+P'))
       appendToMenu(menu.items, 'viewMenu', sep, item('Stop', web('stop')), item('Hard Reload', web('hard-reload'), 'CmdOrCtrl+Shift+R'),
         () => new MenuItem({ label: 'Developer', submenu: [
           { label: 'View Source', accelerator: 'CmdOrCtrl+Alt+U', registerAccelerator: false, click: web('source') },
