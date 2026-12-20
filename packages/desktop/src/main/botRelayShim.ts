@@ -1,6 +1,8 @@
 // Pure half of the Bot-tab relay (main/botRelay.ts wires it to Electron): CDP as the server's boathouse-browser tool speaks it, mapped onto
 // webContents.debugger of Boathouse tabs. Electron-free: tests load it with fakes. Only main ever touches webContents.debugger.
 import fs from 'node:fs'
+import { botAuth } from './botAuth'
+import { authStatus } from '../shared/pageDialogs'
 import path from 'node:path'
 import { BOT_SAFE_ID, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, parsePreviewUrl, previewKey, RELAY_METHODS, registrableDomain, urlPort, type RelayRequest } from '@boathouse/protocol'
 import { isPreviewNav } from '../shared/previewUrl'
@@ -418,7 +420,8 @@ export class BotShim {
         const t = this.own(agentId, p.targetId)
         const d = t.owner ? undefined : this.pages.get(t.wc)?.dialog
         const ch = t.owner ? undefined : this.pages.get(t.wc)?.chooser
-        return { loading: !!t.wc.isLoading?.(), ...(d ? { dialog: d } : {}), ...(ch ? { chooser: ch } : {}) }
+        const au = t.owner ? undefined : botAuth.get(t.wc.id)
+        return { loading: !!t.wc.isLoading?.(), ...(d ? { dialog: d } : {}), ...(ch ? { chooser: ch } : {}), ...(au ? { auth: authStatus(au) } : {}) }
       }
       case 'Boathouse.downloads': return { items: this.host.downloadsOf?.(agentId) ?? [] }
       case 'Boathouse.notes': { const popups = (this.popups.get(agentId) ?? []).filter((id) => this.visible(agentId, id)); this.popups.delete(agentId); return { notes: this.host.notesOf?.(agentId) ?? [], popups } }

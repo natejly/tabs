@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { botOfPartition, type SitePermKind } from '@boathouse/protocol'
 import type { IpcHandle } from './ipc'
+import { isBotSession, isWebSession } from './web'
 import { getSitePermissions, setSitePermissions } from './local-settings'
 import { partitionOfProfile } from '../shared/webProfiles'
 import { serverToken, serverUrl } from './server'
@@ -120,6 +121,13 @@ export function registerSitePermsIpc(handle: IpcHandle): void {
   handle('web:sitePermissions:set', (origin, kind, value) => setSitePermissions(setSitePerm(getSitePermissions(), String(origin), String(kind), String(value))))
   handle('web:clearSiteData', async (origin, profile) => { const u = new URL(String(origin)); if (u.protocol === 'http:' || u.protocol === 'https:') await session.fromPartition(partitionOfProfile(typeof profile === 'string' ? profile : undefined)).clearStorageData({ origin: u.origin }) })
   handle('web:clearCache', async (profile) => { await session.fromPartition(partitionOfProfile(typeof profile === 'string' ? profile : undefined)).clearCache() })
+  handle('web:passkeyStatus', async () => {
+    // The page's own answer: WebAuthn needs a secure context, so ask an open owner https tab (never a Bot's). Nothing is created or sent.
+    const wc = allWebContents.getAllWebContents().find((w) => w.getType() === 'webview' && !w.isDestroyed() && isWebSession(w.session) && !isBotSession(w.session) && w.getURL().startsWith('https://'))
+    if (!wc) return 'no-tab'
+    const probe = wc.executeJavaScript(`typeof PublicKeyCredential==='undefined'?'unsupported':PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(v=>v?'available':'unavailable',()=>'unavailable')`)
+    return await Promise.race([probe, new Promise((r) => setTimeout(() => r('unavailable'), 3000))]).catch(() => 'unavailable')
+  })
   handle('web:sitePermissions:forget', (origin) => setSitePermissions(forgetSite(getSitePermissions(), String(origin))))
 }
 
