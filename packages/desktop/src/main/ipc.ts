@@ -2,7 +2,8 @@ import { execFile } from 'node:child_process'
 import { app, dialog, nativeImage, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, setBackendRoutes, setBackendPinned, getDevMode, setDevMode, getRemoteOnly, setRemoteOnly, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
-import { openInEditor } from './openInEditor'
+import { installedEditors, openInEditor, remoteEditorUrl } from './openInEditor'
+import { copyToDownloads, readTextFileCapped } from './fileOps'
 import { officeExternal } from './officeExternal'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
 import { startLoopback } from './loopback'
@@ -295,8 +296,31 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:openOfficeCopy', (name, data) => office.open(name, data))
   handle('desktop:readOfficeCopy', (id) => office.read(id))
   handle('desktop:closeOfficeCopy', (id) => office.close(id))
-  handle('desktop:openInEditor', (file, editor, pos) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f), openApp: (a, f) => new Promise((ok) => execFile('/usr/bin/open', ['-a', a, f], (err) => ok(!err))), roots: [homedir(), tmpdir()] }, editor, pos))
+  handle('desktop:openInEditor', (file, editor, pos) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f), openApp: (a, f) => new Promise((ok) => execFile('/usr/bin/open', ['-a', a, f], (err) => ok(!err))), appDirs: [ '/Applications', path.join(homedir(), 'Applications'), path.join(homedir(), 'Applications/JetBrains Toolbox') ], run: (bin, args) => new Promise((ok) => execFile(bin, args, (err) => ok(!err))), roots: [homedir(), tmpdir()] }, editor, pos))
+  handle('desktop:openRemoteEditor', async (editor, host, file, pos) => {
+    const u = typeof editor === 'string' && typeof host === 'string' && typeof file === 'string' ? remoteEditorUrl(editor, host, file, pos) : null
+    if (!u) return false
+    try { await shell.openExternal(u); return true } catch { return false }
+  })
+  handle('desktop:installedEditors', () => installedEditors(existsSync, homedir()))
+  handle('desktop:downloadFile', (file) => copyToDownloads(file, { roots: [homedir(), tmpdir()], downloads: app.getPath('downloads') }))
+  handle('desktop:readTextFile', (file) => readTextFileCapped(file, { roots: [homedir(), tmpdir()] }))
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
+  // Native drag out of a Library file (macOS and Windows). The file is staged first; the drag starts from the dragstart event.
+  const dragIcons = new Map<string, Electron.NativeImage>()
+  handle('desktop:stageDrag', async (key, name, data) => {
+    if (process.platform !== 'darwin' && process.platform !== 'win32') return false
+    await delivered.stage(key, name, data)
+    const f = delivered.staged(key)
+    if (f) dragIcons.set(String(key), await app.getFileIcon(f, { size: 'normal' }).catch(() => nativeImage.createEmpty()))
+    return !!f
+  })
+  ipcMain.on('desktop:startDrag', (event, key) => {
+    const win = getWindow()
+    if (!win || event.sender !== win.webContents) return
+    const file = delivered.staged(key)
+    if (file) event.sender.startDrag({ file, icon: dragIcons.get(String(key)) ?? nativeImage.createEmpty() })
+  })
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
@@ -309,6 +333,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   // Owner gesture from the app window only (not in POPOUT_CHANNELS); a Bot tab has no app preload (only the sandboxed Google sign-in stub, which exposes nothing), so a page cannot reach it.
   handle('desktop:openInChrome', (url) => openInChrome(url, process.platform, chromeLauncher((u) => shell.openExternal(u))))
+  // Tabs as the macOS default web browser (links and .html files from other apps open as a tab). Asked for from Settings only: macOS shows its own confirmation.
+  handle('desktop:isDefaultBrowser', () => process.platform === 'darwin' && app.isDefaultProtocolClient('https'))
+  handle('desktop:setDefaultBrowser', () => process.platform === 'darwin' && app.setAsDefaultProtocolClient('https') && app.setAsDefaultProtocolClient('http'))
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })

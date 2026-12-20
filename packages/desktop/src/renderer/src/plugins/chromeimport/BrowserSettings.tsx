@@ -87,6 +87,15 @@ export function BrowserSettings() {
           </select>
         )}
       </SettingRow>
+      <SettingRow setting="general.open-links-in" label="Open links in" desc="Where a link in chat or a terminal opens. Alt-click or middle-click uses the other one. Links from other apps always open as a Browser tab.">
+        {(id) => (
+          <select id={id} value={settings.openLinksIn ?? 'tab'} onChange={(e) => void patchSettings({ openLinksIn: e.target.value as SettingsT['openLinksIn'] }).catch(notifyError)}>
+            <option value="tab">A Browser tab</option>
+            <option value="system">The system browser</option>
+          </select>
+        )}
+      </SettingRow>
+      <DefaultBrowserRow />
       <BotTabsOn />
       <ProfilesBlock />
       <div className="bset-block">
@@ -164,5 +173,19 @@ export function BrowserSettings() {
       {copying && <CopyLoginsSheet onClose={() => setCopying(null)} onDone={loadCopied} {...(copying === 'new' ? {} : { preset: copying })} />}
       {sheet && <ChromeImportSheet onClose={() => { setSheet(false); d.reload() }} />}
     </div>
+  )
+}
+
+/** Tabs as the macOS default web browser: links and HTML files from other apps open as a Browser tab. macOS asks to confirm. Hidden where the app cannot offer it. */
+function DefaultBrowserRow() {
+  const api = window.desktop.defaultBrowser
+  const { toast } = useApp()
+  const [on, setOn] = useState<boolean | null>(null)
+  useEffect(() => { void api?.isDefault().then(setOn).catch(() => setOn(null)) }, [api])
+  if (!api || on === null) return null
+  return (
+    <SettingRow setting="general.default-browser" label="Default web browser" desc={on ? 'Tabs is your default browser. Links from other apps open as a Browser tab on your open chat.' : 'Make Tabs the browser that opens links from other apps and local HTML files. macOS asks you to confirm. Pick another browser in System Settings to undo.'}>
+      {() => on ? <span className="hint">On</span> : <Button type="button" size="sm" onClick={() => void api.setDefault().then(() => api.isDefault()).then((v) => { setOn(v); if (!v) toast('Choose Tabs in the macOS prompt, or in System Settings > Desktop & Dock') }).catch(() => toast('Could not ask macOS'))}>Make default</Button>}
+    </SettingRow>
   )
 }
