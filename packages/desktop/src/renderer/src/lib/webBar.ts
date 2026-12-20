@@ -12,6 +12,8 @@ export interface WebBar {
   /** The device toolbar is open, and the tab's colour scheme override. */
   device: boolean
   appearance: 'system' | 'light' | 'dark'
+  /** The page's zoom in percent (100 = actual size). */
+  zoom: number
   saved: { id: string; label: string; host: string }[]
   shared: { id: string; label: string }[]
   act: {
@@ -20,6 +22,7 @@ export interface WebBar {
     fill(id: string): void; stopSharing(id: string): void
     /** The toolbar Bot chip's two actions; in Full the rail's Bot chip carries them in its menu. */
     ask(): void; hand(): void
+    zoom(op: 'in' | 'out' | 'reset'): void
     toggleDevice(): void; capture(): void; setAppearance(m: 'system' | 'light' | 'dark'): void
   }
 }
@@ -51,6 +54,7 @@ export const webMoreItems = (bar: WebBar): MenuEntry[] => [
     { label: 'Device toolbar', icon: 'laptop', checked: bar.device, onSelect: bar.act.toggleDevice } as MenuEntry,
     { label: 'Appearance', icon: 'canvas', sub: (['system', 'light', 'dark'] as const).map((m): MenuEntry => ({ label: m[0]!.toUpperCase() + m.slice(1), checked: bar.appearance === m, onSelect: () => bar.act.setAppearance(m) })) } as MenuEntry,
   ]),
+  ...(bar.file ? [] : [{ label: `Zoom in (${bar.zoom}%)`, icon: 'plus', shortcut: `${MOD}+`, onSelect: () => bar.act.zoom('in') } as MenuEntry, { label: 'Zoom out', icon: 'minus', shortcut: `${MOD}-`, onSelect: () => bar.act.zoom('out') } as MenuEntry, { label: 'Actual size', icon: 'search', shortcut: `${MOD}0`, onSelect: () => bar.act.zoom('reset') } as MenuEntry]),
   { label: 'Inspect', icon: 'code', onSelect: bar.act.inspect },
   ...(bar.file ? [] : [{ label: 'Import sign-ins…', icon: 'key', onSelect: bar.act.importLogins } as MenuEntry]),
   ...(bar.saved.length ? ['sep' as const, ...bar.saved.map((l): MenuEntry => ({ label: `Fill ${l.label} · ${l.host}`, icon: 'key', onSelect: () => bar.act.fill(l.id) }))] : []),
