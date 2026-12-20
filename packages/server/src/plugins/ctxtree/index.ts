@@ -3,6 +3,7 @@ import { S, str, type ToolDef } from '../../tools/types.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { contextWindow } from '../../context.js'
 import { EMERGENCY_AT, asRanges, branch, compress, enabled, expand, fold, openTokens, panelSources, search } from './tree.js'
 
 const GUIDE = `- ctx_compress / ctx_expand / ctxtree_search: older turns are summary blocks at the top of the conversation. If a note asks for a compression, call ctx_compress with that range before your next action. ctx_expand {blockId} opens a block. ctxtree_search {query} searches summaries and the full transcript. Messages are never deleted.`
@@ -77,7 +78,7 @@ const ctxtree: PluginManifest = {
     `CREATE TABLE IF NOT EXISTS ctx_blocks(id TEXT NOT NULL, session TEXT NOT NULL, tier INTEGER NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, children TEXT NOT NULL, summary TEXT NOT NULL, tokens INTEGER NOT NULL, active INTEGER NOT NULL, PRIMARY KEY(id, session))`,
   ],
   viewMessages(ctx, agent, sessionId, messages) {
-    return enabled(ctx, agent) ? fold(ctx, sessionId, messages) : undefined
+    return enabled(ctx, agent) ? fold(ctx, sessionId, messages, contextWindow(ctx.settings.modelFor(agent, sessionId))) : undefined
   },
   serverCompaction(ctx, agent, sessionId, o) {
     if (!enabled(ctx, agent)) return undefined
