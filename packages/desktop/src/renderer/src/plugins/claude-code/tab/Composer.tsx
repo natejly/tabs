@@ -1,3 +1,4 @@
+import { askSide } from './SideChat'
 import { engineLabel, codeCommands, rankSkills, skillAt, skillExpandAt, skillForEngine, skillTokens, filterCommands, type CodeMentionModel, type CodeMentionPr, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeAttachmentRef, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
@@ -204,6 +205,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     if (c.action === 'model') { setContinueOpen(true); return true }
     if (c.action === 'mode') { setModeOpen(true); return true }
     if (c.action === 'clear') return fresh(arg)
+    if (c.action === 'side') { if (!arg) { att.setNotice('Ask something, like "/side why does this fail?"'); return false } try { await askSide(s, arg); att.setNotice(null); return true } catch (e) { att.setNotice(errText(e)); return false } } // a side chat: its own session, opened beside this one
     if (c.action === 'stop') { if (!running) { att.setNotice('Nothing is running.'); return false } att.setNotice(null); onStop?.(); return true } // the turn, not the session
     if (c.action === 'end') { if (!s.live) { att.setNotice('The session is already closed.'); return false } att.setNotice(null); onEnd?.(); return true }
     if (c.action === 'project') { if (!s.scratch) return false; setScratchDlg({ kind: 'project', ...(arg ? { name: arg } : {}) }); return true }

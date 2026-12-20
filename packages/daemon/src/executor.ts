@@ -104,11 +104,11 @@ export function createExecutor(o: ExecutorOpts) {
     const id = f.requestId
     try {
       if (f.type === 'chrome_origins') {
-        const r = await chrome.origins(f.profile)
+        const r = await chrome.origins(f.profile, f.browser)
         audit({ ev: 'chrome', requestId: id, op: 'origins', sites: r.origins.length })
         return send({ type: 'chrome', requestId: id, profiles: r.profiles, origins: r.origins })
       }
-      const r = await chrome.cookies(f.origins, f.profile)
+      const r = await chrome.cookies(f.origins, f.profile, f.browser)
       audit({ ev: 'chrome', requestId: id, op: 'cookies', sites: f.origins.length, count: r.cookies.length, skipped: Object.values(r.skipped).reduce((a, b) => a + b, 0) })
       send({ type: 'chrome', requestId: id, cookies: r.cookies, skipped: r.skipped })
     } catch (e) {
