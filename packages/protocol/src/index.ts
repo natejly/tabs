@@ -105,8 +105,8 @@ export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'exp
 export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok', 'acp', 'cursor'] as const // `cursor` = the Cursor SDK engine (plugins/cursor-engine, "Grok Build"): off until the owner signs in, unverified against the real SDK
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
 /** Git hosts a coding session can open a pull/merge request on, each through its own official CLI (plugins/claude-code/forge). */
-export type CodeForge = 'github' | 'gitlab' | 'bitbucket' | 'azure' | 'forgejo'
-export const CODE_FORGE_LABELS: Record<CodeForge, string> = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket', azure: 'Azure DevOps', forgejo: 'Forgejo / Gitea' }
+export type CodeForge = 'github' | 'gitlab' | 'bitbucket' | 'azure' | 'forgejo' | 'gitcafe' | 'tanstack' | 'origin'
+export const CODE_FORGE_LABELS: Record<CodeForge, string> = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket', azure: 'Azure DevOps', forgejo: 'Forgejo / Gitea', gitcafe: 'GitCafe', tanstack: 'TanStack Source', origin: 'Cursor Origin' }
 export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'cursor-cli': 'Cursor', grok: 'Grok', acp: 'Other agent', cursor: 'Cursor SDK' }
 /** What a session's engine is called in copy; a record from before engines has none, and a removed engine (opencode, cursor, acp) shows its raw id. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code'] ?? String(s.engine)
@@ -3452,7 +3452,7 @@ export interface CodeNotice { kind: (typeof CODE_NOTICE_KINDS)[number]; /** Plai
 /** A pull request linked to a coding session by hand (the one Tabs opened rides `result.pr`). `watch`: poll it and wake the session's Bots on a failed check, a new comment or review, or a conflict (Settings-free, off until switched on). */
 export interface CodeLinkedPr { url: string; watch?: boolean; /** Last read of the change request (set when linked and by the watch): shown in the header, the Details panel and the session list. */ number?: number; state?: 'open' | 'merged' | 'closed'; checks?: 'pending' | 'passed' | 'failed' | 'none' | 'unknown'; title?: string }
 /** An issue (GitHub, GitLab, Forgejo, Azure DevOps, Linear or Jira) tracked by a coding session (T3 "Linked items"). `title` and `state` are the last read. */
-export interface CodeLinkedIssue { url: string; tracker: 'github' | 'gitlab' | 'forgejo' | 'azure' | 'linear' | 'jira'; scope: string; key: string; displayKey: string; title?: string; state?: 'open' | 'closed' }
+export interface CodeLinkedIssue { url: string; tracker: 'github' | 'gitlab' | 'forgejo' | 'azure' | 'linear' | 'jira' | 'gitcafe' | 'tanstack'; scope: string; key: string; displayKey: string; title?: string; state?: 'open' | 'closed' }
 /** One source-control provider for Settings: its CLI and whether it can open and read change requests from here. `problem` absent = ready. */
 export interface CodeForgeStatus { kind: CodeForge; label: string; cli: string; noun: string; problem?: string; /** Watching a change request polls through this CLI (GitHub, GitLab, Azure DevOps and Forgejo; Bitbucket has no CLI). */ watch: boolean; /** CI logs and re-run through the Bot's code_pr tool (GitHub, GitLab, Azure DevOps and Forgejo). */ ci: boolean; /** Review threads, line comments and the diff through the Bot's code_pr tool (every provider but Bitbucket; unverified on GitLab, Azure DevOps and Forgejo). */ review?: boolean; /** Off = this provider is not offered when a PR is opened or a repo's host is picked. Default on. */ offer: boolean; /** GitHub only: the signed-in gh logins, to choose one per repository owner. */ accounts?: string[] }
 /** The provider list for Settings plus the GitHub owners of the owner's repos (for the per-owner account choice). */

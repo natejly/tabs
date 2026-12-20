@@ -199,7 +199,7 @@ h('forge selection: Bitbucket shows its plain reason and nothing is pushed or op
   const s = x.task('t-bb', { commit: true })
   const v = (await x.call('owner', 'GET', U(s, ''))).j
   assert.equal(v.forge.kind, 'bitbucket')
-  for (const k of ['push', 'pr']) assert.match(v.can[k], /Bitbucket has no official command-line tool/)
+  for (const k of ['push', 'pr']) assert.match(v.can[k], /Bitbucket needs a token/) // C1: a token host, off until the owner turns tokens on
   assert.equal((await x.call('owner', 'POST', U(s, '/push'), {})).status, 409)
   assert.doesNotMatch(x.remote(), /t-bb/)
 }, { forge: 'bitbucket' })
