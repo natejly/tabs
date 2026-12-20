@@ -118,8 +118,11 @@
 .web-offer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: var(--fs-2); }
 .web-offer-copy { display: flex; flex-direction: column; min-width: 0; }
 .web-offer-act { flex: none; display: flex; gap: var(--s-2); }
-.web-find { flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 4px 8px; border-bottom: 1px solid var(--border); }
-.web-find input { width: 220px; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-2); }
+.web-find { position: absolute; top: 44px; right: 12px; z-index: 5; display: flex; align-items: center; gap: var(--s-1); padding: 4px 6px 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--material-overlay, var(--surface-2)); backdrop-filter: blur(var(--material-overlay-blur, 0px)) saturate(var(--material-overlay-saturate, 1)); box-shadow: var(--shadow-2); animation: web-find-in 120ms ease-out; }
+@keyframes web-find-in { from { opacity: 0; transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .web-find { animation: none; } }
+.web-find .hint { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+.web-find input { width: 180px; height: 26px; padding: 0 4px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-2); }
 .web-stage { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; }
 .web-view { flex: 1; min-width: 0; border: 0; background: #fff; } /* white canvas behind web content, as in Chrome: a page opts into dark with color-scheme */
 .web-fail { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2); background: var(--bg); color: var(--text); text-align: center; padding: var(--s-6); }
@@ -292,6 +295,12 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .chat-stage[data-side='left'] .chat-edge { right: auto; left: 0; border-right: 1px solid var(--border-strong); border-left: 0; border-radius: 0 var(--radius-lg) var(--radius-lg) 0; }
 /* View source on a file page: the file's text over the page (the page stays loaded underneath, so View page returns to it as it was). */
 .web-source { position: absolute; inset: 0; overflow: auto; background: var(--bg); color: var(--text); z-index: 1; }
+
+/* Device toolbar (P56): the page at a fixed CSS size, centred, with a corner grip to drag it. */
+.web-device { flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: var(--fs-2); }
+.web-stage-device { overflow: auto; justify-content: center; align-items: flex-start; background: var(--surface); }
+.web-stage-device .web-view { flex: none; }
+.web-device-grip { position: absolute; width: 12px; height: 12px; cursor: nwse-resize; background: var(--border); border-radius: 3px; }
 /* Link status bubble (Chrome): bottom-left of the page, hops right when the pointer reaches it. */
 .web-bubble { position: absolute; left: 0; bottom: 0; max-width: 50%; padding: 3px 8px; border: 1px solid var(--border); border-left: 0; border-bottom: 0; border-radius: 0 6px 0 0; background: var(--surface); color: var(--text-2); font-size: var(--fs-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 2; }
 .web-bubble.right { left: auto; right: 0; border: 1px solid var(--border); border-right: 0; border-bottom: 0; border-radius: 6px 0 0 0; }

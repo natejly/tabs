@@ -564,7 +564,7 @@ $('text').onkeydown = (e) => {
   if (isModeKey(e) && bot()) {
     e.preventDefault();
     const next = nextMode(agentMode(bot())), sid = bot().currentSessionId || '';
-    if (skipNeedsConfirm(next, skipOk, sid)) { if (!confirm('Skip permissions?\n\nThe Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.')) return; skipOk.add(sid); }
+    if (skipNeedsConfirm(next, skipOk, sid)) { if (!confirm('Skip permissions?\n\nThe Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. This also covers routines, heartbeats, tasks and Bot-to-Bot work, and pages in the Bot\'s browser can use your camera, microphone and location.')) return; skipOk.add(sid); }
     call('PATCH', `/api/agents/${encodeURIComponent(S.botId)}`, modePatch(next)).then(refresh).catch(fail);
     return;
   }
