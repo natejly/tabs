@@ -9,6 +9,7 @@ import { Banner, Button, Checkbox, Dialog, Segmented, Select, Skeleton } from '.
 import { Combobox, SegmentedControl } from '../../ui/index'
 import { useApp } from '../../context'
 import { emit, on } from '../../lib/bus'
+import { showToast } from '../../lib/toast'
 import { usePoll } from '../coding/hooks'
 import { FindBar } from '../docs/FindBar'
 import { CommitSheet } from './tab/CommitSheet'
@@ -403,7 +404,7 @@ export function CodeDiff({ id, title, agentId }: { id: string; title?: string; a
         <Checkbox label="Colour-blind colours" checked={cb === 'on'} onChange={(v) => setCb(v ? 'on' : 'off')} />
         {git && <Select label="Context lines" value={ctxN} options={[{ value: '3', label: '3 lines' }, { value: '10', label: '10 lines' }, { value: '25', label: '25 lines' }, { value: '100', label: '100 lines' }]} onChange={(v) => setCtxN(v as typeof ctxN)} />}
       </div>
-      {sheet && title !== undefined && <CommitSheet id={id} title={title} onClose={() => setSheet(false)} onDone={(text) => { toast(text); setRev((r) => r + 1); emit('code:update', { sessionId: id }) }} />}
+      {sheet && title !== undefined && <CommitSheet id={id} title={title} onClose={() => setSheet(false)} onDone={(text, _ok, url) => { if (url) showToast(text, { action: { label: 'Open PR', run: () => void window.desktop.openExternal(url) } }); else toast(text); setRev((r) => r + 1); emit('code:update', { sessionId: id }) }} />}
       {mode === 'branch' && <View sid={id} {...ht} live={live} k={`b:${id}:${rev}:${base}:${ws}:${ctxN}`} load={(file) => codeApi.diff(id, { ...(base ? { base } : {}), ...opts, ...(file ? { file } : {}) })} />}
       {mode === 'worktree' && <View sid={id} {...ht} live={live} k={`w:${id}:${rev}:${ws}:${ctxN}`} load={(file) => codeApi.diff(id, { scope: 'worktree', ...opts, ...(file ? { file } : {}) })} empty="No uncommitted changes." />}
       {mode === 'turn' && <TurnPane id={id} turn={turn} setTurn={setTurn} ht={ht} live={live} ws={opts.ws} />}
