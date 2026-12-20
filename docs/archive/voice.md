@@ -53,3 +53,15 @@ Dictation is back, built fresh on the transcription plugin rather than restored 
 - Desktop: a mic button and `⌘D` / `⌘⇧D` (Ctrl+D elsewhere) in the chat composer, the coding session composer and the Sessions start box; `Esc` discards; rolling partial words while recording on a local model. Words land at the caret and are never sent.
 - Settings > Voice: Transcribe with, Language, Streaming transcription, Speech models (language filter, Download, Use model, Use existing, Delete or Unlink), GPU or CPU, idle unload and Unload now. Server settings `voiceStreaming`, `voiceDevice`, `voiceIdleUnload`, `voiceLanguage`.
 - Still archived (P124, P125): Apple on-device speech, Dictate anywhere, instant commands, Talk mode, spoken replies, the wake phrase, iOS voice.
+
+## Restored in part (2026-12-20, parity package P126)
+
+The iOS side is back, adapted to the current server rather than restored byte for byte:
+
+- Talk: `Views/Chat/TalkView.swift` (full call screen with the Crewmate and level rings, top pill, transcript peek, voice settings sheet), `App/HandsFree.swift` (on-device speech in, the reply read aloud, echo-cancelling voice engine, barge-in, push to talk, speaker or headset route), `App/VoiceSession.swift` (hold-to-talk dictation in the composer, `VoiceStore`). Like the desktop's Talk mode, spoken turns go into the Bot's own main chat and the reply is read a sentence at a time as it streams in. The old voice thread (`/api/voice/turn`, `/live`, the `voice` SSE summaries, `end-check`, speculative early turns) is not restored; the server no longer has those routes.
+- Call Tabs: `App/TalkIntent.swift` (App Intent and the "Call Tabs" / "Talk to Tabs" Siri phrases), the `BoathouseControls` Control Center extension (iOS 18), `boathouse://talk[/<bot>]`, and the composer's waveform button. The call opens only after Face ID unlock and never from a locked phone.
+- BoathouseKit: `Talk.swift`, `SpeechStream.swift`, `Endpoint.swift`, `VoiceThread.swift` (trimmed), and new `Voice.swift` for `GET /api/voice`, `POST /api/voice/transcribe` and the streamed `POST /api/voice/speak`.
+- Settings: This phone > Voice (voice, speed, pause, push to talk, which engine the Mac dictates with).
+- Not restored: gpt-live-transcribe over a socket (`LiveTranscriber`, `SttRoute`): the server has no `/api/voice/live/ws` and Tabs stores no OpenAI key. Calls always use Apple on-device speech.
+- Unverified without a device: microphone, Speech Recognition, echo cancellation, Siri, the Action button and Control Center.
+
