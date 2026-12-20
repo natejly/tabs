@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { t } from '../../../shared/i18n'
 import { errText } from '../api'
 import { useApp } from '../context'
 import { Banner } from '../ui'
@@ -15,7 +16,7 @@ export function HaltedBanner() {
   }
   return (
     <Banner kind="error" className="halted-banner" retryLabel="Resume" busy={busy} onRetry={go}>
-      <>Stopped{err && <span className="error-text"> {err}</span>}</>
+      <>{t('Stopped')}{err && <span className="error-text"> {err}</span>}</>
     </Banner>
   )
 }

@@ -1,10 +1,10 @@
 import crypto from 'node:crypto'
 import type { CodeReviewNarrative, CodeReviewRes } from '@boathouse/protocol'
 import type { Hono } from 'hono'
-import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError, errMsg } from '../../util.js'
+import { ownerOrReviewPhone, principalKind } from './ownerphone.js'
 import { liveRec } from './runner.js'
 import { scrubDiff } from './routes.git.js'
 import { diffForModel, measure, modelInput, readNarrative, reviewFacts, SCHEMA, systemWith } from './reviewguide.js'
@@ -20,7 +20,7 @@ const last = new Map<string, number>()
 export const cooldown = { ms: 10_000 } // test seam
 const keyOf = (v: unknown): string => crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16)
 
-/** The Review guide view of the coding tab. Owner only, both routes: a phone gets 403 and no Bot tool reaches the narrative. */
+/** The Review guide view of the coding tab. Both routes: the home device, or a paired iPhone only while "Let a paired phone review code" is on (the same check as the phone's other review reads); no other device and no Bot tool reaches the narrative. */
 export function reviewRoutes(app: Hono, ctx: Ctx): void {
   const B = '/api/claude-code/sessions/:id/review'
   const own = (id: string): Rec => {
@@ -30,7 +30,7 @@ export function reviewRoutes(app: Hono, ctx: Ctx): void {
     return s
   }
   app.get(B, async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = own(c.req.param('id'))
     const facts = await reviewFacts(ctx, s)
     const w = written.get(s.id)
@@ -38,7 +38,7 @@ export function reviewRoutes(app: Hono, ctx: Ctx): void {
   })
   // The owner's press of "Write guide": the only place a model is called. Input is the measured facts plus a capped, scrubbed diff; the agent's own words go in as labelled claims.
   app.post(`${B}/guide`, async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = own(c.req.param('id'))
     if (busy.has(s.id)) throw new HttpError(409, 'A guide is already being written for this session.')
     if (Date.now() - (last.get(s.id) ?? 0) < cooldown.ms) throw new HttpError(409, 'A guide was just written. Wait a few seconds before writing another.')
@@ -58,7 +58,7 @@ export function reviewRoutes(app: Hono, ctx: Ctx): void {
       const spent = ctx.db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(usd),0) AS usd FROM usage_calls WHERE session_id=? AND source=? AND at>=?').get(s.id, SOURCE, t0) as { n: number; usd: number }
       const narrative: CodeReviewNarrative = { ...n, model, ...(spent.n ? { costUsd: spent.usd } : {}), at: Date.now() }
       written.set(s.id, { key: keyOf(facts), narrative })
-      ctx.audit.log('code_review_guide', s.agentId, { sessionId: s.id, model, by: 'owner' })
+      ctx.audit.log('code_review_guide', s.agentId, { sessionId: s.id, model, by: principalKind(c) === 'owner' ? 'owner' : 'phone' })
       return c.json({ facts, narrative } satisfies CodeReviewRes)
     } finally { busy.delete(s.id) }
   })

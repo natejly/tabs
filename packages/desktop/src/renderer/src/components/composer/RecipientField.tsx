@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { t } from '../../../../shared/i18n'
 import { MAX_RECIPIENTS, addRecipients, isValidEmail, removesLast, shouldCommit, suggest } from '../../lib/composer'
 
 /** A row of recipient chips with a typing input; invalid addresses show as error chips. */
@@ -41,7 +42,7 @@ export function RecipientField({ label, chips, onChange, pool, trailing, autoFoc
         {chips.map((c) => (
           <span key={c.toLowerCase()} className={`cmp-chip${isValidEmail(c) ? '' : ' bad'}`} title={isValidEmail(c) ? c : `${c} is not a valid address`}>
             <span className="cmp-chip-text">{c}</span>
-            {!readOnly && <button type="button" className="cmp-chip-x" aria-label={`Remove ${c}`} onClick={(e) => { e.stopPropagation(); onChange(chips.filter((x) => x !== c)); input.current?.focus() }}>&times;</button>}
+            {!readOnly && <button type="button" className="cmp-chip-x" aria-label={t('Remove {c}', { c })} onClick={(e) => { e.stopPropagation(); onChange(chips.filter((x) => x !== c)); input.current?.focus() }}>×</button>}
           </span>
         ))}
         {!readOnly && (

@@ -8,6 +8,7 @@ import { peaks, slugOf } from '../../../lib/fileText'
 import { loadHighlight } from '../../../components/Markdown'
 import { langOf } from '../../../lib/fileReview'
 import { viewApi } from './viewApi'
+import { t as tl } from '../../../../../shared/i18n'
 
 const ext = (name: string): string => (name.includes('.') ? name.split('.').pop()!.toLowerCase() : '')
 export const MEDIA = {
@@ -52,15 +53,15 @@ function AudioPlayer({ url, blob, path, onSave }: { url: string; blob?: Blob; pa
     }).catch(() => live && setBad(true))
     return () => { live = false }
   }, [blob])
-  if (bad) return <div className="fv-media"><p className="hint" data-testid="files-audio-bad">No preview for this audio. {onSave && <Button size="sm" variant="ghost" onClick={onSave}>Save</Button>}</p></div>
+  if (bad) return <div className="fv-media"><p className="hint" data-testid="files-audio-bad">{tl('No preview for this audio.')} {onSave && <Button size="sm" variant="ghost" onClick={onSave}>{tl('Save')}</Button>}</p></div>
   const seek = (to: number) => { if (a.current && dur) a.current.currentTime = Math.max(0, Math.min(dur, to)) }
   const toggle = () => { const el = a.current; if (el) void (el.paused ? el.play() : Promise.resolve(el.pause())).catch(() => {}) }
   const at = (e: React.PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * dur) }
   return (
     <div className="fv-media fv-audio" data-testid="files-audio">
       <audio ref={a} src={url} preload="metadata" aria-label={path} onTimeUpdate={(e) => setT(e.currentTarget.currentTime)} onLoadedMetadata={(e) => setDur(e.currentTarget.duration)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onError={() => setBad(true)} />
-      <Button size="sm" variant="ghost" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? 'Pause' : 'Play'}</Button>
-      <div className="fv-wave" role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(t)} aria-valuetext={`${fmt(t)} of ${fmt(dur)}`}
+      <Button size="sm" variant="ghost" aria-label={playing ? tl('Pause') : tl('Play')} onClick={toggle}>{playing ? tl('Pause') : tl('Play')}</Button>
+      <div className="fv-wave" role="slider" tabIndex={0} aria-label={tl('Seek')} aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(t)} aria-valuetext={`${fmt(t)} of ${fmt(dur)}`}
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); at(e) }} onPointerMove={(e) => { if (e.buttons) at(e) }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowLeft') seek(t - 5); else if (e.key === 'ArrowRight') seek(t + 5); else if (e.key === 'Home') seek(0); else if (e.key === 'End') seek(dur); else if (e.key === ' ') toggle(); else return
@@ -82,7 +83,7 @@ export function MediaPreview({ sessionId, path, stamp, cwd, onSave }: { sessionI
   useEffect(() => setZoom('fit'), [path])
   if (err) return <div className="fv-note"><Banner kind="error">{err}</Banner></div>
   if (!url) return <div className="fv-note"><Skeleton lines={3} /></div>
-  if (kind === 'video') return <div className="fv-media fv-videobox"><video src={url} controls className="fv-video" />{onSave && <Button size="sm" variant="ghost" data-testid="files-save-media" onClick={onSave}>Save video</Button>}</div>
+  if (kind === 'video') return <div className="fv-media fv-videobox"><video src={url} controls className="fv-video" />{onSave && <Button size="sm" variant="ghost" data-testid="files-save-media" onClick={onSave}>{tl('Save video')}</Button>}</div>
   if (kind === 'audio') return <AudioPlayer url={url} blob={blob} path={path} onSave={onSave} />
   const by = (f: number) => setZoom((z) => Math.min(8, Math.max(0.1, (z === 'fit' ? 1 : z) * f)))
   const copyText = (label: string, t: string) => void navigator.clipboard.writeText(t).then(() => flash(setNote, label))
@@ -97,15 +98,15 @@ export function MediaPreview({ sessionId, path, stamp, cwd, onSave }: { sessionI
   return (
     <div className="fv-image" data-testid="files-image">
       <div className="fv-tools">
-        <Button size="sm" variant="ghost" aria-label="Zoom out" onClick={() => by(0.8)}>−</Button>
-        <Button size="sm" variant="ghost" aria-label="Zoom in" onClick={() => by(1.25)}>+</Button>
-        <Button size="sm" variant="ghost" onClick={() => setZoom('fit')}>Fit</Button>
-        <Button size="sm" variant="ghost" onClick={() => setZoom(1)}>Actual size</Button>
-        <Button size="sm" variant="ghost" onClick={() => void copyImage()}>Copy image</Button>
-        {onSave && <Button size="sm" variant="ghost" onClick={onSave}>Save image</Button>}
-        {cwd && <Button size="sm" variant="ghost" onClick={() => copyText('Path copied', `${cwd}/${path}`)}>Copy full path</Button>}
-        <Button size="sm" variant="ghost" onClick={() => copyText('Path copied', path)}>Copy relative path</Button>
-        {cwd && <Button size="sm" variant="ghost" onClick={() => copyText('URL copied', `file://${`${cwd}/${path}`.split('/').map(encodeURIComponent).join('/')}`)}>Copy URL</Button>}
+        <Button size="sm" variant="ghost" aria-label={tl('Zoom out')} onClick={() => by(0.8)}>−</Button>
+        <Button size="sm" variant="ghost" aria-label={tl('Zoom in')} onClick={() => by(1.25)}>+</Button>
+        <Button size="sm" variant="ghost" onClick={() => setZoom('fit')}>{tl('Fit')}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setZoom(1)}>{tl('Actual size')}</Button>
+        <Button size="sm" variant="ghost" onClick={() => void copyImage()}>{tl('Copy image')}</Button>
+        {onSave && <Button size="sm" variant="ghost" onClick={onSave}>{tl('Save image')}</Button>}
+        {cwd && <Button size="sm" variant="ghost" onClick={() => copyText('Path copied', `${cwd}/${path}`)}>{tl('Copy full path')}</Button>}
+        <Button size="sm" variant="ghost" onClick={() => copyText('Path copied', path)}>{tl('Copy relative path')}</Button>
+        {cwd && <Button size="sm" variant="ghost" onClick={() => copyText('URL copied', `file://${`${cwd}/${path}`.split('/').map(encodeURIComponent).join('/')}`)}>{tl('Copy URL')}</Button>}
         {note && <span className="hint" role="status">{note}</span>}
       </div>
       <div className="fv-canvas" onWheel={(e) => { if (e.ctrlKey) { e.preventDefault(); by(e.deltaY < 0 ? 1.1 : 0.9) } }}> {/* a trackpad pinch arrives as ctrl+wheel */}
@@ -141,13 +142,13 @@ function FindBar({ root, rev, onClose }: { root: React.RefObject<HTMLElement | n
   }, [ranges, cur])
   return (
     <div className="fv-find" role="search" data-testid="files-find">
-      <input className="ui-field ui-input" autoFocus type="search" value={q} aria-label="Find in file" placeholder="Find in file" spellCheck={false}
+      <input className="ui-field ui-input" autoFocus type="search" value={q} aria-label={tl('Find in file')} placeholder={tl('Find in file')} spellCheck={false}
         onChange={(e) => { setQ(e.target.value); setI(0) }}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } else if (e.key === 'Enter') { e.preventDefault(); setI(i + (e.shiftKey ? -1 : 1)) } }} />
-      <span className="hint tnum" role="status">{q ? (ranges.length ? `${cur + 1} / ${ranges.length}` : 'No matches') : ''}</span>
-      <Button size="sm" variant="ghost" aria-label="Previous match" disabled={!ranges.length} onClick={() => setI(i - 1)}>↑</Button>
-      <Button size="sm" variant="ghost" aria-label="Next match" disabled={!ranges.length} onClick={() => setI(i + 1)}>↓</Button>
-      <Button size="sm" variant="ghost" aria-label="Close find" onClick={onClose}>×</Button>
+      <span className="hint tnum" role="status">{q ? (ranges.length ? `${cur + 1} / ${ranges.length}` : tl('No matches')) : ''}</span>
+      <Button size="sm" variant="ghost" aria-label={tl('Previous match')} disabled={!ranges.length} onClick={() => setI(i - 1)}>↑</Button>
+      <Button size="sm" variant="ghost" aria-label={tl('Next match')} disabled={!ranges.length} onClick={() => setI(i + 1)}>↓</Button>
+      <Button size="sm" variant="ghost" aria-label={tl('Close find')} onClick={onClose}>×</Button>
     </div>
   )
 }
@@ -199,7 +200,7 @@ export function MarkdownPreview({ text, onToggle, sessionId, path }: { text: str
   return (
     <div className="fv-mdwrap">
       {find && <FindBar root={box} rev={text} onClose={() => { setFind(false); box.current?.focus() }} />}
-      <div className="fv-md" ref={box} tabIndex={0} aria-label="Preview" data-testid="files-markdown"
+      <div className="fv-md" ref={box} tabIndex={0} aria-label={tl('Preview')} data-testid="files-markdown"
         onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); e.stopPropagation(); setFind(true) } else if (e.key === ' ' && e.target === e.currentTarget) { e.preventDefault(); e.currentTarget.scrollBy({ top: (e.shiftKey ? -1 : 1) * e.currentTarget.clientHeight * 0.9 }) } }}
         onClickCapture={(e) => {
           const a = (e.target as HTMLElement).closest?.('a')
@@ -222,10 +223,10 @@ const PNG = /^[A-Za-z0-9+/=\s]+$/
 /** Saved cells and outputs only. Code is never run; HTML outputs show as text. */
 export function NotebookPreview({ text }: { text: string }) {
   const cells = useMemo<Cell[] | null>(() => { try { const c = (JSON.parse(text) as { cells?: unknown }).cells; return Array.isArray(c) ? (c as Cell[]) : null } catch { return null } }, [text])
-  if (!cells) return <div className="fv-note"><Banner kind="error">This is not a readable notebook.</Banner></div>
+  if (!cells) return <div className="fv-note"><Banner kind="error">{tl('This is not a readable notebook.')}</Banner></div>
   return (
     <div className="fv-nb" data-testid="files-notebook">
-      <p className="hint fv-note">Saved outputs only. Code is never executed; HTML outputs are shown without scripts.</p>
+      <p className="hint fv-note">{tl('Saved outputs only. Code is never executed; HTML outputs are shown without scripts.')}</p>
       {cells.map((c, i) => {
         const outs: ReactNode[] = (c.outputs ?? []).map((o, k) => {
           for (const mime of ['image/png', 'image/jpeg', 'image/gif', 'image/svg+xml'] as const) {
@@ -333,13 +334,13 @@ export function LargeText({ sessionId, path, size, lang, onSave, remote }: { ses
   return (
     <>
       {err && <div className="fv-note"><Banner kind="error">{err}</Banner></div>}
-      <p className="hint fv-note" data-testid="files-large">Large file: {go ? `showing ${(loaded / 1024 / 1024).toFixed(1)} MB of ${(size / 1024 / 1024).toFixed(1)} MB (${rows.toLocaleString()} lines). Read only.` : `${(size / 1024 / 1024).toFixed(1)} MB on another computer. It is sent only if you ask.`}{' '}
-        {!go && <Button size="sm" variant="ghost" data-testid="files-load-anyway" onClick={() => setGo(true)}>Load anyway</Button>}
-        {go && !done && <Button size="sm" variant="ghost" onClick={() => next !== null && void more(next)}>Load more</Button>}
-        {go && blocks.length > 0 && <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(blocks.map((b) => b.text).join('')).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? 'Copied' : 'Copy loaded text'}</Button>}
-        <Button size="sm" variant="ghost" data-testid="files-save-large" onClick={onSave}>Save</Button>
-        {go && done && (size > CAP || rows >= MAX_ROWS) && ' Stopped at the viewer\'s limit; Save has the whole file.'}
-        {loaded > HL_CAP && ' Highlighting is off past 64 MB.'}</p>
+      <p className="hint fv-note" data-testid="files-large">{tl('Large file:')} {go ? tl('showing {loaded} MB of {size} MB ({rows} lines). Read only.', { loaded: (loaded / 1024 / 1024).toFixed(1), size: (size / 1024 / 1024).toFixed(1), rows: rows.toLocaleString() }) : tl('{size} MB on another computer. It is sent only if you ask.', { size: (size / 1024 / 1024).toFixed(1) })}{' '}
+        {!go && <Button size="sm" variant="ghost" data-testid="files-load-anyway" onClick={() => setGo(true)}>{tl('Load anyway')}</Button>}
+        {go && !done && <Button size="sm" variant="ghost" onClick={() => next !== null && void more(next)}>{tl('Load more')}</Button>}
+        {go && blocks.length > 0 && <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(blocks.map((b) => b.text).join('')).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? tl('Copied') : tl('Copy loaded text')}</Button>}
+        <Button size="sm" variant="ghost" data-testid="files-save-large" onClick={onSave}>{tl('Save')}</Button>
+        {go && done && (size > CAP || rows >= MAX_ROWS) && ` ${tl("Stopped at the viewer's limit; Save has the whole file.")}`}
+        {loaded > HL_CAP && ` ${tl('Highlighting is off past 64 MB.')}`}</p>
       {go && (
         <div className="fr-code fr-large" ref={scroller} data-testid="files-code" tabIndex={0}>
           {blocks.map((b) => <LargeBlock key={b.start} b={b} lang={loaded > HL_CAP ? '' : lang} root={scroller} />)}

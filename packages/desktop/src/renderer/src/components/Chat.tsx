@@ -61,6 +61,7 @@ import { Icon } from './icons'
 import { JumpToLatest } from './JumpToLatest'
 import { threadsOf, threadTitle, useThreadsTick, useThreadState } from '../lib/threads'
 import { BotPillMenu } from './BotPillMenu'
+import { t } from '../../../shared/i18n'
 
 const FETCH = 101 // a page plus one row: a full page that ends exactly on message 0 must not offer "Load earlier messages"
 const TAIL = 30 // first paint of a chat draws only this many newest rows; the rest follows right after (older rows are off-screen, and they were most of the switch cost)
@@ -440,7 +441,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
 
   const toggle = (
     <Tip label={`${detailsOpen ? 'Hide' : 'Show'} details`}>
-      <Button type="button" data-shortcut="stage" aria-label={detailsOpen ? 'Hide details' : 'Show details'} aria-pressed={detailsOpen} onClick={toggleDetails} variant="ghost" className={`icon${detailsOpen ? ' on' : ''}${glass ? ' g-round' : ''}`}>
+      <Button type="button" data-shortcut="stage" aria-label={detailsOpen ? t('Hide details') : t('Show details')} aria-pressed={detailsOpen} onClick={toggleDetails} variant="ghost" className={`icon${detailsOpen ? ' on' : ''}${glass ? ' g-round' : ''}`}>
         <Icon name="panel" />
       </Button>
     </Tip>
@@ -462,13 +463,13 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
             if (it.type === 'subagent') return <div key={`s-${it.taskId}`} className="bot-item bot-fold"><SubagentFold title={it.title} entries={it.entries} /></div>
             const grouped = noticeRuns.get(it.entry.entryId)
             if (grouped === null) return null // the rest of a collapsed run of session-start notices
-            if (grouped) return <details key={`ng-${it.entry.entryId}`} className="notice-group bot-item"><summary>{grouped.length} coding sessions started</summary>{grouped.map((g) => <div key={g.entryId} className="notice"><span>{g.body.kind === 'notice' ? `Started coding session ${sessionNoticeTitle(g.body.text)}` : ''}</span></div>)}</details>
+            if (grouped) return <details key={`ng-${it.entry.entryId}`} className="notice-group bot-item"><summary>{t('{length} coding sessions started', { length: grouped.length })}</summary>{grouped.map((g) => <div key={g.entryId} className="notice"><span>{g.body.kind === 'notice' ? `Started coding session ${sessionNoticeTitle(g.body.text)}` : ''}</span></div>)}</details>
             const r = runs[i]
             const wrapped = !!(bubbles && r.side)
             const enter = it.entry.body.kind === 'assistant_text' && arrived.enter.has(it.entry.entryId)
             const view = (
               <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} title={isNavMessage(it.entry.body) && !(it.entry.body.kind === 'assistant_text' && it.entry.body.streaming) ? msgTime(it.entry.createdAt) : undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : '', it.entry.body.kind !== 'user_message' ? 'bot-item' : ''].filter(Boolean).join(' ') || undefined}>
-                <ErrorBoundary fallback={(e) => <div className="sysline" role="status">This item could not be shown.{devMode && ` ${redact(e.message)}`}</div>}>
+                <ErrorBoundary fallback={(e) => <div className="sysline" role="status">{t('This item could not be shown.{v0}', { v0: devMode && ` ${redact(e.message)}` })}</div>}>
                   <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} />
                 </ErrorBoundary>
               </div>
@@ -483,7 +484,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
               <div key={`g-${it.entry.entryId}`} className={`sender-run${sr.first ? ' first' : ''}${sr.last ? ' last' : ''}`} data-sender={sr.sender}>
                 <span className="sender-avatar" aria-hidden={!sr.first}>{sr.first && who && <Avatar agent={who} size="sm" />}</span>
                 <div className="sender-body">
-                  {sr.first && <div className="sender-name bot-scope" style={botStyleOf(who)}>{who?.name ?? 'A Bot'}</div>}
+                  {sr.first && <div className="sender-name bot-scope" style={botStyleOf(who)}>{who?.name ?? t('A Bot')}</div>}
                   {out}
                 </div>
               </div>
@@ -496,18 +497,18 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const docRow = (key: string, kids: React.ReactNode[]) => <div key={key} className="doc-cards bot-item">{kids}</div>
   const body = (
     <>
-      {readOnly && <div className="old-thread-banner" role="status" data-testid="old-thread-banner">Old thread · read only</div>}
+      {readOnly && <div className="old-thread-banner" role="status" data-testid="old-thread-banner">{t('Old thread · read only')}</div>}
       <ThreadAnnouncer chatKey={`${agentId}:${sessionId}`} agentId={agentId} entries={entries} busy={busy || pending} waiting={waiting} level={settings.screenReaderAnnouncements ?? 'status'} active={vis && !readOnly} />
       {finding && <ThreadFind agentId={agentId} sessionId={sessionId} root={scroller} ensure={ensure} onClose={() => setFinding(false)} />}
       <div className="transcript-wrap">
-      <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} onWheel={onWheel} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={onTouchMove} role="log" aria-live="off" aria-label="Conversation">
+      <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} onWheel={onWheel} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={onTouchMove} role="log" aria-live="off" aria-label={t('Conversation')}>
         <ChatEntries.Provider value={shared}>
         <div className="transcript-col" ref={col}>
-          {earlierHidden && <Button data-testid="show-earlier" onClick={() => { keepScroll(); setEarlierSeq(cut.seq) }} variant="ghost" size="sm" className="center load-earlier">Show earlier messages</Button>}
-          {hasMore && !earlierHidden && <Button onClick={() => loadEarlier()} variant="ghost" size="sm" className="center load-earlier">Load earlier messages</Button>}
+          {earlierHidden && <Button data-testid="show-earlier" onClick={() => { keepScroll(); setEarlierSeq(cut.seq) }} variant="ghost" size="sm" className="center load-earlier">{t('Show earlier messages')}</Button>}
+          {hasMore && !earlierHidden && <Button onClick={() => loadEarlier()} variant="ghost" size="sm" className="center load-earlier">{t('Load earlier messages')}</Button>}
           {!loaded && <SkeletonList rows={4} />}
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
-          {crew && loaded && !error && entries.length === 0 && <EmptyState title="No messages yet" desc="Say something and the crew answers." />} {/* a Bot's chat greets; a crew room had a blank panel */}
+          {crew && loaded && !error && entries.length === 0 && <EmptyState title={t('No messages yet')} desc={t('Say something and the crew answers.')} />} {/* a Bot's chat greets; a crew room had a blank panel */}
           {foldCards(nodes.slice(0, qAt), docFlags.slice(0, qAt), docRow)}
           {devMode && showTools && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
@@ -525,8 +526,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
       </div>
 
       {totals && totals.turns > 0 && (
-        <div className="usage-total hint tnum" aria-label="Conversation token usage" title="This Bot's own turns. Helpers (subagents) and the live activity line are billed separately; see Usage.">
-          <span>Conversation · {totals.turns} turn{totals.turns === 1 ? '' : 's'}</span>
+        <div className="usage-total hint tnum" aria-label={t('Conversation token usage')} title={t('This Bot\'s own turns. Helpers (subagents) and the live activity line are billed separately; see Usage.')}>
+          <span>{t('Conversation · {turns} turn{v1}', { turns: totals.turns, v1: totals.turns === 1 ? '' : 's' })}</span>
           <span>{tokenParts(totals).join(' · ')}</span>
           <span>{costLabel(totals.usd, totals.pricedTurns, totals.unpricedTurns)}</span>
         </div>

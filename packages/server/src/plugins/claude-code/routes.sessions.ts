@@ -29,6 +29,7 @@ import { buildReport } from './report.js'
 import { addBot, removeBot } from './control.js'
 import { sessionPages } from './browsermcp.js'
 import { ownerSendWith } from './routes.attach.js'
+import { sendOnce } from './sendonce.js'
 import { EFFORTS, switchModel } from './modelswitch.js'
 import { ownerOrPhone as ownerOrPhoneFor, ownerOrReviewPhone } from './ownerphone.js'
 import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, withdrawQueued } from './runner.js'
@@ -76,7 +77,7 @@ const Config = z.object({
   allowBypass: z.boolean().optional(), // owner-only with the rest of this route (bypass.ts): never mirrored to settings.plugins, so no other path sets it
   codexGlobalSetup: z.boolean().optional(), // owner-only with the rest of this route: loads the owner's own Codex plugins, apps and MCP servers into Codex sessions
   branchPrefix: z.string().max(40).optional().superRefine(async (p, x) => { const m = await checkPrefix(p ?? ''); if (m) x.addIssue({ code: 'custom', message: m }) }),
-  worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(), cloneHostFolders: z.boolean().optional(), autoPull: z.boolean().optional(), workspace: z.enum(['new', 'current']).optional(), fetchMinutes: z.union([z.literal(0), z.literal(1), z.literal(5), z.literal(15), z.literal(30), z.literal(60)]).optional(),
+  worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(), cloneHostFolders: z.boolean().optional(), autoPull: z.boolean().optional(), workspace: z.enum(['new', 'current']).optional(), fetchMinutes: z.union([z.literal(0), z.literal(1), z.literal(5), z.literal(15), z.literal(30), z.literal(60)]).optional(), fetchSeconds: z.union([z.literal(0), z.literal(10), z.literal(30), z.literal(60), z.literal(300), z.literal(900), z.literal(1800), z.literal(3600)]).optional(),
   deleteWorktreeWithThread: z.enum(['ask', 'always', 'never']).optional(), cleanup: Rules.optional(), captureRetentionDays: z.number().int().min(0).max(3650).optional(), logRetentionDays: z.number().int().min(0).max(3650).optional(),
   commitStyle: z.enum(['repo', 'conventional']).optional(), commitNotes: z.string().max(500).optional(),
   writerModel: z.string().max(100).regex(/^[\w-]+:\S+$/).optional(), reviewModel: z.string().max(100).regex(/^[\w-]+:\S+$/).optional(), reviewNotes: z.string().max(500).optional(), branchNaming: z.enum(['static', 'semantic', 'custom']).optional(), branchNotes: z.string().max(500).optional(), followPrTemplate: z.boolean().optional(), removeAgentCredits: z.boolean().optional(), worktreeSubmodules: z.enum(['recursive', 'top', 'skip']).optional(), fastWorktree: z.boolean().optional(),
@@ -92,7 +93,7 @@ const Steer = z.object({
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
 const ModelBody = z.object({ model: z.string().trim().min(1).max(100).optional(), effort: z.enum(EFFORTS).optional(), fast: z.boolean().optional(), ultrathink: z.boolean().optional() })
 const BotBody = z.object({ botId: z.string().min(1).max(100) })
-const Send = z.object({ text: z.string().max(50_000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional(), models: z.array(z.string().max(80)).max(4).optional(), prs: z.array(z.number().int().positive()).max(6).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
+const Send = z.object({ /** The tab's id for this message: a Retry of the same one is answered, not sent twice (sendonce.ts). */ clientId: z.string().regex(/^[\w-]{8,64}$/).optional(), text: z.string().max(50_000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional(), models: z.array(z.string().max(80)).max(4).optional(), prs: z.array(z.number().int().positive()).max(6).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
   const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))
@@ -220,7 +221,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (b.sessions?.length) { const owner = denyNonOwner(c); if (owner) return owner } // another session's record is the owner's to attach, not a paired phone's
     const s = get(c.req.param('id'))
     const gone = folderProblem(ctx, s); if (gone) throw new HttpError(409, gone) // sending pauses until the owner picks a folder
-    const r = await ownerSendWith(ctx, s, b)
+    const r = await sendOnce(s.id, b.clientId, () => ownerSendWith(ctx, s, b))
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })
   // Mid-session model/effort switch (modelswitch.ts): the owner's own session, so the home device or a paired phone. `applied`: now (the SDK took it) or next-turn.

@@ -4,6 +4,7 @@ import { Banner } from '../../../ui'
 import { TermPane } from './TermPane'
 import { clampDock, ensureShell } from './dock'
 import { viewApi } from './viewApi'
+import { t } from '../../../../../shared/i18n'
 
 const noop = () => {}
 
@@ -29,9 +30,9 @@ export function DockTerm({ sessionId, cwd, open, height, onHeight, onCommit }: {
   }
   return (
     <div ref={box} className="ct-dock" data-testid="ct-dock" hidden={!open} style={{ height }}>
-      <div className="ct-dock-grip" role="separator" aria-orientation="horizontal" aria-label="Resize the terminal" data-testid="ct-dock-grip" onPointerDown={drag} />
+      <div className="ct-dock-grip" role="separator" aria-orientation="horizontal" aria-label={t('Resize the terminal')} data-testid="ct-dock-grip" onPointerDown={drag} />
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {sid && <div className="tv-pane" data-testid="ct-dock-term"><TermPane key={sid} label="Terminal" sessionId={sessionId} cwd={cwd} load={load} open={sock} onData={noop} onResize={noop} /></div>}
+      {sid && <div className="tv-pane" data-testid="ct-dock-term"><TermPane key={sid} label={t('Terminal')} sessionId={sessionId} cwd={cwd} load={load} open={sock} onData={noop} onResize={noop} /></div>}
     </div>
   )
 }

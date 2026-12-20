@@ -3,10 +3,13 @@ import { getConnection, rawFetch, rawOk, req } from '../../../api'
 import { bearerProtocol, wsUrl } from '../../computer/screen'
 
 const B = '/api/claude-code/sessions'
-const at = (id: string) => `${B}/${encodeURIComponent(id)}`
+/** `host:<id>` names a host folder the owner approved (read-only tree routes); anything else is a session. */
+export const HOST = 'host:'
+const at = (id: string) => (id.startsWith(HOST) ? `/api/claude-code/host-folders/${encodeURIComponent(id.slice(HOST.length))}` : `${B}/${encodeURIComponent(id)}`)
 
-export interface ShellInfo { /** Set for a paired phone the owner shared this terminal with: it watches, it does not type. */ readOnly?: true; id: string; kind: 'shell' | 'script'; title: string; script?: string; /** Set when the shell runs on another computer (through its daemon). */ machineId?: string; machineLabel?: string; cwd?: string; startedAt: number; live: boolean; exitCode: number | null; /** The command in front in it now (its tab label); absent at a prompt. */ running?: string; /** Claude Code is running in it now. */ claude?: true; /** Bots it was handed to. */ bots?: string[] }
+export interface ShellInfo { /** Set for a paired phone the owner shared this terminal with: it watches, it does not type. */ readOnly?: true; id: string; kind: 'shell' | 'script'; title: string; script?: string; /** Set when the shell runs on another computer (through its daemon). */ machineId?: string; machineLabel?: string; cwd?: string; startedAt: number; live: boolean; exitCode: number | null; /** The command in front in it now (its tab label); absent at a prompt. */ running?: string; /** Claude Code is running in it now. */ claude?: true; /** Bots it was handed to. */ bots?: string[]; /** Loaded from disk after a server restart: history only until the owner opens it (then respawnShell starts a fresh login shell). */ restored?: true }
 export interface FileEntry { name: string; path: string; kind: 'dir' | 'file' | 'link'; size?: number; ignored?: boolean; blocked?: boolean }
+export interface GrepSlice { job: string; hits: { path: string; line: number; text: string; ranges: [number, number][] }[]; next: number; files: number; truncated: boolean; done: boolean; error?: string }
 export interface Listing { path: string; entries: FileEntry[]; truncated: boolean }
 /** `version` only on a whole text file the owner may edit: a save hands it back, and the server refuses if the file changed since. */
 export interface Preview { path: string; size: number; binary: boolean; truncated: boolean; text: string; version?: string; /** Last change on disk (ms). */ mtimeMs?: number; /** Set when the file is not UTF-8: the charset it was decoded from (read only). */ encoding?: string }
@@ -23,6 +26,8 @@ export interface TermPage { text: string; next: number; reset: boolean; source: 
 export interface Details {
   machine: string; cwd: string; editors: { id: string; label: string }[]; live: boolean; forge?: string; folderGone: boolean
   branch?: string
+  /** The session works in its own git worktree, not the project's own folder. */
+  worktree?: boolean
   /** Commits behind and ahead of origin (sessions on another computer only; for the others the git view says). */
   behind?: number; ahead?: number
   /** `base` null = nothing to compare with, so these are the uncommitted changes. */
@@ -50,7 +55,10 @@ export const viewApi = {
   scripts: (id: string) => req<Scripts>('GET', `${at(id)}/scripts`),
   files: (id: string, path: string, ignored: boolean) => req<Listing>('GET', `${at(id)}/files?path=${encodeURIComponent(path)}${ignored ? '&ignored=1' : ''}`),
   find: async (id: string, q: string) => { const r = await req<{ files: string[]; ranges?: [number, number][][] }>('GET', `${at(id)}/find?q=${encodeURIComponent(q)}`); return r.files.map((path, i) => ({ path, ranges: r.ranges?.[i] ?? [] })) },
-  grep: (id: string, q: string, o: { matchCase: boolean; word: boolean; regex: boolean }) => req<{ hits: { path: string; line: number; text: string; ranges: [number, number][] }[]; files: number; truncated: boolean }>('GET', `${at(id)}/grep?q=${encodeURIComponent(q)}${o.matchCase ? '&case=1' : ''}${o.word ? '&word=1' : ''}${o.regex ? '&regex=1' : ''}`),
+  /** Content search: the first slice comes within about 250 ms; while `done` is false, ask `grepMore` with `job` and `next` for the rest. */
+  grep: (id: string, q: string, o: { matchCase: boolean; word: boolean; regex: boolean }) => req<GrepSlice>('GET', `${at(id)}/grep?q=${encodeURIComponent(q)}${o.matchCase ? '&case=1' : ''}${o.word ? '&word=1' : ''}${o.regex ? '&regex=1' : ''}`),
+  grepMore: (id: string, job: string, since: number) => req<GrepSlice>('GET', `${at(id)}/grep/${encodeURIComponent(job)}?since=${since}`),
+  grepCancel: (id: string, job: string) => req<{ ok: boolean }>('DELETE', `${at(id)}/grep/${encodeURIComponent(job)}`),
   file: (id: string, path: string) => req<Preview>('GET', `${at(id)}/file?path=${encodeURIComponent(path)}`),
   range: (id: string, path: string, offset: number) => req<Slice>('GET', `${at(id)}/file/range?path=${encodeURIComponent(path)}&offset=${offset}`),
   /** Bytes of an image, video or audio file. */
@@ -63,6 +71,8 @@ export const viewApi = {
   /** Owner only: let a Bot read and type into a terminal while Claude Code runs in it, or take it back. */
   handShell: (id: string, sid: string, botId: string) => req<ShellInfo>('POST', `${at(id)}/shells/${encodeURIComponent(sid)}/bots`, { botId }),
   takeBackShell: (id: string, sid: string, botId: string) => req<ShellInfo>('DELETE', `${at(id)}/shells/${encodeURIComponent(sid)}/bots/${encodeURIComponent(botId)}`),
+  /** A restored terminal opened by the owner: a fresh login shell in the folder, history kept above it. Nothing that ran before runs again. */
+  respawnShell: (id: string, sid: string, size?: { cols: number; rows: number }) => req<ShellInfo>('POST', `${at(id)}/shells/${encodeURIComponent(sid)}/respawn`, size ?? {}),
   closeShell: (id: string, sid: string) => req<{ ok: true }>('DELETE', `${at(id)}/shells/${encodeURIComponent(sid)}`),
   shellTerm: (id: string, sid: string, after = 0) => req<TermPage>('GET', `${at(id)}/shells/${encodeURIComponent(sid)}/term?after=${after}`),
   /** The live socket of an owner terminal. The token travels as a subprotocol, never in the URL. */
@@ -83,4 +93,12 @@ export const viewApi = {
 export const reviewApi = {
   get: (id: string) => req<CodeReviewRes>('GET', `${at(id)}/review`),
   write: (id: string) => req<CodeReviewRes>('POST', `${at(id)}/review/guide`),
+}
+
+export interface HostFolder { id: string; path: string; label: string }
+/** Folders outside the workspace the owner approved for the Files view (read only). Adding sends the path from the native folder dialog; the server checks and resolves it. */
+export const hostApi = {
+  list: async () => (await req<{ folders: HostFolder[] }>('GET', '/api/claude-code/host-folders')).folders,
+  add: (path: string) => req<HostFolder>('POST', '/api/claude-code/host-folders', { path }),
+  remove: (id: string) => req<{ ok: true }>('DELETE', `/api/claude-code/host-folders/${encodeURIComponent(id)}`),
 }

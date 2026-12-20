@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { codeApi } from '../plugins/claude-code/api'
 import { Button, Combobox } from '../ui'
+import { t } from '../../../shared/i18n'
 
 const NONE = 'Hide a skill…'
 
@@ -17,9 +18,9 @@ export function HiddenSkills({ hidden, save }: { hidden: string[]; save(next: st
   }, [])
   return (
     <div className="hidden-skills">
-      <Combobox label="Hide a skill" value={NONE} options={[NONE, ...known.filter((n) => !hidden.includes(n))]} onChange={(v) => { if (v !== NONE) save([...hidden, v]) }} />
+      <Combobox label={t('Hide a skill')} value={NONE} options={[NONE, ...known.filter((n) => !hidden.includes(n))]} onChange={(v) => { if (v !== NONE) save([...hidden, v]) }} />
       {hidden.length > 0 && (
-        <ul className="ct-att" aria-label="Hidden skills">
+        <ul className="ct-att" aria-label={t('Hidden skills')}>
           {hidden.map((n) => (
             <li key={n} className="ct-att-chip"><span className="truncate">{n}</span><Button size="sm" variant="ghost" icon="x" aria-label={`Show ${n} again`} onClick={() => save(hidden.filter((x) => x !== n))} /></li>
           ))}

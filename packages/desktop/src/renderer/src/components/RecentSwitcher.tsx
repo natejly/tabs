@@ -4,6 +4,8 @@ import { on } from '../lib/bus'
 import { recentList, stepRecent, visit } from '../lib/recentTabs'
 import { stageDispatch, stageGet, stageSubscribe, useStage } from '../lib/stage'
 import { TabIcon } from './TabIcon'
+import { t } from '../../../shared/i18n'
+import { t as tr } from '../../../shared/i18n'
 import './stage.css'
 
 let visits: string[] = [] // tab ids, last shown first; lives for the window so a remount keeps it
@@ -50,7 +52,7 @@ export function RecentSwitcher() {
   const byId = new Map(st.items.map((i) => [i.id, i]))
   return (
     <div className="modal-backdrop palette-backdrop rs-backdrop" onMouseDown={() => setSel(null)}>
-      <div className="palette ob g-surface" role="listbox" aria-label="Recent tabs" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="palette ob g-surface" role="listbox" aria-label={t('Recent tabs')} onMouseDown={(e) => e.stopPropagation()}>
         <ul className="palette-list ob-list">
           {list.map((id, i) => {
             const t = byId.get(id)
@@ -58,12 +60,12 @@ export function RecentSwitcher() {
               <li key={id} role="option" aria-selected={i === sel} className={`ob-row${i === sel ? ' sel' : ''}`} onMouseMove={() => setSel(i)} onClick={() => { setSel(null); stageDispatch({ t: 'focus', id }) }}>
                 <span className="ob-ico"><TabIcon tab={t} size={16} /></span>
                 <span className="ob-text"><span className="truncate">{t.title}</span></span>
-                {i === 0 && <span className="ob-hint">Current</span>}
+                {i === 0 && <span className="ob-hint">{tr('Current')}</span>}
               </li>
             )
           })}
         </ul>
-        <div className="omni-foot"><span><kbd className="kbd">⇥</kbd> next</span><span><kbd className="kbd">esc</kbd> cancel</span><span>release to open</span></div>
+        <div className="omni-foot"><span><kbd className="kbd">⇥</kbd> {t('next')}</span><span><kbd className="kbd">esc</kbd> {t('cancel')}</span><span>{t('release to open')}</span></div>
       </div>
     </div>
   )

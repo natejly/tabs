@@ -6,6 +6,7 @@ import { applyLook } from '../lib/appearance'
 import { createDraftStore, cycleBot, quickKey } from '../lib/quickEntry'
 import { scoped } from '../lib/workspace'
 import { Avatar } from '../ui'
+import { t } from '../../../shared/i18n'
 
 const LAST = 'quick-last-bot'
 const draft = createDraftStore()
@@ -79,19 +80,19 @@ export function QuickEntry() {
     <div className="quick" ref={frame}>
       <div className="quick-card">
         <div className="quick-row">
-          <label className="quick-bot" title="Bot (⌘↑ / ⌘↓)">
+          <label className="quick-bot" title={t('Bot (⌘↑ / ⌘↓)')}>
             {bot && <span aria-hidden style={{ display: 'inline-grid' }}><Avatar agent={bot} size={18} /></span>}
-            <span className="quick-bot-name">{bot?.name ?? 'Bot'}</span>
+            <span className="quick-bot-name">{bot?.name ?? t('Bot')}</span>
             <svg aria-hidden width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            <select aria-label="Bot" value={botId ?? ''} onChange={(e) => { pick(e.target.value); area.current?.focus() }} disabled={!agents?.length}>
+            <select aria-label={t('Bot')} value={botId ?? ''} onChange={(e) => { pick(e.target.value); area.current?.focus() }} disabled={!agents?.length}>
               {(agents ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </label>
-          <textarea ref={area} rows={1} aria-label="Message" autoFocus value={text} placeholder={bot ? `Ask ${bot.name} anything` : 'Ask anything'}
+          <textarea ref={area} rows={1} aria-label={t('Message')} autoFocus value={text} placeholder={bot ? `Ask ${bot.name} anything` : t('Ask anything')}
             disabled={down} onChange={(e) => setText(e.target.value)} onKeyDown={key} />
           <span className="quick-keys" aria-hidden><kbd className="kbd">↵</kbd><kbd className="kbd">esc</kbd></span>
         </div>
-        {(down || note) && <div className={`hint quick-note${down ? ' error-text' : ''}`} role="status">{down ? "Can't reach the Tabs server. Is the app running?" : note}</div>}
+        {(down || note) && <div className={`hint quick-note${down ? ' error-text' : ''}`} role="status">{down ? t('Can\'t reach the Tabs server. Is the app running?') : note}</div>}
       </div>
     </div>
   )

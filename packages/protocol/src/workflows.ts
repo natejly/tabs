@@ -6,9 +6,14 @@ export const WORKFLOW_TERMINAL: WorkflowRunStatus[] = ['done', 'failed', 'cancel
 
 /** What a run is waiting on right now (a Needs-you item when `kind` is `ask`). */
 export interface WorkflowWait {
-  kind: 'ask' | 'wait' | 'sleep' | 'invoke' | 'agent'
+  kind: 'ask' | 'wait' | 'sleep' | 'invoke' | 'agent' | 'queue'
   /** The journal name of the step. */
   name: string
+  /** A `wait` on a channel (P83): a channel signal for the run's workflow wakes it. */
+  channel?: string
+  /** A queued run (P83): the pool it waits for and how many are ahead of it. */
+  pool?: string
+  ahead?: number
   text?: string
   options?: string[]
   /** When a sleep ends, or an ask or wait times out. */
@@ -43,17 +48,30 @@ export interface WorkflowJournalEntry {
   id: string
   runId: string
   name: string
-  kind: 'step' | 'agent' | 'ask' | 'wait' | 'sleep' | 'invoke'
+  kind: 'step' | 'agent' | 'ask' | 'wait' | 'sleep' | 'invoke' | 'queue'
   /** `started` has no result yet (an agent turn in flight, a sleep that has not ended, a child run). */
   state: 'started' | 'ok' | 'error'
   value?: unknown
   error?: string
   at: number
   /** Facts replay needs: the agent thread, the sleep's wake time, the child run. */
-  data?: { threadId?: string; wakeAt?: number; childId?: string }
+  data?: { threadId?: string; wakeAt?: number; childId?: string; /** A pool place (kind `queue`): the pool, its limit, whether the run holds the place now, and whether it held one before a pause (it then goes ahead of the queue). */ pool?: string; limit?: number; held?: boolean; resumed?: boolean; runLevel?: boolean }
 }
 
 export interface WorkflowDefinitionView { name: string; version: string; description?: string; file: string; latest: boolean; loadedAt: number; runs: number }
 export interface WorkflowLoadError { file: string; line?: number; message: string; at: number }
 export interface WorkflowsView { enabled: boolean; folder: string; definitions: WorkflowDefinitionView[]; errors: WorkflowLoadError[] }
 export interface WorkflowRunView extends WorkflowRun { journal: WorkflowJournalEntry[] }
+
+/** Where a signal goes (P83): one run's named wait, or whichever run of a workflow waits on a channel. */
+export type WorkflowSignalAddress = { runId: string; wait: string } | { workflow: string; channel: string }
+export type WorkflowSignalResult = 'delivered' | 'buffered'
+/** One row of the durable store shared by every workflow (P83). */
+export interface WorkflowStoreRow { key: string; value: unknown; at: number }
+/** A signal sent before its wait opened (P83), kept until `expiresAt`. */
+export interface WorkflowBufferedSignal { id: string; workflow: string; channel: string; value: unknown; at: number; expiresAt: number }
+
+/** One file of the workflows folder (P84 Definitions editor): what it defines, and the load error it has now. */
+export interface WorkflowFileView { file: string; size: number; at: number; defines: { name: string; version: string }[]; error?: WorkflowLoadError }
+/** The answer to checking or saving source: `ok`, or the problem by line. A save that is not ok wrote nothing. */
+export interface WorkflowFileCheck { ok: boolean; saved?: boolean; name?: string; version?: string; error?: { line?: number; message: string } }

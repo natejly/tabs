@@ -93,6 +93,8 @@
 [data-ui-layer].site-perm-prompt .web-perm-bar { flex-direction: column; align-items: stretch; border: 0; background: none; padding: var(--s-1); }
 [data-ui-layer].site-perm-prompt .web-perm-act { flex-wrap: wrap; }
 .wtb-blocked { position: relative; color: var(--text-2); }
+/* in the address pill: a 24 px icon button left of the star, as Chrome's page-action icons */
+.ab .wtb-blocked { flex: none; width: 24px; min-width: 24px; height: 24px; padding: 0; border-radius: var(--radius-full); }
 .wtb-blocked::after { content: ''; position: absolute; left: 50%; top: 50%; width: 18px; height: 1.5px; background: var(--bad); transform: translate(-50%, -50%) rotate(-45deg); pointer-events: none; }
 /* macOS full screen: the browser toolbar leaves the page alone and slides in from the top edge (hover the edge, focus the address, or open its menu), as Chrome's does. */
 .web-fs-hot { display: none; }

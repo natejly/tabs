@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { addWorktree, branchOf, diffFiles, env, git, GitRefused, isClean, lockWorktree, REF_OK, refsOf, removeWorktree, worktrees } from './git.js'
+import { addWorktree, branchOf, countLines, cutAtLine, diffFiles, env, git, GitRefused, isClean, lockWorktree, REF_OK, refsOf, removeWorktree, worktrees } from './git.js'
 
 let gitOk = true
 try { execFileSync('git', ['--version']) } catch { gitOk = false }
@@ -165,4 +165,12 @@ test('a session worktree is locked at creation; the app unlocks it only to remov
     const plain = await addWorktree(repo, 'plain', 'main') // no session: not locked
     assert.equal(await locked(plain.path), false)
   } finally { fs.rmSync(repo, { recursive: true, force: true }) }
+})
+
+test('a patch over the cap is cut on a whole line and its +/- totals still count the whole patch', () => {
+  const patch = '--- a/x\n+++ b/x\n@@ -1,2 +1,3 @@\n+one\n+two\n-old\n context\n+three\n'
+  const cut = cutAtLine(patch, 30)
+  assert.ok(cut.endsWith('\n') && patch.startsWith(cut), JSON.stringify(cut))
+  assert.deepEqual(countLines(patch), { add: 3, del: 1 }) // the +++ and --- headers are not changes
+  assert.equal(cutAtLine('one-line-no-newline', 5), 'one-l')
 })

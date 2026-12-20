@@ -455,6 +455,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   // ---- settings ----
   app.get('/api/settings', (c) => c.json(ctx.settings.get()))
+  // Which settings an organization's MDM profile fixes (macOS managed preferences): the app shows them read-only with a notice. Keys only, never values.
+  app.get('/api/settings/managed', (c) => { const m = ctx.settings.managed; const keys = Object.keys(m.values); return c.json({ managed: keys.length > 0 || !!m.organization, keys, ...(m.organization ? { organization: m.organization } : {}) }) })
   app.put('/api/settings', async (c) => {
     const before = ctx.settings.get() as unknown as Record<string, unknown>
     // Clients PUT the whole Settings back; engines change only through /api/capabilities (validated against readiness and platform).

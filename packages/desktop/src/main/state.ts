@@ -12,6 +12,8 @@ export const state = {
   keepAwake: true,
   /** Settings > General > Hold ⌘Q to quit. */
   warnBeforeQuit: true,
+  /** Settings > General > Quit shortcut: hold or press twice (default), or press twice only. */
+  quitMode: 'hold' as 'hold' | 'double',
   /** Settings > Browser > Always show full URLs. Off until the server says otherwise. */
   showFullUrls: false,
   /** Settings › Notifications (`budget.ntfy`). On until the server says otherwise. */

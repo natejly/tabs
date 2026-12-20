@@ -117,11 +117,11 @@ test('glass: no highlight, one overlay shadow layer, neutral selected-row overla
   assert.doesNotMatch(css, /--accent-soft:\s*rgba\(190/)
 })
 
-test('backdrop blur only on the named surfaces (Quick panel, top rail, plan dock, chat edge, glass surface and edge, Settings scrim, browser find bar)', () => {
+test('backdrop blur only on the named surfaces (Quick panel, top rail, plan dock, chat edge, glass surface and edge, Settings scrim, browser find bar, floating preview)', () => {
   for (const { name, css: c } of allCss)
     for (const d of c.split(/[;{}]/).map((x) => x.trim()).filter((x) => /backdrop-filter\s*:/.test(x) && !/:\s*none/.test(x) && !x.startsWith('@supports'))) {
       const rule = c.slice(0, c.indexOf(d)).split('}').pop() ?? ''
-      assert.match(rule, /quick-card|top-rail|sp-dock|chat-edge|g-surface|g-edge|settings-scrim|web-find/, `${name}: ${d}`)
+      assert.match(rule, /quick-card|top-rail|sp-dock|chat-edge|g-surface|g-edge|settings-scrim|web-find|fp/, `${name}: ${d}`)
     }
 })
 

@@ -17,6 +17,8 @@ export interface CodeProjectDefaults {
   commitNotes?: string
   /** Submodules of a new task worktree: 'recursive', 'top' level only, or 'skip'. */
   submodules?: 'recursive' | 'top' | 'skip'
+  /** T3's per-project text generation override: how this project's coding replies stream. 'full' waits for the whole reply; 'paragraph' shows each finished paragraph or code block. Unset = the Chat setting (live text when that is Wait for full reply, as before). */
+  responseStreaming?: 'full' | 'paragraph'
   /** An engine switched off (false) or explicitly on (true) for this project. Running sessions finish; no new one starts on an engine that is off. */
   engines?: Partial<Record<CodeEngineId, boolean>>
   mcp?: Record<string, CodeProjectMcp>
@@ -24,13 +26,13 @@ export interface CodeProjectDefaults {
   disabledSkills?: string[]
 }
 
-export const PROJECT_SCALARS = ['model', 'fallbackModel', 'workspace', 'autoPull', 'mergeMethod', 'commitStyle', 'commitNotes', 'submodules'] as const
+export const PROJECT_SCALARS = ['model', 'fallbackModel', 'workspace', 'autoPull', 'mergeMethod', 'commitStyle', 'commitNotes', 'submodules', 'responseStreaming'] as const
 export type ProjectScalar = (typeof PROJECT_SCALARS)[number]
 export type ProjectValue = string | boolean
 export type ProjectLayerName = 'project' | 'environment' | 'default'
 export const PROJECT_LAYER_LABELS: Record<ProjectLayerName, string> = { project: 'This project', environment: 'All projects', default: 'Built-in default' }
-export const PROJECT_BUILTIN: Record<ProjectScalar, ProjectValue> = { model: '', fallbackModel: '', workspace: 'new', autoPull: false, mergeMethod: 'squash', commitStyle: 'repo', commitNotes: '', submodules: 'recursive' }
-export const PROJECT_LABELS: Record<ProjectScalar, string> = { model: 'Default model', fallbackModel: 'Fallback model', workspace: 'Workspace for new sessions', autoPull: 'Keep checkouts up to date', mergeMethod: 'Pull request merge method', commitStyle: 'Commit and PR wording', commitNotes: 'Extra writing instructions', submodules: 'Submodules in new worktrees' }
+export const PROJECT_BUILTIN: Record<ProjectScalar, ProjectValue> = { model: '', fallbackModel: '', workspace: 'new', autoPull: false, mergeMethod: 'squash', commitStyle: 'repo', commitNotes: '', submodules: 'recursive', responseStreaming: 'full' }
+export const PROJECT_LABELS: Record<ProjectScalar, string> = { model: 'Default model', fallbackModel: 'Fallback model', workspace: 'Workspace for new sessions', autoPull: 'Keep checkouts up to date', mergeMethod: 'Pull request merge method', commitStyle: 'Commit and PR wording', commitNotes: 'Extra writing instructions', submodules: 'Submodules in new worktrees', responseStreaming: 'Response streaming' }
 
 export interface ProjectChainLink { layer: ProjectLayerName; /** Absent = this layer does not set it. */ value?: ProjectValue }
 export interface ProjectRow { key: ProjectScalar; value: ProjectValue; /** The layer the value came from. */ source: ProjectLayerName; chain: ProjectChainLink[] }

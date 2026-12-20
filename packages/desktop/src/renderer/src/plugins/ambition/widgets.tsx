@@ -1,6 +1,7 @@
 import { AMBITION_JUDGE_LABEL, type AmbitionPlanData } from '@boathouse/protocol'
 import { useState, type FC } from 'react'
 import { Card, Chip, Row, type WidgetProps } from '../../widgets/kit'
+import { t } from '../../../../shared/i18n'
 
 const VERDICT = { pass: 'verified', fail: 'failed', unverified: 'not verified' } as const
 
@@ -10,9 +11,9 @@ const PlanCard: FC<WidgetProps> = ({ data }) => {
   const [open, setOpen] = useState(false)
   const rows: [string, string | undefined][] = [['Goal', d.altitude], ['Approach', d.depth], ['Borrowed from', d.range], ['Check', d.verify], ['Evidence', d.evidence], ['Why', d.verdict && d.verdict !== 'pass' ? d.reason : ''], ['Checked by', d.judge && AMBITION_JUDGE_LABEL[d.judge]]]
   return (
-    <Card label="Plan">
+    <Card label={t('Plan')}>
       <button type="button" className="wg-line" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="wg-meta truncate">{d.altitude || d.verify || d.evidence || 'Plan'}</span>
+        <span className="wg-meta truncate">{d.altitude || d.verify || d.evidence || t('Plan')}</span>
         {d.verdict && <Chip tone={d.verdict === 'pass' ? 'ok' : d.verdict === 'fail' ? 'bad' : undefined}>{VERDICT[d.verdict]}</Chip>}
       </button>
       {open && rows.filter(([, v]) => v).map(([k, v]) => <Row key={k}><span className="wg-meta">{k}</span><span className="wg-meta-line">{v}</span></Row>)}

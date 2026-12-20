@@ -50,6 +50,11 @@ final class HandsFree {
     private var live = false
     private var stopped = false
     private var appleOK = false
+    /// Opens the live transcription socket for this call. Nil (the default) keeps Apple on-device speech only; set when the Mac reports live ready.
+    var liveSocket: (() -> LiveTranscriber?)?
+    private var liveStt: LiveTranscriber?
+    private var liveFails = 0
+    private var liveRetryAt = Date.distantPast
 
     func start() async {
         stopped = false
@@ -319,8 +324,21 @@ final class HandsFree {
         let input = audio.inputNode
         reqBox.set(req)
         let box = reqBox
+        // Live transcription runs beside Apple's recognizer, which keeps ending the turn and is the fallback: a final from the socket only replaces its text.
+        liveStt = nil
+        let pcm = Pcm16k()
+        if let make = liveSocket, SttRoute.pick(.live, liveUp: Date() >= liveRetryAt, appleUp: true) == .live, let lt = make() {
+            lt.onFailed = { [weak self] in
+                guard let self else { return }
+                self.liveFails += 1; self.liveRetryAt = Date().addingTimeInterval(Double(SttRoute.retryMs(self.liveFails)) / 1000)
+                if self.liveStt === lt { self.liveStt = nil }
+            }
+            liveStt = lt
+        }
+        let live = liveStt
         input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
             box.append(buffer)
+            if let live, let d = pcm.convert(buffer) { Task { @MainActor in live.push(d) } }
             let level = Self.rms(buffer)
             let ms = buffer.format.sampleRate > 0 ? Double(buffer.frameLength) / buffer.format.sampleRate * 1000 : 0
             Task { @MainActor in self?.micLevel = level; self?.bargeFrame(level, ms) }
@@ -397,12 +415,22 @@ final class HandsFree {
         silence?.cancel()
         let text = heardNow
         heardNow = ""
+        let lt = liveStt
+        liveStt = nil
         stopListening()
-        if !text.isEmpty { send(.utterance(text)) }
-        resumeListening()
+        guard !text.isEmpty else { lt?.discard(); lt?.close(); resumeListening(); return }
+        guard let lt, lt.up else { lt?.close(); send(.utterance(text)); resumeListening(); return }
+        Task { @MainActor in
+            let t = await lt.commit() // nil (too little audio, error, timeout) keeps Apple's words
+            lt.close()
+            guard !self.stopped else { return }
+            self.send(.utterance(t?.isEmpty == false ? t! : text))
+            self.resumeListening()
+        }
     }
 
     private func stopListening() {
+        liveStt?.close(); liveStt = nil
         generation += 1
         silence?.cancel()
         task?.cancel()
