@@ -107,6 +107,7 @@ test('core imports no specific plugin and compares to no plugin id (ratchet: the
   const { imports, literals } = scan()
   const have = lines(imports, literals), want = lines(Object.fromEntries(Object.entries(IMPORTS).map(([f, v]) => [f, [...v]])), IDS)
   const added = have.filter((l) => !want.includes(l)), gone = want.filter((l) => !have.includes(l))
+  console.log('ADDED '+JSON.stringify(added)); console.log('GONE '+JSON.stringify(gone)); for (const [f, v] of Object.entries(IMPORTS)) if ((imports[f] ?? []).length !== v.length) console.log('COUNT '+f+' '+(imports[f] ?? []).length+' vs '+v.length);
   assert.deepEqual(added, [], `New core -> plugin dependency. Core never imports a specific plugin: add a manifest hook or slot (plugins/types.ts) that the plugin implements, or move the code into the plugin.\n`)
   assert.deepEqual(gone, [], `Allowlisted violation is gone: delete it from IMPORTS / IDS in plugins/coreimports.test.ts so the list keeps shrinking.\n`)
   // duplicates count too (the same specifier imported twice)
@@ -116,7 +117,7 @@ test('core imports no specific plugin and compares to no plugin id (ratchet: the
 test('the ratchet sees what it should: a real violation shape is matched, builtin.ts and plugin folders are exempt', () => {
   assert.ok(ids.includes('selfimprove') && ids.includes('claude-code'))
   assert.ok([...`x === 'selfimprove'`.matchAll(CMP)].length === 1 && [...`'mac' !== y`.matchAll(CMP)].length === 1 && [...`k.startsWith('mcp:')`.matchAll(CMP)].length === 0)
-  const files = scanFiles(src).map((f) => path.relative(src, f))
+  const files = scanFiles(src).map((f) => path.relative(src, f)); console.log('PLUGINDIR '+JSON.stringify(files.filter((f) => /^plugins\/[a-z-]+\//.test(f.split(path.sep).join('/')))))
   assert.ok(files.includes('loop.ts') && files.includes(path.join('providers', 'keys.ts')) && files.includes(path.join('plugins', 'registry.ts')))
   assert.ok(!files.includes(path.join('plugins', 'builtin.ts')) && !files.some((f) => /^plugins\/[a-z-]+\//.test(f.split(path.sep).join('/'))))
 })
