@@ -2,7 +2,7 @@
 // webContents.debugger of Boathouse tabs. Electron-free: tests load it with fakes. Only main ever touches webContents.debugger.
 import fs from 'node:fs'
 import path from 'node:path'
-import { BOT_SAFE_ID, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, parsePreviewUrl, previewKey, RELAY_METHODS, registrableDomain, type RelayRequest } from '@boathouse/protocol'
+import { BOT_SAFE_ID, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, parsePreviewUrl, previewKey, RELAY_METHODS, registrableDomain, urlPort, type RelayRequest } from '@boathouse/protocol'
 import { isPreviewNav } from '../shared/previewUrl'
 import { agentPreviews, boundedEval, cappedExpression } from './previewGuard'
 
@@ -70,6 +70,8 @@ export interface ShimHost {
   uploadsDir?(agentId: string): string
   /** Console messages and failed loads of a Bot's own tab, as they happen. Returns the undo. */
   watchPage?(wc: BotWc, cb: (e: PageLog) => void): () => void
+  /** What happened to this Bot's tabs outside its own call (a download asked about, declined or refused), drained: text only (main/botDownloads.ts). */
+  notesOf?(agentId: string): string[]
   /** Real owner input in a tab this Bot works in, at most once per OWNER_REPORT_MS per tab. */
   ownerInput?(agentId: string, wc: BotWc): void
   /** A grant ended on its own (not by the Bot's own give): tell the server. */
@@ -111,6 +113,8 @@ export class BotShim {
   private sids = new Map<string, { agentId: string; targetId: string }>()
   private n = 0
   constructor(private host: ShimHost) {}
+  /** Popups a Bot's page opened that the Bot has not been told about yet (target ids), per Bot. Drained by Boathouse.notes. */
+  private popups = new Map<string, string[]>()
 
   private grants = new Map<string, Grant>()
   private pages = new Map<BotWc, PageState>()
@@ -284,6 +288,23 @@ export class BotShim {
     return !!t && (t.owner ? !!this.grantOk(agentId, t, targetId) : this.tabOk(agentId, t))
   }
 
+  /**
+   * A popup (window.open or target=_blank, from a click on a Bot tab) became a target of the Bot whose tab opened it. Only a popup of a Bot's own web tab counts: its opener must be a target of that
+   * Bot (not an owner tab, not a preview), and the popup must sit in that Bot's own session (it does: a popup is created in the opener's session, and this checks it again). Anything else returns
+   * null and stays what it was, the owner's window. The Bot then reads, drives and closes it like any tab, and every command still goes through own(): same session check, same relay method list.
+   */
+  adoptPopup(opener: BotWc, popup: BotWc): { agentId: string; targetId: string } | null {
+    const from = [...this.targets.values()].find((t) => t.wc.id === opener.id && !t.owner && !t.preview)
+    if (!from || opener.isDestroyed() || popup.isDestroyed() || !this.partitionOk(from.agentId, opener) || !this.partitionOk(from.agentId, popup)) return null
+    const targetId = `t${popup.id}`
+    if (this.targets.has(targetId)) return { agentId: from.agentId, targetId }
+    this.targets.set(targetId, { agentId: from.agentId, wc: popup })
+    this.watch(from.agentId, popup)
+    this.trackPage(popup)
+    ;(this.popups.get(from.agentId) ?? this.popups.set(from.agentId, []).get(from.agentId)!).push(targetId)
+    this.host.note?.('popup', from.agentId)
+    return { agentId: from.agentId, targetId }
+  }
   /** The tabs this Bot has right now. */
   tabsOf(agentId: string): { targetId: string; wc: BotWc }[] {
     return [...this.targets].filter(([, t]) => t.agentId === agentId && !t.wc.isDestroyed()).map(([targetId, t]) => ({ targetId, wc: t.wc }))
@@ -294,7 +315,7 @@ export class BotShim {
     this.unwatch(wc)
     this.untrackPage(wc)
     this.emulated.delete(wc)
-    for (const [id, t] of this.targets) if (t.wc === wc) { if (t.preview) agentPreviews.dropTab(t.agentId, wc.id); this.targets.delete(id); for (const [sid, s] of this.sids) if (s.targetId === id) this.sids.delete(sid) }
+    for (const [id, t] of this.targets) if (t.wc === wc) { const q = this.popups.get(t.agentId); if (q) this.popups.set(t.agentId, q.filter((x) => x !== id)); if (t.preview) agentPreviews.dropTab(t.agentId, wc.id); this.targets.delete(id); for (const [sid, s] of this.sids) if (s.targetId === id) this.sids.delete(sid) }
   }
   /** Drops everything of one Bot (its tabs are closed by the caller). */
   forgetAgent(agentId: string): void { for (const t of this.tabsOf(agentId)) this.forget(t.wc) }
@@ -328,7 +349,7 @@ export class BotShim {
         const parsed = parsePreviewUrl(typeof p.url === 'string' ? p.url : '')
         if (!parsed.ok) throw new Error(parsed.reason)
         // Boathouse's own server (the relay is on it), the renderer's dev server, and the ports the server says are internal (its per-session MCP hosts): never a dev server.
-        if (this.host.isAppUrl?.(parsed.url) || (Array.isArray(p.internal) && p.internal.includes(Number(new URL(parsed.url).port || 80)))) throw new Error('That is Tabs itself, not a dev server')
+        if (this.host.isAppUrl?.(parsed.url) || (Array.isArray(p.internal) && p.internal.includes(urlPort(new URL(parsed.url))))) throw new Error('That is Tabs itself, not a dev server')
         if (!this.host.openPreview || !this.host.previewSessionOf) throw new Error('Previews are not available')
         const key = previewKey(parsed.url)!
         const t = typeof p.targetId === 'string' ? this.own(agentId, p.targetId) : undefined
@@ -400,6 +421,7 @@ export class BotShim {
         return { loading: !!t.wc.isLoading?.(), ...(d ? { dialog: d } : {}), ...(ch ? { chooser: ch } : {}) }
       }
       case 'Boathouse.downloads': return { items: this.host.downloadsOf?.(agentId) ?? [] }
+      case 'Boathouse.notes': { const popups = (this.popups.get(agentId) ?? []).filter((id) => this.visible(agentId, id)); this.popups.delete(agentId); return { notes: this.host.notesOf?.(agentId) ?? [], popups } }
       case 'Boathouse.console': {
         const t = this.own(agentId, p.targetId)
         if (t.owner) throw new Error('console is not available on your tab')

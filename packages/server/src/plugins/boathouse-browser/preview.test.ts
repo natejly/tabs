@@ -69,8 +69,12 @@ test('the tool offers preview_open and evaluate with strict-valid parameters', (
 
 test('preview_open refuses everything that is not a loopback dev server, before any card', async () => {
   const { prep } = setup()
-  for (const u of ['https://example.com', 'http://example.com:3000', 'http://127.0.0.1@evil.com/', 'http://localhost.evil.com:3000/', 'http://127.0.0.1.evil.com/', 'http://0x08080808/', 'http://134744072/', 'http://10.0.0.5:3000/', 'http://169.254.169.254/', 'https://localhost:3000/', 'file:///etc/passwd', 'ftp://localhost/', 'http://foo.localhost:3000/', 'http://127-0-0-1.nip.io:3000/']) await assert.rejects(prep({ action: 'preview_open', url: u }), /Preview only opens servers on this Mac/, u)
+  for (const u of ['https://example.com', 'http://example.com:3000', 'http://127.0.0.1@evil.com/', 'http://localhost.evil.com:3000/', 'http://127.0.0.1.evil.com/', 'http://0x08080808/', 'http://134744072/', 'http://10.0.0.5:3000/', 'http://169.254.169.254/', 'https://localhost.evil.com:3000/', 'https://foo.localhost.evil.com/', 'https://evil.com/foo.localhost', 'https://10.0.0.5:3000/', 'file:///etc/passwd', 'ftp://localhost/', 'http://127-0-0-1.nip.io:3000/']) await assert.rejects(prep({ action: 'preview_open', url: u }), /Preview only opens servers on this Mac/, u)
   await assert.rejects(prep({ action: 'preview_open' }), /Name the dev server/)
+  // https and *.localhost are dev servers too (browser-agent-14), judged by the same rules: the same Tabs-itself refusal, and the same card
+  assert.equal(((await prep({ action: 'preview_open', url: 'https://localhost:3000/' }))._site), 'localhost:3000')
+  assert.equal(((await prep({ action: 'preview_open', url: 'http://app.localhost:3000/' }))._site), 'app.localhost:3000')
+  for (const u of ['https://localhost:4777/', 'https://app.localhost:4777/']) await assert.rejects(prep({ action: 'preview_open', url: u }), /Tabs itself/, u)
   for (const u of ['http://127.0.0.1:4777/', 'http://localhost:4777/', 'http://[::1]:4777/x', 'http://0.0.0.0:4777/']) await assert.rejects(prep({ action: 'preview_open', url: u }), /Tabs itself/, u)
   await assert.rejects(prep({ action: 'preview_open', port: 4777 }), /Tabs itself/)
   // a number that really is loopback is judged as that host

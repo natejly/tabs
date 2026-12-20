@@ -72,6 +72,8 @@ const api: DesktopApi = {
     dev: (guestId, k) => ipcRenderer.invoke('desktop:webDev', guestId, k),
     capture: (guestId) => ipcRenderer.invoke('desktop:webCapture', guestId),
     appearance: (guestId, mode) => ipcRenderer.invoke('desktop:webAppearance', guestId, mode),
+    zoom: (guestId, op) => ipcRenderer.invoke('desktop:webZoom', guestId, op),
+    onZoom: (cb) => sub('web:zoom', cb),
     navList: (guestId) => ipcRenderer.invoke('desktop:webNavList', guestId),
     goToIndex: (guestId, index) => ipcRenderer.invoke('desktop:webGoToIndex', guestId, index),
     onFavicon: (cb) => sub('web:favicon', cb),
@@ -217,6 +219,7 @@ const api: DesktopApi = {
   },
   onCodeToast: (cb) => sub('desktop:codeToast', (raw: unknown) => { const t = raw as { target?: unknown; text?: unknown }; if (typeof t?.target === 'string' && typeof t.text === 'string') cb({ target: t.target, text: t.text }) }),
   onFullScreen: (cb) => sub('desktop:fullscreen', (on: unknown) => cb(on === true)),
+  onQuitHint: (cb) => sub('desktop:quitHint', () => cb()),
   onWindowHidden: (cb) => {
     const h = () => cb()
     ipcRenderer.on('desktop:windowHidden', h)
