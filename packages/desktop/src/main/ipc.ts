@@ -5,6 +5,7 @@ import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, r
 import { installedEditors, openInEditor, remoteEditorUrl } from './openInEditor'
 import { copyToDownloads, readTextFileCapped } from './fileOps'
 import { cliAddToPath, cliInstall, cliStatus, cliUninstall, realDeps } from './cliCommand'
+import { checkForUpdates, downloadUpdate, installUpdate, updateStatus } from './updater'
 import { officeExternal } from './officeExternal'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
 import { startLoopback } from './loopback'
@@ -149,6 +150,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:touchidAuthorize', (id, reason) => touchid.authorize(String(id), String(reason).slice(0, 200)))
   handle('desktop:getDevMode', () => getDevMode())
   handle('desktop:appVersion', () => app.getVersion())
+  handle('desktop:updateStatus', () => updateStatus())
+  handle('desktop:updateCheck', () => checkForUpdates())
+  handle('desktop:updateDownload', () => downloadUpdate())
+  handle('desktop:updateInstall', () => installUpdate())
   const cli = () => realDeps({ packaged: app.isPackaged, resources: process.resourcesPath, repoRoot: repoRoot() })
   handle('desktop:cliStatus', () => cliStatus(cli()))
   handle('desktop:cliInstall', () => cliInstall(cli()))
