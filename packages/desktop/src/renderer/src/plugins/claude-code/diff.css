@@ -27,7 +27,7 @@
 .cd-no { display: inline-block; width: 4ch; margin-right: var(--s-2); text-align: right; color: var(--text-3); user-select: none; flex: none; }
 .cd-path { flex: 1; min-width: 0; font-family: var(--mono); }
 .cd-a { color: var(--ok); } .cd-d { color: var(--bad); }
-.cd-patch { margin: 0; padding: var(--s-1) 0; overflow-x: auto; border-top: 1px solid var(--border); font: 12px/1.5 var(--mono); }
+.cd-patch { margin: 0; padding: var(--s-1) 0; overflow-x: auto; border-top: 1px solid var(--border); font: calc(var(--code-fs, 13px) - 1px)/1.5 var(--mono); }
 .cd-line { padding: 0 var(--s-2); white-space: pre; min-width: max-content; }
 .cd-line.add { background: var(--ok-soft); }
 .cd-line.del { background: var(--bad-soft); }
