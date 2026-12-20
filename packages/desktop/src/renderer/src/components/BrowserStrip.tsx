@@ -96,8 +96,8 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
   const owner = bot && item.kind === 'web' ? `Driven by ${bot.name}, in ${bot.name}'s browser` : ownerLine(item, bot?.name)
   const host = (() => { try { return new URL(url ?? '').host } catch { return '' } })()
-  const state = lv.crashed ? 'Page crashed' : lv.loading ? 'Loading' : lv.muted ? 'Muted' : lv.audible ? 'Playing audio' : ''
-  const card = <><div className="ui-card-title">{title}</div>{(host || tabTip(item)) && <div className="ui-card-sub">{host || tabTip(item)}</div>}{[state, owner].filter(Boolean).map((t) => <div key={t} className="ui-card-sub">{t}</div>)}</>
+  const liveNote = lv.crashed ? 'Page crashed' : lv.loading ? 'Loading' : lv.muted ? 'Muted' : lv.audible ? 'Playing audio' : ''
+  const card = <><div className="ui-card-title">{title}</div>{(host || tabTip(item)) && <div className="ui-card-sub">{host || tabTip(item)}</div>}{[liveNote, owner].filter(Boolean).map((t) => <div key={t} className="ui-card-sub">{t}</div>)}</>
   const label = grouped && item.kind === 'codeview' ? title.split(' \u00b7 ')[0]! : title
   const labelEl = useRef<HTMLSpanElement>(null)
   const [fade, setFade] = useState(false) // the label's text does not fit: its tail fades (Chrome's FADE_TAIL); a name that fits is whole

@@ -84,7 +84,7 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
           {m.menu.length > 0 && (
             <details className="cc-more" ref={menuRef}>
               <summary aria-label="More">⋯</summary>
-              <div className="cc-menu">
+              <div className="cc-menu g-surface">
                 {m.menu.map((i) => (
                   <div key={i.id} className="cc-menu-row">
                     {i.id === 'discard' ? <ActionButton label={i.label} confirm onClick={() => menu(i.id)} /> : <Button type="button" onClick={() => menu(i.id)} variant="ghost" size="sm">{i.label}</Button>}

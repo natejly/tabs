@@ -7,7 +7,7 @@ import { langOf } from '../../lib/fileReview'
 import { Banner, Button, Checkbox, Dialog, Segmented, Select, Skeleton } from '../../ui'
 import { Combobox, SegmentedControl } from '../../ui/index'
 import { useApp } from '../../context'
-import { emit } from '../../lib/bus'
+import { emit, on } from '../../lib/bus'
 import { usePoll } from '../coding/hooks'
 import { FindBar } from '../docs/FindBar'
 import { CommitSheet } from './tab/CommitSheet'
@@ -34,6 +34,7 @@ function useHl() {
 
 /** Narrowest file column (px) that still reads side by side: measured on the column the patches sit in (the tree beside it is already out), the same width `.cd-split-in` needs. */
 export const SPLIT_MIN = 640
+const BODY_LINES = 400
 const LINE_MAX = 600 // a minified line would stall the tokenizer
 const mark = (k: DiffLine['kind']) => (k === 'add' ? '+' : k === 'del' ? '−' : ' ')
 
@@ -60,6 +61,10 @@ function Body({ f, p, layout, hl, hits, cur }: { f: CodeDiffFile; p: Parsed; lay
 
 function FileDiff({ f, p, open, onToggle, layout, hl, viewed, onViewed, hits, cur }: { f: CodeDiffFile; p: Parsed; open: boolean; onToggle: () => void; layout: Layout; hl: typeof import('../../lib/highlight') | null; viewed: boolean; onViewed: (v: boolean) => void; hits: Set<number>; cur: number }) {
   const [copied, setCopied] = useState(false)
+  const [lim, setLim] = useState(BODY_LINES) // Expand all on a big diff must not draw every line of every file at once
+  useEffect(() => { if (cur >= lim) setLim(cur + BODY_LINES) }, [cur]) // eslint-disable-line react-hooks/exhaustive-deps -- a Find hit past the window opens it
+  const more = p.lines.length - lim
+  const pv = more > 0 ? { ...p, lines: p.lines.slice(0, lim) } : p
   return (
     <section className="cd-file" data-path={f.path} data-open={open}>
       <div className="cd-headrow">
@@ -72,7 +77,7 @@ function FileDiff({ f, p, open, onToggle, layout, hl, viewed, onViewed, hits, cu
       {open && (f.error ? <p className="error-text">{f.error}</p>
         : f.binary ? <p className="hint pad">Binary file.</p>
         : p.lines.length === 0 ? <p className="hint pad">No textual changes.</p>
-        : <Body f={f} p={p} layout={layout} hl={hl} hits={hits} cur={cur} />)}
+        : <><Body f={f} p={pv} layout={layout} hl={hl} hits={hits} cur={cur} />{more > 0 && <Button size="sm" variant="ghost" onClick={() => setLim((n) => n + BODY_LINES)}>Show {Math.min(more, BODY_LINES)} more lines ({more.toLocaleString('en-US')} left)</Button>}</>)}
     </section>
   )
 }
@@ -201,8 +206,10 @@ function Files({ sid, data, empty, hideTests, setHideTests }: { sid: string; dat
 }
 
 /** One diff view: loads `load` again when `k` changes. */
-function View({ sid, load, k, empty, hideTests, setHideTests }: { sid: string; load: () => Promise<Loaded>; k: string; empty?: string; hideTests: boolean; setHideTests: (v: boolean) => void }) {
+function View({ sid, load, k, live, empty, hideTests, setHideTests }: { sid: string; load: () => Promise<Loaded>; k: string; live: number; empty?: string; hideTests: boolean; setHideTests: (v: boolean) => void }) {
   const { data, err, reload } = usePoll(load, null, k)
+  const seen = useRef(live)
+  useEffect(() => { if (seen.current !== live) { seen.current = live; void reload() } }, [live, reload]) // the session changed: read again in place, so scroll and open files stay
   if (err) return <Banner kind="error" onRetry={() => void reload()}>{err}</Banner>
   if (!data) return <Skeleton lines={4} />
   return <Files sid={sid} data={data} empty={empty} hideTests={hideTests} setHideTests={setHideTests} />
@@ -253,10 +260,12 @@ function UndoDialog({ id, kind, turn, onClose, onDone }: { id: string; kind: 'un
 }
 
 /** Turn mode: loaded only when opened, so Branch alone makes the same one request as before. */
-function TurnPane({ id, turn, setTurn, ht }: { id: string; turn: number | null; setTurn: (n: number | null) => void; ht: HT }) {
+function TurnPane({ id, turn, setTurn, ht, live }: { id: string; turn: number | null; setTurn: (n: number | null) => void; ht: HT; live: number }) {
   const [dlg, setDlg] = useState<'undo' | 'redo' | null>(null)
   const [rev, setRev] = useState(0) // bumped after an undo or redo so the list and the diff reload
   const cps = usePoll(() => codeApi.checkpoints(id), null, `${id}:${rev}`)
+  const seen = useRef(live)
+  useEffect(() => { if (seen.current !== live) { seen.current = live; void cps.reload() } }, [live, cps.reload]) // a new turn lands in the list
   const turns = useMemo(() => [...(cps.data?.turns ?? [])].sort((a, b) => b.turn - a.turn), [cps.data])
   const sel = turn !== null && turns.some((t) => t.turn === turn) ? turn : turns[0]?.turn ?? null
   const latest = cps.data?.latest ?? null
@@ -275,14 +284,16 @@ function TurnPane({ id, turn, setTurn, ht }: { id: string; turn: number | null; 
         : !cps.data ? <Skeleton lines={4} />
         : sel === null ? <p className="hint">{cps.data.none ?? 'No turns recorded yet. A turn is recorded each time the session finishes one.'}</p>
         : undone ? <Banner kind="info">Turn {sel} is undone: its changes are not in the files now. Redo puts them back.</Banner>
-        : <View sid={id} {...ht} k={`t:${id}:${sel}:${rev}`} load={() => codeApi.turnDiff(id, sel)} empty={`Turn ${sel} changed no files.`} />}
+        : <View sid={id} {...ht} live={live} k={`t:${id}:${sel}:${rev}`} load={() => codeApi.turnDiff(id, sel)} empty={`Turn ${sel} changed no files.`} />}
       {dlg && (sel !== null || dlg === 'redo') && <UndoDialog id={id} kind={dlg} turn={dlg === 'undo' ? sel! : redo?.turn ?? 0} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setTurn(null); setRev((r) => r + 1) }} />}
     </>
   )
 }
 
-function CommitsPane({ id, commit, setCommit, ht }: { id: string; commit: string | null; setCommit: (s: string) => void; ht: HT }) {
+function CommitsPane({ id, commit, setCommit, ht, live }: { id: string; commit: string | null; setCommit: (s: string) => void; ht: HT; live: number }) {
   const cms = usePoll(() => codeApi.commits(id), null, id)
+  const seen = useRef(live)
+  useEffect(() => { if (seen.current !== live) { seen.current = live; void cms.reload() } }, [live, cms.reload])
   const commits = cms.data?.commits ?? []
   const sel = commit && commits.some((c) => c.sha === commit) ? commit : commits[0]?.sha ?? null
   return (
@@ -291,7 +302,7 @@ function CommitsPane({ id, commit, setCommit, ht }: { id: string; commit: string
       {cms.err ? <Banner kind="error" onRetry={() => void cms.reload()}>{cms.err}</Banner>
         : !cms.data ? <Skeleton lines={4} />
         : sel === null ? <p className="hint">No commits on this branch yet.</p>
-        : <View sid={id} {...ht} k={`c:${id}:${sel}`} load={() => codeApi.commitDiff(id, sel)} empty="This commit changed no files." />}
+        : <View sid={id} {...ht} live={live} k={`c:${id}:${sel}`} load={() => codeApi.commitDiff(id, sel)} empty="This commit changed no files." />}
     </>
   )
 }
@@ -313,6 +324,12 @@ export function CodeDiff({ id, title }: { id: string; title?: string }) {
   const [hideT, setHideT] = usePref<'on' | 'off'>('boathouse.diff.hideTests', 'off', ['on', 'off'])
   const ht: HT = { hideTests: hideT === 'on', setHideTests: (v) => setHideT(v ? 'on' : 'off') }
   useEffect(() => { if (mode === 'branch' && refs.length === 0) void codeApi.refs(id).then((r) => setRefs(r.refs), () => {}) }, [mode, id, refs.length])
+  const [live, setLive] = useState(0) // bumped (debounced) by the session's code:update, so the open diff and turn list follow the agent
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const off = on('code:update', (d) => { if ((d as { sessionId?: string } | undefined)?.sessionId !== id) return; clearTimeout(t); t = setTimeout(() => setLive((n) => n + 1), 1000) })
+    return () => { off(); clearTimeout(t) }
+  }, [id])
   const opts = { ws: ws === 'on', ctx: ctxN === '3' ? undefined : Number(ctxN) }
   const git = mode === 'branch' || mode === 'worktree'
   return (
@@ -332,10 +349,10 @@ export function CodeDiff({ id, title }: { id: string; title?: string }) {
         {git && <Select label="Context lines" value={ctxN} options={[{ value: '3', label: '3 lines' }, { value: '10', label: '10 lines' }, { value: '25', label: '25 lines' }, { value: '100', label: '100 lines' }]} onChange={(v) => setCtxN(v as typeof ctxN)} />}
       </div>
       {sheet && title !== undefined && <CommitSheet id={id} title={title} onClose={() => setSheet(false)} onDone={(text) => { toast(text); setRev((r) => r + 1); emit('code:update', { sessionId: id }) }} />}
-      {mode === 'branch' && <View sid={id} {...ht} k={`b:${id}:${rev}:${base}:${ws}:${ctxN}`} load={() => codeApi.diff(id, { ...(base ? { base } : {}), ...opts })} />}
-      {mode === 'worktree' && <View sid={id} {...ht} k={`w:${id}:${rev}:${ws}:${ctxN}`} load={() => codeApi.diff(id, { scope: 'worktree', ...opts })} empty="No uncommitted changes." />}
-      {mode === 'turn' && <TurnPane id={id} turn={turn} setTurn={setTurn} ht={ht} />}
-      {mode === 'commits' && <CommitsPane id={id} commit={commit} setCommit={setCommit} ht={ht} />}
+      {mode === 'branch' && <View sid={id} {...ht} live={live} k={`b:${id}:${rev}:${base}:${ws}:${ctxN}`} load={() => codeApi.diff(id, { ...(base ? { base } : {}), ...opts })} />}
+      {mode === 'worktree' && <View sid={id} {...ht} live={live} k={`w:${id}:${rev}:${ws}:${ctxN}`} load={() => codeApi.diff(id, { scope: 'worktree', ...opts })} empty="No uncommitted changes." />}
+      {mode === 'turn' && <TurnPane id={id} turn={turn} setTurn={setTurn} ht={ht} live={live} />}
+      {mode === 'commits' && <CommitsPane id={id} commit={commit} setCommit={setCommit} ht={ht} live={live} />}
     </div>
   )
 }
