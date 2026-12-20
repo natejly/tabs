@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
@@ -96,7 +96,7 @@ test('#4 the approval card cuts an address in the middle and keeps the whole one
   await page.locator('.cs-chat').waitFor()
   // #4: the card waits; its one line is cut in the middle, the title holds the full address, and the host is not repeated.
   await run('r5 long address', false)
-  const one = page.locator('.approval .approval-one').last()
+  const one = page.locator(`${SHOWN_CHAT} .approval .approval-one`).last()
   await expect(one).toBeVisible({ timeout: 20_000 })
   expect(await one.textContent()).toContain('…')
   expect(await one.textContent()).toContain('page-end')
@@ -106,7 +106,7 @@ test('#4 the approval card cuts an address in the middle and keeps the whole one
   await expect(page.getByRole('button', { name: /for this chat/i })).toHaveCount(0)
   for (const ap of await call('GET', '/api/approvals')) await call('POST', `/api/approvals/${ap.approvalId}/resolve`, { resolution: 'allow-once', actionHash: ap.actionHash }).catch(() => {})
   await expect.poll(async () => (await call('GET', '/api/agents')).find((b: { id: string }) => b.id === id).status, { timeout: 60_000 }).toBe('idle')
-  await expect(page.locator('.approval.pending')).toHaveCount(0) // answered: the card leaves the chat
+  await expect(page.locator(`${SHOWN_CHAT} .approval.pending`)).toHaveCount(0) // answered: the card leaves the chat
   // #5: eight pages against a cap of six: two are closed, and both the owner and the Bot are told.
   await run('r5 many pages')
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')

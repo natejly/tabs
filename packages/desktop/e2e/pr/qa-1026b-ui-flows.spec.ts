@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 import { openLibraryFile } from '../library'
 import type { Page } from '@playwright/test'
@@ -17,12 +17,12 @@ const firstBot = (page: Page) => page.locator('.rail-bot, .rail-row[data-id]').f
 test('regression: send a chat message and get the reply; survives reload', async ({ page }) => {
   await firstBot(page)
   await composer(page).fill('zebra-regression ping'); await composer(page).press('Enter')
-  const t = page.locator('.transcript')
+  const t = page.locator(`${SHOWN_CHAT} .transcript`)
   await expect(t).toContainText('zebra-regression ping')
   await expect(t.locator('[id^="entry-"]')).not.toHaveCount(1, { timeout: 15000 }) // a reply entry follows
   await page.reload(); await page.locator('.rail').waitFor()
   await firstBot(page)
-  await expect(page.locator('.transcript')).toContainText('zebra-regression ping')
+  await expect(page.locator(`${SHOWN_CHAT} .transcript`)).toContainText('zebra-regression ping')
 })
 
 test('palette: grouped sections for chats, files, memory; Esc closes', async ({ page, env }) => {
@@ -31,7 +31,7 @@ test('palette: grouped sections for chats, files, memory; Esc closes', async ({ 
   await call(env, 'POST', '/api/files', { agentId: bot.id, name: 'okapi-notes.md', text: '# Okapi file' })
   await firstBot(page)
   await composer(page).fill('okapi chat message'); await composer(page).press('Enter')
-  await expect(page.locator('.transcript')).toContainText('okapi chat message')
+  await expect(page.locator(`${SHOWN_CHAT} .transcript`)).toContainText('okapi chat message')
   await page.waitForTimeout(1500)
   await page.locator('body').click({ position: { x: 5, y: 5 } })
   await page.keyboard.press(`${MOD}+k`)

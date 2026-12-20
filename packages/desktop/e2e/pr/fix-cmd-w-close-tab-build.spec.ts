@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { openLibraryFile } from '../library'
 import { gotoUrl, openNewTab, showChat } from '../stage'
 
@@ -62,7 +62,7 @@ for (const how of ['real', 'cdp'] as const) {
       // chat and tab strip are on screen together only in a wide window (the small project is 900px)
       await env.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('#/quick'))!.setContentSize(1400, 850))
       await expect(page.locator('.chat-stage[data-narrow]')).toHaveCount(0)
-      await page.locator('.composer:visible textarea').focus()
+      await page.locator(`${SHOWN_CHAT} .composer:visible textarea`).focus()
       await check(page, env.app, await page.locator(TABS).count(), how)
     })
     test('file editor (CodeMirror) focus', async ({ page, env }) => {
@@ -89,10 +89,10 @@ for (const how of ['real', 'cdp'] as const) {
       writeFileSync(env.fakeScript, JSON.stringify(script, null, 2))
       await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click() // chat first: a 900px window gives the Stage the whole window once it is on
       await showChat(page)
-      const box = page.locator('.composer:visible textarea')
+      const box = page.locator(`${SHOWN_CHAT} .composer:visible textarea`)
       await box.fill('make the cmdw canvas')
       await box.press('Enter')
-      const card = page.locator('.transcript .canvas-card:has(iframe)').first()
+      const card = page.locator(`${SHOWN_CHAT} .transcript .canvas-card:has(iframe)`).first()
       await expect(card).toBeVisible({ timeout: 30_000 })
       await card.getByRole('button', { name: 'Open in new tab' }).click()
       const frame = page.locator('iframe.viewer-frame')

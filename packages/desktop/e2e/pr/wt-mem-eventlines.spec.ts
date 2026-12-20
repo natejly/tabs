@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test, openBotChat } from '../fixtures'
+import { expect, test, openBotChat, shownChat, SHOWN_CHAT } from '../fixtures'
 
 test('a new routine shows a centered line in normal chat and opens it', async ({ page, env }) => {
   const raw = readFileSync(env.fakeScript, 'utf8')
@@ -13,13 +13,13 @@ test('a new routine shows a centered line in normal chat and opens it', async ({
     await page.reload()
     await page.locator('.rail').waitFor()
     await openBotChat(page, 'Eventline Bot')
-    const box = page.locator('.composer textarea')
+    const box = shownChat(page).box
     await box.fill('eventline morning digest')
     await box.press('Enter')
-    const line = page.locator('.transcript button.sysline')
+    const line = page.locator(`${SHOWN_CHAT} .transcript button.sysline`)
     await expect(line).toHaveText('New routine “Morning digest”', { timeout: 20_000 })
     // filter+count, not not.toContainText: the greeting and the "Done." reply are separate .assistant nodes, and a negated text check on several nodes is a strict-mode violation
-    await expect(page.locator('.transcript .assistant').filter({ hasText: 'New routine' })).toHaveCount(0)
+    await expect(page.locator(`${SHOWN_CHAT} .transcript .assistant`).filter({ hasText: 'New routine' })).toHaveCount(0)
     await line.click()
     await expect(page.getByTestId('bot-settings').getByRole('heading', { name: 'Routines' })).toBeVisible() // Details also has a Routines status heading
     await expect(page.getByTestId('bot-settings').getByText('Morning digest', { exact: true })).toBeVisible()
