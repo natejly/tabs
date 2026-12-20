@@ -59,3 +59,58 @@ test('an owner message for another thread does not preempt the main chat turn or
     await ctx.loop.idle(main.id)
   } finally { cleanup() }
 })
+
+test('A03 loop-turns-08: a detached run does not flush its held side exchanges into the newer run\'s chat; the newer run gets them at its turn end', async () => {
+  let entered = false
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  let release2!: () => void
+  const gate2 = new Promise<void>((r) => (release2 = r))
+  const plugin: PluginManifest = {
+    id: 'zzs', name: 'ZZS', icon: 'x', version: '1', description: 'zz', hot: [], outbound: [], defaultEnabled: false,
+    tools: [{ name: 'zz_slow', description: 'slow prepare', properties: {}, required: [], readOnly: true, async prepare(i) { entered = true; await gate; return i }, summary: () => 'slow', run: async () => 'ok' }],
+  }
+  const claude = new FakeClaude([[toolUse('t1', 'zz_slow', {})], [text('hello again')]])
+  const orig = claude.stream.bind(claude)
+  claude.stream = async (req, h) => { if (claude.calls.length === 1) await gate2; return orig(req, h) } // the newer run's model call is still going when the old run returns
+  const { ctx, cleanup } = makeCtx(claude, undefined, [plugin])
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', plugin.id] })
+    ctx.loop.unwindMs = 100
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'a', text: 'run it' })
+    await waitFor(() => entered)
+    const sid = ctx.agents.get(main.id)!.currentSessionId
+    const run = (ctx.loop as unknown as { runs: Map<string, { merges: unknown[] }> }).runs.get(sid)!
+    run.merges.push({ sid, msgs: [{ role: 'user', content: 'SIDE-Q' }, { role: 'assistant', content: [{ type: 'text', text: 'SIDE-A' }] }] })
+    ctx.loop.interrupt(main.id)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'are you there?' })
+    await sleep(150) // the newer run is mid-turn, blocked in its model call
+    release() // the stuck step of the old run returns now
+    await sleep(200)
+    assert.equal(JSON.stringify(ctx.msgs.load(sid)).includes('SIDE-A'), false, 'nothing lands mid-turn')
+    release2()
+    await ctx.loop.idle(main.id)
+    assert.equal(JSON.stringify(ctx.msgs.load(sid)).includes('SIDE-A'), true, 'handed to the newer run, appended at its end')
+  } finally { cleanup() }
+})
+
+test('A03 loop-turns-13: onSteer gets the steered thread, not the Bot\'s open chat', async () => {
+  const seen: string[] = []
+  const plugin: PluginManifest = { id: 'zzu', name: 'ZZU', icon: 'x', version: '1', description: 'zz', hot: [], outbound: [], defaultEnabled: false, tools: [], ownsSession: (_c, sid) => sid === 'thr2', onSteer: (_c, t) => { seen.push(t.sessionId) } }
+  const claude = new FakeClaude([[text('first')], [text('second')]])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [plugin])
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  const orig = claude.stream.bind(claude)
+  claude.stream = async (req, h) => { if (!claude.calls.length) await gate; return orig(req, h) }
+  try {
+    const main = ctx.agents.ensureMain()
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'a', text: 'start', sessionId: 'thr2' })
+    await waitFor(() => (ctx.loop as unknown as { runs: Map<string, unknown> }).runs.has('thr2'))
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 's', text: 'steer', sessionId: 'thr2' })).mode, 'steered')
+    assert.deepEqual(seen, ['thr2'])
+    release()
+    await ctx.loop.idle(main.id)
+  } finally { cleanup() }
+})
