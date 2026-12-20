@@ -54,8 +54,6 @@ const unview = (m: PluginManifest): PluginManifest => ORIG.get(m) ?? m
 /** Kept raw: slots.ts keys by Provision, tools are collected/compared by identity, and `provides` stays on the raw ctx. */
 const RAW_KEYS = new Set<string | symbol>(['tools', 'provides'])
 
-type Factory = (id: string) => PluginManifest | undefined
-
 /** Provider-only plugins (engines with nothing to show) never appear as apps or suggestions. */
 export const providerOnly = (m: PluginManifest): boolean => !!m.provides?.length && !m.tools.length && !m.consumes?.length
 export const isHidden = (m: PluginManifest): boolean => !!m.hidden || m.suggestable === false || providerOnly(m)
@@ -65,8 +63,8 @@ const WAS_READY_KEY = 'plugins.wasReady'
 /** Apps the owner installs or connects (accounts, MCP servers, packages), as opposed to built-in features. */
 const installable = (m: PluginManifest): boolean => !isHidden(m) && (!!m.connection || m.id.startsWith('pkg:'))
 
-/** Whether the Apps page says a new Bot gets this by default. Packages say no: a fresh install starts switched off for the whole app, even though defaultIds() lists them. */
-export const defaultOn = (m: PluginManifest): boolean => !!m.alwaysOn || !!m.defaultEnabled || (installable(m) && !m.id.startsWith('pkg:'))
+/** Whether the Apps page says a new Bot gets this by default: exactly what defaultIds() gives it. A package is on for every Bot once the owner switches the app on (it starts off for the whole app after install); that switch is the owner's step, not a per-Bot one. */
+export const defaultOn = (m: PluginManifest): boolean => !!m.alwaysOn || !!m.defaultEnabled || installable(m)
 
 export const kindOf = (m: PluginManifest): AppKind => (m.connection ? (m.connection.provider === 'mcp' ? 'mcp' : 'account') : 'builtin')
 
@@ -91,12 +89,10 @@ export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> =>
 
 /**
  * The plugin registry (`ctx.plugins`). Built-ins come from `builtin.ts`; Phase 2 plugins that exist only at runtime
- * (`mcp:<id>`) call `register(manifest)` when they connect and `unregister(id)` when they go away, or install a
- * lazy `addFactory('mcp', id => manifest)`.
+ * (`mcp:<id>`) call `register(manifest)` when they connect and `unregister(id)` when they go away.
  */
 export class Plugins {
   private map = new Map<string, PluginManifest>()
-  private factories = new Map<string, Factory>()
   private stops: (() => unknown)[] = []
   constructor(private ctx: Ctx) {
     for (const m of BUILTIN) this.register(m)
@@ -183,11 +179,6 @@ export class Plugins {
       this.ctx.agents.update(a.id, { plugins: [...new Set([...cur, ...ids])], ...(b.skills ? { skills: [...new Set([...(a.skills ?? []), ...b.skills])] } : {}) })
     }
   }
-  /** Resolve unknown ids that start with `<prefix>:` through `fn` (result is cached by `register`). */
-  addFactory(prefix: string, fn: Factory): void {
-    this.factories.set(prefix, fn)
-  }
-
   /** Ask plugin `id` to run its `serve` hook; runs under its own scoped ctx (see `PluginManifest.serve`). */
   async call<T = unknown>(id: string, name: string, ...args: unknown[]): Promise<T> {
     const m = this.map.get(id)
@@ -196,11 +187,7 @@ export class Plugins {
   }
   get(id: string): PluginManifest | undefined {
     const known = this.map.get(id)
-    if (known) return this.view(known)
-    const f = this.factories.get(id.split(':')[0])
-    const made = id.includes(':') ? f?.(id) : undefined
-    if (made) this.map.set(id, unview(made))
-    return made && this.view(made)
+    return known && this.view(known)
   }
   list(): PluginManifest[] {
     return [...this.map.values()].map((m) => this.view(m))
@@ -226,7 +213,7 @@ export class Plugins {
   /** `isOff` for a loop over many plugins: settings are read (and parsed) once, not once per plugin. */
   offTest(): (id: string) => boolean {
     const off = this.ctx.settings.get().disabledPlugins
-    return (id) => id !== CORE_PLUGIN && !this.map.get(id)?.partOfCore && off.includes(id) // a stale disabledPlugins entry must not turn off a folded plugin
+    return (id) => { const m = this.map.get(id); return id !== CORE_PLUGIN && !m?.partOfCore && !m?.alwaysOn && off.includes(id) } // a stale disabledPlugins entry must not turn off a folded or always-on plugin
   }
 
   /** A skill that a plugin manages (source `pkg:<id>`) is usable only while that plugin is ready. */
