@@ -15,11 +15,12 @@ import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { boundComponent, boundHover, boundPick, pickJs, reactJs, type PickBox, type PickedElement } from '../shared/pickElement'
 import { remoteServer, serverToken, serverUrl } from './server'
 import { shareRefusal } from './remote'
-import { registrableDomain, type ChromeCookie } from '@boathouse/protocol'
+import { botOfPartition, registrableDomain, type ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
-import { installWebMenu } from './webMenu'
+import { devKey, installWebMenu } from './webMenu'
 import { isReserved, trackDownload } from './downloads'
 import { installLeavePrompt } from './pageDialogs'
+import { offerBotDownload } from './botDownloads'
 import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
 import { ICON_PROBE_JS, manifestIcons, rankIcons, type IconCandidate } from '../shared/siteIcon'
@@ -40,7 +41,7 @@ export const isWebSession = (s: Session): boolean => s === webSession() || botSe
 export function installWebGuard(appUrls: () => string[]): void {
   installPopupIpc()
   const locked = new WeakSet<Session>() // each session (the owner's, and one per Bot) is configured once
-  const lock = (ses: Session, bot: boolean) => {
+  const lock = (ses: Session, bot: boolean, botId?: string | null) => {
     if (locked.has(ses)) return
     locked.add(ses)
     if (bot) botSessions.add(ses)
@@ -57,7 +58,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     })
     ses.on('will-download', (_e, item, wc) => {
       const host = hostOf(wc) // a popup's download reports to the tab that opened it
-      if (bot) { console.warn('[desktop] a Bot tab download was blocked'); return item.cancel() } // a Bot's page never writes to the owner's Downloads (and a Bot has no download list)
+      if (bot) return botId ? offerBotDownload(item, botId, wc) : item.cancel() // a Bot's page never writes to the owner's Downloads: the owner is asked, and the file goes to the Bot's own folder (main/botDownloads.ts)
       if (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL())) return item.cancel()
       const dir = app.getPath('downloads')
       const name = downloadName(item.getFilename(), (n) => existsSync(join(dir, n)) || isReserved(join(dir, n)))
@@ -70,7 +71,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     wc.on('will-attach-webview', (e, prefs, params) => {
       if (!isWebPartition(params.partition)) return // the Preview guard handles its own
       if (!guardWebAttach(prefs as unknown as Record<string, unknown>, params)) return e.preventDefault()
-      lock(session.fromPartition(params.partition!), params.partition !== WEB_PARTITION)
+      lock(session.fromPartition(params.partition!), params.partition !== WEB_PARTITION, botOfPartition(params.partition))
     })
     const file = wc.getType() === 'webview' && isHtmlSession(wc.session) // an HTML file shown as a page (main/htmlPages.ts): guarded like an owner tab, but it never leaves its own file origin
     const guest = wc.getType() === 'webview' && (isWebSession(wc.session) || file)
@@ -309,4 +310,10 @@ export async function webPageIcon(guestId: number): Promise<string | null> {
     }
   } catch { /* the page went away */ }
   return null
+}
+
+/** Developer > View Source / JavaScript Console from the app menu, for one owner tab. */
+export function webDev(guestId: number, k: 'console' | 'source'): void {
+  const wc = ownerGuest(guestId)
+  if (wc) devKey(wc, k)
 }
