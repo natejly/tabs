@@ -305,6 +305,21 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:downloadFile', (file) => copyToDownloads(file, { roots: [homedir(), tmpdir()], downloads: app.getPath('downloads') }))
   handle('desktop:readTextFile', (file) => readTextFileCapped(file, { roots: [homedir(), tmpdir()] }))
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
+  // Native drag out of a Library file (macOS and Windows). The file is staged first; the drag starts from the dragstart event.
+  const dragIcons = new Map<string, Electron.NativeImage>()
+  handle('desktop:stageDrag', async (key, name, data) => {
+    if (process.platform !== 'darwin' && process.platform !== 'win32') return false
+    await delivered.stage(key, name, data)
+    const f = delivered.staged(key)
+    if (f) dragIcons.set(String(key), await app.getFileIcon(f, { size: 'normal' }).catch(() => nativeImage.createEmpty()))
+    return !!f
+  })
+  ipcMain.on('desktop:startDrag', (event, key) => {
+    const win = getWindow()
+    if (!win || event.sender !== win.webContents) return
+    const file = delivered.staged(key)
+    if (file) event.sender.startDrag({ file, icon: dragIcons.get(String(key)) ?? nativeImage.createEmpty() })
+  })
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })

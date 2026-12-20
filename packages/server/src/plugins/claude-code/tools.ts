@@ -12,6 +12,7 @@ import { assemble } from './attachmap.js'
 import { commandRefusal } from './goal.js'
 import { markSent, resolve } from './attach.js'
 import { addRepo, matchRepo, resolveBotRepo } from './repos.js'
+import { cloneUrl, DEFAULT_PROJECTS_ROOT, folderName } from './addproject.js'
 import { isServerMachine, machineLabel } from './machines.js'
 import { engineFor, pickEngine, shipsItself } from './engines.js'
 import { getProfile, matchProfile } from './profiles.js'
@@ -48,6 +49,8 @@ const noClash = (c: Pick<ToolCtx, 'ctx' | 't'>, cwd: string | undefined, resume:
 /** A session that was continued on another engine takes no more work: the answer names the one that does. */
 const continuedText = (s: Rec): string => `Not sent: "${s.title}" was continued on ${CODE_ENGINE_LABELS[s.continuedOn!.engine ?? 'claude-code']} (session ${s.continuedOn!.sessionId}); use that session.`
 /** The owner's words ask for a scratch folder (intent.ts) and no approved repo goes by that name. Decided the same way by prepare and run, never from a flag the model passes. */
+/** A full repository URL (https, ssh or git@) in `repo`, normalised; owner/repo shorthand is not one (it could be a project name). */
+const repoUrl = (v: string | undefined): string | undefined => { if (!v || !/^(https:\/\/|ssh:\/\/|git@)/.test(v.trim())) return; try { return cloneUrl(v) } catch { return } }
 const scratchAsked = (ctx: ToolCtx['ctx'], i: Record<string, unknown>): boolean => wantsScratch({ repo: opt(i.repo), text: `${opt(i.title) ?? ''} ${opt(i.prompt) ?? ''}`, resume: opt(i.resume), worktree: opt(i.worktree) }) && !matchRepo(ctx, opt(i.repo))
 /** A call from a tainted turn marks the session: its Bash always asks the owner and its reports keep the parent tainted. A bypass session leaves bypass first (sessionctl.dropBypass). */
 const mark = async (c: ToolCtx, s: Rec): Promise<void> => { if (!c.turn.tainted) return; const r = liveRec(c.ctx, s.id) ?? s; await dropBypass(c.ctx, r, 'a message came from a turn that read untrusted content', c.t.agent.id); r.tainted = true; r.taintSources = [...new Set([...(r.taintSources ?? []), ...c.turn.sources])]; save(c.ctx, r) }
@@ -290,7 +293,7 @@ export const codeTools: ToolDef[] = [
     properties: {
       action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | end (ENDS the session, keeps worktree and commits; `stop` is the same) | join | import (offers the owner their earlier terminal sessions as a card; you cannot see them)' },
       prompt: S('start: the brief (leave it out to open the session idle in the folder; nothing is sent until the owner types). message: what to tell the session'),
-      repo: S("start: folder name, or an absolute folder path, git repo or not (omit for the one used last). 'scratch' only when the owner asks for a scratch folder: a throwaway folder, no project"),
+      repo: S("start: folder name, or an absolute folder path, git repo or not, or a full repository URL (https or ssh: the owner gets one card to clone it) (omit for the one used last). 'scratch' only when the owner asks for a scratch folder: a throwaway folder, no project"),
       machine: S("start: computer name from Your computers. Omit: where the repo is (several: the cloud one; no folder: Run work on rule). An offline or unpaired name is refused."),
       title: S('start: short title (default: first line of the brief)'),
       engine: S("start: the coding engine in the owner's words, e.g. codex, claude (default: the Bot's setting)"),
@@ -337,7 +340,7 @@ export const codeTools: ToolDef[] = [
       const g = guardQuickFile(i)
       const { shipPreview: _drop, ...q } = g // a preview from the model is never trusted
       const scratch = scratchAsked(c.ctx, q)
-      const r0 = scratch ? ({} as { repo?: undefined }) : await resolveBotRepo(c.ctx, c.t.agent, opt(q.repo), opt(q.machine))
+      const r0 = scratch || repoUrl(opt(q.repo)) ? ({} as { repo?: undefined }) : await resolveBotRepo(c.ctx, c.t.agent, opt(q.repo), opt(q.machine))
       if ('ask' in r0) throw new Error(`Not started: ${r0.ask}`)
       const placed = 'machine' in r0 ? r0.machine : 'repo' in r0 ? r0.repo?.machineId : undefined
       const away = !!placed && !isServerMachine(c.ctx, placed) // runs on another computer: its own CLI is checked at create, not this server's
@@ -439,6 +442,13 @@ export const codeTools: ToolDef[] = [
         if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again in a few minutes, do not give up on the task; this cannot be overridden from here.`
         if (bypass) auditMode(c.ctx, s, BYPASS, c.t.agent.id, 'start')
         return `Started session ${s.id} (${s.state}) in ${s.cwd}${bypass ? ' in bypass-permissions mode' : ''}, a scratch folder with no project${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}. Tabs's buttons never push from it (an agent's own push asks the owner); only the owner can turn the folder into a project. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends, fails, is stopped by the owner or waits on the owner, they are notified directly with measured facts and you are woken to tell them in plain words: do not poll. Use code_status only when the owner asks.`
+      }
+      const url = repoUrl(opt(i.repo))
+      if (url) { // a repository URL is never cloned on a Bot's say-so: one Allow card, then clone and start
+        const label = folderName(url)
+        const question = `Let ${c.t.agent.name} clone ${url} and work in it?`
+        const posted = c.widget('claude-code.allow_repo', { brief, cloneUrl: url, path: path.join(DEFAULT_PROJECTS_ROOT(), label), shown: url, label, question, source: c.source, ...(c.turn.tainted ? { tainted: true, taintSources: [...c.turn.sources] } : {}) }, question)
+        return posted ? `Waiting for the owner: an Allow card to clone ${url} is in the chat, and the session starts when they tap Allow. Do not retry or ask again.` : `Not started: ${url} is not a project yet and no card could be shown. Ask the owner to add it with Clone from URL.`
       }
       const r = await resolveBotRepo(c.ctx, c.t.agent, opt(i.repo), opt(i.machine))
       if ('ask' in r) return `Not started: ${r.ask}`

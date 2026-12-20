@@ -21,6 +21,7 @@ import { policyInput, webLeak } from './policy.js'
 import { ask, trackSessionCard } from './prompts.js'
 import { HALTED, liveRec, save } from './runner.js'
 import type { Rec } from './store.js'
+import { callHandoff, callWtRead, WT_READS, WT_TOOLS, WT_WRITE, wtTools } from './wttools.js'
 
 /**
  * The Boathouse browser inside a Claude Code session (SDK and TUI): one loopback MCP host per live session, one tool, `boathouse_browser`, restricted to ALLOWED.
@@ -51,6 +52,10 @@ export const isOrchWrite = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): b
 export const isMediaCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === SEND_NAME && !!hosts(ctx).get(rec.id)?.media
 /** rename_session: no card, only while this session's own host serves it (every session with a host); the handler is scoped to that session and validates the title. */
 export const isRenameCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === RENAME_NAME && !!hosts(ctx).get(rec.id)
+/** worktree_list and worktree_status: read-only, no card, only while this session's own host is up. */
+export const isWtRead = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => (WT_READS as readonly string[]).some((n) => toolName === `mcp__${SERVER}__${n}`) && !!hosts(ctx).get(rec.id)
+/** worktree_handoff: handed to its handler, which asks the owner through the session's own gate (one card). */
+export const isWtWrite = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === `mcp__${SERVER}__${WT_WRITE}` && !!hosts(ctx).get(rec.id)
 /** request_secret: no engine card, only while this session's own host serves it; the handler asks the owner in a private card. */
 export const isSecretCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === SECRET_NAME && !!hosts(ctx).get(rec.id)
 /** The two read-only orchestration tools (list_engines, task_status): no card, only while this session's own host serves them. The mutating ones go through the session's own mode like any MCP tool. */
@@ -97,10 +102,11 @@ export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
   const sig = (extra: { signal: AbortSignal }) => AbortSignal.any([extra.signal, h.ac!.signal])
   try {
     host = await startMcpHost({
-      list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools(ctx) : []), ...(media ? [mediaTool(s.id)] : []), renameTool(), ...(!s.remote ? [secretTool()] : [])],
+      list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools(ctx) : []), ...(media ? [mediaTool(s.id)] : []), renameTool(), ...(!s.remote && !s.scratch ? wtTools().filter((t) => s.engine !== undefined && s.engine !== 'claude-code' ? true : t.name !== WT_WRITE) : []), ...(!s.remote ? [secretTool()] : [])],
       call: (p, extra) => (browser && p.name === NAME ? park(p, extra, (done) => void callIn(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : orch && (ORCH as readonly string[]).includes(p.name) ? park(p, extra, (done) => void orchIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : !s.remote && p.name === SECRET_TOOL ? park(p, extra, (done) => void callSecret(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
+        : !s.remote && (WT_TOOLS as readonly string[]).includes(p.name) ? park(p, extra, (done) => void wtIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : p.name === RENAME_TOOL ? Promise.resolve(callRename(ctx, s.id, p.arguments ?? {}))
         : media && p.name === SEND_TOOL ? Promise.resolve(callMedia(ctx, s.id, p.arguments ?? {}))
         : Promise.resolve(errResult(`Unknown tool "${p.name}"`))),
@@ -115,6 +121,18 @@ export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
  * the decision the same call would get from the session's own gate (mode, Skip, taint, floors, Stop all), here, where every caller passes. prompts.ask hands such a call to this
  * handler, so there is one card. The reads need no decision.
  */
+/** A worktree tool call: the reads need no decision; the move gets the decision the same call would get from the session's own gate (mode, Skip, Stop), asked once here. */
+async function wtIn(ctx: Ctx, sid: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<McpResult> {
+  if (name !== WT_WRITE) return callWtRead(ctx, sid, name)
+  const rec = liveRec(ctx, sid)
+  if (rec) {
+    const v = await ask(ctx, rec, `mcp__${SERVER}__${name}`, args, signal, { host: true })
+    if (v.behavior !== 'allow') return errResult(`Not done: ${v.message}`)
+    args = v.updatedInput ?? args
+  }
+  return callHandoff(ctx, sid, args)
+}
+
 async function orchIn(ctx: Ctx, sid: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<McpResult> {
   const rec = liveRec(ctx, sid)
   if (rec && !(ORCH_READS as readonly string[]).includes(name)) {
