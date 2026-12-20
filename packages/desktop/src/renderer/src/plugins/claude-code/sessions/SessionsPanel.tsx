@@ -1,5 +1,5 @@
 import type { Agent, CodeGroup, CodeRepo, CodeSearchHit, CodeSession } from '@boathouse/protocol'
-import { parseRowLayout } from '@boathouse/protocol'
+import { isSnoozed, parseRowLayout, parseSnoozePresets, SNOOZE_FOREVER, snoozeAt, snoozeLabel } from '@boathouse/protocol'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { notifyError, useApp } from '../../../context'
 import { api, errText } from '../../../api'
@@ -11,6 +11,10 @@ import { Banner, Button, Checkbox, Dialog, EmptyState, Select, Skeleton, Tooltip
 import { ContextMenu, MenuTrigger, type MenuEntry } from '../../../ui/Menu'
 import { scoped } from '../../../lib/workspace'
 import { codeApi } from '../api'
+import { schemaPatch } from '../../SchemaSettings'
+import { CustomSnooze } from './CustomSnooze'
+import { enqueue, flushQueue, isOffline, readQueue } from './offlineQueue'
+import { showToast } from '../../../lib/toast'
 import { ActiveSessions } from './ActiveSessions'
 import { activeSessions, isActive } from './active'
 import { canPurge, deleteSession, hasWorktree } from './deleteSession'
@@ -18,7 +22,7 @@ import { ImportPane } from './ImportPane'
 import { UnsentDrafts } from './UnsentDrafts'
 import { isUnread } from './pills'
 import { RowCard, RowLines } from './RowLines'
-import { byDate, byProject, inScope, rangeIds, recent, scopeOptions, snippetParts, stateLabel, stateOf, type RepoInfo } from './model'
+import { byDate, byProject, inScope, rangeIds, recent, scopeOptions, snippetParts, stateLabel, stateOf, sweepRange, type RepoInfo, type SortBy } from './model'
 import { copyText, copyPr, groupMany, markUnread, pinMany, regenTitles, settleMany, currentSessionId } from './actions'
 import { Capped, groupMark, ProjectMark, SectionHead } from './Folders'
 import { GroupDialog, NameDialog } from './Dialogs'
@@ -43,11 +47,29 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const [hits, setHits] = useState<CodeSearchHit[] | null>(null)
   const [importing, setImporting] = useState(false)
   const [settledOpen, setSettledOpen] = useState(false)
+  const [snoozedOpen, setSnoozedOpen] = useState(false)
+  const [sort, setSort] = useState<SortBy>('updated')
+  const [presets, setPresets] = useState(() => parseSnoozePresets(''))
+  const [custom, setCustom] = useState<CodeSession[] | null>(null)
+  // Settled is the server's to page: the newest 20, then "Show more" (the list itself leaves it out).
+  const [settled, setSettled] = useState<{ rows: CodeSession[]; total: number; err?: string; busy?: boolean }>({ rows: [], total: 0 })
+  const sortRef = useRef(sort)
+  sortRef.current = sort
+  const settledRef = useRef(settled)
+  settledRef.current = settled
+  const loadSettled = useCallback(async (more = false) => {
+    const have = settledRef.current.rows.length
+    if (more) setSettled((st) => ({ ...st, busy: true, err: undefined }))
+    try {
+      const p = await codeApi.settledPage(more ? have : 0, more ? 20 : Math.max(20, have), sortRef.current)
+      setSettled((cur) => ({ rows: more ? [...cur.rows, ...p.rows.filter((r) => !cur.rows.some((x) => x.id === r.id))] : p.rows, total: p.total }))
+    } catch (e) { setSettled((cur) => ({ ...cur, busy: false, err: more ? errText(e) : cur.err })) }
+  }, [])
   const [groups, setGroups] = useState<CodeGroup[]>([])
   const [identity, setIdentity] = useState<Record<string, string | null>>({})
   const viewActive = useViewActive()
   const [prefs] = useListPrefs(viewActive)
-  const load = useCallback(() => codeApi.sessions().then(setList).catch(() => setList((l) => l ?? [])), [])
+  const load = useCallback(() => { void loadSettled(); return codeApi.sessions({ settled: false }).then(setList).catch(() => setList((l) => l ?? [])) }, [loadSettled])
   useEffect(() => { void load() }, [load])
   useEffect(() => { if (!viewActive) return; const t = setInterval(() => void load(), 4000); const off = on('code:update', () => void load()); return () => { clearInterval(t); off() } }, [load, viewActive]) // code:update: an End from a tab or here shows at once
   useEffect(() => { void codeApi.config().then((c) => setRepos(c.repos)).catch(() => undefined) }, [])
@@ -58,7 +80,22 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const repoInfo = useMemo(() => new Map<string, RepoInfo>(repos.map((r) => [r.id, { id: r.id, path: r.path, label: r.label, machineId: r.machineId, grouping: r.grouping }])), [repos])
   const repoById = useMemo(() => new Map(repos.map((r) => [r.id, r])), [repos])
   const [layout, setLayout] = useState(() => parseRowLayout(''))
-  useEffect(() => { if (viewActive) void api.settings().then((st) => setLayout(parseRowLayout(st.plugins?.['claude-code']?.rowLayout))).catch(() => undefined) }, [viewActive])
+  useEffect(() => {
+    if (!viewActive) return
+    void api.settings().then((st) => {
+      const c = st.plugins?.['claude-code']
+      setLayout(parseRowLayout(c?.rowLayout)); setPresets(parseSnoozePresets(c?.snoozePresets)); setSort(c?.sessionSort === 'created' ? 'created' : 'updated')
+    }).catch(() => undefined)
+  }, [viewActive])
+  useEffect(() => { void loadSettled() }, [sort, loadSettled]) // a new order is a new first page
+  // Settles and snoozes tapped while the server could not be reached are sent when it is back.
+  const send = useCallback((q: { id: string; op: 'settle' | 'snooze'; on?: boolean; until?: number | null }) => (q.op === 'settle' ? codeApi.settle(q.id, q.on === true) : codeApi.snooze(q.id, q.until ?? null)), [])
+  useEffect(() => {
+    const flush = () => { if (readQueue().length) void flushQueue(send).then((n) => { if (n) void load() }) }
+    flush()
+    window.addEventListener('online', flush)
+    return () => window.removeEventListener('online', flush)
+  }, [send, load])
   const label = useCallback((id: string) => labels[id] ?? id, [labels])
   // Full-text search: two letters or more, after a short pause. The box also filters the list by title, branch and engine while the results load.
   useEffect(() => {
@@ -76,9 +113,11 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const projNow = scopes.projects.some((o) => o.value === proj) ? proj : ''
   const machNow = scopes.machines.some((o) => o.value === mach) ? mach : ''
   const shown = useMemo(() => inScope(list ?? [], projNow, machNow), [list, projNow, machNow])
-  const g = useMemo(() => recent(shown, label, hits ? '' : q), [shown, label, q, hits])
+  const g = useMemo(() => recent(shown, label, hits ? '' : q, sort, now), [shown, label, q, hits, sort, now])
+  const settledShown = useMemo(() => inScope(settled.rows, projNow, machNow), [settled.rows, projNow, machNow])
+  const settledRows = useMemo(() => recent(settledShown, label, hits ? '' : q, sort, now).settled, [settledShown, label, q, hits, sort, now])
   const active = useMemo(() => activeSessions(g.rows), [g.rows]) // live ones lead in their own section; ending one moves it to the history below
-  const byId = useMemo(() => new Map(shown.map((s) => [s.id, s])), [shown]) // drafts and search hits follow the project and computer filter too
+  const byId = useMemo(() => new Map([...shown, ...settledShown].map((s) => [s.id, s])), [shown, settledShown]) // drafts and search hits follow the project and computer filter too
   // Groups take their members out of the date / project list; a session whose group is gone or the setting is off is a plain row.
   const groupIds = useMemo(() => new Set(prefs.threadGroups ? groups.map((x) => x.id) : []), [groups, prefs.threadGroups])
   const history = useMemo(() => g.rows.filter((s) => !isActive(s) && !(s.groupId && groupIds.has(s.groupId))), [g.rows, groupIds])
@@ -97,6 +136,49 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const toggleCollapsed = (k: string) => setCollapsed((c) => { const n = flip(c, k); try { localStorage.setItem('boathouse.sessions.collapsed', JSON.stringify([...n])) } catch { /* not remembered */ } return n })
   const order: string[] = [] // ids in the order drawn, for Shift-click ranges
   const fail = (e: unknown) => { notifyError(e) }
+  const drawn = () => order.flatMap((id) => byId.get(id) ?? []) // the rows as drawn: a settle drag and "advance to the next" read it
+  const orderRef = useRef<() => CodeSession[]>(drawn)
+  orderRef.current = drawn
+  const settle = (ss: readonly CodeSession[], on: boolean) => settleMany(ss, on, load, drawn())
+  // Drag over several rows' settle buttons to settle (or bring back) the whole range.
+  const [sweepIds, setSweepIds] = useState<string[]>([])
+  const sweep = useRef<{ on: boolean; from: string; ids: string[] } | null>(null)
+  const settleRef = useRef(settle)
+  settleRef.current = settle
+  useEffect(() => {
+    const up = () => {
+      const sw = sweep.current
+      sweep.current = null
+      setSweepIds([])
+      if (sw && sw.ids.length > 1) void settleRef.current(sw.ids.flatMap((id) => orderRef.current().find((r) => r.id === id) ?? []), sw.on).catch(notifyError)
+    }
+    window.addEventListener('pointerup', up)
+    return () => window.removeEventListener('pointerup', up)
+  }, [])
+  // Snooze: hidden until a time (or until woken by hand); it keeps working and wakes early when it needs you.
+  const snooze = async (ss: readonly CodeSession[], until: number | null) => {
+    const done: CodeSession[] = []
+    for (const s of ss) {
+      try { await codeApi.snooze(s.id, until); done.push(s) } catch (e) { if (isOffline(e)) { enqueue({ id: s.id, op: 'snooze', until }); showToast('Offline: it snoozes when Tabs reconnects', { ms: 6000 }) } else fail(e) }
+    }
+    if (!done.length) return
+    void load()
+    const what = done.length === 1 ? `"${done[0]!.title}"` : `${done.length} sessions`
+    pushUndo(until === null ? `Woke ${what}` : `Snoozed ${what} ${until === SNOOZE_FOREVER ? 'until you wake it' : `until ${new Date(until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`}`, async () => { await Promise.all(done.map((s) => codeApi.snooze(s.id, until === null ? (s.snoozedUntil ?? null) : null).catch(() => undefined))); await load() }, { kind: 'snooze' })
+  }
+  const snoozeMenu = (ss: readonly CodeSession[]): MenuEntry[] => [
+    ...presets.flatMap((sp): MenuEntry[] => (snoozeAt(sp, now) ? [{ label: snoozeLabel(sp), onSelect: () => void snooze(ss, snoozeAt(sp, Date.now()) ?? Date.now() + 60_000) }] : [])),
+    ...(presets.length ? ['sep' as const] : []),
+    { label: 'Custom…', onSelect: () => setCustom([...ss]) },
+    { label: 'Indefinitely', onSelect: () => void snooze(ss, SNOOZE_FOREVER) },
+  ]
+  const archive = (ss: readonly CodeSession[], on: boolean) => {
+    const todo = ss.filter((s) => !s.live && !s.peer)
+    if (!todo.length) return
+    void Promise.all(todo.map((s) => codeApi.archive(s.id, on))).then(() => { void load(); pushUndo(`${on ? 'Archived' : 'Unarchived'} ${todo.length === 1 ? `"${todo[0]!.title}"` : `${todo.length} sessions`}`, async () => { await Promise.all(todo.map((s) => codeApi.archive(s.id, !on).catch(() => undefined))); await load() }, { kind: 'archive' }) }).catch(fail)
+  }
+  const neverSettle = (ss: readonly CodeSession[]) => { const never = !ss.every((s) => s.autoSettle === 'never'); void Promise.all(ss.map((s) => codeApi.autoSettle(s.id, never))).then(load).catch(fail) }
+  const setSortBy = (v: string) => { const next: SortBy = v === 'created' ? 'created' : 'updated'; setSort(next); void api.patchSettings(schemaPatch('claude-code', 'sessionSort', next)).catch(notifyError) }
 
   const [del, setDel] = useState<CodeSession[] | null>(null)
   const [delBusy, setDelBusy] = useState(false)
@@ -154,7 +236,10 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       { label: ss.length > 1 ? `Regenerate titles${n}` : 'Regenerate title', onSelect: () => run(regenTitles(mutable, load)) },
       { label: anyRead ? `Mark unread${n}` : `Mark read${n}`, icon: 'bell', onSelect: () => run(markUnread(ss, anyRead, load)) },
       { label: anyUnpinned ? `Pin${n}` : `Unpin${n}`, icon: 'pin', onSelect: () => run(pinMany(ss, anyUnpinned, load)) },
-      { label: settle ? `Settle${n}` : `Bring back${n}`, icon: settle ? 'check' : 'redo', disabled: settle && ss.every((s) => s.live), onSelect: () => run(settleMany(ss, settle, load)) },
+      { label: settle ? `Settle${n}` : `Bring back${n}`, icon: settle ? 'check' : 'redo', disabled: settle && ss.every((s) => s.live), onSelect: () => run(settleMany(ss, settle, load, drawn())) },
+      ...(ss.every((s) => !s.settledAt && !s.archivedAt) ? [ss.some((s) => isSnoozed(s, now)) ? { label: `Wake${n}`, icon: 'bell' as const, onSelect: () => void snooze(ss, null) } : { label: `Snooze${n}`, icon: 'clock' as const, sub: snoozeMenu(ss) }] : []),
+      { label: `Archive${n}`, icon: 'folder', disabled: anyLive, onSelect: () => archive(mutable, true) },
+      { label: 'Never settle automatically', checked: ss.every((s) => s.autoSettle === 'never'), onSelect: () => neverSettle(mutable) },
     )
     if (prefs.threadGroups) {
       items.push({ label: ss.length > 1 ? `Add to group${n}` : 'Group', sub: [
@@ -183,11 +268,13 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     const st = stateOf(s)
     const kid = !!s.delegatedBy && byId.has(s.delegatedBy) && !byId.get(s.delegatedBy)!.settledAt
     const unread = isUnread(s)
+    const asleep = isSnoozed(s, now)
     const ctx = { project: s.peer ? s.cwd.split('/').filter(Boolean).pop() ?? '' : label(s.repoId), now }
     return (
-      <li key={s.id} className={`item-col pane-tile ss-tile${kid ? ' ss-helper' : ''}`} data-pinned={s.pinnedAt ? '' : undefined} data-helper={s.delegatedBy ? '' : undefined} data-selected={sel.has(s.id) ? '' : undefined} data-dragging={drag === s.id ? '' : undefined} data-drop={dropAt === s.id ? '' : undefined}
+      <li key={s.id} className={`item-col pane-tile ss-tile${kid ? ' ss-helper' : ''}`} data-pinned={s.pinnedAt ? '' : undefined} data-helper={s.delegatedBy ? '' : undefined} data-selected={sel.has(s.id) ? '' : undefined} data-sweep={sweepIds.includes(s.id) ? '' : undefined} data-dragging={drag === s.id ? '' : undefined} data-drop={dropAt === s.id ? '' : undefined}
         draggable={!s.peer} onDragStart={(e) => { e.dataTransfer.setData('text/x-session', s.id); e.dataTransfer.effectAllowed = 'move'; setDrag(s.id) }} onDragEnd={() => { setDrag(null); setDropAt(null) }}
         onDragOver={(e) => { if (drag && drag !== s.id && (s.pinnedAt || byId.get(drag)?.pinnedAt)) { e.preventDefault(); setDropAt(s.id) } }} onDragLeave={() => setDropAt((d) => (d === s.id ? null : d))} onDrop={(e) => { e.preventDefault(); void dropOnRow(s) }}
+        onPointerEnter={() => { const sw = sweep.current; if (sw) { sw.ids = sweepRange(drawn(), sw.from, s.id, sw.on); setSweepIds(sw.ids) } }}
         onContextMenu={(e) => { e.preventDefault(); const ids = sel.has(s.id) ? [...sel] : [s.id]; if (!sel.has(s.id)) setSel(new Set()); setMenu({ x: e.clientX, y: e.clientY, ids }) }}>
         <Tooltip card side="right" label={<RowCard s={s} ctx={ctx} />}>
           <Button variant="ghost" className="pane-row ss-row" data-session={s.id} data-state={st} data-unread={unread ? '' : undefined} aria-pressed={sel.size ? sel.has(s.id) : undefined} onClick={(e) => click(e, s)}>
@@ -199,7 +286,12 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
         <span className="ss-acts">
           <Button variant="ghost" size="sm" className="icon" icon="bell" aria-label={unread ? `Mark ${s.title} as read` : `Mark ${s.title} as unread`} aria-pressed={unread} tip={unread ? 'Mark as read' : 'Mark as unread'} data-testid="ss-unread" onClick={() => void codeApi.unread(s.id, !unread).then(load).catch(notifyError)} />
           {!s.settledAt && <Button variant="ghost" size="sm" className="icon" icon="pin" aria-label={s.pinnedAt ? `Unpin ${s.title}` : `Pin ${s.title}`} aria-pressed={!!s.pinnedAt} tip={s.pinnedAt ? 'Unpin' : 'Pin'} onClick={() => void pinMany([s], !s.pinnedAt, load).catch(notifyError)} />}
-          <Button variant="ghost" size="sm" className="icon" icon={s.settledAt ? 'redo' : 'check'} aria-label={s.settledAt ? `Bring back ${s.title}` : `Settle ${s.title}`} disabled={!s.settledAt && s.live} tip={s.settledAt ? 'Bring back' : s.live ? 'Stop it to settle it' : 'Settle: put it away'} onClick={() => void settleMany([s], !s.settledAt, load).catch(notifyError)} />
+          {!s.settledAt && (asleep
+            ? <Button variant="ghost" size="sm" className="icon" icon="bell" aria-label={`Wake ${s.title}`} tip="Wake now" data-testid="ss-wake" onClick={() => void snooze([s], null)} />
+            : <MenuTrigger label={`Snooze ${s.title}`} items={snoozeMenu([s])} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" size="sm" className="icon" icon="clock" aria-label={`Snooze ${s.title}`} tip="Snooze" data-testid="ss-snooze" />}</MenuTrigger>)}
+          <Button variant="ghost" size="sm" className="icon" icon={s.settledAt ? 'redo' : 'check'} aria-label={s.settledAt ? `Bring back ${s.title}` : `Settle ${s.title}`} disabled={!s.settledAt && s.live} tip={s.settledAt ? 'Bring back' : s.live ? 'Stop it to settle it' : 'Settle: put it away (drag over rows to settle several)'} data-testid="ss-settle"
+            onPointerDown={(e) => { if (e.button !== 0 || (!s.settledAt && s.live)) return; sweep.current = { on: !s.settledAt, from: s.id, ids: [s.id] }; setSweepIds([s.id]) }} onClick={() => void settle([s], !s.settledAt).catch(notifyError)} />
+          <MenuTrigger label={`More for ${s.title}`} items={[{ label: 'Archive', icon: 'folder', disabled: s.live || !!s.peer, onSelect: () => archive([s], true) }, { label: 'Never settle automatically', checked: s.autoSettle === 'never', disabled: !!s.peer, onSelect: () => neverSettle([s]) }]} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" size="sm" className="icon" icon="moreH" aria-label={`More for ${s.title}`} tip="More" data-testid="ss-more" />}</MenuTrigger>
           <Button variant="ghost" size="sm" className="icon" icon="trash" aria-label={`Delete ${s.title}`} data-testid="ss-delete" disabled={s.live} tip={s.live ? 'Stop it to delete it' : 'Delete'} onClick={() => askDelete([s])} />
         </span>
       </li>
@@ -218,7 +310,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       { label: 'Rename or recolour…', onSelect: () => setGroupDlg({ group: x }) },
       { label: x.pinnedAt ? 'Unpin group' : 'Pin group', icon: 'pin', onSelect: () => void codeApi.patchGroup(x.id, { pinned: !x.pinnedAt }).then(loadGroups).catch(fail) },
       { label: 'New session in group', icon: 'plus', onSelect: () => { setPendingGroup(x); emit('code-compose') } },
-      { label: 'Settle all', icon: 'check', disabled: !members.some((s) => !s.live), onSelect: () => void settleMany(members, true, load).catch(fail) },
+      { label: 'Settle all', icon: 'check', disabled: !members.some((s) => !s.live), onSelect: () => void settleMany(members, true, load, drawn()).catch(fail) },
       'sep', { label: 'Ungroup', danger: true, onSelect: () => void ungroup(x, members).catch(fail) },
     ]
     return (
@@ -243,7 +335,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     )
   }
 
-  const quiet = list !== null && !list.length && !q.trim() // nothing to list: the page is just the composer
+  const quiet = list !== null && !list.length && !settled.total && !q.trim() // nothing to list: the page is just the composer
   if (importing) return <ImportPane agent={agent} onBack={() => { setImporting(false); void load() }} onOpen={(s) => { setImporting(false); void load(); openCode(s, agent.id) }} />
   const lead = history.filter((s) => s.pinnedAt)
   return (
@@ -258,6 +350,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       {!quiet && (
         <div className="ss-recent">
           <h3 className="ss-recent-h">Recent</h3>
+          <Select className="ss-sort" label="Sort sessions by" value={sort} options={[{ value: 'updated', label: 'Last activity' }, { value: 'created', label: 'Created' }]} onChange={setSortBy} />
           {scopes.projects.length > 2 && <Select className="ss-scope" label="Project" value={projNow} options={scopes.projects} onChange={pick('ss-project', setProj)} />}
           {scopes.machines.length > 2 && <Select className="ss-scope" label="Computer" value={machNow} options={scopes.machines} onChange={pick('ss-machine', setMach)} />}
           <input className="ss-search" type="search" placeholder="Search" aria-label="Search sessions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
@@ -312,7 +405,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           </ul>
         </section>
       )}
-      {!hits && list !== null && !g.rows.length && !g.settled.length && q.trim() && <EmptyState title="No sessions match" />}
+      {!hits && list !== null && !g.rows.length && !g.snoozed.length && !settledRows.length && q.trim() && <EmptyState title="No sessions match" />}
       {quiet && <Button variant="ghost" size="sm" className="ss-import-quiet" data-testid="sessions-import" onClick={() => setImporting(true)}>Import sessions</Button>}
       {!hits && prefs.threadGroups && sortedGroups.map(groupSection)}
       {!hits && prefs.sessionsLayout === 'project' && (
@@ -323,7 +416,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       )}
       {!hits && prefs.sessionsLayout !== 'project' && history.length > 0 && (
         <section className="pane-section ss-group" aria-label="Sessions" data-testid="sessions-group">
-          {byDate(history, now).map((b) => (
+          {byDate(history, now, sort).map((b) => (
             <Fragment key={b.label ?? 'lead'}>
               {b.label && <h4 className="ss-date" data-testid="sessions-date">{b.label}</h4>}
               <ul className="list compact">{b.rows.map(row)}</ul>
@@ -331,14 +424,23 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           ))}
         </section>
       )}
-      {!hits && g.settled.length > 0 && (
-        <section className="pane-section ss-group" aria-label="Settled">
-          <div className="ss-head" onDragOver={(e) => { if (drag) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); const d = drag && byId.get(drag); setDrag(null); if (d) void settleMany([d], true, load).catch(fail) }}>
-            <Button variant="ghost" size="sm" className="ss-settled" aria-expanded={settledOpen} data-testid="sessions-settled-toggle" tip="Drop a session here to settle it" onClick={() => setSettledOpen((v) => !v)}>Settled · {g.settled.length}</Button>
-          </div>
-          {settledOpen && <ul className="list compact" data-testid="sessions-settled">{g.settled.map(row)}</ul>}
+      {!hits && g.snoozed.length > 0 && (
+        <section className="pane-section ss-group" aria-label="Snoozed">
+          <Button variant="ghost" size="sm" className="ss-settled" aria-expanded={snoozedOpen} data-testid="sessions-snoozed-toggle" onClick={() => setSnoozedOpen((v) => !v)}>Snoozed · {g.snoozed.length}</Button>
+          {snoozedOpen && <ul className="list compact" data-testid="sessions-snoozed">{g.snoozed.map(row)}</ul>}
         </section>
       )}
+      {!hits && settled.total > 0 && (
+        <section className="pane-section ss-group" aria-label="Settled">
+          <div className="ss-head" onDragOver={(e) => { if (drag) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); const d = drag && byId.get(drag); setDrag(null); if (d) void settle([d], true).catch(fail) }}>
+            <Button variant="ghost" size="sm" className="ss-settled" aria-expanded={settledOpen} data-testid="sessions-settled-toggle" tip="Drop a session here to settle it" onClick={() => setSettledOpen((v) => !v)}>Settled · {settled.total}</Button>
+          </div>
+          {settledOpen && <ul className="list compact" data-testid="sessions-settled">{settledRows.map(row)}</ul>}
+          {settledOpen && settled.err && <Banner kind="error">{settled.err} <Button variant="ghost" size="sm" onClick={() => void loadSettled(true)}>Retry</Button></Banner>}
+          {settledOpen && !settled.err && settled.rows.length < settled.total && <Button variant="ghost" size="sm" className="ss-more" loading={settled.busy} data-testid="sessions-settled-more" onClick={() => void loadSettled(true)}>Show more</Button>}
+        </section>
+      )}
+      {custom && <CustomSnooze title={custom.length === 1 ? custom[0]!.title : `${custom.length} sessions`} onClose={() => setCustom(null)} onPick={(until) => { const c = custom; setCustom(null); void snooze(c, until) }} />}
     </div>
   )
 }

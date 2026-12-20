@@ -154,7 +154,7 @@ export function indexBlock(ctx: Ctx, agent: Agent, capTokens = INDEX_TOKENS): st
 // ---- items the core plugin owns: skills, past chats, stored tool outputs ----
 
 export function coreIndex(ctx: Ctx, agent: Agent): IndexItem[] {
-  const skills = (agent.skills ?? []).flatMap((n): IndexItem[] => {
+  const skills = (agent.skills ?? []).filter((n) => !ctx.settings.get().disabledSkills.includes(n)).flatMap((n): IndexItem[] => {
     const s = ctx.skills.verified(n)
     if (!s || !ctx.plugins.skillOk(s)) return []
     let body = ''

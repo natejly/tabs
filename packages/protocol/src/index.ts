@@ -4,6 +4,7 @@ import type { AccentId, ThemeSetting } from './themes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 import type { MissionView } from './missions.js'
+import type { BrowserSource, BrowserSourceId } from './browsersources.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
 export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer' | 'browser'
@@ -209,6 +210,12 @@ export interface Settings {
   pauseWhenLowPower: boolean
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
+  /** The address of the "Custom" search engine, with `%s` for the query (http or https). Empty until set. */
+  searchTemplate: string
+  /** The address bar asks the search engine for suggestions as you type (sends the typed text to that engine). */
+  searchSuggestions: boolean
+  /** Always show full URLs: the address bar keeps the scheme, host and path when idle (Chrome's option of that name). */
+  showFullUrls: boolean
   /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
   browserZoom: number
   /** Chat message bubbles: auto = on unless Dev mode. */
@@ -227,6 +234,8 @@ export interface Settings {
   resizeImages: boolean
   /** Installed skills of the Bot show in the slash menu. */
   slashSkills: boolean
+  /** Skill names hidden from the `$` and `/` menus and from the agents (Claude Code, Codex and Bots). */
+  disabledSkills: string[]
   /** Opening a chat lands on your last message instead of the newest. */
   openAtLastMessage: boolean
   /** Composer send key: Enter; ⌘/Ctrl+Enter only once the text has a second line; or always ⌘/Ctrl+Enter. Shift+Enter is always a newline. */
@@ -551,6 +560,9 @@ export const DEFAULT_SETTINGS: Settings = {
   pauseWhenLocked: true,
   pauseWhenLowPower: true,
   searchEngine: 'google',
+  searchTemplate: '',
+  searchSuggestions: false,
+  showFullUrls: false,
   browserZoom: 100,
   messageBubbles: 'on',
   showBotToolCalls: true,
@@ -561,6 +573,7 @@ export const DEFAULT_SETTINGS: Settings = {
   subagentClick: 'tab',
   resizeImages: true,
   slashSkills: true,
+  disabledSkills: [],
   openAtLastMessage: false,
   responseStreaming: 'full',
   largePasteAttach: true,
@@ -874,6 +887,8 @@ export interface RoutineCode {
   sessionId?: string
   /** 'queue' (default) waits for the session's current turn; 'steer' goes into a running turn. */
   send: 'queue' | 'steer'
+  /** `new` only: a run that changed nothing and answered NO_REPLY discards its own session, so quiet runs leave no thread behind. Default off. */
+  settle?: boolean
 }
 export interface Routine {
   id: string
@@ -1776,8 +1791,8 @@ export type RequestFrame =
    * (coding sessions are then owned by the server on the computer they run on). `authorizedBy` must be 'approval': the owner's click on the asking server.
    */
   | { type: 'link_offer'; requestId: string; authorizedBy: AuthorizedBy }
-  | { type: 'chrome_origins'; requestId: string; profile?: string; authorizedBy: AuthorizedBy }
-  | { type: 'chrome_cookies'; requestId: string; profile?: string; origins: string[]; authorizedBy: AuthorizedBy }
+  | { type: 'chrome_origins'; requestId: string; profile?: string; /** Another Chromium browser (default chrome). */ browser?: string; authorizedBy: AuthorizedBy }
+  | { type: 'chrome_cookies'; requestId: string; profile?: string; browser?: string; origins: string[]; authorizedBy: AuthorizedBy }
   /** Start a long-lived process on the daemon's computer (a coding session's `claude`). stdout/stderr stream back as `client` frames; `control` `started` carries the pid, `exit` ends it. `command` is absolute, or a bare name the daemon looks up (`lookup`: login-shell PATH, ~/.local/bin, Homebrew). The env is the caller's whole child env (the daemon adds nothing but PATH if it is missing). Gated like `exec` (run-command). Flow control: the daemon pauses the child's output once `SPAWN_WINDOW` bytes are unacknowledged (`spawn_ctl` `ack`). */
   | { type: 'spawn'; requestId: string; command: string; args: string[]; cwd: string; env?: Record<string, string>; lookup?: boolean; pty?: { cols: number; rows: number }; authorizedBy: AuthorizedBy; /** The server can re-attach to this process after it restarts: stdout chunks carry `off`, and the daemon keeps them until the server `commit`s them. */ replay?: true }
   /** Act on a running `spawn` (its requestId is `spawnId`). Needs no new permission: the spawn was already allowed. `stdin`: `data` is utf8 text; the daemon answers with a `control` `drain` when it is written. */
@@ -1844,6 +1859,8 @@ export interface CopyLoginsResult { ok: boolean; error?: string; copied: { agent
 export interface CopiedLogin { agentId: string; agentName: string; site: string; copiedAt: number; expiresAt?: number; expired: boolean; cookies: number; passwords: number; status: ChromeGrant['status'] }
 /** The owner's own Chrome import into the Browser tab (desktop main only; no Bot, server or model involved). Passwords never appear in any of these types. */
 export interface OwnerProfile { dir: string; name: string; email?: string }
+/** A browser the owner can import from; only cookies come from the Firefox and Safari engines. */
+export interface OwnerSource { id: BrowserSourceId; name: string; engine: BrowserSource['engine'] }
 export interface OwnerLoginInfo { id: string; site: string; host: string; username: string }
 export interface OwnerSite { kind: 'bookmark' | 'visited'; title: string; url: string; /** ms since epoch; 0 = unknown */ at: number; /** Visit count (history rows). */ visits?: number; /** A bookmark Chrome shows on its bookmarks bar (a direct child of the bar, not of a folder): the Open box's favorites. */ bar?: boolean }
 /** What the address bar gets for typed text: at most a few rows, and the completed text for inline completion (absent = nothing to complete). */
@@ -1932,6 +1949,8 @@ export interface LocalSettings {
   voice?: { shortcut?: string }
   /** Desktop only: meeting overlay shortcuts (absent = defaults). */
   overlay?: OverlaySettings
+  /** Desktop only: SnapShots (absent = defaults, off). */
+  snapShot?: SnapShotSettings
   /** Desktop only: what the owner allowed or blocked for a site in the Browser tab (settings.json). Absent key = ask. */
   sitePermissions?: SitePermissions
 }
@@ -1963,6 +1982,12 @@ export interface TranscriptionInfo {
 }
 export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
 /** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
+/** SnapShots: a global shortcut captures the frontmost window of another app into the active draft. Off until the owner turns it on. */
+export interface SnapShotSettings { enabled: boolean; shortcut: string; /** Also attach the window's accessibility text (needs Accessibility). */ includeText: boolean; sound: 'off' | 'pop' | 'shutter'; flash: boolean; animation: boolean }
+export const DEFAULT_SNAPSHOT_SETTINGS: SnapShotSettings = { enabled: false, shortcut: 'CommandOrControl+Alt+Shift+S', includeText: false, sound: 'pop', flash: true, animation: true }
+/** What main sends the app window after a capture. */
+export interface SnapShotCapture { image: ImageInput; appName: string; windowTitle: string; /** App icon as a data URL, when known. */ appIcon?: string; /** Accessibility text, when asked for and available. */ text?: string; /** Why text is missing when it was asked for. */ textNote?: string; animation: boolean }
+export type SnapShotResult = { ok: true } | { ok: false; error: string }
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
 export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
@@ -1971,8 +1996,14 @@ export const SEARCH_ENGINES = [
   { id: 'google', label: 'Google', host: 'www.google.com', url: 'https://www.google.com/search?q=' },
   { id: 'bing', label: 'Bing', host: 'www.bing.com', url: 'https://www.bing.com/search?q=' },
   { id: 'brave', label: 'Brave Search', host: 'search.brave.com', url: 'https://search.brave.com/search?q=' },
+  { id: 'kagi', label: 'Kagi', host: 'kagi.com', url: 'https://kagi.com/search?q=' },
+  { id: 'ecosia', label: 'Ecosia', host: 'www.ecosia.org', url: 'https://www.ecosia.org/search?q=' },
+  /** The owner's own address (Settings > searchTemplate): `%s` stands for the encoded query. `url` is empty; webUrl.searchUrl reads the template. */
+  { id: 'custom', label: 'Custom', host: '', url: '' },
 ] as const
 export type SearchEngineId = (typeof SEARCH_ENGINES)[number]['id']
+/** A custom search address: http(s), a host, and `%s` where the query goes. */
+export const validSearchTemplate = (t: string): boolean => { try { const u = new URL(t.replace('%s', 'x')); return /^https?:$/.test(u.protocol) && !!u.hostname && t.includes('%s') } catch { return false } }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message' | 'read-desktop' | 'act-desktop'
 /** `standalone`: a headless daemon (no desktop app supervising it) that reads daemon-servers.json. The desktop never runs a second daemon beside a live one. */
@@ -2210,10 +2241,17 @@ export interface DesktopApi {
     candidates(): Promise<LoginCandidate[]>
     copy(req: CopyLoginsRequest): Promise<CopyLoginsResult>
   }
+  /** The address bar's helpers (main/omnibox.ts): suggestions from the search engine's own endpoint (only asked when Settings > Search suggestions is on) and the clipboard text for Paste and go. */
+  omnibox?: {
+    suggest(engine: SearchEngineId, query: string): Promise<string[]>
+    clipboardText(): Promise<string>
+  }
   /** The owner's own Chrome import for the Browser tab (main/chromeOwner.ts). Saved passwords stay in main: the lists below carry site and username only. */
   chromeOwner?: {
-    profiles(): Promise<OwnerProfile[]>
-    run(profile: string, want: OwnerWant): Promise<{ ok: true; counts: OwnerCounts; skipped: number } | { ok: false; error: string }>
+    /** Browsers found on this Mac that can be imported from. */
+    sources(): Promise<OwnerSource[]>
+    profiles(source?: BrowserSourceId): Promise<OwnerProfile[]>
+    run(profile: string, want: OwnerWant, source?: BrowserSourceId): Promise<{ ok: true; counts: OwnerCounts; skipped: number } | { ok: false; error: string }>
     onProgress(cb: (step: keyof OwnerWant) => void): () => void
     status(): Promise<OwnerCounts & { importedAt: number }>
     removeAll(): Promise<void>
@@ -2233,7 +2271,7 @@ export interface DesktopApi {
     /** Does the page in this Browser tab show a sign-in form (true or false; main looks, the page's text never leaves it). */
     loginForm(guestId: number): Promise<boolean>
     /** Brings only this page's site (its cookies and saved logins) from a Chrome profile. Owner gesture; main reads the page's address itself. */
-    runSite(guestId: number, profile: string): Promise<{ ok: true; cookies: number; passwords: number } | { ok: false; error: string }>
+    runSite(guestId: number, profile: string, source?: BrowserSourceId): Promise<{ ok: true; cookies: number; passwords: number } | { ok: false; error: string }>
     sites(query: string): Promise<OwnerSite[]>
     /** The bookmarks-bar items only, in Chrome's order (the Open box's favorites). Empty until a Bookmarks import that carries the bar flag. */
     favorites(): Promise<OwnerSite[]>
@@ -2276,7 +2314,7 @@ export interface DesktopApi {
   openInEditor(file: string, editor?: 'cursor' | 'vscode' | 'vscode-insiders' | 'vscodium' | 'trae' | 'windsurf' | 'zed' | 'xcode' | 'finder' | 'terminal', pos?: { line: number; column?: number }): Promise<'vscode' | 'cursor' | 'default' | false>
   /** Open a file with the operating system's default app. Desktop only. */
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
-  openPrivacyPane(pane: ImsgPane): Promise<void>
+  openPrivacyPane(pane: ImsgPane | 'screen' | 'accessibility'): Promise<void>
   /** First-run permissions: mic, notifications and Full Disk Access ('granted' off macOS). */
   perms?: {
     status(): Promise<PermsStatus>
@@ -2326,6 +2364,18 @@ export interface DesktopApi {
   meetings?: MeetingsDesktopApi
   /** Ask the main process to re-read which plugins are enabled. */
   pluginsRefresh?(): Promise<void>
+  /** SnapShots: capture another app's frontmost window into the active draft. Desktop only. */
+  snapShot?: {
+    getSettings(): Promise<SnapShotSettings>
+    setSettings(patch: Partial<SnapShotSettings>): Promise<{ ok: true; settings: SnapShotSettings } | { ok: false; error: string; settings: SnapShotSettings }>
+    /** Capture now, as the shortcut does. */
+    capture(): Promise<SnapShotResult>
+    /** Which grants are held (macOS; true elsewhere). */
+    permissions(): Promise<{ screen: boolean; accessibility: boolean }>
+    onCapture(cb: (c: SnapShotCapture) => void): () => void
+    /** A shortcut press that could not capture (permission, no window). */
+    onError(cb: (message: string) => void): () => void
+  }
   /** Global shortcuts: the quick-entry window and its shortcut. */
   shortcuts: {
     getQuick(): Promise<string>
@@ -2965,6 +3015,14 @@ export interface CodeSession {
   /** The thread group it belongs to (CodeGroup.id). */
   groupId?: string
   settledAt?: number
+  /** Hidden from the lists until then (SNOOZE_FOREVER: until woken by hand). It keeps working; it wakes early when it asks for the owner, fails or gets a message. */
+  snoozedUntil?: number
+  /** Set when a snooze ended: the row shows a Woke pill until the owner opens it. */
+  wokeAt?: number
+  /** Out of the lists and search; refuses new messages (from anyone) until unarchived. */
+  archivedAt?: number
+  /** 'never': automatic settling skips this session. */
+  autoSettle?: 'never'
   /** Unread: set when a turn finishes, fails or asks for the owner (or by Mark as unread); cleared when the owner opens the session or marks it read. Kept on the server so every device agrees. */
   unreadAt?: number
   /** The browser pages this live session has open. Only the session route's owner answer carries it; never the list, never a paired device. */
@@ -3153,6 +3211,7 @@ export * from './codeCommands.js'
 export * from './codeScratch.js'
 export * from './codeNote.js'
 export * from './codeRowLayout.js'
+export * from './codeSnooze.js'
 export * from './noticeClass.js'
 export * from './engineProfiles.js'
 
@@ -3184,3 +3243,4 @@ export interface CodeBrowseRes { path: string; parent?: string; home: string; di
 /** A Tabs server on another computer this server is linked to (`GET /api/claude-code/peers`). It owns the sessions started there; this server lists, starts, steers and stops them through it. Never carries the token. */
 export interface CodePeer { id: string; name: string; url: string; online: boolean; pairedAt: number; lastOkAt?: number; error?: string; /** The computer that server runs on. */ machineId?: string; machineLabel?: string; sessions?: number }
 export * from './sseDelta.js'
+export * from './browsersources.js'
