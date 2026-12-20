@@ -1170,7 +1170,7 @@ export interface LibraryItem {
 }
 /** `counts` and `deleted` are over the Bot and search scope, ignoring the category chip; `deleted` is items whose Bot no longer exists, across all Bots. */
 export interface LibraryPage { items: LibraryItem[]; total: number; counts?: Record<'all' | LibraryCategory, number>; deleted?: number }
-export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text'
+export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text' | 'other'
 /** A composer attachment (id = attachments row id); never carries bytes. */
 /** A page from a Browser tab, attached as untrusted web content: shown as a chip in the owner's bubble, handed to the model as a fenced data block. `chars`: length of the page text that can be read (absent = none attached). */
 export interface WebPageRef { title: string; url: string; selection?: string; chars?: number; /** The element the owner pointed at (page data, bounded): identity only; its text and HTML preview are in the attachment. */ element?: { tag: string; role?: string; name?: string; selector?: string } }
