@@ -17,9 +17,10 @@ import { resumeWakes } from './delegate.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
-import { CODE_SETTINGS, migrateAutoPermissions, repoOf, sessions, syncCodeConfig } from './store.js'
+import { CODE_SETTINGS, config, migrateAutoPermissions, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git, removeWorktree } from './git.js'
 import { lockSessionWorktrees } from './wtsafe.js'
+import { installLayoutHooks } from './wtlayout.js'
 import { allowRepoWidget } from './allowrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
@@ -126,6 +127,7 @@ const plugin: PluginManifest = {
     let recovering = true
     void measureRecovered(ctx, pending).finally(() => { recovering = false })
     resumeWakes(ctx) // helper results still owed to a parent from before the restart
+    installLayoutHooks((p) => config(ctx).repos.find((r) => r.path === p))
     void lockSessionWorktrees(ctx).catch(() => {}) // sessions made before locking existed
     pending = []
     setTimeout(() => void cleanupTick(ctx, true).catch(() => {}), 90_000).unref() // once soon after start
