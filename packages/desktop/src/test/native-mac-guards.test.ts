@@ -79,7 +79,7 @@ const GUARDS: { id: string; what: string; hint: string; measure: () => Counts }[
     tsCount(TS, /fontFamily\s*[:=]|font-family\s*:/g, '#ts'),
     tsCount(MAIN_TS, /font(-family)?\s*:\s*[^;'"]*(;|'|")/g, '#html'),
     tsCount([...CSS, ...TS, ...MAIN_TS], /Segoe UI|Space Grotesk|\bInter\b['"]?\s*,/g, '#names'),
-    (() => { const c: Counts = {}; for (const f of walk(join(SRC, 'assets/fonts'), ['.woff2', '.woff', '.ttf'], 'assets/fonts/')) add(c, f); return c })()) },
+    (() => { const c: Counts = {}; if (existsSync(join(SRC, 'assets/fonts'))) for (const f of walk(join(SRC, 'assets/fonts'), ['.woff2', '.woff', '.ttf'], 'assets/fonts/')) add(c, f); return c })()) },
   { id: 'G-04', what: 'hard-coded colours outside custom-property definitions (art files allowed)', hint: 'NM-007: use a token', measure: () => merge(
     countBy(decls((p, v) => /#[0-9a-f]{3,8}\b/i.test(v), (r) => ART.test(r.f)), (x) => x.r.f + '#hex'),
     countBy(decls((p, v) => /\b(rgba?|hsla?)\(/i.test(v), (r) => ART.test(r.f)), (x) => x.r.f + '#rgb'),
@@ -118,8 +118,8 @@ const GUARDS: { id: string; what: string; hint: string; measure: () => Counts }[
   { id: 'G-18', what: ':hover backgrounds on rows, items, cards, tiles; :hover borders on inputs', hint: 'NM-013/030', measure: () => merge(
     countBy(RULES.filter((r) => r.sel.includes(':hover') && r.decls.some((d) => d.p === 'background' || d.p === 'background-color') && /row|item|\bli\b|card|tile/.test(r.sel)).map((r) => ({ r })), (x) => x.r.f + '#bg'),
     countBy(RULES.filter((r) => r.sel.includes(':hover') && /(^|[\s.,>])(input|select|textarea)\b/.test(r.sel) && r.decls.some((d) => d.p.startsWith('border'))).map((r) => ({ r })), (x) => x.r.f + '#input')) },
-  { id: 'G-19', what: 'box-shadow outside overlays', hint: 'NM-008: shadows on floating surfaces only', measure: () =>
-    countBy(decls((p, v) => p === 'box-shadow' && v !== 'none', (r) => /overlay|menu|pop|dialog|toast|modal|palette|quick|tooltip|\.g-/.test(r.sel))) },
+  { id: 'G-19', what: 'box-shadow outside overlays', hint: 'NM-008: shadows on floating surfaces only (a floating elevation token, --overlay-shadow or --shadow-*, says "this floats")', measure: () =>
+    countBy(decls((p, v) => p === 'box-shadow' && v !== 'none' && !/^var\(--(overlay-shadow|shadow-[\w-]+|glass-shadow[\w-]*)\b/.test(v), (r) => /overlay|menu|pop|dialog|toast|modal|palette|quick|tooltip|\.g-/.test(r.sel))) },
   { id: 'G-20', what: 'control heights that are not --ctl-h-* / --row-h-* tokens', hint: 'NM-009', measure: () =>
     countBy(RULES.filter((r) => sels(r).some((s) => /^(\.btn|\.ui-btn|\.ui-field|\.ui-seg|\.ui-menu-item|\.input|\.select)(\.[\w-]+)*$/.test(s))).flatMap((r) => r.decls.filter((d) => d.p === 'height' && !/var\(--(ctl|row)-h/.test(d.v)).map(() => ({ r })))) },
   { id: 'G-21', what: 'missing root rules: html { user-select: none; cursor: default }, img { -webkit-user-drag: none }, an opt-in for selectable content', hint: 'NM-011', measure: () => {

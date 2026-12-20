@@ -91,7 +91,7 @@ const patchSchema = z
     customThemes: z.array(customTheme).max(CUSTOM_THEME_LIMIT).superRefine((l, ctx) => { const why = customThemeProblem(l); if (why) ctx.addIssue({ code: 'custom', message: why }) }),
     fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
     density: z.enum(['compact', 'default', 'comfortable']),
-    accent: z.enum(['default', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
+    accent: z.enum(['default', 'system', 'ink', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
     radius: z.enum(['default', 'sharp', 'round']),
     chatWidth: z.enum(['narrow', 'default', 'wide', 'full']),
     htmlPreviewWidth: z.enum(['chat', 'wide', 'full']),
