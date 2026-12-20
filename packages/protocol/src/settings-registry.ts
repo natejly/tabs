@@ -214,6 +214,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Devices
   e('devices.paired', 'Paired devices', 'connections', { kw: ['pair a phone', 'tailscale', 'qr', 'code', 'phone', 'revoke'], was: ['Pair a phone'] }),
+  e('devices.load-balancing', 'Load balancing (unverified)', 'connections', { key: 'loadBalancing', kw: ['machines', 'cpu', 'memory', 'prefer', 'less often', 'manual only', 'weights', 'auto', 'computers'] }),
   e('devices.pair-home', 'Connect to another Tabs', 'advanced', { scope: 'mac', kw: ['remote server', 'home'], was: ['Pair this computer with a home device'] }),
   e('devices.phone-access', 'Phone access', 'advanced/server', { scope: 'mac', tier: 'dev', cond: true, kw: ['tailscale', 'bind'] }),
   e('devices.capture', 'Browser & Mac capture', 'advanced/server', { tier: 'dev', kw: ['token', 'extension'] }),
