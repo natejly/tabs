@@ -17,8 +17,8 @@ test('rows: results fold into calls, each text event is its own row, edits and c
   ] as CodeEvent[]
   const rows = buildRows(ev)
   assert.equal(rows.length, 4)
-  assert.deepEqual(rows[0], { kind: 'text', seq: 1, text: 'First reply.' })
-  assert.deepEqual(rows[1], { kind: 'text', seq: 2, text: 'Second reply.' })
+  assert.deepEqual(rows[0], { kind: 'text', seq: 1, text: 'First reply.', at: 1 }) // rows carry the event time for the hover clock (P41)
+  assert.deepEqual(rows[1], { kind: 'text', seq: 2, text: 'Second reply.', at: 1 })
   assert.equal(rows[2]!.kind === 'tool' && rows[2]!.status, 'error')
   assert.equal(rows[3]!.kind === 'tool' && rows[3]!.file, 'src/a.ts')
 })
