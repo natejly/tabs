@@ -439,6 +439,24 @@ function liveTail(seg: Entry[]): { head: Entry[]; item: Extract<Item, { kind: 'l
  * "Show tool calls" off: drops the work (single calls, groups, subagent cards) and keeps everything else: messages, media, plans, approvals, turn ends.
  * A "Worked for 22s" fold is opened so the narration text inside it reads as plain text. The live row stays: it is the one activity line while a turn runs.
  */
-export function withoutWork(items: Item[]): Item[] {
-  return items.flatMap((it): Item[] => (it.kind === 'work' || it.kind === 'group' || it.kind === 'agents' ? [] : it.kind === 'fold' ? withoutWork(it.items) : [it])) // the Changes card stays: it is the turn's outcome, not its steps
+export function withoutWork(items: Item[], keepFailed = false): Item[] {
+  return items.flatMap((it): Item[] => {
+    if (it.kind === 'work') return keepFailed && it.w.status !== 'ok' && it.w.status !== 'stopped' ? [it] : [] // "Hide successful": a call that failed (or still runs) stays
+    if (it.kind === 'group') return keepFailed && it.failed ? [it] : []
+    if (it.kind === 'agents') return keepFailed && it.failed ? [it] : []
+    return it.kind === 'fold' ? withoutWork(it.items, keepFailed) : [it] // the Changes card stays: it is the turn's outcome, not its steps
+  })
+}
+
+/** Zen for a coding transcript: of the assistant's text rows between two owner messages only the last stays. */
+export function zenItems(items: Item[]): Item[] {
+  const drop = new Set<number>()
+  let seen = false
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]!
+    if (it.kind !== 'row') continue
+    if (it.row.kind === 'owner') seen = false
+    else if (it.row.kind === 'text') { if (seen) drop.add(i); else seen = true }
+  }
+  return drop.size ? items.filter((_, i) => !drop.has(i)) : items
 }
