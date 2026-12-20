@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3'
+import { trackIo } from './iometer.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { errMsg } from './util.js'
@@ -135,7 +136,7 @@ export function backupDb(db: DB, dataRoot: string, tag: string): string {
 /** Same snapshot through SQLite's online backup API: copies in slices between event-loop turns, so a large database does not freeze requests and streams. */
 export async function backupDbAsync(db: DB, dataRoot: string, tag: string): Promise<string> {
   const out = backupPath(dataRoot, tag), part = `${out}.part`
-  try { await db.backup(part); fs.renameSync(part, out) } catch (e) { fs.rmSync(part, { force: true }); throw e }
+  try { await db.backup(part); fs.renameSync(part, out); trackIo('db.backup', 'write', fs.statSync(out).size) } catch (e) { fs.rmSync(part, { force: true }); throw e }
   return out
 }
 
