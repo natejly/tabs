@@ -39,6 +39,8 @@ export class Refused extends Error {}
 /** The session's own temp folder: somewhere to write a screenshot outside the checkout. */
 export const tempOf = (sid: string): string => path.join(os.tmpdir(), `boathouse-share-${sid.replace(/[^\w-]/g, '_')}`)
 export const ensureTemp = (sid: string): void => { try { fs.mkdirSync(tempOf(sid), { recursive: true, mode: 0o700 }) } catch { /* the tool then says the folder is missing */ } }
+/** Where `request_secret` writes (secrettool.ts): inside the temp folder, so a shell can read it, but never shareable. */
+export const SECRETS_DIR = 'secrets'
 export const dropTemp = (sid: string): void => void fs.rmSync(tempOf(sid), { recursive: true, force: true })
 
 /**
@@ -65,6 +67,15 @@ export function resolveShare(raw: unknown, roots: string[], dataRoot?: string): 
   if (sec.some((d) => under(lo(rp), lo(d))) && !sec.some((d) => under(lo(root), lo(d)))) throw new Refused('Refused: a folder of secrets or credentials')
   const st = fs.statSync(rp)
   if (!st.isFile()) throw new Refused('Not a regular file')
+  // The owner's typed secrets (request_secret) are never shared: not by path, not by a hard link to the same file from another folder.
+  for (const r of rr) {
+    if (!path.basename(r).startsWith('boathouse-share-')) continue
+    const sd = path.join(r, SECRETS_DIR)
+    if (under(lo(rp), lo(sd))) throw new Refused('Refused: a secret the owner typed')
+    let names: string[] = []
+    try { names = fs.readdirSync(sd) } catch { /* none */ }
+    if (names.some((n) => { try { const x = fs.lstatSync(path.join(sd, n)); return x.ino === st.ino && x.dev === st.dev } catch { return false } })) throw new Refused('Refused: a secret the owner typed')
+  }
   return rp
 }
 
