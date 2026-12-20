@@ -2542,6 +2542,7 @@ export interface DesktopApi {
     onPopupBlocked(cb: (e: { guestId: number; site: string; count: number }) => void): () => void
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     certProceed(guestId: number, url: string): Promise<boolean>
+    certInfo(guestId: number, url: string): Promise<{ issuer: string; subject: string; validFrom: string; validTo: string; sha256: string } | null>
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
     /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
     onNav(cb: (dir: string) => void): () => void

@@ -75,6 +75,7 @@ const api: DesktopApi = {
     onDownload: (cb) => sub('web:download', cb),
     onPopupBlocked: (cb) => sub('web:popup-blocked', cb),
     certProceed: (guestId, url) => ipcRenderer.invoke('web:cert-proceed', guestId, url),
+    certInfo: (guestId, url) => ipcRenderer.invoke('web:cert-info', guestId, url),
     popupAnswer: (guestId, answer) => ipcRenderer.invoke('web:popup-answer', guestId, answer),
     onKey: (cb) => sub('web:key', cb),
     onNav: (cb) => sub('web:nav', cb),
