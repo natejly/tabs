@@ -20,6 +20,9 @@ export class PluginScopeError extends Error {
 export const SETTINGS_SAFETY = ['halted', 'autonomy', 'autonomyOverride', 'approvalModes', 'toolPolicy', 'trustedDomains', 'autoReview', 'disabledPlugins', 'capabilities', 'agentBox', 'runOn']
 export const AGENT_SAFETY = ['skipPermissions', 'allowTools', 'approvalModes', 'agentBox', 'runOn']
 
+/** Every Agents write that can set a safety key: update/create take a patch; setMode writes approvalModes and grantTool writes allowTools. (resetModes only restores the owner's own values, so it is not guarded.) */
+const AGENT_WRITES: PatchOf = { update: (a) => a[1], create: (a) => a[0], setMode: () => ({ approvalModes: 1 }), grantTool: () => ({ allowTools: 1 }) }
+
 const defaultWarn: Warn = (plugin, key, msg) => { throw new PluginScopeError(plugin, key, msg) }
 
 const cache = new CtxWeakMap<Map<string, Ctx>>()
@@ -37,15 +40,16 @@ export const memo = (m: Memo, k: string | symbol, src: unknown, make: () => unkn
 /** Methods run against the real target, so class instances using `this` / private fields keep working. */
 const bind = (m: Memo, t: object, k: string | symbol, v: unknown): unknown => (typeof v === 'function' ? memo(m, k, v, () => (v as (...a: unknown[]) => unknown).bind(t)) : v)
 
-/** Proxy `t` so that calling `method` with a patch touching one of `keys` warns, then calls straight through. */
-function guard<T extends object>(t: T, method: string, keys: string[], onHit: (hit: string[]) => void): T {
+/** Proxy `t` so that calling a method in `patchOf` with a patch touching one of `keys` warns, then calls straight through. `patchOf` picks the patch out of the call's arguments. */
+type PatchOf = Record<string, (a: unknown[]) => unknown>
+function guard<T extends object>(t: T, patchOf: PatchOf, keys: string[], onHit: (hit: string[]) => void): T {
   const m: Memo = new Map()
   return new Proxy(t, {
     get(_, k) {
       const v = Reflect.get(t, k, t)
-      if (k !== method || typeof v !== 'function') return bind(m, t, k, v)
+      if (typeof k !== 'string' || !(k in patchOf) || typeof v !== 'function') return bind(m, t, k, v)
       return memo(m, k, v, () => (...a: unknown[]) => {
-        const patch = method === 'put' ? a[0] : a[1]
+        const patch = patchOf[k](a)
         if (patch && typeof patch === 'object') {
           const hit = keys.filter((x) => x in patch)
           if (hit.length) onHit(hit)
@@ -73,8 +77,8 @@ export function scopeCtx(ctx: Ctx, m: PluginManifest, warn: Warn = defaultWarn):
   const derived: Memo = new Map()
   const member = (k: string): unknown => {
     const v = (real as unknown as Record<string, unknown>)[k]
-    if (k === 'settings' && v) return memo(derived, k, v, () => guard(v as object, 'put', SETTINGS_SAFETY, (h) => w(`settings.${h.join(',')}`, `settings.put touches safety key(s) ${h.join(', ')} (owner-only)`)))
-    if (k === 'agents' && v) return memo(derived, k, v, () => guard(v as object, 'update', AGENT_SAFETY, (h) => w(`agents.${h.join(',')}`, `agents.update touches safety key(s) ${h.join(', ')} (owner-only)`)))
+    if (k === 'settings' && v) return memo(derived, k, v, () => guard(v as object, { put: (a) => a[0] }, SETTINGS_SAFETY, (h) => w(`settings.${h.join(',')}`, `settings.put touches safety key(s) ${h.join(', ')} (owner-only)`)))
+    if (k === 'agents' && v) return memo(derived, k, v, () => guard(v as object, AGENT_WRITES, AGENT_SAFETY, (h) => w(`agents.${h.join(',')}`, `agents.write touches safety key(s) ${h.join(', ')} (owner-only)`)))
     // Without vault:resolve a plugin may only redact (scrubAll only ever adds safety); anything else on the hooks is the vault's.
     if (k === 'vault' && v && !m.capabilities?.includes('vault:resolve')) return memo(derived, k, v, () => new Proxy(v as object, {
       get(t, n) {
