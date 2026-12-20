@@ -96,3 +96,13 @@ test('dev chords: element picker is mac-only, file names are safe', () => {
   assert.equal(fileNameOf('a/b: c', 'pdf'), 'a_b_ c.pdf')
   assert.equal(fileNameOf('  ', 'html'), 'page.html')
 })
+
+test('link menu: incognito and other profiles only when offered, owner tabs only', () => {
+  const link = { linkURL: 'https://a.test/x' }
+  const ids = (o: object) => webMenuItems(link, { bot: false, canGoBack: false, canGoForward: false, ...o }).map((i) => i.id)
+  assert.ok(!ids({}).includes('open-link-private')) // a Private tab offers neither
+  const got = webMenuItems(link, { bot: false, canGoBack: false, canGoForward: false, incognito: true, profiles: [{ id: 'default', name: 'Default' }, { id: 'ab12cd34', name: 'Work' }] })
+  assert.deepEqual(got.filter((i) => /^open-link-(private|as)/.test(i.id)).map((i) => [i.id, i.label]), [['open-link-private', 'Open link in incognito window'], ['open-link-as:default', 'Open link as Default'], ['open-link-as:ab12cd34', 'Open link as Work']])
+  assert.ok(!webMenuItems(link, { bot: true, canGoBack: false, canGoForward: false, incognito: true, profiles: [{ id: 'x', name: 'X' }] }).some((i) => i.id.startsWith('open-link-')))
+  assert.ok(!webMenuItems({ linkURL: 'mailto:a@b.c' }, { bot: false, canGoBack: false, canGoForward: false, incognito: true }).some((i) => i.id === 'open-link-private'))
+})

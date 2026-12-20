@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { UI_LANGUAGES, CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
+import { UI_LANGUAGES, CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, MEMORY_SAVER_MINUTES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { seal } from './secrets.js'
@@ -140,6 +140,8 @@ const patchSchema = z
     homepage: z.string().max(2048).refine((t) => t === '' || /^https?:\/\/[^\s/]+/i.test(t), 'A home page starts with http:// or https://'),
     autoFloatPreview: z.boolean(),
     showBookmarksBar: z.boolean(),
+    memorySaver: z.boolean(),
+    memorySaverMinutes: z.number().refine((m) => (MEMORY_SAVER_MINUTES as readonly number[]).includes(m), 'Pick one of the listed times'),
     browserZoom: z.number().int().min(25).max(500),
     browserRecordingFps: z.union([z.literal(30), z.literal(60)]),
     browserRecordingOverlays: z.boolean(),
@@ -433,6 +435,8 @@ export class SettingsStore {
       homepage: typeof s.homepage === 'string' && /^https?:\/\/[^\s/]+/i.test(s.homepage) ? s.homepage.slice(0, 2048) : '',
       autoFloatPreview: s.autoFloatPreview === true,
       showBookmarksBar: s.showBookmarksBar === true,
+      memorySaver: s.memorySaver !== false,
+      memorySaverMinutes: (MEMORY_SAVER_MINUTES as readonly number[]).includes(Number(s.memorySaverMinutes)) ? Number(s.memorySaverMinutes) : DEFAULT_SETTINGS.memorySaverMinutes,
       browserRecordingFps: s.browserRecordingFps === 60 ? 60 : 30,
       browserRecordingOverlays: s.browserRecordingOverlays === true,
       openLinksIn: s.openLinksIn === 'system' ? 'system' : 'tab',
