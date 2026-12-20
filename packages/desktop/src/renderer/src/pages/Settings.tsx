@@ -1,11 +1,13 @@
 import {
-  ACCENTS, DEFAULT_SETTINGS, SETTINGS_PAGE_LABELS, THEMES, defaultsDiff, modePatch, pickThemePatch, resetPatch, resolveTheme, themeById, themeMode, type ThemeMode, type Settings as SettingsT,
+  ACCENTS, DEFAULT_SETTINGS, customThemeDefs, isCustomThemeId, rescuePatch, setCustomThemes, type CustomTheme, SETTINGS_PAGE_LABELS, THEMES, defaultsDiff, modePatch, pickThemePatch, resetPatch, resolveTheme, themeById, themeMode, type ThemeMode, type Settings as SettingsT,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
 import { themeAttrs } from '../lib/appearance'
+import { openThemeEditor, useThemeEditor } from '../lib/themeEditor'
+import { CustomThemeList, ThemeEditor, ThemeImportDialog } from '../components/ThemeEditor'
 import { Banner, Combobox, Dialog, Segmented, Switch, Button, Tip, askConfirm } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { ADVANCED_PAGES, SETTINGS_GROUPS, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
@@ -198,6 +200,16 @@ function Appearance({ save }: { save: Save }) {
   const { settings } = useApp()
   // Painted from the theme data, never var(--accent): that mirrors whatever is picked and made the default swatch unidentifiable.
   const def = themeById(themeAttrs(settings.theme, undefined, settings).id)
+  const themes = settings.customThemes ?? []
+  const editing = useThemeEditor()
+  const [importing, setImporting] = useState(false)
+  useEffect(() => () => openThemeEditor(null), []) // leaving Settings closes the editor (its unmount drops the live preview)
+  // Register the new list before picking: the pick patch reads the base of a theme that only exists in this list.
+  const saveThemes = async (next: CustomTheme[], pick?: CustomTheme): Promise<void> => {
+    setCustomThemes(next)
+    const gone = [settings.theme, settings.themeLight, settings.themeDark].some((id) => isCustomThemeId(id) && !next.some((c) => c.id === id))
+    await save({ customThemes: next, ...(pick ? pickThemePatch(settings, pick.id) : {}), ...(gone ? rescuePatch(settings) : {}) }) // a removed theme in use falls back to the stock pair
+  }
   const swatch = (a: SettingsT['accent']): string => a === 'default' ? def.t.accent : ACCENTS[a as keyof typeof ACCENTS][def.base === 'dark' ? 'd' : 'l'][0]
   return (
     <>
@@ -206,13 +218,16 @@ function Appearance({ save }: { save: Save }) {
         <Segmented<string> label="Mode" value={themeMode(settings.theme)} options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(v) => void save(modePatch(settings, v as ThemeMode))} />
       </SettingRow>
       {(['light', 'dark'] as const).map((b) => {
-        const list = THEMES.filter((t) => t.base === b), cur = themeById(resolveTheme({ theme: 'system', themeLight: settings.themeLight, themeDark: settings.themeDark }, b === 'dark'))
+        const list = [...THEMES, ...customThemeDefs()].filter((t) => t.base === b), cur = themeById(resolveTheme({ theme: 'system', themeLight: settings.themeLight, themeDark: settings.themeDark }, b === 'dark'))
         return (
           <SettingRow key={b} setting={`appearance.theme-${b}`} label={b === 'light' ? 'Light theme' : 'Dark theme'} desc={b === 'light' ? 'Used in Light mode and in System mode while the OS is light.' : 'Used in Dark mode and in System mode while the OS is dark.'}>
             <Combobox label={b === 'light' ? 'Light theme' : 'Dark theme'} value={cur.label} options={list.map((t) => t.label)} onChange={(v) => { const t = list.find((x) => x.label === v); if (t) void save(pickThemePatch(settings, t.id)) }} />
           </SettingRow>
         )
       })}
+      <SettingRow setting="appearance.custom-themes" label="Custom themes" desc="Make your own, or add a T3 Code or VS Code theme file. ⌘⌥⇧T opens the editor." block>
+        <CustomThemeList themes={settings.customThemes ?? []} onChange={(next, pick) => { void saveThemes(next, pick) }} onImport={() => setImporting(true)} />
+      </SettingRow>
       <SettingRow setting="appearance.liquid-glass" label="Liquid Glass" desc="Frosted, reflective surfaces like Messages on macOS 27.">
         <Switch checked={settings.liquidGlass !== false} label="Liquid Glass" onChange={(v) => void save({ liquidGlass: v })} />
       </SettingRow>
@@ -255,6 +270,8 @@ function Appearance({ save }: { save: Save }) {
       </SettingRow>
     </Sec>
     <DisplaySections save={save} />
+    {editing && <ThemeEditor key={editing} id={editing} themes={themes} onClose={() => openThemeEditor(null)} onSave={(next, saved) => { openThemeEditor(null); void saveThemes(next, saved) }} />}
+    {importing && <ThemeImportDialog themes={themes} onClose={() => setImporting(false)} onDone={(next, added) => { setImporting(false); void saveThemes(next, added) }} />}
     </>
   )
 }
