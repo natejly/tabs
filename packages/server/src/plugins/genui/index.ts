@@ -1,6 +1,7 @@
 import type { PluginManifest } from '../types.js'
 import { opened } from '../manifest.js'
 import { dataTitle } from '../versioned.js'
+import { htmlPreviewTool } from './htmlpreview.js'
 import { deckTools } from './deck/tools.js'
 import { deleteUi, genuiRoutes, genuiTools, deleteForAgent, purgeAll, uis, UI_GUIDE } from './tools.js'
 
@@ -10,7 +11,7 @@ const genui: PluginManifest = {
   icon: 'layout',
   version: '1.0.0',
   description: 'Draw interactive forms, tables and charts in chat, and build and preview PowerPoint decks',
-  tools: [...genuiTools, ...deckTools], // decks are part of Generative UI: same section, same always-on rule, tool names unchanged
+  tools: [...genuiTools, htmlPreviewTool, ...deckTools], // decks are part of Generative UI: same section, same always-on rule, tool names unchanged
   hot: [],
   outbound: [],
   defaultEnabled: true,
