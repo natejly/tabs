@@ -4,11 +4,11 @@ import { askConfirm, Button, Select } from '../../ui'
 import { Chip, Meta, Row } from '../../widgets/kit'
 import { FreeAnswer } from './FreeAnswer'
 import { isEnded, progress, STATUS, when } from './lib'
-import { t } from '../../../../shared/i18n'
+import { t, tn, localeTag } from '../../../../shared/i18n'
 
 const show = (v: unknown): string => { const s = typeof v === 'string' ? v : JSON.stringify(v, null, 1); return (s ?? '').slice(0, 600) }
 const STEP_TONE = { ok: 'ok', error: 'bad', started: 'info' } as const
-const dateTime = (at: number): string => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+const dateTime = (at: number): string => new Date(at).toLocaleString(localeTag(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
 function Step({ j }: { j: WorkflowJournalEntry }) {
   return (
@@ -74,7 +74,7 @@ export function RunPane({ run, busy, onResume, onCancel, onClose, onAnswer, onOp
   return (
     <aside className="wf-pane" aria-label={t('Run details')}>
       <Row><strong className="wg-title truncate grow">{run.title ?? run.workflow}</strong><Chip tone={s.tone}>{s.label}</Chip>{onOpenTab && <Button variant="ghost" size="sm" icon="popout" aria-label={t('Open in a tab')} onClick={onOpenTab} />}{onClose && <Button variant="ghost" size="sm" icon="x" aria-label={t('Close run details')} onClick={onClose} />}</Row>
-      <Meta>{t('{workflow} v{version} · started {v2} · {done} of {total} step{v5} so far', { workflow: run.workflow, version: run.version, v2: when(run.startedAt), done: p.done, total: p.total, v5: p.total === 1 ? '' : 's' })}{run.server ? ` · ${run.server.label}` : ''}</Meta>
+      <Meta>{tn(p.total, '{workflow} v{version} · started {v2} · {done} of {n} step so far', '{workflow} v{version} · started {v2} · {done} of {n} steps so far', { workflow: run.workflow, version: run.version, v2: when(run.startedAt), done: p.done })}{run.server ? ` · ${run.server.label}` : ''}</Meta>
       {w && w.kind !== 'ask' && <Meta>{w.kind === 'queue' ? `Queued in ${w.pool}${w.ahead ? `, ${w.ahead} ahead` : ''}` : `Waiting on ${w.kind} "${w.name}"${w.channel ? ` (channel ${w.channel})` : ''}${w.wakeAt ? ` until ${dateTime(w.wakeAt)}` : ''}`}</Meta>}
       {w?.kind === 'ask' && (onAnswer ? <Question run={run} busy={busy} onAnswer={onAnswer} reasonRef={reasonRef} /> : <Meta>{`Asking you: ${w.text ?? w.name}`}</Meta>)}
       {run.error && <pre className="wf-pre mono">{run.error}</pre>}

@@ -7,6 +7,7 @@ import { parsePreviewUrl, previewLabel } from '../../../shared/previewUrl'
 import { Icon } from './icons'
 import { Tip, Button } from '../ui'
 import { useViewActive } from './KeepAlive'
+import { t } from '../../../shared/i18n'
 
 /** The subset of Electron's <webview> element this view uses. */
 interface Webview extends HTMLElement {
@@ -21,7 +22,7 @@ interface Webview extends HTMLElement {
 }
 
 type Status = { s: 'loading' } | { s: 'ready' } | { s: 'down' } | { s: 'error'; msg: string }
-const WIDTHS = [{ label: '390', w: 390 }, { label: '768', w: 768 }, { label: 'Full', w: 0 }] as const
+const WIDTHS = [{ label: '390', w: 390 }, { label: '768', w: 768 }, { get label() { return t('Full') }, w: 0 }] as const
 // Chromium net errors for "nothing is listening": refused, reset, closed, timed out, unreachable.
 const DOWN = new Set([-100, -101, -102, -118, -109])
 
@@ -112,23 +113,23 @@ function PreviewBody({ url, fileId, agentId, title }: { url?: string; fileId?: s
   const text = status_.s === 'ready' ? 'Connected' : status_.s === 'loading' ? 'Loading…' : status_.s === 'down' ? 'Server not running. Retrying every few seconds.' : status_.msg
   return (
     <div className="preview">
-      <div className="preview-bar" role="toolbar" aria-label="Preview">
+      <div className="preview-bar" role="toolbar" aria-label={t('Preview')}>
         {url && <>
-          <Tip label="Back"><Button type="button" aria-label="Back" disabled={!nav.back} onClick={() => wv.current?.goBack()} variant="ghost" size="sm" className="icon"><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={14} /></span></Button></Tip>
-          <Tip label="Forward"><Button type="button" aria-label="Forward" disabled={!nav.fwd} onClick={() => wv.current?.goForward()} variant="ghost" size="sm" className="icon"><Icon name="chevron" size={14} /></Button></Tip>
+          <Tip label={t('Back')}><Button type="button" aria-label={t('Back')} disabled={!nav.back} onClick={() => wv.current?.goBack()} variant="ghost" size="sm" className="icon"><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={14} /></span></Button></Tip>
+          <Tip label={t('Forward')}><Button type="button" aria-label={t('Forward')} disabled={!nav.fwd} onClick={() => wv.current?.goForward()} variant="ghost" size="sm" className="icon"><Icon name="chevron" size={14} /></Button></Tip>
         </>}
-        <Tip label="Reload"><Button type="button" aria-label="Reload" onClick={reload} variant="ghost" size="sm" className="icon"><Icon name="routines" size={14} /></Button></Tip>
-        <div className="preview-addr truncate" title={url ? cur : title}>{url ? previewLabel(cur) : title ?? 'File preview'}</div>
-        <div className="preview-widths" role="group" aria-label="Device width">
+        <Tip label={t('Reload')}><Button type="button" aria-label={t('Reload')} onClick={reload} variant="ghost" size="sm" className="icon"><Icon name="routines" size={14} /></Button></Tip>
+        <div className="preview-addr truncate" title={url ? cur : title}>{url ? previewLabel(cur) : title ?? t('File preview')}</div>
+        <div className="preview-widths" role="group" aria-label={t('Device width')}>
           {WIDTHS.map((x) => <Button key={x.label} type="button" aria-pressed={width === x.w} onClick={() => setWidth(x.w)} variant="ghost" size="sm" className={`${width === x.w ? ' on' : ''}`}>{x.label}</Button>)}
         </div>
-        {url && <Tip label="Open in browser"><Button type="button" aria-label="Open in browser" onClick={() => void window.desktop.openExternal(cur).catch(() => {})} variant="ghost" size="sm" className="icon"><Icon name="popout" size={14} /></Button></Tip>}
-        {agentId && <Button type="button" aria-expanded={ask !== null} onClick={() => setAsk((a) => (a === null ? '' : null))} size="sm">{sent ? 'Sent' : `Ask ${botName} about this`}</Button>}
+        {url && <Tip label={t('Open in browser')}><Button type="button" aria-label={t('Open in browser')} onClick={() => void window.desktop.openExternal(cur).catch(() => {})} variant="ghost" size="sm" className="icon"><Icon name="popout" size={14} /></Button></Tip>}
+        {agentId && <Button type="button" aria-expanded={ask !== null} onClick={() => setAsk((a) => (a === null ? '' : null))} size="sm">{sent ? t('Sent') : `Ask ${botName} about this`}</Button>}
       </div>
       {ask !== null && (
         <form className="preview-ask" onSubmit={(e) => { e.preventDefault(); void sendAsk() }}>
           <input autoFocus value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={`What should ${botName} look at?`} aria-label={`Ask ${botName} about this preview`} />
-          <Button type="submit" variant="primary" size="sm">Send{url ? ' with screenshot' : ''}</Button>
+          <Button type="submit" variant="primary" size="sm">{t('Send{v0}', { v0: url ? ' with screenshot' : '' })}</Button>
         </form>
       )}
       <div className={`preview-status ${status_.s}`} role="status"><span className="preview-dot" aria-hidden="true" />{text}</div>
@@ -136,9 +137,9 @@ function PreviewBody({ url, fileId, agentId, title }: { url?: string; fileId?: s
         <div className="preview-device" style={width ? { width, maxWidth: '100%' } : undefined}>
           {url
             ? createElement('webview', { ref: wv, partition: `preview-${(agentId ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || 'shared'}`, src: url, className: 'preview-view' })
-            : <iframe key={nonce} className="preview-view" title={title ?? 'Preview'} sandbox="allow-scripts" src={fileUrl(fileId!, 1 + nonce)} />}
+            : <iframe key={nonce} className="preview-view" title={title ?? t('Preview')} sandbox="allow-scripts" src={fileUrl(fileId!, 1 + nonce)} />}
         </div>
-        {status_.s === 'down' && <div className="preview-down"><strong>Nothing is listening at {previewLabel(url!)}</strong><span className="hint">Ask {botName} to start the server. This page connects as soon as it is up.</span></div>}
+        {status_.s === 'down' && <div className="preview-down"><strong>{t('Nothing is listening at {v0}', { v0: previewLabel(url!) })}</strong><span className="hint">{t('Ask {botName} to start the server. This page connects as soon as it is up.', { botName })}</span></div>}
       </div>
     </div>
   )
