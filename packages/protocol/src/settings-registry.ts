@@ -34,7 +34,7 @@ export interface SettingsEntry {
 type Opt = { g?: string; kw?: string[]; was?: string[]; scope?: SettingsScope; key?: string; tier?: SettingsTier; ios?: true; cond?: true }
 
 /** Pages that only exist in Dev mode: every row on them is dev tier unless it says otherwise. */
-const DEV_PAGES = new Set(['computer', 'context', 'limits', 'loop', 'rawhealth'])
+const DEV_PAGES = new Set(['computer', 'context', 'limits', 'loop', 'rawhealth', 'diagnostics'])
 
 const e = (id: string, label: string, target: SettingsTarget, o: Opt = {}): SettingsEntry => {
   const prefix = id.slice(0, id.indexOf('.'))
@@ -68,6 +68,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.power-profile', 'Power profile', 'general', { scope: 'mac', key: 'powerProfile', kw: ['battery saver', 'balanced', 'performance', 'indexing', 'battery', 'background'] }),
   e('general.pause-locked', 'Pause background work when locked', 'general', { scope: 'mac', key: 'pauseWhenLocked', kw: ['lock screen', 'indexing', 'background', 'power'] }),
   e('general.pause-low-power', 'Pause background work in Low Power Mode', 'general', { scope: 'mac', key: 'pauseWhenLowPower', kw: ['low power', 'indexing', 'background', 'power', 'battery'] }),
+  e('general.provider-check', 'Check coding engines every', 'general', { scope: 'mac', key: 'providerCheckMinutes', kw: ['provider health', 'claude', 'codex', 'cli', 'sign in', 'interval', 'background', 'power profile'] }),
   e('general.timezone', 'Timezone', 'general', { key: 'timezone', kw: ['time zone', 'clock'] }),
   e('general.browser', 'Browser', 'general', { scope: 'mac', kw: ['boathouse browser', 'window', 'take over', 'idle', 'import from chrome', 'cookies', 'logins', 'bookmarks', 'favorites', 'history', 'remove imported', 'import again', 'address bar'], was: ['Tabs browser'] }),
   e('general.browser-profiles', 'Profiles', 'general', { scope: 'mac', kw: ['private', 'incognito', 'cookies', 'sessions', 'accounts', 'work', 'personal', 'default profile', 'clear cookies', 'new window'] }),
@@ -314,6 +315,10 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('rawhealth.summary', 'Raw health', 'advanced/server', { kw: ['crashes', 'failed wakes', 'stuck jobs'] }),
   e('rawhealth.errors', 'Errors by surface', 'advanced/server'),
   e('rawhealth.digest', 'Tell me when things keep failing', 'advanced/server', { key: 'healthDigest.enabled', kw: ['daily digest'] }),
+  e('diagnostics.processes', 'Child processes', 'advanced/server', { kw: ['stop', 'sigint', 'sigkill', 'pid', 'cpu', 'memory', 'tree', 'kill'] }),
+  e('diagnostics.history', 'Process history', 'advanced/server', { kw: ['cpu', 'memory', 'window', 'chart'] }),
+  e('diagnostics.failures', 'Failure summary', 'advanced/server', { kw: ['trace', 'latest', 'most common', 'errors', 'copy'] }),
+  e('diagnostics.logs', 'Open logs folder', 'advanced/server', { kw: ['server.log', 'finder', 'reveal'] }),
   e('rawhealth.digest-threshold', 'Failures needed', 'advanced/server', { key: 'healthDigest.threshold' }),
 
   // Coding: worktrees (the Claude Code app page; stored in the plugin's config, not a server settings key)
