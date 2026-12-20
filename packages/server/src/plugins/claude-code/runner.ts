@@ -1106,7 +1106,8 @@ function retryInPlace(ctx: Ctx, l: Live, err: string): boolean {
 /** The turn hit a usage or rate limit that says when it lifts: hold the live session as `waiting` and send it on at that time. The owner stopping or messaging it cancels the wait. */
 function pauseUntilReset(ctx: Ctx, l: Live, at: number, snooze = false): void {
   const s = l.rec
-  const when = hhmm(at)
+  const day = new Date(at).toDateString() === new Date(clock.now()).toDateString() ? '' : `${new Date(at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ` // a weekly limit resets days away: say which day
+  const when = `${day}${hhmm(at)}`
   clearTimeout(l.steerEnd); l.steerEnd = undefined
   delete s.error; delete s.waiting; delete l.base
   l.snoozed = snooze
