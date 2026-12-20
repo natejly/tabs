@@ -45,3 +45,15 @@
 /* The session's event log as text: soft wraps at word boundaries, a token longer than the line breaks anywhere. */
 .tv-log { flex: 1; min-height: 0; margin: 0; padding: var(--s-2) var(--s-3); overflow: auto; font: var(--t-13)/var(--lh-2) var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
 .tv-dim { color: var(--text-2); }
+
+/* Go to file and Search in files (Finder.tsx). */
+.fd-scrim { align-items: flex-start; padding-top: 12vh; }
+.fd-panel { display: flex; flex-direction: column; gap: var(--s-2); width: min(720px, 92vw); max-height: 70vh; padding: var(--s-3); border: 1px solid var(--overlay-border); border-radius: var(--radius-lg); background: var(--overlay-bg); box-shadow: var(--overlay-shadow); }
+.fd-opts { display: flex; gap: var(--s-4); }
+.fd-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; }
+.fd-list li { display: flex; gap: var(--s-3); align-items: baseline; padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); cursor: pointer; font-size: var(--t-13); }
+.fd-list li[data-active] { background: var(--surface-hover); }
+.fd-where { flex: none; max-width: 40%; color: var(--text-2); }
+.fd-line { min-width: 0; white-space: pre; }
+.fd-line mark { background: transparent; color: var(--text); font-weight: 700; text-decoration: underline; }
+.fd-none, .fd-foot { padding: var(--s-2); }
