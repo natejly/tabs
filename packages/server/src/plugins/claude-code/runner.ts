@@ -45,7 +45,7 @@ import { followWorktree } from './followwt.js'
 import { contractFor, resolveShip } from './ship.js'
 import { balanced } from './balance.js'
 import { mem } from './memory.js'
-import { claudeExtraArgs, launchOf, type Launch } from './enginelaunch.js'
+import { claudeExtraArgs, launchOf, RefsNeeded, warmLaunch, type Launch } from './enginelaunch.js'
 import { canUseToolFor } from './perms.js'
 import { sessionGhToken } from './ghacct.js'
 import { remoteServers } from './remotebrowser.js'
@@ -1296,7 +1296,10 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   // The session's engine account: built from the record only. A removed account fails the start (never another account).
   try { const pe = remote ? undefined : profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let launch: Launch = { env: {}, args: [] } // the owner's environment, arguments and CLI path for this engine and account (enginelaunch.ts)
-  try { if (!remote) { launch = launchOf(ctx, s); Object.assign(sdkEnv, launch.env) } } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  try { if (!remote) { launch = launchOf(ctx, s); Object.assign(sdkEnv, launch.env) } } catch (e) {
+    if (e instanceof RefsNeeded) { void warmLaunch(ctx, s).then(() => spawn(ctx, s, first, addDirs, by, extra, carried, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a secret-provider reference: read it, then start again
+    return failNow(ctx, s, errMsg(e))
+  }
   if (!remote) { const gt = sessionGhToken(ctx, s.repoId); if (gt) sdkEnv.GH_TOKEN = gt } // the repo's chosen GitHub login (ghacct.ts), when the owner set one
   let cli: string | undefined
   if (!eng && !remote) try { cli = launch.bin ?? env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }

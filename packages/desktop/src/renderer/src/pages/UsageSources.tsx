@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { profilesApi } from '../plugins/claude-code/api'
+import { SecretSourceInput } from '../plugins/secrets/SecretSourceInput'
 import { Button, Field, Modal, Select, Switch, askConfirm } from '../ui'
 import { ErrorBanner, Sec } from './common'
 import { SettingRow } from './settingRow'
@@ -38,7 +39,7 @@ function AddDialog({ onSaved, onClose }: { onSaved(): void; onClose(): void }) {
         <Field label="Kind">{(id) => <Select id={id} label="Kind" value={kind} options={KINDS} onChange={(v) => setKind(v as UsageSourceKind)} />}</Field>
         <Field label="Name (optional)">{(id) => <input id={id} value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} />}</Field>
         <Field label={kind === 'http' ? 'Address of the GET endpoint' : 'Hub address'}>{(id) => <input id={id} type="url" value={url} placeholder={kind === 'http' ? 'https://example.test/quota' : 'http://localhost:8317'} onChange={(e) => setUrl(e.target.value)} />}</Field>
-        <Field label={kind === 'http' ? 'Bearer token (optional)' : 'Management key'}>{(id) => <input id={id} type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />}</Field>
+        <Field label={kind === 'http' ? 'Bearer token (optional)' : 'Management key'}>{(id) => <SecretSourceInput id={id} label={kind === 'http' ? 'Bearer token' : 'Management key'} value={key} onChange={setKey} input={(p) => <input id={id} type="password" autoComplete="off" value={p.value} onChange={(e) => p.onChange(e.target.value)} />} />}</Field>
         <Field label="Engine account">{(id) => <Select id={id} label="Engine account" value={profile} options={profiles} onChange={setProfile} />}</Field>
         <p className="hint">{kind === 'http' ? 'The endpoint answers { "version": 1, "accounts": [{ "id", "label", "windows": [{ "id", "kind", "label", "usedPercent", "resetsAt" }] }] }. Binding an account shows the windows on that account\'s coding sessions.' : 'Pools the Codex, Claude and Grok logins the hub holds under Limits.'} The token or key is stored sealed and never shown again.</p>
         <p className="hint" role="status">{msg}</p>
