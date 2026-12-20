@@ -21,6 +21,7 @@ import { Button, ContextMenu, MenuTrigger, type MenuEntry } from '../ui'
 import { ALERTS, gridCsv, gridHtml, gridMarkdown, gridText, parseAlert, type Grid } from '../lib/mdActions'
 import { parseFileLink } from '../../../shared/fileLink'
 import { openIn } from '../lib/editorPref'
+import { PR_LINK, PrLink } from '../plugins/pulls/PrLink'
 
 // KaTeX and its plugins load the first time a reply has math in it.
 type Plug = NonNullable<Options['remarkPlugins']>[number]
@@ -154,6 +155,7 @@ function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?
 
 /** Module-level so react-markdown sees one component type across renders (an inline one remounts every link, and its icon). */
 const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => {
+  if (href && PR_LINK.test(href)) return <PrLink href={href}>{children}</PrLink> // a GitHub pull request: hover card, opens in-app
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const fl = typeof window !== 'undefined' && typeof window.desktop?.openInEditor === 'function' ? parseFileLink(href) : null
   const pos = fl?.line ? { line: fl.line, column: fl.column } : undefined
