@@ -6,6 +6,7 @@ import path from 'node:path'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { offline } from '../../offline.js'
+import { checkPiArgs, checkSignIn, isProfile, signInEnv, type ProfileId } from './profiles.js'
 
 /** Command templates only. Claude Code and Codex are not here on purpose: the built-in engines give them real approvals. Nothing here installs or downloads anything: an agent that is not on the owner's PATH shows "not installed". */
 export const PRESETS = [
@@ -13,7 +14,12 @@ export const PRESETS = [
   { id: 'opencode', label: 'OpenCode (native acp)', command: 'opencode', args: ['acp'] },
   // UNVERIFIED: the Grok args below were not confirmed against a real Grok install (no public doc found); use a custom entry if they differ.
   { id: 'grok', label: 'Grok', command: 'grok', args: ['agent', 'stdio'] },
-  { id: 'kiro', label: 'Kiro', command: 'kiro-cli', args: ['acp'] },
+  { id: 'kiro', label: 'Kiro', command: 'kiro-cli', args: ['acp', '--agent-engine=v3', '--auth-method=cli'] },
+  // Vendor profiles (profiles.ts). UNVERIFIED: built against a fake agent; the commands follow each vendor's docs and were never run against the real thing.
+  { id: 'antigravity', label: 'Antigravity', command: 'agy', args: ['acp'] },
+  { id: 'pi', label: 'Pi', command: 'pi-acp', args: [] },
+  { id: 'muse', label: 'Muse Code', command: 'muse', args: ['acp'] },
+  { id: 'fx', label: 'fx', command: 'fx', args: ['acp'] },
 ] as const
 export type PresetId = (typeof PRESETS)[number]['id']
 export const PRESET_IDS = PRESETS.map((p) => p.id) as [PresetId, ...PresetId[]]
@@ -25,12 +31,18 @@ export const AgentEntry = z.object({
   preset: z.enum(PRESET_IDS).optional(),
   name: z.string().trim().max(60).optional(),
   command: z.string().trim().max(500).optional(),
+  /** Antigravity only: the sign-in method, and the Google Cloud project and location some methods pass to agy. */
+  signIn: z.string().max(20).optional(),
+  project: z.string().trim().max(63).optional(),
+  location: z.string().trim().max(63).optional(),
+  /** Pi only: extra launch arguments, checked by checkPiArgs. */
+  launchArgs: z.string().trim().max(300).optional(),
   enabled: z.boolean(),
 }).refine((a) => a.preset || (a.command && !/[\r\n\0]/.test(a.command)), 'A custom agent needs a command')
 export type StoredAgent = z.infer<typeof AgentEntry>
 export const AgentList = z.array(AgentEntry).max(MAX_AGENTS)
 
-export interface ResolvedAgent { id: string; /** The owner's own display name, if any. */ name?: string; /** A custom entry's command line as typed. */ line?: string; label: string; command: string; args: string[]; preset?: PresetId; enabled: boolean }
+export interface ResolvedAgent { id: string; profile?: ProfileId; signIn?: string; project?: string; location?: string; launchArgs?: string; /** Environment the profile adds (agy's project and location). */ env?: Record<string, string>; /** The owner's own display name, if any. */ name?: string; /** A custom entry's command line as typed. */ line?: string; label: string; command: string; args: string[]; preset?: PresetId; enabled: boolean }
 
 /** Split a command line into argv. Quotes group words; nothing is expanded and no shell runs. */
 export function splitCommand(line: string): string[] {
@@ -45,7 +57,12 @@ export function splitCommand(line: string): string[] {
 
 export function resolveEntry(a: StoredAgent): ResolvedAgent | undefined {
   const p = a.preset && PRESETS.find((x) => x.id === a.preset)
-  if (p) return { id: a.id, ...(a.name ? { name: a.name } : {}), label: a.name || p.label, command: p.command, args: [...p.args], preset: p.id, enabled: a.enabled }
+  if (p) {
+    const profile = isProfile(p.id) ? p.id : undefined
+    const extra = profile === 'pi' && a.launchArgs ? splitCommand(a.launchArgs) : []
+    const env = profile === 'antigravity' ? signInEnv(a) : {}
+    return { id: a.id, ...(a.name ? { name: a.name } : {}), label: a.name || p.label, command: p.command, args: [...p.args, ...extra], preset: p.id, enabled: a.enabled, ...(profile ? { profile } : {}), ...(profile === 'antigravity' && a.signIn ? { signIn: a.signIn, ...(a.project ? { project: a.project } : {}), ...(a.location ? { location: a.location } : {}) } : {}), ...(profile === 'pi' && a.launchArgs ? { launchArgs: a.launchArgs } : {}), ...(Object.keys(env).length ? { env } : {}) }
+  }
   const argv = splitCommand(a.command ?? '')
   return argv.length ? { id: a.id, ...(a.name ? { name: a.name } : {}), line: a.command, label: a.name || path.basename(argv[0]!), command: argv[0]!, args: argv.slice(1), enabled: a.enabled } : undefined
 }
@@ -57,8 +74,17 @@ export function resolveEntry(a: StoredAgent): ResolvedAgent | undefined {
 const LIST_ID = 'list'
 const list = (ctx: Ctx) => ctx.store<{ id: string; agents: unknown }>('acp_agents')
 /** A custom command's program is a bare name looked up on PATH, or an absolute path: never relative (a relative one would resolve against whatever the server's cwd is). */
+/** The first thing wrong with a stored entry's profile fields, in the owner's words. */
+export function profileError(a: StoredAgent): string | undefined {
+  const sets = a.signIn !== undefined || !!a.project || !!a.location
+  if (sets && a.preset !== 'antigravity') return 'A sign-in method only goes with Antigravity.'
+  if (a.launchArgs && a.preset !== 'pi') return 'Launch arguments only go with Pi.'
+  if (a.preset === 'antigravity') return checkSignIn(a)
+  if (a.preset === 'pi' && a.launchArgs) return checkPiArgs(splitCommand(a.launchArgs))
+  return undefined
+}
 const customOk = (a: StoredAgent): boolean => {
-  if (a.preset) return true
+  if (a.preset) return !profileError(a)
   const p = splitCommand(a.command ?? '')[0]
   return !!p && (BARE.test(p) || (p.startsWith('/') && p.length <= 500 && !/[\u0000-\u001f\u007f]/.test(p) && !p.split('/').includes('..')))
 }
@@ -76,8 +102,9 @@ export function readAgents(ctx: Ctx): ResolvedAgent[] {
 export function writeAgents(ctx: Ctx, input: unknown): ResolvedAgent[] {
   const parsed = AgentList.parse(input)
   if (new Set(parsed.map((a) => a.id)).size !== parsed.length) throw new Error('Duplicate agent id')
+  for (const a of parsed) { const e = profileError(a); if (e) throw new Error(e) }
   if (parsed.some((a) => !customOk(a))) throw new Error('A custom command must start with a program name or an absolute path')
-  const clean = parsed.map((a) => (a.preset ? { id: a.id, preset: a.preset, ...(a.name ? { name: a.name } : {}), enabled: a.enabled } : { id: a.id, ...(a.name ? { name: a.name } : {}), command: a.command, enabled: a.enabled }))
+  const clean = parsed.map((a) => (a.preset ? { id: a.id, preset: a.preset, ...(a.name ? { name: a.name } : {}), ...(a.signIn ? { signIn: a.signIn } : {}), ...(a.project ? { project: a.project } : {}), ...(a.location ? { location: a.location } : {}), ...(a.launchArgs ? { launchArgs: a.launchArgs } : {}), enabled: a.enabled } : { id: a.id, ...(a.name ? { name: a.name } : {}), command: a.command, enabled: a.enabled }))
   list(ctx).put({ id: LIST_ID, agents: clean })
   return readAgents(ctx)
 }
@@ -140,13 +167,18 @@ export async function findBinaryAsync(command: string, fresh = false): Promise<s
 }
 export const NOT_INSTALLED = (label: string): string => `${label} is not installed on this Mac. Install it yourself, then try again. Tabs never installs agents.`
 
+/** A session's model word: the agent, then optionally `/` and one of its sub-choices (a Kiro agent, an fx backend and model). */
+export function splitModel(word: string | undefined): { word: string; sub?: string } {
+  const t = (word ?? '').trim(); const i = t.indexOf('/')
+  return i < 0 ? { word: t.toLowerCase() } : { word: t.slice(0, i).toLowerCase(), sub: t.slice(i + 1) || undefined }
+}
 /**
  * Which configured agent a session runs: its recorded name (an id, a preset id or a display name, from "use gemini for this"), else the first enabled one.
  * A word that matches nothing is an error, never a silent swap to another agent.
  */
 export function pickAgent(list: ResolvedAgent[], word: string | undefined): ResolvedAgent | { error: string } {
   const on = list.filter((a) => a.enabled)
-  const w = word?.trim().toLowerCase()
+  const w = splitModel(word).word
   if (w && w !== 'acp') {
     // Exact matches only: the id, the preset, the whole label, or one whole word of the label. A substring ("gem" in "Gemini") never picks an agent.
     const words = (a: ResolvedAgent): string[] => a.label.toLowerCase().split(/[^a-z0-9.]+/).filter(Boolean)

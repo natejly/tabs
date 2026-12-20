@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES } from '@boathouse/protocol'
+import { CUSTOM_THEME_LIMIT, customThemeProblem, isCustomThemeId, CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, themeById, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES, TALK_LISTENS, TALK_WPM_MIN, TALK_WPM_MAX, TALK_SILENCE_MIN, TALK_SILENCE_MAX } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { seal } from './secrets.js'
@@ -41,6 +41,10 @@ const customTheme = z.object({
   t: z.record(z.string(), hexColor),
   from: z.string().max(48).optional(),
   css: z.string().max(100_000).optional(),
+  source: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('openvsx'), ext: z.string().max(170), version: z.string().max(40), url: httpUrl, variant: z.string().max(80) }).strict(),
+    z.object({ kind: z.literal('env'), id: z.string().max(48), at: z.number().finite(), image: z.boolean().optional() }).strict(),
+  ]).optional(),
 }).strict()
 const customProvider = z.object({
   id: z.string().regex(CUSTOM_ID_RE, 'lowercase letters, digits and dashes, 2-31 characters').refine((i) => !(PROVIDER_IDS as string[]).includes(i) && !isCliChat(i) && i !== 'custom', 'collides with a built-in provider'),
@@ -111,6 +115,11 @@ const patchSchema = z
     voiceDevice: z.enum(VOICE_DEVICES),
     voiceIdleUnload: z.enum(VOICE_IDLE_UNLOADS),
     voiceLanguage: z.string().refine((l) => VOICE_LANGUAGES.some(([id]) => id === l), 'Unknown language'),
+    talkListen: z.enum(TALK_LISTENS),
+    talkVoice: z.string().max(80).regex(/^[\w .()'-]*$/, 'Unknown voice'),
+    talkWpm: z.number().int().min(TALK_WPM_MIN).max(TALK_WPM_MAX),
+    talkSilenceMs: z.number().int().min(TALK_SILENCE_MIN).max(TALK_SILENCE_MAX),
+    talkWake: z.boolean(),
     keepAwake: z.boolean(),
     updateChannel: z.enum(['stable', 'nightly']),
     providerUpdateChecks: z.boolean(),
@@ -202,6 +211,7 @@ const patchSchema = z
     usageConfig,
     healthDigest: z.object({ enabled: z.boolean(), threshold: z.number().int().min(1).max(100) }).partial().strict(),
     telemetry: z.object(Object.fromEntries(['tracesUrl', 'metricsUrl', 'logsUrl'].map((k) => [k, z.union([z.literal(''), z.string().max(500).url().regex(/^https?:\/\//)])]))).partial().strict(),
+    usageSources: z.object({ enabled: z.boolean(), resetCredits: z.boolean() }).partial().strict(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
     loop: z
@@ -391,6 +401,11 @@ export class SettingsStore {
       voiceDevice: VOICE_DEVICES.find((v) => v === s.voiceDevice) ?? DEFAULT_SETTINGS.voiceDevice,
       voiceIdleUnload: VOICE_IDLE_UNLOADS.find((v) => v === s.voiceIdleUnload) ?? DEFAULT_SETTINGS.voiceIdleUnload,
       voiceLanguage: VOICE_LANGUAGES.find(([id]) => id === s.voiceLanguage)?.[0] ?? DEFAULT_SETTINGS.voiceLanguage,
+      talkListen: TALK_LISTENS.find((v) => v === s.talkListen) ?? DEFAULT_SETTINGS.talkListen,
+      talkVoice: typeof s.talkVoice === 'string' && /^[\w .()'-]{0,80}$/.test(s.talkVoice) ? s.talkVoice : DEFAULT_SETTINGS.talkVoice,
+      talkWpm: typeof s.talkWpm === 'number' && Number.isInteger(s.talkWpm) && s.talkWpm >= TALK_WPM_MIN && s.talkWpm <= TALK_WPM_MAX ? s.talkWpm : DEFAULT_SETTINGS.talkWpm,
+      talkSilenceMs: typeof s.talkSilenceMs === 'number' && Number.isInteger(s.talkSilenceMs) && s.talkSilenceMs >= TALK_SILENCE_MIN && s.talkSilenceMs <= TALK_SILENCE_MAX ? s.talkSilenceMs : DEFAULT_SETTINGS.talkSilenceMs,
+      talkWake: s.talkWake === true,
       keepAwake: s.keepAwake !== false,
       updateChannel: s.updateChannel === 'nightly' ? 'nightly' : 'stable',
       providerUpdateChecks: s.providerUpdateChecks !== false,
@@ -422,6 +437,7 @@ export class SettingsStore {
       rerank: s.rerank === true,
       healthDigest: { ...DEFAULT_SETTINGS.healthDigest, ...s.healthDigest },
       telemetry: { ...DEFAULT_SETTINGS.telemetry, ...s.telemetry },
+      usageSources: { ...DEFAULT_SETTINGS.usageSources, ...s.usageSources },
       usageConfig: { ...DEFAULT_USAGE_CONFIG, ...s.usageConfig },
       customProviders: s.customProviders ?? [],
       customThemes: s.customThemes ?? [],
@@ -518,6 +534,7 @@ export class SettingsStore {
       rerank: p.rerank ?? cur.rerank,
       healthDigest: { ...cur.healthDigest, ...p.healthDigest },
       telemetry: { ...cur.telemetry, ...p.telemetry },
+      usageSources: { ...cur.usageSources, ...p.usageSources },
       usageConfig: { ...cur.usageConfig, ...p.usageConfig }, // each of the four members is written whole
       customProviders: p.customProviders ?? cur.customProviders,
       customThemes: p.customThemes ?? cur.customThemes, // whole list, like customProviders
