@@ -8,6 +8,7 @@ import { allSessions, adopt, isNativeEngine, listFor, previewFor, terminalSessio
 import { validId } from './nativesessions.js'
 import { searchSessions } from './search.js'
 import { setFlag } from './flags.js'
+import { setTags } from './tags.js'
 import { setArchived, setNeverAutoSettle, setSnooze, settledPage } from './lifecycle.js'
 import { machineView } from './machines.js'
 import { SNOOZE_FOREVER } from '@boathouse/protocol'
@@ -84,6 +85,12 @@ export function importRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const n = (k: string, d: number, max: number): number => { const v = Math.floor(Number(c.req.query(k))); return Number.isFinite(v) && v >= 0 ? Math.min(v, max) : d }
     return c.json(settledPage(ctx, { offset: n('offset', 0, 1e6), limit: Math.max(1, n('limit', 20, 100)), sort: c.req.query('sort') === 'created' ? 'created' : 'updated' }, (r) => pub(r, machineView(ctx))))
+  })
+  app.post(`${B}/sessions/:id/tags`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const p = z.object({ tags: z.array(z.string().max(500)).max(100) }).safeParse(await c.req.json().catch(() => null))
+    if (!p.success) throw new HttpError(400, 'Say tags: a list of text')
+    return c.json(pub(setTags(ctx, c.req.param('id'), p.data.tags)))
   })
   for (const flag of ['pinned', 'settled'] as const) {
     app.post(`${B}/sessions/:id/${flag === 'pinned' ? 'pin' : 'settle'}`, async (c) => {

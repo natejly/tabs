@@ -85,7 +85,7 @@ test('provision status hints and localStatus', () => {
     const s = localStatus(a.ctx)
     assert.equal(s.model, 'base.en')
     assert.equal(s.ready, true)
-    assert.deepEqual(s.models.map((m) => [m.id, m.ready]), [['tiny.en', false], ['base.en', true], ['small.en', false], ['small.en-tdrz', false], ['medium.en', false], ['large-v3-turbo', false]])
+    assert.deepEqual(s.models.map((m) => [m.id, m.ready]), [['tiny.en', false], ['base.en', true], ['small.en', false], ['small.en-tdrz', false], ['medium.en', false], ['large-v3-turbo', false], ['tiny', false], ['base', false], ['small', false], ['medium', false], ['large-v3', false]])
   } finally { a.cleanup(); b.cleanup() }
 })
 
