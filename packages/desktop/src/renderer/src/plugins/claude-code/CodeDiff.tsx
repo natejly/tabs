@@ -23,7 +23,7 @@ import './diff.css'
 import { groupRepos, repoTree, buildTree, diffSummary, firstChangedLine, isTestFile, matchLines, parsePatch, patchHash, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
 import { codeWrapDefault } from '../../lib/codeWrap'
 import { clock } from '../../lib/timeFormat'
-import { t } from '../../../../shared/i18n'
+import { t, localeTag } from '../../../../shared/i18n'
 
 type Parsed = ReturnType<typeof parsePatch>
 type Layout = 'stacked' | 'split'
@@ -102,7 +102,7 @@ function FileDiff({ f, p, open, onToggle, layout, hl, viewed, onViewed, hits, cu
       {open && (f.error ? <p className="error-text">{f.error}</p>
         : f.binary ? (mediaKind(f.path) === 'image' && f.status !== 'D' ? <div className="cd-img"><MediaPreview sessionId={sid} path={f.path} /></div> : <p className="hint pad">{t('Binary file.')}</p>)
         : p.lines.length === 0 ? <p className="hint pad">{t('No textual changes.')}</p>
-        : <><Body f={f} p={pv} layout={layout} hl={hl} hits={hits} cur={cur} />{more > 0 && <Button size="sm" variant="ghost" onClick={() => setLim((n) => n + BODY_LINES)}>{t('Show {v0} more lines ({v1} left)', { v0: Math.min(more, BODY_LINES), v1: more.toLocaleString('en-US') })}</Button>}</>)}
+        : <><Body f={f} p={pv} layout={layout} hl={hl} hits={hits} cur={cur} />{more > 0 && <Button size="sm" variant="ghost" onClick={() => setLim((n) => n + BODY_LINES)}>{t('Show {v0} more lines ({v1} left)', { v0: Math.min(more, BODY_LINES), v1: more.toLocaleString(localeTag()) })}</Button>}</>)}
     </section>
   )
 }

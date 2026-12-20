@@ -9,7 +9,7 @@ import { askConfirm, Banner, EmptyState, Field, Spinner, Switch, useNow, Button 
 import { Sec } from '../../pages/common'
 import { JoinWithLink } from './JoinNodes'
 import { useViewActive } from '../../components/KeepAlive'
-import { t } from '../../../../shared/i18n'
+import { t, localeTag } from '../../../../shared/i18n'
 
 export function DevicesPage() {
   const { settings, patchSettings, instance } = useApp()
@@ -70,7 +70,7 @@ export function DevicesPage() {
                       onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); if (e.key === 'Enter') { const text = renaming.text; setRenaming(null); void act(() => api.renameDevice(d.id, text.trim() || null)) } }}
                       onBlur={() => setRenaming(null)} />
                     : <span className="item-title">{d.label}</span>}
-                  <span className="hint">{d.online ? t('Online') : `Last seen ${formatRelative(d.lastSeen, now)}`}{d.expiresAt ? ` · Expires ${new Date(d.expiresAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}{d.addedBy ? ` · Added by ${d.addedBy}` : ''}</span>
+                  <span className="hint">{d.online ? t('Online') : `Last seen ${formatRelative(d.lastSeen, now)}`}{d.expiresAt ? ` · Expires ${new Date(d.expiresAt).toLocaleDateString(localeTag(), { month: 'short', day: 'numeric' })}` : ''}{d.addedBy ? ` · Added by ${d.addedBy}` : ''}</span>
                   {d.commands && (
                     <label className="row gap-2 hint">{t('Commands on {name}', { name: d.label })}
                       <select aria-label={`Commands on ${d.label}`} value={d.commands.setting} onChange={(e) => void act(() => api.setDeviceCommands(d.id, e.target.value as CommandsSetting))}>
@@ -233,7 +233,7 @@ export function CaptureSection() {
   return (
     <Sec title="Browser & Mac capture" setting="devices.capture">
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <p className="hint">{t('{v0} The token can only send captures. Install steps are in clients/README.md.', { v0: st?.paired ? `Active since ${new Date(st.createdAt ?? 0).toLocaleDateString()}.` : 'Not set up.' })}</p>
+      <p className="hint">{t('{v0} The token can only send captures. Install steps are in clients/README.md.', { v0: st?.paired ? `Active since ${new Date(st.createdAt ?? 0).toLocaleDateString(localeTag())}.` : 'Not set up.' })}</p>
       {token && (
         <div className="stack gap">
           <code className="mono">{token}</code>

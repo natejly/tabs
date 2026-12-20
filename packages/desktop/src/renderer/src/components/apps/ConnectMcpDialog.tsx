@@ -2,7 +2,7 @@ import type { AppRow } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { Banner, Field, Modal, Button } from '../../ui'
-import { t } from '../../../../shared/i18n'
+import { t, tn } from '../../../../shared/i18n'
 
 interface Review { tools: { name: string; description: string }[]; hash: string }
 
@@ -30,7 +30,7 @@ export function ConnectMcpDialog({ row, onClose, onDone }: { row: AppRow; onClos
       {!review && <p className="hint desc">{t('Tabs will connect to the server and list its tools. Nothing is approved until you say so.')}</p>}
       {review && (
         <section aria-label={t('Tools')}>
-          <p className="hint">{t('This server offers {length} tool{v1}. They are third-party code: read them, then approve. They are pinned, and you review any later change.', { length: review.tools.length, v1: review.tools.length === 1 ? '' : 's' })}</p>
+          <p className="hint">{tn(review.tools.length, 'This server offers {n} tool. They are third-party code: read them, then approve. They are pinned, and you review any later change.', 'This server offers {n} tools. They are third-party code: read them, then approve. They are pinned, and you review any later change.')}</p>
           <ul className="list">{review.tools.map((t) => <li key={t.name}><div className="stack grow"><span className="mono">{t.name}</span><span className="hint app-desc">{t.description}</span></div></li>)}</ul>
         </section>
       )}

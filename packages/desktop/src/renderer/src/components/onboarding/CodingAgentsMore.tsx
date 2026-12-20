@@ -4,6 +4,7 @@ import { api, errText } from '../../api'
 import { acpApi } from '../../plugins/acp-engine/api'
 import { Banner, Button, Checkbox } from '../../ui'
 import { agyStep, initialPicks, newlyDetected } from './codingAgentsLogic'
+import { t } from '../../../../shared/i18n'
 
 /** The rest of T3's Welcome > Agents: Antigravity, the other agents on this Mac, the `tabs` command's Add to PATH, and the project import step. Unverified: no Google account or real agent here. */
 export function CodingAgentsMore() {
@@ -33,23 +34,23 @@ export function CodingAgentsMore() {
   const others = newlyDetected(found, agents)
   return (
     <>
-      <section className="stack gap-2" aria-label="Antigravity">
-        <div className="row gap"><b className="grow">Antigravity (unverified)</b>{step === 3 ? <span>Ready</span> : null}</div>
+      <section className="stack gap-2" aria-label={t('Antigravity')}>
+        <div className="row gap"><b className="grow">{t('Antigravity (unverified)')}</b>{step === 3 ? <span>{t('Ready')}</span> : null}</div>
         {step < 3 && (
           <ol className="stack gap-2">
-            <li>{step > 1 ? `Installed${agy?.owner === 'managed' ? ' (Tabs’ own copy)' : ''}.` : <>Install: <Button size="sm" loading={running} onClick={() => void guard(async () => setState(await api.providerUpdateRun('antigravity', 'install')))}>Install</Button> runs Google{'’'}s installer; if it fails, Tabs downloads Google{'’'}s runtime and checks it. <code className="mono">{agy?.installCommand}</code></>}
-              {running && <> <Button size="sm" variant="ghost" onClick={() => void api.providerUpdateCancel().then(setState)}>Cancel</Button></>}
-              {state?.job?.ids.includes('antigravity') && <pre className="mono hint" aria-label="Install log">{state.job.log.slice(-6).join('\n')}</pre>}
+            <li>{step > 1 ? (agy?.owner === 'managed' ? t('Installed (Tabs’ own copy).') : t('Installed.')) : <>{t('Install:')} <Button size="sm" loading={running} onClick={() => void guard(async () => setState(await api.providerUpdateRun('antigravity', 'install')))}>{t('Install')}</Button> {t('runs Google’s installer; if it fails, Tabs downloads Google’s runtime and checks it.')} <code className="mono">{agy?.installCommand}</code></>}
+              {running && <> <Button size="sm" variant="ghost" onClick={() => void api.providerUpdateCancel().then(setState)}>{t('Cancel')}</Button></>}
+              {state?.job?.ids.includes('antigravity') && <pre className="mono hint" aria-label={t('Install log')}>{state.job.log.slice(-6).join('\n')}</pre>}
             </li>
-            {step >= 2 && <li>Sign in: run <code className="mono">agy</code> in Terminal and sign in with Google. Tabs keeps no key. Then <Button size="sm" variant="primary" onClick={() => void add('antigravity')}>Add Antigravity</Button></li>}
+            {step >= 2 && <li>{t('Sign in: run')} <code className="mono">agy</code> {t('in Terminal and sign in with Google. Tabs keeps no key. Then')} <Button size="sm" variant="primary" onClick={() => void add('antigravity')}>{t('Add Antigravity')}</Button></li>}
           </ol>
         )}
-        {agy?.owner === 'managed' && <div><Button size="sm" variant="ghost" onClick={() => void guard(() => api.removeAgyRuntime())}>Remove downloaded runtime</Button></div>}
+        {agy?.owner === 'managed' && <div><Button size="sm" variant="ghost" onClick={() => void guard(() => api.removeAgyRuntime())}>{t('Remove downloaded runtime')}</Button></div>}
       </section>
       {others.length > 0 && (
-        <section className="stack gap-2" aria-label="Other agents on this Mac">
-          <b>Other agents on this Mac</b>
-          {others.map((o) => <div key={o.id} className="row gap"><span className="grow">{o.name} <span className="hint">{found.find((f) => f.id === o.id)?.path}</span></span><Button size="sm" onClick={() => void add(o.id)}>Add</Button></div>)}
+        <section className="stack gap-2" aria-label={t('Other agents on this Mac')}>
+          <b>{t('Other agents on this Mac')}</b>
+          {others.map((o) => <div key={o.id} className="row gap"><span className="grow">{o.name} <span className="hint">{found.find((f) => f.id === o.id)?.path}</span></span><Button size="sm" onClick={() => void add(o.id)}>{t('Add')}</Button></div>)}
         </section>
       )}
       <AddToPath />
@@ -70,10 +71,10 @@ function AddToPath() {
   const run = async (f: () => Promise<{ ok: boolean; error?: string }>, done: string) => { const r = await f().catch((e) => ({ ok: false, error: errText(e) })); setMsg(r.ok ? done : r.error ?? 'Failed'); load() }
   if (st.installed && st.onPath) return null
   return (
-    <section className="stack gap-2" aria-label="tabs command">
-      <b>tabs command</b>
-      <div className="row gap"><span className="grow">{st.installed ? `Installed at ${st.path}, which is not on your PATH.` : 'Open folders and start sessions from a terminal.'}</span>
-        {!st.installed ? <Button size="sm" onClick={() => void run(cli.install, 'Installed.')}>Install</Button> : <Button size="sm" onClick={() => void run(cli.addToPath, 'Added to your shell startup file. Open a new terminal.')}>Add to PATH</Button>}
+    <section className="stack gap-2" aria-label={t('tabs command')}>
+      <b>{t('tabs command')}</b>
+      <div className="row gap"><span className="grow">{st.installed ? `Installed at ${st.path}, which is not on your PATH.` : t('Open folders and start sessions from a terminal.')}</span>
+        {!st.installed ? <Button size="sm" onClick={() => void run(cli.install, 'Installed.')}>{t('Install')}</Button> : <Button size="sm" onClick={() => void run(cli.addToPath, 'Added to your shell startup file. Open a new terminal.')}>{t('Add to PATH')}</Button>}
       </div>
       {msg && <span className="hint">{msg}</span>}
     </section>
@@ -90,11 +91,11 @@ function ImportProjects() {
   if (!rows?.length) return null
   const go = async () => { setBusy(true); try { const r = await api.importProjects([...picks]); setMsg(`Added ${r.added.length} project${r.added.length === 1 ? '' : 's'}${r.refused.length ? `, ${r.refused.length} could not be added` : ''}.`); setRows((x) => x?.filter((p) => !r.added.includes(p.path)) ?? null); setPicks(new Set()) } catch (e) { setMsg(errText(e)) } finally { setBusy(false) } }
   return (
-    <section className="stack gap-2" aria-label="Import projects">
-      <b>Import projects</b>
-      <span className="hint">Folders you used with Claude Code or Codex. Active in the last 30 days with three or more conversations are ticked. Only the folders are added.</span>
+    <section className="stack gap-2" aria-label={t('Import projects')}>
+      <b>{t('Import projects')}</b>
+      <span className="hint">{t('Folders you used with Claude Code or Codex. Active in the last 30 days with three or more conversations are ticked. Only the folders are added.')}</span>
       {rows.map((r) => <Checkbox key={r.path} checked={picks.has(r.path)} label={`${r.label} (${r.conversations} conversation${r.conversations === 1 ? '' : 's'}) ${r.path}`} onChange={(on) => setPicks((s) => { const n = new Set(s); if (on) n.add(r.path); else n.delete(r.path); return n })} />)}
-      <div className="row gap"><Button size="sm" variant="primary" loading={busy} disabled={!picks.size} onClick={() => void go()}>Import selected</Button>{msg && <span className="hint">{msg}</span>}</div>
+      <div className="row gap"><Button size="sm" variant="primary" loading={busy} disabled={!picks.size} onClick={() => void go()}>{t('Import selected')}</Button>{msg && <span className="hint">{msg}</span>}</div>
     </section>
   )
 }

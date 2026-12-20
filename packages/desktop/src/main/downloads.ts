@@ -9,6 +9,7 @@ import { forwardsKey } from './webGuard'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { DL_PARTITION, DL_SCHEME, VIEW_CSP, canOpenWithApp, capList, extOf, markMissing, parseList, parsePrefs, resolveDownload, toRow, viewIdOf, viewType, viewUrl, withType, type DownloadEntry } from '../shared/downloads'
+import { t } from '../shared/i18n'
 
 /**
  * The owner's Downloads list. Only the owner's Browser session feeds it (main/web.ts calls trackDownload; a Bot's session cancels every download there and never reaches this file),
@@ -67,7 +68,7 @@ function quarantine(path: string): Promise<void> {
  */
 export function trackDownload(item: DownloadItem, path: string): void {
   if (!prefs().ask) { item.setSavePath(path); follow(item, path, false); return }
-  item.setSaveDialogOptions({ defaultPath: path, title: 'Save as' })
+  item.setSaveDialogOptions({ defaultPath: path, title: t('Save as') })
   item.once('updated', () => { const p = item.getSavePath(); if (p) follow(item, p, true) })
 }
 
