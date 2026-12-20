@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { PassThrough } from 'node:stream'
@@ -38,6 +39,9 @@ export const SHELL_CAP = 512 * 1024
 export const PER_SESSION = 4
 export const TOTAL = 12
 const KEEP_ENDED_MS = 10 * 60_000
+/** A terminal restored from disk after a server restart keeps its history this long. */
+const KEEP_RESTORED_MS = 24 * 3600_000
+const SAVE_DEBOUNCE_MS = 250
 
 export interface OwnerShell {
   id: string
@@ -61,9 +65,46 @@ export interface OwnerShell {
   bots?: string[]
   /** Of those, Bots handed it as a plain shell (no claude running then): they may type commands into the shell itself. */
   shellBots?: string[]
+  /** Loaded from disk after a server restart: history only, the shell itself is gone. */
+  restored?: boolean
 }
 const maps = new CtxWeakMap<Map<string, OwnerShell>>()
-const all = (ctx: Ctx): Map<string, OwnerShell> => maps.get(ctx) ?? (maps.set(ctx, new Map()), maps.get(ctx)!)
+const all = (ctx: Ctx): Map<string, OwnerShell> => maps.get(ctx) ?? (maps.set(ctx, restoreAll(ctx)), maps.get(ctx)!)
+
+// Scrollback on disk (T3 keeps it across server restarts): <dataRoot>/shells/<id>.json, written 250 ms after output. Bots handed a terminal are not persisted: the hand-off dies with the server.
+const dirOf = (ctx: Ctx) => path.join(ctx.cfg.dataRoot, 'shells')
+const fileOf = (ctx: Ctx, id: string) => path.join(dirOf(ctx), `${id}.json`)
+type Saved = Pick<OwnerShell, 'id' | 'sessionId' | 'kind' | 'title' | 'script' | 'cwd' | 'startedAt' | 'machine' | 'text' | 'base'>
+const pendingSave = new Map<string, { flush: () => void; cancel: () => void }>()
+export function saveShell(ctx: Ctx, sh: OwnerShell): void {
+  const write = (): void => {
+    pendingSave.delete(sh.id)
+    const { id, sessionId, kind, title, script, cwd, startedAt, machine, text, base } = sh
+    const saved: Saved = { id, sessionId, kind, title, script, cwd, startedAt, machine, text, base }
+    try {
+      fs.mkdirSync(dirOf(ctx), { recursive: true, mode: 0o700 })
+      const tmp = `${fileOf(ctx, id)}.tmp`
+      fs.writeFileSync(tmp, JSON.stringify(saved), { mode: 0o600 })
+      fs.renameSync(tmp, fileOf(ctx, id))
+    } catch { /* a full disk loses history, not the terminal */ }
+  }
+  if (!pendingSave.has(sh.id)) { const t = setTimeout(write, SAVE_DEBOUNCE_MS); t.unref(); pendingSave.set(sh.id, { flush: () => { clearTimeout(t); write() }, cancel: () => clearTimeout(t) }) }
+}
+const dropFile = (ctx: Ctx, id: string): void => { pendingSave.get(id)?.cancel(); pendingSave.delete(id); try { fs.rmSync(fileOf(ctx, id), { force: true }) } catch { /* gone */ } }
+function restoreAll(ctx: Ctx): Map<string, OwnerShell> {
+  const m = new Map<string, OwnerShell>()
+  let names: string[] = []
+  try { names = fs.readdirSync(dirOf(ctx)).filter((n) => /^sh[0-9a-f]+\.json$/.test(n)) } catch { return m }
+  for (const n of names) {
+    try {
+      const f = path.join(dirOf(ctx), n)
+      const d = JSON.parse(fs.readFileSync(f, 'utf8')) as Saved
+      if (typeof d.id !== 'string' || typeof d.sessionId !== 'string' || typeof d.text !== 'string') continue
+      m.set(d.id, { ...d, base: Number(d.base) || 0, text: d.text.slice(-SHELL_CAP), subs: new Set(), exitCode: null, endedAt: fs.statSync(f).mtimeMs, restored: true })
+    } catch { /* a torn file is skipped */ }
+  }
+  return m
+}
 
 /** Where the owner's login shell lives: $SHELL when it is an executable absolute path, else zsh, bash or sh. */
 export function loginShell(env: Record<string, string | undefined> = process.env): string {
@@ -93,13 +134,13 @@ export const scriptArgv = (pmPath: string, name: string): { cmd: string; args: s
 const everyone = new Set<OwnerShell>()
 let exitHook = false
 /** The server going away takes its owner terminals with it, on the tmux fallback too (its sessions would outlive the process). */
-export const killAllShells = (): void => { for (const s of everyone) { try { s.pty?.kill() } catch { /* gone */ } } everyone.clear() }
+export const killAllShells = (): void => { for (const p of [...pendingSave.values()]) p.flush(); for (const s of everyone) { try { s.pty?.kill() } catch { /* gone */ } } everyone.clear() }
 
 function sweep(ctx: Ctx, live: (sessionId: string) => boolean): void {
   const m = all(ctx)
   for (const [id, s] of m) {
-    if (!live(s.sessionId)) { s.pty?.kill(); m.delete(id); everyone.delete(s); continue } // the session was deleted
-    if (s.endedAt && Date.now() - s.endedAt > KEEP_ENDED_MS) { m.delete(id); everyone.delete(s) }
+    if (!live(s.sessionId)) { s.pty?.kill(); m.delete(id); everyone.delete(s); dropFile(ctx, id); continue } // the session was deleted
+    if (s.endedAt && Date.now() - s.endedAt > (s.restored ? KEEP_RESTORED_MS : KEEP_ENDED_MS)) { m.delete(id); everyone.delete(s); dropFile(ctx, id) }
   }
 }
 
@@ -128,8 +169,9 @@ export function shellStart(ctx: Ctx, o: StartOpts): OwnerShell {
     for (const f of sh.subs) f(chunk)
     sh.text += chunk
     if (sh.text.length > SHELL_CAP) { const drop = sh.text.length - SHELL_CAP; sh.text = sh.text.slice(drop); sh.base += drop }
+    saveShell(ctx, sh)
   })
-  pty.on('close', (code) => { sh.exitCode = code; sh.endedAt = Date.now(); sh.pty = undefined; for (const f of sh.subs) f('') })
+  pty.on('close', (code) => { sh.exitCode = code; sh.endedAt = Date.now(); sh.pty = undefined; for (const f of sh.subs) f(''); saveShell(ctx, sh) })
   pty.on('error', () => { sh.endedAt ??= Date.now(); sh.pty = undefined })
   return sh
 }
@@ -142,7 +184,7 @@ export const shellsAll = (ctx: Ctx): OwnerShell[] => [...all(ctx).values()]
 export const shellPids = (ctx: Ctx): number[] => [...all(ctx).values()].flatMap((s) => (s.pty?.pid && !s.endedAt ? [s.pty.pid] : []))
 export const shellById = (ctx: Ctx, id: string): OwnerShell | undefined => all(ctx).get(id)
 export const shellLive = (s: OwnerShell): boolean => !!s.pty && !s.endedAt
-export function shellKill(ctx: Ctx, sh: OwnerShell): void { sh.pty?.kill(); all(ctx).delete(sh.id); everyone.delete(sh) }
+export function shellKill(ctx: Ctx, sh: OwnerShell): void { sh.pty?.kill(); all(ctx).delete(sh.id); everyone.delete(sh); dropFile(ctx, sh.id) }
 /** A deleted session's terminals go with it. */
 export function shellKillSession(ctx: Ctx, sessionId: string): void { for (const s of [...all(ctx).values()]) if (s.sessionId === sessionId) shellKill(ctx, s) }
 export const shellSnapshot = (sh: OwnerShell): { text: string; next: number } => ({ text: sh.text, next: sh.base + sh.text.length })
