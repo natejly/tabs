@@ -23,6 +23,7 @@ import { shownError } from '../lib/visibility'
 import { getWorkspace } from '../lib/workspace'
 import { backgroundGroups } from '../lib/backgroundModel'
 import { Sec, type Save } from './common'
+import { t } from '../../../shared/i18n'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
@@ -37,17 +38,17 @@ export function ModelDefaults({ save }: { save: Save }) {
   const label = (id: string) => (list ? modelName(list)(id) : undefined) ?? id.slice(id.indexOf(':') + 1)
   const nameOfModel = label
   return (
-    <Sec title="Models">
-      {list && usable.length > 0 && !usable.some((o) => o.id === cur) && <Banner kind="warn">Your main model is not connected. Pick another, or connect its provider below.</Banner>}
+    <Sec title={t('Models')}>
+      {list && usable.length > 0 && !usable.some((o) => o.id === cur) && <Banner kind="warn">{t('Your main model is not connected. Pick another, or connect its provider below.')}</Banner>}
       {list && list.some((p) => p.models.some((m) => m.pays === 'plan')) && ([['Your main model', settings.model], ['Your background model', settings.reviewerModel]] as const).map(([name, id]) => (
-        id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{name} ({label(id)}) is not on your ChatGPT plan, so it is billed to your API key.</Banner>
+        id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{t('{name} ({v1}) is not on your ChatGPT plan, so it is billed to your API key.', { name, v1: label(id) })}</Banner>
       ))}
-      <SettingRow setting="models.default" label="Main model" desc="Used by every Bot that doesn't have its own model. Change a Bot's own model in its settings.">
-        {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label="Main model" onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
+      <SettingRow setting="models.default" label={t('Main model')} desc={t('Used by every Bot that doesn\'t have its own model. Change a Bot\'s own model in its settings.')}>
+        {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label={t('Main model')} onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
-      {own > 0 && <p className="hint">{own === 1 ? '1 Bot uses its own model.' : `${own} Bots use their own model.`}</p>}
-      <SettingRow setting="models.reviewer" label="Background model" desc="Does small jobs: titles, safety checks and the status line.">
-        {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: "Automatic (matches your provider)" }]} groups={backgroundGroups(groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })))} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
+      {own > 0 && <p className="hint">{own === 1 ? t('1 Bot uses its own model.') : `${own} Bots use their own model.`}</p>}
+      <SettingRow setting="models.reviewer" label={t('Background model')} desc={t('Does small jobs: titles, safety checks and the status line.')}>
+        {(id) => (list ? <ModelPicker id={id} label={t('Background model')} value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: t('Automatic (matches your provider)') }]} groups={backgroundGroups(groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })))} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
       <LocalFallbackHint feature="background" />
     </Sec>
@@ -59,7 +60,7 @@ export function ModelsAdvanced({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
     <>
-      <SettingRow setting="models.effort" label="Thinking effort" desc="Higher thinks longer and costs more.">
+      <SettingRow setting="models.effort" label={t('Thinking effort')} desc={t('Higher thinks longer and costs more.')}>
         {(id) => (
           <select id={id} value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>
             {EFFORTS.map((x) => <option key={x} value={x}>{cap(x)}</option>)}
@@ -74,8 +75,8 @@ export function ModelsAdvanced({ save }: { save: Save }) {
 export function ModelEngines({ save }: { save: Save }) {
   const { list } = useProviders()
   return (
-    <section className="sec" aria-label="Models">
-      <h2 className="sec-title">Models</h2>
+    <section className="sec" aria-label={t('Models')}>
+      <h2 className="sec-title">{t('Models')}</h2>
       <ModelDetails list={list} save={save} />
     </section>
   )
@@ -84,7 +85,7 @@ export function ModelEngines({ save }: { save: Save }) {
 /** Models page: which server runs models on this Mac. It decides where local models run, so everyone sees it. */
 export function LocalModels() {
   const { reload } = useProviders()
-  return <Sec title="Models on this Mac"><LocalBackends reload={reload} /></Sec>
+  return <Sec title={t('Models on this Mac')}><LocalBackends reload={reload} /></Sec>
 }
 
 /** Connect: Claude plan, ChatGPT plan and API keys, then (Dev mode) models on this Mac. */
@@ -93,9 +94,9 @@ export function ProvidersSec() {
   const { list, reload } = useProviders()
   const empty = !!list && modelOptions(list).length === 0
   return (
-    <Sec title="Connect" setting="models.providers">
-      {empty && <Banner kind="warn">Nothing is connected yet, so your Bots can't reply. Sign in to Claude or ChatGPT below.</Banner>}
-      <p className="hint">Connect at least one plan. A plan costs a flat monthly fee. Your Bots can use any model from what you connect.</p>
+    <Sec title={t('Connect')} setting="models.providers">
+      {empty && <Banner kind="warn">{t('Nothing is connected yet, so your Bots can\'t reply. Sign in to Claude or ChatGPT below.')}</Banner>}
+      <p className="hint">{t('Connect at least one plan. A plan costs a flat monthly fee. Your Bots can use any model from what you connect.')}</p>
       <div className="stack provider-routes">
         <ChatGptPlan openaiKey={false} />
         <PluginSettings place="models" />
@@ -121,26 +122,26 @@ function ChatGptPlan({ openaiKey }: { openaiKey: boolean }) {
   }
   const st = chatgptState(row, busy === 'in')
   return (
-    <div className="card" role="group" aria-label="ChatGPT plan" data-setting="models.chatgpt-plan">
+    <div className="card" role="group" aria-label={t('ChatGPT plan')} data-setting="models.chatgpt-plan">
       <div className="row gap">
-        <strong className="grow">ChatGPT plan</strong>
+        <strong className="grow">{t('ChatGPT plan')}</strong>
         <span className={`badge ${st.badge.cls}`.trim()}>{st.badge.text}</span>
       </div>
-      <p className="hint">Use your ChatGPT subscription.</p>
+      <p className="hint">{t('Use your ChatGPT subscription.')}</p>
       {st.line && <p className="hint">{st.line}</p>}
       {st.pending && <p className="hint" role="status">{st.pending}</p>}
       <div className="row gap">
         {st.primary && <Button disabled={!!busy} loading={busy === 'in'} onClick={() => void run('in', () => api.connectApp('chatgpt', { step: 'start' }))} variant="primary" size="sm">{st.primary}</Button>}
-        {st.kind === 'connected' && <ExtLink href={row?.manageUrl || USAGE_URL}>Manage usage</ExtLink>}
+        {st.kind === 'connected' && <ExtLink href={row?.manageUrl || USAGE_URL}>{t('Manage usage')}</ExtLink>}
         {st.secondary && <Button disabled={!!busy} loading={busy === 'out'} onClick={() => void run('out', () => api.disconnectApp('chatgpt'))} variant="danger" size="sm">{st.secondary}</Button>}
       </div>
       {pasteUrl && st.kind !== 'connected' && <ChatGptPaste url={pasteUrl} onDone={() => { setPasteUrl(null); void load().then(providersChanged) }} onCancel={() => { setPasteUrl(null); void load() }} />}
       {billingShown(st, openaiKey) && (
-        <SettingRow setting="models.plan-fallback" label="If my ChatGPT plan runs out" desc="Use my API key keeps replies going and bills the key. Stop pauses replies with a note instead of costing money.">
+        <SettingRow setting="models.plan-fallback" label={t('If my ChatGPT plan runs out')} desc={t('Use my API key keeps replies going and bills the key. Stop pauses replies with a note instead of costing money.')}>
           {(id) => (
             <select id={id} value={settings.planOnly === true || settings.planFallback === false ? 'stop' : 'key'} onChange={(e) => { setNote(null); patchSettings(e.target.value === 'stop' ? { planFallback: false, planOnly: true } : { planFallback: true, planOnly: false }).catch((x) => setNote(shownError(errText(x), devMode))) }}>
-              <option value="key">Use my API key</option>
-              <option value="stop">Stop</option>
+              <option value="key">{t('Use my API key')}</option>
+              <option value="stop">{t('Stop')}</option>
             </select>
           )}
         </SettingRow>
@@ -173,14 +174,14 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
       {(id) => (
         <>
           <select id={id} aria-label={`Models on ${instance?.name ?? 'the server'}`} value={rows ? active : ''} disabled={!rows} onChange={(e) => pick(e.target.value)}>
-            {!rows && <option value="">Checking…</option>}
+            {!rows && <option value="">{t('Checking…')}</option>}
             {rows?.map((r) => <option key={r.id} value={r.id}>{r.label} — {status(r)}</option>)}
           </select>
-          <span className="hint">Local models run on whichever of these servers is running on this Mac.</span>
+          <span className="hint">{t('Local models run on whichever of these servers is running on this Mac.')}</span>
           {active === 'openai-compat' && (
             <div className="row gap">
-              <input aria-label="Server address" className="grow" placeholder="http://127.0.0.1:8000/v1" value={url} onChange={(e) => setUrl(e.target.value)} />
-              <Button onClick={saveUrl} size="sm">Save</Button>
+              <input aria-label={t('Server address')} className="grow" placeholder={t('http://127.0.0.1:8000/v1')} value={url} onChange={(e) => setUrl(e.target.value)} />
+              <Button onClick={saveUrl} size="sm">{t('Save')}</Button>
             </div>
           )}
           {err && <div className="error-text" role="alert">{err}</div>}
@@ -191,9 +192,9 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
 }
 
 const CONCIERGE: { id: ConciergeMode; label: string; hint: string }[] = [
-  { id: 'off', label: 'Off', hint: 'The main Bot answers everything itself.' },
-  { id: 'suggest', label: 'Suggest only', hint: 'The main Bot proposes a Bot or crew for your request and asks you to confirm.' },
-  { id: 'auto', label: 'Auto', hint: 'The main Bot hands requests to the best Bot or crew and shows an "→ Asked Budget" card.' },
+  { id: 'off', get label() { return t('Off') }, get hint() { return t('The main Bot answers everything itself.') } },
+  { id: 'suggest', get label() { return t('Suggest only') }, get hint() { return t('The main Bot proposes a Bot or crew for your request and asks you to confirm.') } },
+  { id: 'auto', get label() { return t('Auto') }, get hint() { return t('The main Bot hands requests to the best Bot or crew and shows an "→ Asked Budget" card.') } },
 ]
 
 /** Advanced › Agent loop: persistence and crew routing. Round and crew cost brakes are fixed in code; daily spend caps live in Usage › Daily limits. */
@@ -201,19 +202,19 @@ export function LimitsPage({ save }: { save: Save }) {
   const { settings } = useApp()
   const l = settings.loop, c = settings.crew
   return (
-    <Sec title="Agent loop">
-      <Field setting="limits.persistence" label="Persistence">
+    <Sec title={t('Agent loop')}>
+      <Field setting="limits.persistence" label={t('Persistence')}>
         {(id) => (
           <>
             <select id={id} value={l.persistence} onChange={(e) => void save({ loop: { ...l, persistence: e.target.value as Persistence } })}>
               {PERSISTENCE.map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}
             </select>
-            <span className="hint">How hard a Bot keeps trying other routes before it gives up.</span>
+            <span className="hint">{t('How hard a Bot keeps trying other routes before it gives up.')}</span>
           </>
         )}
       </Field>
-      <span className="item-title">Crew</span>
-      <Field setting="limits.concierge" label="Concierge routing">
+      <span className="item-title">{t('Crew')}</span>
+      <Field setting="limits.concierge" label={t('Concierge routing')}>
         {(id) => (
           <>
             <select id={id} value={c.concierge} onChange={(e) => void save({ crew: { ...c, concierge: e.target.value as ConciergeMode } })}>
@@ -233,8 +234,8 @@ function RemoteOnlyRow() {
   useEffect(() => { void window.desktop.getRemoteOnly?.().then(setOn).catch(() => setOn(false)) }, [])
   if (on === null) return null
   return (
-    <SettingRow setting="health.remote-only" label="Use only the paired server" desc="Never start or fall back to this Mac's own server. If the paired server is down, Tabs keeps retrying. Applies the next time Tabs starts.">
-      {() => <Switch label="Use only the paired server" checked={on} onChange={(v) => { setOn(v); void window.desktop.setRemoteOnly!(v) }} />}
+    <SettingRow setting="health.remote-only" label={t('Use only the paired server')} desc={t('Never start or fall back to this Mac\'s own server. If the paired server is down, Tabs keeps retrying. Applies the next time Tabs starts.')}>
+      {() => <Switch label={t('Use only the paired server')} checked={on} onChange={(v) => { setOn(v); void window.desktop.setRemoteOnly!(v) }} />}
     </SettingRow>
   )
 }
@@ -257,35 +258,35 @@ export function BackendsSection({ setting }: { setting?: string }) {
   }
   return (
     <>
-      <p className="hint">Serving: which Tabs server holds your chats and runs your Bots. Switching restarts the app.</p>
+      <p className="hint">{t('Serving: which Tabs server holds your chats and runs your Bots. Switching restarts the app.')}</p>
       <div className="row gap-3">
-        {window.desktop.mintJoinBundle && <Button onClick={() => setAddPhone(true)} variant="primary" icon="plus">Add a phone</Button>}
-        <Button onClick={() => setPairing(true)} icon="plus">Pair a new server</Button>
-        <Button onClick={refresh} variant="ghost">Re-check</Button>
+        {window.desktop.mintJoinBundle && <Button onClick={() => setAddPhone(true)} variant="primary" icon="plus">{t('Add a phone')}</Button>}
+        <Button onClick={() => setPairing(true)} icon="plus">{t('Pair a new server')}</Button>
+        <Button onClick={refresh} variant="ghost">{t('Re-check')}</Button>
       </div>
       {window.desktop.setRemoteOnly && list.some((b) => b.kind === 'remote' && b.active) && <RemoteOnlyRow />}
       {window.desktop.localServing && <ServeComputers />}
-      {w?.fallback && <Banner kind="warn">Working in the local workspace because your home server did not answer. Nothing here is saved to it.</Banner>}
+      {w?.fallback && <Banner kind="warn">{t('Working in the local workspace because your home server did not answer. Nothing here is saved to it.')}</Banner>}
       {list.map((b) => {
         const st = statusOf(status, b.id)
         return (
-          <SettingRow key={b.id} setting={b.id === list[0]?.id ? setting : undefined} label={b.name} desc={b.kind === 'local' ? 'Local · this computer’s own server' : `Remote · ${b.url}`}>
-            {b.active && <span className="badge ok">Active</span>}
-            {b.active && !b.running && <span className="badge warn">Not reachable</span>}
+          <SettingRow key={b.id} setting={b.id === list[0]?.id ? setting : undefined} label={b.name} desc={b.kind === 'local' ? t('Local · this computer’s own server') : `Remote · ${b.url}`}>
+            {b.active && <span className="badge ok">{t('Active')}</span>}
+            {b.active && !b.running && <span className="badge warn">{t('Not reachable')}</span>}
             <span className={`badge ${st === 'online' ? 'ok' : st === 'offline' ? 'bad' : ''}`} aria-label={`${b.name}: ${statusLabel(st)}`}>{statusLabel(st)}</span>
-            {!(b.active && b.running) && <Button size="sm" variant="primary" onClick={() => void run(() => switchTo(b, st))}>Switch</Button>}
-            <Button size="sm" variant="ghost" onClick={() => { setName(b.name); setRenaming(b) }}>Rename</Button>
-            {b.removable && <Button size="sm" variant="ghost" onClick={() => void run(() => removeConfirmed(b))}>Remove</Button>}
+            {!(b.active && b.running) && <Button size="sm" variant="primary" onClick={() => void run(() => switchTo(b, st))}>{t('Switch')}</Button>}
+            <Button size="sm" variant="ghost" onClick={() => { setName(b.name); setRenaming(b) }}>{t('Rename')}</Button>
+            {b.removable && <Button size="sm" variant="ghost" onClick={() => void run(() => removeConfirmed(b))}>{t('Remove')}</Button>}
           </SettingRow>
         )
       })}
       {msg && <div className="error-text" role="alert">{msg}</div>}
       <Environments setting="health.environments" />
-      {pairing && <Dialog title="Pair a new server" size="md" onClose={() => { setPairing(false); reload(); refresh() }}><PairWithHome /></Dialog>}
+      {pairing && <Dialog title={t('Pair a new server')} size="md" onClose={() => { setPairing(false); reload(); refresh() }}><PairWithHome /></Dialog>}
       {addPhone && <AddPhoneDialog onClose={() => setAddPhone(false)} />}
       {renaming && (
-        <Dialog title="Rename server" size="sm" onClose={() => setRenaming(null)} footer={<><Button variant="ghost" onClick={() => setRenaming(null)}>Cancel</Button><Button variant="primary" disabled={!name.trim()} onClick={() => void saveName()}>Save</Button></>}>
-          <Field label="Name">{(id) => <input id={id} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) void saveName() }} />}</Field>
+        <Dialog title={t('Rename server')} size="sm" onClose={() => setRenaming(null)} footer={<><Button variant="ghost" onClick={() => setRenaming(null)}>{t('Cancel')}</Button><Button variant="primary" disabled={!name.trim()} onClick={() => void saveName()}>{t('Save')}</Button></>}>
+          <Field label={t('Name')}>{(id) => <input id={id} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) void saveName() }} />}</Field>
         </Dialog>
       )}
     </>
