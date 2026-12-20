@@ -2114,12 +2114,14 @@ export interface DesktopApi {
   }
   /** Native folder picker; the absolute path, or null when cancelled. */
   pickFolder(): Promise<string | null>
+  /** The real path of a File from a drop (Electron no longer exposes File.path); '' when it has none. */
+  pathForFile(file: File): string
   /** Native picker for a plugin package (folder or .zip); contents are read here so a remote server can stage them. */
   pickPackage(): Promise<PickedPackage | null>
   /** Start a one-shot loopback listener on this machine; returns the redirect URI to give the server. */
   oauthListen(): Promise<{ redirectUri: string }>
   /** Open `url` in the system browser and resolve with the callback's code and state (rejects on error or after 5 minutes). */
-  oauthResult(url: string): Promise<{ code: string; state: string }>
+  oauthResult(url: string): Promise<{ code: string; state: string; iss?: string; error?: string }>
   stopAll?(): Promise<void>
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void

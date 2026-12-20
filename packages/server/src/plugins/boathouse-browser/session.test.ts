@@ -46,3 +46,34 @@ test('keyEvent never carries a clipboard command: paste reads the owner\'s syste
   for (const c of ['ctrl+v', 'meta+v', 'cmd+v', 'command+v', 'ctrl+shift+v', 'ctrl+c', 'meta+c', 'ctrl+x', 'cmd+x', 'alt+meta+v']) assert.equal(B.keyEvent(c).commands, undefined, c)
   for (const c of ['ctrl+a', 'meta+a', 'ctrl+z', 'ctrl+shift+z', 'meta+shift+z']) assert.ok(B.keyEvent(c).commands!.every((x) => ['selectAll', 'undo', 'redo'].includes(x)), c)
 })
+
+test('click refuses when another element covers the target at the click point (audit A04 browser-agent-08)', async () => {
+  const mk = (hit: number | undefined, contains: boolean) => {
+    const sent: string[] = []
+    const s = { sids: new Map([['t1', 'sid']]), cdp: { send: async (m: string, p: any) => {
+      sent.push(m)
+      if (m === 'DOM.getContentQuads') return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }
+      if (m === 'DOM.getNodeForLocation') return hit === undefined ? {} : { backendNodeId: hit }
+      if (m === 'DOM.resolveNode') return { object: { objectId: 'o' + p.backendNodeId } }
+      if (m === 'Runtime.callFunctionOn') return { result: { value: contains } }
+      return {}
+    } } } as unknown as B.Session
+    return { s, sent }
+  }
+  const covered = mk(99, false)
+  await assert.rejects(B.click(covered.s, 't1', 7), /covers that one/)
+  assert.ok(!covered.sent.includes('Input.dispatchMouseEvent'), 'nothing was clicked')
+  for (const ok of [mk(7, false), mk(99, true), mk(undefined, false)]) { await B.click(ok.s, 't1', 7); assert.ok(ok.sent.includes('Input.dispatchMouseEvent')) }
+})
+
+test('go stops polling readyState once the tab is blocked on a dialog (audit A04 browser-agent-07)', async () => {
+  let evals = 0
+  const s = { sids: new Map([['t1', 'sid']]), l: { desktop: true }, cdp: { send: async (m: string) => {
+    if (m === 'Page.navigate') return {}
+    if (m === 'Boathouse.status') return { loading: true, dialog: { type: 'alert', message: 'x' } }
+    if (m === 'Runtime.evaluate') { evals++; return { result: { value: 'loading' } } }
+    return {}
+  } } } as unknown as B.Session
+  assert.equal(await B.go(s, 't1', 'https://example.com/'), undefined)
+  assert.equal(evals, 0)
+})
