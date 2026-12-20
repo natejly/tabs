@@ -21,4 +21,4 @@
 /* Task field and Bot select: radius 8, border colour only at rest, the 2px solid focus outline (no glow ring, no pill from the global input rules, which stack several :not()s: :not(#x) outranks them). */
 .hos .hos-input:not(#x), .hos .hos-input:not(#x):hover, .hos .hos-input:not(#x):focus, .hos .hos-input:not(#x):focus-visible { border-radius: 8px; box-shadow: none; background-color: var(--surface-2); padding-inline: 12px; }
 .hos select.hos-input:not(#x) { padding-right: 32px; }
-.hos .hos-input:not(#x):focus, .hos .hos-input:not(#x):focus-visible { outline: 2px solid var(--text-2); outline-offset: -1px; border-color: var(--border-strong); }
+.hos .hos-input:not(#x):focus, .hos .hos-input:not(#x):focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -1px; border-color: var(--border-strong); }

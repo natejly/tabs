@@ -1,7 +1,8 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { parseSecretRef, SETTINGS_PATHS } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { open } from '../../secrets.js'
+import { readRef } from '../secrets/providers.js'
 import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import { type Account, accounts, choice, creds, forget, GONE, HOLD_CHOICES, type HoldSeconds, net, needsGrant, OFFERED, PALETTE, type Perms, permsOf, SERVICES, type Level, type Service, relogin, removeClient, REVOKE_URL, storeClient } from './client.js'
@@ -126,6 +127,8 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
     const secret = typeof b.clientSecret === 'string' ? b.clientSecret.trim() : ''
     if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId)) throw new HttpError(400, 'clientId must end with .apps.googleusercontent.com')
     if (secret.length < 8 || secret.length > 200) throw new HttpError(400, 'clientSecret must be 8 to 200 characters')
+    const ref = parseSecretRef(secret)
+    if (ref) { try { await readRef(ctx, ref.provider, ref.ref) } catch (e) { throw new HttpError(400, e instanceof Error ? e.message : 'Could not read that reference') } } // checked now, so a wrong one is caught here
     storeClient(ctx, clientId, secret)
     ctx.audit.log('google_client_set', undefined, { clientId })
     return c.json(clientInfo())
