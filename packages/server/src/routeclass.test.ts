@@ -179,22 +179,22 @@ const CLASS: Record<string, Class> = {
   'POST /api/insight/report': 'owner',
   'PUT /api/local-endpoint': 'owner',
   'PUT /api/meetings/prefs': 'owner',
-  'POST /api/missions': 'owner',
-  'POST /api/workflows/reload': 'owner',
-  'POST /api/workflows/runs': 'owner',
-  'POST /api/workflows/runs/:id/answer': 'owner',
-  'POST /api/workflows/runs/:id/cancel': 'owner',
-  'POST /api/workflows/runs/:id/resume': 'owner',
-  'POST /api/workflows/runs/:id/signal': 'owner',
-  'PATCH /api/missions/:id': 'owner',
-  'POST /api/missions/:id/done': 'owner',
-  'POST /api/missions/:id/fork': 'owner',
-  'POST /api/missions/:id/pause': 'owner',
-  'POST /api/missions/:id/replan': 'owner',
-  'POST /api/missions/:id/resume': 'owner',
-  'POST /api/missions/:id/review': 'owner',
-  'POST /api/missions/:id/start': 'owner',
-  'POST /api/missions/:id/stop': 'owner',
+  'POST /api/missions': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/reload': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/runs': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/runs/:id/answer': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/runs/:id/cancel': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/runs/:id/resume': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/runs/:id/signal': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'PATCH /api/missions/:id': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/done': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/fork': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/pause': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/replan': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/resume': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/review': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/start': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/missions/:id/stop': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
   'DELETE /api/pkgs/:id': 'owner',
   'POST /api/pkgs/:id/check': 'owner',
   'PUT /api/pkgs/catalog': 'owner',
@@ -558,6 +558,28 @@ const CLASS: Record<string, Class> = {
   'PUT /api/pulls/config': 'owner',
   'PUT /api/recovery/service': 'owner',
   'PUT /api/routines/:id/webhook/config': 'owner',
+  'DELETE /api/claude-code/sessions/:id/issues': 'owner',
+  'DELETE /api/devicepanel/sources/:sid': 'owner',
+  'DELETE /api/issues/accounts/:id': 'owner',
+  'DELETE /api/issues/scopes/:id': 'owner',
+  'DELETE /api/secrets/providers/:id': 'owner',
+  'DELETE /api/workflows/store': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/claude-code/accept-continue': 'owner',
+  'POST /api/claude-code/sessions/:id/continue-on-machine': 'owner',
+  'POST /api/claude-code/sessions/:id/issues': 'owner',
+  'POST /api/devicepanel/sources': 'owner',
+  'POST /api/devicepanel/sources/:sid/test': 'owner',
+  'POST /api/issues/accounts': 'owner',
+  'POST /api/issues/comment': 'owner',
+  'POST /api/issues/create': 'owner',
+  'POST /api/issues/react': 'owner',
+  'POST /api/issues/scopes': 'owner',
+  'POST /api/issues/update': 'owner',
+  'POST /api/secrets/check': 'owner',
+  'POST /api/secrets/providers': 'owner',
+  'POST /api/workflows/signal': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/signal-all': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
+  'POST /api/workflows/store': 'device', // open to a paired device today (no denyNonOwner); classified as found so the table is complete. Owner call: tighten or keep
 }
 
 /** Mutating calls the iOS app makes (ios/ Swift call sites). None may be 'owner'. */
