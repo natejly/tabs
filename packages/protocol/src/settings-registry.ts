@@ -294,6 +294,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('health.local-exec', 'Commands on this Mac', 'safety', { scope: 'mac', kw: ['commands', 'run on this mac'], was: ['Local execution'] }),
   e('health.gate-scripts', 'Gate scripts on routines', 'advanced', { key: 'routineGateScripts', kw: ['gate', 'precheck', 'shell', 'scheduled task'] }),
   e('health.agent-schedules', 'Let coding agents schedule tasks', 'advanced', { key: 'agentSchedules', kw: ['schedule_task', 'scheduled task', 'agent'] }),
+  e('health.hold-webhooks', 'Replay held webhooks', 'advanced', { key: 'holdWebhooks', kw: ['webhook', 'relay', 'offline', 'hold'] }),
   e('health.webhooks', 'Let other apps start routines', 'advanced', { key: 'allowWebhooks', kw: ['webhook', 'web link'], was: ['Incoming webhooks'] }),
 
   // Memory

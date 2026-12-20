@@ -382,6 +382,8 @@ export interface Settings {
   keybindings: KeyRule[]
   /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
   allowWebhooks: boolean
+  /** Accept webhooks that a relay held while this computer was off (POST /api/routines/webhook/replay). Off by default; needs a relay, which is not part of Tabs. */
+  holdWebhooks: boolean
   /** Let a routine carry a gate script (a shell command that decides whether a timed run happens). Off by default. */
   routineGateScripts: boolean
   /** Let a coding session's agent create and manage scheduled tasks (schedule_task). Off by default. */
@@ -748,6 +750,7 @@ export const DEFAULT_SETTINGS: Settings = {
   allowUnsignedPlugins: false,
   keybindings: [],
   allowWebhooks: true,
+  holdWebhooks: false,
   routineGateScripts: false,
   agentSchedules: false,
   loop: DEFAULT_LOOP,

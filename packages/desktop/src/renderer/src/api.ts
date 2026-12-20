@@ -132,6 +132,13 @@ export async function speakAudio(text: string, voice: string, speed: number | un
   return res.arrayBuffer()
 }
 
+/** A webhook routine's hardening config (P76) and one logged request. */
+export interface HookCfg {
+  template?: string; hmacHeader?: string; hmacEncoding?: 'hex' | 'base64'; hmacPrefix?: string; hmac?: boolean
+  filters?: { path: string; op: 'eq' | 'ne' | 'contains' | 'startsWith' | 'in' | 'exists'; value?: string }[]
+  dedupePath?: string; coalesceSec?: number; coalescePath?: string; skipOlderSec?: number
+}
+export interface HookDelivery { at: number; outcome: string; signature: 'none' | 'ok' | 'bad'; query: Record<string, string>; headers: Record<string, string>; body: string; prompt?: string }
 export function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
   return request<T>({ fetch: (...a) => fetch(...a), getConnection, platform: window.desktop.environment.platform, ...authEnv() }, method, path, body, raw, asText, timeoutMs)
 }
@@ -349,6 +356,9 @@ export const api = {
   updateRoutine: (id: string, b: { /** null clears. */ code?: Routine['code'] | null; gate?: string | null; name?: string; reminder?: string; prompt?: string; cron?: string; /** A one-time routine's new time (epoch ms). */ at?: number }) => req<Routine>('PATCH', `/api/routines/${id}`, b),
   /** The secret path of a webhook routine ("/hooks/<id>?k=…"); prefix it with the server address. */
   routineWebhook: (id: string) => req<{ path: string }>('GET', `/api/routines/${id}/webhook`),
+  routineHook: (id: string) => req<HookCfg>('GET', `/api/routines/${id}/webhook/config`),
+  saveRoutineHook: (id: string, b: Omit<HookCfg, 'hmac'> & { hmacSecret?: string }) => req<HookCfg>('PUT', `/api/routines/${id}/webhook/config`, b),
+  routineDeliveries: (id: string) => req<HookDelivery[]>('GET', `/api/routines/${id}/webhook/deliveries`),
   regenerateWebhook: (id: string) => req<{ path: string }>('POST', `/api/routines/${id}/webhook/regenerate`),
   plugins: (agentId?: string) => req<PluginInfo[]>('GET', `/api/plugins${q({ agentId })}`),
   notifyConfig: () => req<NotifyView>('GET', '/api/apps/notify'),
