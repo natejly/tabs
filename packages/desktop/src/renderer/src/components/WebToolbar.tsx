@@ -8,6 +8,7 @@ import { Icon } from './icons'
 import { DownloadsButton } from './DownloadsButton'
 import { FloatButton } from './FloatingPreview'
 import { AddressBar, addressPlaceholder } from './AddressBar'
+import { BookmarkStar } from './BookmarkStar'
 import { BlockedPerms } from './SiteInfo'
 import { useAddressSuggest } from './AddressSuggest'
 import { openFromOmnibox } from '../lib/webTab'
@@ -19,7 +20,9 @@ import './addressbar.css'
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ slim, zoom, onFind, more, blocked, prompt, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ title, slim, zoom, onFind, more, blocked, prompt, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, hist, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+  /** The page's title (what a new bookmark is named). */
+  title?: string
   /** A pinned site's workspace: only back, forward, reload, the address, Find and the ⋯ menu (no Bot chip, point-at or downloads). */
   slim?: boolean
   /** The page is zoomed away from the default: a percent chip beside the address, its menu steps or resets. */
@@ -97,7 +100,7 @@ export function WebToolbar({ slim, zoom, onFind, more, blocked, prompt, file, bo
       {!slim && <Button variant="ghost" icon="home" className="wtb-home" aria-label="Home" tip="Home (New tab)" shortcut={`${typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}⇧H`} onClick={act.home} />}
       {file
         ? <div className="wtb-file" role="group" aria-label="File page" title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />File</span><span className="wtb-file-name truncate">{file.name}</span></div>
-        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo {...(prompt ? { prompt } : {})} fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
+        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} chip={sug.chip} page={url || undefined} siteInfo {...(prompt ? { prompt } : {})} fullUrls={settings.showFullUrls === true} onToggleFull={() => void patchSettings({ showFullUrls: !settings.showFullUrls }).catch(notifyError)} onPasteGo={(t) => { setText(t); go(t) }} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} trailing={!driver && url ? <BookmarkStar url={url} title={title ?? ''} tabId={tabId} /> : undefined} />}
       {url && !file && <BlockedPerms url={url} />}
       {zoom && (
         <MenuTrigger label="Page zoom" side="bottom" align="end" items={[

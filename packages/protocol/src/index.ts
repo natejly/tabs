@@ -258,6 +258,8 @@ export interface Settings {
   showFullUrls: boolean
   /** Floating preview: a page a Bot opens floats over the chat as a mini player, and hiding the Stage floats its front browser tab. Off by default. */
   autoFloatPreview: boolean
+  /** Always show the bookmarks bar under the toolbar of Browser tabs (Chrome's Cmd+Shift+B). Off: the bar shows on the New tab page only. */
+  showBookmarksBar: boolean
   /** Default page zoom of Browser tabs, in percent (Chrome's list, 25 to 500). A site zoomed on its own keeps its level. */
   browserZoom: number
   /** Chat message bubbles: auto = on unless Dev mode. */
@@ -642,6 +644,7 @@ export const DEFAULT_SETTINGS: Settings = {
   searchSuggestions: false,
   showFullUrls: false,
   autoFloatPreview: false,
+  showBookmarksBar: false,
   browserZoom: 100,
   messageBubbles: 'on',
   showBotToolCalls: true,
@@ -1956,9 +1959,11 @@ export interface OwnerProfile { dir: string; name: string; email?: string }
 /** A browser the owner can import from; only cookies come from the Firefox and Safari engines. */
 export interface OwnerSource { id: BrowserSourceId; name: string; engine: BrowserSource['engine'] }
 export interface OwnerLoginInfo { id: string; site: string; host: string; username: string }
-export interface OwnerSite { kind: 'bookmark' | 'visited'; title: string; url: string; /** ms since epoch; 0 = unknown */ at: number; /** Visit count (history rows). */ visits?: number; /** A bookmark Chrome shows on its bookmarks bar (a direct child of the bar, not of a folder): the Open box's favorites. */ bar?: boolean }
+export interface OwnerSite { kind: 'bookmark' | 'visited'; title: string; url: string; /** ms since epoch; 0 = unknown */ at: number; /** Visit count (history rows). */ visits?: number; /** A bookmark Chrome shows on its bookmarks bar (a direct child of the bar, not of a folder): the Open box's favorites. */ bar?: boolean; /** Where Chrome kept a bookmark that sits in a folder: "bar/Dev/Tools" or "other/News" (the one-time copy into the owner's own bookmarks). */ path?: string }
 /** What the address bar gets for typed text: at most a few rows, and the completed text for inline completion (absent = nothing to complete). */
 export interface OwnerSuggest { rows: OwnerSite[]; inline?: string }
+/** One of the owner's own bookmarks (plugin bookmarks; owner-only routes). `parent` is 'bar', 'other' or a folder's id. */
+export interface Bookmark { id: string; kind: 'url' | 'folder'; parent: string; title: string; url?: string; /** Order inside the parent. */ pos: number; at: number }
 export interface OwnerCounts { cookies: number; sites: number; passwords: number; bookmarks: number; history: number }
 export interface OwnerWant { cookies: boolean; passwords: boolean; bookmarks: boolean; history: boolean }
 export type ChromeExpiry = '1d' | '7d' | '30d' | 'cookies'
@@ -2170,6 +2175,17 @@ export interface DownloadRow {
   openable: boolean
   viewable: boolean
   retryable: boolean
+  /** A running download the owner paused (it can be resumed). */
+  paused: boolean
+  /** Files of this type open by themselves when they finish ("Always open files of this type"). */
+  alwaysOpen: boolean
+}
+/** The owner's download choices, kept on this computer (main/downloads.ts). */
+export interface DownloadPrefs {
+  /** Ask where to save each file (a native Save panel) instead of saving into Downloads. */
+  ask: boolean
+  /** Extensions that open when they finish. Only types the open allowlist accepts. */
+  alwaysOpen: string[]
 }
 
 /** Why the home server could not be reached (desktop main probe). */
@@ -2349,6 +2365,13 @@ export interface DesktopApi {
     list(): Promise<DownloadRow[]>
     onChange(cb: (rows: DownloadRow[]) => void): () => void
     cancel(id: string): Promise<void>
+    pause(id: string): Promise<boolean>
+    resume(id: string): Promise<boolean>
+    /** Turn "Always open files of this type" on or off for the type of this download. */
+    alwaysOpen(id: string, on: boolean): Promise<boolean>
+    prefs(): Promise<DownloadPrefs>
+    setAsk(on: boolean): Promise<DownloadPrefs>
+    forgetType(ext: string): Promise<DownloadPrefs>
     remove(id: string): Promise<void>
     clear(): Promise<void>
     retry(id: string): Promise<boolean>
@@ -2423,6 +2446,8 @@ export interface DesktopApi {
     sites(query: string): Promise<OwnerSite[]>
     /** The bookmarks-bar items only, in Chrome's order (the Open box's favorites). Empty until a Bookmarks import that carries the bar flag. */
     favorites(): Promise<OwnerSite[]>
+    /** Every imported bookmark with its folder path, for the one-time copy into the owner's own bookmarks. */
+    bookmarkRows?(): Promise<OwnerSite[]>
     /** The Open box before typing: favorites (bookmarks) and recent pages. Both empty when nothing is imported. */
     home(): Promise<{ favorites: OwnerSite[]; recent: OwnerSite[] }>
     /** The most visited pages (one per site), for the address bar's first drop-down. */
@@ -2494,6 +2519,8 @@ export interface DesktopApi {
   stopAll?(): Promise<void>
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
+  /** The owner's bookmarks and whether the bar is always shown, for the menu bar's Bookmarks menu (main rebuilds it). */
+  bookmarksMenu?(items: Bookmark[], bar: boolean): void
   /** Focus moved into or out of an <iframe> of this window (canvas, html preview): main then forwards the app's shortcuts a frame would swallow (main/appKeys.ts). */
   /** The effective keybindings (id -> chord): main forwards these from pages and shows them in the menu. */
   setChords?(chords: Record<string, string>): void

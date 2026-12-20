@@ -8,6 +8,7 @@ import type { PendingApproval } from '@boathouse/protocol'
 import { HAND_MIME } from '../lib/pageAttach'
 import { botStyleOf } from '../lib/botColor'
 import { emit, on, requestCodeComposer } from '../lib/bus'
+import { openDownloadsPage } from '../lib/downloadsPage'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { openNewTab } from '../lib/newTab'
 import { openBrowserWindow } from '../lib/webTab'
@@ -26,6 +27,7 @@ import { restoreScroll, saveScroll } from '../lib/scrollKeep'
 import { ErrorBoundary } from '../lib/reportError'
 import { EXPAND_KEY, parseExpanded } from '../lib/dockChat'
 import { Chat } from './Chat'
+import { BookmarksHost } from './BookmarksHost'
 import { HistoryDialog } from './HistoryDialog'
 import { useViewActive, ViewActive, KeepAlive, StreamSlot } from './KeepAlive'
 import { BS_MIME, TabGlyph, useStripTabs } from './BrowserStrip'
@@ -260,6 +262,7 @@ export function ChatStage() {
       }
       if (!modal && e.ctrlKey && !e.metaKey && e.shiftKey && !e.altKey && (e.key === 'PageUp' || e.key === 'PageDown')) { eat(); if (!e.repeat) emit('strip-act', { a: e.key === 'PageUp' ? 'move-left' : 'move-right' }); return } // Ctrl+Shift+PageUp/PageDown: move the tab (Chrome)
       const wm = !modal && !e.defaultPrevented ? webMeaning(keyInput(e), MAC, inWebTab(e.target)) : null // Chrome's meaning while a web tab has focus (shared/appChords.ts); ⌘←/→ there are Back and Forward, WebTab's
+      if (wm?.t === 'bookbar') { eat(); if (!e.repeat) emit('bookmarks', { act: 'bar' }); return } // ⌘⇧B in a web tab: the bookmarks bar (elsewhere it cycles the layout, below)
       if (wm && wm.t !== 'history') {
         eat()
         const ids = T.current.map((t) => t.id)
@@ -268,10 +271,17 @@ export function ChatStage() {
         if (to) stageDispatch({ t: 'focus', id: to })
         return
       }
+      const noBm = (e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor], .xterm')
+      if (!modal && !e.defaultPrevented && !noBm && mod) { // Chrome's bookmark keys: ⌘D this page, ⌘⇧D every page, ⌘⌥B the manager
+        if (!e.altKey && isKeyLetter(e, 'd')) { eat(); if (!e.repeat) emit('bookmarks', { act: e.shiftKey ? 'all' : 'star-front' }); return }
+        if (e.altKey && !e.shiftKey && e.code === 'KeyB' && !/^code(view)?$/.test(s.items.find((i) => i.id === s.current)?.kind ?? '')) { // a coding session tab keeps ⌘⌥B for Switch branch; the Bookmarks menu opens the manager there
+          eat(); if (!e.repeat) emit('bookmarks', { act: 'manager' }); return }
+      }
       if (mod && !e.shiftKey && !e.altKey && isKeyLetter(e, 'y')) { eat(); if (!e.repeat) emit('open-history'); return } // ⌘Y: the History page
       if (mod && e.shiftKey && !e.altKey) {
         if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
         if (isKeyLetter(e, 'b') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
+        if (isKeyLetter(e, 'j') && !(['code', 'codeview'] as string[]).includes(s.items.find((i) => i.id === s.current)?.kind ?? '')) { eat(); const o = X.current.owner; if (o && !e.repeat) openDownloadsPage(o.id); return } // ⌘⇧J: the Downloads page (Chrome); a coding tab in front keeps it for its terminal view
         if (isKeyLetter(e, 't')) { eat(); if (!e.repeat) stageDispatch({ t: 'reopen', own: (i) => X.current.bots.has(i.botId) }); return }
         if (isKeyLetter(e, 's')) { eat(); if (!e.repeat) void settleOpenSession(); return } // ⌘⇧S: settle the open session and show the next
         if (isKeyLetter(e, 'i')) { eat(); const o = X.current.owner; if (o && !e.repeat) openPanel(X.current.crew ?? o.id, 'Details'); return } // a crew's Details (its members), not its first Bot's
@@ -324,7 +334,8 @@ export function ChatStage() {
       stageDispatch({ t: 'hide' })
       setTimeout(() => [...document.querySelectorAll<HTMLTextAreaElement>('.cs-chat textarea[aria-label="Message"]')].find((t) => t.offsetParent)?.focus(), 80) // the chat has just come back (and may be a different Bot's)
     })
-    return () => { window.removeEventListener('keydown', onKey, true); offClose(); offFocus() }
+    const offDl = on('open-downloads', () => { const o = X.current.owner; if (o) openDownloadsPage(o.id) })
+    return () => { window.removeEventListener('keydown', onKey, true); offClose(); offFocus(); offDl() }
   }, [close])
 
   // A page's icon dragged onto a Bot in the rail: that page's hand-off sheet opens with the Bot preselected (never a silent hand-off).
@@ -434,6 +445,7 @@ export function ChatStage() {
       </div>
       <BrowserStateDriver front={on_ ? lit_ : null} />
       <HistoryDialog {...(ownerBot ? { botId: ownerBot.id } : {})} />
+      <BookmarksHost {...(ownerBot ? { botId: ownerBot.id } : {})} />
     </div>
   )
 }

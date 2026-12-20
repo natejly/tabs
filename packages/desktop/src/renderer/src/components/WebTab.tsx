@@ -54,6 +54,7 @@ import { googleSignIn, isGooglePage } from '../../../shared/googleSignin'
 import { Icon } from './icons'
 import { PickOverlay } from './PickOverlay'
 import { WebToolbar } from './WebToolbar'
+import { BookmarksBar, type BookmarkOpen } from './BookmarksBar'
 
 /** Closes a popover on Escape or a press outside `ref`. */
 function useDismiss(open: boolean, ref: RefObject<HTMLElement | null>, close: () => void): void {
@@ -246,6 +247,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (!ready.current) { pending.current = u; return }
     wv.current?.loadURL(u).catch(() => {}) // a refused or failed load shows through did-fail-load
   }, [])
+  const openBookmark = (u: string, how: BookmarkOpen) => { if (how === 'same') go(u); else openFromOmnibox(tab.botId, u, how, tab.id) } // the bookmarks bar: a click goes here, ⌘-click behind
   const focusedRef = useRef(focused)
   focusedRef.current = focused
   // Swipe and the mouse's Back/Forward buttons (main/window.ts) step the tab in front.
@@ -371,7 +373,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setPopupBlocked(e.count > 0 ? { site: e.site, count: e.count } : null)
   }), [])
   const answerPopup = (answer: boolean | null) => { const g = ready.current && wv.current ? wv.current.getWebContentsId() : null; setPopupBlocked(null); if (g !== null) void window.desktop.web?.popupAnswer(g, answer) }
-  useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name} to Downloads` : `Could not save ${e.name}`) }), [focused, toast])
+  useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name}` : `Could not save ${e.name}`) }), [focused, toast])
   // The query is shared by every tab (Chrome's find pasteboard): a new bar opens with it already searched.
   const openFind = useCallback(() => {
     const q = lastFind()
@@ -408,6 +410,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       const m = webMeaning(keyInput(e), mac, inWebTab(e.target))
       if (m?.t === 'history') { e.preventDefault(); e.stopImmediatePropagation(); const back = (m.dir < 0) !== (document.documentElement.dir === 'rtl'); try { if (back) wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } return } // ⌘← ⌘→ (Chrome: when no field has focus; main keeps them from a field), mirrored in a right-to-left window
       if (e.shiftKey) return
+      if (k === 'd') { e.preventDefault(); emit('bookmarks', { act: 'star', tabId: tab.id }); return } // ⌘D: bookmark this page (the star's bubble)
       if (k === 'e') { e.preventDefault(); findAct.current('sel'); return }
       if (e.code === 'BracketLeft' || e.code === 'BracketRight') { e.preventDefault(); try { if ((e.code === 'BracketLeft') !== (document.documentElement.dir === 'rtl')) wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } // ⌘[ and ⌘]: Back and Forward (swapped in a right-to-left window)
       else if (k === 'l') { e.preventDefault(); openAddr() } // focuses and selects the address
@@ -585,10 +588,11 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   return (
     <div className="wb-item web">
       {hintOn(lh) && <div className="web-esc-hint" role="status">Press Esc to exit</div>}
-      <WebToolbar slim={!!pin} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
+      <WebToolbar title={title} slim={!!pin} {...(permPrompt ? { prompt: permPrompt } : {})} {...(zoom ? { zoom: { percent: zoom.percent, by: zoomBy } } : {})} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} tabId={tab.id} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} {...(gid !== null ? { hist: { list: () => window.desktop.web!.navList(gid), goTo: (i: number) => void window.desktop.web!.goToIndex(gid, i) } } : {})} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), hardReload: () => act.current!.hardReload(), clearCache: () => act.current!.clearCache(), home: () => emit('new-tab'), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
+      {settings.showBookmarksBar === true && <BookmarksBar open={openBookmark} />}
       <div className={`web-load${loading ? ' on' : ''}`} role="status" aria-label={loading ? 'Loading' : 'Loaded'} />
       {finding && (
         <div ref={findBar} className={`web-find${findLeft ? ' left' : ''}`} role="search" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeFind() } }}>

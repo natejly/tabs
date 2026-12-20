@@ -112,6 +112,12 @@ const api: DesktopApi = {
     list: () => ipcRenderer.invoke('downloads:list'),
     onChange: (cb) => sub('downloads:changed', cb),
     cancel: (id) => ipcRenderer.invoke('downloads:cancel', id),
+    pause: (id) => ipcRenderer.invoke('downloads:pause', id),
+    resume: (id) => ipcRenderer.invoke('downloads:resume', id),
+    alwaysOpen: (id, on) => ipcRenderer.invoke('downloads:alwaysOpen', id, on),
+    prefs: () => ipcRenderer.invoke('downloads:prefs'),
+    setAsk: (on) => ipcRenderer.invoke('downloads:setAsk', on),
+    forgetType: (ext) => ipcRenderer.invoke('downloads:forgetType', ext),
     remove: (id) => ipcRenderer.invoke('downloads:remove', id),
     clear: () => ipcRenderer.invoke('downloads:clear'),
     retry: (id) => ipcRenderer.invoke('downloads:retry', id),
@@ -150,6 +156,7 @@ const api: DesktopApi = {
     runSite: (g, profile, source) => ipcRenderer.invoke('chromeOwner:runSite', g, profile, source),
     sites: (q) => ipcRenderer.invoke('chromeOwner:sites', q),
     favorites: () => ipcRenderer.invoke('chromeOwner:favorites'),
+    bookmarkRows: () => ipcRenderer.invoke('chromeOwner:bookmarkRows'),
     home: () => ipcRenderer.invoke('chromeOwner:home'),
     top: () => ipcRenderer.invoke('chromeOwner:top'),
     history: (q) => ipcRenderer.invoke('chromeOwner:history', q),
@@ -246,6 +253,7 @@ const api: DesktopApi = {
   popOut: (item) => ipcRenderer.invoke('desktop:popOut', item),
   dock: (item) => ipcRenderer.invoke('desktop:dock', item),
   onDock: (cb) => sub('desktop:dock', (raw: unknown) => { const item = parsePopItem(raw); if (item) cb(item) }),
+  bookmarksMenu: (items, bar) => ipcRenderer.send('bookmarks:menu', items, bar),
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
   },
