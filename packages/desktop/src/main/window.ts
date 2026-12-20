@@ -1,5 +1,6 @@
 import { BrowserWindow, nativeTheme, session, shell, systemPreferences } from 'electron'
 import { join } from 'node:path'
+import { installAppTextMenu } from './webMenu'
 import { isOpenableExternally } from './external'
 import { parseCanvasUrl, parseFileUrl } from './canvas'
 import type { PermDetails } from './permissions'
@@ -114,5 +115,6 @@ export function createWindow(): BrowserWindow {
   win.on('leave-full-screen', () => fs(false))
   win.webContents.on('did-finish-load', () => { if (win.isFullScreen()) fs(true) }) // a reload keeps the window full screen
   secureWindow(win)
+  installAppTextMenu(win.webContents)
   return win
 }
