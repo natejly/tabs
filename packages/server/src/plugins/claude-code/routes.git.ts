@@ -6,6 +6,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError, errMsg } from '../../util.js'
+import { styleOf } from './projectdefaults.js'
 import { prSystem, prTemplate, styleLine, type PrText } from './prtext.js'
 import { gather, measuredLine, plainFacts, prLine } from './facts.js'
 import { refreshPr } from './finish.js'
@@ -248,11 +249,11 @@ export async function suggestPr(ctx: Ctx, s: Rec, view: CodeGitView): Promise<Pr
     try { patch = scrubDiff(await og(s.cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--text', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', range, '--'], { maxBuffer: 2 * 1024 * 1024 }).catch(() => '')) } catch { /* the title still goes */ }
     names = (await og(s.cwd, ['diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', range, '--']).catch(() => '')).split('\0').filter((p) => p && !isSecretPath(p)).slice(0, 100).join('\n')
   }
-  const template = prTemplate(s.cwd)
+  const template = config(ctx).followPrTemplate === false ? '' : prTemplate(s.cwd)
   const raw = `<changes>\n${names}\n\n${patch}\n</changes>${template ? `\n<template>\n${template}\n</template>` : ''}`
   const user = redactSecrets(ctx.vault?.scrubAll?.(raw) ?? raw)
   try {
-    const out = (await ctx.claude.review({ model: ctx.settings.lowModel(ctx.agents.get(s.agentId)), system: `${prSystem(!!template)}${styleLine(config(ctx))}`, user, schema: PR_SCHEMA, agentId: s.agentId, source: 'code-pr-text' })) as { title?: unknown; body?: unknown }
+    const out = (await ctx.claude.review({ model: config(ctx).writerModel || ctx.settings.lowModel(ctx.agents.get(s.agentId)), system: `${prSystem(!!template)}${styleLine(styleOf(ctx, s.repoId))}`, user, schema: PR_SCHEMA, agentId: s.agentId, source: 'code-pr-text' })) as { title?: unknown; body?: unknown }
     const title = typeof out?.title === 'string' ? out.title.replace(/\s+/g, ' ').trim().slice(0, 120) : ''
     if (title && !title.startsWith('-') && !title.startsWith('@')) { const body = typeof out?.body === 'string' ? out.body.trim().slice(0, 8_000) : ''; return { title, body: body.startsWith('-') || body.startsWith('@') ? ` ${body}` : body, generated: true } }
   } catch { /* fall through */ }
@@ -270,7 +271,7 @@ export async function suggestMessage(ctx: Ctx, s: Rec, view: CodeGitView, paths?
   const raw = `<changes>\n${files.slice(0, 100).map((f) => `${f.status} ${f.path}`).join('\n')}\n\n${patch}\n</changes>`
   const user = redactSecrets(ctx.vault?.scrubAll?.(raw) ?? raw)
   try {
-    const out = (await ctx.claude.review({ model: ctx.settings.lowModel(ctx.agents.get(s.agentId)), system: `${SYSTEM}${styleLine(config(ctx))}`, user, schema: SCHEMA, agentId: s.agentId, source: 'code-commit-message' })) as { subject?: unknown; body?: unknown }
+    const out = (await ctx.claude.review({ model: config(ctx).writerModel || ctx.settings.lowModel(ctx.agents.get(s.agentId)), system: `${SYSTEM}${styleLine(styleOf(ctx, s.repoId))}`, user, schema: SCHEMA, agentId: s.agentId, source: 'code-commit-message' })) as { subject?: unknown; body?: unknown }
     const subject = typeof out?.subject === 'string' ? out.subject.replace(/\s+/g, ' ').trim().slice(0, 72) : ''
     const more = typeof out?.body === 'string' ? out.body.trim().slice(0, 400) : ''
     if (subject) return { message: more ? `${subject}\n\n${more}` : subject, generated: true }

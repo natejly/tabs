@@ -71,7 +71,7 @@ export function PrDetailView({ url, back, toast }: { url: string; back(): void; 
   const [editComment, setEditComment] = useState<{ it: TimelineItem; text: string } | null>(null)
   const [opts, setOpts] = useState<{ labels: { name: string }[]; people: string[]; teams: string[] } | null>(null)
   const load = useCallback(() => pullsApi.view(url).then(setD).catch((e) => toast(errText(e))), [url, toast])
-  useEffect(() => { void load(); void pullsApi.config().then((c) => setCfg(c.config)).catch(() => {}) }, [load])
+  useEffect(() => { void load(); void pullsApi.config().then((c) => setCfg({ ...c.config, repoMethods: { ...c.config.repoMethods, ...(c.projectMethods ?? {}) } })) // a project's own method wins over a repository's.catch(() => {}) }, [load])
   useEffect(() => { if (d && cfg) setMethod(cfg.repoMethods[d.repo] ?? cfg.mergeMethod) }, [d?.repo, cfg]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (d && !opts) void pullsApi.options(d.repo).then(setOpts).catch(() => setOpts({ labels: [], people: [], teams: [] })) }, [d?.repo]) // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -25,6 +25,7 @@ import { outsideRoutes } from './outside.js'
 import { claudeRoutes } from './routes.claude.js'
 import { peerRoutes } from './routes.peers.js'
 import { prRoutes } from './routes.prs.js'
+import { projectDefaultsRoutes } from './routes.projectdefaults.js'
 import { codeAppRoutes } from './routes.mcpapps.js'
 
 export function codeRoutes(app: Hono, ctx: Ctx): void {
@@ -35,6 +36,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   machineRoutes(app, ctx) // then: its session guard must see a request before any handler
   viewRoutes(app, ctx) // before sessionRoutes: it wraps the session delete to close its terminals
   prRoutes(app, ctx)
+  projectDefaultsRoutes(app, ctx)
   sessionRoutes(app, ctx)
   ownerStartRoutes(app, ctx)
   startEnginesRoutes(app, ctx)
