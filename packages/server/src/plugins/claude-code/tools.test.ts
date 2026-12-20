@@ -653,7 +653,7 @@ t('a session started or steered from a tainted turn is marked tainted', () => [[
 
 t('status of an ended session returns the whole final text (to 16 KB) and a git evidence line; a tainted session taints the turn', () => [[init(), say('z'.repeat(9000)), done()]], async (x) => {
   const a = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'a', worktree: 'none' }))
-  await waitFor(() => !sessions(x.ctx).get(a)!.live)
+  await waitFor(() => !sessions(x.ctx).get(a)!.live && sessions(x.ctx).get(a)!.state !== 'running') // the end checkpoint is taken before the state leaves running (P09)
   const turn = { tainted: false, sources: new Set<string>() }
   const out = await x.call(x.agentId, 'code_status', { session: a }, { turn })
   assert.match(out, /Last message: z{9000}\n/)

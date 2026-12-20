@@ -139,7 +139,7 @@ export function attachRoutes(app: Hono, ctx: Ctx): void {
     const far = onOtherComputer(ctx, s) ? [] : words.length ? (await peerSessions(ctx).catch(() => [])).filter((o) => words.every((w) => o.title.toLowerCase().includes(w))).slice(0, 3) : []
     return c.json({ models, projects, machines, files: await (onOtherComputer(ctx, s) ? remoteRepoFiles(ctx, s.machineId!, s.cwd, q) : listFiles(s.cwd, q)).catch(() => []), sessions: [...others.map((o) => ({ id: o.id, title: o.title.slice(0, 120), engine: o.engine ?? 'claude-code' })), ...far.map((o) => ({ id: o.id, title: o.title.slice(0, 120), engine: o.engine ?? 'claude-code', snapshot: o.peer?.label ?? 'another server' }))] })
   })
-  app.get(`${B}/prs`, async (c) => { // the `#` list: open PRs of this repo, GitHub only
+  app.get(`${B}/open-prs`, async (c) => { // (not `/prs`, which routes.prs.ts owns for linked PRs) the `#` list: open PRs of this repo, GitHub only
     const no = denyNonOwner(c); if (no) return no
     const s = get(c.req.param('id'))
     return c.json({ prs: onOtherComputer(ctx, s) ? [] : await recentPrs(s.cwd, (c.req.query('q') ?? '').slice(0, 100)).catch(() => []) })

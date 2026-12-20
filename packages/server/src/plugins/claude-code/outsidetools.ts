@@ -1,7 +1,7 @@
 import { SETTINGS_PATHS, type CodeEvent, type OutsideAgent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { targetOf } from '../../gateapi.js'
-import { MAX_ACTIVE_ROUTINES } from '../../tools/routines.js'
+import { MAX_ACTIVE_ROUTINES } from '../../util.js'
 import { setFlag } from './flags.js'
 import { commandRefusal } from './goal.js'
 import { listGroups, setGroup } from './groups.js'

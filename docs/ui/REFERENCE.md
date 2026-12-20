@@ -753,7 +753,7 @@ Tooltip for icon-only controls: appears after a hover delay or at once on keyboa
 | `label` | `ReactNode` |  |
 | `side?` | `'top' \| 'bottom' \| 'right' \| 'left'` |  |
 | `shortcut?` | `string` |  |
-| `delay?` | `number` |  |
+| `delay?` | `number \| ((anchor: HTMLElement) => number)` |  |
 | `children` | `ReactElement` |  |
 
 ```tsx

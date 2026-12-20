@@ -55,16 +55,17 @@ test('E22/E26/E29: a device cannot raise autonomy or lift the kill switch, but c
     assert.equal((await dev('POST', '/api/resume')).status, 403)
     assert.notEqual((await dev('POST', '/api/approvals/nope/resolve', { decision: 'approve' })).status, 403)
 
-    // routines: a device creates and pauses one; the audit rows carry who
+    // routines: a device cannot create one (A26: it runs unattended under the owner's name) but pauses and resumes the owner's; the audit rows carry who
+    assert.equal((await hit('dev-token', 'POST', '/api/routines', { agentId: main, name: 'x', prompt: 'p', trigger: { kind: 'cron', cron: '0 9 * * *' } })).status, 403)
     const mk = async (tok: string, name: string) => ((await (await hit(tok, 'POST', '/api/routines', { agentId: main, name, prompt: 'p', trigger: { kind: 'cron', cron: '0 9 * * *' } })).json()) as { id: string }).id
-    const byDev = await mk('dev-token', 'phone one')
+    const byDev = await mk(ensureToken(root), 'phone one')
     const a = await mk(ensureToken(root), 'running')
     const b = await mk(ensureToken(root), 'owner paused')
     assert.equal((await dev('PATCH', `/api/routines/${byDev}`, { paused: true })).status, 200)
     assert.equal((await dev('PATCH', `/api/routines/${byDev}`, { paused: false })).status, 200)
     assert.equal((await own('PATCH', `/api/routines/${b}`, { paused: true })).status, 200)
     const created = audit('routine_created')
-    assert.deepEqual([created[0]!.principal, created[0]!.deviceId, created[1]!.principal, created[1]!.deviceId], ['device', 'phone', 'owner', undefined])
+    assert.deepEqual([created[0]!.principal, created[0]!.deviceId, created[1]!.principal, created[1]!.deviceId], ['owner', undefined, 'owner', undefined])
     assert.ok(audit('routine_updated').some((r) => r.principal === 'device' && r.deviceId === 'phone'))
 
     // stop-all is open to a device; halt-paused routines are tagged and re-offered, the owner-paused one is not

@@ -288,7 +288,7 @@ export function ChatStage() {
       }
       const noBm = (e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor], .xterm')
       if (!modal && !e.defaultPrevented && !noBm && mod) { // Chrome's bookmark keys: ⌘D this page, ⌘⇧D every page, ⌘⌥B the manager
-        if (!e.altKey && isKeyLetter(e, 'd')) { eat(); if (!e.repeat) emit('bookmarks', { act: e.shiftKey ? 'all' : 'star-front' }); return }
+        if (!e.altKey && isKeyLetter(e, 'd') && !(e.shiftKey && /^code(view)?$/.test(s.items.find((i) => i.id === s.current)?.kind ?? ''))) { eat(); if (!e.repeat) emit('bookmarks', { act: e.shiftKey ? 'all' : 'star-front' }); return }
         if (e.altKey && !e.shiftKey && e.code === 'KeyB' && !/^code(view)?$/.test(s.items.find((i) => i.id === s.current)?.kind ?? '')) { // a coding session tab keeps ⌘⌥B for Switch branch; the Bookmarks menu opens the manager there
           eat(); if (!e.repeat) emit('bookmarks', { act: 'manager' }); return }
       }

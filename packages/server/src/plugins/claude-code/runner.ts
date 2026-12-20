@@ -40,7 +40,8 @@ import { clearNotice, endProblem, outageOver, sayLog, setNotice } from './notice
 import { capMessage, gather, measuredLine, plainSummary, prLine } from './facts.js'
 import { measurePlain, snapStart } from './snapshot.js'
 import { outputTail } from './outputtail.js'
-import { save, saveWith } from './save.js'
+import { save } from './save.js'
+import { saveWith } from './savehooks.js'
 import { followWorktree } from './followwt.js'
 import { contractFor, resolveShip } from './ship.js'
 import { balanced } from './balance.js'
@@ -907,7 +908,7 @@ export async function sendHeldNow(ctx: Ctx, id: string): Promise<{ sent: boolean
  */
 function sealThen(ctx: Ctx, l: Live, then: () => void, skipped?: () => void): void {
   const s = l.rec
-  if ((s.state !== 'running' && s.state !== 'waiting') || !canCheckpoint(ctx, s)) return then()
+  if ((s.state !== 'running' && s.state !== 'waiting') || timing.sealMs < 0 || !canCheckpoint(ctx, s)) return then() // sealMs < 0: tests that do not look at checkpoints turn the seal off, so idle is immediate
   const turn = s.turnId, seq = l.seq
   let timer: NodeJS.Timeout | undefined
   const cap = new Promise<void>((r) => { timer = setTimeout(r, timing.sealMs); timer.unref?.() }) // a hung git call never holds idle (or an interrupt) for long

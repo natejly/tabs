@@ -80,7 +80,7 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
   const [hand, setHand] = useState('')
   const [opts, setOpts] = useState<{ labels: { name: string }[]; people: string[]; teams: string[] } | null>(null)
   const load = useCallback(() => pullsApi.view(url).then(setD).catch((e) => toast(errText(e))), [url, toast])
-  useEffect(() => { void load(); void pullsApi.config().then((c) => setCfg({ ...c.config, repoMethods: { ...c.config.repoMethods, ...(c.projectMethods ?? {}) } })) // a project's own method wins over a repository's.catch(() => {}) }, [load])
+  useEffect(() => { void load(); void pullsApi.config().then((c) => setCfg({ ...c.config, repoMethods: { ...c.config.repoMethods, ...(c.projectMethods ?? {}) } })).catch(() => {}) }, [load]) // a project's own method wins over a repository's
   useEffect(() => { if (d && cfg) setMethod(cfg.repoMethods[d.repo] ?? cfg.mergeMethod) }, [d?.repo, cfg]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (d && !opts) void pullsApi.options(d.repo).then(setOpts).catch(() => setOpts({ labels: [], people: [], teams: [] })) }, [d?.repo]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -147,7 +147,7 @@ export function PrDetailView({ url, back, toast, go }: { url: string; back(): vo
       <div className="pr-bar">
         <Button size="sm" variant="secondary" onClick={back}>{t('Back')}</Button>
         <strong>{d.title} #{d.number}</strong><Badges r={d} />
-        {open && !d.host && <Button size="sm" variant="secondary" disabled={busy} onClick={() => { void quickApprove(d, toast).then((ok) => ok && load()) }}>{t('Approve')}</Button>}
+        {open && !d.host && <Button size="sm" variant="secondary" disabled={busy} onClick={() => { void quickApprove(d, toast).then((ok) => { if (ok) void load() }) }}>{t('Approve')}</Button>}
         <Button size="sm" variant="secondary" onClick={() => setCheckout(true)}>{t('Check out')}</Button>
         <MenuTrigger label={t('More actions')} items={menu}>{(p) => <Button size="sm" variant="secondary" {...p}>{t('More')}</Button>}</MenuTrigger>
       </div>
