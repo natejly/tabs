@@ -91,7 +91,7 @@ export function outsideSnippet(client: OutsideClient, url: string, token: string
 export interface CodeLink { sessionId: string; engine?: CodeEngineId; title?: string; at: number; /** Continued on another computer's Tabs server: where it lives now (the session is read-only here). */ machine?: { label: string; peerId: string } }
 
 /** One engine as the "Continue on..." menu lists it: only engines that are installed, turned on and signed in. `models` is the engine's own list (empty = it picks its own). */
-export interface CodeEngineOption { id: CodeEngineId; label: string; models: { id: string; label: string }[]; /** The agent decides what it asks (no enforced Ask first): the tab says so. */ enforcesAsk: boolean }
+export interface CodeEngineOption { id: CodeEngineId; label: string; models: { id: string; label: string }[]; /** The engine's CLI has a faster service speed (Claude Code's fast mode, Codex's fast tier): the composer shows a Speed control only then. */ fast?: boolean; /** The agent decides what it asks (no enforced Ask first): the tab says so. */ enforcesAsk: boolean }
 export interface CodeEnginesRes { engines: CodeEngineOption[] }
 
 /** POST /api/claude-code/sessions/:id/continue: end this session and start a new one in the same worktree on another engine, seeded with a handoff digest. `prompt` is what to tell it first (default: carry on). */

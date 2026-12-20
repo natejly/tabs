@@ -16,6 +16,7 @@ const OPTS: Partial<Record<ProjectScalar, { value: string; label: string }[]>> =
   autoPull: [{ value: 'true', label: 'On' }, { value: 'false', label: 'Off' }],
   mergeMethod: [{ value: 'merge', label: 'Merge commit' }, { value: 'squash', label: 'Squash' }, { value: 'rebase', label: 'Rebase' }],
   submodules: [{ value: 'recursive', label: 'Initialise recursively' }, { value: 'top', label: 'Top level only' }, { value: 'skip', label: 'Skip' }],
+  responseStreaming: [{ value: 'full', label: 'Wait for the full reply' }, { value: 'paragraph', label: 'Show finished paragraphs' }],
   commitStyle: [{ value: 'repo', label: "Follow the repository's recent commits" }, { value: 'conventional', label: 'Conventional Commits' }],
 }
 /** A value as the owner reads it. */
@@ -69,7 +70,7 @@ function ScalarRow({ row, project, models, data, onSet }: { row: ProjectRow; pro
   const k = row.key
   const own = row.source === 'project'
   const inh = inherited(row)
-  const fromEnvOnly = !project && ['autoPull', 'mergeMethod', 'commitStyle', 'commitNotes', 'submodules'].includes(k) // these have their own rows below; here they are read-only
+  const fromEnvOnly = !project && ['autoPull', 'mergeMethod', 'commitStyle', 'commitNotes', 'submodules', 'responseStreaming'].includes(k) // these have their own rows below; here they are read-only
   const [notes, setNotes] = useState(String(row.value))
   useEffect(() => setNotes(String(row.value)), [row.value])
   const hint = project ? (own ? `Set for ${data.repo!.label}.` : `Following ${PROJECT_LAYER_LABELS[row.source].toLowerCase()}: ${showValue(k, row.value)}.`) : `Now: ${showValue(k, row.value)}.`

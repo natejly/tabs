@@ -196,13 +196,13 @@ export async function engineOptions(ctx: Ctx): Promise<CodeEngineOption[]> {
     if (id === 'claude-code') {
       if (ctx.plugins.isOff('claude-code')) return undefined
       try { runnerEnv.resolveCli(config(ctx).cliPath) } catch { return undefined }
-      return { id, label: CODE_ENGINE_LABELS[id], models: CLAUDE_MODELS, enforcesAsk: true }
+      return { id, label: CODE_ENGINE_LABELS[id], models: CLAUDE_MODELS, enforcesAsk: true, fast: true }
     }
     const e = engineFor({ engine: id })
     if (!e) return undefined
     try { e.admit(ctx) } catch { return undefined }
     const st = e.status ? await within(e.status(ctx), 8000, { ready: false, models: [] }) : { ready: true, models: [] }
-    return st.ready ? { id, label: CODE_ENGINE_LABELS[id], models: st.models, enforcesAsk: e.enforcesAsk } : undefined
+    return st.ready ? { id, label: CODE_ENGINE_LABELS[id], models: st.models, enforcesAsk: e.enforcesAsk, ...(e.fast ? { fast: true } : {}) } : undefined
   }
   return (await Promise.all(CODE_ENGINES.map(one))).flatMap((x) => x ?? [])
 }
