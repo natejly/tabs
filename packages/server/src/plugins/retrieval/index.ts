@@ -72,7 +72,7 @@ function state(ctx: Ctx): State {
     queued: () => store(ctx, chosen(ctx)).stats().queued,
     // Not ready (no llama-server, no key): leave docs queued, searchable by keyword, instead of burning their retries.
     // Stop all: the loop exits between batches (a batch in flight finishes); nothing here reads queue.state() for display.
-    power: () => { if (ctx.settings.get().halted) return 'paused'; const id = chosen(ctx); return id === 'keyword' ? 'full' : statusOf(ctx, id).state !== 'ready' ? 'paused' : watch.policy(0) },
+    power: () => { if (ctx.settings.get().halted) return 'paused'; const id = chosen(ctx); return id === 'keyword' ? 'full' : statusOf(ctx, id).state !== 'ready' ? 'paused' : watch.policy(0, ctx.settings.get().powerProfile === 'battery') },
   })
   s = { watch, queue, stores: new Map(), lastEmbed: 0 }
   states.set(ctx, s)
