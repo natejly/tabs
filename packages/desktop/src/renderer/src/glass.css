@@ -1,10 +1,9 @@
-/* Liquid Glass. Loaded after styles.css and motion.css; tokens (--glass-*, radius scale) live in styles.css, spring motion in motion.css.
+/* Liquid Glass (classic layer; the switchable Liquid Glass option lives in ui/glass.css, see docs/ui/REFERENCE.md Materials). Loaded after styles.css and motion.css; tokens (--glass-*, radius scale) live in styles.css, spring motion in motion.css.
  *
  * Rule of the layer: glass is the navigation and control layer (sidebar, floating bars, composer, popovers, sheets, toasts, controls).
  * Content (chat bubbles, documents, viewers, Library grid, cards, tables) stays on solid surfaces: no text is ever blurred behind text.
  *
  * Utilities (also applied below by selector, so no component needs editing):
- *   .glass          regular material, blurs what is behind it
  *   .glass-strong   floating, text-bearing material (menus, sheets): 90% fill + layered shadow
  *   .glass-capsule  .glass with a pill radius
  * Blur is spent only where something can scroll or sit behind the element. In-flow controls (buttons, chips, segments, inputs)
@@ -12,7 +11,7 @@
  */
 
 /* ---------- materials ---------- */
-.glass, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .chat-float .ui-btn {
+.glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .chat-float .ui-btn {
   background: var(--surface);
   border: 1px solid var(--glass-border);
   box-shadow: none;
@@ -121,7 +120,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
     --glass-blur: 0px;
     --glass-saturate: 1;
   }
-  .glass, .glass-strong, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .palette, .bar-pop, .ctx-pop, .dock-pop, .bot-picker, .cmp-suggest, .quick-card, .selection-quote, .modal-backdrop, .chat-float .ui-btn {
+  .glass-strong, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .palette, .bar-pop, .ctx-pop, .dock-pop, .bot-picker, .cmp-suggest, .quick-card, .selection-quote, .modal-backdrop, .chat-float .ui-btn {
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
   html.vibrant, html.vibrant body, html.vibrant #root { background: var(--bg); }

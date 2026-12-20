@@ -12,6 +12,10 @@ import './motion.css'
 import './glass.css'
 import './ui/primitives.css'
 import './structure.css'
+import './ui/glass.css'
+import './liquid-sidebar.css'
+import './liquid-chat.css'
+import './liquid-overlay.css'
 import './widgets/widgets.css'
 import './plugins/genui/genui.css'
 import './plugins/genui/register'
@@ -34,6 +38,13 @@ prepaint()
 trackInputMode()
 if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
 if (window.desktop?.environment.vibrancy) document.documentElement.classList.add('vibrant') // transparent page over native vibrancy (glass.css)
+// Liquid Glass: main reports live Reduce Transparency (vibrancy off -> glass-solid) and the system accent; the page reports the media queries back.
+{
+  const root = document.documentElement
+  window.desktop?.onA11y?.((s) => { root.classList.toggle('vibrant', s.vibrancy); root.classList.toggle('glass-solid', !s.vibrancy && window.desktop.environment.platform === 'darwin'); root.classList.toggle('hi-contrast', s.highContrast) })
+  window.desktop?.onGlassAccent?.((a) => { root.style.setProperty('--glass-sys-accent', a.fill); root.style.setProperty('--glass-sys-on-accent', a.fg) })
+  if (window.desktop?.a11yChanged) for (const q of ['(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)']) window.matchMedia(q).addEventListener('change', () => window.desktop.a11yChanged?.())
+}
 
 /** `#rowers` / `#calendar` swap in dev galleries (reached only by the dev screenshot hook); `#mock-imessage-*` shows the iMessage UI from fixtures. */
 function Root() {
