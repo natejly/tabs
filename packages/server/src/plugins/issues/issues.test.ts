@@ -105,3 +105,15 @@ test('linear: lists a team, moves state by name, never leaks the key into errors
   net.fetch = async () => new Response('lin_api_SECRET nope', { status: 401 })
   await assert.rejects(linear.list(c, { state: 'open', involvement: 'all', sort: 'updated' }), (e: Error) => !e.message.includes('SECRET'))
 })
+
+test('forgejo reactions: add posts, remove deletes the caller\'s own, detail reads chips', async () => {
+  const calls = fakeExec({ 'api user': '{"login":"me"}', 'reactions': '[{"content":"heart","user":{"login":"bob"}},{"content":"heart","user":{"login":"me"}}]', '-X ': '{}' })
+  const c = scope('forgejo', 'a/b')
+  await forgejo.react!(c, '12', '9', 'heart', true)
+  await forgejo.react!(c, '12', undefined, 'heart', false)
+  assert.ok(calls.some((a) => a.join(' ') === 'api -X POST repos/a/b/issues/comments/9/reactions -d {"content":"heart"}'))
+  assert.ok(calls.some((a) => a.join(' ') === 'api -X DELETE repos/a/b/issues/12/reactions -d {"content":"heart"}'))
+  await assert.rejects(forgejo.react!(c, '12', undefined, 'poop', true))
+  await assert.rejects(forgejo.react!(c, '12', '9;x', 'heart', true))
+  assert.equal(forgejo.caps.reactions, true)
+})

@@ -40,7 +40,7 @@ export function prRoutes(app: Hono, ctx: Ctx): void {
     const accounts = await ghAccounts()
     const out: CodeForgeStatus[] = await Promise.all(Object.values(FORGES).map(async (f) => {
       const problem = await f.problem().catch(() => `${f.cli} could not be run`)
-      return { kind: f.kind, label: f.label, cli: f.cli, noun: f.noun, watch: !!f.read || f.kind === 'github', ci: !!f.ci || f.kind === 'github', offer: !forgeOff(f.kind), ...(f.kind === 'github' ? { accounts } : {}), ...(problem ? { problem } : {}) }
+      return { kind: f.kind, label: f.label, cli: f.cli, noun: f.noun, watch: !!f.read || f.kind === 'github', ci: !!f.ci || f.kind === 'github', review: !!f.review || f.kind === 'github', offer: !forgeOff(f.kind), ...(f.kind === 'github' ? { accounts } : {}), ...(problem ? { problem } : {}) }
     }))
     // The GitHub owners of the owner's repos, for the per-owner account choice.
     const owners = new Set<string>()

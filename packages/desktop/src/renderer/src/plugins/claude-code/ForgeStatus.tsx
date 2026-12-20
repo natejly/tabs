@@ -24,7 +24,7 @@ export function ForgeStatus({ info, err, reload, config, onChange }: { info: Cod
       {info?.forges.map((f) => (
         <div key={f.kind} className="row gap" data-testid={`forge-${f.kind}`}>
           <strong>{f.label}</strong><code>{f.cli}</code>
-          <span className="hint">{[f.watch ? 'watch' : '', f.ci ? 'CI' : ''].filter(Boolean).join(' · ')}</span><span className="spacer" />
+          <span className="hint">{[f.watch ? 'watch' : '', f.ci ? 'CI' : '', f.review ? 'threads' : '', f.kind !== 'github' && f.kind !== 'bitbucket' ? 'unverified' : ''].filter(Boolean).join(' · ')}</span><span className="spacer" />
           <span className="hint">{f.problem ?? 'Ready'}</span>
           <Switch label={`Offer ${f.label}`} checked={!off.has(f.kind)} onChange={(on) => { const next = new Set(off); if (on) next.delete(f.kind); else next.add(f.kind); onChange({ forgesOff: [...next] }) }} />
         </div>

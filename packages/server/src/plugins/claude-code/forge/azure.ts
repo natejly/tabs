@@ -1,3 +1,4 @@
+import { azureApi, AZURE_API, azScope, type AzScope } from './azureapi.js'
 import { cliFor, type Pat, createLine, errText, firstLine, isMissing, number, REF } from './cli.js'
 import type { Forge, PrLookup, RuleResult } from './types.js'
 
@@ -12,6 +13,9 @@ export const az = cliFor('az', [
   ['repos', 'pr', 'list', '--status', 'active', '--top', '40', '--detect', 'true', '--output', 'json', '--only-show-errors'],
   ['repos', 'pr', 'show', '--id', number, '--detect', 'true', '--output', 'json', '--only-show-errors'],
   ['repos', 'pr', 'list', '--source-branch', BRANCH, '--status', 'all', '--top', '5', '--detect', 'true', '--output', 'json', '--only-show-errors'],
+  ['repos', 'pr', 'list', '--status', (a) => ['active', 'abandoned', 'completed', 'all'].includes(a), '--top', '50', '--detect', 'true', '--output', 'json', '--only-show-errors'],
+  ['account', 'show', '--output', 'json', '--only-show-errors'],
+  ...AZURE_API,
 ], { AZURE_CORE_NO_COLOR: 'true', AZURE_CORE_COLLECT_TELEMETRY: 'false', AZURE_EXTENSION_USE_DYNAMIC_INSTALL: 'no' })
 
 interface AzPr { pullRequestId?: number; status?: string; isDraft?: boolean; sourceRefName?: string; repository?: { webUrl?: string }; mergeStatus?: string; title?: string; description?: string; reviewers?: { vote?: number }[]; lastMergeSourceCommit?: { commitId?: string } }
@@ -37,6 +41,18 @@ export function azRef(ref0: string, remote?: { host: string }): { id: string } |
 
 const azId = (ref0: string, remote?: { host: string }): string => { const r = azRef(ref0, remote); if (!r || !('id' in r)) throw new Error('give the pull request link or number'); return r.id }
 
+/** Where a pull request lives (its project URL and repository id), for the REST calls: a link or number, or a branch looked up first. */
+const scopeOf = async (ref0: string, cwd?: string, remote?: { host: string }): Promise<AzScope> => {
+  const r = azRef(ref0, remote)
+  if (!r) throw new Error('that is not a pull request link or number on this repo\'s host')
+  let id: string
+  if ('id' in r) id = r.id
+  else { const v = await azure.view(ref0, cwd, remote as never); if (!v.ok) throw new Error(v.why); id = String(v.pr.number) }
+  const j = JSON.parse(await az(['repos', 'pr', 'show', '--id', id, '--detect', 'true', '--output', 'json', '--only-show-errors'], cwd, 30_000)) as { repository?: { url?: string } }
+  return azScope(j.repository?.url, id)
+}
+const api = azureApi(az, scopeOf)
+
 export const azure: Forge = {
   kind: 'azure', label: 'Azure DevOps', cli: 'az', noun: 'pull request',
   async problem() {
@@ -60,6 +76,9 @@ export const azure: Forge = {
       return { ok: false, missing: false, why: firstLine(err, 'az failed') }
     }
   },
+  comment: api.comment,
+  review: api.review,
+  ci: api.ci,
   act: {
     async merge(ref0, o, cwd, remote) { const id = azId(ref0, remote); await az(['repos', 'pr', 'update', '--id', id, '--status', 'completed', ...(o.method === 'squash' ? ['--squash', 'true'] : []), ...(o.deleteBranch ? ['--delete-source-branch', 'true'] : []), '--detect', 'true', '--output', 'json', '--only-show-errors'], cwd, 60_000) },
     async review(ref0, verdict, cwd, remote) { await az(['repos', 'pr', 'set-vote', '--id', azId(ref0, remote), '--vote', verdict === 'approve' ? 'approve' : 'wait-for-author', '--detect', 'true', '--output', 'json', '--only-show-errors'], cwd, 30_000) },
