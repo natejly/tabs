@@ -180,6 +180,9 @@ export const OUTCOME_UNKNOWN = 'The owner approved this call, but the server res
 const NO_EXPIRY_MS = 10 * 365 * 24 * 3600_000
 /** Touch ID approvals expire after 2 minutes. */
 export const TOUCHID_TTL_MS = 120_000
+const PENDING_SUMMARY_CAP = 300
+const PENDING_DETAIL_CAP = 1000
+
 interface Waiter {
   agentId: string
   /** The chat the approval card lives in (differs from `agentId` for an isolated routine run). */
@@ -202,6 +205,8 @@ interface Waiter {
   /** What the card says, for the pending list. */
   title: string
   summary: string
+  /** The card's own text, so the pending list can say whether a phone sees the whole action. */
+  card?: { detail?: string; command?: string; detailCut?: boolean }
   intent?: string
   /** The page tab this call acts on (`ToolDef.tabKey`), so the owner's tab strip can point at the card. */
   tabKey?: string
@@ -567,7 +572,7 @@ export class Approvals {
         resolve({ r, why, edited, always: w?.always, alwaysByOwner: w?.alwaysByOwner })
       }
       const onAbort = () => this.finish(approvalId, 'stopped', 'interrupted', 'mode') // Stop is not the owner saying no
-      this.waiters.set(approvalId, { agentId: t.tAgentId, homeId: home.id, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: cardTitle, summary: base.summary, intent: base.intent, tabKey: p.tabKey, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), hash, hashOf, expiresAt, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, deviceGuard: p.deviceGuard, audited: (i) => auditView(p.auditRedact, i), settle })
+      this.waiters.set(approvalId, { agentId: t.tAgentId, homeId: home.id, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: cardTitle, summary: base.summary, card: { detail: base.detail, command: (base as { command?: string }).command, detailCut: (base as { detailCut?: boolean }).detailCut }, intent: base.intent, tabKey: p.tabKey, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), hash, hashOf, expiresAt, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, deviceGuard: p.deviceGuard, audited: (i) => auditView(p.auditRedact, i), settle })
       if (p.signal.aborted) onAbort()
       else if (this.steersFor(t.tAgentId, t.mSessionId).length) this.finish(approvalId, 'skipped', this.steerNote(t.tAgentId, t.mSessionId), 'user') // the owner already replied to THIS turn
       else p.signal.addEventListener('abort', onAbort, { once: true })
@@ -706,8 +711,13 @@ export class Approvals {
   /** Cards this Bot has open right now: a run waiting on the owner is not awake, so its cap clock stands still. */
   waitingFor(botId: string): number { let n = 0; for (const w of this.waiters.values()) if (w.botId === botId) n++; return n }
 
-  pending(): { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; intent?: string; tabKey?: string; createdAt: number; href: string; inline: boolean; actionHash: string; expiresAt?: number }[] {
-    return [...this.waiters].map(([approvalId, w]) => ({ approvalId, agentId: w.agentId, botId: w.botId, toolName: w.toolName, surface: w.surface, title: w.title, summary: w.summary.slice(0, 300), intent: w.intent, tabKey: w.tabKey, createdAt: w.createdAt, href: `chat/${w.homeId}?entry=${w.entryId}`, inline: inlineOk(w), actionHash: w.hash, expiresAt: w.expiresAt })).sort((a, b) => b.createdAt - a.createdAt)
+  pending(): { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; detail?: string; command?: string; detailCut?: true; intent?: string; tabKey?: string; createdAt: number; href: string; inline: boolean; actionHash: string; expiresAt?: number }[] {
+    return [...this.waiters].map(([approvalId, w]) => {
+      const detail = w.card?.detail ?? '', command = w.card?.command ?? ''
+      // Whole-or-marked: any text this list shortens (or the card already cut) is flagged, so a client never offers Approve on part of an action.
+      const cut = w.card?.detailCut === true || w.summary.length > PENDING_SUMMARY_CAP || detail.length > PENDING_DETAIL_CAP || command.length > PENDING_DETAIL_CAP
+      return { approvalId, agentId: w.agentId, botId: w.botId, toolName: w.toolName, surface: w.surface, title: w.title, summary: w.summary.slice(0, PENDING_SUMMARY_CAP), ...(detail ? { detail: detail.slice(0, PENDING_DETAIL_CAP) } : {}), ...(command ? { command: command.slice(0, PENDING_DETAIL_CAP) } : {}), ...(cut ? { detailCut: true as const } : {}), intent: w.intent, tabKey: w.tabKey, createdAt: w.createdAt, href: `chat/${w.homeId}?entry=${w.entryId}`, inline: inlineOk(w), actionHash: w.hash, expiresAt: w.expiresAt }
+    }).sort((a, b) => b.createdAt - a.createdAt)
   }
 
   /** H4: turn a pending/expired request into an auto-review allow rule. Executes nothing. */
@@ -849,7 +859,7 @@ export class Approvals {
       // An owner's answer continues the turn as the owner's (the card click is the Resume click, so a holdResume plugin is released too). Expiry, Stop, Stop all and a steer leave it parked: the next message repairs it.
       if (r === 'approved' || (r === 'denied' && by === 'user') || this.hasReplay(row.session)) ctx.loop.resumeHeld(row.bot_id, 'owner')
     }
-    this.waiters.set(id, { agentId: row.agent_id, homeId: row.agent_id, session: row.session, botId: row.bot_id, surface, forced: !!row.forced, chat: `${row.agent_id}:${row.session}`, toolName: row.tool_name, title: approvalTitle({ title: b?.presentation?.title || b?.title || SURFACE_TITLES[surface], toolName: row.tool_name, surface }, a.name), summary: b?.summary ?? '', intent: b?.intent, entryId: rec.entryId, createdAt: row.created_at, hash: row.digest, expiresAt: row.expires_at, hashOf: () => row.digest, input: {}, audited: (i) => i, settle, revived: true })
+    this.waiters.set(id, { agentId: row.agent_id, homeId: row.agent_id, session: row.session, botId: row.bot_id, surface, forced: !!row.forced, chat: `${row.agent_id}:${row.session}`, toolName: row.tool_name, title: approvalTitle({ title: b?.presentation?.title || b?.title || SURFACE_TITLES[surface], toolName: row.tool_name, surface }, a.name), summary: b?.summary ?? '', card: { detail: b?.detail, command: b?.command, detailCut: b?.detailCut }, intent: b?.intent, entryId: rec.entryId, createdAt: row.created_at, hash: row.digest, expiresAt: row.expires_at, hashOf: () => row.digest, input: {}, audited: (i) => i, settle, revived: true })
     if (e?.body.kind === 'approval' && (e.body.chatScope || e.body.grant || e.body.remember)) ctx.tx.update(rec.entryId, { chatScope: undefined, grant: undefined, remember: undefined }) // the revived waiter has no scope/grant: its Always buttons would answer 400
     ctx.agents.setStatus(row.bot_id, 'waiting')
   }
