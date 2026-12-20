@@ -19,7 +19,7 @@ registerEngine({
   id: 'cursor-cli',
   enforcesAsk: false, // print mode has no approval hook: the agent decides, and the app shows its one owner card at start
   attendedOnly: true, // runs on the owner's own `cursor-agent login`; an API key is never passed
-  hint: "Tabs cannot ask the owner before Cursor edits a file or runs a command; it can only check afterwards and stop the run. Say in one line what you are about to do before you do it. A shell command is rejected unless the owner's Cursor settings allow it: if a call is rejected, say so plainly.",
+  hint: "Tabs cannot ask the owner before Cursor edits a file or runs a command; it can only check afterwards and stop the run. Say in one line what you are about to do before you do it. A shell command is rejected unless the owner's Cursor settings allow it: if a call is rejected, say so plainly. This engine has no Tabs browser, no helper sessions and no secret tool: do not look for them.",
   runsRemote: true, // on another paired computer: its own `cursor-agent` and sign-in, started over the bridge (claude-code/remoteengine.ts)
   remoteBin: 'cursor-agent',
   remoteMissing: notInstalledOn,

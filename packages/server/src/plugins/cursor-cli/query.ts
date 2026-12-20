@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
 import { randomUUID } from 'node:crypto'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Ctx } from '../../ctx.js'
@@ -25,8 +26,8 @@ function localRun(child: ChildProcess): Run {
   return {
     pid: child.pid,
     exited: new Promise<number | null>((r) => child.once('exit', (c) => r(c)).once('error', () => r(null))),
-    onData: (f) => void child.stdout!.on('data', (b: Buffer) => f(b.toString())),
-    onStderr: (f) => void child.stderr!.on('data', (b: Buffer) => f(b.toString())),
+    onData: (f) => { const d = new StringDecoder('utf8'); child.stdout!.on('data', (b: Buffer) => f(d.write(b))) }, // a character split across two chunks stays whole
+    onStderr: (f) => { const d = new StringDecoder('utf8'); child.stderr!.on('data', (b: Buffer) => f(d.write(b))) },
     kill: () => { if (child.pid) killGroup(child.pid) },
   }
 }
@@ -71,6 +72,7 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
   let awayHome: string | undefined
   let closed = false
   let interrupting = false
+  let stopRequested = false // a Stop that landed before the process existed
   let tripped: string | undefined
   let turnAt = Date.now()
   let curModel = rec.model ?? 'auto'
@@ -91,6 +93,7 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
   async function turn(words: string): Promise<void> {
     turnAt = Date.now()
     interrupting = false
+    stopRequested = false
     tripped = undefined
     const bin = away ? 'cursor-agent' : deps.resolve() // on another computer the daemon looks the name up there
     if (!bin) { init(false); return result({ error: NOT_INSTALLED }) }
@@ -118,11 +121,13 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     if (force && help && !help.force && !help.yolo) options.stderr?.('This Cursor version lists neither --force nor --yolo, so it runs without Skip permissions\n')
     if (cannotRunReadOnly(help, access)) { init(false); return result({ error: 'This session is read-only, but this Cursor version has no read-only mode (--mode ask), so Cursor would write files. Update Cursor (`cursor-agent update`).' }) }
     if (closed) return
+    if (stopRequested) { stopRequested = false; init(false); return result({ empty: true }) }
     const argv = buildArgs({ prompt: words, ...(pick.model ? { model: pick.model } : {}), ...(chatId ? { resumeId: chatId } : {}), access, ...(help ? { help } : {}), cwd })
     let run: Run
     if (away) {
       try { run = await startRemoteEngine(ctx, rec, { command: bin, args: argv, cwd, env: remoteEnv(cursorEnv, { home: awayHome! }), closeStdin: true, ...(options.stderr ? { onStderr: options.stderr } : {}) }) } catch (e) { return result({ error: `Cursor could not be started on ${machineLabel(ctx, away)}: ${errMsg(e)}` }) }
       if (closed) return void run.kill()
+      if (stopRequested) { stopRequested = false; run.kill(); init(false); return result({ empty: true }) }
     } else {
       let child: ChildProcess
       try { child = deps.spawn(bin, argv, { cwd, env: cursorEnv(env), detached: true, stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { return result({ error: `Cursor could not be started: ${errMsg(e)}` }) }
@@ -191,8 +196,8 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     proc = undefined
     if (closed) return
     if (tripped) { init(force); return result({ error: tripped }) }
+    if (sawResult) return // the CLI's own result already went out: a Stop in the linger must not add a second
     if (interrupting) { interrupting = false; return result({ empty: true }) } // the owner's own interrupt: the runner reads it as one
-    if (sawResult) return
     init(force)
     const why = tail.trim()
     result({ error: failure(why ? `Cursor stopped with status ${code}: ${why.slice(0, 600)}` : `Cursor stopped with status ${code} and printed no result.`) })
@@ -207,7 +212,8 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
   }
 
   async function interrupt(): Promise<void> {
-    if (!proc || interrupting) return
+    if (!proc) { stopRequested = true; return }
+    if (interrupting) return
     interrupting = true
     kill()
   }

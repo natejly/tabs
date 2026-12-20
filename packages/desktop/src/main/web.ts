@@ -1,5 +1,6 @@
 import { app, BrowserWindow, session, webContents, type Session, type WebContents } from 'electron'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dataFile } from './paths'
 import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { join } from 'node:path'
@@ -229,6 +230,17 @@ export function webPickWheel(guestId: number, x: number, y: number, dx: number, 
   if (wc && [dx, dy].every((n) => Number.isFinite(n) && Math.abs(n) <= 5000)) wc.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: -dx, deltaY: -dy })
 }
 
+/** The owner's annotation: a cropped picture of the page (px from the webview's top-left), as PNG base64. The renderer paints the marks on it. */
+export async function webShot(guestId: number, x: number, y: number, w: number, h: number): Promise<{ ok: true; png: string; width: number; height: number } | { ok: false }> {
+  const wc = pickGuest(guestId, x, y)
+  if (!wc || ![w, h].every((n) => Number.isFinite(n) && n >= 8 && n <= 8000)) return { ok: false }
+  try {
+    const img = await wc.capturePage({ x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) })
+    const s = img.getSize()
+    return s.width && s.height ? { ok: true, png: img.toPNG().toString('base64'), width: s.width, height: s.height } : { ok: false }
+  } catch { return { ok: false } }
+}
+
 // ---- favicons: fetched here (the renderer's CSP blocks remote images), sent as data: URLs, cached per origin in memory and in a small file ----
 const FAV_MAX = 150
 let favs: Map<string, string> | null = null
@@ -273,6 +285,33 @@ const ownerGuest = (guestId: number): WebContents | null => {
 export function webNavList(guestId: number): { entries: { title: string; url: string }[]; index: number } {
   const h = ownerGuest(guestId)?.navigationHistory
   return h ? { entries: h.getAllEntries().map((e) => ({ title: e.title, url: e.url })), index: h.getActiveIndex() } : { entries: [], index: 0 }
+}
+/** Saved captures older than this are deleted on the next capture (a fixed retention). */
+const CAPTURE_DAYS = 30
+/** The camera button: the whole page as a PNG in <data>/browser-artifacts, the path back (null when the page cannot be captured). */
+export async function webCapture(guestId: number): Promise<string | null> {
+  const wc = ownerGuest(guestId)
+  if (!wc) return null
+  try {
+    const png = (await wc.capturePage()).toPNG()
+    if (!png.length) return null
+    const dir = dataFile('browser-artifacts')
+    mkdirSync(dir, { recursive: true })
+    for (const f of readdirSync(dir)) { try { const p = join(dir, f); if (f.endsWith('.png') && Date.now() - statSync(p).mtimeMs > CAPTURE_DAYS * 864e5) unlinkSync(p) } catch { /* gone already */ } }
+    const file = join(dir, `tab-${new Date().toISOString().replace(/[:.]/g, '-')}.png`)
+    writeFileSync(file, png)
+    return file
+  } catch { return null }
+}
+/** The tab's prefers-color-scheme: light or dark, or system to go back to following the Mac. */
+export async function webAppearance(guestId: number, mode: string): Promise<boolean> {
+  const wc = ownerGuest(guestId)
+  if (!wc || !['system', 'light', 'dark'].includes(mode)) return false
+  try {
+    if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
+    await wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode === 'system' ? '' : mode }] })
+    return true
+  } catch { return false }
 }
 export function webGoToIndex(guestId: number, index: number): void {
   const h = ownerGuest(guestId)?.navigationHistory

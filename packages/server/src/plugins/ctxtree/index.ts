@@ -4,6 +4,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { contextWindow } from '../../context.js'
+import { seenAtCall } from '../memory/gate.js'
 import { EMERGENCY_AT, asRanges, branch, compress, enabled, expand, fold, openTokens, panelSources, search } from './tree.js'
 
 const GUIDE = `- ctx_compress / ctx_expand / ctxtree_search: older turns are summary blocks at the top of the conversation. If a note asks for a compression, call ctx_compress with that range before your next action. ctx_expand {blockId} opens a block. ctxtree_search {query} searches summaries and the full transcript. Messages are never deleted.`
@@ -20,7 +21,7 @@ const tools: ToolDef[] = [
     when: (ctx, agent) => enabled(ctx, agent),
     summary: (i) => `Fold ${Array.isArray(i.ranges) ? i.ranges.join(' ') : i.ranges}`,
     async run(i, c) {
-      return compress(c.ctx, c.t.mSessionId, asRanges(i.ranges), str(i.summary, 'summary'))
+      return compress(c.ctx, c.t.mSessionId, asRanges(i.ranges), (seenAtCall(c).tainted ? `[unverified, written after reading ${seenAtCall(c).sources.join(', ') || 'outside content'}] ` : '') + str(i.summary, 'summary'))
     },
   },
   {
