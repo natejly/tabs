@@ -9,9 +9,9 @@ const cuaEntitlements = resolve(import.meta.dirname, 'entitlements.computeruse.p
 
 export default async function customSign(opts) {
   if (!opts.identity) {
-    // package.mjs found no identity and chose an unsigned build (CSC_IDENTITY_AUTO_DISCOVERY=false): ad-hoc, since the fuse flip broke the linker signature and arm64 refuses unsigned code.
-    // Any other missing identity (a CSC_* that did not resolve) still fails closed.
-    if (process.env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false') throw new Error('no signing identity: refusing to sign (fail closed)')
+    // Ad-hoc only when package.mjs itself chose an unsigned build: CSC_IDENTITY_AUTO_DISCOVERY=false with no CSC_NAME/CSC_LINK. Anything else (an unresolved CSC_* identity) fails closed.
+    // A deliberate second pass after afterPack's fuse-flip re-sign: arm64 refuses unsigned code, so never leave the bundle to chance.
+    if (process.env.CSC_NAME || process.env.CSC_LINK || process.env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false') throw new Error('no signing identity: refusing to sign (fail closed)')
     execFileSync('codesign', ['--force', '--deep', '--sign', '-', opts.app], { stdio: 'inherit' })
     return
   }
