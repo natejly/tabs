@@ -2732,6 +2732,12 @@ export interface CodeConfig {
   commitStyle?: 'repo' | 'conventional'
   /** Extra writing instructions for those messages (max 500 characters). */
   commitNotes?: string
+  /** The model that writes commit messages and PR text, `<provider>:<id>`. Default: the background model. */
+  writerModel?: string
+  /** How a new task branch is named: 'static' (default) prefix + title, 'semantic' the background model adds feat/ or fix/, 'custom' it names the branch by `branchNotes`. */
+  branchNaming?: 'static' | 'semantic' | 'custom'
+  /** Naming instructions for 'custom' (max 500 characters). */
+  branchNotes?: string
   /** More Claude Code deny rules (rule syntax, e.g. `Bash(rm -rf *)`), added to Tabs's fixed list on every session. */
   denyRules?: string[]
 }
