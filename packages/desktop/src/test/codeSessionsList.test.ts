@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { CodeSession } from '@boathouse/protocol'
-import { byDate, byProject, dateBucket, rangeIds, recent, snippetParts, stateOf, sweepRange, urgentState, type RepoInfo } from '../renderer/src/plugins/claude-code/sessions/model'
+import { byDate, byProject, dateBucket, moveFolder, rangeIds, recent, snippetParts, stateOf, sweepRange, urgentState, type RepoInfo } from '../renderer/src/plugins/claude-code/sessions/model'
 
 const s = (id: string, over: Partial<CodeSession> = {}): CodeSession => ({ id, agentId: 'a', repoId: 'r1', cwd: '/x', title: id, prompt: '', source: 'user', state: 'idle', live: false, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1, ...over })
 const label = (id: string) => ({ r1: 'Alpha', r2: 'Beta' })[id] ?? id
@@ -95,6 +95,18 @@ test('project folders: checkouts of one repository merge in repository mode, sta
   assert.deepEqual(merged.map((f) => f.rows.map((r) => r.id)), [['x', 'y'], ['z']]) // r3 opts out
   assert.equal(byProject(rows, repos, ident, 'separate').length, 3)
   assert.equal(urgentState([s('a', { phase: 'done' }), s('b', { phase: 'needs_you' }), s('c', { phase: 'running', state: 'running', live: true })]), 'needs-you')
+})
+
+test('project order: last activity, creation time, or the manual list (unnamed folders after it)', () => {
+  const repos = new Map<string, RepoInfo>([['r1', { id: 'r1', path: '/a', label: 'A' }], ['r2', { id: 'r2', path: '/b', label: 'B' }], ['r3', { id: 'r3', path: '/c', label: 'C' }]])
+  const rows = [s('a', { repoId: 'r1', endedAt: 10, createdAt: 1 }), s('b', { repoId: 'r2', endedAt: 5, createdAt: 9 }), s('c', { repoId: 'r3', endedAt: 1, createdAt: 5 })]
+  const labels = (o: Parameters<typeof byProject>[4], m: string[] = []) => byProject(rows, repos, {}, 'separate', o, m).map((f) => f.label)
+  assert.deepEqual(labels('updated'), ['A', 'B', 'C'])
+  assert.deepEqual(labels('created'), ['B', 'C', 'A'])
+  const key = (id: string) => byProject(rows, repos, {}, 'separate').find((f) => f.repoId === id)!.key
+  assert.deepEqual(labels('manual', [key('r3'), key('r2')]), ['C', 'B', 'A']) // A is unnamed: last
+  assert.deepEqual(moveFolder(['x', 'y', 'z'], 'z', -1), ['x', 'z', 'y'])
+  assert.deepEqual(moveFolder(['x', 'y', 'z'], 'x', -1), ['x', 'y', 'z']) // the top one stays
 })
 
 test('snoozed sessions leave the list until they wake; created sort and sweep range', () => {

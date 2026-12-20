@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { errText } from '../../api'
 import { SettingRow } from '../../pages/settingRow'
 import { Banner, Select, Switch } from '../../ui'
-import { useListPrefs } from './sessions/listPrefs'
+import { useListPrefs, type ListPrefs } from './sessions/listPrefs'
 
 /** Settings > Coding > Sessions list: how the list is laid out (by date or in project folders), how checkouts merge into one project, and thread groups. */
 export function SessionListSettings() {
@@ -17,6 +17,12 @@ export function SessionListSettings() {
       </SettingRow>
       <SettingRow setting="coding.project-grouping" label="Group checkouts" desc="Checkouts of one repository, on one computer or several, show as one project. A project can override this in its settings.">
         <Select label="Group checkouts" value={prefs.projectGrouping} options={[{ value: 'repository', label: 'By repository' }, { value: 'path', label: 'By repository path' }, { value: 'separate', label: 'Keep separate' }]} onChange={(v) => save(set('projectGrouping', v as typeof prefs.projectGrouping))} />
+      </SettingRow>
+      <SettingRow setting="coding.project-order" label="Project order" desc="The order of project folders when sessions are grouped by project: by last activity (default), by creation, or your own order (each folder's menu has Move up and Move down; kept on this computer).">
+        <Select label="Project order" value={prefs.projectOrder} options={[{ value: 'updated', label: 'Last activity' }, { value: 'created', label: 'Created' }, { value: 'manual', label: 'Manual' }]} onChange={(v) => save(set('projectOrder', v as ListPrefs['projectOrder']))} />
+      </SettingRow>
+      <SettingRow setting="coding.working-section" label="Working section" desc="The live sessions get their own section at the top of the list, ones that need you first. Off keeps them in the list with the rest.">
+        <Switch checked={prefs.workingSection} label="Working section" onChange={(v) => save(set('workingSection', v))} />
       </SettingRow>
       <SettingRow setting="coding.thread-groups" label="Thread groups (beta)" desc="Named, coloured groups that keep sessions with a shared goal together across projects and computers. Off by default.">
         <Switch checked={prefs.threadGroups} label="Thread groups" onChange={(v) => save(set('threadGroups', v))} />

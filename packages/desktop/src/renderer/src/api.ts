@@ -593,6 +593,8 @@ export const api = {
   settings: () => req<Settings>('GET', '/api/settings'),
   /** The server merges a partial body; send only what changed. */
   patchSettings: (patch: Partial<Settings>) => req<Settings>('PUT', '/api/settings', patch),
+  /** Settings an organization's MDM profile fixes (keys only), and the organization's name when it gave one. */
+  managedSettings: () => req<{ managed: boolean; keys: string[]; organization?: string }>('GET', '/api/settings/managed'),
   providers: () => req<ProviderInfo[]>('GET', '/api/providers'),
   /** The models offered for background work, the cheapest preselected, and what is stored. */
   backgroundModelOptions: () => req<BackgroundModelInfo>('GET', '/api/providers/background-model'),
