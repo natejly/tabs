@@ -3,12 +3,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import type { CodeLayoutView, CodeRepo } from '@boathouse/protocol'
+import type { CodeLayoutView, CodeRepo, CodeScriptsView } from '@boathouse/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { BRANCH_NAME, excludeToolState, layoutHooks, lockWorktree, git, worktrees } from './git.js'
-import { ACTION_TIMEOUT_MS, readWorktreeLayout, runCommand, serial, type WorktreeLayout } from './projectfile.js'
+import { ACTION_TIMEOUT_MS, commandHash, isAutomatic, readProjectFile, readWorktreeLayout, runCommand, serial, type WorktreeLayout } from './projectfile.js'
 import { config, repoOf, saveConfig } from './store.js'
 
 /**
@@ -122,6 +122,22 @@ export function layoutRoutes(app: Hono, ctx: Ctx): void {
     put(id, next)
     ctx.audit.log('code_layout_approved', undefined, { repoId: id, create: !!p.data.create, remove: !!p.data.remove, by: 'owner' })
     return c.json(view(id))
+  })
+  // sec-7-07: the project file's automatic actions run by themselves only while their exact command is pinned. GET shows them, POST pins what the file says now (owner only).
+  const scriptsView = (id: string): CodeScriptsView => {
+    const r = repoOf(ctx, id); if (!r) throw new HttpError(404, 'No such project')
+    const pinned = new Set(r.projectScriptHashes ?? [])
+    return { automatic: readProjectFile(r.path).filter(isAutomatic).map((a) => ({ name: a.name, command: a.command, approved: pinned.has(commandHash(a.command)) })) }
+  }
+  app.get('/api/claude-code/repos/:id/scripts', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(scriptsView(c.req.param('id'))) })
+  app.post('/api/claude-code/repos/:id/scripts/approve', (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const id = c.req.param('id'), repo = repoOf(ctx, id)
+    if (!repo) throw new HttpError(404, 'No such project')
+    const hashes = readProjectFile(repo.path).filter(isAutomatic).map((a) => commandHash(a.command))
+    const cfg = config(ctx); saveConfig(ctx, { ...cfg, repos: cfg.repos.map((r) => (r.id === id ? { ...r, projectScriptHashes: hashes } : r)) })
+    ctx.audit.log('code_scripts_approved', undefined, { repoId: id, count: hashes.length, by: 'owner' })
+    return c.json(scriptsView(id))
   })
   app.delete('/api/claude-code/repos/:id/layout/approve', (c) => { const no = denyNonOwner(c); if (no) return no; const id = c.req.param('id'); view(id); put(id, undefined); return c.json(view(id)) })
 }

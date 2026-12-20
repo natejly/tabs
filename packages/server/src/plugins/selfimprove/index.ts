@@ -1,4 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { rawCtx } from '../../rawctx.js'
 import type { MiddlewareHandler } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -125,7 +126,7 @@ const selfimprove: PluginManifest = {
   migrate: (ctx) => {
     importOldGaps(ctx)
     if (kvGet(ctx.db, 'selfimprove.given')) return
-    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('selfimprove')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'selfimprove'] })
+    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('selfimprove')) rawCtx(ctx).agents.update(a.id, { plugins: [...a.plugins, 'selfimprove'] })
     kvSet(ctx.db, 'selfimprove.given', '1')
   },
   routes: (app, ctx) => {

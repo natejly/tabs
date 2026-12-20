@@ -243,7 +243,7 @@ export async function install(ctx: Ctx, token: string, echoed: unknown): Promise
   ctx.plugins.register(manifestOf(ctx, row))
   if (!old) setOff(ctx, source, true) // installed means off until the owner turns it on
   else for (const a of ctx.agents.list()) { // Bots that already use the package get the new members too
-    if (a.kind === 'bot' && a.plugins?.includes(source)) ctx.agents.update(a.id, { plugins: [...new Set([...a.plugins.filter((p) => !(old.members.plugins.includes(p) && !plugins.includes(p))), ...plugins])], skills: [...new Set([...(a.skills ?? []).filter((n) => skillNames.includes(n) || !old.members.skills.includes(n)), ...skillNames])] })
+    if (a.kind === 'bot' && a.plugins?.includes(source)) rawCtx(ctx).agents.update(a.id, { plugins: [...new Set([...a.plugins.filter((p) => !(old.members.plugins.includes(p) && !plugins.includes(p))), ...plugins])], skills: [...new Set([...(a.skills ?? []).filter((n) => skillNames.includes(n) || !old.members.skills.includes(n)), ...skillNames])] })
   }
   ctx.audit.log(old ? 'pkg_updated' : 'pkg_installed', undefined, { id: m.id, version: m.version, sha256: v.sha256, ...(old ? { from: old.version, fromSha256: old.sha256 } : {}), origin: s.origin.kind, signed: v.signature.state === 'signed' })
   return row
@@ -251,7 +251,7 @@ export async function install(ctx: Ctx, token: string, echoed: unknown): Promise
 
 function dropSkill(ctx: Ctx, name: string): void {
   if (ctx.skills.has(name)) ctx.skills.remove(name)
-  for (const a of ctx.agents.list()) if (a.skills?.includes(name)) ctx.agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
+  for (const a of ctx.agents.list()) if (a.skills?.includes(name)) rawCtx(ctx).agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
 }
 
 /** Remove a package cleanly: Bots, skills, MCP servers, their saved data, the files and the switch. */
@@ -261,7 +261,7 @@ export async function remove(ctx: Ctx, id: string): Promise<void> {
   const source = pluginId(id)
   for (const p of row.members.plugins) { await forget(ctx, p.slice(4)); await ctx.plugins.purgeSource(p) }
   for (const n of row.members.skills) dropSkill(ctx, n)
-  for (const a of ctx.agents.list()) if (a.plugins?.includes(source)) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== source) })
+  for (const a of ctx.agents.list()) if (a.plugins?.includes(source)) rawCtx(ctx).agents.update(a.id, { plugins: a.plugins.filter((p) => p !== source) })
   await ctx.plugins.purgeSource(source)
   ctx.plugins.unregister(source)
   setOff(ctx, source, false)

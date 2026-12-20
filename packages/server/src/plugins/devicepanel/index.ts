@@ -9,6 +9,7 @@ const devicepanel: PluginManifest = {
   id: 'devicepanel', name: 'Simulator', icon: 'phone', version: '1.0.0',
   description: 'Watch and drive an iOS Simulator in a panel beside your coding session, and let a Bot open, screenshot and tap it',
   tools: deviceTools, hot: ['device_open'], outbound: [], defaultEnabled: false, guide: GUIDE, routes: deviceRoutes,
+  collections: ['device_sources'], // the remote device sources (P121 used the store without declaring it)
   settings: { fields: [
     { key: 'useDevices', kind: 'toggle', label: 'Use devices', desc: 'Lets the device panel list, open and drive iOS Simulators on this Mac. Off: nothing is started and the panel stays empty.', default: false },
     { key: 'agentDevices', kind: 'toggle', label: 'Agents can use devices', desc: 'Lets a Bot with the Simulator plugin open, screenshot, inspect, tap, swipe and type on a simulator. Open, tap, swipe, type and close still ask. Needs Use devices.', default: false },

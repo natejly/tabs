@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { rawCtx } from '../../rawctx.js'
 import { knownEngine, type Crew } from '@boathouse/protocol'
 import { stopAllWorkers, taskTools } from '../../tools/task.js'
 import { wakeRuns } from '../../errors.js'
@@ -62,7 +63,7 @@ const agents: PluginManifest = {
       const codingEngine = a.codingEngine && !knownEngine(a.codingEngine) ? ('' as const) : undefined // a removed engine (opencode, cursor) reads as unset
       let cur = a
       if (plugins || skills || codingEngine !== undefined) {
-        try { cur = ctx.agents.update(a.id, { ...(plugins ? { plugins } : {}), ...(skills ? { skills } : {}), ...(codingEngine !== undefined ? { codingEngine } : {}) }) } catch (e) { log.error('migrate', `[migrate] agents: ${a.id}: ${errMsg(e)}`) }
+        try { cur = rawCtx(ctx).agents.update(a.id, { ...(plugins ? { plugins } : {}), ...(skills ? { skills } : {}), ...(codingEngine !== undefined ? { codingEngine } : {}) }) } catch (e) { log.error('migrate', `[migrate] agents: ${a.id}: ${errMsg(e)}`) }
       }
       const unknown = (cur.plugins ?? []).filter((p) => !ctx.plugins.get(p) && p !== 'chromectl' && p !== 'deck')
       if (unknown.length) log.warn('migrate', `[migrate] agents: Bot "${cur.name}" (${cur.id}) lists unknown plugin id(s) ${unknown.join(', ')}; left as is, they are not removed plugins`)
