@@ -25,7 +25,7 @@ import { isHanded, openWebTab, webUrlOf } from '../lib/webTab'
 import { useTabLive } from '../lib/tabLive'
 import { isPinned, pinItemId, usePinnedSites } from '../lib/pinnedSites'
 import { pinTab } from '../lib/pinnedActions'
-import { Avatar } from '../ui'
+import { Avatar, Tooltip } from '../ui'
 import { api } from '../api'
 import { Favicon } from './Favicon'
 import { LayerPortal } from './BotWebHost'
@@ -91,8 +91,11 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   const needs = !!bot && !!pendingForTab(pending, item.botId, entry?.wc !== undefined ? `t${entry.wc}` : undefined, acted) // the Bot is waiting on you in this tab
   useTabMeta() // a coding session's name and logo arrive after the tab opens
   const title = tabTitle(item)
+  const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
   const owner = bot && item.kind === 'web' ? `Driven by ${bot.name}, in ${bot.name}'s browser` : ownerLine(item, bot?.name)
-  const tip = [tabTip(item) ?? item.hint ?? title, owner].filter(Boolean).join('\n')
+  const host = (() => { try { return new URL(url ?? '').host } catch { return '' } })()
+  const state = lv.crashed ? 'Page crashed' : lv.loading ? 'Loading' : lv.muted ? 'Muted' : lv.audible ? 'Playing audio' : ''
+  const card = <><div className="ui-card-title">{title}</div>{(host || tabTip(item)) && <div className="ui-card-sub">{host || tabTip(item)}</div>}{[state, owner].filter(Boolean).map((t) => <div key={t} className="ui-card-sub">{t}</div>)}</>
   const label = grouped && item.kind === 'codeview' ? title.split(' \u00b7 ')[0]! : title
   const labelEl = useRef<HTMLSpanElement>(null)
   const [fade, setFade] = useState(false) // the label's text does not fit: its tail fades (Chrome's FADE_TAIL); a name that fits is whole
@@ -115,11 +118,11 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMark(null) }} onDragEnd={() => setMark(null)}
       onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME), after = mark === 'after'; setMark(null); if (from) { e.preventDefault(); onDropTab(from, item.id, after) } }}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose(true) } }}>
-      <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={tip} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onMouseDown={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !on) stageDispatch({ t: 'focus', id: item.id }) }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
+      <Tooltip card side="bottom" label={card}><button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onMouseDown={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !on) stageDispatch({ t: 'focus', id: item.id }) }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
         <span className="bs-ico">{lv.crashed ? <span className="bs-sad" role="img" aria-label="Page crashed"><Icon name="warn" size={14} /></span> : lv.loading ? <span className="bs-spin" role="img" aria-label="Loading" /> : <TabGlyph item={item} bot={bot} size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span ref={labelEl} className="bs-title" data-fade={fade || undefined} data-preview={item.preview || undefined}>{label}</span>
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
-      </button>
+      </button></Tooltip>
       {(lv.audible || lv.muted) && lv.mute && <button type="button" className="bs-aud" data-muted={lv.muted || undefined} aria-pressed={lv.muted} aria-label={lv.muted ? `Unmute ${title}` : `Mute ${title}`} title={lv.muted ? 'Unmute tab' : 'Mute tab'} onClick={lv.mute}><Icon name="speaker" size={12} /></button>}
       {!isPinnedTab(item.id) && <button type="button" className="bs-x" aria-label={`Close tab ${title}`} tabIndex={on ? 0 : -1} onClick={(e) => onClose(e.detail > 0)}><Icon name="x" size={10} /></button>}
       <span className="bs-hit" aria-hidden="true" />
