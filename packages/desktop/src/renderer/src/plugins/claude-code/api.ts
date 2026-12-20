@@ -1,4 +1,4 @@
-import type { CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
 export interface TerminalRow { engine: NativeEngine; id: string; title: string; cwd: string; branch?: string; updatedAt: number; running: boolean; repo?: { id: string; label: string } }
@@ -132,6 +132,21 @@ export const codeApi = {
   /** Owner only: remove a stopped session and its worktree. 409 while live or for a scratch session. */
   del: (id: string) => req<{ ok: true }>('DELETE', `${B}/sessions/${encodeURIComponent(id)}`),
   settle: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/settle`, { on }),
+  /** The owner's drag order of the pinned sessions, first to last. */
+  pinOrder: (ids: string[]) => req<{ ok: true }>('POST', `${B}/sessions/pin-order`, { ids }),
+  /** A fresh title from the first brief. */
+  regenTitle: (id: string) => req<{ title: string }>('POST', `${B}/sessions/${id}/regen-title`, {}),
+  groups: () => req<CodeGroup[]>('GET', `${B}/groups`),
+  createGroup: (name: string, color: string) => req<CodeGroup>('POST', `${B}/groups`, { name, color }),
+  patchGroup: (id: string, p: { name?: string; color?: string; pinned?: boolean }) => req<CodeGroup>('PATCH', `${B}/groups/${id}`, p),
+  deleteGroup: (id: string) => req<{ ok: true }>('DELETE', `${B}/groups/${id}`),
+  setGroup: (id: string, groupId: string | null) => req<CodeSession>('POST', `${B}/sessions/${id}/group`, { groupId }),
+  /** Repo id -> the repository its folder is a checkout of (origin remote), for Group by repository. */
+  identities: () => req<Record<string, string | null>>('GET', `${B}/repo-identities`),
+  /** The pull requests on a session (the one it opened plus those linked by hand). */
+  linkedPrs: (id: string) => req<CodeLinkedPr[]>('GET', `${B}/sessions/${encodeURIComponent(id)}/prs`),
+  linkPr: (id: string, url: string) => req<CodeLinkedPr[]>('POST', `${B}/sessions/${encodeURIComponent(id)}/prs`, { url }),
+  unlinkPr: (id: string, url: string) => req<CodeLinkedPr[]>('DELETE', `${B}/sessions/${encodeURIComponent(id)}/prs`, { url }),
   /** The owner's own Claude Code and Codex sessions for an approved repo (read-only). */
   nativeSessions: (repo: string) => req<NativeListing>('GET', `${B}/import?repo=${encodeURIComponent(repo)}`),
   nativeTranscript: (engine: NativeEngine, id: string) => req<NativeTranscript>('GET', `${B}/import/transcript?engine=${engine}&id=${encodeURIComponent(id)}`),
