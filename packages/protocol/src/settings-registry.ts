@@ -217,6 +217,10 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('usage.cap-total', 'Daily limit, all Bots', 'models', { key: 'budget.dailyUsdTotal', kw: ['daily cap', 'limit', 'budget'], was: ['All Bots (USD)', 'Spending caps'] }),
   e('usage.cap-provider', 'Per provider caps', 'advanced/tuning', { tier: 'dev', key: 'budget.perProvider' }),
   e('usage.cap-feature', 'Per feature caps', 'advanced/tuning', { tier: 'dev', key: 'budget.perFeature' }),
+  e('usage.model-prices', 'Model prices', 'models', { cond: true, key: 'usageConfig.priceOverrides', kw: ['price', 'cost', 'per million', 'set price', 'unpriced', 'override'] }),
+  e('usage.model-aliases', 'Model aliases', 'models', { cond: true, key: 'usageConfig.aliases', kw: ['alias', 'map', 'merge', 'rename model'] }),
+  e('usage.model-filter', 'Model filter', 'models', { cond: true, key: 'usageConfig.filter', kw: ['include', 'exclude', 'hide model', 'filter'] }),
+  e('usage.retention', 'Usage history kept', 'models', { cond: true, key: 'usageConfig.retentionDays', kw: ['retention', 'days', 'history', 'forever', 'unlimited'] }),
   e('usage.hard-stop', 'Stop at the limit', 'models', { key: 'budget.hardStop', kw: ['hard stop'], was: ['Stop calls at the limit'] }),
 
   // Health (System)
@@ -316,6 +320,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.hide-tagged-threads', 'Hide tagged threads', 'connections', { g: 'detail', cond: true, kw: ['tags', 'hide', 'threads', 'sessions list', 'subagents', 'side chats', 'coding'] }),
   e('coding.hidden-thread-tags', 'Tags to hide', 'connections', { g: 'detail', cond: true, kw: ['tags', 'hide', 'threads', 'sessions list', 'coding'] }),
   e('coding.report-to', 'When a coding session you started finishes', 'connections', { g: 'detail', cond: true, kw: ['report', 'tell the bot', 'finished', 'chat', 'notice', 'coding'] }),
+  e('coding.proactive-panels', 'Open panels proactively', 'connections', { g: 'detail', cond: true, kw: ['diff', 'pull request', 'subagent', 'auto open', 'background', 'panel', 'changes', 'coding'] }),
   e('coding.diff-layout', 'Diff layout', 'connections', { g: 'detail', cond: true, kw: ['diff','split','side by side','stacked', 'coding', 'review'] }),
   e('coding.diff-wrap', 'Wrap long lines in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','wrap','long lines', 'coding', 'review'] }),
   e('coding.diff-whitespace', 'Hide whitespace changes in diffs', 'connections', { g: 'detail', cond: true, kw: ['diff','whitespace','indent','-w', 'coding', 'review'] }),
