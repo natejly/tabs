@@ -109,6 +109,7 @@ test('a 401 re-mints for that server only; the other connection is untouched', a
   try {
     m.sync([{ url: ua, mint: async () => `a${++mintsA}` }, { url: ub, mint: async () => `b${++mintsB}` }])
     await until(() => a.got.hellos > 0 && b.got.hellos > 0)
+    await new Promise((r) => setTimeout(r, 1100)) // past the re-mint gap: a 401 right after a mint now means a revoked computer and backs off to minutes (A24)
     a.st.cred = 'a2' // a's server forgot the credential; the daemon will present a1 on its next call
     a.notify(); a.srv.closeAllConnections()
     await until(() => mintsA >= 2 && a.got.hellos >= 2)

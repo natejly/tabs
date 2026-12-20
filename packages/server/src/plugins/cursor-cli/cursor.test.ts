@@ -192,12 +192,12 @@ test('readStatus: "Not logged in" is signed out; an email is the account', () =>
 })
 
 // ---- engine words and ids ----
-test('engine words: cursor, cursor cli and cursor-agent pick cursor-cli; the older words keep working; the cut id stays unknown', () => {
+test('engine words: cursor, cursor cli and cursor-agent pick cursor-cli; the older words keep working; opencode is an Other agent', () => {
   for (const w of ['cursor', 'Cursor CLI', 'cursor-agent', 'cursor agent', 'on cursor']) assert.equal(readIntent({ engine: w }, 'claude-code').engine, 'cursor-cli', w)
   assert.equal(readIntent({ engine: 'codex' }, 'claude-code').engine, 'codex')
   assert.equal(readIntent({ engine: 'chatgpt' }, 'claude-code').engine, 'codex')
   assert.equal(readIntent({ engine: 'claude code' }, 'codex').engine, 'claude-code')
-  assert.equal(readIntent({ engine: 'opencode' }, 'claude-code').engine, undefined)
+  assert.equal(readIntent({ engine: 'opencode' }, 'claude-code').engine, 'acp') // OpenCode is an Other agent preset now (the acp engine came back)
   assert.equal(switchPhrase('continue this on cursor')?.engine, 'cursor')
   assert.ok(CODE_ENGINES.includes('cursor-cli' as CodeEngineId) && CODE_ENGINE_LABELS['cursor-cli'] === 'Cursor')
   assert.equal(knownEngine('cursor-cli'), 'cursor-cli')
