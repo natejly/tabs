@@ -325,7 +325,7 @@ function logTab() {
     debugger: { isAttached: () => true, attach() {}, async sendCommand(m: string, p?: object) { w.sent.push([m, p]); return {} }, on(_e: 'message', cb: (e: unknown, m: string, p?: Record<string, unknown>) => void) { w.emit = (m, p) => cb({}, m, p) } },
     emit() {},
   } as unknown as Pw
-  const shim = new BotShim({ sessionOf: sess, async openTab() { return w }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} }, uploadsDir: (a) => path.join(UP, a), watchPage: (_w, cb) => { logs.cb = cb; return () => { logs.off++ } } })
+  const shim = new BotShim({ sessionOf: sess, async openTab() { return w }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} }, uploadsDir: (a) => path.join(UP, a), downloadsDir: (a) => path.join(UP, 'dl', a), watchPage: (_w, cb) => { logs.cb = cb; return () => { logs.off++ } } })
   return { shim, w, logs }
 }
 const UP = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-uploads-'))
@@ -400,6 +400,15 @@ test('DOM.setFileInputFiles takes only files the browser staged for this Bot: no
   const { targetId } = await bare.handle({ agentId: A, method: 'Target.createTarget' }) as { targetId: string }
   const { sessionId } = await bare.handle({ agentId: A, method: 'Target.attachToTarget', params: { targetId } }) as { sessionId: string }
   await assert.rejects(bare.handle({ agentId: A, method: 'DOM.setFileInputFiles', sessionId, params: { files: [mine] } }), /not one the browser staged/)
+})
+
+test('DOM.setFileInputFiles also takes a file in this Bot\'s own downloads folder, never another Bot\'s', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  const mine = path.join(UP, 'dl', A, 'report.pdf'), theirs = path.join(UP, 'dl', 'agentB', 'no.pdf')
+  for (const f of [mine, theirs]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x') }
+  await assert.rejects(tab.send('DOM.setFileInputFiles', { files: [theirs], backendNodeId: 1 }), /not one the browser staged/)
+  await tab.send('DOM.setFileInputFiles', { files: [mine], backendNodeId: 1 })
+  assert.deepEqual(t.w.sent.at(-1), ['DOM.setFileInputFiles', { files: [fs.realpathSync(mine)], backendNodeId: 1 }])
 })
 
 test('a key event never carries a clipboard command, on any tab; selectAll, undo and redo pass', async () => {
