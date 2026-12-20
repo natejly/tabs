@@ -2289,7 +2289,7 @@ export interface DesktopApi {
     /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
     popupAnswer(guestId: number, answer: boolean | null): Promise<void>
     /** Two-finger swipe or the mouse's Back/Forward button (main/web.ts): step the front Browser tab. */
-    onNav(cb: (dir: 'back' | 'forward' | 'stop' | 'hard-reload' | 'print' | 'open-location' | 'console' | 'source' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'find' | 'find-next' | 'find-prev' | 'find-sel') => void): () => void
+    onNav(cb: (dir: 'back' | 'forward' | 'stop' | 'hard-reload' | 'print' | 'open-location' | 'console' | 'source' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'find' | 'find-next' | 'find-prev' | 'find-sel' | 'home') => void): () => void
     /** Developer menu: JavaScript console or view source for one owner tab (main/webMenu.ts). */
     dev(guestId: number, k: 'console' | 'source'): Promise<void>
     /** The tab's session history (long-press Back or Forward): entries in order with the current index. */

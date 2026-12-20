@@ -2,7 +2,8 @@ import type { Settings as SettingsT } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { useApp } from '../context'
 import { MONO_FONTS, UI_FONTS, familyIsMonospace, installedFonts } from '../lib/fonts'
-import { Combobox, Segmented, Switch, type SelectOption } from '../ui'
+import { Segmented, Switch, type SelectOption } from '../ui'
+import { Combobox } from '../ui/Select' // the new one: SelectOption rows, not the legacy string list
 import { Sec, type Save } from './common'
 import { SettingRow } from './settingRow'
 
