@@ -1,10 +1,10 @@
 /* Liquid Glass: tab strips (LG-TABS, DECISIONS "Rail and tabs" item 4). Every selector starts with html.glass (see ui/glass.css and docs/ui/REFERENCE.md Materials).
-   Tokens only, no blur of its own. No -webkit-app-region, no container-type, no position or size change on .bs-tab (drag regions and @container sizing live in toprail.css). */
+   Tokens only, no blur of its own. No -webkit-app-region, no container-type, no position or size change on .bs-tab (drag regions and @container sizing live in toprail.css).
+   The keyline is an inset 1px outline (native-mac-guards G-19 allows box-shadow on floating surfaces only); the rim is the g-rim mask ring. Weights stay 500 (G-09). */
 
 /* ---------- browser and stage tabs: the strip sits on the window's glass, the active tab is a raised glass pill ---------- */
 html.glass .top-rail .bs-tab { color: var(--text-2); }
 html.glass .top-rail .bs-tab .bs-body { font-family: var(--font); font-size: var(--t-13); font-weight: 500; letter-spacing: 0; }
-html.glass .top-rail .bs-tab.on .bs-body { font-weight: 600; }
 /* inactive: text on glass, no separators, a glass wash on hover */
 html.glass .top-rail .bs-tab:not(.on)::after, html.glass .top-rail .bs[data-many] .bs-tab::after { content: none; }
 html.glass .top-rail .bs-list > .bs-tab:not(.on):hover::before, html.glass .top-rail .bs-bot-list > .bs-tab:not(.on):hover::before { border-radius: var(--gr-3); background: var(--material-control-hover); }
@@ -13,65 +13,58 @@ html.glass .top-rail .bs-group .bs-tab + .bs-tab::before { content: none; }
 /* active: raised glass, same 28px box as its neighbours (the Chrome flare and the panel-joining tail are gone) */
 html.glass .top-rail .bs-list > .bs-tab.on, html.glass .top-rail .bs-bot-list > .bs-tab.on, html.glass .top-rail .bs-group[data-on] {
   height: 28px; margin-bottom: 7px; padding-bottom: 0; border-radius: var(--gr-3); color: var(--text);
-  background-color: var(--material-control); background-image: var(--glass-sheen);
+  background-color: var(--material-control); background-image: var(--glass-sheen); outline: 1px solid var(--glass-keyline); outline-offset: -1px;
 }
-html.glass .top-rail .bs-list > .bs-tab.on:not([data-drop]), html.glass .top-rail .bs-bot-list > .bs-tab.on:not([data-drop]) { box-shadow: 0 0 0 1px var(--glass-keyline), 0 1px 2px color-mix(in srgb, var(--glass-keyline) 60%, transparent); }
 html.glass .top-rail .bs-list > .bs-tab.on:hover, html.glass .top-rail .bs-bot-list > .bs-tab.on:hover { background-color: var(--material-control-hover); background-image: var(--glass-sheen); }
 html.glass .top-rail .bs-list > .bs-tab.on::before, html.glass .top-rail .bs-bot-list > .bs-tab.on::before, html.glass .top-rail .bs-group[data-on]::before { content: none; }
 html.glass .top-rail .bs-list > .bs-tab.on::after, html.glass .top-rail .bs-bot-list > .bs-tab.on::after, html.glass .top-rail .bs-group .bs-tab.on::after {
   content: ''; display: block; position: absolute; inset: 0; width: auto; height: auto; border-radius: inherit; padding: 1px; background: var(--glass-rim);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1; opacity: 1;
+  -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1; opacity: 1;
 }
 html.glass .top-rail .bs-group[data-on]::after { content: none; }
 html.glass .top-rail .bs-tab.on .bs-under { bottom: 0; }
 /* tab groups: the group is a faint glass lane, its active tab is the raised pill */
-html.glass .top-rail .bs-group { border-radius: var(--gr-3); background: var(--material-control); box-shadow: inset 0 0 0 1px var(--glass-keyline); }
+html.glass .top-rail .bs-group { border-radius: var(--gr-3); background: var(--material-control); outline: 1px solid var(--glass-keyline); outline-offset: -1px; }
 html.glass .top-rail .bs-group[data-on] { padding: 2px; background: var(--material-control); }
 html.glass .top-rail .bs-group .bs-tab { border-radius: var(--gr-2); }
-html.glass .top-rail .bs-group .bs-tab.on { background-color: var(--material-control-hover); background-image: var(--glass-sheen); box-shadow: 0 0 0 1px var(--glass-keyline); }
+html.glass .top-rail .bs-group .bs-tab.on { background-color: var(--material-control-hover); background-image: var(--glass-sheen); outline: 1px solid var(--glass-keyline); outline-offset: -1px; }
 html.glass .top-rail .bs-group .bs-tab:not(.on):hover { background: var(--material-control-hover); }
 /* status dot: ring it with the surface it sits on, not a solid disc */
 html.glass .bs-dot { border-color: var(--material-chrome); }
 html.glass .bs-tab.on .bs-dot, html.glass .top-rail .bs-tab.on .bs-dot { border-color: var(--material-control); }
-/* drop bar keeps its place, in the glass accent */
-html.glass .bs-tab[data-drop='before'] { box-shadow: inset 2px 0 0 var(--glass-accent); }
-html.glass .bs-tab[data-drop='after'] { box-shadow: inset -2px 0 0 var(--glass-accent); }
-html.glass .bs[data-live-drag] .bs-tab[data-drop] { box-shadow: none; }
 /* focus: the system ring, drawn inside the tab so the strip's overflow clip cannot cut it */
 html.glass .top-rail .bs-tab:focus-within:has(:focus-visible) { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 /* close and audio buttons: circles that turn to glass on hover, and rest as glass on the active tab */
 html.glass .bs-x, html.glass .bs-aud { border-radius: var(--gr-full); }
 html.glass .top-rail .bs-tab.on .bs-x { background-color: var(--material-control); }
 html.glass .bs-x:hover, html.glass .top-rail .bs-x:hover, html.glass .bs-aud:hover { background-color: var(--material-control-hover); }
-html.glass .bs-x:active { scale: .94; }
 html.glass .bs-x:focus-visible, html.glass .bs-aud:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 /* new tab: a glass circle at Chrome's 28px */
-html.glass .stage-open { position: relative; isolation: isolate; border: 0; border-radius: var(--gr-full); color: var(--text); background-color: var(--material-control); background-image: var(--glass-sheen); box-shadow: 0 0 0 1px var(--glass-keyline); transition: background-color var(--dur-hover) var(--ease-out); }
-html.glass .stage-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1; }
+html.glass .stage-open { position: relative; isolation: isolate; border: 0; border-radius: var(--gr-full); color: var(--text); background-color: var(--material-control); background-image: var(--glass-sheen); outline: 1px solid var(--glass-keyline); outline-offset: -1px; transition: background-color var(--dur-hover) var(--ease-out); }
+html.glass .stage-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim); -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1; }
 html.glass .stage-open:hover:not(:disabled) { background-color: var(--material-control-hover); }
-html.glass .stage-open:active:not(:disabled) { scale: .94; }
 html.glass .stage-open:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
 
 /* ---------- in-content strips (Bot editor sections, sheets, Terminal tabs, Office sheet tabs): the same pill, no blur ---------- */
 html.glass .ui-tabs { border-bottom: 0; }
-html.glass .ui-tab { border-radius: var(--gr-2); font-family: var(--font); font-weight: 500; color: var(--text-2); }
+html.glass .ui-tab { border-radius: var(--gr-2); font-family: var(--font); color: var(--text-2); }
 html.glass .ui-tab:hover:not(:disabled):not([aria-selected='true']) { background-color: var(--material-control-hover); color: var(--text); }
-html.glass .ui-tab[aria-selected='true'] { color: var(--text); font-weight: 600; background-color: var(--material-control); background-image: var(--glass-sheen); box-shadow: 0 0 0 1px var(--glass-keyline); }
-html.glass .ui-tab[aria-selected='true']::after { inset: 0; height: auto; border-radius: inherit; padding: 1px; background: var(--glass-rim); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
-html.glass .xl-tabs { border-top: 0; gap: 4px; padding-block: 3px; }
+html.glass .ui-tab[aria-selected='true'] { color: var(--text); background-color: var(--material-control); background-image: var(--glass-sheen); outline: 1px solid var(--glass-keyline); outline-offset: -1px; }
+html.glass .ui-tab[aria-selected='true']::after { inset: 0; height: auto; border-radius: inherit; padding: 1px; background: var(--glass-rim); -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
+html.glass .ui-tab:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
+html.glass .xl-tabs { border-top: 0; gap: 4px; padding-block: 4px; }
 html.glass .xl-tab { position: relative; isolation: isolate; border-radius: var(--gr-2); font-family: var(--font); color: var(--text-2); }
 html.glass .xl-tab:not(.on):hover { background-color: var(--material-control-hover); color: var(--text); }
-html.glass .xl-tab.on { color: var(--text); font-weight: 600; background-color: var(--material-control); background-image: var(--glass-sheen); }
-html.glass .xl-tab.on::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
+html.glass .xl-tab.on { color: var(--text); background-color: var(--material-control); background-image: var(--glass-sheen); }
+html.glass .xl-tab.on::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim); -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
 html.glass .xl-tab:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 
 /* ---------- fallbacks: Reduce Transparency is opaque with no sheen; Increase Contrast shows the selected tab by an outline, not by fill alone ---------- */
 html.glass.glass-solid .top-rail .bs-tab.on, html.glass.glass-solid .top-rail .bs-group, html.glass.glass-solid .stage-open { background-color: var(--surface-2); background-image: none; }
-html.glass.hi-contrast .top-rail .bs-tab.on, html.glass.hi-contrast .ui-tab[aria-selected='true'], html.glass.hi-contrast .xl-tab.on { outline: 2px solid var(--text); outline-offset: -2px; }
+html.glass.hi-contrast .top-rail .bs-tab.on, html.glass.hi-contrast .ui-tab[aria-selected='true'], html.glass.hi-contrast .xl-tab.on { outline: 3px solid var(--text); outline-offset: -2px; }
 @media (prefers-reduced-transparency: reduce) {
   html.glass .top-rail .bs-tab.on, html.glass .top-rail .bs-group, html.glass .stage-open { background-color: var(--surface-2); background-image: none; }
 }
 @media (prefers-contrast: more) {
-  html.glass .top-rail .bs-tab.on, html.glass .ui-tab[aria-selected='true'], html.glass .xl-tab.on { outline: 2px solid var(--text); outline-offset: -2px; }
+  html.glass .top-rail .bs-tab.on, html.glass .ui-tab[aria-selected='true'], html.glass .xl-tab.on { outline: 3px solid var(--text); outline-offset: -2px; }
 }
-@media (prefers-reduced-motion: reduce) { html.glass .stage-open, html.glass .bs-x { transition: none; } html.glass .stage-open:active:not(:disabled), html.glass .bs-x:active { scale: 1; } }
