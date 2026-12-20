@@ -17,9 +17,6 @@ html.glass {
   --gr-5: var(--window-r);
   --gr-bubble: 18px;
   --gr-full: 999px;
-  --g-sidebar-w: 304px;
-  --g-row-h: 78px;
-  --g-av: 38px;
   --g-h-field: 36px;
   --g-h-bar: 35px;
   --g-h-composer: 30px;
@@ -109,7 +106,6 @@ html.glass[data-theme-id='midnight'] {
 
 /* Off macOS there is nothing behind the window: fills run about 10 points more opaque and the sidebar is the solid frame colour. */
 html.glass:not(.vibrant) { --glass-boost: .10; --material-sidebar: var(--glass-rail-bg); }
-@media (max-width: 1100px) { html.glass { --g-sidebar-w: 264px; } }
 
 /* ---------- the window and sidebar get their material ---------- */
 html.glass .rail { background: var(--material-sidebar); }
@@ -198,19 +194,22 @@ html.glass .g-edge.bottom { bottom: 0; height: var(--g-edge-bottom-h, 96px);
 html.glass.glass-solid .g-surface, html.glass.glass-solid .g-edge, html.glass.glass-solid .g-panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.glass.glass-solid[data-theme] { --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); --material-sidebar: var(--glass-rail-bg); --glass-sheen: none; }
 html.glass.glass-solid .g-edge { display: none; }
+/* the rail is solid too: plates and round buttons keep their hairline rim, the tint stays */
+html.glass.glass-solid .rail-tile { background-image: none; }
 @media (prefers-reduced-transparency: reduce) {
   html.glass .g-surface, html.glass .g-edge, html.glass .g-panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
   html.glass[data-theme] { --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); --material-sidebar: var(--glass-rail-bg); --glass-sheen: none; }
   html.glass .g-edge { display: none; }
+  html.glass .rail-tile { background-image: none; }
 }
 /* Increase Contrast: opaque fills, a solid control border for the rim, no sheen or blur, a stronger focus ring. */
 html.glass.hi-contrast[data-theme] { --glass-rim: linear-gradient(var(--control-border), var(--control-border)); --glass-sheen: none; --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); }
 html.glass.hi-contrast .g-surface, html.glass.hi-contrast .g-edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
-html.glass.hi-contrast .g-capsule:focus-within, html.glass.hi-contrast .g-round:focus-visible { outline: 3px solid var(--text); }
+html.glass.hi-contrast .g-capsule:focus-within, html.glass.hi-contrast .g-round:focus-visible, html.glass.hi-contrast .rail-tile[data-nav-item]:focus-visible { outline: 3px solid var(--text); }
 @media (prefers-contrast: more) {
   html.glass[data-theme] { --glass-rim: linear-gradient(var(--control-border), var(--control-border)); --glass-sheen: none; --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); }
   html.glass .g-surface, html.glass .g-edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
-  html.glass .g-capsule:focus-within, html.glass .g-round:focus-visible { outline: 3px solid var(--text); }
+  html.glass .g-capsule:focus-within, html.glass .g-round:focus-visible, html.glass .rail-tile[data-nav-item]:focus-visible { outline: 3px solid var(--text); }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { html.glass .g-surface, html.glass .g-edge { background-color: var(--surface-2); } }
 /* An unfocused window composites no blur. */
