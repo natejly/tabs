@@ -6,7 +6,8 @@ import { HttpError } from '../../util.js'
 import { ownerOrReviewPhone } from '../claude-code/ownerphone.js'
 import { getConfig, REACTIONS, setConfig, type PullsConfig } from './ghrun.js'
 import { diffOf, headOf, reviewOf, submitReview, threadAct } from './review.js'
-import { act, edit, editComment, listPrs, options, previewPr, PR_URL, reactTo, viewPr } from './pulls.js'
+import { stackAct, viewStack } from './stack.js'
+import { act, edit, prArtifacts, editComment, listPrs, options, previewPr, PR_URL, reactTo, viewPr } from './pulls.js'
 
 const Url = z.string().regex(PR_URL)
 const Method = z.enum(['merge', 'squash', 'rebase'])
@@ -36,11 +37,17 @@ export function pullRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/pulls/preview', owner(async (c) => { const d = await previewPr(ctx, Url.parse(c.req.query('url'))).catch(fail); return d ? c.json(d) : c.json({ error: 'Not a pull request' }, 404) }))
   app.get('/api/pulls/options', owner(async (c) => c.json(await options(ctx, z.string().regex(/^[\w.-]+\/[\w.-]+$/).parse(c.req.query('repo'))).catch(fail))))
   app.post('/api/pulls/action', owner(async (c) => { const b = Act.parse(await c.req.json()); return c.json({ ok: true, out: await act(ctx, b).catch(fail) }) }))
+  app.get('/api/pulls/stack', reader(async (c) => c.json({ stack: await viewStack(ctx, Url.parse(c.req.query('url'))).catch(fail) })))
+  app.post('/api/pulls/stack-action', owner(async (c) => {
+    const b = z.object({ url: Url, action: z.enum(['merge', 'rebase', 'auto-merge']), method: Method, id: Node.optional(), heads: z.array(z.object({ number: z.number().int(), sha: z.string().regex(/^[0-9a-f]{7,64}$/) })).max(50) }).parse(await c.req.json())
+    return c.json({ ok: true, ...(await stackAct(ctx, b).catch(fail)) })
+  }))
   app.post('/api/pulls/edit', owner(async (c) => { await edit(ctx, Edit.parse(await c.req.json())).catch(fail); return c.json({ ok: true }) }))
   app.post('/api/pulls/react', owner(async (c) => { const b = z.object({ id: Node, content: z.enum(REACTIONS as [string, ...string[]]), on: z.boolean() }).parse(await c.req.json()); await reactTo(ctx, b.id, b.content, b.on).catch(fail); return c.json({ ok: true }) }))
   app.post('/api/pulls/comment', owner(async (c) => { const b = z.object({ id: Node, body: z.string().min(1).max(60_000) }).parse(await c.req.json()); await editComment(ctx, b.id, b.body).catch(fail); return c.json({ ok: true }) }))
   app.get('/api/pulls/diff', reader(async (c) => c.json({ files: await diffOf(ctx, Url.parse(c.req.query('url')), z.string().regex(/^[0-9a-f]{7,64}$/).optional().parse(c.req.query('commit'))).catch(fail) })))
   app.get('/api/pulls/review', reader(async (c) => c.json(await reviewOf(ctx, Url.parse(c.req.query('url'))).catch(fail))))
+  app.get('/api/pulls/artifacts', reader(async (c) => c.json(await prArtifacts(ctx, Url.parse(c.req.query('url')), z.coerce.number().int().min(1).max(999).catch(1).parse(c.req.query('page')), z.string().regex(/^[0-9a-f]{7,64}$/).optional().catch(undefined).parse(c.req.query('commit')), z.coerce.number().int().min(1).optional().catch(undefined).parse(c.req.query('html'))).catch(fail))))
   app.get('/api/pulls/head', owner(async (c) => c.json({ sha: await headOf(ctx, Url.parse(c.req.query('url'))).catch(fail) })))
   app.post('/api/pulls/thread', owner(async (c) => { await threadAct(ctx, ThreadBody.parse(await c.req.json())).catch(fail); return c.json({ ok: true }) }))
   app.post('/api/pulls/submit-review', owner(async (c) => {

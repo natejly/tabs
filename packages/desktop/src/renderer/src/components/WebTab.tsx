@@ -4,7 +4,7 @@ import { webMeaning } from '../../../shared/appChords'
 import { createElement, useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react'
 import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@boathouse/protocol'
 import { LOCK_HINT_MS, hintOn, lockHintStep } from '../lib/lockHint'
-import { errCode, failHost } from '../../../shared/pageDialogs'
+import { errCode, failHost, isCertCode, typedUnsafe } from '../../../shared/pageDialogs'
 import { wantsText } from '../../../shared/sitePermLabels'
 import { api, errText } from '../api'
 import { useApp } from '../context'
@@ -146,7 +146,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [recording, setRecording] = useState(false) // this tab is being recorded to a video file (lib/tabRecorder.ts)
   const [capture, setCapture] = useState(false) // the page was allowed camera, microphone or screen: the chip shows a recording dot until it navigates away
   const crashes = useRef<number[]>([])
-  const [failMore, setFailMore] = useState<{ code: string; host: string } | null>(null) // the Chrome-style ERR_ line under the plain reason
+  const [failMore, setFailMore] = useState<{ code: string; host: string; url: string } | null>(null) // the Chrome-style ERR_ line under the plain reason
   const [finding, setFinding] = useState<{ q: string; at: number; n: number } | null>(null)
   const findBar = useRef<HTMLDivElement>(null)
   const [findLeft, setFindLeft] = useState(false) // the bar dodged to the left because it covered the current match
@@ -340,7 +340,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       ['unresponsive', () => setFail(STUCK)], ['responsive', () => setFail((f) => (f === STUCK ? '' : f))],
       ['enter-html-full-screen', () => setLh('enter-fs')], ['leave-html-full-screen', () => setLh('leave-fs')],
       ['page-title-updated', (e) => { const t = (e as Event & { title: string }).title; setPageTitle(t); setTitleRef.current(t || webLabel(el.getURL())) }],
-      ['did-fail-load', (e) => { const f = e as Event & { errorCode: number; errorDescription: string; isMainFrame: boolean; validatedURL: string }; if (f.isMainFrame && f.errorCode !== -3) { setFail(failReason(f.errorDescription)); setFailMore({ code: errCode(f.errorDescription), host: failHost(f.validatedURL) }) } }],
+      ['did-fail-load', (e) => { const f = e as Event & { errorCode: number; errorDescription: string; isMainFrame: boolean; validatedURL: string }; if (f.isMainFrame && f.errorCode !== -3) { setFail(failReason(f.errorDescription)); setFailMore({ code: errCode(f.errorDescription), host: failHost(f.validatedURL), url: f.validatedURL }) } }],
       ['found-in-page', (e) => { const r = (e as Event & { result: { activeMatchOrdinal: number; matches: number; selectionArea?: Box } }).result; setFinding((f) => (f ? { ...f, at: r.activeMatchOrdinal, n: r.matches } : f))
         const bar = findBar.current?.getBoundingClientRect(), page = el.getBoundingClientRect(), m = r.selectionArea
         if (bar && m && m.width > 0 && coversMatch(bar, { x: m.x + page.left, y: m.y + page.top, width: m.width, height: m.height })) setFindLeft((l) => !l) }],
@@ -376,6 +376,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => window.desktop.web?.onPopupBlocked((e) => {
     if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setPopupBlocked(e.count > 0 ? { site: e.site, count: e.count } : null)
   }), [])
+  const unsafeKeys = useRef('') // the keys typed on the certificate warning: Chrome's hidden thisisunsafe
+  const proceedUnsafe = () => { const g = ready.current && wv.current ? wv.current.getWebContentsId() : null; const u = failMore?.url; unsafeKeys.current = ''; if (g !== null && u) void window.desktop.web?.certProceed(g, u).then((ok) => { if (ok) go(u) }) }
   const answerPopup = (answer: boolean | null) => { const g = ready.current && wv.current ? wv.current.getWebContentsId() : null; setPopupBlocked(null); if (g !== null) void window.desktop.web?.popupAnswer(g, answer) }
   useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name}` : `Could not save ${e.name}`) }), [focused, toast])
   // The query is shared by every tab (Chrome's find pasteboard): a new bar opens with it already searched.
@@ -671,7 +673,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         {source !== null && <pre className="viewer-source web-source" aria-label="Source" tabIndex={0}>{source}</pre>}
         {picking && gid !== null && <PickOverlay guestId={gid} onPick={(e) => void picked(e)} onAnnotate={(a) => void picked(a.element, a.annotation, a.shot, a.send)} onCancel={stopPick} />}
         {pick && !driverId && wv.current && (() => { const b = wv.current!.getBoundingClientRect(); return <ContextMenu x={b.left + pick.field.x} y={b.top + pick.field.y + 4} onClose={() => closePick2()} items={pick.accounts.map((a) => ({ label: a.username ? `${a.username} \u00b7 ${a.host}` : a.host, icon: 'key' as const, onSelect: () => void fillLogin(a) }))} /> })()}
-        {fail && <div className="web-fail" role="alert"><strong>{failMore?.host ? `${failMore.host} didn't load` : 'This page did not load'}</strong><span className="hint">{fail}</span>{failMore?.code && <code className="hint">{failMore.code}</code>}<Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
+        {fail && <div className="web-fail" role="alert" tabIndex={-1} ref={(el) => { if (el && failMore && isCertCode(failMore.code)) el.focus() }} onKeyDown={(e) => { if (!failMore || !isCertCode(failMore.code)) return; const t = typedUnsafe(unsafeKeys.current, e.key); unsafeKeys.current = t.buf; if (t.hit) proceedUnsafe() }}><strong>{failMore?.host ? `${failMore.host} didn't load` : 'This page did not load'}</strong><span className="hint">{fail}</span>{failMore?.code && <code className="hint">{failMore.code}</code>}<Button size="sm" onClick={() => go(url)}>Try again</Button>{failMore && isCertCode(failMore.code) && <details className="web-fail-adv"><summary>Advanced</summary><span className="hint">{failMore.host} cannot be verified, so what you send or read there could be seen or changed by others. Proceeding trusts it until Tabs quits.</span><Button size="sm" variant="ghost" onClick={proceedUnsafe}>Proceed to {failMore.host} (unsafe)</Button></details>}</div>}
       </div>
       {sheet && sheetBot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={sheetBot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} unmove={() => { const g = guestId(); if (g !== null) void window.desktop.botweb?.takeBackTab(g) }} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); emit('focus-composer', { at: Date.now() }) }} />}
     </div>

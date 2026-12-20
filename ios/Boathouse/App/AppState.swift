@@ -14,6 +14,7 @@ struct PendingFile: Identifiable, Equatable {
 }
 
 struct ScreenRoute: Identifiable, Equatable { var id: String }
+struct TalkRoute: Identifiable, Equatable { var id: String }
 
 @MainActor
 @Observable
@@ -43,6 +44,8 @@ final class AppState {
     /// Agent-made Home Screen widgets, mirrored from the server (empty while that plugin is off).
     var homeWidgets: [HomeWidget] = []
     var dailyBudget: Double?
+    /// Claude and Codex plan limits for the usage widget (`GET /api/usage/limits`).
+    var planUsage: [PlanUsage] = []
     var approvalBadge: Int { ApprovalBadge.count(pending: pendingList) }
     var approvalBotIds: Set<String> { ApprovalBadge.botIds(pendingList) }
     /// Latest `canvas` push (a file, doc or canvas got a new version); open viewers watch it.
@@ -91,7 +94,7 @@ final class AppState {
     /// Per chat, bumped the moment the owner sends (before any upload or network), so the chat jumps to the bottom at once.
     var sends: [String: Int] = [:]
     var toast: String?
-    var locked = false
+    var locked = false { didSet { if oldValue && !locked { openPendingTalk() } } }
     var path: [NavDestination] = []
     /// iPad regular width: sidebar + detail. The detail stack's root is the empty state, so path.first is the open chat.
     var split = false
@@ -111,6 +114,12 @@ final class AppState {
     var screen: ScreenRoute?
     /// The coding-terminal panel (Claude Code sessions on the Mac) for this Bot.
     var terminals: ScreenRoute?
+    /// Hands-free talk with this Bot. A Siri Shortcut, the Action button, Control Center or `boathouse://talk` sets it.
+    var talk: TalkRoute?
+    /// The call shrunk to its top pill; the full call screen is the default.
+    var talkMinimized = false
+    @ObservationIgnored private var pendingTalk = false
+    @ObservationIgnored private var pendingTalkAgent: String?
     /// Open the screen already holding control (the handoff card's Take control).
     var takeScreen = false
     /// Set by a deep link; the chat scrolls to this entry once it is on screen.
@@ -190,6 +199,12 @@ final class AppState {
             locked = lockEnabled
             api = BoathouseAPI(baseURL: c.url, token: c.token)
         }
+        NotificationCenter.default.addObserver(forName: .boathouseTalk, object: nil, queue: .main) { [weak self] note in
+            let id = note.userInfo?["agentId"] as? String
+            MainActor.assumeIsolated { TalkIntent.pending = false }
+            Task { @MainActor in self?.beginTalk(agentId: id) }
+        }
+        if TalkIntent.pending { TalkIntent.pending = false; pendingTalk = true }  // cold launch from the Action button
         watchOutbox()
     }
 
@@ -298,7 +313,7 @@ final class AppState {
             async let loaded: Void = refresh()
             _ = await (checked, loaded)
             recomputeBanner()
-            if !unauthorized { await refreshTokenIfDue(); await replayOutbox(); await syncMeshIfDue() }
+            if !unauthorized { await refreshTokenIfDue(); await replayOutbox(); await syncMeshIfDue(); openPendingTalk() }
         }
         startHealthLoop()
     }
@@ -743,6 +758,7 @@ final class AppState {
         case .screen(let id):
             open(agentId: id)
             screen = ScreenRoute(id: id)
+        case .talk(let id): beginTalk(agentId: id)
         case .newBot: showNewBot = true
         case .widgetPress(let id, let el, let idx): Task { await pressHomeWidget(id: id, element: el, index: idx) }
         case .mainChat:
@@ -765,6 +781,25 @@ final class AppState {
         unreadAgents.remove(agentId)
         path = [.chat(agentId)]
     }
+
+    /// Siri, the Action button and `boathouse://talk` land here. Waits for the Face ID unlock and for the Bot list; never opens the mic while locked.
+    func beginTalk(agentId: String? = nil) {
+        if let agentId { pendingTalkAgent = agentId }
+        guard !locked else { pendingTalk = true; return }
+        guard let id = pendingTalkAgent ?? agentId ?? agents.callTarget?.id else { pendingTalk = true; return }
+        pendingTalk = false; pendingTalkAgent = nil
+        open(agentId: id)
+        talkMinimized = false
+        talk = TalkRoute(id: id)
+    }
+
+    func openPendingTalk() {
+        guard pendingTalk else { return }
+        beginTalk()
+    }
+
+    /// A stale request must not fire on a later open.
+    func dropPendingTalk() { pendingTalk = false; pendingTalkAgent = nil }
 
     // MARK: data
 

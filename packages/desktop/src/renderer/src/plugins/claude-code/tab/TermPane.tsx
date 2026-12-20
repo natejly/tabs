@@ -40,18 +40,18 @@ export function TermPane({ label, sessionId, cwd, load, open, onData, onResize, 
     const c = termCmdKey(e, mac)
     return !!c && !!cmdRef.current?.(c)
   }, [mac])
+  const openUrl = useCallback((href: string, system: boolean) => {
+    const d = { href, beside: false, handled: false, alt: system }
+    emit('open-link', d) // the app's own browser, the way a link in chat opens (the modifier flips Settings > Browser > Open links in)
+    if (!d.handled) void window.desktop.openExternal(href).catch(() => {})
+  }, [])
   const link = useCallback((hit: TermHit, system: boolean) => {
-    if (hit.kind === 'url') {
-      const d = { href: hit.text, beside: false, handled: false, alt: system }
-      emit('open-link', d) // the app's own browser, the way a link in chat opens (the modifier flips Settings > Browser > Open links in)
-      if (!d.handled) void window.desktop.openExternal(hit.text).catch(() => {})
-      return
-    }
+    if (hit.kind === 'url') return openUrl(hit.text, system)
     const home = /^(?:\/Users|\/home)\/[^/]+/.exec(cwd ?? '')?.[0]
     const abs = absPath(hit.path!, cwd, home)
     if (!abs) return toast('That path is relative and this terminal has no folder.')
     void openIn(abs, hit.line ? { line: hit.line, column: hit.col } : undefined).then((r) => { if (!r) toast(`Could not open ${abs} (it may not exist).`) })
-  }, [cwd, toast])
+  }, [cwd, toast, openUrl])
   const sel = () => h.current?.selection() ?? null
   const items = (): MenuEntry[] => {
     const s = sel()
@@ -66,7 +66,7 @@ export function TermPane({ label, sessionId, cwd, load, open, onData, onResize, 
   }
   return (
     <div className="tp" role="group" aria-label={`Terminal ${label}`} data-testid="term-pane" onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) }}>
-      <TermView load={load} open={open} onData={onData} onResize={onResize} surface fontSize={settings.terminalFontSize} screenReader={settings.terminalScreenReader} onReady={(x) => { h.current = x }} onLink={link} onKey={key} onQuote={sessionId ? quoteTerm(sessionId) : undefined} />
+      <TermView load={load} open={open} onData={onData} onResize={onResize} surface fontSize={settings.terminalFontSize} screenReader={settings.terminalScreenReader} onReady={(x) => { h.current = x }} onLink={link} onOpenPage={(u) => openUrl(u, false)} onKey={key} onQuote={sessionId ? quoteTerm(sessionId) : undefined} />
       {find && (
         <div className="tp-find" role="search" data-testid="term-find">
           <input ref={input} value={find.q} placeholder="Find in terminal" aria-label="Find in terminal"

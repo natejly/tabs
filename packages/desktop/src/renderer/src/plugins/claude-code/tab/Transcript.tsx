@@ -8,7 +8,8 @@ import { capped, isEngineNote, visible } from './clean'
 import { agentCount, buildRows, foregroundWait, needsYou, reportedModels, type Row } from './model'
 import { buildTimeline, withoutWork, zenItems, type Item, type Work } from './timeline'
 import { DiffOpen, type DiffNav } from './diffNav'
-import { openSubagentTab } from './subagentRef'
+import { openSubagentTab } from './subagentTab'
+import { appBase, openAppTab } from './appTab'
 import { AgentCard, AgentGroup, ApprovalRow, ChangesCard, relPath, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
 import { freshSeqs } from './fresh'
 import { RowSession } from './ToolThumbs'
@@ -24,6 +25,7 @@ import { MediaRow } from './MediaRow'
 import { McpAppCard } from '../../mcp/McpAppCard'
 import { PlainMarkdown } from './PlainMarkdown'
 import { PlanCard } from './PlanCard'
+import { WorkflowBlock } from './WorkflowBlock'
 import { codeApi } from '../api'
 import { tabApi } from './api'
 import { RewindDialog } from './RewindDialog'
@@ -31,7 +33,7 @@ import { openSession } from './Handoff'
 import { limitUntil } from '../status'
 import { on } from '../../../lib/bus'
 import { TurnRail } from './TurnRail'
-import { activeMark, turnMarks } from './turnMarks'
+import { activeMark, turnMarks } from './turnRail'
 import { keepScroll, keptScroll } from './viewKeep'
 import { CodingFind } from './CodingFind'
 import { FindTarget } from './FindTarget'
@@ -130,7 +132,8 @@ export function Rows(p: RowsProps) {
             {b.limit && sessionId && limitUntil(session) && p.items.findLast((i) => i.kind === 'row' && i.row.kind === 'divider' && i.row.limit)?.seq === b.seq && <Button variant="ghost" size="sm" className="ct-divider-act" data-testid="ct-divider-resume" onClick={() => { void codeApi.resumeNow(sessionId) }}>Resume now</Button>}</div>
           : b.kind === 'task' ? (b.detail ? <details key={b.seq} className="ct-line task" data-seq={b.seq}><summary>{visible(b.text)}</summary><pre className="ct-task-detail">{visible(capped(b.detail, 4000))}</pre></details> : <p key={b.seq} className="ct-line task" data-seq={b.seq}>{visible(b.text)}</p>)
           : b.kind === 'media' ? (sessionId ? <MediaRow key={b.seq} sessionId={sessionId} items={b.items} caption={b.caption} /> : null)
-          : b.kind === 'mcpapp' ? (sessionId ? <McpAppCard key={b.seq} data={{ ref: b.ref, title: b.title, base: `/api/claude-code/sessions/${encodeURIComponent(sessionId)}/mcp-app` }} state="done" createdAt={0} act={async () => false} /> : null)
+          : b.kind === 'mcpapp' ? (sessionId ? <div key={b.seq} className="ct-mcpapp" data-seq={b.seq}><McpAppCard data={{ ref: b.ref, title: b.title, base: appBase(sessionId) }} state="done" createdAt={0} act={async () => false} /><Button variant="ghost" size="sm" data-testid="ct-mcpapp-open" onClick={() => openAppTab(session, b.ref, b.title)}>Open in panel</Button></div> : null)
+          : b.kind === 'workflow' ? <WorkflowBlock key={b.seq} row={b} session={session} sessionId={sessionId} />
           : b.kind === 'note' ? <p key={b.seq} className={`ct-line ${b.kind}`} data-seq={b.seq}>{visible(b.text)}</p>
           : null
       }
