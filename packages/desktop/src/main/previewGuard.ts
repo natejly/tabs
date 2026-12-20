@@ -1,4 +1,5 @@
 // Pure half of the Preview webview guard (main/preview.ts wires it to Electron): tests load this directly.
+import { hostPortKey, urlPort } from '@boathouse/protocol'
 import { isPreviewNav, isPreviewOrigin } from '../shared/previewUrl'
 
 /** Each Bot gets its own in-memory partition (no `persist:`), so no cookies from the app and none shared between Bots. Anything else the renderer asks for falls back to one shared partition. */
@@ -40,8 +41,7 @@ export const isAppLoopbackPort = (url: string, appUrls: string[]): boolean => {
   try {
     const u = new URL(url)
     if (!(u.hostname === 'localhost' || u.hostname.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(u.hostname) || u.hostname === '0.0.0.0' || u.hostname === '[::1]')) return false
-    const port = (x: URL) => x.port || (x.protocol === 'https:' ? '443' : '80')
-    return appUrls.some((a) => port(new URL(a)) === port(u))
+    return appUrls.some((a) => urlPort(new URL(a)) === urlPort(u))
   } catch { return false }
 }
 
@@ -50,7 +50,7 @@ export const appOrigins = (server: string): string[] => [server, ...(process.env
 
 /** Any loopback spelling of the Boathouse server's own port: previews opened by a Bot never reach it, whatever the host is called (isAppRequest compares exact origins only). */
 export const isAppPort = (url: string, appUrls: string[]): boolean => {
-  try { const p = new URL(url).port || '80'; return appUrls.some((a) => (new URL(a).port || '80') === p) } catch { return false }
+  try { const p = urlPort(new URL(url)); return appUrls.some((a) => urlPort(new URL(a)) === p) } catch { return false }
 }
 
 /**
@@ -122,9 +122,9 @@ export class AgentPreviews {
     let u: URL
     try { u = new URL(url) } catch { return false }
     if (u.protocol === 'about:' || u.protocol === 'data:' || u.protocol === 'blob:') return true
-    if (u.protocol !== 'http:' && u.protocol !== 'ws:') return false
+    if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'ws:' && u.protocol !== 'wss:') return false // key = host:port, so https and wss ride the same host:port grant as http and ws
     if (u.username || u.password) return false
-    const key = u.host
+    const key = hostPortKey(u)
     return this.granted(agentId, key) || [...(this.tabs.get(agentId)?.values() ?? [])].includes(key)
   }
 }
@@ -133,3 +133,5 @@ export const agentPreviews = new AgentPreviews()
 export const armIfAgent = (partition: string): string | undefined => { const bot = agentOfPartition(partition); if (bot) agentPreviews.arm(bot); return bot }
 /** Why a request was cancelled, as the console's failed-loads list says it. */
 export const PREVIEW_BLOCKED = 'blocked: a preview opened by a Bot only reaches the localhost ports the owner approved'
+/** The same line naming the blocked host:port, so the Bot can tell which service its page called and ask for it with preview_open (a loopback address only: anything else is not a preview port to offer). */
+export const previewBlockedText = (url: string): string => { try { const u = new URL(url); return isPreviewOrigin(u.href) ? `${PREVIEW_BLOCKED}; ${u.host} is not approved, call preview_open for it if it is a dev server you need` : PREVIEW_BLOCKED } catch { return PREVIEW_BLOCKED } }

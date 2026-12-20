@@ -2,6 +2,7 @@ import type { KeyRule } from '@boathouse/protocol'
 import { DEFAULT_CHORDS, EXTRA_CHORDS, chordOf, effective, whenOk } from '../../../shared/keybindings'
 import { isTypingTarget } from './keynav'
 import { emit } from './bus'
+import { undoLast } from './undoStack'
 
 const SYNTH = '__keyRule'
 const CODE: Record<string, string> = { '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash' }
@@ -44,7 +45,13 @@ function sendNext(mac: boolean) {
   emit('send-next')
   setTimeout(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', altKey: true, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true })), 0)
 }
-const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac) })
+/** Replay Opt+Up / Opt+Down on the focused element: KeyNav steps the open thread's messages (so a rebound key gets the same typing checks as the default). */
+function turn(dir: 'ArrowUp' | 'ArrowDown') {
+  const ev = new KeyboardEvent('keydown', { key: dir, code: dir, altKey: true, bubbles: true, cancelable: true })
+  ;(ev as unknown as Record<string, unknown>)[SYNTH] = true // keyRules ignores it: no loop
+  ;(document.activeElement ?? document.body).dispatchEvent(ev)
+}
+const actions = (mac: boolean): Record<string, () => boolean | void> => ({ areanext: () => cycleArea(1), areaprev: () => cycleArea(-1), contextmenu: openMenu, rename: renameFocused, sendnext: () => sendNext(mac), undo: () => undoLast(), recentnext: () => emit('recent-switch', 1), recentprev: () => emit('recent-switch', -1), turnprev: () => turn('ArrowUp'), turnnext: () => turn('ArrowDown') })
 
 /** Capture-phase listener for the owner's keybinding rules (Settings > Keybindings): a rebound key replays as the command's default chord, the default of a rebound or unbound command goes quiet, and the extra keys (F6, Shift+F10) run here. Returns the remover. */
 export function installKeyRules(rules: () => readonly KeyRule[], mac: boolean): () => void {

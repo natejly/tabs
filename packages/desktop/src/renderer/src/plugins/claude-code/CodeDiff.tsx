@@ -1,6 +1,6 @@
-import type { CodeDiffFile } from '@boathouse/protocol'
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { errText } from '../../api'
+import type { CodeDiffFile, CodeSession } from '@boathouse/protocol'
+import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { api, errText } from '../../api'
 import { Icon } from '../../components/icons'
 import { loadHighlight } from '../../components/Markdown'
 import { langOf } from '../../lib/fileReview'
@@ -13,6 +13,9 @@ import { showToast } from '../../lib/toast'
 import { usePoll } from '../coding/hooks'
 import { FindBar } from '../docs/FindBar'
 import { CommitSheet } from './tab/CommitSheet'
+import { MediaPreview, mediaKind } from './tab/FileViews'
+import { openFileTab } from './tab/fileTab'
+import { takeDiffNav } from './tab/diffNav'
 import { ReviewSelection } from './tab/ReviewSelection'
 import { codeApi, type UndoPlan } from './api'
 import './diff.css'
@@ -21,10 +24,15 @@ import { buildTree, diffSummary, firstChangedLine, isTestFile, matchLines, parse
 type Parsed = ReturnType<typeof parsePatch>
 type Layout = 'stacked' | 'split'
 
+/** A pull request review hangs its threads and pending comments under diff lines, and lets a line be picked for a new comment (plugins/pulls). Absent for a session's own diff. */
+export interface LineExtra { render(path: string, l: DiffLine): ReactNode; pick?(path: string, l: DiffLine): void }
+const ExtraCtx = createContext<LineExtra | null>(null)
+
 /** A remembered viewer choice. localStorage can throw (private window, blocked data), so it is only ever a convenience. */
 function usePref<T extends string>(key: string, def: T, ok: readonly T[]): [T, (v: T) => void] {
-  const [v, setV] = useState<T>(() => { try { const s = localStorage.getItem(key); return ok.includes(s as T) ? (s as T) : def } catch { return def } })
-  return [v, (n) => { setV(n); try { localStorage.setItem(key, n) } catch { /* not remembered */ } }]
+  // The remembered choice wins; with none, the Settings default (which can arrive after the first paint).
+  const [v, setV] = useState<T | null>(() => { try { const s = localStorage.getItem(key); return ok.includes(s as T) ? (s as T) : null } catch { return null } })
+  return [v ?? def, (n) => { setV(n); try { localStorage.setItem(key, n) } catch { /* not remembered */ } }]
 }
 
 /** The grammar chunk loads on first use; lines are plain until then. */
@@ -47,14 +55,15 @@ function Body({ f, p, layout, hl, hits, cur }: { f: CodeDiffFile; p: Parsed; lay
   // A new or deleted file has one side only: split would leave half of it blank, so it reads as the plain patch.
   const oneSide = f.status === 'A' || f.status === '?' || f.status === 'D'
   const rows = useMemo(() => (layout === 'split' && !oneSide ? toSplit(p.lines) : []), [layout, oneSide, p.lines])
+  const ex = useContext(ExtraCtx)
   if (layout === 'stacked' || oneSide) {
-    return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <div key={i} data-l={i} data-no={l.no} data-k={l.kind} className={`cd-line ${l.kind}${hits.has(i) ? ' hit' : ''}${cur === i ? ' cur' : ''}`}><span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>)}{(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}</pre>
+    return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <Fragment key={i}><div data-l={i} data-no={l.no} data-k={l.kind} className={`cd-line ${l.kind}${hits.has(i) ? ' hit' : ''}${cur === i ? ' cur' : ''}`}>{ex?.pick && l.no !== undefined && l.kind !== 'hunk' && l.kind !== 'meta' && <Button size="sm" variant="ghost" className="cd-add" icon="plus" aria-label={`Comment on line ${l.no}`} onClick={() => ex.pick!(f.path, l)} />}<span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>{ex?.render(f.path, l)}</Fragment>)}{(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}</pre>
   }
   const cell = (l: DiffLine | undefined) => <div className={`cd-cell ${l?.kind ?? 'empty'}`} data-no={l?.no} data-k={l?.kind}><span className="cd-no" aria-hidden="true">{l?.no ?? ''}</span><span className="cd-code">{l ? code(l) : ''}</span></div>
   return (
     <div className="cd-patch cd-split" tabIndex={0}>
       <div className="cd-split-in">
-        {rows.map((r, i) => r.span ? <div key={i} className={`cd-line ${r.span.kind}`}>{r.span.text}</div> : <div key={i} className="cd-srow">{cell(r.left)}{cell(r.right)}</div>)}
+        {rows.map((r, i) => r.span ? <div key={i} className={`cd-line ${r.span.kind}`}>{r.span.text}</div> : <Fragment key={i}><div className="cd-srow">{cell(r.left)}{cell(r.right)}</div>{ex && (r.right ?? r.left) && ex.render(f.path, (r.right ?? r.left)!)}</Fragment>)}
         {(p.cut || f.cut) && <div className="cd-line meta">… more lines not shown (partial patch)</div>}
       </div>
     </div>
@@ -64,8 +73,9 @@ function Body({ f, p, layout, hl, hits, cur }: { f: CodeDiffFile; p: Parsed; lay
 /** The session's working folder, so a file row can open the real file in the owner's editor (empty until read, or when the desktop bridge is missing). */
 const CwdCtx = createContext('')
 
-function FileDiff({ f, p, open, onToggle, layout, hl, viewed, onViewed, hits, cur }: { f: CodeDiffFile; p: Parsed; open: boolean; onToggle: () => void; layout: Layout; hl: typeof import('../../lib/highlight') | null; viewed: boolean; onViewed: (v: boolean) => void; hits: Set<number>; cur: number }) {
+function FileDiff({ f, p, open, onToggle, layout, hl, viewed, onViewed, hits, cur, sid, session, onFull }: { sid: string; session?: SessionRef; onFull?: () => Promise<void>; f: CodeDiffFile; p: Parsed; open: boolean; onToggle: () => void; layout: Layout; hl: typeof import('../../lib/highlight') | null; viewed: boolean; onViewed: (v: boolean) => void; hits: Set<number>; cur: number }) {
   const [copied, setCopied] = useState(false)
+  const [fullBusy, setFullBusy] = useState(false)
   const cwd = useContext(CwdCtx)
   const [lim, setLim] = useState(BODY_LINES) // Expand all on a big diff must not draw every line of every file at once
   useEffect(() => { if (cur >= lim) setLim(cur + BODY_LINES) }, [cur]) // eslint-disable-line react-hooks/exhaustive-deps -- a Find hit past the window opens it
@@ -78,11 +88,13 @@ function FileDiff({ f, p, open, onToggle, layout, hl, viewed, onViewed, hits, cu
         <Icon name="chevron" size={12} /><span className="truncate cd-path" title={f.path}>{f.path}</span><span className={`cd-status ${f.status}`}>{statusWord(f.status)}</span>{!f.binary && !f.error && <span className="cd-count"><span className="cd-a">+{p.add}</span><span className="cd-d">−{p.del}</span></span>}{f.cut && <span className="cd-status">partial</span>}
       </Button>
       <Button size="sm" variant="ghost" icon={copied ? 'check' : 'copy'} aria-label={`Copy path ${f.path}`} tip="Copy path" onClick={() => void navigator.clipboard?.writeText(f.path).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})} />
+      {session && f.status !== 'D' && <Button size="sm" variant="ghost" icon="file" aria-label={`Open file ${f.path}`} tip="Open file" onClick={() => openFileTab(session, f.path, false)} />}
+      {f.cut && onFull && <Button size="sm" variant="ghost" loading={fullBusy} onClick={() => { setFullBusy(true); void onFull().finally(() => setFullBusy(false)) }}>Load full patch</Button>}
       {cwd && f.status !== 'D' && <Button size="sm" variant="ghost" icon="code" aria-label={`Open ${f.path} in editor`} tip="Open in editor" onClick={() => void openIn(`${cwd.replace(/\/$/, '')}/${f.path}`, firstChangedLine(p.lines))} />}
       <Checkbox label="Viewed" checked={viewed} onChange={onViewed} />
       </div>
       {open && (f.error ? <p className="error-text">{f.error}</p>
-        : f.binary ? <p className="hint pad">Binary file.</p>
+        : f.binary ? (mediaKind(f.path) === 'image' && f.status !== 'D' ? <div className="cd-img"><MediaPreview sessionId={sid} path={f.path} size={0} /></div> : <p className="hint pad">Binary file.</p>)
         : p.lines.length === 0 ? <p className="hint pad">No textual changes.</p>
         : <><Body f={f} p={pv} layout={layout} hl={hl} hits={hits} cur={cur} />{more > 0 && <Button size="sm" variant="ghost" onClick={() => setLim((n) => n + BODY_LINES)}>Show {Math.min(more, BODY_LINES)} more lines ({more.toLocaleString('en-US')} left)</Button>}</>)}
     </section>
@@ -90,8 +102,10 @@ function FileDiff({ f, p, open, onToggle, layout, hl, viewed, onViewed, hits, cu
 }
 
 type Mode = 'branch' | 'worktree' | 'turn' | 'commits'
-type HT = { hideTests: boolean; setHideTests: (v: boolean) => void }
+type HT = { hideTests: boolean; setHideTests: (v: boolean) => void; layoutDef: Layout; session?: SessionRef; goto?: Goto }
 type Loaded = { base: string; files: CodeDiffFile[] }
+type SessionRef = Pick<CodeSession, 'id' | 'agentId' | 'title'>
+type Goto = { path: string; n: number }
 
 function TreeRows({ nodes, depth, stats, shut, toggleDir, pick, active }: { nodes: TreeNode[]; depth: number; stats: Map<string, { f: CodeDiffFile; p: Parsed }>; shut: Set<string>; toggleDir: (p: string) => void; pick: (p: string) => void; active: string | null }) {
   return (
@@ -122,15 +136,17 @@ function TreeRows({ nodes, depth, stats, shut, toggleDir, pick, active }: { node
 type Viewed = Record<string, string>
 const dirsOf = (nodes: TreeNode[]): string[] => nodes.flatMap((n) => (n.dir ? [n.path, ...dirsOf(n.children)] : []))
 
-function Files({ sid, data, empty, hideTests, setHideTests }: { sid: string; data: Loaded; empty?: string; hideTests: boolean; setHideTests: (v: boolean) => void }) {
-  const [layout, setLayout] = usePref<Layout>('boathouse.diff.layout', 'stacked', ['stacked', 'split'])
+function Files({ sid, data, empty, hideTests, setHideTests, layoutDef, session, goto, loadFile, noSelect }: { noSelect?: boolean; sid: string; data: Loaded; empty?: string; hideTests: boolean; setHideTests: (v: boolean) => void; layoutDef: Layout; session?: SessionRef; goto?: Goto; loadFile?: (path: string) => Promise<CodeDiffFile | undefined> }) {
+  const [layout, setLayout] = usePref<Layout>('boathouse.diff.layout', layoutDef, ['stacked', 'split'])
+  const [full, setFull] = useState<Record<string, CodeDiffFile>>({}) // files whose cut patch was read in full
+  useEffect(() => setFull({}), [data])
   const [treeOn, setTreeOn] = usePref<'on' | 'off'>('boathouse.diff.tree', 'on', ['on', 'off'])
   const [treeW, setTreeW] = useState<number>(() => { try { return Math.max(140, Math.min(480, Number(localStorage.getItem('boathouse.diff.treeW')) || 200)) } catch { return 200 } })
   const hl = useHl()
-  const files = useMemo(() => (hideTests ? data.files.filter((f) => !isTestFile(f.path)) : data.files), [data.files, hideTests])
-  const hidden = data.files.length - files.length
+  const files = useMemo(() => { const all = data.files.map((f) => full[f.path] ?? f); return hideTests ? all.filter((f) => !isTestFile(f.path)) : all }, [data.files, hideTests, full])
+  const hidden = data.files.length - files.length // eslint-disable-line react-hooks/exhaustive-deps -- full only swaps patches
   const n = files.length
-  const parsed = useMemo(() => files.map((f) => parsePatch(f.patch)), [files])
+  const parsed = useMemo(() => files.map((f) => parsePatch(f.patch, full[f.path] ? 200_000 : undefined)), [files]) // eslint-disable-line react-hooks/exhaustive-deps
   const stats = useMemo(() => new Map(files.map((f, i) => [f.path, { f, p: parsed[i]! }])), [files, parsed])
   const tree = useMemo(() => buildTree(files.map((f) => f.path)), [files])
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(n > 3 ? files.slice(1).map((f) => f.path) : []))
@@ -176,6 +192,8 @@ function Files({ sid, data, empty, hideTests, setHideTests }: { sid: string; dat
     setCollapsed((c) => { const s = new Set(c); s.delete(path); return s })
     requestAnimationFrame(() => body.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
   }
+  const seenGoto = useRef(0)
+  useEffect(() => { if (goto && goto.n !== seenGoto.current && files.some((f) => f.path === goto.path)) { seenGoto.current = goto.n; pick(goto.path) } }, [goto, files]) // eslint-disable-line react-hooks/exhaustive-deps -- a link into a file: scroll to it once the list has it
   const dragTree = (e: React.PointerEvent) => {
     const x0 = e.clientX, w0 = treeW
     const at = (x: number) => Math.max(140, Math.min(480, w0 + x - x0))
@@ -197,7 +215,7 @@ function Files({ sid, data, empty, hideTests, setHideTests }: { sid: string; dat
       </div>
       {find !== null && <FindBar q={find} onQ={(v) => { setFind(v); setFi(0) }} count={matches.length} idx={Math.min(fi, Math.max(0, matches.length - 1))} onStep={(d) => setFi((i) => (matches.length ? (i + d + matches.length) % matches.length : 0))} onClose={() => setFind(null)} input={findIn} />}
       {hidden > 0 && <p className="hint cd-hidden">{n === 0 ? `Only test files changed: ${hidden} hidden.` : `${hidden} test ${hidden === 1 ? 'file' : 'files'} hidden.`} <Button size="sm" variant="ghost" onClick={() => setHideTests(false)}>Show</Button></p>}
-      <ReviewSelection root={body} sid={sid} mode="diff" />
+      {!noSelect && <ReviewSelection root={body} sid={sid} mode="diff" />}
       <div className="cd-main" ref={body}>
         {treeOn === 'on' && shown !== 'split' && n > 0 && (
           <nav className="cd-tree" aria-label="Changed files">
@@ -206,20 +224,25 @@ function Files({ sid, data, empty, hideTests, setHideTests }: { sid: string; dat
             <div className="cd-grip" role="separator" aria-orientation="vertical" aria-label="Resize file tree" onPointerDown={dragTree} />
           </nav>
         )}
-        <div className="cd-files" ref={filesEl}>{files.map((f, i) => <FileDiff key={f.path} f={f} p={parsed[i]!} open={!collapsed.has(f.path)} onToggle={() => setCollapsed((c) => flip(c, f.path))} layout={shown} hl={hl} viewed={viewed[f.path] === patchHash(f.patch)} onViewed={(v) => setViewed(f.path, f.patch, v)} hits={hitsOf(f.path)} cur={cur?.path === f.path ? cur.l : -1} />)}</div>
+        <div className="cd-files" ref={filesEl}>{files.map((f, i) => <FileDiff key={f.path} f={f} p={parsed[i]!} open={!collapsed.has(f.path)} onToggle={() => setCollapsed((c) => flip(c, f.path))} layout={shown} hl={hl} viewed={viewed[f.path] === patchHash(f.patch)} onViewed={(v) => setViewed(f.path, f.patch, v)} sid={sid} session={session} onFull={loadFile ? async () => { const g = await loadFile(f.path); if (g) setFull((m) => ({ ...m, [f.path]: g })) } : undefined} hits={hitsOf(f.path)} cur={cur?.path === f.path ? cur.l : -1} />)}</div>
       </div>
     </div>
   )
 }
 
+/** A pull request's files in the same viewer (tree, find, split, viewed marks), with its review threads under the lines (plugins/pulls). `id` keys the viewed marks; give a new `key` when `files` changes. */
+export function PrDiffFiles({ id, base, files, hideTests, setHideTests, extra }: { id: string; base: string; files: CodeDiffFile[]; hideTests: boolean; setHideTests: (v: boolean) => void; extra: LineExtra }) {
+  return <ExtraCtx.Provider value={extra}><Files sid={id} data={{ base, files }} hideTests={hideTests} setHideTests={setHideTests} layoutDef="stacked" noSelect empty="No changes." /></ExtraCtx.Provider>
+}
+
 /** One diff view: loads `load` again when `k` changes. */
-function View({ sid, load, k, live, empty, hideTests, setHideTests }: { sid: string; load: () => Promise<Loaded>; k: string; live: number; empty?: string; hideTests: boolean; setHideTests: (v: boolean) => void }) {
-  const { data, err, reload } = usePoll(load, null, k)
+function View({ sid, load, k, live, empty, hideTests, setHideTests, layoutDef, session, goto }: HT & { sid: string; load: (file?: string) => Promise<Loaded>; k: string; live: number; empty?: string }) {
+  const { data, err, reload } = usePoll(() => load(), null, k)
   const seen = useRef(live)
   useEffect(() => { if (seen.current !== live) { seen.current = live; void reload() } }, [live, reload]) // the session changed: read again in place, so scroll and open files stay
   if (err) return <Banner kind="error" onRetry={() => void reload()}>{err}</Banner>
   if (!data) return <Skeleton lines={4} />
-  return <Files sid={sid} data={data} empty={empty} hideTests={hideTests} setHideTests={setHideTests} />
+  return <Files sid={sid} data={data} empty={empty} hideTests={hideTests} setHideTests={setHideTests} layoutDef={layoutDef} session={session} goto={goto} loadFile={async (path) => (await load(path)).files[0]} />
 }
 
 const when = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -291,7 +314,7 @@ function TurnPane({ id, turn, setTurn, ht, live }: { id: string; turn: number | 
         : !cps.data ? <Skeleton lines={4} />
         : sel === null ? <p className="hint">{cps.data.none ?? 'No turns recorded yet. A turn is recorded each time the session finishes one.'}</p>
         : undone ? <Banner kind="info">Turn {sel} is undone: its changes are not in the files now. Redo puts them back.</Banner>
-        : <View sid={id} {...ht} live={live} k={`t:${id}:${sel}:${rev}`} load={() => codeApi.turnDiff(id, sel)} empty={`Turn ${sel} changed no files.`} />}
+        : <View sid={id} {...ht} live={live} k={`t:${id}:${sel}:${rev}`} load={(file) => codeApi.turnDiff(id, sel, file)} empty={`Turn ${sel} changed no files.`} />}
       {dlg && (sel !== null || dlg === 'redo') && <UndoDialog id={id} kind={dlg} turn={dlg === 'undo' ? sel! : redo?.turn ?? 0} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setTurn(null); setRev((r) => r + 1) }} />}
     </>
   )
@@ -302,20 +325,22 @@ function CommitsPane({ id, commit, setCommit, ht, live }: { id: string; commit: 
   const seen = useRef(live)
   useEffect(() => { if (seen.current !== live) { seen.current = live; void cms.reload() } }, [live, cms.reload])
   const commits = cms.data?.commits ?? []
-  const sel = commit && commits.some((c) => c.sha === commit) ? commit : commits[0]?.sha ?? null
+  const hit = commit ? commits.find((c) => c.sha.startsWith(commit))?.sha : undefined // a link may carry an abbreviated sha
+  const sel = hit ?? commit ?? commits[0]?.sha ?? null // a sha outside the branch's list (an older commit, a link) is read as it is
+  const options = commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 7)} ${c.subject}`.slice(0, 80) }))
   return (
     <>
-      {sel !== null && <div className="cd-bar"><Pick label="Commit" value={sel} options={commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 7)} ${c.subject}`.slice(0, 80) }))} onChange={setCommit} /></div>}
+      {sel !== null && <div className="cd-bar"><Pick label="Commit" value={sel} options={hit || !commit ? options : [{ value: commit, label: `${commit.slice(0, 7)} (not on this branch)` }, ...options]} onChange={setCommit} /></div>}
       {cms.err ? <Banner kind="error" onRetry={() => void cms.reload()}>{cms.err}</Banner>
         : !cms.data ? <Skeleton lines={4} />
         : sel === null ? <p className="hint">No commits on this branch yet.</p>
-        : <View sid={id} {...ht} live={live} k={`c:${id}:${sel}`} load={() => codeApi.commitDiff(id, sel)} empty="This commit changed no files." />}
+        : <View sid={id} {...ht} live={live} k={`c:${id}:${sel}`} load={(file) => codeApi.commitDiff(id, sel, file)} empty="This commit changed no files." />}
     </>
   )
 }
 
 /** A task's diff, read-only, in the side viewer: the whole branch against a base (default: where it started; any local or remote branch can be picked), only the uncommitted work, one turn (checkpoint to checkpoint, with Undo turn), or one commit. */
-export function CodeDiff({ id, title }: { id: string; title?: string }) {
+export function CodeDiff({ id, title, agentId }: { id: string; title?: string; agentId?: string }) {
   const { toast } = useApp()
   const [mode, setMode] = useState<Mode>('branch')
   const [sheet, setSheet] = useState(false)
@@ -323,13 +348,21 @@ export function CodeDiff({ id, title }: { id: string; title?: string }) {
   const [turn, setTurn] = useState<number | null>(null)
   const [commit, setCommit] = useState<string | null>(null)
   const [base, setBase] = useState('') // '' = the base the task started from
+  const [goto, setGoto] = useState<Goto | undefined>()
+  const [dflt, setDflt] = useState<Record<string, unknown>>({}) // Settings > coding: what the toolbar starts with
+  useEffect(() => { void api.settings().then((s) => setDflt(s.plugins?.['claude-code'] ?? {})).catch(() => {}) }, [])
+  useEffect(() => { // a sha link or an Open diff button hands a place over, possibly before this view mounted (diffNav.ts)
+    const take = () => { const nv = takeDiffNav(id); if (!nv) return; setMode(nv.mode); setTurn(nv.turn ?? null); setCommit(nv.sha ?? null); if (nv.path) setGoto({ path: nv.path, n: Date.now() }) }
+    take()
+    return on('code:open-diff', (d) => { if ((d as { sessionId?: string } | undefined)?.sessionId === id) take() })
+  }, [id])
   const [refs, setRefs] = useState<string[]>([])
-  const [wrap, setWrap] = usePref<'on' | 'off'>('boathouse.diff.wrap', 'off', ['on', 'off'])
-  const [ws, setWs] = usePref<'on' | 'off'>('boathouse.diff.ignoreWs', 'off', ['on', 'off'])
-  const [ctxN, setCtxN] = usePref<'3' | '10' | '25' | '100'>('boathouse.diff.context', '3', ['3', '10', '25', '100'])
-  const [cb, setCb] = usePref<'on' | 'off'>('boathouse.diff.colorblind', 'off', ['on', 'off'])
-  const [hideT, setHideT] = usePref<'on' | 'off'>('boathouse.diff.hideTests', 'off', ['on', 'off'])
-  const ht: HT = { hideTests: hideT === 'on', setHideTests: (v) => setHideT(v ? 'on' : 'off') }
+  const [wrap, setWrap] = usePref<'on' | 'off'>('boathouse.diff.wrap', dflt.diffWrap === true ? 'on' : 'off', ['on', 'off'])
+  const [ws, setWs] = usePref<'on' | 'off'>('boathouse.diff.ignoreWs', dflt.diffIgnoreWs === true ? 'on' : 'off', ['on', 'off'])
+  const [ctxN, setCtxN] = usePref<'3' | '10' | '25' | '100'>('boathouse.diff.context', (['10', '25', '100'] as const).find((x) => x === dflt.diffContext) ?? '3', ['3', '10', '25', '100'])
+  const [cb, setCb] = usePref<'on' | 'off'>('boathouse.diff.colorblind', dflt.diffColorblind === true ? 'on' : 'off', ['on', 'off'])
+  const [hideT, setHideT] = usePref<'on' | 'off'>('boathouse.diff.hideTests', dflt.diffHideTests === true ? 'on' : 'off', ['on', 'off'])
+  const ht: HT = { hideTests: hideT === 'on', setHideTests: (v) => setHideT(v ? 'on' : 'off'), layoutDef: dflt.diffLayout === 'split' ? 'split' : 'stacked', session: title !== undefined ? { id, agentId: agentId as CodeSession['agentId'], title } : undefined, goto }
   useEffect(() => { if (mode === 'branch' && refs.length === 0) void codeApi.refs(id).then((r) => setRefs(r.refs), () => {}) }, [mode, id, refs.length])
   const [live, setLive] = useState(0) // bumped (debounced) by the session's code:update, so the open diff and turn list follow the agent
   useEffect(() => {
@@ -359,8 +392,8 @@ export function CodeDiff({ id, title }: { id: string; title?: string }) {
         {git && <Select label="Context lines" value={ctxN} options={[{ value: '3', label: '3 lines' }, { value: '10', label: '10 lines' }, { value: '25', label: '25 lines' }, { value: '100', label: '100 lines' }]} onChange={(v) => setCtxN(v as typeof ctxN)} />}
       </div>
       {sheet && title !== undefined && <CommitSheet id={id} title={title} onClose={() => setSheet(false)} onDone={(text, _ok, url) => { if (url) showToast(text, { action: { label: 'Open PR', run: () => void window.desktop.openExternal(url) } }); else toast(text); setRev((r) => r + 1); emit('code:update', { sessionId: id }) }} />}
-      {mode === 'branch' && <View sid={id} {...ht} live={live} k={`b:${id}:${rev}:${base}:${ws}:${ctxN}`} load={() => codeApi.diff(id, { ...(base ? { base } : {}), ...opts })} />}
-      {mode === 'worktree' && <View sid={id} {...ht} live={live} k={`w:${id}:${rev}:${ws}:${ctxN}`} load={() => codeApi.diff(id, { scope: 'worktree', ...opts })} empty="No uncommitted changes." />}
+      {mode === 'branch' && <View sid={id} {...ht} live={live} k={`b:${id}:${rev}:${base}:${ws}:${ctxN}`} load={(file) => codeApi.diff(id, { ...(base ? { base } : {}), ...opts, ...(file ? { file } : {}) })} />}
+      {mode === 'worktree' && <View sid={id} {...ht} live={live} k={`w:${id}:${rev}:${ws}:${ctxN}`} load={(file) => codeApi.diff(id, { scope: 'worktree', ...opts, ...(file ? { file } : {}) })} empty="No uncommitted changes." />}
       {mode === 'turn' && <TurnPane id={id} turn={turn} setTurn={setTurn} ht={ht} live={live} />}
       {mode === 'commits' && <CommitsPane id={id} commit={commit} setCommit={setCommit} ht={ht} live={live} />}
     </div>

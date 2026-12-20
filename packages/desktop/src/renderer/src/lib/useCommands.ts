@@ -63,7 +63,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     if (window.desktop.listBackends) add(SWITCH_BACKEND.id, SWITCH_BACKEND.label, SWITCH_BACKEND.run, { keywords: SWITCH_BACKEND.keywords })
     add('shortcuts', 'Keyboard shortcuts', 'shortcuts', { shortcut: '?' })
     for (const t of BOT_TEMPLATES) add(`tpl-${t.id}`, `Template: ${t.label}`, `template:${t.id}`, { create: true, keywords: 'template new bot' })
-    for (const a of plug) add(`plug-${a.id}`, a.label, `plugin:${a.id}`)
+    for (const a of plug) add(`plug-${a.id}`, a.label, `plugin:${a.id}`, { ...(a.detail ? { detail: a.detail } : {}), ...(a.keywords ? { keywords: a.keywords } : {}), ...(a.drill ? { drill: a.drill } : {}) })
     add('stop-all', halted ? 'Resume Bots' : 'Stop all Bots', halted ? 'resume-all' : 'stop-all', { strict: true })
     for (const r of routines.filter((x) => x.state !== 'done')) add(`routine-toggle-${r.id}`, `${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`, `routine-toggle:${r.id}`)
     // Plugin app pages (Memory, installed apps) and the Routines page.
@@ -111,7 +111,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
       if (t) void api.createAgent(t.input).then((a) => { void refreshAgents(); select(a.id) }).catch(notifyError)
     }
     else if (cmd.startsWith('routine-toggle:')) { const id = cmd.slice(15); const r = routines.find((x) => x.id === id); if (r) void api.setRoutinePaused(id, r.state === 'active').catch(notifyError) }
-    else if (cmd.startsWith('plugin:')) { const a = plug.find((x) => x.id === cmd.slice(7)); if (a) void Promise.resolve(a.run({ agentId: selected?.id, select, navigate, openBeside, toast })).catch(notifyError) }
+    else if (cmd.startsWith('plugin:')) { const a = plug.find((x) => x.id === cmd.slice(7)); if (a) void Promise.resolve(a.run({ agentId: selected?.id, homeBotId: anyBot?.id, select, navigate, openBeside, toast, settings, patchSettings })).catch(notifyError) }
     else if (cmd === 'copy-ideas') void req<{ prompt: string }>('GET', '/api/selfimprove/prompt').then((r) => navigator.clipboard.writeText(r.prompt || 'No open improvement ideas.')).catch(() => {})
     else if (cmd === 'edit' && selected) setEditor({ agent: selected })
     else if (cmd === 'start-task') { if (anyBot) select(anyBot.id); navigate('chat'); emit('prefill', textQ) }
