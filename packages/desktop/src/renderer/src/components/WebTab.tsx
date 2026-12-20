@@ -16,6 +16,7 @@ import { browserWho, clearOffer, dismissOffer, offersOff, lastWebBot, openWebTab
 import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { emit, on } from '../lib/bus'
+import { lastFind, setLastFind } from '../lib/findQuery'
 import { stageDispatch, stageGet } from '../lib/stage'
 import { markFresh, rememberActive } from '../lib/browserTabs'
 import { forgetOrigin, rememberOrigin, setDriven } from '../lib/drivenTabs'
@@ -240,6 +241,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       if (d === 'back') el?.goBack(); else if (d === 'forward') el?.goForward()
       else if (d === 'stop') el?.stop(); else if (d === 'hard-reload') el?.reloadIgnoringCache(); else if (d === 'print') el?.print()
       else if (d === 'open-location') openAddr()
+      else if (d === 'find') openFind()
+      else if (d === 'find-next' || d === 'find-prev' || d === 'find-sel') findAct.current(d === 'find-next' ? 'next' : d === 'find-prev' ? 'prev' : 'sel')
       else if ((d === 'console' || d === 'source') && el) void window.desktop.web?.dev(el.getWebContentsId(), d)
     } catch { /* not ready */ }
   }), []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -345,8 +348,25 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }), [])
   const answerPopup = (answer: boolean | null) => { const g = ready.current && wv.current ? wv.current.getWebContentsId() : null; setPopupBlocked(null); if (g !== null) void window.desktop.web?.popupAnswer(g, answer) }
   useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name} to Downloads` : `Could not save ${e.name}`) }), [focused, toast])
-  const openFind = useCallback(() => { setFinding((f) => f ?? { q: '', at: 0, n: 0 }); setTimeout(() => find.current?.select(), 0) }, [])
-  const closeFind = () => { setFinding(null); try { wv.current?.stopFindInPage('clearSelection') } catch { /* gone */ } }
+  // The query is shared by every tab (Chrome's find pasteboard): a new bar opens with it already searched.
+  const openFind = useCallback(() => {
+    const q = lastFind()
+    setFinding((f) => f ?? { q, at: 0, n: 0 })
+    if (q) try { wv.current?.findInPage(q) } catch { /* not ready */ }
+    setTimeout(() => find.current?.select(), 0)
+  }, [])
+  const closeFind = () => { setFinding(null); try { wv.current?.stopFindInPage('keepSelection') } catch { /* gone */ } } // Esc keeps the match selected, as Chrome does
+  // ⌘G / ⌘⇧G: next / previous; with the bar closed they open it and search the shared query. ⌘E: the page's selection becomes the query.
+  const findAct = useRef<(d: 'next' | 'prev' | 'sel') => void>(() => {})
+  findAct.current = (d) => {
+    if (d === 'sel') {
+      void (wv.current as unknown as { executeJavaScript(c: string): Promise<string> } | null)?.executeJavaScript('getSelection().toString()').then((t) => {
+        const q = String(t).trim().slice(0, 200)
+        if (!q) return
+        setFinding((f) => f ?? { q, at: 0, n: 0 }); runFind(q)
+      }).catch(() => {})
+    } else if (!finding) { if (lastFind()) { openFind() } } else runFind(finding.q || lastFind(), d === 'next', !!finding.q)
+  }
   useEffect(() => on('web-reload', (d) => { // the tab menu's Reload and Hard reload
     const e = d as { id: string; hard: boolean }
     if (e.id !== tab.id) return
@@ -356,8 +376,11 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (!focused) return
     const onKey = (e: KeyboardEvent) => {
       if (e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r' && modOnly(e, mac)) { e.preventDefault(); try { (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() } catch { /* not ready */ } return } // ⌘⇧R: hard reload
-      if (e.defaultPrevented || !modOnly(e, mac) || e.altKey || e.shiftKey) return
+      if (e.defaultPrevented || !modOnly(e, mac) || e.altKey) return
       const k = e.key.toLowerCase()
+      if (k === 'g') { e.preventDefault(); findAct.current(e.shiftKey ? 'prev' : 'next'); return }
+      if (e.shiftKey) return
+      if (k === 'e') { e.preventDefault(); findAct.current('sel'); return }
       if (e.code === 'BracketLeft' || e.code === 'BracketRight') { e.preventDefault(); try { if (e.code === 'BracketLeft') wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } // ⌘[ and ⌘]: Back and Forward
       else if (k === 'l') { e.preventDefault(); openAddr() } // focuses and selects the address
       else if (k === 'r') { e.preventDefault(); try { loading ? wv.current?.stop() : wv.current?.reload() } catch { /* not ready */ } }
@@ -369,7 +392,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => { if (focused && !webStart && !fsrc) openAddr() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- a blank page asks where to go
 
   const runFind = (q: string, forward = true, next = false) => {
-    setFinding((f) => (f ? { ...f, q } : f))
+    setFinding((f) => (f ? { ...f, q } : f)); setLastFind(q)
     // findNext is only ever passed as true: an explicit findNext:false makes Chromium report no result at all
     try { if (q) wv.current?.findInPage(q, next ? { forward, findNext: true } : { forward }); else wv.current?.stopFindInPage('clearSelection') } catch { /* not ready */ }
   }
@@ -511,10 +534,12 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
       <div className={`web-load${loading ? ' on' : ''}`} role="status" aria-label={loading ? 'Loading' : 'Loaded'} />
       {finding && (
-        <div className="web-find" role="search">
+        <div className="web-find" role="search" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeFind() } }}>
           <input ref={find} aria-label="Find in page" placeholder="Find in page" value={finding.q} onChange={(e) => runFind(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); runFind(finding.q, !e.shiftKey, true) } else if (e.key === 'Escape') { e.preventDefault(); closeFind() } }} />
-          <span className="hint">{finding.q ? `${finding.at} of ${finding.n}` : ''}</span>
+          <span className="hint">{finding.q ? `${finding.at}/${finding.n}` : ''}</span>
+          <Button variant="ghost" size="sm" icon="chevronUp" aria-label="Previous match" onClick={() => runFind(finding.q, false, true)} />
+          <Button variant="ghost" size="sm" icon="chevronDown" aria-label="Next match" onClick={() => runFind(finding.q, true, true)} />
           <button type="button" className="btn sm ghost icon" aria-label="Close find" onClick={closeFind}><Icon name="x" size={12} /></button>
         </div>
       )}
