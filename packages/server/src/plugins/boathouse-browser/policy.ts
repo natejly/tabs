@@ -38,18 +38,20 @@ export interface Info {
   /** The page acted on, or the destination for navigate/tab_new. */
   url?: string
   /** Element under the action (click) or focused (type/key). */
-  target?: { text?: string; type?: string; isPassword?: boolean; /** textarea / contenteditable / role=textbox: Enter here usually sends */ composer?: boolean; /** text input inside a <form>: Enter submits it */ inForm?: boolean; /** this control's form holds a password or payment field */ sensitiveForm?: boolean }
+  target?: { text?: string; type?: string; /** a button, link-button or submit/image input with no name at all (an icon button) */ unnamed?: boolean; isPassword?: boolean; /** textarea / contenteditable / role=textbox: Enter here usually sends */ composer?: boolean; /** text input inside a <form>: Enter submits it */ inForm?: boolean; /** this control's form holds a password or payment field */ sensitiveForm?: boolean }
   /** For action 'key': the key combination pressed. */
   keys?: string
   sites: string[]
 }
 
 export const SEND_VERBS = /\b(send|post|submit|reply|publish|tweet|share|comment|confirm|place order|send message|book|pay now|enviar|envoyer|senden|invia)\b/i
+/** Destructive and consent words a click can carry: they ask like a send does, even on an allowed site. An unnamed icon button asks too (its words cannot be judged). */
+const CONSENT_VERBS = /\b(delete|remove|erase|revoke|deactivate|unsubscribe|authori[sz]e|approve|i agree|agree and continue|accept all)\b/i
 /** Enter / Return, optionally with ctrl/cmd/meta (but not bare shift+enter, which is a newline in most composers). */
 const SEND_KEYS = /^((ctrl|control|cmd|command|meta)\+)?(enter|return)$/i
 /** Chromectl-local send detection on top of classifyControl (login/payment keep priority there). */
 const sendLike = (action: string, t: Info['target'], keys?: string): Sensitive | undefined =>
-  SEND_VERBS.test(t?.text ?? '') || (action === 'click' && t?.type === 'submit' && t.sensitiveForm === true) || (action === 'key' && (t?.composer === true || t?.inForm === true) && SEND_KEYS.test((keys ?? '').replace(/\s+/g, ''))) ? 'send' : undefined
+  SEND_VERBS.test(t?.text ?? '') || (action === 'click' && (CONSENT_VERBS.test(t?.text ?? '') || t?.unnamed === true)) || (action === 'click' && t?.type === 'submit' && t.sensitiveForm === true) || (action === 'key' && (t?.composer === true || t?.inForm === true) && SEND_KEYS.test((keys ?? '').replace(/\s+/g, ''))) ? 'send' : undefined
 
 /** Which site an action touches, whether it is allowed, and whether it is sensitive. A page we can't name is not allowed. */
 export function classify(action: string, info: Info): { site: string; allowed: boolean; sensitive?: Sensitive } {

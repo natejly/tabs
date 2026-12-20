@@ -25,7 +25,7 @@ import { initRail, toggleRail, useRailHidden } from './lib/railHidden'
 import { useForwardedKeys } from './lib/forwardedKeys'
 import { Icon } from './components/icons'
 import { BotWebHost } from './components/BotWebHost'
-import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, PageFallback, Button } from './ui'
+import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, Button } from './ui'
 
 function HelpNote() {
   const text = useHelpLine()
@@ -64,6 +64,9 @@ function Shell() {
   useForwardedKeys()
   const color = botColorOf(selected ?? undefined)
   const botVars = useMemo(() => botStyle(color), [color])
+  // The OS window title (Mission Control, Cmd+Tab, Windows taskbar) follows the open Bot or crew.
+  const chatName = view === 'chat' ? (selectedCrew?.name ?? selected?.name) : undefined
+  useEffect(() => { document.title = chatName ? `${chatName} - Tabs` : 'Tabs' }, [chatName])
   // An unfocused window pauses every CSS animation (html.blurred in styles.css): idle avatars otherwise burn CPU and GPU in the background.
   useEffect(() => {
     const el = document.documentElement
@@ -98,7 +101,7 @@ function Shell() {
         <HelpNote />
         <PluginPanels slot="shell" />
         {/* ponytail: visited views stay mounted (hidden), the last 8 of them; lib/keepAlive.ts */}
-        <KeepAlive active={view} render={(v) => v === 'chat'
+        <KeepAlive active={view === 'settings' ? 'chat' : view} render={(v) => v === 'chat'
           ? (selectedCrew || selected
             ? <ChatStage />
             : (
@@ -108,7 +111,8 @@ function Shell() {
                 action={<Button onClick={() => setEditor({})} variant="primary">Create a Bot</Button>}
               />
             ))
-          : v === 'settings' ? <Suspense fallback={<PageFallback />}><Settings /></Suspense> : null} />
+          : null} />
+        {view === 'settings' && <Suspense fallback={null}><Settings /></Suspense>}{/* a modal over the chat (T3 Code): the app stays behind it */}
         <PinnedWorkspaces />{/* every opened pinned site, kept mounted: a site is its own full-window workspace (view 'site') */}
         <BotWebHost />{/* here, not in the Stage: the Bot's pages are live webviews, and leaving the chat (Settings, Library) must not destroy them or drop main's open requests */}
       </main>
