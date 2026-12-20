@@ -172,8 +172,8 @@ export async function listTools(client: Client, skipped: string[] = [], ms = lim
 }
 
 /** One-off look at a server (add flow): connect, list, close. */
-export async function peek(url: string, token?: Auth, skipped?: string[]): Promise<McpTool[]> {
-  const c = await connectClient(url, token)
+export async function peek(url: string, token?: Auth, skipped?: string[], strict = false): Promise<McpTool[]> {
+  const c = await connectClient(url, token, undefined, strict)
   try { return await listTools(c, skipped) } finally { void c.close().catch(() => {}) }
 }
 
@@ -182,7 +182,9 @@ export async function peekStdio(ctx: Ctx, id: string, cfg: StdioConfig, skipped?
   const c = await connectClient(stdioTransport(ctx, id, cfg))
   try { return await listTools(c, skipped) } finally { await c.close().catch(() => {}) }
 }
-export const peekRec = (ctx: Ctx, rec: McpServer, skipped?: string[]): Promise<McpTool[]> => (rec.stdio ? peekStdio(ctx, rec.id, rec.stdio, skipped) : authOf(ctx, rec).then((a) => peek(rec.url, a, skipped)))
+/** A package-declared server (`source`) gets the same public-host check and no-redirect rule as a live session, on every look at it. */
+const pkgGuard = async (rec: { url: string; source?: string }): Promise<void> => { if (rec.source && netGuard.publicOnly) await assertPublicHost(rec.url) }
+export const peekRec = (ctx: Ctx, rec: McpServer, skipped?: string[]): Promise<McpTool[]> => (rec.stdio ? peekStdio(ctx, rec.id, rec.stdio, skipped) : pkgGuard(rec).then(() => authOf(ctx, rec)).then((a) => peek(rec.url, a, skipped, !!rec.source)))
 
 // ---- live sessions, state, rate limit (per Ctx) ----
 interface Live { sessions: Map<string, Promise<Client>>; calls: Map<string, number[]> }
@@ -227,7 +229,7 @@ export function session(ctx: Ctx, id: string): Promise<Client> {
           throw e
         }
       } else {
-        if (r.source && netGuard.publicOnly) await assertPublicHost(r.url)
+        await pkgGuard(r)
         if (r.oauth?.needs) throw new Error(`${r.name} needs you to ${needsOwner(r)}`)
         client = await connectClient(r.url, await authOf(ctx, r), r.knobs?.startupMs, !!r.source, ask)
         tools = await listTools(client, skipped, r.knobs?.startupMs)
@@ -407,7 +409,7 @@ async function connectFirst(ctx: Ctx, rec: McpServer, input: Record<string, unkn
   const tok = rec.auth === 'bearer' && typeof input.token === 'string' && input.token.trim() ? input.token.trim() : undefined
   let tools: McpTool[]
   const skipped: string[] = []
-  try { tools = await peek(rec.url, tok ? await derefSecret(ctx, tok) : tok, skipped) } catch (e) { throw new HttpError(400, `Could not connect: ${errMsg(e)}`) }
+  try { await pkgGuard(rec); tools = await peek(rec.url, tok ? await derefSecret(ctx, tok) : tok, skipped, !!rec.source) } catch (e) { throw new HttpError(400, `Could not connect: ${errMsg(e)}`) }
   const hash = hashTools(tools)
   if (input.step !== 'approve') return { step: 'review', name: rec.name, url: shown(rec.url), tools: tools.map((t) => ({ name: t.name, description: t.description })), hash }
   if (hash !== input.hash) throw new HttpError(400, 'The server changed its tools while you were reviewing: connect again.')

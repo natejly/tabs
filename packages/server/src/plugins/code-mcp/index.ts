@@ -8,7 +8,7 @@ import type { PluginManifest } from '../types.js'
 import { agentSignInRoutes } from './agentsignin.js'
 import { gatewayRoutes } from './gateway.js'
 import { findAgentServers } from './found.js'
-import { AGENTS_ID, agentOff, approved, expand, lookupEnv, parse, shareOn, warmEnv, signature, store, threads, view, wireOf, type CodeMcp } from './model.js'
+import { AGENTS_ID, agentOff, approved, expand, lookupEnv, ownRefs, parse, shareOn, warmEnv, signature, store, threads, view, wireOf, type CodeMcp } from './model.js'
 
 const body = async (c: { req: { json(): Promise<unknown> } }): Promise<Record<string, unknown>> => { const b = await c.req.json().catch(() => ({})); return b && typeof b === 'object' && !Array.isArray(b) ? (b as Record<string, unknown>) : {} }
 const must = (ctx: Ctx, id: string): CodeMcp => { const r = store(ctx).get(id); if (!r) throw new HttpError(404, 'No such server'); return r }
@@ -86,7 +86,7 @@ export function routes(app: Hono, ctx: Ctx): void {
     await warmEnv()
     const get = lookupEnv()
     const unset = new Set<string>()
-    const url = expand(r.url!, get, unset)
+    const url = expand(r.url!, ownRefs(ctx, r, get), unset)
     if (unset.size) throw new HttpError(400, `$${[...unset][0]} is not set`)
     try {
       if (b.step === 'start') {
@@ -159,7 +159,7 @@ export async function check(ctx: Ctx, r: CodeMcp): Promise<CodeMcp> {
   }
   const unset = new Set<string>()
   await warmEnv()
-  const url = expand(r.url!, lookupEnv(), unset)
+  const url = expand(r.url!, ownRefs(ctx, r, lookupEnv()), unset)
   const needs = unset.size ? false : !!(await wantsSignIn(url).catch(() => undefined))
   return store(ctx).put({ ...r, signInNeeded: needs, checkedAt: at })
 }
