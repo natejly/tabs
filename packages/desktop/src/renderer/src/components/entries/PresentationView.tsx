@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { diffKind, iconFor, isBlockField, isDetailsField } from '../../lib/presentation'
 import { Icon } from '../icons'
 import { Avatar } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 const ITEM_LIMIT = 5
 const LINE_LIMIT = 8
@@ -23,7 +24,7 @@ function Block({ label, value }: { label: string; value: string }) {
     <div className="pres-field">
       <span className="pres-label">{label}</span>
       <pre className="pres-block">{shown.map((l, i) => <span key={i} className={change ? `pres-line ${diffKind(l)}` : 'pres-line'}>{l}{'\n'}</span>)}</pre>
-      {long && <button type="button" className="pres-more" onClick={() => setAll(!all)}>{all ? 'Show less' : `Show ${lines.length - LINE_LIMIT} more lines`}</button>}
+      {long && <button type="button" className="pres-more" onClick={() => setAll(!all)}>{all ? t('Show less') : `Show ${lines.length - LINE_LIMIT} more lines`}</button>}
     </div>
   )
 }
@@ -35,7 +36,7 @@ function Value({ label, value }: { label: string; value: string }) {
     <div className="pres-field">
       {label && <span className="pres-label">{label}</span>}
       <span className={`pres-value${long && !all ? ' clamp' : ''}`}>{value}</span>
-      {long && <button type="button" className="pres-more" onClick={() => setAll(!all)}>{all ? 'Show less' : 'Show more'}</button>}
+      {long && <button type="button" className="pres-more" onClick={() => setAll(!all)}>{all ? t('Show less') : t('Show more')}</button>}
     </div>
   )
 }
@@ -65,11 +66,11 @@ export function PresentationView({ p, agents = [] }: { p: Presentation; agents?:
           ))}
         </ul>
       )}
-      {items.length > ITEM_LIMIT && <button type="button" className="pres-more" onClick={() => setAllItems(!allItems)}>{allItems ? 'Show fewer' : `Show all ${items.length}`}</button>}
+      {items.length > ITEM_LIMIT && <button type="button" className="pres-more" onClick={() => setAllItems(!allItems)}>{allItems ? t('Show fewer') : `Show all ${items.length}`}</button>}
       {main.map((f, i) => isBlockField(f.label) ? <Block key={i} label={f.label} value={f.value} /> : <Value key={i} label={f.label} value={f.value} />)}
       {details.length > 0 && (
         <details className="pres-details">
-          <summary>Details</summary>
+          <summary>{t('Details')}</summary>
           {details.map((f, i) => <Value key={i} label="" value={f.value} />)}
         </details>
       )}
@@ -82,7 +83,7 @@ export function PresentationView({ p, agents = [] }: { p: Presentation; agents?:
 export function TechnicalDetails({ detail }: { detail: string }) {
   return (
     <details className="pres-details pres-tech">
-      <summary>Technical details</summary>
+      <summary>{t('Technical details')}</summary>
       <pre className="approval-detail">{detail}</pre>
     </details>
   )

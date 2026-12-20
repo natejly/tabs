@@ -14,6 +14,8 @@ export const getProfiles = (): WebProfiles => (cache ??= cleanProfiles(readJsonO
 const put = (s: WebProfiles): void => { cache = s; writeFileAtomic(dataFile(FILE), JSON.stringify(s)); for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('webProfiles:changed', s) }
 /** A tab may only attach to Default, Private or a profile that still exists. */
 export const profileKnown = (id: string): boolean => id === DEFAULT_PROFILE || id === PRIVATE_PROFILE || getProfiles().list.some((p) => p.id === id)
+/** The profile a tab's session belongs to (null for a Bot's or any other session). */
+export const profileOfSession = (ses: Session): string | null => [DEFAULT_PROFILE, PRIVATE_PROFILE, ...getProfiles().list.map((p) => p.id)].find((id) => sessionOfProfile(id) === ses) ?? null
 export const sessionOfProfile = (id: string): Session => session.fromPartition(partitionOfProfile(id))
 
 /** Cookies, storage and cache of one profile. */

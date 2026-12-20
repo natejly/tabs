@@ -100,6 +100,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.show-full-urls', 'Always show full URLs', 'general', { key: 'showFullUrls', kw: ['address bar', 'omnibox', 'url', 'path', 'https', 'browser'] }),
   e('general.auto-float-preview', 'Auto-show floating preview', 'general', { key: 'autoFloatPreview', kw: ['mini player', 'picture in picture', 'float', 'preview', 'browser', 'bot tab', 'over chat'] }),
   e('general.show-bookmarks-bar', 'Always show bookmarks bar', 'general', { key: 'showBookmarksBar', kw: ['bookmarks', 'favorites', 'toolbar', 'bar', 'browser', 'chrome'] }),
+  e('general.memory-saver', 'Memory Saver', 'general', { key: 'memorySaver', kw: ['memory', 'discard', 'inactive tabs', 'sleep', 'performance', 'ram', 'browser', 'chrome'] }),
+  e('general.memory-saver-minutes', 'Free up tabs after', 'general', { key: 'memorySaverMinutes', cond: true, kw: ['memory saver', 'inactive', 'discard', 'timer', 'hours', 'minutes', 'browser'] }),
   e('general.open-links-in', 'Open links in', 'general', { key: 'openLinksIn', kw: ['chat links', 'terminal links', 'system browser', 'in-app tab', 'default browser', 'link target'] }),
   e('general.default-browser', 'Default web browser', 'general', { scope: 'mac', kw: ['make default', 'http', 'https', 'links from other apps', 'html files'] }),
   e('general.passkeys', 'Passkeys', 'general', { scope: 'mac', kw: ['webauthn', 'touch id', 'security key', 'sign in', 'fido', 'browser'] }),

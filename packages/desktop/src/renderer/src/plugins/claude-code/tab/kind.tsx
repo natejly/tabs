@@ -10,11 +10,12 @@ import { Spinner } from '../../../ui'
 import './views'
 import { closeHomeShell } from './homeShell'
 import { codeviewSession } from '../../../lib/codeNote'
+import { t } from '../../../../../shared/i18n'
 
 const SessionTab = lazy(() => import('./CodeSessionTab').then((m) => ({ default: m.CodeSessionTab })))
 const TerminalTab = lazy(() => import('./TerminalTab').then((m) => ({ default: m.TerminalTab })))
 const ViewTab = lazy(() => import('./ViewTab').then((m) => ({ default: m.ViewTab })))
-const fb = <div className="stage-panel"><Spinner label="Loading…" /></div>
+const fb = <div className="stage-panel"><Spinner label={t('Loading…')} /></div>
 
 /** `code` kind: a session is the owner's coding tab; a bare coding terminal (`term:<id>`) keeps the watch-only terminal. */
 const CodeKind = (p: TabViewProps) => (p.tab.ref.startsWith('term:') ? <CodeTab {...p} /> : <Suspense fallback={fb}><SessionTab {...p} /></Suspense>)

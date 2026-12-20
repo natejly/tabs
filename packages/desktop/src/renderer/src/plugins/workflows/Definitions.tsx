@@ -4,6 +4,7 @@ import { req } from '../../api'
 import { ErrorBanner } from '../../pages/common'
 import { askConfirm, Banner, Button } from '../../ui'
 import { Chip, Meta, Row } from '../../widgets/kit'
+import { t } from '../../../../shared/i18n'
 
 const NEW_FILE = `export default {
   name: 'my-workflow',
@@ -46,7 +47,7 @@ export function Definitions({ view, onChanged }: { view: WorkflowsView | null; o
     } catch (e) { setErr(e) } finally { setBusy(false) }
   }
   const remove = async () => {
-    if (!file || !(await askConfirm({ title: `Delete ${file}?`, body: 'The file is removed. Runs still on a version it defined keep working from the copy saved when it last loaded.', confirmLabel: 'Delete', danger: true }))) return
+    if (!file || !(await askConfirm({ title: `Delete ${file}?`, body: 'The file is removed. Runs still on a version it defined keep working from the copy saved when it last loaded.', confirmLabel: t('Delete'), danger: true }))) return
     setBusy(true)
     req('DELETE', `/api/workflows/files/${encodeURIComponent(file)}`).then(() => { setFile(null); setResult(null); load(); onChanged() }).catch(setErr).finally(() => setBusy(false))
   }
@@ -56,47 +57,47 @@ export function Definitions({ view, onChanged }: { view: WorkflowsView | null; o
       <ErrorBanner error={err} onRetry={load} />
       {view && view.errors.length > 0 && (
         <Banner kind="warn">
-          <span>{view.errors.map((e) => <span key={e.file} className="wf-loaderr"><strong>{e.file}{e.line ? `, line ${e.line}` : ''}</strong>: {e.message}{' '}<Button size="sm" variant="ghost" onClick={() => open(e.file)}>Open</Button></span>)}</span>
+          <span>{view.errors.map((e) => <span key={e.file} className="wf-loaderr"><strong>{e.file}{e.line ? `, line ${e.line}` : ''}</strong>: {e.message}{' '}<Button size="sm" variant="ghost" onClick={() => open(e.file)}>{t('Open')}</Button></span>)}</span>
         </Banner>
       )}
       <div className="wf-defs-grid">
         <div>
-          <Row><strong className="grow">Files</strong><Button size="sm" icon="plus" onClick={create}>New file</Button></Row>
+          <Row><strong className="grow">{t('Files')}</strong><Button size="sm" icon="plus" onClick={create}>{t('New file')}</Button></Row>
           <Meta>{view?.folder ?? ''}</Meta>
-          {files && files.length === 0 && <p className="hint">No workflow files yet. New file starts from a small example.</p>}
+          {files && files.length === 0 && <p className="hint">{t('No workflow files yet. New file starts from a small example.')}</p>}
           <ul className="list">
             {files?.map((f) => (
               <li key={f.file}>
                 <Button variant="ghost" size="sm" className="wf-file" aria-current={f.file === file ? 'true' : undefined} onClick={() => open(f.file)}>
-                  <span className="truncate">{f.file}</span>{f.error && <Chip tone="bad">{f.error.line ? `Error, line ${f.error.line}` : 'Error'}</Chip>}
+                  <span className="truncate">{f.file}</span>{f.error && <Chip tone="bad">{f.error.line ? `Error, line ${f.error.line}` : t('Error')}</Chip>}
                 </Button>
-                <Meta>{f.defines.length ? f.defines.map((d) => `${d.name} v${d.version}`).join(', ') : 'Defines nothing loaded'}</Meta>
+                <Meta>{f.defines.length ? f.defines.map((d) => `${d.name} v${d.version}`).join(', ') : t('Defines nothing loaded')}</Meta>
               </li>
             ))}
           </ul>
           {view && view.definitions.length > 0 && (
             <>
-              <strong>Loaded definitions</strong>
-              <ul className="list">{view.definitions.map((d) => <li key={`${d.name}@${d.version}`}><Row><span className="grow truncate">{d.name} v{d.version}</span>{d.latest && <Chip tone="ok">Latest</Chip>}</Row><Meta>{d.description ? `${d.description} · ` : ''}{d.runs} run{d.runs === 1 ? '' : 's'} · {d.file}</Meta></li>)}</ul>
+              <strong>{t('Loaded definitions')}</strong>
+              <ul className="list">{view.definitions.map((d) => <li key={`${d.name}@${d.version}`}><Row><span className="grow truncate">{d.name} v{d.version}</span>{d.latest && <Chip tone="ok">{t('Latest')}</Chip>}</Row><Meta>{t('{v0}{runs} run{v2} · {file}', { v0: d.description ? `${d.description} · ` : '', runs: d.runs, v2: d.runs === 1 ? '' : 's', file: d.file })}</Meta></li>)}</ul>
             </>
           )}
         </div>
         <div>
-          {!editing && <p className="hint">Pick a file to edit it, or start a new one. Saving checks that the file loads and says which line is wrong; a file that does not load is not saved.</p>}
+          {!editing && <p className="hint">{t('Pick a file to edit it, or start a new one. Saving checks that the file loads and says which line is wrong; a file that does not load is not saved.')}</p>}
           {editing && (
             <>
-              {isNew && <input className="input" aria-label="File name" value={name} placeholder="my-workflow.ts" onChange={(e) => setName(e.target.value)} />}
-              {isNew && !nameOk && <Meta>Use letters, digits, - _ and ., ending in .ts, .js, .mts or .mjs.</Meta>}
+              {isNew && <input className="input" aria-label={t('File name')} value={name} placeholder={t('my-workflow.ts')} onChange={(e) => setName(e.target.value)} />}
+              {isNew && !nameOk && <Meta>{t('Use letters, digits, - _ and ., ending in .ts, .js, .mts or .mjs.')}</Meta>}
               <textarea className="input mono wf-editor" aria-label={`Source of ${target}`} spellCheck={false} value={text} onChange={(e) => { setText(e.target.value); setResult(null) }} />
               {result && !result.ok && <Banner kind="error">{result.error?.line ? `Line ${result.error.line}: ` : ''}{result.error?.message}</Banner>}
               {result?.ok && <Banner kind="info">{result.saved ? `Saved. ${result.name} v${result.version} is loaded.` : `Looks good: ${result.name} v${result.version} loads.`}</Banner>}
               <div className="wg-actions">
-                <Button size="sm" variant="primary" loading={busy} disabled={!nameOk || (text === saved && !isNew)} onClick={() => void run('save')}>Save</Button>
-                <Button size="sm" disabled={busy || !nameOk} onClick={() => void run('check')}>Check</Button>
-                {!isNew && <Button size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>Delete</Button>}
-                <Button size="sm" variant="ghost" onClick={() => { setFile(null); setResult(null) }}>Close</Button>
+                <Button size="sm" variant="primary" loading={busy} disabled={!nameOk || (text === saved && !isNew)} onClick={() => void run('save')}>{t('Save')}</Button>
+                <Button size="sm" disabled={busy || !nameOk} onClick={() => void run('check')}>{t('Check')}</Button>
+                {!isNew && <Button size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>{t('Delete')}</Button>}
+                <Button size="sm" variant="ghost" onClick={() => { setFile(null); setResult(null) }}>{t('Close')}</Button>
               </div>
-              <Meta>Checking runs the file's top level on this Mac, the same as loading it.</Meta>
+              <Meta>{t('Checking runs the file\'s top level on this Mac, the same as loading it.')}</Meta>
             </>
           )}
         </div>

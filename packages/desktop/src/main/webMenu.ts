@@ -7,6 +7,8 @@ import { serverToken, serverUrl } from './server'
 import { fetchMedia, isFetchableMedia } from './mediaFetch'
 import { devKeyAction, fileNameOf, highlightUrl, isPrintKey, webMenuItems, type MenuItem, type WebDev } from './webMenuLogic'
 import { hostOf, tabOf } from './popups'
+import { DEFAULT_PROFILE, PRIVATE_PROFILE, isNamedProfileId } from '../shared/webProfiles'
+import { getProfiles, profileKnown, profileOfSession } from './webProfiles'
 
 /** The engine the Open box uses (Settings, Browser); Google when the server cannot be asked. */
 const engine = async (): Promise<string | undefined> => {
@@ -98,15 +100,16 @@ export function installWebMenu(wc: WebContents, bot: boolean): void {
   wc.on('context-menu', (_e, p) => {
     const host = hostOf(wc), win = host ? BrowserWindow.fromWebContents(host) : null // a popup's menu goes to the app window behind the tab that opened it
     if (!win || !ownerHere(wc, bot)) return
-    const items = webMenuItems(p, { bot, canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward(), spell: { enabled: wc.session.spellCheckerEnabled, active: wc.session.getSpellCheckerLanguages(), available: wc.session.availableSpellCheckerLanguages }, emoji: process.platform !== 'linux' })
-    const open = (url: string, background = false, window = false) => { if (!host!.isDestroyed()) host!.send('web:open', { guestId: (tabOf(wc) ?? wc).id, url, ...(background ? { background: true } : {}), ...(window ? { window: true } : {}) }) }
+    const here = bot ? null : profileOfSession(wc.session), pl = getProfiles().list
+    const items = webMenuItems(p, { bot, incognito: here !== null && here !== PRIVATE_PROFILE, profiles: here === null || here === PRIVATE_PROFILE ? [] : [{ id: DEFAULT_PROFILE, name: 'Default' }, ...pl].filter((q) => q.id !== here), canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward(), spell: { enabled: wc.session.spellCheckerEnabled, active: wc.session.getSpellCheckerLanguages(), available: wc.session.availableSpellCheckerLanguages }, emoji: process.platform !== 'linux' })
+    const open = (url: string, background = false, window = false, profile?: string) => { if (!host!.isDestroyed()) host!.send('web:open', { guestId: (tabOf(wc) ?? wc).id, url, ...(background ? { background: true } : {}), ...(window ? { window: true } : {}), ...(profile ? { profile } : {}) }) }
     const run: Record<string, () => void> = {
       'open-link': () => open(p.linkURL, true), // Chrome: "Open link in new tab" opens behind the current one
       'copy-link': () => clipboard.writeText(p.linkURL), 'save-link': () => wc.downloadURL(p.linkURL), 'save-image': () => wc.downloadURL(p.srcURL), 'save-media': () => wc.downloadURL(p.srcURL),
       'copy-media-url': () => clipboard.writeText(p.srcURL), 'open-media': () => open(p.srcURL, true), 'go-url': () => open(p.selectionText.trim()), 'add-dict': () => { wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) },
       loop: () => media(wc, p, 'e.loop=!e.loop'), controls: () => media(wc, p, 'e.controls=!e.controls'), pip: () => media(wc, p, 'document.pictureInPictureElement?document.exitPictureInPicture():e.requestPictureInPicture()'),
       'save-page': () => { void savePage(wc, 'html') },
-      'open-link-window': () => open(p.linkURL, false, true), 'copy-email': () => clipboard.writeText(decodeURIComponent(p.linkURL.slice(7).split('?')[0]!)),
+      'open-link-window': () => open(p.linkURL, false, true), 'open-link-private': () => open(p.linkURL, false, true, PRIVATE_PROFILE), 'copy-email': () => clipboard.writeText(decodeURIComponent(p.linkURL.slice(7).split('?')[0]!)),
       'copy-highlight': () => { const u = highlightUrl(wc.getURL(), p.selectionText); if (u) clipboard.writeText(u) },
       lens: () => open(`https://lens.google.com/uploadbyurl?url=${encodeURIComponent(p.srcURL)}`), translate: () => open(`https://translate.google.com/translate?sl=auto&u=${encodeURIComponent(wc.getURL())}`), 'translate-sel': () => open(`https://translate.google.com/?op=translate&text=${encodeURIComponent(p.selectionText.trim().slice(0, 5000))}`),
       'view-source': () => { void viewSource(wc) }, 'spell-toggle': () => { wc.session.spellCheckerEnabled = !wc.session.spellCheckerEnabled }, emoji: () => app.showEmojiPanel(),
@@ -119,6 +122,7 @@ export function installWebMenu(wc: WebContents, bot: boolean): void {
     const tpl = (i: MenuItem): MenuItemConstructorOptions => i.separator ? { type: 'separator' } : i.submenu ? { label: i.label, submenu: i.submenu.map(tpl) } : { label: i.label, enabled: i.enabled !== false, ...(i.checked !== undefined ? { type: 'checkbox' as const, checked: i.checked } : {}), click: () => {
       if (i.id.startsWith('spell:')) wc.replaceMisspelling(p.dictionarySuggestions[Number(i.id.slice(6))]!)
       else if (i.id.startsWith('lang:')) { const c = i.id.slice(5), cur = wc.session.getSpellCheckerLanguages(); wc.session.setSpellCheckerLanguages(cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]) }
+      else if (i.id.startsWith('open-link-as:')) { const id = i.id.slice(13); if (id === DEFAULT_PROFILE || (isNamedProfileId(id) && profileKnown(id))) open(p.linkURL, false, true, id) }
       else if (i.id.startsWith('dir:')) void wc.executeJavaScript(`(()=>{const e=document.activeElement;if(e){const d=${JSON.stringify(i.id.slice(4))};d==='auto'?e.removeAttribute('dir'):e.dir=d}})()`, true).catch(() => undefined)
       else run[i.id]?.()
     } }

@@ -11,6 +11,7 @@ import { ErrorBanner } from '../pages/common'
 import { EmptyState, Skeleton, Switch, Button, Select, Tip } from '../ui'
 import { SystemPromptView } from './SystemPromptView'
 import type { PanelName as Tab } from '../lib/stage'
+import { t } from '../../../shared/i18n'
 
 type ActiveTab = ContextKind | 'manifest' | 'request' | 'scope'
 
@@ -55,7 +56,7 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
         {ctx === null ? (
           <Skeleton lines={4} />
         ) : !ctx.sources ? (
-          <EmptyState title="The server did not send a breakdown" />
+          <EmptyState title={t('The server did not send a breakdown')} />
         ) : (
           <>
             <p className="cm-head tnum"><strong>{pctOf(ctx.used, ctx.window)}</strong><span className="hint">{tok(ctx.used)} / {tok(ctx.window)}</span></p>
@@ -81,7 +82,7 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
       {active !== 'manifest' && active !== 'request' && active !== 'scope' && ctx?.sources && (
         <section className="pane-section">
           {ctx.sources.filter((s) => s.kind === active).length === 0 ? (
-            <EmptyState title="Nothing in this category." />
+            <EmptyState title={t('Nothing in this category.')} />
           ) : (
             <ul className="list compact">
               {ctx.sources.filter((s) => s.kind === active).map((s) => (
@@ -94,10 +95,10 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
                       <span className="tnum hint">{pctOf(s.tokens, ctx.window)}</span>
                     </summary>
                     <div className="ctx-source-detail">
-                      <p className="hint tnum">tokens: {s.tokens}{s.cachedTokens > 0 ? ` · cached: ${s.cachedTokens}` : ''}</p>
-                      <p className="hint">group: {s.group} · kind: {s.kind}</p>
-                      {s.plugin && <p className="hint">plugin: {s.plugin}</p>}
-                      {ctx.breakpoints?.includes(s.id) && <span className="badge">cache breakpoint</span>}
+                      <p className="hint tnum">{t('tokens: {tokens}{v1}', { tokens: s.tokens, v1: s.cachedTokens > 0 ? ` · cached: ${s.cachedTokens}` : '' })}</p>
+                      <p className="hint">{t('group: {group} · kind: {kind}', { group: s.group, kind: s.kind })}</p>
+                      {s.plugin && <p className="hint">{t('plugin: {plugin}', { plugin: s.plugin })}</p>}
+                      {ctx.breakpoints?.includes(s.id) && <span className="badge">{t('cache breakpoint')}</span>}
                     </div>
                   </details>
                 </li>
@@ -118,7 +119,7 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
       {active !== 'manifest' && active !== 'request' && active !== 'scope' && (
         <section className="pane-section">
           <details open={sysOpen} onToggle={(e) => setSysOpen(e.currentTarget.open)}>
-            <summary className="pane-title">System prompt</summary>
+            <summary className="pane-title">{t('System prompt')}</summary>
             {sysOpen && <SystemPromptView key={`${agent.currentSessionId}:${ctx?.lastTurnAt ?? 0}`} agentId={agent.id} />}
           </details>
         </section>
@@ -133,12 +134,12 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
 
 /** The window as one slim stacked bar plus a column legend. Unused space stays as track. */
 export function ContextMeter({ ctx }: { ctx: ContextResponse | null }) {
-  if (!ctx) return <section className="pane-section"><h3 className="pane-title">Context window</h3><Skeleton lines={4} /></section>
-  if (!ctx.sources) return <section className="pane-section"><h3 className="pane-title">Context window</h3><EmptyState title="The server did not send a breakdown" /></section>
+  if (!ctx) return <section className="pane-section"><h3 className="pane-title">{t('Context window')}</h3><Skeleton lines={4} /></section>
+  if (!ctx.sources) return <section className="pane-section"><h3 className="pane-title">{t('Context window')}</h3><EmptyState title={t('The server did not send a breakdown')} /></section>
   const rows = legendRows(ctx.sources)
   return (
     <section className="pane-section">
-      <h3 className="pane-title">Context window</h3>
+      <h3 className="pane-title">{t('Context window')}</h3>
       <p className="cm-head tnum"><strong>{pctOf(ctx.used, ctx.window)}</strong><span className="hint">{tok(ctx.used)} / {tok(ctx.window)}</span></p>
       <div className="cm-bar" role="img" aria-label={`${pctOf(ctx.used, ctx.window)} of the context window used`}>
         {rows.map((s) => <span key={s.id} className={`g-${s.group}`} style={{ width: `${Math.min(100, (s.tokens / ctx.window) * 100)}%` }} />)}
@@ -155,7 +156,7 @@ export function ContextMeter({ ctx }: { ctx: ContextResponse | null }) {
         ))}
       </ul>
       <p className="hint row gap"><ProviderLogo model={ctx.model} size={12} />{ctx.model}</p>
-      {ctx.compaction && <p className="hint tnum">Summarized {ctx.compaction.turns} turns: {tok(ctx.compaction.before)} {'->'} {tok(ctx.compaction.after)}</p>}
+      {ctx.compaction && <p className="hint tnum">{t('Summarized {turns} turns: {v1} -> {v2}', { turns: ctx.compaction.turns, v1: tok(ctx.compaction.before), v2: tok(ctx.compaction.after) })}</p>}
     </section>
   )
 }
@@ -164,9 +165,9 @@ function ManifestTab({ panel, open }: { panel: CtxPanelResponse | null; open(i: 
   const groups = groupManifest(panel?.manifest ?? [])
   return (
     <section className="pane-section">
-      <h3 className="pane-title">Last reply: what went in</h3>
+      <h3 className="pane-title">{t('Last reply: what went in')}</h3>
       {panel === null ? <Skeleton lines={2} /> : groups.length === 0 ? (
-        <EmptyState title="Nothing from memory, files or the index was used." />
+        <EmptyState title={t('Nothing from memory, files or the index was used.')} />
       ) : groups.map((g) => (
         <div key={g.how} className="stack gap-1">
           <h4 className="pane-subtitle">{g.title}</h4>
@@ -175,7 +176,7 @@ function ManifestTab({ panel, open }: { panel: CtxPanelResponse | null; open(i: 
               <li key={`${i.how}:${i.kind}:${i.id}`}>
                 {targetOf(i) ? (
                   <Tip label={`Open ${i.kind}`}><button data-nav-item="" className="pane-row" onClick={() => open(i)}>
-                    <span className="badge">{i.kind}</span><span className="grow truncate">{i.label}</span><span className="hint">open</span>
+                    <span className="badge">{i.kind}</span><span className="grow truncate">{i.label}</span><span className="hint">{t('open')}</span>
                   </button></Tip>
                 ) : <span className="row gap"><span className="badge">{i.kind}</span><span className="grow truncate">{i.label}</span></span>}
               </li>
@@ -210,22 +211,22 @@ function ExactRequestView({ agentId, ready, turnKey }: { agentId: string; ready:
   )
   return (
     <section className="pane-section">
-      <div className="row gap"><h3 className="pane-title grow">Exact request</h3></div>
-      <p className="hint">The last request sent to the model, with secrets and tokens removed. Vault values show as placeholders.</p>
+      <div className="row gap"><h3 className="pane-title grow">{t('Exact request')}</h3></div>
+      <p className="hint">{t('The last request sent to the model, with secrets and tokens removed. Vault values show as placeholders.')}</p>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       <div className="row gap wrap">
-        <Button disabled={!ready || busy} loading={busy} onClick={() => get(false)} size="sm">{req ? 'Refresh' : 'View'}</Button>
-        <Button disabled={!ready || busy} onClick={copy} size="sm">{copied ? 'Copied' : 'Copy'}</Button>
-        <Button disabled={!ready || busy} onClick={download} size="sm">Download</Button>
+        <Button disabled={!ready || busy} loading={busy} onClick={() => get(false)} size="sm">{req ? t('Refresh') : t('View')}</Button>
+        <Button disabled={!ready || busy} onClick={copy} size="sm">{copied ? t('Copied') : t('Copy')}</Button>
+        <Button disabled={!ready || busy} onClick={download} size="sm">{t('Download')}</Button>
       </div>
-      {!ready && <p className="hint">Send a message in this chat first.</p>}
+      {!ready && <p className="hint">{t('Send a message in this chat first.')}</p>}
       {req && (
         <div className="stack gap-1">
-          <p className="hint tnum">{req.model} · {req.system.length} system blocks · {req.tools.length} tools · {req.messages.length} messages</p>
+          <p className="hint tnum">{t('{model} · {length} system blocks · {length2} tools · {length3} messages', { model: req.model, length: req.system.length, length2: req.tools.length, length3: req.messages.length })}</p>
           {block('System blocks', req.system, req.system.length)}
           {block('Tools', req.tools, req.tools.length)}
           {block('Messages', req.messages, req.messages.length)}
-          {req.truncated > 0 && !full && <Button onClick={() => get(true)} variant="ghost" size="sm">Show all ({req.truncated} shortened)</Button>}
+          {req.truncated > 0 && !full && <Button onClick={() => get(true)} variant="ghost" size="sm">{t('Show all ({truncated} shortened)', { truncated: req.truncated })}</Button>}
         </div>
       )}
     </section>
@@ -248,21 +249,21 @@ function Scope({ agentId, panel, base, onChange, onError }: { agentId: string; p
   const customised = Object.keys(panel.scope).length > 0
   return (
     <section className="pane-section">
-      <div className="row gap"><h3 className="pane-title grow">Scope for this chat</h3>
-        {customised && <Button disabled={busy} onClick={() => set(Object.fromEntries(Object.keys(panel.scope).map((k) => [k, null])))} variant="ghost" size="sm">Reset</Button>}
+      <div className="row gap"><h3 className="pane-title grow">{t('Scope for this chat')}</h3>
+        {customised && <Button disabled={busy} onClick={() => set(Object.fromEntries(Object.keys(panel.scope).map((k) => [k, null])))} variant="ghost" size="sm">{t('Reset')}</Button>}
       </div>
-      <p className="hint">Applies to this chat only, from the next message. {base ? 'The Bot\'s own settings are not changed.' : ''}</p>
+      <p className="hint">{t('Applies to this chat only, from the next message. {v0}', { v0: base ? 'The Bot\'s own settings are not changed.' : '' })}</p>
       <ul className="list compact">
         {sw('ownWakeLines', 'Memory', "The Bot's own memory in the prompt")}
         {sw('sharedWakeLines', 'Shared memory', 'What every Bot knows about you')}
         {sw('filesInlineTokens', 'Files inline', 'Small files pasted in full; others stay listed')}
         <li className="cp-scope">
-          <div className="grow stack"><span>Context index</span><span className="hint">A table of contents instead of pasted files</span></div>
-          <Switch label="Context index" checked={panel.effective.contextIndex} disabled={busy} onChange={(v) => set({ contextIndex: v })} />
+          <div className="grow stack"><span>{t('Context index')}</span><span className="hint">{t('A table of contents instead of pasted files')}</span></div>
+          <Switch label={t('Context index')} checked={panel.effective.contextIndex} disabled={busy} onChange={(v) => set({ contextIndex: v })} />
         </li>
         <li className="cp-scope col">
-          <div className="stack"><label htmlFor="cp-ts">Tool search</label><span className="hint">How rarely-used tools are loaded</span></div>
-          <Select id="cp-ts" label="Tool search" className="inline" value={panel.effective.toolSearch} disabled={busy} onChange={(v) => set({ toolSearch: v as ToolSearchMode })} options={TOOL_SEARCH_MODES.map((m) => ({ value: m, label: TOOL_SEARCH_LABELS[m] }))} />
+          <div className="stack"><label htmlFor="cp-ts">{t('Tool search')}</label><span className="hint">{t('How rarely-used tools are loaded')}</span></div>
+          <Select id="cp-ts" label={t('Tool search')} className="inline" value={panel.effective.toolSearch} disabled={busy} onChange={(v) => set({ toolSearch: v as ToolSearchMode })} options={TOOL_SEARCH_MODES.map((m) => ({ value: m, label: TOOL_SEARCH_LABELS[m] }))} />
         </li>
       </ul>
     </section>
