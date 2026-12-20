@@ -13,7 +13,13 @@ import { cx, mergeRefs } from './util'
 let lastEscape = 0
 if (typeof document !== 'undefined') document.addEventListener('keydown', (e) => { if (e.key === 'Escape') lastEscape = Date.now() }, true)
 
+// Chrome's hover card: the first one waits the delay, one opened right after another shows at once.
+let lastCardHide = 0
+const CARD_GRACE = 500
+
 export type TooltipProps = {
+  /** A hover card (rich label, wider, slides and fades in): after the first, the next one opens at once. */
+  card?: boolean
   /** What the tooltip says. */
   label: ReactNode
   side?: 'top' | 'bottom' | 'right' | 'left'
@@ -29,14 +35,14 @@ export type TooltipProps = {
  * @example
  * <Tooltip label="Rename" shortcut="⌘R"><Button icon="edit" aria-label="Rename" /></Tooltip>
  */
-export function Tooltip({ label, side = 'bottom', shortcut, delay = 400, children }: TooltipProps) {
+export function Tooltip({ label, side = 'bottom', shortcut, delay = 400, card, children }: TooltipProps) {
   const [open, setOpen] = useState(false)
   const id = useId()
   const anchor = useRef<HTMLElement | null>(null)
   const tip = useRef<HTMLDivElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>()
-  const hide = useCallback(() => { clearTimeout(timer.current); setOpen(false) }, [])
-  const later = useCallback(() => { clearTimeout(timer.current); timer.current = setTimeout(() => setOpen(true), delay) }, [delay])
+  const hide = useCallback(() => { clearTimeout(timer.current); setOpen((o) => { if (o && card) lastCardHide = Date.now(); return false }) }, [card])
+  const later = useCallback(() => { clearTimeout(timer.current); timer.current = setTimeout(() => setOpen(true), card && Date.now() - lastCardHide < CARD_GRACE ? 0 : delay) }, [delay, card])
   useEffect(() => () => clearTimeout(timer.current), [])
   // Escape dismisses the tooltip and is consumed, so a dialog under it stays open until the next press.
   useEffect(() => {
@@ -67,7 +73,7 @@ export function Tooltip({ label, side = 'bottom', shortcut, delay = 400, childre
         onClick: (e: never) => { hide(); p.onClick?.(e) },
       })}
       {open && !(children.props as { 'aria-expanded'?: boolean | 'true' })['aria-expanded'] && createPortal( // a trigger whose menu is open says nothing: the tip would sit on the menu's first row
-        <div ref={tip} id={id} role="tooltip" data-ui-layer className={cx('ui-tip', place?.side)} style={{ left: place?.x ?? 0, top: place?.y ?? 0 }}>
+        <div ref={tip} id={id} role="tooltip" data-ui-layer className={cx('ui-tip', card && 'ui-tip-card', place?.side)} style={{ left: place?.x ?? 0, top: place?.y ?? 0 }}>
           {label}{shortcut && <kbd className="ui-kbd">{shortcut}</kbd>}
         </div>, document.body)}
     </>
