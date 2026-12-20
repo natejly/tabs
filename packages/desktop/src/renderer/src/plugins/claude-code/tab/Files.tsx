@@ -12,6 +12,7 @@ import type { TabCtx } from './index'
 import { useFilesHere } from '../useCodeMachines'
 import { on } from '../../../lib/bus'
 import { takeOpenFile } from './openFile'
+import { OpenInEditor } from '../../../components/OpenInEditor'
 import { viewApi, type FileEntry, type Listing, type Preview } from './viewApi'
 import './view.css'
 
@@ -83,7 +84,7 @@ function PreviewPane({ session, path, line, onBack, onDirty }: { session: TabCtx
           <Button size="sm" variant="primary" data-testid="files-save" disabled={!dirty || saving} aria-busy={saving || undefined} onClick={() => void save()}>Save</Button>
         </>}
         {asPage && draft === null && <Button size="sm" variant="ghost" icon="globe" data-testid="files-as-page" onClick={() => { openItem(newFileTab(session.agentId, { kind: 'path', path: `${session.cwd.replace(/\/$/, '')}/${path}`, sessionId: session.id })); select(session.agentId) }}>Open as page</Button>}
-        {editor && draft === null && <Button size="sm" variant="ghost" icon="code" onClick={() => void window.desktop.openInEditor(`${session.cwd.replace(/\/$/, '')}/${path}`).catch(() => {})}>Open in editor</Button>}
+        {editor && draft === null && <OpenInEditor file={`${session.cwd.replace(/\/$/, '')}/${path}`} />}
       </div>
       {saveErr && <div className="fv-note" data-testid="files-save-err"><Banner kind="error">{saveErr.text}</Banner>{saveErr.stale && <Button size="sm" variant="ghost" data-testid="files-reload" onClick={() => { load() }}>Load the file as it is now (drops your edit)</Button>}</div>}
       {draft !== null && working && !saveErr && <p className="hint fv-note" data-testid="files-working-hint">The session is working. If it changes this file first, your save is refused and nothing is overwritten.</p>}
