@@ -8,7 +8,8 @@ import { errMsg, HttpError, uid } from '../../util.js'
 import { outboundOf, type PluginManifest, type TurnDone } from '../types.js'
 import { closeCard, postCard } from './card.js'
 import { checkSteps, readySteps, stepsFromTool } from './plan.js'
-import { createThread, crewOf, getMission, isActive, live, missionOfSession, missions, note, save, spend, threadExists, viewOf, workersOf } from './store.js'
+import { stop as stopCoding } from '../claude-code/runner.js'
+import { codingOf, createThread, crewOf, getMission, isActive, live, missionOfSession, missions, note, save, spend, threadExists, viewOf, workersOf } from './store.js'
 
 /** Knobs the tests turn; production values otherwise. */
 export const tuning = { tickMs: 60_000, graceMs: 4000, leadGapMs: 10 * 60_000, sleepGapMs: 30 * 60_000, stallMs: 24 * 3_600_000, parallel: 2, replansPerDay: 5, replansPerStep: 2 }
@@ -153,8 +154,16 @@ function endedWithoutCall(ctx: Ctx, m: Mission, s: MissionStep, why: string): vo
 }
 
 /** Stop the running turns of this mission's steps (and the lead's wake); the steps go back to the queue with their attempts unchanged. */
+const aborting = new Set<string>() // missions whose own abortWork is interrupting turns: that Stop is ours, not the owner's
 function abortWork(ctx: Ctx, m: Mission): void {
-  for (const sid of [m.leadThreadId, ...m.plan.flatMap((s) => (s.sessionId ? [s.sessionId] : []))]) for (const w of workersOf(ctx, sid)) if (w.running) ctx.tasks.cancel(w.taskId) // background workers are the mission's spend too
+  aborting.add(m.id)
+  try { abortAll(ctx, m) } finally { aborting.delete(m.id) }
+}
+function abortAll(ctx: Ctx, m: Mission): void {
+  for (const sid of [m.leadThreadId, ...m.plan.flatMap((s) => (s.sessionId ? [s.sessionId] : []))]) {
+    for (const w of workersOf(ctx, sid)) if (w.running) ctx.tasks.cancel(w.taskId) // background workers are the mission's spend too
+    for (const c of codingOf(ctx, sid)) if (c.state === 'running' || c.state === 'waiting' || c.state === 'queued') void stopCoding(ctx, c.id, true).catch((e) => log.error('plugin', `[missions] stop coding session ${c.id}: ${errMsg(e)}`)) // so are the coding sessions a step started
+  }
   for (const s of m.plan) {
     if (s.status === 'running') {
       if (s.sessionId) ctx.loop.interrupt(s.assigneeId, undefined, s.sessionId)
@@ -208,7 +217,7 @@ async function tickOne(ctx: Ctx, id: string): Promise<void> {
   if (!crewOf(ctx, m)) { stopNow(ctx, m, 'The crew was deleted'); return }
   const lead = !!m.wakes.pending && !live(ctx, m.leadId, m.leadThreadId) && Date.now() - (m.wakes.lastAt ?? 0) > tuning.graceMs
   if (lead) { leadSilent(ctx, m); m = getMission(ctx, id) }
-  if (m.status !== 'running' || ctx.settings.get().halted) return
+  if (ctx.settings.get().halted || (m.status !== 'running' && !(m.status === 'needs_you' && m.plan.some((s) => s.status === 'running')))) return // a step still running behind a Needs you (a review, say) is still spending
 
   // Budget: real usage of the mission's sessions, lead wakes and retries included.
   const sp = spend(ctx, m)
@@ -216,10 +225,11 @@ async function tickOne(ctx: Ctx, id: string): Promise<void> {
     abortWork(ctx, m)
     const over = sp.total >= m.budget.totalUsd ? `Spent ${money(sp.total)} of the ${money(m.budget.totalUsd)} cap.` : `Spent ${money(sp.today)} today of the ${money(m.budget.dailyUsd)} daily cap.`
     note(ctx, m, 'budget_hit', over)
-    setNeed(ctx, m, { kind: 'budget', text: `${over} Work is paused.` })
+    if (m.status === 'running') setNeed(ctx, m, { kind: 'budget', text: `${over} Work is paused.` }) // else the owner's open question stays; the steps went back to pending and the cap stops them again
     save(ctx, m)
     return
   }
+  if (m.status !== 'running') return
   // A review point waiting for the owner stops new work.
   const rev = m.plan.find((s) => s.status === 'review')
   if (rev) { setNeed(ctx, m, { kind: 'review', stepId: rev.id, text: `"${rev.title}" is ready for your review: ${clip(rev.output?.summary, 160)}` }); save(ctx, m); return }
@@ -440,12 +450,12 @@ export function replanDecision(ctx: Ctx, id: string, decision: 'approve' | 'reje
   return viewOf(ctx, m)
 }
 
-export function pauseMission(ctx: Ctx, id: string): MissionView {
+export function pauseMission(ctx: Ctx, id: string, why = 'You paused the mission'): MissionView {
   const m = getMission(ctx, id)
   if (m.status !== 'running') throw new HttpError(409, 'Only a running mission can be paused')
   abortWork(ctx, m)
   m.status = 'paused'
-  note(ctx, m, 'paused', 'You paused the mission')
+  note(ctx, m, 'paused', why)
   save(ctx, m)
   return viewOf(ctx, m)
 }
@@ -537,7 +547,7 @@ export async function doneDecision(ctx: Ctx, id: string, decision: 'done' | 'not
 /** What a card button does: the same functions as the routes. Returns the note shown on the card. */
 export async function act(ctx: Ctx, id: string, cardId: string, input: Record<string, unknown>): Promise<string> {
   const m = getMission(ctx, id)
-  if (!m.need || m.need.cardEntryId !== cardId) throw new HttpError(409, 'This card is out of date')
+  if (!m.need || (m.need.cardEntryId && m.need.cardEntryId !== cardId)) throw new HttpError(409, 'This card is out of date')
   const a = input.action
   const stepId = m.need.stepId ?? ''
   switch (a) {
@@ -558,6 +568,14 @@ export async function act(ctx: Ctx, id: string, cardId: string, input: Record<st
     case 'not_yet': await doneDecision(ctx, id, 'not_yet'); return 'You said not yet'
     default: throw new HttpError(404, 'No such action')
   }
+}
+
+/** The same buttons as the card, answered from a client that has the mission open (desktop, phone): the open need's own card is the one that closes. */
+export async function answerNeed(ctx: Ctx, id: string, b: { action: string; note?: string }): Promise<MissionView> {
+  const m = getMission(ctx, id)
+  if (!m.need) throw new HttpError(409, 'The mission is not waiting for you')
+  await act(ctx, id, m.need.cardEntryId ?? '', { action: b.action, ...(b.note ? { note: b.note } : {}) })
+  return viewOf(ctx, getMission(ctx, id))
 }
 
 // ---- restart ----
@@ -599,6 +617,12 @@ export function haltMissions(ctx: Ctx): number {
   let n = 0
   for (const x of missions(ctx).list()) if (x.status === 'running') { const m = getMission(ctx, x.id); abortWork(ctx, m); m.status = 'paused'; note(ctx, m, 'paused', 'Everything was stopped'); save(ctx, m); n++ }
   return n
+}
+
+/** The owner pressed Stop on a mission's thread: the mission pauses instead of the tick starting the step again. */
+export function pauseOnStop(ctx: Ctx, sid: string): void {
+  const hit = missionOfSession(ctx, sid)
+  if (hit?.m.status === 'running' && !aborting.has(hit.m.id)) pauseMission(ctx, hit.m.id, 'Stopped by you')
 }
 
 /** Refuses effectful tools in the sessions of a paused or stopped mission. */
