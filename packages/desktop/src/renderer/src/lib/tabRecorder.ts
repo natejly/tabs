@@ -5,7 +5,7 @@ import { REC_MAX_BYTES, glide, recMime } from '../../../shared/recording'
  * with the cursor and key chips, and a MediaRecorder encodes the canvas (MP4 where Chromium writes H.264, else WebM). The file is saved by main under browser-artifacts.
  * ponytail: frames come from capturePage in a loop, so a heavy page records below the chosen rate; a native screencast would need a second capture path.
  */
-export interface RecOpts { fps: 30 | 60; /** Draw pressed keys and mouse presses (the owner's option; main never sends keys typed in a password field). */ overlays: boolean; /** A Bot recording: always draw its gliding cursor. */ bot?: boolean }
+export interface RecOpts { fps: 30 | 60; /** Settings > Keep page captures for. */ keepDays?: number; /** Draw pressed keys and mouse presses (the owner's option; main never sends keys typed in a password field). */ overlays: boolean; /** A Bot recording: always draw its gliding cursor. */ bot?: boolean }
 export interface RecResult { ok: true; path: string; bytes: number; secs: number; truncated: boolean; /** The recording as a file, to attach to a chat. */ file: File }
 interface Run { guest: number; stop(): Promise<RecResult | { ok: false; error: string }>; point(x: number, y: number, press: boolean): void; key(label: string): void; done: Promise<RecResult | { ok: false; error: string }> }
 const runs = new Map<number, Run>()
@@ -38,7 +38,7 @@ export async function startRecording(guest: number, o: RecOpts): Promise<{ ok: t
     live = false; runs.delete(guest); void d.recEnd(guest)
     void (async () => {
       const buf = new Uint8Array(await new Blob(chunks).arrayBuffer())
-      const path = await d.recSave(buf, fmt.ext)
+      const path = await d.recSave(buf, fmt.ext, o.keepDays)
       finish(path ? { ok: true, path, bytes: buf.length, secs: Math.round((Date.now() - t0) / 1000), truncated, file: new File([buf], path.split('/').pop() ?? `recording.${fmt.ext}`, { type: fmt.mime.split(';')[0] }) } : { ok: false, error: 'The recording could not be saved' })
     })()
   }
@@ -96,7 +96,7 @@ export async function startRecording(guest: number, o: RecOpts): Promise<{ ok: t
 export const stopRecording = (guest: number): Promise<RecResult | { ok: false; error: string }> => runs.get(guest)?.stop() ?? Promise.resolve({ ok: false, error: 'This tab is not being recorded' })
 
 /** One subscription for the whole window: input main reports on a recorded tab, and a Bot's start/stop requests. `prefs` is read at each start. */
-export function listenRecording(prefs: () => { fps: 30 | 60; overlays: boolean }): () => void {
+export function listenRecording(prefs: () => { fps: 30 | 60; overlays: boolean; keepDays?: number }): () => void {
   const d = window.desktop.web
   if (!d) return () => {}
   const off1 = d.onRecInput((e) => { const r = runs.get(e.guestId); if (!r) return; if (e.k === 'key') r.key(e.label); else r.point(e.x, e.y, true) })
