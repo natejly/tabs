@@ -129,6 +129,8 @@
 .web-stage { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; }
 .web-view { flex: 1; min-width: 0; border: 0; background: #fff; } /* white canvas behind web content, as in Chrome: a page opts into dark with color-scheme */
 .web-fail { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2); background: var(--bg); color: var(--text); text-align: center; padding: var(--s-6); }
+.web-fail-adv { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); max-width: 420px; }
+.web-fail-adv summary { cursor: pointer; color: var(--text-dim, var(--text)); }
 .web-hand-login { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); font-size: 14px; font-weight: 500; }
 
 /* A drag in flight over the Stage: pages that live in their own process (a browser page's webview, canvas and file iframes) would swallow its drag events. */
