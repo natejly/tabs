@@ -10,6 +10,7 @@ import { codeModeEntries, MODE_LABEL, modeOf, modePatch, updateAgentOptimistic, 
 import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
 import { Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { ComposerShell } from '../../../components/ComposerShell'
+import { usePastedSecrets } from '../../../components/usePastedSecrets'
 import { ContextDial } from './ContextDial'
 import { ModelChip } from './ModelChip'
 import { CcChip } from './CcChip'
@@ -33,10 +34,6 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
   const { agents, settings, refreshAgents, patchAgent } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const btn = useRef<HTMLButtonElement>(null)
-  const [mods, setMods] = useState<CodeMentionModel[]>([]) // the @ list's third group: models, to steer delegation
-  const [pickedModels, setPickedModels] = useState<string[]>([])
-  const [prs, setPrs] = useState<CodeMentionPr[] | null>(null) // the # list
-  const [pickedPrs, setPickedPrs] = useState<number[]>([])
   const [picked, setPicked] = useState<CodeMode | undefined>() // the answer to our own change, until the session read catches up
   useEffect(() => setPicked(undefined), [s.startMode])
   if (!enforcesAsk(s)) return <Tip label="This agent decides what to ask. Tabs cannot make it ask first."><Button variant="ghost" size="sm" className="ct-perm cshell-txt cshell-perm" aria-label="Agent decides what to ask">Agent decides</Button></Tip>
@@ -97,6 +94,10 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const unresponsive = running && /^Not responding/.test(s.step ?? '')
   const [caret, setCaret] = useState(0)
   const [refs, setRefs] = useState<string[]>([])
+  const [mods, setMods] = useState<CodeMentionModel[]>([]) // the @ list's third group: models, to steer delegation
+  const [pickedModels, setPickedModels] = useState<string[]>([])
+  const [prs, setPrs] = useState<CodeMentionPr[] | null>(null) // the # list
+  const [pickedPrs, setPickedPrs] = useState<number[]>([])
   const [files, setFiles] = useState<string[] | null>(null)
   const [pick, setPick] = useState(0)
   const [hush, setHush] = useState(false)
@@ -110,6 +111,8 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   const [picked, setPicked] = useState<{ id: string; token: string }[]>([])
   const [scratchDlg, setScratchDlg] = useState<{ kind: 'project'; name?: string } | { kind: 'discard' } | null>(null) // /project and /discard, scratch sessions only
   const att = useAttach(s)
+  const pasteInline = useRef(false) // ⌘/Ctrl+Shift+V pastes without the key check
+  const pasted = usePastedSecrets({ enabled: useApp().settings.secretPasteGuard !== false, addToText: (t) => setText((x) => (x && !/\s$/.test(x) ? `${x} ${t}` : x + t)), onError: (m) => att.setNotice(m) })
   const reviews = useReviews(s.id) // quoted lines and comments from the diff, files and transcript
   const area = useRef<HTMLTextAreaElement>(null)
   const pickFile = useRef<HTMLInputElement>(null)
@@ -195,6 +198,8 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
     const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues
     const t = text.trim()
     if ((!t && !att.ids.length && !reviews.length) || att.busy) return
+    if (pasted.pending) { att.setNotice('Secure or remove the pasted keys first'); return }
+    if (bashCommand(t, s) === null && pasted.vet(t, () => void go(steer0))) return
     const bash = bashCommand(t, s)
     if (bash !== null) { // bash mode: runs now in the session's folder; Claude Code sees it with the next message
       if (gitBusy) return
@@ -229,6 +234,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
       {open && <Picker rows={rows} active={pick} onPick={choose} label={hash ? 'Pull requests' : at ? 'Files, sessions and models' : 'Commands'} testid={at || hash ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}
+      {pasted.chips}
       <AttachStrip items={att.items} onRemove={att.remove} />
       {reviews.length > 0 && <ul className="ct-att" aria-label="Review comments" data-testid="ct-reviews">
         {reviews.map((r) => <li key={r.id} className="ct-att-chip rc-chip" title={r.comment ? `${r.comment}\n\n${r.excerpt}` : r.excerpt}><span className="ct-att-name truncate"><span className="rc-ref">{refOf(r)}</span>{r.comment ? `: ${r.comment}` : ''}</span><Button size="sm" variant="ghost" icon="x" className="ct-att-x" aria-label={`Remove ${refOf(r)}`} onClick={() => removeReview(s.id, r.id)} /></li>)}
@@ -254,8 +260,9 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
         placeholder={limit ? 'Queue a message for when the limit lifts' : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-        onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
+        onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } else pasted.paste(e, pasteInline.current) }}
         onKeyDown={(e) => {
+          pasteInline.current = (e.key === 'v' || e.key === 'V') && e.shiftKey && (mac ? e.metaKey : e.ctrlKey)
           if (open && rows.length) {
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length); return }
             if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); choose(pick); return }
