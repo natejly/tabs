@@ -286,8 +286,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready) return // defaults would overwrite the pre-painted look until Settings loads
     window.desktop.setTheme?.(settings.theme).catch(() => {})
+    window.desktop.setGlass?.(settings.liquidGlass !== false).catch(() => {})
     applyLook(settings)
-  }, [ready, settings.theme, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth])
+  }, [ready, settings.theme, settings.liquidGlass, settings.glassOpacity, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth])
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings()
