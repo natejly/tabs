@@ -4,6 +4,7 @@ import { useApp } from '../../context'
 import { ErrorBanner, Sec, type Save } from '../../pages/common'
 import { SettingRow, rowShown } from '../../pages/settingRow'
 import { Switch, Button } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 const CHECK_HOURS = [1, 2, 3, 4, 6, 12]
 
@@ -26,19 +27,19 @@ export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
   return (
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <SettingRow setting="routines.proactive" label="Check-ins" desc={`Off by default. When on, your Bot reads your mail, calendar and tasks every ${cfg.everyHours === 1 ? 'hour' : `${cfg.everyHours} hours`} and messages you in its chat when something looks like it needs you, then you answer in words. It never sends or books anything on its own.`}>
-        <Switch checked={cfg.enabled} label="Check-ins" onChange={(enabled) => save({ ...cfg, enabled })} />
+      <SettingRow setting="routines.proactive" label={t('Check-ins')} desc={`Off by default. When on, your Bot reads your mail, calendar and tasks every ${cfg.everyHours === 1 ? 'hour' : `${cfg.everyHours} hours`} and messages you in its chat when something looks like it needs you, then you answer in words. It never sends or books anything on its own.`}>
+        <Switch checked={cfg.enabled} label={t('Check-ins')} onChange={(enabled) => save({ ...cfg, enabled })} />
       </SettingRow>
-      <SettingRow label="Check every" desc="How often it looks.">
+      <SettingRow label={t('Check every')} desc={t('How often it looks.')}>
         {(id) => (
-          <select id={id} aria-label="Check every" value={cfg.everyHours} disabled={!cfg.enabled} onChange={(e) => save({ ...cfg, everyHours: Number(e.target.value) })}>
-            {(CHECK_HOURS.includes(cfg.everyHours) ? CHECK_HOURS : [cfg.everyHours, ...CHECK_HOURS]).map((h) => <option key={h} value={h}>{h === 1 ? '1 hour' : `${h} hours`}</option>)}
+          <select id={id} aria-label={t('Check every')} value={cfg.everyHours} disabled={!cfg.enabled} onChange={(e) => save({ ...cfg, everyHours: Number(e.target.value) })}>
+            {(CHECK_HOURS.includes(cfg.everyHours) ? CHECK_HOURS : [cfg.everyHours, ...CHECK_HOURS]).map((h) => <option key={h} value={h}>{h === 1 ? t('1 hour') : `${h} hours`}</option>)}
           </select>
         )}
       </SettingRow>
       {rowShown('routines.run-now', devMode) && (
-        <SettingRow setting="routines.run-now" label="Run a check now" desc={ran ?? 'Runs one check immediately.'}>
-          <Button disabled={!cfg.enabled || ran === 'Checking…'} onClick={run}>Run now</Button>
+        <SettingRow setting="routines.run-now" label={t('Run a check now')} desc={ran ?? t('Runs one check immediately.')}>
+          <Button disabled={!cfg.enabled || ran === 'Checking…'} onClick={run}>{t('Run now')}</Button>
         </SettingRow>
       )}
     </>
@@ -47,5 +48,5 @@ export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
 
 /** Notifications › Proactive check-ins. */
 export function ProactiveSec({ save }: { save: Save }) {
-  return <Sec title="Check-ins"><ProactiveCheckins saveSettings={save} /></Sec>
+  return <Sec title={t('Check-ins')}><ProactiveCheckins saveSettings={save} /></Sec>
 }
