@@ -40,6 +40,7 @@ import { PinnedSiteIcon } from './PinnedSiteIcon'
 import { railPicked } from '../lib/railHidden'
 import { useEnterIds } from '../lib/useEnterIds'
 import { useGlass } from '../lib/glass'
+import { mainPreview, setThreads, threadsLoaded, threadsOf, useThreadsTick } from '../lib/threads'
 import { railTime } from '../lib/railTime'
 
 const FOOT: { view: View; label: string; icon: 'library' | 'gear' }[] = [
@@ -164,6 +165,9 @@ export function Sidebar() {
   }, [waitingKey])
 
   const allBots = agents.filter((a) => a.kind === 'bot')
+  // Glass rows preview each Bot's last message: the chat lists are fetched once per Bot, then kept fresh by the `threads` frames.
+  useThreadsTick()
+  useEffect(() => { if (glass) for (const a of allBots) if (!threadsLoaded(a.id)) api.threads(a.id).then((l) => { if (!threadsLoaded(a.id)) setThreads(a.id, l) }).catch(() => {}) }, [glass, allBots.map((a) => a.id).join()]) // eslint-disable-line react-hooks/exhaustive-deps
   const ownerId = selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
   const openPin = (p: PinnedSite) => openPinned(p, setView)
   // A pin made before workspaces still has its page in a Bot's tab set: it leaves the set once (the pin loads on first open, from its last address).
@@ -264,9 +268,10 @@ export function Sidebar() {
     if (!a || !hit(a.name)) return null
     const active = view === 'chat' && selectedId === a.id
     const st = stateOf(a, active)
+    const last = glass ? mainPreview(threadsOf(a.id)) : null
     const hex = MATE_COLORS[mateFor(a.id, a.avatar, a.isMain).color]
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names ? a.name : undefined} row={{ name: a.name, preview: a.status === 'idle' ? (a.role ?? '') : rowWords(st, a.status) ?? agentStatusLabel(a.status), time: railTime(a.lastActiveAt, now) }} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}${entering.has(a.id) ? ' enter' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)}>
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names ? a.name : undefined} row={{ name: a.name, preview: a.status === 'idle' ? (last?.text ?? a.role ?? '') : rowWords(st, a.status) ?? agentStatusLabel(a.status), time: railTime(last?.at ?? a.lastActiveAt, now) }} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}${entering.has(a.id) ? ' enter' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)}>
         <PluginPanels slot="rail-avatar" agentId={a.id} fallback={face(a)} />
         {bubble(railBubble(a, pending[a.id], (unread.has(a.id) || !!a.markedUnread) && !active), hex)}
       </Tile>

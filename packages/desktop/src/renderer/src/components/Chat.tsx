@@ -50,6 +50,7 @@ import { ScreenThumb } from '../plugins/computer/ScreenCard'
 import { BotPageCards } from '../plugins/boathouse-browser/PageCard'
 import { pageCardSlot } from '../lib/pageCard'
 import { useGlass } from '../lib/glass'
+import { useChatFocus } from '../lib/chatFocus'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import { JumpToLatest } from './JumpToLatest'
@@ -81,6 +82,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const cached = useRef(getChat(chatKey(agentId, sessionId))).current
   const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
   const glass = useGlass()
+  const chatFocus = useChatFocus(readOnly)
   const [stored, setEntries] = useState<Entry[]>(cached?.entries ?? [])
   const [loaded, setLoaded] = useState(!!cached)
   // The owner's sends show the moment they are made (lib/pendingSends): merged in until the server's copy, same id, replaces them.
@@ -524,7 +526,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   )
   return (
     <div className="chat-layout">
-      <section ref={sectionRef} className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
+      <section ref={sectionRef} className={crew ? 'chat crew-view' : 'chat'} data-focused={glass && chatFocus.focused ? '' : undefined} onFocusCapture={chatFocus.claim} onPointerDownCapture={chatFocus.claim} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
         {glass && <><div className="g-edge top" aria-hidden /><div className="g-edge bottom" aria-hidden /></>}
         {header}
         {body}
