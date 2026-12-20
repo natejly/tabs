@@ -152,6 +152,29 @@ function checkRedirect(uri: unknown): string {
   return u.toString()
 }
 
+/**
+ * Client ID Metadata Documents (draft-ietf-oauth-client-id-metadata-document-00, the MCP authorization spec's second registration choice): the client_id IS an https URL the
+ * authorization server fetches. The URL needs a path and no fragment, credentials, query or dot segments. Empty means off; anything else that is not valid is refused
+ * (the owner set it on purpose, so a typo is told, not skipped). UNVERIFIED: Tabs has no public host yet, so no real server has fetched a document from it.
+ */
+export function cimdClientId(raw: unknown): string | undefined {
+  const t = typeof raw === 'string' ? raw.trim() : ''
+  if (!t) return undefined
+  let u: URL
+  try { u = new URL(t) } catch { throw new Error('The client metadata URL is not a valid URL') }
+  if (t.length > 2048 || u.protocol !== 'https:' || u.username || u.password || u.hash || u.search || /[#?]/.test(t) || u.pathname === '/' || /\/\.\.?(\/|$)/.test(t) || /%2e|%2f|%5c/i.test(t)) throw new Error('The client metadata URL must be an https URL with a path, and no query, fragment, login or . and .. segments')
+  return u.href
+}
+
+/** The JSON the metadata URL must serve (Content-Type application/json, no login). Loopback redirects without a port: RFC 8252 lets the server accept any port, as Tabs listens on a random one. */
+export function cimdDocument(clientId: string): Record<string, unknown> {
+  return {
+    client_id: clientId, client_name: 'Tabs', application_type: 'native',
+    redirect_uris: ['http://127.0.0.1/callback', 'http://[::1]/callback'],
+    grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none',
+  }
+}
+
 export interface StartOpts { serverUrl: string; redirectUri: unknown; clientId?: string; clientSecret?: string; scope?: string; rec?: McpServer }
 
 /** Discovery, registration (pre-registered client, else dynamic registration as a native app), PKCE and `resource`. Returns the page the owner's browser opens. */
@@ -162,9 +185,11 @@ export async function startSignIn(ctx: Ctx, o: StartOpts): Promise<string> {
   const d = await discover(o.serverUrl, hint ?? {})
   const scope = o.scope ?? d.scope
   let client: OAuthClientInformationMixed
+  const cimd = cimdClientId(ctx.settings.pluginSetting('mcp', 'clientMetadataUrl')) // owner-only setting, empty by default
+  // order: a client id the owner typed, then the metadata document (only when the server says it fetches them), then dynamic registration
   if (o.clientId) client = { client_id: o.clientId, ...(o.clientSecret ? { client_secret: o.clientSecret } : {}) }
+  else if (cimd && (d.meta as { client_id_metadata_document_supported?: unknown }).client_id_metadata_document_supported === true) client = { client_id: cimd }
   else if (d.meta.registration_endpoint) {
-    // ponytail: Client ID Metadata Documents come when the owner publishes a client-metadata URL; until then dynamic registration
     client = await registerClient(d.asUrl, {
       metadata: d.meta, scope, fetchFn: guardedFetch(localHostsFor(o.serverUrl)),
       clientMetadata: { client_name: 'Tabs', redirect_uris: [redirectUri], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', application_type: 'native' } as never,
