@@ -6,7 +6,7 @@ import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
 import { themeAttrs } from '../lib/appearance'
-import { Banner, Combobox, Dialog, Segmented, Switch, Button, Tip, askConfirm } from '../ui'
+import { Banner, Combobox, Dialog, Segmented, Select, Switch, Button, Tip, askConfirm } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { ADVANCED_PAGES, SETTINGS_GROUPS, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
 import { PLAIN } from '../lib/plain'
@@ -34,6 +34,7 @@ import { LabsPage } from './SettingsLabs'
 import { RecentErrors } from './RecentErrors'
 import { FOOTER_LINKS, setFooterHidden, useFooterHidden } from '../lib/railFooter'
 import { HealthPage } from './Health'
+import { DiagnosticsPage } from './Diagnostics'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { MemoryTuning } from '../plugins/memory/SettingsMemory'
 import { useViewActive } from '../components/KeepAlive'
@@ -177,7 +178,7 @@ export function Settings() {
           {cur === 'advanced/server' && (
             <>
             {blocks}
-            <LoopLog /><HealthPage save={save} />
+            <LoopLog /><HealthPage save={save} /><DiagnosticsPage />
             </>
           )}
         </div>
@@ -341,14 +342,17 @@ function PowerSection({ save }: { save: Save }) {
       <SettingRow setting="general.hold-to-quit" label="Hold ⌘Q to quit" desc="A single ⌘Q only shows a hint. Hold it or press it twice to quit. The Quit menu item and the tray still quit at once.">
         <Switch checked={settings.warnBeforeQuit !== false} label="Hold ⌘Q to quit" onChange={(v) => void save({ warnBeforeQuit: v })} />
       </SettingRow>
-      <SettingRow setting="general.power-profile" label="Power profile" desc="Battery saver pauses background indexing whenever the Mac is on battery. Performance never pauses it for battery.">
+      <SettingRow setting="general.power-profile" label="Power profile" desc="Battery saver pauses background indexing, fetches, pull request checks and engine checks whenever the Mac is on battery, and checks three times less often. Performance checks twice as often and never pauses for battery.">
         <Segmented<string> label="Power profile" value={settings.powerProfile ?? 'balanced'} options={[{ value: 'balanced', label: 'Balanced' }, { value: 'performance', label: 'Performance' }, { value: 'battery', label: 'Battery saver' }]} onChange={(v) => void save({ powerProfile: v as SettingsT['powerProfile'] })} />
       </SettingRow>
-      <SettingRow setting="general.pause-locked" label="Pause background work when locked" desc="Background indexing waits while the screen is locked.">
+      <SettingRow setting="general.pause-locked" label="Pause background work when locked" desc="Background indexing, fetches and engine checks wait while the screen is locked.">
         <Switch checked={settings.pauseWhenLocked !== false} label="Pause background work when locked" onChange={(v) => void save({ pauseWhenLocked: v })} />
       </SettingRow>
-      <SettingRow setting="general.pause-low-power" label="Pause background work in Low Power Mode" desc="Background indexing waits while macOS Low Power Mode is on.">
+      <SettingRow setting="general.pause-low-power" label="Pause background work in Low Power Mode" desc="Background indexing, fetches and engine checks wait while macOS Low Power Mode is on.">
         <Switch checked={settings.pauseWhenLowPower !== false} label="Pause background work in Low Power Mode" onChange={(v) => void save({ pauseWhenLowPower: v })} />
+      </SettingRow>
+      <SettingRow setting="general.provider-check" label="Check coding engines every" desc="How often Tabs re-checks each coding engine's command-line tool (sign-in, version, models) in the background. The power profile stretches or shortens it. Git fetches have their own interval in the coding settings.">
+        <Select label="Check coding engines every" value={String(settings.providerCheckMinutes ?? 2)} options={[1, 2, 5, 10, 30].map((m) => ({ value: String(m), label: m === 1 ? 'Every minute' : `Every ${m} minutes` }))} onChange={(v) => void save({ providerCheckMinutes: Number(v) as SettingsT['providerCheckMinutes'] })} />
       </SettingRow>
     </>
   )

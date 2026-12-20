@@ -1,4 +1,5 @@
 import { isFileRef } from '../lib/htmlPage'
+import { HostPressureNotice } from './HostPressure'
 import { CREW_COLORS, MATE_COLORS, mateFor, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
 import { prefetchChat } from '../lib/chatCache'
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
@@ -548,6 +549,7 @@ export function Sidebar() {
           </div>
         )}
       </div>
+      <HostPressureNotice />
       <div className="rail-nav">
         {navBtn(FOOT[0]!)}
         {!glass && <Tile id="more" shortcut="new" label="Search" tip={`Search · ${kbd}`} onClick={() => emit('omnibox')}><DuoIcon name="search" /></Tile>}
