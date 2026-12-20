@@ -283,6 +283,7 @@ export const fileTools: ToolDef[] = [
       const f = find(c, i)
       taint(c, f.source)
       if (f.kind === 'image' || f.kind === 'other') return `version ${f.version}\n(${f.kind === 'image' ? 'image' : 'binary file'}: no text to read)`
+      if (!f.text && f.size) throw new Error(`"${f.path}" is ${f.size} bytes: over the ${MAX_TEXT / 1_048_576} MiB limit (or unreadable) for file_read, so it has no text here. Read it with python_run or the shell.`)
       const r = readRange(f.text, i)
       return `version ${f.version}${r.note ? ` (${r.note})` : ''}\n${r.body}`
     },

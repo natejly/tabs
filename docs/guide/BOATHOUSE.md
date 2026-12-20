@@ -362,7 +362,7 @@ The Bot can draw a small interactive screen in the chat: a form, calculator, tab
 - **Untrusted content**: a screen built from email or web content is marked. A message you send from it starts a cautious (tainted) turn, like any other turn that read untrusted content.
 - **Limits**: 64 KB of spec, 256 KB of data, 500 table rows.
 - **What you typed**: saved per screen. If the Bot changes the screen and an input is gone, that input resets; the rest keep your values.
-- **What the Bot can do**: `ui_render {title, spec, data?}`, `ui_edit {id, baseVersion, ops}`, `ui_read {id}`, `ui_list`, `ui_set_data {id, data}` (refresh a dashboard without redrawing) and `ui_components` (the parts and functions reference).
+- **What the Bot can do**: `ui_render {title, spec, data?}`, `ui_edit {id, baseVersion, ops}`, `ui_read {id}`, `ui_list`, `ui_set_data {id, data}` (refresh a dashboard without redrawing) `ui_components` (the parts and functions reference) and `html_preview {html, width?, theme?}` (renders an HTML page headlessly and returns a PNG, its height and console errors, to check a page before publishing it).
 
 ## Triggers, watches and phone notifications
 
