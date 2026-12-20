@@ -12,6 +12,7 @@ import { ResizableEmbed } from './ResizableEmbed'
 import { Button } from '../ui'
 import { emit } from '../lib/bus'
 import { ImageViewer } from './ImageViewer'
+import { t } from '../../../shared/i18n'
 
 const MEDIA = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg: 'audio/ogg', flac: 'audio/flac' } as const
 const mediaMime = (name: string): string | undefined => MEDIA[/\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() as keyof typeof MEDIA]
@@ -23,7 +24,7 @@ function MediaPlayer({ src, mime, name }: { src: string; mime: string; name: str
   return (
     <span className="md-media">
       {mime.startsWith('video') ? <video key={n} src={src} controls preload="metadata" aria-label={name} onError={() => setBad(true)} /> : <audio key={n} src={src} controls preload="metadata" aria-label={name} onError={() => setBad(true)} />}
-      {bad && <span className="error-text" role="alert">Could not play {name} <Button type="button" variant="ghost" size="sm" onClick={() => { setBad(false); setN((v) => v + 1) }}>Retry</Button></span>}
+      {bad && <span className="error-text" role="alert">Could not play {name} <Button type="button" variant="ghost" size="sm" onClick={() => { setBad(false); setN((v) => v + 1) }}>{t('Retry')}</Button></span>}
     </span>
   )
 }
@@ -109,7 +110,7 @@ function EmbedFrame({ title, frame, item, agentId }: { title: string; frame: Src
       <ResizableEmbed id={item?.id} autoHeight={h}>
         <iframe ref={el} title={title} sandbox={'src' in frame ? 'allow-scripts allow-downloads' : 'allow-scripts'} {...frame} />
       </ResizableEmbed>
-      {item && <Button type="button" onClick={(e) => { e.stopPropagation(); openTab({ type: item.type, id: item.id, title: item.name, version: item.version }, item.agentId ?? agentId, backgroundClick(e) ? { focus: false } : undefined) }} variant="ghost" size="sm" className="md-embed-open">Open</Button>}
+      {item && <Button type="button" onClick={(e) => { e.stopPropagation(); openTab({ type: item.type, id: item.id, title: item.name, version: item.version }, item.agentId ?? agentId, backgroundClick(e) ? { focus: false } : undefined) }} variant="ghost" size="sm" className="md-embed-open">{t('Open')}</Button>}
     </span>
   )
 }
@@ -119,7 +120,7 @@ const staticFrame = (title: string, html: string) => <span className="md-embed">
 /** ```html preview: the block's own html in a sandboxed frame. */
 export function HtmlPreview({ code }: { code: string }) {
   const ctx = useContext(EmbedCtx)
-  return ctx?.html ? staticFrame('HTML preview', code) : <EmbedFrame title="HTML preview" frame={{ srcDoc: srcDocOf(code) }} />
+  return ctx?.html ? staticFrame('HTML preview', code) : <EmbedFrame title={t('HTML preview')} frame={{ srcDoc: srcDocOf(code) }} />
 }
 
 function Embed({ name }: { name: string }) {
@@ -131,9 +132,9 @@ function Embed({ name }: { name: string }) {
     void embedIndex(ctx.agentId, ctx.ownerKind).then((i) => { if (!dead) setRef(resolveEmbed(name, i)) }, () => { if (!dead) setRef(null) })
     return () => { dead = true }
   }, [name, ctx.agentId, ctx.ownerKind, ctx.html])
-  if (ctx.html) return ctx.html[name] !== undefined ? staticFrame(name, ctx.html[name]) : <span className="hint">Not found: {name}</span>
+  if (ctx.html) return ctx.html[name] !== undefined ? staticFrame(name, ctx.html[name]) : <span className="hint">{t('Not found: {name}', { name })}</span>
   if (ref === undefined) return <span className="hint">{name}…</span>
-  if (!ref) return <span className="hint">Not found: {name}</span>
+  if (!ref) return <span className="hint">{t('Not found: {name}', { name })}</span>
   return <EmbedFrame title={name} item={ref} agentId={ctx.agentId} frame={{ src: ref.type === 'canvas' ? canvasUrl(ref.id, ref.version) : fileUrl(ref.id, ref.version) }} />
 }
 
@@ -161,7 +162,7 @@ export function MdImg({ src, alt, title, width, height }: { src?: string; alt?: 
   if (own.length && !staged && !ctx?.html && bot === undefined) return <span className="hint">{a.trim() || name}…</span>
   const remote = ctx?.html ? null : remoteImg(src) // a static export keeps <img>: markdownToHtml inlines each one as a data uri
   if (remote) return <a className="md-img-chip" href={remote.href} title={remote.href} onClick={(e) => { e.preventDefault(); noteVisit(remote.href); void window.desktop.openExternal(remote.href).catch(() => {}) }}><SiteIcon href={remote.href} fallback={<Icon name="image" size={13} />} /><span>{a.trim() || remote.hostname}</span></a>
-  if (own.length && !staged && (ctx?.html || (ctx?.agentId && bot === null))) return <span className="hint">Not found: {name}</span>
+  if (own.length && !staged && (ctx?.html || (ctx?.agentId && bot === null))) return <span className="hint">{t('Not found: {name}', { name })}</span>
   const shown = staged ?? bot ?? src ?? ''
   const mime = mediaMime(name)
   if (mime && !rz) return <MediaPlayer src={shown} mime={mime} name={a.trim() || name} />

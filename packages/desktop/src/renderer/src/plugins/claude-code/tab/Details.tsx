@@ -32,6 +32,7 @@ import { PullRequests } from './PullRequests'
 import { LinkedIssues } from './LinkedIssues'
 import { GoalSection } from './GoalSection'
 import { AutomationsSection } from './AutomationsSection'
+import { t } from '../../../../../shared/i18n'
 import './details.css'
 import './view.css'
 import '../../../components/planbars.css'
@@ -124,13 +125,13 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   const can = (k: 'commit' | 'push' | 'pr') => gv?.can[k]
   const nothingToDo = !!gv && gv.can.commit === 'Nothing to commit.' &&!!gv.can.push && !!gv.can.pr // a clean tree with nothing to push either: the sheet would only say so
   const gitItems: MenuEntry[] = [
-    { label: 'Commit', icon: 'check', desc: can('commit'), disabled: (!!can('commit') || !gv) && !s.taskRepos?.length, onSelect: () => setSheet(true) }, // a task folder of several repositories: the sheet picks which
+    { label: t('Commit'), icon: 'check', desc: can('commit'), disabled: (!!can('commit') || !gv) && !s.taskRepos?.length, onSelect: () => setSheet(true) }, // a task folder of several repositories: the sheet picks which
     { label: behind ? `Pull (${behind} behind)` : 'Pull', icon: 'download', desc: (gv || d) && !behind ? 'Up to date.' : undefined, disabled: !behind || d?.live, onSelect: () => void act('git', async () => (await detailsApi.pull(id)).line) },
-    { label: 'New branch…', icon: 'plus', disabled: d?.live, onSelect: () => setNewBranch('') },
-    { label: 'Check out pull request…', icon: 'branch', disabled: d?.live, onSelect: () => setPrRef('') },
-    { label: 'Copy branch name', icon: 'copy', onSelect: () => void navigator.clipboard?.writeText(d?.branch ?? '').catch(() => {}) },
-    { label: 'Push', icon: 'share', desc: can('push'), disabled: !!can('push') || !gv, onSelect: () => (s.taskRepos?.length ? setSheet(true) : void act('git', () => gitPush(id))) },
-    { label: 'Create PR', icon: 'branch', desc: can('pr') && can('push') ? can('pr') : undefined, disabled: !gv || (!!can('pr') && !!can('push')), onSelect: () => (s.taskRepos?.length ? setSheet(true) : void act('git', () => gitPr(id, '', s.title))) },
+    { label: t('New branch…'), icon: 'plus', disabled: d?.live, onSelect: () => setNewBranch('') },
+    { label: t('Check out pull request…'), icon: 'branch', disabled: d?.live, onSelect: () => setPrRef('') },
+    { label: t('Copy branch name'), icon: 'copy', onSelect: () => void navigator.clipboard?.writeText(d?.branch ?? '').catch(() => {}) },
+    { label: t('Push'), icon: 'share', desc: can('push'), disabled: !!can('push') || !gv, onSelect: () => (s.taskRepos?.length ? setSheet(true) : void act('git', () => gitPush(id))) },
+    { label: t('Create PR'), icon: 'branch', desc: can('pr') && can('push') ? can('pr') : undefined, disabled: !gv || (!!can('pr') && !!can('push')), onSelect: () => (s.taskRepos?.length ? setSheet(true) : void act('git', () => gitPr(id, '', s.title))) },
   ]
 
   // The branch list is read when the picker opens, so a branch made a minute ago is there. Remote-only branches switch to a local one that tracks them.
@@ -153,7 +154,7 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   const scriptMenu: MenuEntry[] = scriptList.map((x) => ({ label: x.name, icon: 'play', desc: x.command.slice(0, 60), onSelect: () => { void scripts.reload().then(() => setConfirm(x.name)) } }))
   const liveIds = new Set((actions.data?.live ?? []).map((l) => l.id))
   const actionMenu: MenuEntry[] = (actions.data?.actions ?? []).map((x) => liveIds.has(x.id)
-    ? { label: `Stop ${x.name}`, icon: 'stop', desc: 'Running', onSelect: () => { void viewApi.stopAction(id, x.id).then(() => actions.reload()).catch((e) => setNote({ ok: false, text: errText(e) })) } }
+    ? { label: `Stop ${x.name}`, icon: 'stop', desc: t('Running'), onSelect: () => { void viewApi.stopAction(id, x.id).then(() => actions.reload()).catch((e) => setNote({ ok: false, text: errText(e) })) } }
     : { label: x.name, icon: 'play', desc: x.command.slice(0, 60), onSelect: () => setRunAct(x) })
   const runAction = async () => {
     const a = runAct
@@ -173,64 +174,64 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   const showVc = !!d?.branch
   const stateLabel = d ? '' : det.err ? 'Details could not be read.' : ''
   return (
-    <aside className="dp" ref={panel} data-testid="code-details" aria-label="Session details">
+    <aside className="dp" ref={panel} data-testid="code-details" aria-label={t('Session details')}>
       <div className="dp-card">
-        {!d && <div className="dp-sec"><p className="dp-empty" role="status">{stateLabel || 'Loading…'}</p></div>}
+        {!d && <div className="dp-sec"><p className="dp-empty" role="status">{stateLabel || t('Loading…')}</p></div>}
 
         <GoalSection goal={goal} last={s.lastGoal} busy={goalBusy} onSet={onGoal} />
 
         {hasWorkspace && (
-          <Section label="workspace">
+          <Section label={t('workspace')}>
             <div className="dp-row static" data-testid="dp-machine"><Icon name="laptop" /><span className="dp-label truncate">{d.machine}</span>
-              {filesHere && typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label="Show the folder in Finder" title={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></Button>}
+              {filesHere && typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label={t('Show the folder in Finder')} title={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></Button>}
             </div>
             <SessionRepos s={s} />
             <MachineLoad sessionId={id} machineId={s.machineId} />
-            {s.vcs !== 'none' && <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} title="A new worktree from where this session is now. This one keeps running." onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">Fork session</span></Button>}
+            {s.vcs !== 'none' && <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} title={t('A new worktree from where this session is now. This one keeps running.')} onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">{t('Fork session')}</span></Button>}
             {forkErr && <p className="dp-note bad" role="status" data-testid="dp-fork-err">{forkErr}</p>}
             <SideRows s={s} idle={!s.live && s.state !== 'running' && s.state !== 'waiting' && s.state !== 'queued'} onNote={(text) => setNote(text ? { ok: false, text } : null)} />
             {actionMenu.length > 0 && (
               <div className="dp-split" data-testid="dp-actions">
-                <MenuTrigger label="Project actions" items={actionMenu}>
-                  {(p) => <Button {...p} variant="ghost" className="dp-row"><Icon name="play" /><span className="dp-label truncate">Project actions</span><span className="dp-trail"><Icon name="chevronDown" /></span></Button>}
+                <MenuTrigger label={t('Project actions')} items={actionMenu}>
+                  {(p) => <Button {...p} variant="ghost" className="dp-row"><Icon name="play" /><span className="dp-label truncate">{t('Project actions')}</span><span className="dp-trail"><Icon name="chevronDown" /></span></Button>}
                 </MenuTrigger>
               </div>
             )}
             {devMode && (scriptList.length
               ? (
                 <div className="dp-split" data-testid="dp-scripts">
-                  <MenuTrigger label="Project scripts" items={scriptMenu}>
-                    {(p) => <Button {...p} variant="ghost" className="dp-row"><Icon name="play" /><span className="dp-label truncate">Run project script</span><span className="dp-trail"><Icon name="chevronDown" /></span></Button>}
+                  <MenuTrigger label={t('Project scripts')} items={scriptMenu}>
+                    {(p) => <Button {...p} variant="ghost" className="dp-row"><Icon name="play" /><span className="dp-label truncate">{t('Run project script')}</span><span className="dp-trail"><Icon name="chevronDown" /></span></Button>}
                   </MenuTrigger>
                 </div>
               )
-              : scripts.data && <Button variant="ghost" className="dp-row" data-testid="dp-add-script" title="Scripts come from package.json: open it in Files" onClick={() => onView('files')}><Icon name="plus" /><span className="dp-label">Add project script</span></Button>)}
+              : scripts.data && <Button variant="ghost" className="dp-row" data-testid="dp-add-script" title={t('Scripts come from package.json: open it in Files')} onClick={() => onView('files')}><Icon name="plus" /><span className="dp-label">{t('Add project script')}</span></Button>)}
           </Section>
         )}
 
         {showVc && (
-          <Section label="version-control">
-            <Combobox label="Switch branch" className="dp-row" value={d.branch!} options={branches ?? [{ value: d.branch!, label: d.branch! }]} disabled={d.live} placeholder="Find a branch…"
+          <Section label={t('version-control')}>
+            <Combobox label={t('Switch branch')} className="dp-row" value={d.branch!} options={branches ?? [{ value: d.branch!, label: d.branch! }]} disabled={d.live} placeholder={t('Find a branch…')}
               onChange={(b) => { if (b !== d.branch) void act('branch', async () => { await detailsApi.switchBranch(id, b); return `Switched to ${b}.` }) }} />
             {newBranch !== null && (
-              <input className="gx-field" aria-label="New branch name" placeholder="New branch name, then Enter" spellCheck={false} autoFocus value={newBranch} onChange={(e) => setNewBranch(e.target.value)} onBlur={() => setNewBranch(null)}
+              <input className="gx-field" aria-label={t('New branch name')} placeholder={t('New branch name, then Enter')} spellCheck={false} autoFocus value={newBranch} onChange={(e) => setNewBranch(e.target.value)} onBlur={() => setNewBranch(null)}
                 onKeyDown={(e) => { if (e.key === 'Escape') setNewBranch(null); if (e.key === 'Enter' && newBranch.trim()) { const n = newBranch.trim(); setNewBranch(null); void act('branch', async () => { await detailsApi.switchBranch(id, n, true); return `Created and switched to ${n}.` }) } }} />
             )}
             {prRef !== null && (
-              <input className="gx-field" aria-label="Pull request number or address" placeholder="Pull request number or address, then Enter" spellCheck={false} autoFocus value={prRef} onChange={(e) => setPrRef(e.target.value)} onBlur={() => setPrRef(null)}
+              <input className="gx-field" aria-label={t('Pull request number or address')} placeholder={t('Pull request number or address, then Enter')} spellCheck={false} autoFocus value={prRef} onChange={(e) => setPrRef(e.target.value)} onBlur={() => setPrRef(null)}
                 onKeyDown={(e) => { if (e.key === 'Escape') setPrRef(null); if (e.key === 'Enter' && prRef.trim()) { const n = prRef.trim(); setPrRef(null); void act('branch', async () => (await detailsApi.checkoutPr(id, n)).line) } }} />
             )}
             <div className="dp-split" data-testid="dp-commit">
-              <Button variant="ghost" className="dp-row" disabled={busy === 'git' || nothingToDo} title={nothingToDo ? 'Nothing to commit' : undefined} aria-busy={busy === 'git' || undefined} onClick={() => setSheet(true)}>
-                {d.forge && d.forge !== 'github' ? <Icon name="branch" /> : <GithubMark />}<span className="dp-label truncate">{nothingToDo ? 'Nothing to commit' : gv && final(gv.can.push) ? 'Commit' : 'Commit, push & PR'}</span>
+              <Button variant="ghost" className="dp-row" disabled={busy === 'git' || nothingToDo} title={nothingToDo ? t('Nothing to commit') : undefined} aria-busy={busy === 'git' || undefined} onClick={() => setSheet(true)}>
+                {d.forge && d.forge !== 'github' ? <Icon name="branch" /> : <GithubMark />}<span className="dp-label truncate">{nothingToDo ? t('Nothing to commit') : gv && final(gv.can.push) ? t('Commit') : t('Commit, push & PR')}</span>
               </Button>
-              <MenuTrigger label="Git actions" align="end" items={gitItems}>
-                {(p) => <Button {...p} variant="ghost" className="dp-chev" aria-label="More git actions"><Icon name="chevronDown" /></Button>}
+              <MenuTrigger label={t('Git actions')} align="end" items={gitItems}>
+                {(p) => <Button {...p} variant="ghost" className="dp-chev" aria-label={t('More git actions')}><Icon name="chevronDown" /></Button>}
               </MenuTrigger>
             </div>
             {ch && (
               <Button variant="ghost" className="dp-row" data-testid="dp-changes" onClick={() => onView('diff')}>
-                <Icon name="filediff" /><span className="dp-label truncate">Changes <span className="dp-base">{ch.base ? `vs ${ch.base}` : 'Uncommitted'}</span></span>
+                <Icon name="filediff" /><span className="dp-label truncate">Changes <span className="dp-base">{ch.base ? `vs ${ch.base}` : t('Uncommitted')}</span></span>
                 <span className="dp-totals"><span className={`dp-add${ch.add ? '' : ' zero'}`}>+{ch.add}</span><span className={`dp-del${ch.del ? '' : ' zero'}`}>−{ch.del}</span></span>
               </Button>
             )}
@@ -238,38 +239,38 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
           </Section>
         )}
 
-        {showVc && <Section label="pull-requests" title="Pull requests"><PullRequests s={s} /></Section>}
-        <Section label="linked-issues" title="Linked items"><LinkedIssues s={s} /></Section>
+        {showVc && <Section label={t('pull-requests')} title={t('Pull requests')}><PullRequests s={s} /></Section>}
+        <Section label={t('linked-issues')} title={t('Linked items')}><LinkedIssues s={s} /></Section>
 
         {isClaude(s) && <CcUsage s={s} />}
         {s.engine === 'codex' && <CodexUsage s={s} />}
         <BoundLimits engine={s.engine ?? 'claude-code'} profileId={s.profile?.id} />
 
         {routines.some((r) => r.code?.sessionId === id && r.state !== 'done') && (
-          <Section label="automations" title="Automations"><AutomationsSection sessionId={id} /></Section>
+          <Section label={t('automations')} title={t('Automations')}><AutomationsSection sessionId={id} /></Section>
         )}
 
         {(s.tasks ?? []).some((t) => taskLive(t.status)) && (
-          <Section label="tasks" title="Background tasks">
+          <Section label={t('tasks')} title={t('Background tasks')}>
             <Tasks tasks={s.tasks ?? []} onStop={stopTask} defaultOpen />
           </Section>
         )}
 
         {list.length > 0 && (
-          <Section label="servers" title="Servers">
+          <Section label={t('servers')} title={t('Servers')}>
             <ul className="dp-servers" data-testid="dp-servers">
               {shown.map((v) => (
                 <li key={`${v.pid}:${v.port}`}>
-                  <Button variant="ghost" className="dp-srv" data-testid="dp-server" aria-label={`Open preview: localhost:${v.port}`} title="Open preview" onClick={() => { const url = `http://localhost:${v.port}`; openItem(itemFor({ type: 'preview', id: url, kind: 'url', title: previewLabel(url) }, s.agentId)) }}>
+                  <Button variant="ghost" className="dp-srv" data-testid="dp-server" aria-label={`Open preview: localhost:${v.port}`} title={t('Open preview')} onClick={() => { const url = `http://localhost:${v.port}`; openItem(itemFor({ type: 'preview', id: url, kind: 'url', title: previewLabel(url) }, s.agentId)) }}>
                     <Icon name="globe" />
-                    <span className="dp-srv-text"><span className="dp-srv-title truncate">localhost:{v.port}</span><span className="dp-srv-sub truncate">Agent · {v.process}</span></span>
+                    <span className="dp-srv-text"><span className="dp-srv-title truncate">{t('localhost:{port}', { port: v.port })}</span><span className="dp-srv-sub truncate">{t('Agent · {process}', { process: v.process })}</span></span>
                   </Button>
                 </li>
               ))}
             </ul>
             {list.length > SERVER_PAGE && (
               <Button variant="ghost" className="dp-row muted" onClick={() => setMore(hidden > 0)}>
-                <Icon name={hidden > 0 ? 'chevronDown' : 'chevronUp'} /><span className="dp-label">{hidden > 0 ? `Show ${Math.min(hidden, SERVER_PAGE)} more` : 'Show less'}</span>
+                <Icon name={hidden > 0 ? 'chevronDown' : 'chevronUp'} /><span className="dp-label">{hidden > 0 ? `Show ${Math.min(hidden, SERVER_PAGE)} more` : t('Show less')}</span>
               </Button>
             )}
           </Section>
@@ -277,30 +278,30 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
 
         {isClaude(s) && <CcDetails s={s} />}
 
-        <Section label="shared" title="Shared with">
+        <Section label={t('shared')} title={t('Shared with')}>
           <ul className="dp-chips" data-testid="dp-shared">
             {shared.map((b) => (
               <li key={b} className="dp-chip" data-testid="dp-bot">
-                <span className="truncate">{nameOf(b)}</span>{b === s.agentId && <span className="dp-count" data-testid="dp-home">home</span>}
-                <Button variant="ghost" size="sm" icon="x" className="dp-chip-x" aria-label={`Remove ${nameOf(b)}`} title={b === s.agentId && shared.length > 1 ? 'Remove. Another Bot becomes the home.' : 'Remove'} disabled={busy === `bot-${b}`} onClick={() => void shareWith('remove', b)} />
+                <span className="truncate">{nameOf(b)}</span>{b === s.agentId && <span className="dp-count" data-testid="dp-home">{t('home')}</span>}
+                <Button variant="ghost" size="sm" icon="x" className="dp-chip-x" aria-label={`Remove ${nameOf(b)}`} title={b === s.agentId && shared.length > 1 ? t('Remove. Another Bot becomes the home.') : t('Remove')} disabled={busy === `bot-${b}`} onClick={() => void shareWith('remove', b)} />
               </li>
             ))}
-            {!shared.length && <li className="dp-empty">No Bot has joined.</li>}
+            {!shared.length && <li className="dp-empty">{t('No Bot has joined.')}</li>}
           </ul>
-          {choices.length > 0 && <div className="dp-pick" data-testid="dp-hand"><Select label="Hand to…" value="" options={[{ value: '', label: 'Hand to…' }, ...choices]} onChange={(v) => { if (v) void shareWith('add', v) }} /></div>}
+          {choices.length > 0 && <div className="dp-pick" data-testid="dp-hand"><Select label={t('Hand to…')} value="" options={[{ value: '', label: t('Hand to…') }, ...choices]} onChange={(v) => { if (v) void shareWith('add', v) }} /></div>}
           {!showVc && note && <p className={`dp-note${note.ok ? '' : ' bad'}`} role="status">{note.text}</p>}
         </Section>
 
         {helpers.length > 0 && (
-          <Section label="helpers" title="Helpers">
+          <Section label={t('helpers')} title={t('Helpers')}>
             <ul className="dp-helpers" data-testid="dp-helpers">
               {helpers.map((x) => (
                 <li key={x.id ?? x.title} className="dp-split" data-testid="dp-helper">
-                  <Button variant="ghost" className="dp-row" disabled={!x.id} title="Open in new tab" onClick={() => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title) }}>
-                    <span className={`cs-dot ${x.live ? 'running' : 'ended'}`} data-testid="dp-helper-dot" aria-label={x.live ? 'Working' : 'Not running'} />
+                  <Button variant="ghost" className="dp-row" disabled={!x.id} title={t('Open in new tab')} onClick={() => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title) }}>
+                    <span className={`cs-dot ${x.live ? 'running' : 'ended'}`} data-testid="dp-helper-dot" aria-label={x.live ? t('Working') : t('Not running')} />
                     <span className="dp-label truncate">{x.title}</span><span className="dp-count">{[x.engine && engineLabel({ engine: x.engine }), x.phase].filter(Boolean).join(' · ')}</span>
                   </Button>
-                  {x.live && x.id && <Button variant="ghost" className="dp-chev" icon="stop" aria-label={`Stop ${x.title}`} title="Stop" disabled={busy === `stop-${x.id}`} onClick={() => void stopHelper(x.id!)} />}
+                  {x.live && x.id && <Button variant="ghost" className="dp-chev" icon="stop" aria-label={`Stop ${x.title}`} title={t('Stop')} disabled={busy === `stop-${x.id}`} onClick={() => void stopHelper(x.id!)} />}
                 </li>
               ))}
             </ul>
@@ -308,26 +309,26 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
         )}
 
         {(related.length > 0 || mergeEntry.length > 0) && (
-          <Section label="lineage" title="Lineage">
-            <MenuTrigger label="Related sessions" align="start" items={lineageMenu}>
-              {(p) => <Button {...p} variant="ghost" className="dp-row" data-testid="dp-lineage"><Icon name="bot" /><span className="dp-label truncate">Related sessions</span><span className="dp-count tnum">{related.length}{relatedRunning ? ` · ${relatedRunning} running` : ''}</span><span className="dp-trail"><Icon name="chevron" /></span></Button>}
+          <Section label={t('lineage')} title={t('Lineage')}>
+            <MenuTrigger label={t('Related sessions')} align="start" items={lineageMenu}>
+              {(p) => <Button {...p} variant="ghost" className="dp-row" data-testid="dp-lineage"><Icon name="bot" /><span className="dp-label truncate">{t('Related sessions')}</span><span className="dp-count tnum">{related.length}{relatedRunning ? ` · ${relatedRunning} running` : ''}</span><span className="dp-trail"><Icon name="chevron" /></span></Button>}
             </MenuTrigger>
           </Section>
         )}
         {isActive(s) && (
-          <Section label="end">
-            <Button variant="ghost" size="sm" className="dp-end" data-testid="dp-end" title="Stops its process. History stays." onClick={() => void ender.end([s])}>End session</Button>
+          <Section label={t('end')}>
+            <Button variant="ghost" size="sm" className="dp-end" data-testid="dp-end" title={t('Stops its process. History stays.')} onClick={() => void ender.end([s])}>{t('End session')}</Button>
             {ender.dialog}
           </Section>
         )}
       </div>
       {sheet && <CommitSheet id={id} title={s.title} onClose={() => setSheet(false)} onDone={(text, ok) => { setNote({ ok, text }); refresh(); emit('code:update', { sessionId: id }) }} />}
       {runAct && (
-        <Dialog title={`Run ${runAct.name}?`} size="md" onClose={() => setRunAct(null)} footer={<><Button variant="ghost" onClick={() => setRunAct(null)}>Cancel</Button><Button variant="primary" icon="play" loading={busy === 'action'} onClick={() => void runAction()}>Run</Button></>}>
+        <Dialog title={`Run ${runAct.name}?`} size="md" onClose={() => setRunAct(null)} footer={<><Button variant="ghost" onClick={() => setRunAct(null)}>{t('Cancel')}</Button><Button variant="primary" icon="play" loading={busy === 'action'} onClick={() => void runAction()}>{t('Run')}</Button></>}>
           <div className="tv-confirm" data-testid="action-confirm">
-            <Banner kind="warn">This runs the project's own command in this session's folder, as you. Its output goes into the session.</Banner>
+            <Banner kind="warn">{t('This runs the project\'s own command in this session\'s folder, as you. Its output goes into the session.')}</Banner>
             <pre className="tv-body">{runAct.command}</pre>
-            {runAct.autoOpenPreview && <p className="hint">When it prints a localhost address, that opens in the browser and the command keeps running until you stop it.</p>}
+            {runAct.autoOpenPreview && <p className="hint">{t('When it prints a localhost address, that opens in the browser and the command keeps running until you stop it.')}</p>}
           </div>
         </Dialog>
       )}

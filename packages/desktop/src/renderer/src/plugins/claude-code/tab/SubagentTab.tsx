@@ -7,6 +7,7 @@ import { reportedModels } from './model'
 import { findAgent } from './subagentTab'
 import { AgentAvatar, SubagentModel } from './WorkRows'
 import { Rows } from './Transcript'
+import { t } from '../../../../../shared/i18n'
 
 /** One subagent's timeline as a read-only tab (T3's child thread): its task, every step it took and its result. You message the parent, not the child. */
 export function SubagentTab({ session, toolId }: { session: CodeSession; toolId: string }) {
@@ -29,7 +30,7 @@ export function SubagentTab({ session, toolId }: { session: CodeSession; toolId:
   const items = useMemo(() => buildTimeline(events, { engine: session.engine, live, open: session.live }), [events, session.engine, live, session.live])
   const w = useMemo(() => findAgent(items, toolId), [items, toolId])
   const known = useMemo(() => [...reportedModels(events).values()], [events])
-  if (!w) return <div className="stage-panel">{loaded ? <EmptyState title="This subagent is not in the session's log" /> : <Spinner label="Loading…" />}</div>
+  if (!w) return <div className="stage-panel">{loaded ? <EmptyState title={t('This subagent is not in the session\'s log')} /> : <Spinner label={t('Loading…')} />}</div>
   const prompt = typeof w.input?.prompt === 'string' ? w.input.prompt : undefined
   return (
     <div className="tl-subtab-wrap" data-testid="code-view-subagent">
@@ -42,7 +43,7 @@ export function SubagentTab({ session, toolId }: { session: CodeSession; toolId:
         {prompt && <p className="tl-subtab-text">{prompt}</p>}
         <Rows items={buildGroups(w.children ?? [])} session={session} sessionId={session.id} live={live} onPlanDone={() => {}} known={known} />
         {w.output && w.status !== 'running' && <p className="tl-subtab-text" data-testid="subagent-result">{w.output}</p>}
-        <p className="tl-subtab-text">Read-only. Message the main session to steer this agent.</p>
+        <p className="tl-subtab-text">{t('Read-only. Message the main session to steer this agent.')}</p>
       </div>
     </div>
   )

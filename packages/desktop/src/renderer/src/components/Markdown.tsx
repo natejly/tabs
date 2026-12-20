@@ -24,6 +24,7 @@ import { parseFileLink, relativeTo } from '../../../shared/fileLink'
 import { FileLinkCtx, MEDIA, OutsideFile } from './fileLinkEnv'
 import { openIn } from '../lib/editorPref'
 import { PR_LINK, PrLink } from '../plugins/pulls/PrLink'
+import { t as tl } from '../../../shared/i18n'
 
 // KaTeX and its plugins load the first time a reply has math in it.
 type Plug = NonNullable<Options['remarkPlugins']>[number]
@@ -119,7 +120,7 @@ export function SaveButton({ agentId, get, format, lang, label = 'Save to Files'
   const failed = !['idle', 'busy', 'saved'].includes(state)
   return (
     <Button type="button" disabled={state === 'busy' || state === 'saved'} tip={failed ? state : undefined} onClick={() => void save()} variant="ghost" size="sm">
-      <Icon name={state === 'saved' ? 'check' : 'file'} size={13} /> {state === 'saved' ? 'Saved' : failed ? 'Could not save' : label}
+      <Icon name={state === 'saved' ? 'check' : 'file'} size={13} /> {state === 'saved' ? tl('Saved') : failed ? tl('Could not save') : label}
     </Button>
   )
 }
@@ -154,12 +155,12 @@ export function CodeBlock({ lang, code, saveTo, plain }: { lang: string; code: s
     <div className="codeblock">
       <div className="codeblock-head">
         <span className="codeblock-lang">{lang || 'text'}</span>
-        {isMd && <Button type="button" aria-pressed={preview} onClick={() => setPreview((v) => !v)} variant="ghost" size="sm">{preview ? 'Source' : 'Preview'}</Button>}
-        {!(isMd && preview) && <Button type="button" aria-pressed={wrap} onClick={() => setWrap((v) => !v)} variant="ghost" size="sm">Wrap</Button>}
-        {runIn && SHELL_LANGS.has(lang) && <Button type="button" onClick={() => runIn(code)} variant="ghost" size="sm" aria-label="Run in terminal"><Icon name="terminal" size={13} /> Run</Button>}
-        {saveTo && <SaveButton agentId={saveTo} get={() => code} format="code" lang={lang} label="Save" />}
-        <Button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'} variant="ghost" size="sm">
-          <Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}
+        {isMd && <Button type="button" aria-pressed={preview} onClick={() => setPreview((v) => !v)} variant="ghost" size="sm">{preview ? tl('Source') : tl('Preview')}</Button>}
+        {!(isMd && preview) && <Button type="button" aria-pressed={wrap} onClick={() => setWrap((v) => !v)} variant="ghost" size="sm">{tl('Wrap')}</Button>}
+        {runIn && SHELL_LANGS.has(lang) && <Button type="button" onClick={() => runIn(code)} variant="ghost" size="sm" aria-label={tl('Run in terminal')}><Icon name="terminal" size={13} /> Run</Button>}
+        {saveTo && <SaveButton agentId={saveTo} get={() => code} format="code" lang={lang} label={tl('Save')} />}
+        <Button type="button" onClick={copy} aria-label={copied ? tl('Copied') : tl('Copy code')} variant="ghost" size="sm">
+          <Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? tl('Copied') : tl('Copy')}
         </Button>
       </div>
       {isMd && preview ? <div className="codeblock-preview"><Markdown text={code} /></div>
@@ -182,7 +183,7 @@ export const headingComponent = (Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', n
   return (
     <Tag {...rest} id={slug ? `user-content-${slug}` : undefined}>
       {names ? chipify(children, names) : children}
-      {slug && <a className="md-anchor" href={`#${slug}`} aria-label="Link to this section" onClick={(e) => { e.preventDefault(); jumpTo(e.currentTarget, slug) }}>#</a>}
+      {slug && <a className="md-anchor" href={`#${slug}`} aria-label={tl('Link to this section')} onClick={(e) => { e.preventDefault(); jumpTo(e.currentTarget, slug) }}>#</a>}
     </Tag>
   )
 }
@@ -191,9 +192,9 @@ export const headingComponent = (Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', n
 const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => {
   if (href && PR_LINK.test(href)) return <PrLink href={href}>{children}</PrLink> // a GitHub pull request: hover card, opens in-app
   const thread = parseThreadLink(href)
-  if (thread) return <button type="button" className="md-chip" title="Open this thread" onClick={() => emit('navigate', `code:${thread.agentId}/${thread.sessionId}`)}><Icon name="branch" size={12} />{children}</button>
+  if (thread) return <button type="button" className="md-chip" title={tl('Open this thread')} onClick={() => emit('navigate', `code:${thread.agentId}/${thread.sessionId}`)}><Icon name="branch" size={12} />{children}</button>
   const cite = parseCitation(href)
-  if (cite) return <span className="md-cite" title={cite.comment ?? 'Quoted reply'}><Icon name="reply" size={12} /><span className="md-cite-text">{cite.text}</span>{cite.comment && <span className="md-cite-note">{cite.comment}</span>}</span>
+  if (cite) return <span className="md-cite" title={cite.comment ?? tl('Quoted reply')}><Icon name="reply" size={12} /><span className="md-cite-text">{cite.text}</span>{cite.comment && <span className="md-cite-note">{cite.comment}</span>}</span>
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [outside, setOutside] = useState(false)
   const env = useContext(FileLinkCtx)
@@ -212,18 +213,18 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
   }
   const items: MenuItem[] = fl ? [
     ...(env ? [{ label: rel ? 'Open file' : 'Open read-only', icon: 'file' as const, onSelect: openFile }] : []),
-    { label: 'Open in editor', icon: 'code', onSelect: () => void openIn(fl.path, pos) },
-    ...(env && rel && env.openDiff ? [{ label: 'Open diff', icon: 'file' as const, onSelect: () => env.openDiff!(rel) }] : []),
+    { label: tl('Open in editor'), icon: 'code', onSelect: () => void openIn(fl.path, pos) },
+    ...(env && rel && env.openDiff ? [{ label: tl('Open diff'), icon: 'file' as const, onSelect: () => env.openDiff!(rel) }] : []),
     ...(env && rel ? [{ label: MEDIA.test(fl.path) ? 'Preview' : 'Open in tab', icon: 'file' as const, onSelect: () => env.openTab(rel) }] : []),
-    { label: 'Reveal in Finder', icon: 'folder', onSelect: () => void window.desktop.revealPath?.(fl.path).catch(() => {}) },
-    ...(typeof window.desktop.downloadFile === 'function' ? [{ label: 'Download', icon: 'download' as const, onSelect: () => void window.desktop.downloadFile(fl.path).catch(() => {}) }] : []),
-    ...(rel ? [{ label: 'Copy relative path', icon: 'copy' as const, onSelect: () => copy(rel) }] : []),
-    { label: 'Copy path', icon: 'copy', onSelect: () => copy(fl.path) },
+    { label: tl('Reveal in Finder'), icon: 'folder', onSelect: () => void window.desktop.revealPath?.(fl.path).catch(() => {}) },
+    ...(typeof window.desktop.downloadFile === 'function' ? [{ label: tl('Download'), icon: 'download' as const, onSelect: () => void window.desktop.downloadFile(fl.path).catch(() => {}) }] : []),
+    ...(rel ? [{ label: tl('Copy relative path'), icon: 'copy' as const, onSelect: () => copy(rel) }] : []),
+    { label: tl('Copy path'), icon: 'copy', onSelect: () => copy(fl.path) },
   ] : href && !href.startsWith('#') ? [
-    { label: 'Open', onSelect: () => openLink(false) },
-    { label: 'Open beside', onSelect: () => openLink(true) },
-    { label: 'Open in system browser', onSelect: () => void window.desktop.openExternal(href).catch(() => {}) },
-    { label: 'Copy link', icon: 'copy', onSelect: () => copy(href) },
+    { label: tl('Open'), onSelect: () => openLink(false) },
+    { label: tl('Open beside'), onSelect: () => openLink(true) },
+    { label: tl('Open in system browser'), onSelect: () => void window.desktop.openExternal(href).catch(() => {}) },
+    { label: tl('Copy link'), icon: 'copy', onSelect: () => copy(href) },
   ] : []
   return (<>
   <a
@@ -373,8 +374,8 @@ export function TemplateCard({ t, onUse }: { t: ArtifactTemplate; onUse?: () => 
   return (
     <div className="md-template" role="group" aria-label={`${t.name} template`} dir="auto">
       <span className="md-template-ico"><Icon name="file" size={16} /></span>
-      <span className="md-template-text"><strong>{t.name}</strong><span className="hint">{TEMPLATE_KINDS[t.kind]} template</span></span>
-      {onUse && <Button type="button" size="sm" variant="secondary" onClick={onUse}>Use template</Button>}
+      <span className="md-template-text"><strong>{t.name}</strong><span className="hint">{tl('{v0} template', { v0: TEMPLATE_KINDS[t.kind] })}</span></span>
+      {onUse && <Button type="button" size="sm" variant="secondary" onClick={onUse}>{tl('Use template')}</Button>}
     </div>
   )
 }
@@ -384,11 +385,11 @@ export function MdTable({ children, saveTo }: { children: ReactNode; saveTo?: st
   const grid = (): Grid => [...(ref.current?.rows ?? [])].map((r) => [...r.cells].map((c) => c.textContent ?? ''))
   const copyAs = (f: (g: Grid) => string) => () => { void navigator.clipboard.writeText(f(grid())).catch(() => {}) }
   const items: MenuEntry[] = [
-    { label: 'Copy as Markdown', onSelect: copyAs(gridMarkdown) },
-    { label: 'Copy as CSV', onSelect: copyAs(gridCsv) },
-    { label: 'Copy as HTML', onSelect: copyAs(gridHtml) },
-    { label: 'Copy as text', onSelect: copyAs(gridText) },
-    { label: 'Copy as image', onSelect: () => {
+    { label: tl('Copy as Markdown'), onSelect: copyAs(gridMarkdown) },
+    { label: tl('Copy as CSV'), onSelect: copyAs(gridCsv) },
+    { label: tl('Copy as HTML'), onSelect: copyAs(gridHtml) },
+    { label: tl('Copy as text'), onSelect: copyAs(gridText) },
+    { label: tl('Copy as image'), onSelect: () => {
       const t = ref.current
       if (!t) return
       const cs = getComputedStyle(t), bg = getComputedStyle(t.closest('.md') ?? t).backgroundColor
@@ -400,10 +401,10 @@ export function MdTable({ children, saveTo }: { children: ReactNode; saveTo?: st
     <div className="md-table">
       <table ref={ref}>{children}</table>
       <div className="md-table-actions">
-        <MenuTrigger label="Copy table" items={items}>
+        <MenuTrigger label={tl('Copy table')} items={items}>
           {(p) => <Button {...p} type="button" variant="ghost" size="sm"><Icon name="copy" size={13} /> Copy table</Button>}
         </MenuTrigger>
-        {saveTo && <SaveButton agentId={saveTo} get={() => (ref.current ? tableCsv(ref.current) : '')} format="csv" label="Save table" />}
+        {saveTo && <SaveButton agentId={saveTo} get={() => (ref.current ? tableCsv(ref.current) : '')} format="csv" label={tl('Save table')} />}
       </div>
     </div>
   )

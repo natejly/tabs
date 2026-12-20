@@ -3,6 +3,7 @@ import { api, errText } from '../../api'
 import { CLAUDE_LOGIN } from './state'
 import { ExtLink } from '../../components/ExtLink'
 import { Button } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 /** "Sign in with Claude": the server runs the CLI's own login and opens the browser. A code field appears only when the CLI asks for one. */
 export function ClaudeSignIn({ onDone, primary = false, disabled = false }: { onDone(): void; primary?: boolean; disabled?: boolean }) {
@@ -33,14 +34,14 @@ export function ClaudeSignIn({ onDone, primary = false, disabled = false }: { on
   return (
     <div className="stack">
       <div className="row gap">
-        <button type="button" className={primary ? 'btn primary' : 'btn sm primary'} disabled={disabled || active} aria-busy={active} onClick={() => void start()}>{active ? 'Waiting for your browser' : 'Sign in with Claude'}</button>
-        {active && <Button type="button" onClick={() => { void api.claudeSigninCancel().catch(() => {}); setActive(false) }} variant="ghost" size="sm">Cancel</Button>}
+        <button type="button" className={primary ? 'btn primary' : 'btn sm primary'} disabled={disabled || active} aria-busy={active} onClick={() => void start()}>{active ? t('Waiting for your browser') : t('Sign in with Claude')}</button>
+        {active && <Button type="button" onClick={() => { void api.claudeSigninCancel().catch(() => {}); setActive(false) }} variant="ghost" size="sm">{t('Cancel')}</Button>}
       </div>
-      {active && url && <p className="hint">Browser didn't open? <ExtLink href={url}>Open the sign-in page</ExtLink> here, or on another computer, and paste the code it shows.</p>}
+      {active && url && <p className="hint">Browser didn't open? <ExtLink href={url}>{t('Open the sign-in page')}</ExtLink> here, or on another computer, and paste the code it shows.</p>}
       {active && needsCode && (
         <form className="row gap" onSubmit={(e) => { e.preventDefault(); send() }}>
-          <input type="text" autoComplete="off" aria-label="Sign-in code" placeholder="Paste the code if the page shows one" value={code} onChange={(e) => setCode(e.target.value)} />
-          <Button type="submit" disabled={!code.trim()} size="sm">Continue</Button>
+          <input type="text" autoComplete="off" aria-label={t('Sign-in code')} placeholder={t('Paste the code if the page shows one')} value={code} onChange={(e) => setCode(e.target.value)} />
+          <Button type="submit" disabled={!code.trim()} size="sm">{t('Continue')}</Button>
         </form>
       )}
       {err && <p className="hint" role="alert">{err} Or run <span className="mono">{CLAUDE_LOGIN}</span> in Terminal.</p>}
