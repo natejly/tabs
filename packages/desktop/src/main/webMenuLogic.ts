@@ -55,3 +55,14 @@ export function webMenuItems(p: MenuParams, o: { bot: boolean; canGoBack: boolea
 /** ⌥⌘I (mac) or Ctrl+Shift+I toggles the page's DevTools. */
 export const isDevToolsKey = (i: { type: string; code: string; meta: boolean; control: boolean; alt: boolean; shift: boolean }, mac: boolean): boolean =>
   i.type === 'keyDown' && i.code === 'KeyI' && (mac ? i.meta && i.alt && !i.control : i.control && i.shift && !i.alt)
+
+export type DevKey = 'toggle' | 'console' | 'source'
+/** Chrome's developer chords: F12 / ⌥⌘I (Ctrl+Shift+I) toggle DevTools, ⌥⌘J (Ctrl+Shift+J) the console, ⌥⌘U (Ctrl+U) view source. */
+export const devKeyAction = (i: { type: string; code: string; key?: string; meta: boolean; control: boolean; alt: boolean; shift: boolean }, mac: boolean): DevKey | null => {
+  if (i.type !== 'keyDown') return null
+  if (i.code === 'F12' && !i.meta && !i.control && !i.alt && !i.shift) return 'toggle'
+  if (isDevToolsKey(i, mac)) return 'toggle'
+  if (i.code === 'KeyJ' && (mac ? i.meta && i.alt && !i.control : i.control && i.shift && !i.alt)) return 'console'
+  if (i.code === 'KeyU' && (mac ? i.meta && i.alt && !i.control : i.control && !i.shift && !i.alt)) return 'source'
+  return null
+}
