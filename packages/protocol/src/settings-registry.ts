@@ -252,6 +252,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.worktree-cleanup', 'Clean up finished worktrees', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'remove', 'merged', 'delete', 'git', 'coding'] }),
   e('coding.auto-pull', 'Keep checkouts up to date', 'connections', { g: 'detail', cond: true, kw: ['pull', 'fast-forward', 'fetch', 'behind', 'sync', 'git', 'coding'] }),
   e('coding.commit-style', 'Commit and PR wording', 'connections', { g: 'detail', cond: true, kw: ['commit', 'message', 'pull request', 'conventional', 'template', 'writer', 'git', 'coding'] }),
+  e('pulls.merge-method', 'Pull request merge method', 'connections', { g: 'detail', cond: true, kw: ['merge', 'squash', 'rebase', 'pull request', 'default', 'per repository', 'github'] }),
+  e('pulls.routing', 'Read pull requests on another computer', 'connections', { g: 'detail', cond: true, kw: ['pull request', 'gh', 'paired computer', 'route', 'read and act', 'github', 'machine'] }),
   e('coding.notify', 'Notify me about coding sessions', 'connections', { g: 'detail', cond: true, kw: ['notification', 'alert', 'banner', 'push', 'phone', 'needs me', 'finished', 'failed', 'merged', 'coding'] }),
   e('coding.notify-how', 'How to tell me about coding sessions', 'connections', { g: 'detail', cond: true, kw: ['sound only', 'banner', 'notification sound', 'alert', 'coding'] }),
   e('coding.notify-toast', 'Toast instead of a banner while Tabs is in front', 'connections', { g: 'detail', cond: true, kw: ['in-app', 'toast', 'banner', 'focus', 'coding'] }),
