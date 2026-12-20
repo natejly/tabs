@@ -12,7 +12,13 @@ export interface CustomTheme {
   from?: string
   /** CSS applied after the app's own, only while this theme paints. See themeCssBlocked. */
   css?: string
+  /** Where an installed theme came from: an Open VSX extension (one entry per variant) or a theme published from this computer's themes folder. Edits keep it; Duplicate drops it. */
+  source?: ThemeSource
 }
+
+export type ThemeSource =
+  | { kind: 'openvsx'; ext: string; version: string; url: string; variant: string }
+  | { kind: 'env'; id: string; at: number; image?: boolean }
 
 export const CUSTOM_THEME_LIMIT = 40
 export const THEME_CSS_MAX = 100_000
@@ -39,8 +45,15 @@ export function customThemeProblem(list: readonly CustomTheme[]): string | null 
     if (!c.label.trim() || c.label.length > 48) return 'A theme name is 1 to 48 characters'
     for (const [k, v] of Object.entries(c.t)) if (!(THEME_TOKENS as readonly string[]).includes(k) || !HEX6.test(v ?? '')) return `"${k}" must be a #rrggbb colour`
     if (c.css !== undefined) { const why = themeCssBlocked(c.css); if (why) return why }
+    if (c.source && !validSource(c.source)) return 'A theme source is not valid'
   }
   return null
+}
+
+const validSource = (s: ThemeSource): boolean => {
+  if (s.kind === 'env') return /^[a-z0-9][a-z0-9_-]{0,47}$/.test(s.id) && Number.isFinite(s.at)
+  if (s.kind !== 'openvsx') return false
+  try { return /^[\w.-]{1,80}\.[\w.-]{1,80}$/.test(s.ext) && s.version.length <= 40 && s.variant.length <= 80 && /^https:$/.test(new URL(s.url).protocol) } catch { return false }
 }
 
 // ---- Colours -------------------------------------------------------------------------------------------------------
@@ -276,6 +289,8 @@ export function parseThemeImport(text: string, fallbackName = 'Imported theme'):
   const name = typeof v.name === 'string' ? v.name.trim() : ''
   if (!name || name.length > 48) return { error: 'Theme files need a name (48 characters or fewer).' }
   if (v.appearance !== 'light' && v.appearance !== 'dark') return { error: 'Theme files need an appearance of "light" or "dark".' }
+  const seeded = v.canvas !== undefined && v.accent !== undefined // the minimal file: name, appearance, canvas and accent
+  if (v.colors === undefined && seeded) v.colors = {}
   if (!isRec(v.colors)) return { error: 'Theme files need a colors object.' }
   const css = typeof v.css === 'string' && v.css ? v.css : undefined
   if (css) { const why = themeCssBlocked(css); if (why) return { error: why } }

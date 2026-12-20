@@ -43,6 +43,7 @@ struct ComposerView: View {
                 }
                 .padding(.horizontal, 16)
             }
+            DeviceButton().frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
             if !images.isEmpty || !files.isEmpty { chips }
             slashMenu
             if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }

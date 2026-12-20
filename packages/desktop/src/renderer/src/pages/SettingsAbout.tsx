@@ -1,9 +1,12 @@
 import type { CliCommandStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../api'
-import { Button } from '../ui'
+import { UPDATE_CHANNELS, type UpdateChannel } from '@boathouse/protocol'
+import { notifyError, useApp } from '../context'
+import { updateLine, useDesktopUpdate } from '../lib/updates'
+import { Button, Select } from '../ui'
 import notices from '../../../../../../THIRD_PARTY_NOTICES.md?raw'
-import { parseNotices } from '../lib/notices'
+import { filterNotices, parseNotices } from '../lib/notices'
 import { Sec } from './common'
 import { SettingRow } from './settingRow'
 
@@ -50,15 +53,51 @@ function DatabaseRow() {
   )
 }
 
-/** Settings > About: the app version and the open source licenses (THIRD_PARTY_NOTICES.md, bundled). No manual update check: the packaged app checks for updates by itself at launch. */
+const CHANNEL_LABEL: Record<UpdateChannel, string> = { stable: 'Stable', nightly: 'Nightly' }
+
+/** The app's own update: version, Check for updates with the outcome beside it, Download and Restart, and the Stable or Nightly track. */
+function UpdateRows({ version }: { version: string | null }) {
+  const { settings, patchSettings } = useApp()
+  const up = window.desktop.updates
+  const s = useDesktopUpdate()
+  const [busy, setBusy] = useState(false)
+  const channel: UpdateChannel = settings.updateChannel === 'nightly' ? 'nightly' : 'stable'
+  const run = async (f?: () => Promise<unknown>) => { setBusy(true); try { await f?.() } catch (e) { notifyError(e) } finally { setBusy(false) } }
+  return (
+    <>
+    <SettingRow setting="about.version" label="Version">
+      <span className="set-value">{version ?? 'Unknown'}</span>
+    </SettingRow>
+    <SettingRow setting="about.update" label="Check for updates" desc={updateLine(s)}>
+      {up ? (
+        <>
+          {s?.phase === 'available' && <Button type="button" variant="primary" onClick={() => void run(up.download)}>Download</Button>}
+          {s?.phase === 'ready' && <Button type="button" variant="primary" onClick={() => void up.install()}>Restart</Button>}
+          <Button type="button" disabled={busy || s?.phase === 'checking' || s?.phase === 'downloading'} onClick={() => void run(up.check)}>Check for updates</Button>
+        </>
+      ) : null}
+    </SettingRow>
+    <SettingRow setting="about.channel" label="Update track" desc="Stable gets releases once they are ready. Nightly gets prereleases first and can break. Moving back to Stable waits for the next stable release.">
+      {(id) => <Select id={id} label="Update track" value={channel} options={UPDATE_CHANNELS.map((c) => ({ value: c, label: CHANNEL_LABEL[c] }))} onChange={(v) => void patchSettings({ updateChannel: v as UpdateChannel }).then(() => up?.check()).catch(notifyError)} />}
+    </SettingRow>
+    </>
+  )
+}
+
+/** Settings > About: the version and updates, the tabs command, the database, links back to Get started and the phone pairing, and the searchable open source licenses (THIRD_PARTY_NOTICES.md, bundled). */
 export function AboutPage() {
+  const { setPage } = useApp()
   const [version, setVersion] = useState<string | null>(null)
+  const [q, setQ] = useState('')
   useEffect(() => { window.desktop.appVersion?.().then(setVersion).catch(() => {}) }, [])
+  const shown = filterNotices(NOTICES, q)
   return (
     <>
     <Sec title="App">
-      <SettingRow setting="about.version" label="Version">
-        <span className="set-value">{version ?? 'Unknown'}</span>
+      <UpdateRows version={version} />
+      <SettingRow setting="about.links" label="Welcome and privacy" desc="Tabs keeps chats, files and keys on your computer. Only what you send to a model provider you picked leaves it. The iPhone app pairs with this Mac from Connections.">
+        <Button type="button" onClick={() => setPage('general')}>Get started</Button>
+        <Button type="button" onClick={() => setPage('connections')}>Pair a phone</Button>
       </SettingRow>
     </Sec>
     <Sec title="Tools">
@@ -67,9 +106,11 @@ export function AboutPage() {
     </Sec>
     <Sec title="Legal">
       <SettingRow setting="about.licenses" label="Open source licenses" desc="Third-party code and design Tabs builds on." block>
+        <input type="search" className="notices-search" aria-label="Search licenses" placeholder="Search by package or license" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="notices">
-          {NOTICES.map((n) => (
-            <details key={n.name}>
+          {shown.length === 0 && <span className="hint">No license matches.</span>}
+          {shown.map((n) => (
+            <details key={n.name} open={q.trim() !== '' && shown.length === 1}>
               <summary>{n.name}</summary>
               <pre>{n.body}</pre>
             </details>
