@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
 import { Icon } from '../../../components/icons'
 import type { SlashItem } from './slash'
+import { t } from '../../../../../shared/i18n'
 
 export interface SlashListHandle { onKeyDown(e: KeyboardEvent): boolean }
 
@@ -19,8 +20,8 @@ export const SlashList = forwardRef<SlashListHandle, { items: SlashItem[]; comma
     },
   }), [items, at, command])
   return (
-    <div className="ip-slash" role="listbox" aria-label="Insert a block">
-      {items.length === 0 && <div className="ip-slash-empty hint">No match</div>}
+    <div className="ip-slash" role="listbox" aria-label={t('Insert a block')}>
+      {items.length === 0 && <div className="ip-slash-empty hint">{t('No match')}</div>}
       {items.map((it, i) => (
         <div key={it.id} id={`ip-slash-${i}`} role="option" aria-selected={i === at} className={`ip-slash-row${i === at ? ' on' : ''}`}
           onMouseMove={() => setAt(i)} onMouseDown={(e) => { e.preventDefault(); command(it) }}>

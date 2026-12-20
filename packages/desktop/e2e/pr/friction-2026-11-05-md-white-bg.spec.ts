@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
 import { bubblesOn } from '../bubbles'
-import { expect, test, openBotChat } from '../fixtures'
+import { expect, test, openBotChat, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openLibraryFileFull } from '../library'
 
 let undo: (() => Promise<void>) | undefined
@@ -69,10 +69,10 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
     await page.reload()
     await page.locator('.rail').waitFor()
     await openBot(page, 'Bot 05')
-    const box = page.locator('.composer textarea')
+    const box = shownChat(page).box
     await box.fill('md-paper-sample')
     await box.press('Enter')
-    const a = page.locator('.assistant').filter({ has: page.locator('.md h1') }).first()
+    const a = page.locator(`${SHOWN_CHAT} .assistant`).filter({ has: page.locator('.md h1') }).first()
     await expect(a.locator('.katex-display').first()).toBeVisible({ timeout: 30_000 })
     await expect(a.locator('.hljs-keyword').first()).toBeVisible()
     await expect(a.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 })
@@ -88,7 +88,7 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
     // chrome is not paper
     if (theme === 'dark') {
       expect(await bg(page.locator('body'))).not.toBe(WHITE)
-      expect(await bg(page.locator('.composer'))).not.toBe(WHITE)
+      expect(await bg(page.locator(`${SHOWN_CHAT} .composer`))).not.toBe(WHITE)
     }
 
     // mermaid labels must not be the dark theme's light text
@@ -106,7 +106,7 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
       await page.reload()
       await page.locator('.rail').waitFor()
       await openBot(page, 'Bot 05')
-      const plain = page.locator('.transcript:not(.bubbles) .assistant .md').filter({ has: page.locator('h1') }).first()
+      const plain = page.locator(`${SHOWN_CHAT} .transcript:not(.bubbles) .assistant .md`).filter({ has: page.locator('h1') }).first()
       await expect(plain).toBeVisible({ timeout: 30_000 })
       expect(await bg(plain), 'prose sits on the panel, it is not paper (styles.css: .transcript .assistant > .md)').toBe('rgba(0, 0, 0, 0)')
       await expect(plain.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 }) // shot must not catch 'Drawing diagram…'
@@ -122,7 +122,7 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
     await page.reload()
     await page.locator('.rail').waitFor()
     await openBot(page, 'Bot 05')
-    const bub = page.locator('.transcript.bubbles .bub-agent .assistant').filter({ has: page.locator('.md h1') }).first()
+    const bub = page.locator(`${SHOWN_CHAT} .transcript.bubbles .bub-agent .assistant`).filter({ has: page.locator('.md h1') }).first()
     await expect(bub).toBeVisible({ timeout: 30_000 })
     if (theme === 'light') expect(await bg(bub)).toBe(RAISED)
     else expect(await bg(bub)).not.toBe(WHITE)

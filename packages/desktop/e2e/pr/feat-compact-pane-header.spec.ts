@@ -2,7 +2,7 @@ import http from 'node:http'
 import { gotoUrl, attachOpenPage } from '../stage'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test } from '../fixtures'
+import { expect, test, SHOWN_CHAT } from '../fixtures'
 
 // Compact pane identity (no header bar), compact "Page attached" chip with its popover, and site icons on Browser tabs. Local fixture page only: never the internet.
 const SHOTS = process.env.SHOTS_DIR ?? '/Users/natejly/Desktop/personal-agent/qa-shots/compact-ui'
@@ -49,7 +49,7 @@ test('compact pane identity, compact page chip with options popover, site icon o
 
     // 3. Ask the Bot: the chat opens beside the page with a compact chip; the text option lives in a popover.
     await attachOpenPage(page, 'Icon Fixture')
-    const chip = page.locator('.composer .page-chip')
+    const chip = page.locator(`${SHOWN_CHAT} .composer .page-chip`)
     await expect(chip).toContainText('Page attached')
     await expect(chip).toContainText(`127.0.0.1:${port}`)
     await expect(chip).not.toContainText('Include page text')
@@ -75,7 +75,7 @@ test('compact pane identity, compact page chip with options popover, site icon o
     // 4. Send: the bubble carries the same compact chip.
     await page.getByRole('textbox', { name: 'Message' }).fill('what is this page?')
     await page.keyboard.press('Enter')
-    await expect(page.locator('.bubble.user .page-chip').last()).toContainText('Page attached')
+    await expect(page.locator(`${SHOWN_CHAT} .bubble.user .page-chip`).last()).toContainText('Page attached')
     await shot('4-sent')
   } finally { srv.close() }
 })

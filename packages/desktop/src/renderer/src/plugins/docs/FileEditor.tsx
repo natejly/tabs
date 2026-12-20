@@ -16,6 +16,7 @@ import { FindBar } from './FindBar'
 import { docDir } from '../../lib/embeds'
 import type { LiveApi } from './inplace/InPlaceDoc'
 import { Button, Skeleton } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 // The rich editor (Tiptap, ProseMirror, lowlight) is its own chunk: it loads only when a note opens in place.
 const InPlaceDoc = lazy(() => import('./inplace/InPlaceDoc'))
@@ -216,7 +217,7 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
 
   const bits = <>
     <span className={`hint tnum vh-status${status.k === 'dirty' ? ' unsaved' : ''}`} role="status" aria-live="polite" title={status.k === 'error' ? status.msg : undefined}>
-      {status.k === 'dirty' ? 'Unsaved' : status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? 'Saved' : status.msg}
+      {status.k === 'dirty' ? t('Unsaved') : status.k === 'saving' ? t('Saving…') : status.k === 'saved' ? t('Saved') : status.msg}
     </span>
   </>
   const diff = useMemo(() => (theirs ? lineDiff(theirs.text, text) : []), [theirs, text])
@@ -232,14 +233,14 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
       {theirs && (
         <div className="editor-conflict" role="alert">
           <div className="row gap">
-            <strong className="grow">Updated by agent. Review its version</strong>
-            <Button type="button" onClick={() => choose('mine')} size="sm">Keep mine</Button>
-            <Button type="button" onClick={() => choose('theirs')} variant="primary" size="sm">Reload</Button>
+            <strong className="grow">{t('Updated by agent. Review its version')}</strong>
+            <Button type="button" onClick={() => choose('mine')} size="sm">{t('Keep mine')}</Button>
+            <Button type="button" onClick={() => choose('theirs')} variant="primary" size="sm">{t('Reload')}</Button>
           </div>
-          <pre className="diff-pre editor-diff" aria-label="Their version compared with yours">
+          <pre className="diff-pre editor-diff" aria-label={t('Their version compared with yours')}>
             {diff.map((l, i) => <span key={i} className={`diff d-${l.op}`}>{l.op === 'add' ? '+ ' : l.op === 'del' ? '- ' : '  '}{l.text}{'\n'}</span>)}
           </pre>
-          <span className="hint">- is the Bot's version, + is yours.</span>
+          <span className="hint">{t('- is the Bot\'s version, + is yours.')}</span>
         </div>
       )}
       {!inplace && <SelectionBar root={rootEl} agentId={agentId} format={format} />}

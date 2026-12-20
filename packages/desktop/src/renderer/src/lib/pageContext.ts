@@ -4,6 +4,7 @@ import type { WebPageRef } from '@boathouse/protocol'
 import { pageTextFile } from '../../../shared/pageText'
 import { fenceName, pickedText, type PickedElement } from '../../../shared/pickElement'
 import { annotationText, type Annotation } from '../../../shared/annotate'
+import { localeTag } from '../../../shared/i18n'
 
 /**
  * "About this page": what a Browser tab hands a Bot's chat. The address, title and any selected text go as quoted data. The page's own text goes only when
@@ -45,6 +46,6 @@ export const usePageContext = (botId: string): PageContext | undefined => useSyn
 
 const oneLine = (s: string, n: number): string => s.replace(/\s+/g, ' ').trim().slice(0, n)
 /** The chip's size note: "12,340 characters" (cut at the cap). */
-export const pageCharsText = (c: PageContext): string => (c.text ? `${c.text.length.toLocaleString('en-US')} characters${c.truncated ? ' (cut)' : ''}` : '')
+export const pageCharsText = (c: PageContext): string => (c.text ? `${c.text.length.toLocaleString(localeTag())} characters${c.truncated ? ' (cut)' : ''}` : '')
 /** Where a page chip leads: the address's host, without "www.". */
 export const hostOf = (url: string): string => { try { return new URL(url).host.replace(/^www\./, '') } catch { return '' } }

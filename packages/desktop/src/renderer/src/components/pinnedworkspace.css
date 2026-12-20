@@ -3,7 +3,7 @@
 .pws-item { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); visibility: hidden; pointer-events: none; }
 .pws-item.on { visibility: visible; pointer-events: auto; }
 /* The toolbar is an overlay that slides in from the top edge (hover the edge, focus the address, or open its menu) and goes again: the page owns the window, as in an app window. */
-.pws-item .wtb { position: absolute; top: 0; left: 0; right: 0; z-index: 6; height: 44px; background: var(--surface, var(--bg)); box-shadow: 0 1px 6px rgba(0, 0, 0, .14); transform: translateY(-100%); opacity: 0; pointer-events: none; transition: transform var(--dur-hover) var(--ease), opacity var(--dur-hover) var(--ease); -webkit-app-region: no-drag; }
+.pws-item .wtb { position: absolute; top: 0; left: 0; right: 0; z-index: 6; height: 44px; background: var(--surface, var(--bg)); transform: translateY(-100%); opacity: 0; pointer-events: none; transition: transform var(--dur-hover) var(--ease), opacity var(--dur-hover) var(--ease); -webkit-app-region: no-drag; }
 .pws-item[data-bar] .wtb, .pws-item .wtb:has(input:focus) { transform: none; opacity: 1; pointer-events: auto; }
 .pws-hot { position: absolute; top: 0; left: 0; right: 0; height: 10px; z-index: 5; -webkit-app-region: no-drag; }
 .pws-item .web-load { position: absolute; top: 0; left: 0; right: 0; z-index: 7; }

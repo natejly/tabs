@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 import { openStagePanel } from '../stage'
 
@@ -63,7 +63,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, badges', async ({
 
   await setDev(page, false)
   await page.locator('.rail-bot').first().click()
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   await box.fill('/')
   const pop = page.locator('.slash-list')
   await expect(pop).toBeVisible()
@@ -105,18 +105,18 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, badges', async ({
   await shot(page, 'sidebar-crews')
 
   await page.locator('.rail-folder').first().click()
-  if (!(await page.locator('.composer textarea').isVisible())) await page.locator('.top-rail [data-testid="chat-identity"]').click() // 900px: the Stage is Full (the Computer panel above), so the chat comes as the drawer
-  await page.locator('.composer textarea').fill('hello crew')
-  await page.locator('.composer textarea').press('Enter')
+  if (!(await shownChat(page).box.isVisible())) await page.locator('.top-rail [data-testid="chat-identity"]').click() // 900px: the Stage is Full (the Computer panel above), so the chat comes as the drawer
+  await shownChat(page).box.fill('hello crew')
+  await shownChat(page).box.press('Enter')
   await expect(page.locator('.sender-run.first .sender-name').first()).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.sender-run.last .sender-avatar > *').first()).toBeVisible()
-  await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 30_000 })
+  await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toHaveCount(0, { timeout: 30_000 })
   await shot(page, 'crew-bubbles')
 
   await page.locator('.rail-bot[aria-label="Bot 02"]').click()
-  await page.locator('.composer textarea').fill('hello dm')
-  await page.locator('.composer textarea').press('Enter')
-  await expect.poll(() => page.locator('.transcript').innerText().then((t) => t.split('hello dm').length - 1), { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
+  await shownChat(page).box.fill('hello dm')
+  await shownChat(page).box.press('Enter')
+  await expect.poll(() => page.locator(`${SHOWN_CHAT} .transcript`).innerText().then((t) => t.split('hello dm').length - 1), { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
   await expect(page.locator('.sender-run')).toHaveCount(0)
   await shot(page, 'dm')
 

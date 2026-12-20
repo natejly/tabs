@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { boxOf, expect, test, type Box } from '../fixtures'
+import { boxOf, expect, test, type Box, shownChat } from '../fixtures'
 
 const call = (env: { url: string; token: string }, method: string, path: string, body?: unknown) =>
   fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => {
@@ -40,7 +40,7 @@ test('sidebar tiles show the icon, with the unread and waiting bubbles on it', a
   writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), danger: { match: 'run the dangerous push', tool: 'box_shell', input: { command: 'git push --force origin main' } } }, null, 2))
   try {
     await row('Bot 02').click()
-    const box = page.locator('.composer textarea')
+    const box = shownChat(page).box
     await box.fill('please run the dangerous push')
     await box.press('Enter')
     const card = page.getByRole('group', { name: /^Approval:/ })

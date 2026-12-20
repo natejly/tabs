@@ -17,7 +17,7 @@ import { gather, measuredLine, numstat, plainFacts, prLine } from './facts.js'
 import { refreshPr } from './finish.js'
 import { argvOf, BRANCH_NAME, env as gitEnv, hardenPairs, NO_ATTRS } from './git.js'
 import { env as cliEnv, firstLine } from './forge/cli.js'
-import { createAllowed, forgeOf } from './forge/index.js'
+import { createAllowed, forgeOf, remoteOf } from './forge/index.js'
 import { SECRET } from './policy.js'
 import { limitLines, scrubExtra } from './scrub.js'
 import { secretReason } from './worktreefiles.js'
@@ -353,12 +353,16 @@ export async function doPr(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, b: 
       const have = cur(ctx, s.id)?.result?.pr
       if (have?.state === 'open') throw new HttpError(409, `${f.noun[0]!.toUpperCase()}${f.noun.slice(1)} #${have.number} is already open: ${have.url}`)
       const base = baseName(ship.base ?? s.ship?.base)
-      const argv = createArgv(kind, base, v.branch!, b.title, b.body ?? '', !!b.draft)
-      if (!base || !argv || !createAllowed(f.create, argv, base, v.branch!)) throw new HttpError(409, `Tabs cannot open a ${f.noun} on ${f.label}.`)
+      const argv = f.open ? undefined : createArgv(kind, base, v.branch!, b.title, b.body ?? '', !!b.draft)
+      if (!base || (!f.open && (!argv || !createAllowed(f.create, argv, base, v.branch!)))) throw new HttpError(409, `Tabs cannot open a ${f.noun} on ${f.label}.`)
       let out: string
       try {
-        const [bin, ...args] = argv
+        // A token host (Bitbucket, GitCafe, TanStack Source, Cursor Origin): the server opens it with the owner's token, which the worker never holds.
+        if (f.open) out = await f.open({ base, head: v.branch!, title: b.title, body: b.body ?? '', draft: !!b.draft }, s.cwd, await remoteOf(s.cwd))
+        else {
+        const [bin, ...args] = argv!
         out = String((await cliEnv.execFile(bin!, args, { cwd: s.cwd, timeout: 60_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, NO_COLOR: '1', GH_PROMPT_DISABLED: '1', NO_PROMPT: '1', GLAB_SEND_TELEMETRY: 'false', AZURE_CORE_NO_COLOR: 'true', AZURE_EXTENSION_USE_DYNAMIC_INSTALL: 'no' } })).stdout)
+        }
       } catch (e) { throw new HttpError(409, `The ${f.noun} was not opened: ${firstLine(redactSecrets(String((e as { stderr?: unknown }).stderr || errMsg(e))), 'the CLI failed')}`) }
       const r = await remeasure(ctx, s.id, ship, { noPr: false, message: out })
       if (r.pr) return `${you(who) ? 'You' : who} opened ${f.noun} #${r.pr.number}. ${prLine(r)}`

@@ -4,6 +4,7 @@ import { api, errText } from '../../api'
 import { askConfirm, Button, Skeleton } from '../../ui'
 import { useOfficeSession } from './session'
 import type { OfficeKind, OfficeProps } from './types'
+import { t } from '../../../../shared/i18n'
 
 /** The viewer registry for Office kinds: FileViewer asks here, so every surface that opens a file (Library, side by side, chat attachments, agent file cards) gets the same viewer. */
 const VIEWERS: Record<OfficeKind, ReturnType<typeof lazy<ComponentType<OfficeProps>>>> = {
@@ -105,7 +106,7 @@ export function OfficeView(p: OfficeViewProps) {
     setNote(null)
     try {
       if (s.dirty) {
-        if (!(await askConfirm({ title: 'Save your changes first?', body: 'The default app opens the saved file, so your unsaved edits would not be in it.', confirmLabel: 'Save and open' }))) return
+        if (!(await askConfirm({ title: t('Save your changes first?'), body: 'The default app opens the saved file, so your unsaved edits would not be in it.', confirmLabel: t('Save and open') }))) return
         if (!(await s.save())) return
       }
       let id = fileId
@@ -132,10 +133,10 @@ export function OfficeView(p: OfficeViewProps) {
   const status = s.saving ? 'Saving…' : s.err ? s.err : s.dirty ? 'Unsaved changes' : s.savedAt ? 'Saved as a new version' : editable ? '' : ''
   const bits = <>
     {note && <span className={`hint vh-status${note.err ? ' unsaved' : ''}`} role="status" title={note.text}>{note.text}</span>}
-    {canOpenExternal() && (editable || p.saveCopy) && <Button type="button" size="sm" onClick={() => void openExternal()}>Open in default app</Button>}
+    {canOpenExternal() && (editable || p.saveCopy) && <Button type="button" size="sm" onClick={() => void openExternal()}>{t('Open in default app')}</Button>}
     {status && <span className={`hint tnum vh-status${s.dirty || s.err ? ' unsaved' : ''}`} role="status" aria-live="polite" title={s.err ?? undefined}>{status}</span>}
-    {editable && s.dirty && <Button type="button" size="sm" variant="primary" onClick={() => void s.save()} disabled={s.saving} aria-label="Save">Save</Button>}
-    {p.saveCopy && !fileId && <Button type="button" size="sm" onClick={() => void doCopy()}>Save a copy to Library to edit</Button>}
+    {editable && s.dirty && <Button type="button" size="sm" variant="primary" onClick={() => void s.save()} disabled={s.saving} aria-label={t('Save')}>{t('Save')}</Button>}
+    {p.saveCopy && !fileId && <Button type="button" size="sm" onClick={() => void doCopy()}>{t('Save a copy to Library to edit')}</Button>}
   </>
   const Viewer = VIEWERS[p.kind]
   return (
@@ -143,14 +144,14 @@ export function OfficeView(p: OfficeViewProps) {
       {p.bar && createPortal(bits, p.bar)}
       {elsewhere && (
         <div className="editor-conflict" role="alert">
-          <div className="row gap"><strong className="grow">This file changed elsewhere. Saving would overwrite it.</strong><Button type="button" size="sm" variant="primary" onClick={reload}>Reload (discard my edits)</Button></div>
+          <div className="row gap"><strong className="grow">{t('This file changed elsewhere. Saving would overwrite it.')}</strong><Button type="button" size="sm" variant="primary" onClick={reload}>{t('Reload (discard my edits)')}</Button></div>
         </div>
       )}
       {external && (
         <div className="editor-conflict" role="alert">
-          <div className="row gap"><strong className="grow">Your default app saved this file, and you have unsaved edits here.</strong>
-            <Button type="button" size="sm" onClick={() => setExternal(null)}>Keep mine</Button>
-            <Button type="button" size="sm" variant="primary" onClick={() => { const b = external; setExternal(null); void importExternal(b) }}>Use the external edit (discard mine)</Button></div>
+          <div className="row gap"><strong className="grow">{t('Your default app saved this file, and you have unsaved edits here.')}</strong>
+            <Button type="button" size="sm" onClick={() => setExternal(null)}>{t('Keep mine')}</Button>
+            <Button type="button" size="sm" variant="primary" onClick={() => { const b = external; setExternal(null); void importExternal(b) }}>{t('Use the external edit (discard mine)')}</Button></div>
         </div>
       )}
       {copyErr && <div className="viewer-err error-text" role="alert">{copyErr}</div>}

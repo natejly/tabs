@@ -1,5 +1,5 @@
 import { toggleFull } from '../stage'
-import { boxOf, expect, inside, openBotChat, test, viewport } from '../fixtures'
+import { boxOf, expect, inside, openBotChat, test, viewport, shownChat, SHOWN_CHAT } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -20,14 +20,14 @@ const newBot = async (env: Env, tag: string) => { const name = `U6 ${tag} ${n++}
 async function openBot(page: Page, name: string) {
   await openBotChat(page, name)
 }
-const say = async (page: Page, text: string) => { const box = page.locator('.composer textarea'); await box.fill(text); await box.press('Enter') }
+const say = async (page: Page, text: string) => { const box = shownChat(page).box; await box.fill(text); await box.press('Enter') }
 const SURFACES = ['.chat-stage[data-stage="on"]', '.fullview']
 const none = async (page: Page) => { for (const s of SURFACES) await expect(page.locator(s), `${s} must not auto-open`).toHaveCount(0) }
 const approveIfAsked = async (page: Page) => {
   const ok = page.getByRole('button', { name: /^Approve/ }).first()
   if (await ok.waitFor({ timeout: 4000 }).then(() => true, () => false)) await ok.click()
 }
-const fileCard = (page: Page) => page.locator('.transcript .doc-card:not(.gone)').first()
+const fileCard = (page: Page) => page.locator(`${SHOWN_CHAT} .transcript .doc-card:not(.gone)`).first()
 
 /** Makes a Bot and has it create a file with the scripted model; returns once the card is shown. */
 async function createdFile(page: Page, env: Env, boot: () => Promise<void>, tag: string) {
@@ -86,7 +86,7 @@ for (const kind of ['file_create', 'file_edit', 'canvas_create'] as const) {
     await none(page)
     await say(page, prompt)
     await approveIfAsked(page)
-    const card = kind === 'canvas_create' ? page.locator('.transcript iframe').first() : fileCard(page)
+    const card = kind === 'canvas_create' ? page.locator(`${SHOWN_CHAT} .transcript iframe`).first() : fileCard(page)
     await expect(card).toBeVisible({ timeout: 30_000 })
     await none(page)
     await page.waitForTimeout(1500) // soak: toHaveCount(0) returns at once, a delayed auto-open must not slip past
@@ -105,7 +105,7 @@ test('path back: card opens a viewer; full screen, exit, the tab × shows the li
   await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
   await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off') // Close drops the file and the Stage hides, the chat is back
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(shownChat(page).box).toBeVisible()
 })
 
 test('card actions overlay the thumbnail: no reserved band, no shift on hover, focus reveals, touch is in flow', async ({ page, env, boot }) => {
@@ -127,7 +127,7 @@ test('card actions overlay the thumbnail: no reserved band, no shift on hover, f
   await bar.getByRole('button').first().focus()
   await expect.poll(op).toBe('1')
   expect(await h()).toBe(rest)
-  await page.locator('.composer textarea').focus()
+  await shownChat(page).box.focus()
   await expect.poll(op).toBe('0')
 
   // touch: always visible and in flow, so the card is taller by the bar and nothing is covered
@@ -159,11 +159,11 @@ test('overlay bar on a v3 card: controls stay inside, Changes, History and the f
   for (const [i, p] of ['u6 v3 create', 'u6 v3 edit1', 'u6 v3 edit2'].entries()) {
     await say(page, p)
     await approveIfAsked(page)
-    await expect(page.locator('.transcript .doc-card:not(.gone)').filter({ hasText: 'u6-v3.md' }).last()).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator('.transcript .bubble.user', { hasText: p })).toHaveCount(1)
+    await expect(page.locator(`${SHOWN_CHAT} .transcript .doc-card:not(.gone)`).filter({ hasText: 'u6-v3.md' }).last()).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator(`${SHOWN_CHAT} .transcript .bubble.user`, { hasText: p })).toHaveCount(1)
     if (i < 2) await page.waitForTimeout(500)
   }
-  const card = page.locator('.transcript .doc-card:not(.gone)').last()
+  const card = page.locator(`${SHOWN_CHAT} .transcript .doc-card:not(.gone)`).last()
   await expect(card.getByRole('button', { name: 'Changes in this version' })).toHaveCount(1, { timeout: 15_000 }) // Changes only: a file card has no History list since the tighter card header (e9aacb0f)
   const bar = card.locator('.doc-card-actions')
   await card.hover()
@@ -200,10 +200,10 @@ test('Enter while an upload runs says so, keeps the draft, and never auto-sends'
   let release!: () => void
   const held = new Promise<void>((r) => { release = r })
   await page.route('**/api/attachments', async (route) => { if (route.request().method() !== 'POST') return route.continue(); await held; await route.continue() })
-  const box = page.locator('.composer textarea')
+  const box = shownChat(page).box
   const toast = page.locator('[data-sileo-toast]').filter({ hasText: 'Still uploading. Press Enter when it finishes' })
-  const users = page.locator('.transcript .bubble.user')
-  await page.locator('.composer input[type="file"]').setInputFiles({ name: 'slow.md', mimeType: 'text/markdown', buffer: Buffer.from('# slow') })
+  const users = page.locator(`${SHOWN_CHAT} .transcript .bubble.user`)
+  await page.locator(`${SHOWN_CHAT} .composer input[type="file"]`).setInputFiles({ name: 'slow.md', mimeType: 'text/markdown', buffer: Buffer.from('# slow') })
   await expect(page.locator('.attachment.doc[aria-busy="true"]')).toBeVisible()
   // file-only draft: previously dropped silently
   await box.focus(); await box.press('Enter')

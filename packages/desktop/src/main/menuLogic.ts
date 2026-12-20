@@ -28,7 +28,7 @@ export function appendToMenu<I>(items: { role?: string; submenu?: { append(i: I)
 }
 
 /** "Mod+Shift+B" as an Electron accelerator ("CmdOrCtrl+Shift+B"). */
-export const toAccelerator = (chord: string): string => chord.replace(/^Mod\b/, 'CmdOrCtrl').replace(/\+Arrow(Up|Down|Left|Right)$/, '+$1').replace(/\+Enter$/, '+Return')
+export const toAccelerator = (chord: string): string => chord.replace(/\bMod\b/, 'CmdOrCtrl').replace(/\+Arrow(Up|Down|Left|Right)$/, '+$1').replace(/\+Enter$/, '+Return')
 
 /** Menu items show the owner's rebound keys: `map` is default accelerator -> new accelerator (null = unbound, shown with none). Only items whose accelerator is a key in `map` change; returns a new tree. */
 export function remapAccelerators<T extends MenuTpl>(items: T[], map: Record<string, string | null>): T[] {

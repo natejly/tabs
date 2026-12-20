@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { IMPORT_HOME, expect, test } from '../fixtures'
+import { IMPORT_HOME, expect, test, SHOWN_CHAT } from '../fixtures'
 import { call, LONG } from '../chatfix'
 import { openSessions, showChat } from '../stage'
 
@@ -94,9 +94,9 @@ test('a sent message shows at once, grey while sending, and turns normal once st
   await box.fill('pending hello again'); await box.press('Enter')
   const failed = page.locator(`.transcript[data-agent="${a.id}"] .bubble.user`).filter({ hasText: 'pending hello again' })
   await expect(failed).toHaveClass(/failed/)
-  await expect(page.locator('.send-failed')).toContainText('Not sent')
+  await expect(page.locator(`${SHOWN_CHAT} .send-failed`)).toContainText('Not sent')
   await page.unroute('**/api/sendPrompt')
-  await page.locator('.send-failed').getByRole('button', { name: 'Retry' }).click()
+  await page.locator(`${SHOWN_CHAT} .send-failed`).getByRole('button', { name: 'Retry' }).click()
   await expect(failed).not.toHaveClass(/failed|sending/, { timeout: 15_000 })
 })
 

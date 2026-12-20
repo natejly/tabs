@@ -45,7 +45,7 @@
 .dp-chev::before { content: ''; position: absolute; left: -1px; top: 50%; width: 1px; height: 16px; transform: translateY(-50%); background: transparent; }
 .dp-split:hover .dp-chev::before, .dp-chev[aria-expanded='true']::before { background: var(--border-strong); }
 .dp-split > .dp-row[aria-haspopup] { width: 100%; }
-.dp-row:focus-visible, .dp-srv:focus-visible, .dp-chev:focus-visible, .dp-icon-btn:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+.dp-row:focus-visible, .dp-srv:focus-visible, .dp-chev:focus-visible, .dp-icon-btn:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -2px; }
 
 .dp-note { margin: var(--s-1) 10px 0; font-size: var(--t-12); line-height: 16px; color: var(--text-3); overflow-wrap: anywhere; }
 .dp-note.bad { color: var(--bad); }
@@ -84,7 +84,7 @@
 .dp-mem textarea { font-family: var(--mono); font-size: var(--t-12); }
 .dp-mem-actions { display: flex; gap: var(--s-2); }
 .dp-log { margin: 0 var(--s-2) var(--s-2); padding: var(--s-2); max-height: 240px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text-2); font: var(--t-11)/var(--lh-0) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.dp-log:focus-visible { outline: 2px solid var(--info); outline-offset: -1px; }
+.dp-log:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: -1px; }
 
 /* Usage block (CcUsage) */
 .dp-usage { display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3); font-size: var(--t-12); color: var(--text-2); }

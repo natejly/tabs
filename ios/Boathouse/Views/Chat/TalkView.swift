@@ -45,7 +45,11 @@ struct TalkView: View {
             _ = api
             await hands.start()
         }
-        .task { info = try? await state.api?.voiceInfo() }
+        .task {
+            info = try? await state.api?.voiceInfo()
+            // Apple on-device speech is the default; the socket opens only when the Mac says live transcription is on and usable.
+            if SttRoute.choice(info) == .live, let api = state.api { hands.liveSocket = { LiveTranscriber(base: api.baseURL, token: api.token, agentId: agentId) } }
+        }
         .onChange(of: state.entries[agentId]?.last { if case .assistantText = $0.body { return true }; return false }) { _, e in follow(e) }
         .onChange(of: state.agent(agentId)?.status) { _, st in if st == .idle { turnOver() } else if feed.expecting { feed.sawBusy = true } }
         .onChange(of: state.pendingList.filter { $0.botId == agentId }.map(\.approvalId)) { _, _ in syncApprovals() }
