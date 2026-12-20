@@ -106,7 +106,7 @@ export function byProject(rows: readonly CodeSession[], repos: ReadonlyMap<strin
     const f = out.get(key) ?? out.set(key, { key, label, repoId: s.repoId, rows: [] }).get(key)!
     f.rows.push(s)
   }
-  return [...out.values()].sort((a, b) => Math.max(...b.rows.map(at)) - Math.max(...a.rows.map(at)))
+  return [...out.values()].sort((a, b) => Math.max(...b.rows.map((r) => at(r))) - Math.max(...a.rows.map((r) => at(r))))
 }
 
 /** The rows a drag from `from` to `to` sweeps over (either direction, both ends included) that the action applies to: settling skips running sessions and ones already settled, bringing back takes only settled ones. */
