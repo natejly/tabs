@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { shortcutLabel } from '../lib/shortcuts'
 
-const HOLD_MS = 300
+const HOLD_MS = 200
 type Hint = { id: string; label: string; x: number; y: number }
 
-/** Holding ⌘ (Ctrl off-Mac) alone for 300ms badges every [data-shortcut] element with its key. Any other key, keyup, blur or hide cancels. */
+/** Holding ⌘ (Ctrl off-Mac) alone for 200ms badges every [data-shortcut] element with its key. Any other key, keyup, blur or hide cancels. */
 export function ShortcutHints() {
   const [hints, setHints] = useState<Hint[] | null>(null)
   useEffect(() => {
