@@ -10,7 +10,7 @@ import { childEnv } from './term.js'
 
 export class GitRefused extends Error {}
 /** Test seam: assert nothing was spawned for a refused form. */
-export const env = { execFile: promisify(execFile) as (file: string, args: string[], o: { cwd: string; timeout: number; maxBuffer: number; env?: NodeJS.ProcessEnv }) => Promise<{ stdout: string | Buffer }> }
+export const env = { execFile: promisify(execFile) as (file: string, args: string[], o: { cwd: string; timeout: number; maxBuffer: number; env?: NodeJS.ProcessEnv; signal?: AbortSignal }) => Promise<{ stdout: string | Buffer }> }
 
 export const WORKTREE_NAME = /^[\w.-]{1,64}$/
 /** A task branch: WORKTREE_NAME segments, optionally under a prefix (`boathouse/x`). */
@@ -30,7 +30,7 @@ const SHAPES: Pat[][] = [
   ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', '--show-toplevel'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], ['rev-parse', 'HEAD'], ['rev-parse', '--git-path', 'index'],
   ['merge-base', ref, 'HEAD', '--'],
   ['worktree', 'list', '--porcelain'],
-  ['for-each-ref', '--format=%(refname:short)', 'refs/heads/'], ['switch', branchArg], ['switch', '-c', branchArg], ['for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin/'], ['merge', '--ff-only', ref], // the details panel's branch picker (never --force or --discard-changes: git refuses a switch that would lose work)
+  ['for-each-ref', '--format=%(refname:short)', 'refs/heads/'], ['switch', branchArg], ['switch', '-c', branchArg], ['switch', '-c', branchArg, ref], ['for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin/'], ['merge', '--ff-only', ref], // the details panel's branch picker (never --force or --discard-changes: git refuses a switch that would lose work)
   ['worktree', 'remove', pathArg], ['branch', '-d', branchArg], // no --force / -D: only clean, merged leftovers go
   ['worktree', 'add', '-b', branchArg, pathArg, ref],
   // Session worktrees are locked so a plain `git worktree remove` or prune from outside the app cannot take them. Only the app's own cleanup unlocks (removeWorktree), and resume recreates a missing folder from its branch (wtsafe.ts). No --force anywhere.
@@ -41,7 +41,7 @@ const SHAPES: Pat[][] = [
   ['remote', 'add', (a) => /^(?!-)[\w.-]{1,40}$/.test(a), (a) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/.test(a)], ['switch', '-c', branchArg, ref],
   ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a)], ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a), (a) => /^(?!-)[\w./-]+$/.test(a)],
   // read-only facts for a finished task (phase.ts / facts.ts)
-  ['remote', 'get-url', 'origin'], ['rev-parse', '-q', '--verify', ref], ['rev-list', '--count', ref, '--'], ['merge-base', '--is-ancestor', ref, ref, '--'],
+  ['remote', 'get-url', 'origin'], ['rev-parse', '-q', '--verify', ref], ['rev-list', '--count', ref, '--'], ['rev-list', '--left-right', '--count', ref, '--'], ['merge-base', '--is-ancestor', ref, ref, '--'],
   ['diff', '--numstat', '--no-renames', ref, '--'],
   ['diff', '--name-status', '--no-renames', '-z', ref, '--'],
   ['diff', '--numstat', '-z', '-M', ref, '--'], ['diff', '--name-status', '-z', '-M', ref, '--'], // the result's per-file status: A, M, D, R (facts.ts)
