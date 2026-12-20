@@ -11,7 +11,7 @@ import { Banner, Button, Checkbox, Dialog, EmptyState, Skeleton, Tooltip, useNow
 import { codeApi } from '../api'
 import { ActiveSessions } from './ActiveSessions'
 import { activeSessions, isActive } from './active'
-import { canPurge, deleteSession } from './deleteSession'
+import { canPurge, deleteSession, hasWorktree } from './deleteSession'
 import { ImportPane } from './ImportPane'
 import { UnsentDrafts } from './UnsentDrafts'
 import { isUnread } from './pills'
@@ -64,11 +64,12 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const [delBusy, setDelBusy] = useState(false)
   const [delErr, setDelErr] = useState<string | null>(null)
   const [purge, setPurge] = useState(false) // asked each time, never remembered
-  const askDelete = (s: CodeSession) => { setDelErr(null); setPurge(false); setDel(s) }
+  const [dropWt, setDropWt] = useState(true)
+  const askDelete = (s: CodeSession) => { setDelErr(null); setPurge(false); setDropWt(true); setDel(s); void codeApi.config().then((c) => setDropWt(c.deleteWorktreeWithThread !== 'never')).catch(() => {}) }
   const remove = async (s: CodeSession) => {
     setDelBusy(true); setDelErr(null)
     try {
-      await deleteSession(s.id, purge && canPurge(s))
+      await deleteSession(s.id, purge && canPurge(s), hasWorktree(s) ? dropWt : undefined)
       for (const i of stageGet().items) if (i.kind === 'code' && i.ref === s.id) stageDispatch({ t: 'close', id: i.id }) // its open tab goes with it
       setDel(null); void load()
     } catch (e) { setDelErr(errText(e)) } finally { setDelBusy(false) }
@@ -114,7 +115,13 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       )}
       {del && (
         <Dialog role="alertdialog" size="sm" title={`Delete "${del.title}"?`} onClose={() => setDel(null)} footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delBusy} onClick={() => void remove(del)} data-testid="ss-delete-confirm">Delete</Button></>}>
-          <p>The session and its transcript are removed. This cannot be undone. Its worktree folder and branch stay on disk.</p>
+          <p>The session and its transcript are removed. This cannot be undone.</p>
+          {hasWorktree(del) && (
+            <>
+              <Checkbox checked={dropWt} onChange={setDropWt} label="Also remove its worktree and branch" data-testid="ss-delete-worktree" />
+              <p className="hint ss-purge-hint">Only when nothing would be lost: a worktree with uncommitted changes, unpushed commits or another session in it stays. Change the default in Settings, Coding.</p>
+            </>
+          )}
           {canPurge(del) && (
             <>
               <Checkbox checked={purge} onChange={setPurge} label="Also delete Claude Code's own transcript" data-testid="ss-delete-purge" />

@@ -15,7 +15,7 @@ import { getSites } from '../web/gate.js'
 import { brief, classify, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, withProfileVars, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
-import { isBrowserCall, isMediaCall, isRenameCall, isSecretCall, isOrchRead, isOrchWrite } from './browsermcp.js'
+import { isWtRead, isWtWrite, isBrowserCall, isMediaCall, isRenameCall, isSecretCall, isOrchRead, isOrchWrite } from './browsermcp.js'
 import { modeLevel, ownerWords, skipOn } from './startmode.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { ownWorktree, shipAllowed } from './ship.js'
@@ -193,6 +193,8 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (toolName === 'AskUserQuestion') return askQuestions(ctx, rec, t, input, signal)
   if (isOrchRead(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'read-only tool of this session\'s own host'), { behavior: 'allow', updatedInput: input }) // list_engines, task_status: no card, only while this session's own host is up
   if (!o.host && isOrchWrite(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'handed to the host handler, which asks the owner itself'), { behavior: 'allow', updatedInput: input }) // one card, not two: the host decides every write that reaches it, whoever calls it (a shell holding the bearer included)
+  if (isWtRead(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', "worktree_list and worktree_status: read-only git facts of this session's own repo"), { behavior: 'allow', updatedInput: input })
+  if (!o.host && isWtWrite(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'handed to the worktree handler, which asks the owner itself'), { behavior: 'allow', updatedInput: input })
   if (isMediaCall(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', "send_to_owner: shows the owner a file from the session's own folder; its handler checks the path and the type"), { behavior: 'allow', updatedInput: input })
   if (isRenameCall(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', "rename_session: renames this session's own title; its handler validates it and keeps a recent owner name"), { behavior: 'allow', updatedInput: input })
   if (isSecretCall(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', "request_secret: handed to its handler, which shows the owner a private card"), { behavior: 'allow', updatedInput: input })
