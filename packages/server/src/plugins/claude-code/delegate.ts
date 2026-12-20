@@ -16,6 +16,7 @@ import { engineView, engineViews } from './ownerstart.js'
 import { targetFor } from './perms.js'
 import { closeIdle, create, liveRec, note, resume, save, steer, stop, stripForged } from './runner.js'
 import { saveWith } from './save.js'
+import { outputBrief, outputLine, parseSchema } from './typedoutput.js'
 import { waitingWord } from './notice.js'
 import { repoOf, sessions, type Rec } from './store.js'
 
@@ -38,7 +39,7 @@ export const orchTools = (): McpTool[] => [
   {
     name: 'delegate_task',
     description: "Start ONE helper coding session in its own new git worktree and branch of this repo. The helper gets only `task`, never this conversation: write a self-contained brief. It starts from your last COMMIT; uncommitted edits stay out, so commit first if it must see them. Its result comes back to you as a message when it finishes: do not poll. If the helper can share your checkout and engine, use your own built-in subagent tool instead. Returns the helper's id.",
-    inputSchema: { type: 'object', required: ['task'], additionalProperties: false, properties: { task: S('The brief: everything the helper needs'), title: S('Short title (default: first line of the brief)'), engine: { type: 'string', enum: [...CODE_ENGINES], description: "Coding engine (default: the owner's setting; see list_engines)" }, model: S("Model id from list_engines (default: the engine's own)"), effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] } } },
+    inputSchema: { type: 'object', required: ['task'], additionalProperties: false, properties: { outputSchema: { type: 'object', description: 'JSON Schema: the helper ends with a JSON block of that shape; its result reaches you as `output`' }, task: S('The brief: everything the helper needs'), title: S('Short title (default: first line of the brief)'), engine: { type: 'string', enum: [...CODE_ENGINES], description: "Coding engine (default: the owner's setting; see list_engines)" }, model: S("Model id from list_engines (default: the engine's own)"), effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] } } },
   },
   {
     name: 'task_status',
@@ -81,6 +82,8 @@ async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signa
   if (parent.scratch) throw new Error('A scratch session has no project to branch from, so it cannot delegate.')
   const repo = repoOf(ctx, parent.repoId)
   if (!repo) throw new Error(`No such repo "${parent.repoId}"`)
+  const typed = parseSchema(args.outputSchema)
+  if (typed.error) throw new Error(typed.error)
   const task = need(args.task, 'task')
   if (task.length > BRIEF_MAX) throw new Error(`The brief is longer than ${BRIEF_MAX} characters.`)
   const title = opt(args.title)?.replace(/\s+/g, ' ').slice(0, 120)
@@ -98,11 +101,11 @@ async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signa
   const live = liveKids(ctx, parent.id) + pending
   if (live >= LIMIT.children) throw new Error(`Not started: ${live} helpers of this session are already live (at most ${LIMIT.children}). Wait for one to finish, or stop one with task_cancel.`)
   starting.set(parent.id, pending + 1)
-  try { return await startReserved(ctx, parent, signal, touched, { repo, task, title, engine, effort, model }) } finally { const n = (starting.get(parent.id) ?? 1) - 1; if (n > 0) starting.set(parent.id, n); else starting.delete(parent.id) }
+  try { return await startReserved(ctx, parent, signal, touched, { repo, task: task + (typed.schema ? outputBrief(typed.schema) : ''), title, engine, effort, model, schema: typed.schema }) } finally { const n = (starting.get(parent.id) ?? 1) - 1; if (n > 0) starting.set(parent.id, n); else starting.delete(parent.id) }
 }
 
 /** The rest of a start, with its slot already held by start(). */
-async function startReserved(ctx: Ctx, parent: Rec, signal: AbortSignal, touched: { id?: string }, o: { repo: NonNullable<ReturnType<typeof repoOf>>; task: string; title?: string; engine: CodeEngineId; effort: Rec['effort']; model?: string }): Promise<string> {
+async function startReserved(ctx: Ctx, parent: Rec, signal: AbortSignal, touched: { id?: string }, o: { repo: NonNullable<ReturnType<typeof repoOf>>; task: string; title?: string; engine: CodeEngineId; effort: Rec['effort']; model?: string; schema?: Record<string, unknown> }): Promise<string> {
   const { repo, task, title, engine, effort, model } = o
   const eng = await engineView(ctx, engine)
   if (!eng.ready) throw new Error(`Not started: ${eng.hint ?? `${eng.label} is not ready.`}`)
@@ -133,6 +136,7 @@ async function startReserved(ctx: Ctx, parent: Rec, signal: AbortSignal, touched
     })
     if ('needsConfirmation' in s) throw new Error(`Not started: free memory is ${s.freeMemoryPct}%, below 20%. An agent cannot confirm that, so try again in a few minutes rather than giving up on the task.`)
     touched.id = s.id
+    if (o.schema) save(ctx, Object.assign(liveRec(ctx, s.id) ?? s, { outputSchema: o.schema }))
     note(ctx, s, `Started by session "${cur.title}"`)
     return `Started helper ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''} on ${CODE_ENGINE_LABELS[s.engine ?? 'claude-code']}. Its result comes back to you as a message when it finishes: do not poll. task_status shows it on request.`
   }
@@ -229,11 +233,12 @@ const flat = (x: string, n: number): string => safe(x).replace(/\s+/g, ' ').trim
 export function wakeText(c: Rec): string {
   const r = c.result
   const head = [`Delegated task ${c.id} "${flat(c.title, 120)}" [${c.phase}]`, measuredLine(r), ...[r ? prLine(r) : undefined].filter((x): x is string => !!x), UNTRUSTED_NOTE]
+  const out = outputLine(c)
   const tail = c.error ? `\nerror: ${redactSecrets(c.error).slice(0, 300)}` : ''
   const msg = redactSecrets(r?.message ?? c.lastText ?? '(no message)') + tail
   const room = WAKE_MAX - head.join('\n').length - untrusted(c.id, '').length - 200
   const cut = msg.length > room
-  return [...head, untrusted(c.id, cut ? `${msg.slice(0, Math.max(room, 0))}\n[cut: task_status ${c.id} has the rest]` : msg)].join('\n').slice(0, WAKE_MAX)
+  return [...head, ...(out ? [untrusted(c.id, out)] : []), untrusted(c.id, cut ? `${msg.slice(0, Math.max(room, 0))}\n[cut: task_status ${c.id} has the rest]` : msg)].join('\n').slice(0, WAKE_MAX)
 }
 
 /** One try at handing the child's end to its parent: queued as the parent's next turn when it is live, a resume when it ended. `retry` = refused for now (memory, a cap, the parent mid-seal or starting); the rest settle the wake: dropped when the parent is gone, stopped, discarded or moved to another engine (task_status still shows the result). */
