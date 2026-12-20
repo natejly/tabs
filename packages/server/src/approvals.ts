@@ -774,7 +774,7 @@ export class Approvals {
       if (!rec) { close(row.approval_id); continue }
       if (row.state === 'consumed') {
         const tool = ctx.tx.get(rec.toolEntryId)
-        if (!(tool?.body.kind === 'tool_call' && ['done', 'error', 'denied'].includes(tool.body.status))) {
+        if (tool?.body.kind === 'tool_call' && !['done', 'error', 'denied', 'cancelled'].includes(tool.body.status)) { // only a call that was really mid-run: a missing or already-cancelled card is not rewritten
           ctx.tx.update(rec.toolEntryId, { status: 'error', output: OUTCOME_UNKNOWN, endedAt: now }) // msgs.repair answers the dangling tool_use from this
           ctx.audit.log('approval_outcome_unknown', row.bot_id, { approvalId: row.approval_id, toolName: row.tool_name })
         }
@@ -801,7 +801,8 @@ export class Approvals {
       ctx.tx.update(rec.entryId, { status: 'denied', decidedBy: 'mode', reason: 'server restarted' })
       ctx.tx.update(rec.toolEntryId, { status: 'cancelled', endedAt: now })
     }
-    for (const rec of this.coll.list()) if ((rec.status === 'pending' || rec.status === 'approved') && !keep.has(rec.id)) {
+    const open = (ctx.db.prepare("SELECT data FROM approvals WHERE json_extract(data,'$.status') IN ('pending','approved')").all() as { data: string }[]).map((r) => JSON.parse(r.data) as ApprovalRec) // not a full scan of every settled approval
+    for (const rec of open) if (!keep.has(rec.id)) {
       const e = ctx.tx.get(rec.entryId)
       // An approved record whose card was folded into a later request (coalesce) no longer owns that card: the pending state on it belongs to the newer approval, and its own tool call already ran.
       if (rec.status === 'pending' || (e?.body.kind === 'approval' && e.body.status === 'pending' && e.body.approvalId === rec.id)) deny(rec)
@@ -849,6 +850,7 @@ export class Approvals {
       if (r === 'approved' || (r === 'denied' && by === 'user') || this.hasReplay(row.session)) ctx.loop.resumeHeld(row.bot_id, 'owner')
     }
     this.waiters.set(id, { agentId: row.agent_id, homeId: row.agent_id, session: row.session, botId: row.bot_id, surface, forced: !!row.forced, chat: `${row.agent_id}:${row.session}`, toolName: row.tool_name, title: approvalTitle({ title: b?.presentation?.title || b?.title || SURFACE_TITLES[surface], toolName: row.tool_name, surface }, a.name), summary: b?.summary ?? '', intent: b?.intent, entryId: rec.entryId, createdAt: row.created_at, hash: row.digest, expiresAt: row.expires_at, hashOf: () => row.digest, input: {}, audited: (i) => i, settle, revived: true })
+    if (e?.body.kind === 'approval' && (e.body.chatScope || e.body.grant || e.body.remember)) ctx.tx.update(rec.entryId, { chatScope: undefined, grant: undefined, remember: undefined }) // the revived waiter has no scope/grant: its Always buttons would answer 400
     ctx.agents.setStatus(row.bot_id, 'waiting')
   }
 

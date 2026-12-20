@@ -6,9 +6,9 @@ import { uid } from './util.js'
 export interface Scope { pattern?: string; label: string }
 
 const RISKY_NAME = /send|pay|purchase|delete|remove|trash|charge|transfer|spend|push|publish|deploy|post|email|reply|forward|share|upload|login|password|secret|token|credential|vault/i
-const RISKY_PROG = new Set('rm rmdir mv dd chmod chown sudo su doas curl wget ssh scp sftp rsync nc ncat telnet security osascript kill killall pkill launchctl defaults crontab sh bash zsh dash ksh eval exec xargs env open shutdown reboot vercel fly flyctl netlify wrangler firebase heroku eas aws gcloud az doctl railway supabase pulumi twine gh'.split(' '))
+const RISKY_PROG = new Set('rm rmdir mv dd chmod chown sudo su doas curl wget ssh scp sftp rsync nc ncat telnet security osascript kill killall pkill launchctl defaults crontab sh bash zsh dash ksh eval exec xargs env open shutdown reboot vercel fly flyctl netlify wrangler firebase heroku eas aws gcloud az doctl railway supabase pulumi twine gh time timeout nice nohup command builtin ionice busybox xcrun caffeinate stdbuf watch'.split(' '))
 /** Run arbitrary code (a script file the bot can write first, or awk's system()) or write files: a rule on the program would cover anything. */
-const NEVER = new Set('node python python3 ruby perl deno awk gawk mawk nawk tee cp tar find'.split(' '))
+const NEVER = new Set('node python python3 ruby perl php lua Rscript deno awk gawk mawk nawk tee cp tar find'.split(' '))
 const PM = new Set(['npm', 'pnpm', 'yarn', 'bun'])
 const PM_RISKY = new Set('publish unpublish deprecate login logout adduser token owner dist-tag exec dlx x'.split(' '))
 /** Programs whose first argument is a subcommand (the rule is program + subcommand); value = subcommands that are never rememberable. */
