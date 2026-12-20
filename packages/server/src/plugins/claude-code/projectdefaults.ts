@@ -21,6 +21,7 @@ export const ProjectDefaultsSchema = z.object({
   commitStyle: z.enum(['repo', 'conventional']).optional(),
   commitNotes: z.string().max(500).optional(),
   submodules: z.enum(['recursive', 'top', 'skip']).optional(),
+  responseStreaming: z.enum(['full', 'paragraph']).optional(),
   engines: z.record(z.enum(CODE_ENGINES), z.boolean()).optional(),
   mcp: z.record(z.string().regex(NAME), Mcp).optional(),
   disabledSkills: z.array(z.string().regex(NAME)).max(100).optional(),
@@ -41,7 +42,7 @@ export const defaultsOf = (ctx: Ctx, repoId: string | undefined): CodeProjectDef
 /** The all-projects layer: the Coding settings and the app's fallback model. `ws` is the engine-derived workspace default (runner.defaultWorkspace). */
 export function envValues(ctx: Ctx, ws: 'new' | 'current'): Partial<Record<ProjectScalar, ProjectValue>> {
   const c = config(ctx)
-  return { model: c.model, fallbackModel: ctx.settings.get().codeFallbackModel, workspace: ws, autoPull: c.autoPull === true ? true : undefined, mergeMethod: pullsConfig(ctx).mergeMethod, commitStyle: c.commitStyle, commitNotes: c.commitNotes, submodules: c.worktreeSubmodules }
+  return { model: c.model, fallbackModel: ctx.settings.get().codeFallbackModel, workspace: ws, autoPull: c.autoPull === true ? true : undefined, mergeMethod: pullsConfig(ctx).mergeMethod, commitStyle: c.commitStyle, commitNotes: c.commitNotes, submodules: c.worktreeSubmodules, responseStreaming: ctx.settings.get().responseStreaming }
 }
 
 /** Every scalar setting with its source and chain, for one project or (undefined) for all projects. */

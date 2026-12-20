@@ -35,7 +35,7 @@ export function detailsRoutes(app: Hono, ctx: Ctx): void {
     const s = rec(c.req.param('id'))
     if (onOtherComputer(ctx, s)) return c.json(await remoteDetails(ctx, s, baseOf(s)))
     const cwd = s.cwd
-    const out: Record<string, unknown> = { machine: await machineName(), cwd, editors: installedEditors(), live: s.live && s.state !== 'idle', forge: s.ship?.forge ?? repoOf(ctx, s.repoId)?.forge, folderGone: !fs.existsSync(cwd) }
+    const out: Record<string, unknown> = { machine: await machineName(), cwd, editors: installedEditors(), live: s.live && s.state !== 'idle', forge: s.ship?.forge ?? repoOf(ctx, s.repoId)?.forge, folderGone: !fs.existsSync(cwd), worktree: !!s.madeWt || (!!repoOf(ctx, s.repoId)?.path && repoOf(ctx, s.repoId)!.path !== cwd) }
     if (out.folderGone) return c.json(out)
     try { out.branch = (await git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim() } catch { return c.json(out) } // not a git folder: no version control section
     const b = baseOf(s)
