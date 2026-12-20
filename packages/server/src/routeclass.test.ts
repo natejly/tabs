@@ -208,6 +208,8 @@ const CLASS: Record<string, Class> = {
   'PUT /api/recovery/settings': 'owner',
   'POST /api/resume': 'owner',
   'POST /api/routines/:id/webhook/regenerate': 'owner',
+  'PUT /api/routines/:id/webhook/config': 'owner',
+  'POST /api/routines/webhook/replay': 'owner',
   'POST /api/setup/box/image': 'owner',
   'POST /api/setup/box/install': 'owner',
   'POST /api/setup/box/start': 'owner',

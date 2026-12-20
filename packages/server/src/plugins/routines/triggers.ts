@@ -35,6 +35,8 @@ export const LATE_MS = 5 * 60_000
 export const ONCE_ARM_MAX_MS = 24 * 3_600_000
 export const PAYLOAD_MAX = 8192
 export const PENDING_MAX = 5
+/** A webhook routine may queue 20 deliveries behind a running one (the sender will not retry); everything else queues 5. */
+const pendingMax = (p?: Payload): number => (p?.label === 'webhook' ? 20 : PENDING_MAX)
 const ERRORS_TO_PAUSE = 5
 /** A routine's gate script gets this long (T3: 60 s). */
 export const GATE_TIMEOUT_MS = 60_000
@@ -259,7 +261,7 @@ export class Triggers {
       if (this.running.has(r.id)) {
         const q = this.pending.get(r.id) ?? []
         if (!payload && q.includes(null)) return Promise.resolve() // one waiting payload-less fire is enough (cron slots that pile up during a run)
-        if (q.length >= PENDING_MAX) return false
+        if (q.length >= pendingMax(payload)) return false
         q.push(payload ?? null)
         this.pending.set(r.id, q)
         return Promise.resolve()
@@ -289,7 +291,7 @@ export class Triggers {
     if (this.running.has(r.id)) {
       const q = this.pending.get(r.id) ?? []
       if (!payload && q.includes(null)) return Promise.resolve() // one waiting payload-less fire is enough (cron slots that pile up during a run)
-      if (q.length >= PENDING_MAX) return drop('busy')
+      if (q.length >= pendingMax(payload)) return drop('busy')
       q.push(payload ?? null)
       this.pending.set(r.id, q)
       return Promise.resolve()
