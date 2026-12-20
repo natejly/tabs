@@ -73,7 +73,7 @@ const REMOTE_MODELS: Partial<Record<CodeEngineId, EngineStatus['models']>> = { c
 export async function engineView(ctx: Ctx, id: CodeEngineId, remote = false, discover = false, machineId?: string): Promise<EngineView> {
   {
     const e = registeredEngine(id)
-    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'claude-code' ? { efforts: [...EFFORTS] } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true, defaultWorkspace: remote && id !== 'claude-code' ? 'current' as const : defaultWorkspace(ctx, id) } // a session on another computer works in the folder itself
+    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'claude-code' ? { efforts: [...EFFORTS] } : {}), ...(id === 'claude-code' || e?.fast ? { fast: true } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true, defaultWorkspace: remote && id !== 'claude-code' ? 'current' as const : defaultWorkspace(ctx, id) } // a session on another computer works in the folder itself
     try {
       if (remote && id === 'claude-code') return { ...base, ready: true, models: CLAUDE_MODELS }
       if (remote) {

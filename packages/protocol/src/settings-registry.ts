@@ -9,7 +9,7 @@ export type SettingsScope = 'account' | 'bot' | 'mac' | 'device'
 export type SettingsTier = 'everyday' | 'more' | 'dev'
 export type SettingsPlatform = 'mac' | 'ios'
 /** The five everyday pages, the Advanced page, three Dev pages, and the Bot editor (`bot/<tab>`): a row that moved onto a Bot points there. */
-export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'tools' | 'labs' | 'about' | 'voice' | `advanced/${string}` | `bot/${string}`
+export type SettingsTarget = 'general' | 'backends' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | 'appearance' | 'chat' | 'archive' | 'tools' | 'labs' | 'about' | 'voice' | 'snapshots' | `advanced/${string}` | `bot/${string}`
 
 export interface SettingsEntry {
   id: string
@@ -163,6 +163,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('appearance.code-word-wrap', 'Wrap long code lines', 'appearance', { key: 'codeWordWrap', kw: ['word wrap', 'code blocks', 'diff', 'file preview', 'horizontal scroll'] }),
   e('general.confirm-delete', 'Confirm before deleting', 'general', { key: 'confirmDelete', kw: ['delete', 'bot', 'crew', 'ask first', 'confirmation', 'prompt', 'remove'] }),
   e('appearance.env-badge', 'Dev and Nightly marker', 'appearance', { key: 'envBadge', kw: ['development build', 'nightly', 'version pill', 'artwork', 'icon', 'environment'] }),
+  e('appearance.composer-context', 'Keep composer context visible', 'appearance', { key: 'keepComposerContext', kw: ['branch', 'worktree', 'host', 'workspace', 'composer', 'coding', 'after the thread starts'] }),
   e('appearance.shared-panel-width', 'One panel width for all Bots', 'appearance', { key: 'sharedPanelWidth', kw: ['side panel', 'stage', 'resize', 'width', 'every bot'] }),
   e('chat.screen-reader', 'Screen reader announcements', 'chat', { key: 'screenReaderAnnouncements', kw: ['accessibility', 'voiceover', 'nvda', 'live region', 'aria', 'status', 'announce', 'steps'] }),
   e('chat.screen-reader-title', 'Screen reader window title', 'chat', { key: 'screenReaderWindowTitle', kw: ['accessibility', 'voiceover', 'window title', 'status', 'needs approval', 'taskbar'] }),
@@ -234,13 +235,13 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('shortcuts.recent-switcher', 'Ctrl+Tab switches by recent use', 'shortcuts', { g: 'shortcuts', key: 'recentSwitcher', kw: ['recent tabs', 'most recently used', 'mru', 'switcher', 'ctrl tab', 'hold', 'list', 'strip order'] }),
   e('shortcuts.keybindings', 'Customize keybindings', 'shortcuts', { g: 'shortcuts', key: 'keybindings', kw: ['rebind', 'remap', 'chord', 'key binding', 'conflict', 'reset', 'f6', 'shift f10', 'when'] }),
   e('shortcuts.quick', 'Quick entry shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', key: 'quickShortcut', kw: ['quick chat', 'global', 'hotkey', 'alt space', 'floating'], was: ['Open voice shortcut'] }),
-  e('shortcuts.snapshot', 'SnapShots', 'shortcuts', { g: 'shortcuts', scope: 'mac', kw: ['screenshot', 'capture window', 'screen grab', 'snap', 'draft', 'attach'] }),
-  e('shortcuts.snapshot-key', 'SnapShots shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['capture shortcut', 'hotkey', 'global'] }),
-  e('shortcuts.snapshot-text', 'Include app text', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['accessibility', 'window text', 'snapshot'] }),
-  e('shortcuts.snapshot-sound', 'SnapShot sound', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['shutter', 'pop', 'audio', 'snapshot'] }),
-  e('shortcuts.snapshot-flash', 'Screen flash', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['flash', 'snapshot'] }),
-  e('shortcuts.snapshot-animation', 'Fly into the composer', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['animation', 'snapshot', 'reduced motion'] }),
-  e('shortcuts.snapshot-perms', 'SnapShot permissions', 'shortcuts', { g: 'shortcuts', scope: 'mac', cond: true, kw: ['screen recording', 'accessibility', 'privacy', 'helper'] }),
+  e('shortcuts.snapshot', 'SnapShots', 'snapshots', { scope: 'mac', kw: ['screenshot', 'capture window', 'screen grab', 'snap', 'draft', 'attach'] }),
+  e('shortcuts.snapshot-key', 'SnapShots shortcut', 'snapshots', { scope: 'mac', cond: true, kw: ['capture shortcut', 'hotkey', 'global'] }),
+  e('shortcuts.snapshot-text', 'Include app text', 'snapshots', { scope: 'mac', cond: true, kw: ['accessibility', 'window text', 'snapshot'] }),
+  e('shortcuts.snapshot-sound', 'SnapShot sound', 'snapshots', { scope: 'mac', cond: true, kw: ['shutter', 'pop', 'audio', 'snapshot'] }),
+  e('shortcuts.snapshot-flash', 'Screen flash', 'snapshots', { scope: 'mac', cond: true, kw: ['flash', 'snapshot'] }),
+  e('shortcuts.snapshot-animation', 'Fly into the composer', 'snapshots', { scope: 'mac', cond: true, kw: ['animation', 'snapshot', 'reduced motion'] }),
+  e('shortcuts.snapshot-perms', 'SnapShot permissions', 'snapshots', { scope: 'mac', cond: true, kw: ['screen recording', 'accessibility', 'privacy', 'helper'] }),
 
   // Routines
   e('routines.recovery', 'Interrupted work', 'bot/routines', { cond: true, kw: ['resume', 'crash'] }),
@@ -402,6 +403,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.default-mergeMethod', 'Pull request merge method', 'connections', { g: 'detail', cond: true, kw: ['project', 'merge', 'squash', 'rebase', 'override', 'coding'] }),
   e('coding.default-commitStyle', 'Commit and PR wording', 'connections', { g: 'detail', cond: true, kw: ['project', 'commit', 'conventional', 'override', 'coding'] }),
   e('coding.default-commitNotes', 'Extra writing instructions', 'connections', { g: 'detail', cond: true, kw: ['project', 'commit', 'pull request', 'instructions', 'override', 'coding'] }),
+  e('coding.default-responseStreaming', 'Response streaming', 'connections', { g: 'detail', cond: true, kw: ['project', 'text generation', 'stream', 'paragraph', 'wait for full', 'override', 'coding'] }),
   e('coding.default-submodules', 'Submodules in new worktrees', 'connections', { g: 'detail', cond: true, kw: ['project', 'submodule', 'recursive', 'skip', 'override', 'coding'] }),
   e('coding.project-engines', 'Engines for this project', 'connections', { g: 'detail', cond: true, kw: ['project', 'provider', 'engine', 'codex', 'claude', 'switch off', 'coding'] }),
   e('coding.project-mcp', 'MCP servers for this project', 'connections', { g: 'detail', cond: true, kw: ['project', 'mcp', 'tools', 'server', 'coding'] }),
