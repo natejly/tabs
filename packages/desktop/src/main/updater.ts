@@ -94,3 +94,6 @@ export function startUpdater(): void {
   if (!app.isPackaged || !token) return
   void checkForUpdates().then((s) => { if (s.phase === 'available') void downloadUpdate() }).catch((e) => log(e.message))
 }
+
+/** Help > Check for Updates… (the entry the Window/Help menu work added): the same check and dialogs as the app menu. */
+export const checkForUpdatesNow = (win: BrowserWindow | null): Promise<void> => checkFromMenu(win)
