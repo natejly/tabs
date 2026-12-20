@@ -8,6 +8,8 @@ export async function startLoopback(ms = 300_000): Promise<{ redirectUri: string
   const result = new Promise<Callback>((res, rej) => ((done = res), (fail = rej)))
   result.catch(() => {}) // callers that never wait must not crash on timeout
   const server = http.createServer((req, res) => {
+    // DNS rebinding: a page on another name that resolves here sends its own Host. Only the address the browser was told to use (127.0.0.1:port) is answered.
+    if (req.headers.host !== `127.0.0.1:${(server.address() as { port: number } | null)?.port}`) return void res.writeHead(421).end()
     const u = new URL(req.url ?? '/', 'http://127.0.0.1')
     if (u.pathname !== '/callback') return void res.writeHead(404).end()
     const err = u.searchParams.get('error')
