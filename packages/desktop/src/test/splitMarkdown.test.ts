@@ -6,7 +6,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
-import { splitMarkdown, blockStartLine } from '../renderer/src/lib/splitMarkdown'
+import { splitMarkdown, blockStartLine, hasRawHtml } from '../renderer/src/lib/splitMarkdown'
 import { normalizeMathBlocks } from '../renderer/src/lib/mathBlocks'
 
 const whole = (s: string): void => assert.equal(splitMarkdown(s).join(''), s)
@@ -126,4 +126,11 @@ test('blockStartLine addresses the concatenated source', () => {
   const bi = blocks.findIndex((b) => b.includes('third task'))
   const local = blocks[bi].split('\n').findIndex((l) => l.includes('third task')) + 1
   assert.equal(lines[blockStartLine(blocks, bi) + local - 2], '- [ ] third task')
+})
+
+test('hasRawHtml ignores tags inside fences and code spans', () => {
+  assert.equal(hasRawHtml('Use `Promise<void>` here\n\n```ts\nconst a: Array<string> = []\n```\n'), false)
+  assert.equal(hasRawHtml('```ts\nlet x: Map<K, V>\n'), false) // unclosed fence while streaming
+  assert.equal(hasRawHtml('<details>\n\nbody\n</details>'), true)
+  assert.equal(hasRawHtml('```ts\na<b\n```\n\n<div>x</div>'), true)
 })
