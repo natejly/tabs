@@ -1,12 +1,12 @@
 import {
-  ACCENTS, DEFAULT_SETTINGS, SETTINGS_PAGE_LABELS, defaultsDiff, resetPatch, themeById, type Settings as SettingsT,
+  ACCENTS, DEFAULT_SETTINGS, SETTINGS_PAGE_LABELS, THEMES, defaultsDiff, modePatch, pickThemePatch, resetPatch, resolveTheme, themeById, themeMode, type ThemeMode, type Settings as SettingsT,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
 import { themeAttrs } from '../lib/appearance'
-import { Banner, Combobox, Dialog, Segmented, Switch, Button, Tip, askConfirm } from '../ui'
+import { Banner, Combobox, Dialog, Segmented, Select, Switch, Button, Tip, askConfirm } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { ADVANCED_PAGES, SETTINGS_GROUPS, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
 import { PLAIN } from '../lib/plain'
@@ -35,6 +35,7 @@ import { LabsPage } from './SettingsLabs'
 import { RecentErrors } from './RecentErrors'
 import { FOOTER_LINKS, setFooterHidden, useFooterHidden } from '../lib/railFooter'
 import { HealthPage } from './Health'
+import { DiagnosticsPage } from './Diagnostics'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { MemoryTuning } from '../plugins/memory/SettingsMemory'
 import { useViewActive } from '../components/KeepAlive'
@@ -183,7 +184,7 @@ export function Settings() {
           {cur === 'advanced/server' && (
             <>
             {blocks}
-            <LoopLog /><HealthPage save={save} />
+            <LoopLog /><HealthPage save={save} /><DiagnosticsPage />
             </>
           )}
         </div>
@@ -197,14 +198,22 @@ export function Settings() {
 function Appearance({ save }: { save: Save }) {
   const { settings } = useApp()
   // Painted from the theme data, never var(--accent): that mirrors whatever is picked and made the default swatch unidentifiable.
-  const def = themeById(themeAttrs(settings.theme).id)
+  const def = themeById(themeAttrs(settings.theme, undefined, settings).id)
   const swatch = (a: SettingsT['accent']): string => a === 'default' ? def.t.accent : ACCENTS[a as keyof typeof ACCENTS][def.base === 'dark' ? 'd' : 'l'][0]
   return (
     <>
     <Sec title="Look and feel">
-      <SettingRow setting="appearance.theme" label="Theme">
-        <Segmented<string> label="Theme" value={settings.theme} options={[...(['light', 'dark', 'midnight'] as const).map((id) => ({ value: id, label: themeById(id).label })), { value: 'system', label: 'System' }]} onChange={(v) => void save({ theme: v as SettingsT['theme'] })} />
+      <SettingRow setting="appearance.theme" label="Mode" desc="System follows the OS between your light and dark themes. Light and Dark pin one. ⌘⌥⇧A cycles the mode.">
+        <Segmented<string> label="Mode" value={themeMode(settings.theme)} options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(v) => void save(modePatch(settings, v as ThemeMode))} />
       </SettingRow>
+      {(['light', 'dark'] as const).map((b) => {
+        const list = THEMES.filter((t) => t.base === b), cur = themeById(resolveTheme({ theme: 'system', themeLight: settings.themeLight, themeDark: settings.themeDark }, b === 'dark'))
+        return (
+          <SettingRow key={b} setting={`appearance.theme-${b}`} label={b === 'light' ? 'Light theme' : 'Dark theme'} desc={b === 'light' ? 'Used in Light mode and in System mode while the OS is light.' : 'Used in Dark mode and in System mode while the OS is dark.'}>
+            <Combobox label={b === 'light' ? 'Light theme' : 'Dark theme'} value={cur.label} options={list.map((t) => t.label)} onChange={(v) => { const t = list.find((x) => x.label === v); if (t) void save(pickThemePatch(settings, t.id)) }} />
+          </SettingRow>
+        )
+      })}
       <SettingRow setting="appearance.liquid-glass" label="Liquid Glass" desc="Frosted, reflective surfaces like Messages on macOS 27.">
         <Switch checked={settings.liquidGlass !== false} label="Liquid Glass" onChange={(v) => void save({ liquidGlass: v })} />
       </SettingRow>
@@ -292,6 +301,9 @@ function ChatSettings({ save }: { save: Save }) {
       <SettingRow setting="chat.open-last-message" label="Open chats at your last message" desc="A chat opens with your last message at the top instead of at the newest reply.">
         <Switch checked={settings.openAtLastMessage === true} label="Open chats at your last message" onChange={(v) => void save({ openAtLastMessage: v })} />
       </SettingRow>
+      <SettingRow setting="chat.rich-composer" label="Rich text composer" desc="The message box shows Markdown as you type: bold, lists, quotes, headings and code blocks (with a language picker) look styled, and the markers show where the caret is. Shift+Enter continues a list or quote, Tab nests it. The agent still receives the exact Markdown. Off is the plain box.">
+        <Switch checked={settings.richComposer === true} label="Rich text composer" onChange={(v) => void save({ richComposer: v })} />
+      </SettingRow>
       <SettingRow setting="chat.large-paste" label="Attach large pastes" desc="A paste of 32 KiB or more becomes a text file instead of filling the box. ⌘/Ctrl+Shift+V pastes it inline.">
         <Switch checked={settings.largePasteAttach !== false} label="Attach large pastes" onChange={(v) => void save({ largePasteAttach: v })} />
       </SettingRow>
@@ -349,14 +361,17 @@ function PowerSection({ save }: { save: Save }) {
       <SettingRow setting="general.hold-to-quit" label="Hold ⌘Q to quit" desc="A single ⌘Q only shows a hint. Hold it or press it twice to quit. The Quit menu item and the tray still quit at once.">
         <Switch checked={settings.warnBeforeQuit !== false} label="Hold ⌘Q to quit" onChange={(v) => void save({ warnBeforeQuit: v })} />
       </SettingRow>
-      <SettingRow setting="general.power-profile" label="Power profile" desc="Battery saver pauses background indexing whenever the Mac is on battery. Performance never pauses it for battery.">
+      <SettingRow setting="general.power-profile" label="Power profile" desc="Battery saver pauses background indexing, fetches, pull request checks and engine checks whenever the Mac is on battery, and checks three times less often. Performance checks twice as often and never pauses for battery.">
         <Segmented<string> label="Power profile" value={settings.powerProfile ?? 'balanced'} options={[{ value: 'balanced', label: 'Balanced' }, { value: 'performance', label: 'Performance' }, { value: 'battery', label: 'Battery saver' }]} onChange={(v) => void save({ powerProfile: v as SettingsT['powerProfile'] })} />
       </SettingRow>
-      <SettingRow setting="general.pause-locked" label="Pause background work when locked" desc="Background indexing waits while the screen is locked.">
+      <SettingRow setting="general.pause-locked" label="Pause background work when locked" desc="Background indexing, fetches and engine checks wait while the screen is locked.">
         <Switch checked={settings.pauseWhenLocked !== false} label="Pause background work when locked" onChange={(v) => void save({ pauseWhenLocked: v })} />
       </SettingRow>
-      <SettingRow setting="general.pause-low-power" label="Pause background work in Low Power Mode" desc="Background indexing waits while macOS Low Power Mode is on.">
+      <SettingRow setting="general.pause-low-power" label="Pause background work in Low Power Mode" desc="Background indexing, fetches and engine checks wait while macOS Low Power Mode is on.">
         <Switch checked={settings.pauseWhenLowPower !== false} label="Pause background work in Low Power Mode" onChange={(v) => void save({ pauseWhenLowPower: v })} />
+      </SettingRow>
+      <SettingRow setting="general.provider-check" label="Check coding engines every" desc="How often Tabs re-checks each coding engine's command-line tool (sign-in, version, models) in the background. The power profile stretches or shortens it. Git fetches have their own interval in the coding settings.">
+        <Select label="Check coding engines every" value={String(settings.providerCheckMinutes ?? 2)} options={[1, 2, 5, 10, 30].map((m) => ({ value: String(m), label: m === 1 ? 'Every minute' : `Every ${m} minutes` }))} onChange={(v) => void save({ providerCheckMinutes: Number(v) as SettingsT['providerCheckMinutes'] })} />
       </SettingRow>
     </>
   )
