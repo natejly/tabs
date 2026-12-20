@@ -42,6 +42,10 @@ import { registerSitePermsIpc } from './sitePermsMain'
 import { webZoom } from './webZoom'
 import { omniboxClipboardText, omniboxSuggest } from './omnibox'
 import { ownerGoogleSignedIn, webFavicon, webPageIcon, webAppearance, webCapture, webHoverInfo, webDev, webGoToIndex, webNavList, webPageText, webPick, webPinned, webPickWheel, webShot, webStyle, webShare, webTake } from './web'
+import { WEB_DEV, type WebDev } from './webMenuLogic'
+import { endTask, listTasks } from './taskManager'
+import { showNativeMenu } from './nativeMenu'
+import { type NativeItem } from '../shared/nativeMenu'
 import { registerChromeOwner } from './chromeOwner'
 import { registerWebProfiles } from './webProfiles'
 import { registerBotLoginCopy } from './botLoginCopy'
@@ -84,7 +88,7 @@ export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => vo
 /** A chat, session or tab window runs the app, so it may call what the main window may, except what describes the main window itself (its visible chat, its coding tabs) or changes where the app runs. */
 export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode', 'desktop:setRemoteOnly', 'snapShot:getSettings', 'snapShot:setSettings', 'snapShot:capture', 'snapShot:permissions'])
 
-export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
+export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void; /** File > Open File…: pick an HTML file and open it as a page tab. */ openFile: () => void }
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
 export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { handle: IpcHandle } {
@@ -360,8 +364,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webStyle', (guestId, mode, selector, property, value) => webStyle(Number(guestId), mode === 'set' ? 'set' : mode === 'revert' ? 'revert' : 'read', selector, property, value))
   handle('desktop:webPickWheel', (guestId, x, y, dx, dy) => webPickWheel(Number(guestId), Number(x), Number(y), Number(dx), Number(dy)))
   handle('desktop:webPageIcon', (guestId) => webPageIcon(Number(guestId)))
-  handle('desktop:webDev', (guestId, k) => webDev(Number(guestId), k === 'console' ? 'console' : 'source'))
-  handle('desktop:webCapture', (guestId, keepDays) => webCapture(Number(guestId), Number(keepDays)))
+  handle('desktop:showMenu', (items, pos) => showNativeMenu(getWindow(), items as NativeItem[], pos as { x: number; y: number } | undefined))
+  handle('desktop:openFile', () => deps.openFile())
+  handle('desktop:taskList', () => listTasks())
+  handle('desktop:taskEnd', (pid) => endTask(Number(pid)))
+  handle('desktop:webDev', (guestId, k) => webDev(Number(guestId), (WEB_DEV as readonly unknown[]).includes(k) ? (k as WebDev) : 'source'))
+    handle('desktop:webCapture', (guestId, keepDays) => webCapture(Number(guestId), Number(keepDays)))
   handle('desktop:webHoverInfo', (guestId) => webHoverInfo(Number(guestId)))
   handle('desktop:webAppearance', (guestId, mode) => webAppearance(Number(guestId), String(mode)))
   handle('omnibox:suggest', (engine, q) => omniboxSuggest(engine, q))

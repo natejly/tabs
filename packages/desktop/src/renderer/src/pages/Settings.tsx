@@ -1,12 +1,14 @@
 import {
-  ACCENTS, DEFAULT_SETTINGS, SETTINGS_PAGE_LABELS, THEMES, defaultsDiff, modePatch, pickThemePatch, resetPatch, resolveTheme, themeById, themeMode, type ThemeMode, type Settings as SettingsT,
+  ACCENTS, DEFAULT_SETTINGS, customThemeDefs, isCustomThemeId, rescuePatch, setCustomThemes, type CustomTheme, SETTINGS_PAGE_LABELS, THEMES, defaultsDiff, modePatch, pickThemePatch, resetPatch, resolveTheme, themeById, themeMode, type ThemeMode, type Settings as SettingsT,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
 import { themeAttrs } from '../lib/appearance'
-import { Banner, Combobox, Dialog, Segmented, Switch, Button, Tip, askConfirm } from '../ui'
+import { openThemeEditor, useThemeEditor } from '../lib/themeEditor'
+import { CustomThemeList, ThemeEditor, ThemeImportDialog } from '../components/ThemeEditor'
+import { Banner, Combobox, Dialog, Segmented, Select, Switch, Button, Tip, askConfirm } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { ADVANCED_PAGES, SETTINGS_GROUPS, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
 import { PLAIN } from '../lib/plain'
@@ -36,6 +38,7 @@ import { CliUpdates } from './SettingsCliUpdates'
 import { RecentErrors } from './RecentErrors'
 import { FOOTER_LINKS, setFooterHidden, useFooterHidden } from '../lib/railFooter'
 import { HealthPage } from './Health'
+import { DiagnosticsPage } from './Diagnostics'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { MemoryTuning } from '../plugins/memory/SettingsMemory'
 import { useViewActive } from '../components/KeepAlive'
@@ -184,7 +187,7 @@ export function Settings() {
           {cur === 'advanced/server' && (
             <>
             {blocks}
-            <LoopLog /><HealthPage save={save} />
+            <LoopLog /><HealthPage save={save} /><DiagnosticsPage />
             </>
           )}
         </div>
@@ -199,6 +202,16 @@ function Appearance({ save }: { save: Save }) {
   const { settings } = useApp()
   // Painted from the theme data, never var(--accent): that mirrors whatever is picked and made the default swatch unidentifiable.
   const def = themeById(themeAttrs(settings.theme, undefined, settings).id)
+  const themes = settings.customThemes ?? []
+  const editing = useThemeEditor()
+  const [importing, setImporting] = useState(false)
+  useEffect(() => () => openThemeEditor(null), []) // leaving Settings closes the editor (its unmount drops the live preview)
+  // Register the new list before picking: the pick patch reads the base of a theme that only exists in this list.
+  const saveThemes = async (next: CustomTheme[], pick?: CustomTheme): Promise<void> => {
+    setCustomThemes(next)
+    const gone = [settings.theme, settings.themeLight, settings.themeDark].some((id) => isCustomThemeId(id) && !next.some((c) => c.id === id))
+    await save({ customThemes: next, ...(pick ? pickThemePatch(settings, pick.id) : {}), ...(gone ? rescuePatch(settings) : {}) }) // a removed theme in use falls back to the stock pair
+  }
   const swatch = (a: SettingsT['accent']): string => a === 'default' ? def.t.accent : ACCENTS[a as keyof typeof ACCENTS][def.base === 'dark' ? 'd' : 'l'][0]
   return (
     <>
@@ -207,13 +220,16 @@ function Appearance({ save }: { save: Save }) {
         <Segmented<string> label="Mode" value={themeMode(settings.theme)} options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(v) => void save(modePatch(settings, v as ThemeMode))} />
       </SettingRow>
       {(['light', 'dark'] as const).map((b) => {
-        const list = THEMES.filter((t) => t.base === b), cur = themeById(resolveTheme({ theme: 'system', themeLight: settings.themeLight, themeDark: settings.themeDark }, b === 'dark'))
+        const list = [...THEMES, ...customThemeDefs()].filter((t) => t.base === b), cur = themeById(resolveTheme({ theme: 'system', themeLight: settings.themeLight, themeDark: settings.themeDark }, b === 'dark'))
         return (
           <SettingRow key={b} setting={`appearance.theme-${b}`} label={b === 'light' ? 'Light theme' : 'Dark theme'} desc={b === 'light' ? 'Used in Light mode and in System mode while the OS is light.' : 'Used in Dark mode and in System mode while the OS is dark.'}>
             <Combobox label={b === 'light' ? 'Light theme' : 'Dark theme'} value={cur.label} options={list.map((t) => t.label)} onChange={(v) => { const t = list.find((x) => x.label === v); if (t) void save(pickThemePatch(settings, t.id)) }} />
           </SettingRow>
         )
       })}
+      <SettingRow setting="appearance.custom-themes" label="Custom themes" desc="Make your own, or add a VS Code theme file. ⌘⌥⇧T opens the editor." block>
+        <CustomThemeList themes={settings.customThemes ?? []} onChange={(next, pick) => { void saveThemes(next, pick) }} onImport={() => setImporting(true)} />
+      </SettingRow>
       <SettingRow setting="appearance.liquid-glass" label="Liquid Glass" desc="Frosted, reflective surfaces like Messages on macOS 27.">
         <Switch checked={settings.liquidGlass !== false} label="Liquid Glass" onChange={(v) => void save({ liquidGlass: v })} />
       </SettingRow>
@@ -256,6 +272,8 @@ function Appearance({ save }: { save: Save }) {
       </SettingRow>
     </Sec>
     <DisplaySections save={save} />
+    {editing && <ThemeEditor key={editing} id={editing} themes={themes} onClose={() => openThemeEditor(null)} onSave={(next, saved) => { openThemeEditor(null); void saveThemes(next, saved) }} />}
+    {importing && <ThemeImportDialog themes={themes} onClose={() => setImporting(false)} onDone={(next, added) => { setImporting(false); void saveThemes(next, added) }} />}
     </>
   )
 }
@@ -361,14 +379,17 @@ function PowerSection({ save }: { save: Save }) {
       <SettingRow setting="general.hold-to-quit" label="Hold ⌘Q to quit" desc="A single ⌘Q only shows a hint. Hold it or press it twice to quit. The Quit menu item and the tray still quit at once.">
         <Switch checked={settings.warnBeforeQuit !== false} label="Hold ⌘Q to quit" onChange={(v) => void save({ warnBeforeQuit: v })} />
       </SettingRow>
-      <SettingRow setting="general.power-profile" label="Power profile" desc="Battery saver pauses background indexing whenever the Mac is on battery. Performance never pauses it for battery.">
+      <SettingRow setting="general.power-profile" label="Power profile" desc="Battery saver pauses background indexing, fetches, pull request checks and engine checks whenever the Mac is on battery, and checks three times less often. Performance checks twice as often and never pauses for battery.">
         <Segmented<string> label="Power profile" value={settings.powerProfile ?? 'balanced'} options={[{ value: 'balanced', label: 'Balanced' }, { value: 'performance', label: 'Performance' }, { value: 'battery', label: 'Battery saver' }]} onChange={(v) => void save({ powerProfile: v as SettingsT['powerProfile'] })} />
       </SettingRow>
-      <SettingRow setting="general.pause-locked" label="Pause background work when locked" desc="Background indexing waits while the screen is locked.">
+      <SettingRow setting="general.pause-locked" label="Pause background work when locked" desc="Background indexing, fetches and engine checks wait while the screen is locked.">
         <Switch checked={settings.pauseWhenLocked !== false} label="Pause background work when locked" onChange={(v) => void save({ pauseWhenLocked: v })} />
       </SettingRow>
-      <SettingRow setting="general.pause-low-power" label="Pause background work in Low Power Mode" desc="Background indexing waits while macOS Low Power Mode is on.">
+      <SettingRow setting="general.pause-low-power" label="Pause background work in Low Power Mode" desc="Background indexing, fetches and engine checks wait while macOS Low Power Mode is on.">
         <Switch checked={settings.pauseWhenLowPower !== false} label="Pause background work in Low Power Mode" onChange={(v) => void save({ pauseWhenLowPower: v })} />
+      </SettingRow>
+      <SettingRow setting="general.provider-check" label="Check coding engines every" desc="How often Tabs re-checks each coding engine's command-line tool (sign-in, version, models) in the background. The power profile stretches or shortens it. Git fetches have their own interval in the coding settings.">
+        <Select label="Check coding engines every" value={String(settings.providerCheckMinutes ?? 2)} options={[1, 2, 5, 10, 30].map((m) => ({ value: String(m), label: m === 1 ? 'Every minute' : `Every ${m} minutes` }))} onChange={(v) => void save({ providerCheckMinutes: Number(v) as SettingsT['providerCheckMinutes'] })} />
       </SettingRow>
     </>
   )
