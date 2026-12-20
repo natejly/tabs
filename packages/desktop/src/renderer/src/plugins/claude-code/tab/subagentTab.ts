@@ -10,8 +10,8 @@ export const parseSubRef = (ref: string): { sessionId: string; toolId: string } 
   return at > 0 && at < rest.length - 1 ? { sessionId: rest.slice(0, at), toolId: rest.slice(at + 1) } : null
 }
 /** Open a subagent's timeline as a read-only tab. One tab per subagent: opening it again focuses it. */
-export function openSubagentTab(s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, w: Pick<Work, 'id' | 'label'>): void {
-  openItem({ kind: 'codeview', ref: subRef(s.id, w.id), botId: stageGet().items.find((i) => i.kind === 'code' && i.ref === s.id)?.botId ?? s.agentId, title: `${w.label} · ${s.title}` }, { beside: true })
+export function openSubagentTab(s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, w: Pick<Work, 'id' | 'label'>, focus = true): void {
+  openItem({ kind: 'codeview', ref: subRef(s.id, w.id), botId: stageGet().items.find((i) => i.kind === 'code' && i.ref === s.id)?.botId ?? s.agentId, title: `${w.label} · ${s.title}` }, { beside: true, focus })
 }
 
 /** The subagent card with this Agent call id, anywhere in a built timeline (folds, groups and other subagents' children included). */

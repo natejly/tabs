@@ -1,4 +1,5 @@
-import type { CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodeCleanupReport, CodeSetupView } from '@boathouse/protocol'
+import type { CodeEngineId, CodeProjectDefaults, ProjectRow, CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
 export interface TerminalRow { engine: NativeEngine; id: string; title: string; cwd: string; branch?: string; updatedAt: number; running: boolean; repo?: { id: string; label: string } }
@@ -6,6 +7,8 @@ export interface TerminalRow { engine: NativeEngine; id: string; title: string; 
 // claude-code plugin routes (owner auth). Kept beside the feature instead of in api.ts.
 const B = '/api/claude-code'
 
+/** GET /api/claude-code/project-defaults: one project's (or, with no repo, all projects') settings with where each value comes from. */
+export interface ProjectDefaultsView { repo: { id: string; label: string } | null; rows: ProjectRow[]; overrides: CodeProjectDefaults; engines: { id: CodeEngineId; label: string; on: boolean }[]; mcp: string[]; skills: string[]; projects: { id: string; label: string; overrides: number }[] }
 export interface CodeCandidate { path: string; label: string; lastUsedAt: number }
 
 /** Engine accounts (profiles). Listing the names is open; the rest is owner-only. */
@@ -21,15 +24,25 @@ export const profilesApi = {
   sendCode: (engine: ProfileEngine, profile: string, code: string) => req<ProfileLogin>('POST', `${B}/profile-login/code`, { engine, profile, code }),
 }
 
+/** A background clone (server clonejobs.ts). */
+export interface CloneSnapshot { id: string; url: string; destinationPath: string; phase: 'running' | 'done' | 'failed' | 'cancelled'; stage: 'connecting' | 'counting' | 'receiving' | 'resolving' | 'checkout'; percent: number | null; detail: string | null; stalled: boolean; error: string | null; repoId?: string; label: string }
+
 export const codeApi = {
   summary: () => req<CodeSummary>('GET', `${B}/summary`),
   config: () => req<CodeConfig>('GET', `${B}/config`),
+  projectDefaults: (repo?: string) => req<ProjectDefaultsView>('GET', `${B}/project-defaults${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`),
+  putProjectDefaults: (repo: string, d: CodeProjectDefaults) => req<ProjectDefaultsView>('PUT', `${B}/repos/${encodeURIComponent(repo)}/defaults`, d),
+  putEnvDefaults: (d: { model?: string; fallbackModel?: string; workspace?: 'new' | 'current' | '' }) => req<ProjectDefaultsView>('PUT', `${B}/project-defaults/env`, d),
   putConfig: (c: CodeConfig) => req<CodeConfig>('PUT', `${B}/config`, c),
   candidates: (machineId?: string) => req<CodeCandidate[]>('GET', `${B}/repos/candidates${machineId ? `?machineId=${encodeURIComponent(machineId)}` : ''}`),
   addRepo: (path: string, machineId?: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos`, { path, ...(machineId ? { machineId } : {}) }),
   /** Add a project (P25), server's own computer, owner only. Each answers like addRepo. */
-  cloneRepo: (url: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/clone`, { url }),
-  createRepo: (name: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/create`, { name }),
+  cloneRepo: (url: string) => req<CloneSnapshot>('POST', `${B}/repos/clone`, { url }),
+  cloneStatus: (id: string) => req<{ clones: CloneSnapshot[] }>('GET', `${B}/repos/clones`).then((r) => r.clones.find((c) => c.id === id)),
+  githubRepos: () => req<{ repos: { name: string; description: string; private: boolean }[] }>('GET', `${B}/repos/github`).then((r) => r.repos),
+  cancelClone: (id: string) => req<CloneSnapshot>('POST', `${B}/repos/clones/${encodeURIComponent(id)}/cancel`),
+  retryClone: (id: string) => req<CloneSnapshot>('POST', `${B}/repos/clones/${encodeURIComponent(id)}/retry`),
+  createRepo: (name: string, remote?: 'private' | 'public') => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/create`, { name, ...(remote ? { remote } : {}) }),
   initRepo: (id: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos/${encodeURIComponent(id)}/init`),
   publishRepo: (id: string, visibility: 'private' | 'public') => req<{ ok: true; output: string }>('POST', `${B}/repos/${encodeURIComponent(id)}/publish`, { visibility }),
   /** The computers a session can run on, with online state and why one cannot. */
@@ -51,6 +64,13 @@ export const codeApi = {
   repoFiles: async (repoId: string, q: string) => (await req<{ files: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/files?q=${encodeURIComponent(q)}`)).files,
   /** A repo's git worktrees (the main checkout first): the start box offers the others to start in. */
   worktrees: (repoId: string) => req<{ path: string; branch?: string; head: string }[]>('GET', `${B}/repos/${encodeURIComponent(repoId)}/worktrees`),
+  /** Local and remote branches of a repo, for the New tab's base picker. */
+  repoRefs: (repoId: string) => req<{ refs: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/refs`).then((r) => r.refs),
+  /** Worktree setup progress and cancel for a start made with the same `setupId`. */
+  setupView: (setupId: string) => req<CodeSetupView>('GET', `${B}/setup/${encodeURIComponent(setupId)}`),
+  setupCancel: (setupId: string) => req<{ ok: true }>('POST', `${B}/setup/${encodeURIComponent(setupId)}/cancel`),
+  cleanupReport: () => req<CodeCleanupReport | null>('GET', `${B}/cleanup/report`),
+  cleanupRun: (dry = false) => req<CodeCleanupReport>('POST', `${B}/cleanup/run${dry ? '?dry=1' : ''}`),
   /** Owner only: start a session from the New tab (no start card; the owner's Enter is the approval). */
   start: (b: CodeStartReq) => req<CodeStartRes>('POST', `${B}/sessions`, b),
   /** What Claude Code offers in a repo (or the home folder) before any session: models, commands, agents, MCP servers, output styles. */

@@ -13,3 +13,9 @@ export const recentList = (visits: readonly string[], ids: readonly string[], ma
 
 /** The row a press lands on. Opening starts one step from the current tab (row 0): forward is row 1, backward the last. Later presses wrap. */
 export const stepRecent = (n: number, sel: number | null, dir: 1 | -1): number => (n < 2 ? 0 : sel === null ? (dir === 1 ? 1 : n - 1) : (sel + dir + n) % n)
+
+/** Tab search (⌘⇧A in a web tab): the tabs whose title or address holds every typed word, in strip order. `addr` is a tab's address when it has one. */
+export const searchTabs = <T extends { title: string }>(tabs: readonly T[], q: string, addr: (t: T) => string = () => ''): T[] => {
+  const w = q.toLowerCase().split(/\s+/).filter(Boolean)
+  return tabs.filter((t) => { const h = `${t.title} ${addr(t)}`.toLowerCase(); return w.every((x) => h.includes(x)) })
+}

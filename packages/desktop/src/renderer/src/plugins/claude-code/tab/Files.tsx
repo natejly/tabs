@@ -4,6 +4,7 @@ import { useApp } from '../../../context'
 import { isHtmlFileName } from '../../../../../shared/htmlPage'
 import { newFileTab } from '../../../lib/htmlPage'
 import { openItem } from '../../../lib/stage'
+import { EDITORS } from '../../../lib/editorPref'
 import { Icon } from '../../../components/icons'
 import { loadHighlight } from '../../../components/Markdown'
 import { langOf } from '../../../lib/fileReview'
@@ -67,7 +68,12 @@ function Code({ name, text, line, wrap, review }: { name: string; text: string; 
 }
 
 /** A file's viewer and editor. In the Files view it has a Back and clickable crumbs; as a tab of its own (`FilePane`) it has neither. */
-export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb }: { session: TabCtx['session']; path: string; line?: number; onBack?: () => void; onDirty(d: boolean): void; onCrumb?: (dir: string) => void }) {
+export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onList, onGo }: { session: TabCtx['session']; path: string; line?: number; onBack?: () => void; onDirty(d: boolean): void; onCrumb?: (dir: string) => void; onList?: (dir: string) => Promise<FileEntry[]>; onGo?: (e: FileEntry) => void }) {
+  const [crumbMenu, setCrumbMenu] = useState<{ x: number; y: number; items: MenuEntry[]; label: string } | null>(null)
+  const sibMenu = (parent: string, ev: React.MouseEvent) => { // the crumb's dropdown: the entries beside it, to jump to one
+    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
+    void onList?.(parent).then((es) => setCrumbMenu({ x: r.left, y: r.bottom, label: parent || 'Worktree', items: es.length ? es.map((e) => ({ label: e.name, icon: e.kind === 'dir' ? 'folder' as const : 'file' as const, disabled: e.blocked, onSelect: () => onGo?.(e) })) : [{ label: 'Empty', disabled: true, onSelect: () => {} }] })).catch(() => {})
+  }
   const [p, setP] = useState<Preview | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [draft, setDraft] = useState<string | null>(null) // the owner's text while editing; null = viewing
@@ -133,7 +139,11 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb }: {
     <div className="fv-preview" data-testid="files-preview">
       <div className="fv-head">
         {onBack && <Button size="sm" variant="ghost" className="fv-back" onClick={onBack}>Files</Button>}
-        <span className="fv-path truncate" title={path}>{path.split('/').map((seg, i, a) => i === a.length - 1 ? <span key={i}>{seg}</span> : <span key={i}>onCrumb ? <button type="button" className="fv-crumb" onClick={() => onCrumb(a.slice(0, i + 1).join('/'))}>{seg}</button> : seg/</span>)}{dirty && <span className="fv-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes"> ●</span>}</span>
+        <span className="fv-path truncate" title={path} aria-label="Path">{path.split('/').map((seg, i, a) => { const parent = a.slice(0, i).join('/'); return (
+          <span key={i} className="fv-crumbs">
+            {i === a.length - 1 || !onCrumb ? <span>{seg}</span> : <button type="button" className="fv-crumb" onClick={() => onCrumb(a.slice(0, i + 1).join('/'))}>{seg}</button>}
+            {onList ? <button type="button" className="fv-crumb fv-sib" aria-label={`Entries beside ${seg}`} aria-haspopup="menu" onClick={(ev) => sibMenu(parent, ev)}>{i === a.length - 1 ? '' : '/'}<Icon name="chevron" size={10} /></button> : i < a.length - 1 && '/'}
+          </span>) })}{dirty && <span className="fv-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes"> ●</span>}</span>
         {p && <span className="hint tnum">{kb(p.size)}</span>}
         {saved && <span className="hint" role="status" data-testid="files-saved">Saved</span>}
         {p && !p.binary && !media && !p.truncated && <Button size="sm" variant="ghost" data-testid="files-copy" onClick={() => void navigator.clipboard.writeText(draft ?? p.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? 'Copied' : 'Copy'}</Button>}
@@ -148,6 +158,7 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb }: {
         {asPage && draft === null && <Button size="sm" variant="ghost" icon="globe" data-testid="files-as-page" onClick={() => { openItem(newFileTab(session.agentId, { kind: 'path', path: `${session.cwd.replace(/\/$/, '')}/${path}`, sessionId: session.id })); select(session.agentId) }}>Open as page</Button>}
         {editor && draft === null && <OpenInEditor file={`${session.cwd.replace(/\/$/, '')}/${path}`} />}
       </div>
+      {crumbMenu && <ContextMenu x={crumbMenu.x} y={crumbMenu.y} items={crumbMenu.items} onClose={() => setCrumbMenu(null)} label={crumbMenu.label} />}
       {saveErr && <div className="fv-note" data-testid="files-save-err"><Banner kind="error">{saveErr.text}</Banner>{saveErr.stale && <Button size="sm" variant="ghost" data-testid="files-reload" onClick={() => { load() }}>Load the file as it is now (drops your edit)</Button>}</div>}
       {draft !== null && working && !saveErr && <p className="hint fv-note" data-testid="files-working-hint">The session is working. If it changes this file first, your save is refused and nothing is overwritten.</p>}
       {err ? <div className="fv-note"><Banner kind="error">{err}</Banner></div>
@@ -192,6 +203,10 @@ export default function FilesView({ session, setDirty }: TabCtx) {
   const [hits, setHits] = useState<string[] | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; e: FileEntry } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [hidden, setHidden] = usePref('fv.tree-hidden', false) // the tree column can be hidden to give the file the whole panel
+  const search = useRef<HTMLInputElement>(null)
+  const [, setRendered] = usePref('fv.rendered', false)
+  const [pv, setPv] = useState(0) // remounts the open file so it re-reads the Markdown preview choice
   const load = useCallback(async (dir: string, openIt = false) => {
     setNodes((n) => ({ ...n, [dir]: n[dir] && typeof n[dir] === 'object' && 'entries' in (n[dir] as object) ? n[dir]! : 'loading' }))
     try {
@@ -248,15 +263,28 @@ export default function FilesView({ session, setDirty }: TabCtx) {
   }
   const nudge = (d: number) => { const n = clampTreeW(w + d); setW(n); try { localStorage.setItem(W_KEY, String(n)) } catch { /* not remembered */ } }
   const abs = (p: string) => `${cwd}/${p}`
+  /** A drag of a row: onto the composer it inserts `@path`; with Option held (desktop, files on this computer) it is an OS drag out to Finder or another app. */
+  const dragRow = (ev: React.DragEvent, path: string) => {
+    if (ev.altKey && filesHere && typeof window.desktop?.startFileDrag === 'function') { ev.preventDefault(); void window.desktop.startFileDrag(abs(path)).catch(() => {}); return }
+    ev.dataTransfer.setData('application/x-tabs-file', path); ev.dataTransfer.setData('text/plain', `@${path}`); ev.dataTransfer.effectAllowed = 'copy'
+  }
+  const download = (e: FileEntry) => void viewApi.download(id, e.path).then((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = e.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) }).catch((x) => void askConfirm({ title: 'Could not download', body: errText(x), confirmLabel: 'OK' }))
+  const here = filesHere && typeof window.desktop?.openInEditor === 'function'
+  const listDir = async (dir: string): Promise<FileEntry[]> => { const n = nodes[dir]; return n && typeof n === 'object' && 'entries' in n ? n.entries : (await viewApi.files(id, dir, ignored)).entries }
+  const goTo = (e: FileEntry) => { if (e.kind !== 'dir') return void pick(e.path); setHidden(false); setSel(null); setOpen((o) => new Set(o).add(e.path)); if (!nodes[e.path]) void load(e.path) }
   const copy = (t: string) => void navigator.clipboard?.writeText(t).catch(() => {})
   const menuItems = (e: FileEntry): MenuEntry[] => [
     ...(e.kind === 'dir' ? [] : [{ label: 'Open', icon: 'file' as const, onSelect: () => void pick(e.path) }, { label: 'Open in new tab', icon: 'file' as const, onSelect: () => openFileTab(session, e.path, false) }]),
+    ...(e.kind !== 'dir' && isMarkdownName(e.name) ? [{ label: 'Open preview', icon: 'eye' as const, onSelect: () => { setRendered(true); setPv((n) => n + 1); void pick(e.path) } }] : []),
     { label: 'Add to chat', icon: 'chat', onSelect: () => emit('code-insert', { sessionId: id, text: `@${e.path}` }) },
     'sep',
     { label: 'Copy path', icon: 'copy', onSelect: () => copy(e.path) },
+    { label: 'Copy mention', icon: 'copy', onSelect: () => copy(`@${e.path}`) },
     { label: 'Copy absolute path', icon: 'copy', onSelect: () => copy(abs(e.path)) },
     ...(filesHere && typeof window.desktop?.revealPath === 'function' ? [{ label: 'Reveal in Finder', icon: 'folder' as const, onSelect: () => void window.desktop.revealPath(abs(e.path)).catch(() => {}) }] : []),
-    ...(filesHere && e.kind !== 'dir' && typeof window.desktop?.openInEditor === 'function' ? [{ label: 'Open in editor', icon: 'code' as const, onSelect: () => void window.desktop.openInEditor(abs(e.path)).catch(() => {}) }] : []),
+    ...(here && e.kind !== 'dir' ? [{ label: 'Open in editor', icon: 'code' as const, onSelect: () => void window.desktop.openInEditor(abs(e.path)).catch(() => {}) }, { label: 'Open (default app)', icon: 'file' as const, onSelect: () => void window.desktop.openInEditor(abs(e.path), 'default').catch(() => {}) }] : []),
+    ...(here ? [{ label: 'Open with', icon: 'code' as const, sub: EDITORS.map((x) => ({ label: x.label, onSelect: () => void window.desktop.openInEditor(abs(e.path), x.id).catch(() => {}) })) }] : []),
+    ...(e.kind !== 'dir' ? ['sep' as const, { label: 'Download', icon: 'arrowIn' as const, onSelect: () => download(e) }] : []),
   ]
   const rows = (dir: string, depth: number): ReactNode => {
     const n = nodes[dir]
@@ -269,7 +297,7 @@ export default function FilesView({ session, setDirty }: TabCtx) {
         return (
         <li key={e.path}>
           <Button size="sm" variant="ghost" className="fv-row" data-kind={e.kind} data-ignored={e.ignored || undefined} data-selected={sel === e.path || undefined} disabled={e.blocked}
-            draggable={e.kind !== 'dir' && !e.blocked} onDragStart={(ev) => { ev.dataTransfer.setData('application/x-tabs-file', e.path); ev.dataTransfer.setData('text/plain', `@${e.path}`); ev.dataTransfer.effectAllowed = 'copy' }}
+            draggable={e.kind !== 'dir' && !e.blocked} onDragStart={(ev) => dragRow(ev, e.path)}
             onContextMenu={(ev) => { ev.preventDefault(); setMenu({ x: ev.clientX, y: ev.clientY, e }) }}
             aria-expanded={e.kind === 'dir' ? open.has(e.path) : undefined} aria-current={sel === e.path ? 'true' : undefined} onClick={() => void toggle(e)} onDoubleClick={e.kind === 'dir' ? undefined : () => openFileTab(session, e.path, true)} style={{ paddingLeft: 8 + depth * 14 }}>
             <span className="fv-chev" aria-hidden="true">{e.kind === 'dir' && <Icon name="chevron" size={12} />}</span>
@@ -285,7 +313,8 @@ export default function FilesView({ session, setDirty }: TabCtx) {
     </>
   }
   return (
-    <div className="fv" data-testid="code-files" data-open={sel ? 'file' : 'tree'}>
+    <div className="fv" data-testid="code-files" data-open={sel ? 'file' : 'tree'} data-tree={hidden ? 'hidden' : undefined}
+      onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && !(e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); setHidden(false); setTimeout(() => { search.current?.focus(); search.current?.select() }, 0) } }}>
       <div className="fv-tree" style={{ ['--fv-w' as string]: `${w}px` }}>
         <div className="fv-bar">
           <strong className="truncate">Files</strong>
@@ -293,13 +322,14 @@ export default function FilesView({ session, setDirty }: TabCtx) {
           <Checkbox checked={ignored} onChange={setIgnored} label="Show ignored" />
           <Tip label="Expand all folders (up to 150)"><Button size="sm" variant="ghost" icon="expand" aria-label="Expand all" disabled={busy} onClick={() => void expandAll()} /></Tip>
           <Tip label="Collapse all folders"><Button size="sm" variant="ghost" icon="collapse" aria-label="Collapse all" onClick={collapseAll} /></Tip>
+          <Tip label="Hide the file tree"><Button size="sm" variant="ghost" icon="panel" aria-label="Hide file tree" onClick={() => setHidden(true)} /></Tip>
           <Tip label="Read the folder again"><Button size="sm" variant="ghost" icon="redo" aria-label="Refresh files" onClick={reloadAll} /></Tip>
         </div>
-        <div className="fv-search"><input className="ui-field ui-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search files" aria-label="Search files" spellCheck={false} /></div>
+        <div className="fv-search"><input ref={search} className="ui-field ui-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search files" aria-label="Search files" spellCheck={false} onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') } }} /></div>
         {hits ? (
           <ul className="fv-list fv-root" aria-label="Matching files">
             {hits.length === 0 ? <li className="fv-sub hint">No files match.</li> : hits.slice(0, 200).map((f) => (
-              <li key={f}><Button size="sm" variant="ghost" className="fv-row" data-kind="file" data-selected={sel === f || undefined} draggable onDragStart={(ev) => { ev.dataTransfer.setData('application/x-tabs-file', f); ev.dataTransfer.setData('text/plain', `@${f}`) }} onClick={() => void pick(f)}><Icon name={fileIcon({ name: f, kind: 'file' })} size={14} /><span className="truncate" title={f}>{f}</span></Button></li>
+              <li key={f}><Button size="sm" variant="ghost" className="fv-row" data-kind="file" data-selected={sel === f || undefined} draggable onDragStart={(ev) => dragRow(ev, f)} onClick={() => void pick(f)}><Icon name={fileIcon({ name: f, kind: 'file' })} size={14} /><span className="truncate" title={f}>{f}</span></Button></li>
             ))}
             {hits.length > 200 && <li className="fv-sub hint">More matches available. Refine your search.</li>}
           </ul>
@@ -307,7 +337,8 @@ export default function FilesView({ session, setDirty }: TabCtx) {
         <div className="fv-grip" role="separator" aria-orientation="vertical" aria-label="Resize the file tree" aria-valuemin={160} aria-valuemax={560} aria-valuenow={w} tabIndex={0} onPointerDown={startResize}
           onKeyDown={(e) => { if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(-16) } else if (e.key === 'ArrowRight') { e.preventDefault(); nudge(16) } }} />
       </div>
-      {sel ? <PreviewPane session={session} path={sel} line={line} onDirty={onDirty} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} onCrumb={(dir) => void leave().then((ok) => { if (ok) { setSel(null); setOpen((o) => new Set(o).add(dir)); if (!nodes[dir]) void load(dir) } })} /> : <div className="fv-preview fv-empty"><EmptyState title="Pick a file" desc="Open a file, then Edit to change it. Saved into the session's folder." /></div>}
+      {hidden && <Tip label="Show the file tree (Cmd+F searches it)"><Button size="sm" variant="ghost" icon="panel" className="fv-show" aria-label="Show file tree" onClick={() => setHidden(false)} /></Tip>}
+      {sel ? <PreviewPane key={`${sel}:${pv}`} session={session} onList={listDir} onGo={goTo} path={sel} line={line} onDirty={onDirty} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} onCrumb={(dir) => void leave().then((ok) => { if (ok) { setSel(null); setOpen((o) => new Set(o).add(dir)); if (!nodes[dir]) void load(dir) } })} /> : <div className="fv-preview fv-empty"><EmptyState title="Pick a file" desc="Open a file, then Edit to change it. Saved into the session's folder." /></div>}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.e)} onClose={() => setMenu(null)} label={menu.e.name} />}
     </div>
   )

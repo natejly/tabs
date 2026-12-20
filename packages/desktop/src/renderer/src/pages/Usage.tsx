@@ -1,10 +1,12 @@
 import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
 import type { Agent, Budget, UsageGroup, UsageRange, UsageRangeResponse, UsageResponse } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
+import { UsageModels } from './UsageModels'
+import { UsageLimits } from './UsageLimits'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { isMock, mockUsage, mockUsageRange } from '../lib/mock'
-import { RANGE_DAYS, RANGE_HEAD, RANGE_OPTIONS, FEATURE_NAMES, bucketLabel, chartSummary, deltaText, niceTop, routeName, share } from '../lib/usageView'
+import { METRIC_OPTIONS, RANGE_DAYS, RANGE_HEAD, RANGE_OPTIONS, rangeFromKey, type UsageMetric, FEATURE_NAMES, bucketLabel, chartSummary, deltaText, niceTop, routeName, share } from '../lib/usageView'
 import { botColorOf } from '../lib/botColor'
 import { ProviderLogo } from '../components/ProviderLogo'
 import { Icon } from '../components/icons'
@@ -77,6 +79,8 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
   const { agents, settings } = useApp()
   const { list } = useProviders()
   const [range, setRange] = useState<UsageRange>('7d')
+  const [metric, setMetric] = useState<UsageMetric>('cost')
+  const [hourly, setHourly] = useState(false)
   const [rep, setRep] = useState<UsageRangeResponse | null>(null)
   const [data, setData] = useState<UsageResponse | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -86,16 +90,29 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
     setError(null)
     try {
       if (isMock()) { setRep(mockUsageRange(ids, range)); setData(mockUsage(ids)); return }
-      const [r, d] = await Promise.all([api.usageRange(range), api.usage(RANGE_DAYS[range])])
+      const [r, d] = await Promise.all([api.usageRange(range, hourly ? 'hour' : 'day'), api.usage(RANGE_DAYS[range])])
       setRep(r); setData(d)
     } catch (e) { setError(e) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range, ids.join(',')])
+  }, [range, hourly, ids.join(',')])
   useEffect(() => { setRep(null); void load() }, [load])
   useEffect(() => { // spend moves as Bots work: re-read quietly while the page is open (no blanking, no flash)
     const t = setInterval(() => { if (document.visibilityState === 'visible') void load() }, 30_000)
     return () => clearInterval(t)
   }, [load])
+
+  useEffect(() => { // page keys, like the composer's: C / T / L switch the view, Mod+Shift+1-5 the period (a field keeps its letters)
+    const on = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.closest('[role="dialog"]'))) return
+      const k = e.key.toLowerCase()
+      const mod = (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey
+      if (!mod && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (k === 'c' || k === 't' || k === 'l')) { setMetric(k === 'c' ? 'cost' : k === 't' ? 'tokens' : 'limits'); e.preventDefault() }
+      else if (mod) { const r = rangeFromKey(e.code); if (r) { setRange(r); e.preventDefault() } }
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [])
 
   const name = (id: string) => (id ? agents.find((a) => a.id === id)?.name ?? 'Removed Bot' : 'No Bot')
   const colorOf = (id: string) => { const a = agents.find((x) => x.id === id); return a ? botColorOf(a) : OTHER }
@@ -114,7 +131,9 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
       <div className="page-head">
         <h2 className="sec-title">Usage</h2>
         <div className="page-actions">
+          <Segmented label="View" value={metric} options={METRIC_OPTIONS} onChange={setMetric} />
           <Segmented label="Period" value={range} options={RANGE_OPTIONS} onChange={setRange} />
+          {range !== '90d' && range !== 'today' && metric !== 'limits' && <Segmented label="Bars" value={hourly ? 'hour' : 'day'} options={[{ value: 'day', label: 'Daily' }, { value: 'hour', label: 'Hourly' }]} onChange={(v) => setHourly(v === 'hour')} />}
           <Button onClick={() => { setRep(null); void load() }}>Refresh</Button>
         </div>
       </div>
@@ -129,9 +148,10 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
         </Banner>
       )}
 
-      {!unavailable && (!rep ? <SkeletonList rows={4} /> : (
+      {metric === 'limits' && <UsageLimits />}
+      {metric !== 'limits' && !unavailable && (!rep ? <SkeletonList rows={4} /> : (
         <>
-          <Headline rep={rep} agents={agents} colorOf={colorOf} name={name} />
+          <Headline rep={rep} agents={agents} colorOf={colorOf} name={name} metric={metric} />
           <div className="u-cols">
             <section className="sec u-card" aria-label="By Bot">
               <h2 className="sec-title">By Bot</h2>
@@ -189,6 +209,22 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
                 <div className="u-row"><span className="grow muted">Read / written / uncached tokens</span><span className="u-num tnum">{[rep.cache.cacheRead, rep.cache.cacheWrite, rep.cache.input].map((n) => n.toLocaleString()).join(' / ')}</span></div>
               </section>
             )}
+            {rep.speed.some((x) => x.key !== 'standard') && (
+              <section className="sec u-card" aria-label="By speed">
+                <h2 className="sec-title">By speed</h2>
+                {rep.speed.map((x) => (
+                  <div key={x.key} className="u-row"><span className="grow">{x.key === 'standard' ? 'Standard' : x.key[0]!.toUpperCase() + x.key.slice(1)}</span><span className="muted">{x.calls.toLocaleString()} calls · {formatTokens(x.tokens)}</span><span className="u-num tnum">{formatUsd(x.usd)}</span></div>
+                ))}
+              </section>
+            )}
+            {rep.costByType.input + rep.costByType.output + rep.costByType.cacheRead + rep.costByType.cacheWrite > 0 && (
+              <section className="sec u-card" aria-label="Cost by type">
+                <h2 className="sec-title">Cost by type</h2>
+                {([['Input', rep.costByType.input], ['Output', rep.costByType.output], ['Cache reads', rep.costByType.cacheRead], ['Cache writes', rep.costByType.cacheWrite]] as const).map(([l, v]) => (
+                  <div key={l} className="u-row"><span className="grow muted">{l}</span><span className="u-num tnum">{formatUsd(v)}</span></div>
+                ))}
+              </section>
+            )}
             <section className="sec u-card" aria-label="Paid with">
               <h2 className="sec-title">Paid with</h2>
               {rep.routes.map((r) => (
@@ -205,42 +241,49 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
         </>
       ))}
 
-      {data?.breakdown && <Sec title="Details"><Details data={data} /></Sec>}
+      {metric !== 'limits' && rep && <UsageModels rep={rep} />}
+      {metric !== 'limits' && data?.breakdown && <Sec title="Details"><Details data={data} /></Sec>}
 
     </>
   )
 }
 
 /** Headline total, change vs the previous period, and the stacked-by-Bot bars (plain divs; the label and the hidden table carry the numbers). */
-function Headline({ rep, agents, colorOf, name }: { rep: UsageRangeResponse; agents: Agent[]; colorOf(id: string): string; name(id: string): string }) {
+function Headline({ rep, agents, colorOf, name, metric }: { rep: UsageRangeResponse; agents: Agent[]; colorOf(id: string): string; name(id: string): string; metric: UsageMetric }) {
   const head = RANGE_HEAD[rep.range]
-  const delta = deltaText(rep.total, rep.prevTotal, head.prev, formatUsd)
-  const top = niceTop(Math.max(0, ...rep.buckets.map((b) => b.usd)))
+  const tok = metric === 'tokens'
+  const fmt = tok ? formatTokens : formatUsd
+  const val = (b: UsageRangeResponse['buckets'][number]) => (tok ? b.tokens : b.usd)
+  const per = (b: UsageRangeResponse['buckets'][number]) => (tok ? b.tokensByBot : b.byBot)
+  const total = tok ? rep.buckets.reduce((s, b) => s + b.tokens, 0) : rep.total
+  const delta = tok ? null : deltaText(rep.total, rep.prevTotal, head.prev, formatUsd)
+  const top = niceTop(Math.max(0, ...rep.buckets.map(val)))
   const n = rep.buckets.length
-  const tick = n <= 12 ? 1 : n <= 24 ? 4 : 5
-  const label = chartSummary(rep, name, formatUsd)
-  const botIds = [...new Set(rep.buckets.flatMap((b) => Object.keys(b.byBot)))]
+  const hourlyMulti = rep.granularity === 'hour' && n > 24
+  const tick = hourlyMulti ? 24 : n <= 12 ? 1 : n <= 24 ? 4 : 5
+  const label = tok ? `Tokens by Bot, ${bucketLabel(rep.buckets[0]?.key ?? '')} to ${bucketLabel(rep.buckets.at(-1)?.key ?? '')}. Total ${fmt(total)}.` : chartSummary(rep, name, fmt)
+  const botIds = [...new Set(rep.buckets.flatMap((b) => Object.keys(per(b))))]
   const legend = agents.filter((a) => botIds.includes(a.id))
-  const days = rep.range === 'today' ? 1 : n
+  const days = rep.range === 'today' ? 1 : hourlyMulti ? n / 24 : n
   return (
     <section className="sec u-card u-head" aria-label="Spend">
       <div className="u-total">
-        <span className="muted">{head.head}</span>
-        <span className="u-big tnum">{formatUsd(rep.total)}</span>
+        <span className="muted">{tok ? head.head.replace('Spent', 'Processed') : head.head}</span>
+        <span className="u-big tnum">{fmt(total)}</span>
         {delta && <span className={`badge ${delta.up ? 'warn' : 'ok'}`}>{delta.text}</span>}
-        <span className="muted u-sub">{rep.range === 'today' ? 'Day in progress' : `${formatUsd(rep.total / days)} per day on average`}<br />{rep.calls.toLocaleString()} calls</span>
+        <span className="muted u-sub">{rep.range === 'today' ? 'Day in progress' : `${fmt(total / days)} per day on average`}<br />{rep.calls.toLocaleString()} calls</span>
       </div>
       <div className="u-chartwrap">
         {legend.length > 0 && <div className="u-legend-row">{legend.map((a) => <span key={a.id}><i className="u-dot" style={{ background: colorOf(a.id) }} />{a.name}</span>)}</div>}
         <div className="u-plot">
-          <div className="u-y" aria-hidden="true"><span style={{ bottom: '100%' }}>{formatUsd(top)}</span><span style={{ bottom: '50%' }}>{formatUsd(top / 2)}</span><span style={{ bottom: 0 }}>$0</span></div>
-          <div className="u-bars" role="img" aria-label={label}>
+          <div className="u-y" aria-hidden="true"><span style={{ bottom: '100%' }}>{fmt(top)}</span><span style={{ bottom: '50%' }}>{fmt(top / 2)}</span><span style={{ bottom: 0 }}>{fmt(0)}</span></div>
+          <div className="u-bars" role="img" aria-label={label} style={n > 48 ? { gap: 1 } : undefined}>
             {rep.buckets.map((b, k) => (
-              <div key={b.key} className="u-col" title={`${bucketLabel(b.key)}: ${formatUsd(b.usd)}`}>
+              <div key={b.key} className="u-col" title={`${bucketLabel(b.key, true)}: ${fmt(val(b))}`}>
                 <div className="u-stack">
-                  {Object.entries(b.byBot).filter(([, v]) => v > 0).sort(([a], [c]) => a.localeCompare(c)).map(([id, v]) => <span key={id} style={{ height: `${Math.max(1, (v / top) * 100)}%`, background: colorOf(id) }} />)}
+                  {Object.entries(per(b)).filter(([, v]) => v > 0).sort(([a], [c]) => a.localeCompare(c)).map(([id, v]) => <span key={id} style={{ height: `${Math.max(1, (v / top) * 100)}%`, background: colorOf(id) }} />)}
                 </div>
-                <span className="u-x" aria-hidden="true">{k % tick === (n - 1) % tick ? bucketLabel(b.key) : ''}</span>
+                <span className="u-x" aria-hidden="true">{hourlyMulti ? (b.key.endsWith('T00') ? bucketLabel(b.key.slice(0, 10)) : '') : k % tick === (n - 1) % tick ? bucketLabel(b.key) : ''}</span>
               </div>
             ))}
           </div>
@@ -248,8 +291,8 @@ function Headline({ rep, agents, colorOf, name }: { rep: UsageRangeResponse; age
       </div>
       <div className="sr-only"><table>
         <caption>{label}</caption>
-        <thead><tr><th>{rep.range === 'today' ? 'Hour' : 'Day'}</th><th>Total</th><th>By Bot</th></tr></thead>
-        <tbody>{rep.buckets.map((b) => <tr key={b.key}><td>{bucketLabel(b.key)}</td><td>{formatUsd(b.usd)}</td><td>{Object.entries(b.byBot).filter(([, v]) => v > 0).map(([id, v]) => `${name(id)} ${formatUsd(v)}`).join(', ')}</td></tr>)}</tbody>
+        <thead><tr><th>{rep.granularity === 'hour' ? 'Hour' : 'Day'}</th><th>Total</th><th>By Bot</th></tr></thead>
+        <tbody>{rep.buckets.map((b) => <tr key={b.key}><td>{bucketLabel(b.key, true)}</td><td>{fmt(val(b))}</td><td>{Object.entries(per(b)).filter(([, v]) => v > 0).map(([id, v]) => `${name(id)} ${fmt(v)}`).join(', ')}</td></tr>)}</tbody>
       </table></div> {/* a table ignores overflow:hidden, so the clip lives on a div */}
     </section>
   )
