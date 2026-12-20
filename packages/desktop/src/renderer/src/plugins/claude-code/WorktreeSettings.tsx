@@ -25,7 +25,7 @@ const NAMING = [
   { value: 'semantic', label: 'Add feat/, fix/ ... chosen by the background model' },
   { value: 'custom', label: 'Named by the model from my instructions' },
 ]
-const WORKTREE_KEYS = ['writerModel', 'reviewModel', 'reviewNotes', 'branchNaming', 'branchNotes', 'branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes', 'followPrTemplate', 'removeAgentCredits', 'worktreeSubmodules'] as const
+const WORKTREE_KEYS = ['writerModel', 'reviewModel', 'reviewNotes', 'branchNaming', 'branchNotes', 'branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup', 'cloneHostFolders', 'autoPull', 'fetchMinutes', 'commitStyle', 'commitNotes', 'followPrTemplate', 'removeAgentCredits', 'worktreeSubmodules'] as const
 const SUBMODULES = [{ value: 'recursive', label: 'Initialise recursively (default)' }, { value: 'top', label: 'Top level only' }, { value: 'skip', label: 'Skip' }]
 
 /** Carry the latest worktree settings into a whole-config save made from an older draft (ReposSettings), so it cannot undo them. */
@@ -83,6 +83,9 @@ export function WorktreeSettings() {
       </SettingRow>
       <SettingRow setting="coding.worktree-cleanup" label="Clean up finished worktrees" desc="Remove a session's worktree once its pull request is merged or closed. Uncommitted or unpushed work is never removed.">
         <Switch checked={config.autoCleanup !== false} label="Clean up finished worktrees" onChange={(v) => void save((c) => ({ ...c, autoCleanup: v }))} />
+      </SettingRow>
+      <SettingRow setting="coding.clone-host-folders" label="Clone into host folders" desc="Put cloned projects in host/owner/repo folders under the projects folder, like github.com/owner/repo, instead of one flat folder. Off by default.">
+        <Switch checked={config.cloneHostFolders === true} label="Clone into host folders" onChange={(v) => void save((c) => ({ ...c, cloneHostFolders: v }))} />
       </SettingRow>
       <SettingRow setting="coding.auto-pull" label="Keep checkouts up to date" desc="Fast-forward a session's branch to origin when it is behind, but only when the checkout is clean, idle and has no commits of its own. Off by default.">
         <Switch checked={config.autoPull === true} label="Keep checkouts up to date" onChange={(v) => void save((c) => ({ ...c, autoPull: v }))} />
@@ -164,6 +167,9 @@ function DiffSettings() {
   }
   return (
     <>
+      <SettingRow setting="coding.proactive-panels" label="Open panels proactively" desc="Opens Diff when a turn finishes with edits, Pull request when one is opened, and a subagent's timeline when it starts, in the background. A panel you picked meanwhile is left alone.">
+        <Switch checked={vals.proactivePanels === true} label="Open panels proactively" onChange={(v) => void set('proactivePanels', v)} />
+      </SettingRow>
       <SettingRow setting="coding.diff-layout" label="Diff layout" desc="Stacked is one column; Split shows old and new side by side when the pane is wide enough.">
         <Select label="Diff layout" value={vals.diffLayout === 'split' ? 'split' : 'stacked'} options={[{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split' }]} onChange={(v) => void set('diffLayout', v)} />
       </SettingRow>
