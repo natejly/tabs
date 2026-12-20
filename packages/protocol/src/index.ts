@@ -223,6 +223,10 @@ export interface Settings {
   allowUnsignedPlugins: boolean
   /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
   allowWebhooks: boolean
+  /** Let a routine carry a gate script (a shell command that decides whether a timed run happens). Off by default. */
+  routineGateScripts: boolean
+  /** Let a coding session's agent create and manage scheduled tasks (schedule_task). Off by default. */
+  agentSchedules: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
   loop: LoopSettings
   /** How much of the prompt goes to memory, files and tools (Dev mode › Context). Per-Bot overrides: `Agent.context`. */
@@ -491,6 +495,8 @@ export const DEFAULT_SETTINGS: Settings = {
   pluginCatalog: '',
   allowUnsignedPlugins: false,
   allowWebhooks: true,
+  routineGateScripts: false,
+  agentSchedules: false,
   loop: DEFAULT_LOOP,
   context: DEFAULT_CONTEXT,
   crew: DEFAULT_CREW_SETTINGS,
@@ -753,8 +759,26 @@ export type RoutineTrigger =
   | { kind: 'webhook' } // the secret lives server-side
   | { kind: 'plugin'; pluginId: string; event: string; key?: string } // key narrows (e.g. a Gmail label)
 export interface RoutineResult { at: number; outcome: 'reported' | 'quiet' | 'error' | 'rejected'; text?: string; /** Set when the error has a fix the UI can offer (see NEEDS_UNATTENDED_MODEL). */ code?: string }
+/** Where a routine's run lands in a coding session: a new session each run, one session that keeps its conversation, or one session that forgets between runs. */
+export type RoutineDestination = 'new' | 'continue' | 'fresh'
+/** A routine that starts or feeds a coding session instead of prompting its Bot. */
+export interface RoutineCode {
+  repoId: string
+  engine?: CodeEngineId
+  model?: string
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  destination: RoutineDestination
+  /** The session to continue or reset. Empty until the first run for `continue` and `fresh`; the run fills it in. */
+  sessionId?: string
+  /** 'queue' (default) waits for the session's current turn; 'steer' goes into a running turn. */
+  send: 'queue' | 'steer'
+}
 export interface Routine {
   id: string
+  /** Coding-session target (see RoutineCode). Absent = the Bot runs the prompt. */
+  code?: RoutineCode
+  /** Shell command run before each timed run; the run starts only if it exits 0 within 60 s. Needs the `routineGateScripts` setting. */
+  gate?: string
   /** Set by Stop all on the routines it paused, so Resume can offer exactly those back (E29); cleared by any owner pause/resume. */
   pausedBy?: 'halt'
   agentId: string

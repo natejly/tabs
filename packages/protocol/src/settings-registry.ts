@@ -170,6 +170,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('health.server', 'Serving', 'backends', { tier: 'everyday', scope: 'mac', kw: ['server', 'remote', 'url', 'local', 'switch', 'pair', 'home', 'linux', 'backend'], was: ['Server', 'Backends'] }),
   e('health.kill-switch', 'Stop all', 'safety', { kw: ['halt', 'resume', 'kill switch'] }),
   e('health.local-exec', 'Commands on this Mac', 'safety', { scope: 'mac', kw: ['commands', 'run on this mac'], was: ['Local execution'] }),
+  e('health.gate-scripts', 'Gate scripts on routines', 'advanced', { key: 'routineGateScripts', kw: ['gate', 'precheck', 'shell', 'scheduled task'] }),
+  e('health.agent-schedules', 'Let coding agents schedule tasks', 'advanced', { key: 'agentSchedules', kw: ['schedule_task', 'scheduled task', 'agent'] }),
   e('health.webhooks', 'Let other apps start routines', 'advanced', { key: 'allowWebhooks', kw: ['webhook', 'web link'], was: ['Incoming webhooks'] }),
 
   // Memory

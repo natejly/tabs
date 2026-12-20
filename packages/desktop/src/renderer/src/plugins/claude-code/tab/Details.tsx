@@ -25,6 +25,7 @@ import { useEndSessions } from '../sessions/EndSessions'
 import { isClaude, taskLive } from './claude'
 import { Tasks } from './Tasks'
 import { GoalSection } from './GoalSection'
+import { AutomationsSection } from './AutomationsSection'
 import './details.css'
 import '../../../components/planbars.css'
 
@@ -67,7 +68,7 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
   const [more, setMore] = useState(false)
   const [confirm, setConfirm] = useState<string | null>(null)
   const d = det.data
-  const { agents } = useApp()
+  const { agents, routines } = useApp()
   const [bots, setBots] = useState<string[] | null>(null) // the server's answer to the last change, until the session is read again
   useEffect(() => setBots(null), [s.bots?.join(','), s.agentId]) // eslint-disable-line react-hooks/exhaustive-deps -- a fresh read of the session is the truth
   const shared = bots ?? codeBotsOf(s)
@@ -180,6 +181,10 @@ export function DetailsPanel({ s, devMode, onView, goal, onGoal, goalBusy }: { s
 
         {isClaude(s) && <CcUsage s={s} />}
         {s.engine === 'codex' && <CodexUsage s={s} />}
+
+        {routines.some((r) => r.code?.sessionId === id && r.state !== 'done') && (
+          <Section label="automations" title="Automations"><AutomationsSection sessionId={id} /></Section>
+        )}
 
         {(s.tasks ?? []).some((t) => taskLive(t.status)) && (
           <Section label="tasks" title="Background tasks">
