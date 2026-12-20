@@ -26,13 +26,14 @@ function Shell({ sessionId, sh, bot, onClose, onAgain, onHand, onCmd }: { sessio
   return (
     <div className="tv-pane" data-testid="code-shell" data-live={sh.live || undefined}>
       {sh.machineLabel && <div className="tv-where" data-testid="code-shell-where" title="This shell runs on that computer, in the session's folder">{sh.machineLabel}{sh.cwd ? `: ${sh.cwd}` : ''}</div>}
-      {(sh.live || handed) && (
+      {sh.readOnly && <div className="tv-where" data-testid="code-shell-readonly">Shared with this device to watch. Typing is off.</div>}
+      {(sh.live || handed) && !sh.readOnly && (
         <div className="tv-where" data-testid="code-shell-hand">
           {handed ? `${bot.name} can read this terminal and type into it.` : sh.claude ? 'Claude Code is running here. Only you can use this terminal until you hand it to a Bot.' : `Only you can use this terminal. Hand it to ${bot.name} to let it watch and run commands here.`}
           <Button size="sm" variant={handed ? 'ghost' : 'secondary'} data-testid="code-shell-hand-btn" onClick={() => onHand(!handed)}>{handed ? 'Take back' : `Hand to ${bot.name}`}</Button>
         </div>
       )}
-      <TermPane key={sh.id} label={shellLabel(sh)} sessionId={sessionId} cwd={sh.cwd} load={load} open={open} onData={sh.live ? noop : undefined} onResize={noop} onCmd={onCmd} />
+      <TermPane key={sh.id} label={shellLabel(sh)} sessionId={sessionId} cwd={sh.cwd} load={load} open={open} onData={sh.live && !sh.readOnly ? noop : undefined} onResize={sh.readOnly ? undefined : noop} onCmd={onCmd} />
       {!sh.live && (
         <div className="tv-exit" role="status">
           <span>{sh.exitCode === 0 ? 'Finished.' : sh.exitCode === null ? 'Stopped.' : `Exited with code ${sh.exitCode}.`}</span>
@@ -60,6 +61,7 @@ export default function TerminalView({ session }: TabCtx) {
   const scripts = usePoll(() => viewApi.scripts(id), null, id)
   const denied = shells.err !== null && /only the home device/i.test(shells.err)
   const list = shells.data ?? []
+  const watch = list.some((x) => x.readOnly) // shared read-only: no new, split, close or scripts
   // Back to Session when the shown terminal is gone. Only one that a list has shown: a just-started terminal can be missing from a poll that was already in flight.
   const seen = useRef(new Set<string>())
   useEffect(() => {
@@ -113,19 +115,19 @@ export default function TerminalView({ session }: TabCtx) {
       <div className="tv-bar">
         <Tabs label="Terminals" value={active} onChange={setActive} tabs={[{ value: SESSION, label: 'Session' }, ...list.map((s) => ({ value: s.id, label: shellLabel(s) }))]} />
         <span className="grow" />
-        {!denied && <Tip label="New terminal in the worktree"><Button size="sm" variant="ghost" icon="plus" aria-label="New terminal" disabled={busy} onClick={() => void start()} /></Tip>}
-        {!denied && (
+        {!denied && !watch && <Tip label="New terminal in the worktree"><Button size="sm" variant="ghost" icon="plus" aria-label="New terminal" disabled={busy} onClick={() => void start()} /></Tip>}
+        {!denied && !watch && (
           <MenuTrigger label="Run a project script" items={items.length ? items : [{ label: scripts.err ? 'Could not read package.json' : 'No scripts in package.json', disabled: true, onSelect: noop }]}>
             {(p) => <Button {...p} size="sm" variant="ghost" icon="code">Scripts</Button>}
           </MenuTrigger>
         )}
-        {cur && cur.kind === 'shell' && cur.live && !denied && (
+        {cur && cur.kind === 'shell' && cur.live && !denied && !watch && (
           <>
             <Tip label="Split side by side (⌘D)"><Button size="sm" variant="ghost" icon="panel" aria-label="Split terminal side by side" disabled={busy || (groupOf(groups, cur.id)?.ids.length ?? 1) >= 4} onClick={() => cmd('split')} /></Tip>
             <Tip label="Split stacked (⌘⇧D)"><Button size="sm" variant="ghost" icon="collapse" aria-label="Split terminal stacked" disabled={busy || (groupOf(groups, cur.id)?.ids.length ?? 1) >= 4} onClick={() => cmd('stack')} /></Tip>
           </>
         )}
-        {cur && <Tip label="Close this terminal"><Button size="sm" variant="ghost" icon="x" aria-label="Close terminal" onClick={() => void close(cur.id)} /></Tip>}
+        {cur && !watch && <Tip label="Close this terminal"><Button size="sm" variant="ghost" icon="x" aria-label="Close terminal" onClick={() => void close(cur.id)} /></Tip>}
       </div>
       {confirm && scripts.data && scripts.data.scripts.find((x) => x.name === confirm) && <ConfirmRun info={scripts.data} script={scripts.data.scripts.find((x) => x.name === confirm)!} busy={busy} onClose={() => setConfirm(null)} onRun={() => void start(scripts.data!.scripts.find((x) => x.name === confirm))} />}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}

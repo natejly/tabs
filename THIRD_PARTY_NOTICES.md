@@ -65,7 +65,7 @@ The "Preview" markdown editor (`packages/desktop/src/renderer/src/plugins/docs/i
 
 `packages/server/src/plugins/pulls/credits.ts` follows the agent-credit patterns of T3 Code's `mergeMessage.ts`
 (recognised agent co-author emails and the generated-by pattern). The colours of the T3 Chat, Grove, Ocean, Ember and Iris themes in
-`packages/protocol/src/themes.ts` are converted from T3 Code's `themePalettes.ts` (oklch to sRGB, then nudged for contrast); the rest is written for Tabs.
+`packages/protocol/src/themes.ts` are converted from T3 Code's `themePalettes.ts` (oklch to sRGB, then nudged for contrast); the rest is written for Tabs. The custom theme editor, theme-file import/export and the custom-CSS blocklist in `packages/protocol/src/customThemes.ts` follow T3 Code's `themeFile.ts`, `vscodeThemeImport.ts` and `themeCss.ts` (the CSS string and comment tokenizer expressions are adapted from `themeCss.ts`).
 
 ```
 MIT License

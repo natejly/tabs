@@ -1,4 +1,4 @@
-import { THEMES, modePatch, pickThemePatch, type ThemeMode } from '@boathouse/protocol'
+import { THEMES, customThemeDefs, modePatch, pickThemePatch, type ThemeMode } from '@boathouse/protocol'
 import type { PaletteAction } from '../../lib/pluginActions'
 import { promptLink } from '../../lib/osLink'
 
@@ -18,7 +18,7 @@ export function paletteActions(): PaletteAction[] {
       },
     },
     { id: 'theme', label: 'Change theme…', drill: 'Theme: ', keywords: 'appearance dark light midnight colors', run: () => undefined },
-    ...THEMES.map((t): PaletteAction => ({ id: `theme-${t.id}`, label: `Theme: ${t.label}`, detail: 'Appearance', keywords: 'change theme appearance colors', run: set(t.id) })),
+    ...[...THEMES, ...customThemeDefs()].map((t): PaletteAction => ({ id: `theme-${t.id}`, label: `Theme: ${t.label}`, detail: 'Appearance', keywords: 'change theme appearance colors', run: set(t.id) })),
     ...(['system', 'light', 'dark'] as const).map((m): PaletteAction => ({ id: `theme-mode-${m}`, label: `Theme: ${m === 'system' ? 'System' : m === 'light' ? 'Light mode' : 'Dark mode'}`, detail: 'Appearance', keywords: 'change theme appearance mode follow system', run: mode(m) })),
   ]
 }
