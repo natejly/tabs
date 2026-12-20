@@ -12,6 +12,7 @@ import { secretReason } from './worktreefiles.js'
 
 export class GitRefused extends Error {}
 /** Test seam: assert nothing was spawned for a refused form. */
+const configList = promisify(execFile) // not env.execFile: a test that stubs that seam to count git spawns must not see the config read
 export const env = { execFile: promisify(execFile) as (file: string, args: string[], o: { cwd: string; timeout: number; maxBuffer: number; env?: NodeJS.ProcessEnv; signal?: AbortSignal }) => Promise<{ stdout: string | Buffer }> }
 
 export const WORKTREE_NAME = /^[\w.-]{1,64}$/
@@ -96,7 +97,11 @@ const allowed = (args: string[]): boolean => sparseSet(args) || SHAPES.some((p) 
  * are named in a repo's own config, which `GIT_ATTR_SOURCE` (set on every call here, and on og's reads) keeps from being consulted wherever git writes files for us.
  */
 export const HARDEN = {
-  fixed: [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['core.pager', 'cat'], ['protocol.ext.allow', 'never'], ['remote.origin.uploadpack', 'git-upload-pack'], ['remote.origin.receivepack', 'git-receive-pack']] as [string, string][],
+  fixed: [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['core.pager', 'cat'], ['core.editor', 'true'], ['sequence.editor', 'true'], ['core.alternateRefsCommand', ''], ['protocol.ext.allow', 'never'], ['remote.origin.uploadpack', 'git-upload-pack'], ['remote.origin.receivepack', 'git-receive-pack'],
+    // signing runs gpg / ssh-keygen / a program the config names: off, and every program pinned to its plain name
+    ['commit.gpgsign', 'false'], ['tag.gpgSign', 'false'], ['tag.forceSignAnnotated', 'false'], ['push.gpgSign', 'false'], ['log.showSignature', 'false'], ['merge.verifySignatures', 'false'],
+    ['gpg.format', 'openpgp'], ['gpg.program', 'gpg'], ['gpg.openpgp.program', 'gpg'], ['gpg.x509.program', 'gpgsm'], ['gpg.ssh.program', 'ssh-keygen'], ['gpg.ssh.defaultKeyCommand', ''],
+    ['gc.auto', '0'], ['maintenance.auto', 'false'], ['diff.external', ''], ['diff.tool', ''], ['merge.tool', '']] as [string, string][],
   owner: [['core.sshCommand', 'ssh'], ['core.gitProxy', ''], ['core.askPass', '']] as [string, string][],
   /** Credential helpers: the list is cleared, then the owner's own (system and global) ones are put back in order. */
   helper: 'credential.helper',
@@ -123,12 +128,35 @@ export function hardenPairs(remote = false): [string, string][] {
   const o = ownerConfig()
   return [...HARDEN.fixed, ...HARDEN.owner.map(([k, d]) => [k, o.get(k.toLowerCase())?.at(-1) ?? d] as [string, string]), [HARDEN.helper, ''], ...(o.get(HARDEN.helper)?.filter(Boolean).map((v) => [HARDEN.helper, v] as [string, string]) ?? [])]
 }
-const SAFE = (): [string, string][] => hardenPairs()
-export const safeEnv = (extra?: Record<string, string>): NodeJS.ProcessEnv => {
+/**
+ * What a REPO's own config (local, worktree, command; anything not the owner's global or system file) names as a program, for the keys whose NAME is not known ahead (filter.<driver>.clean, diff.<driver>.textconv,
+ * merge.<driver>.driver, difftool/mergetool.<tool>.cmd, credential.<url>.helper, remote.<name>.uploadpack, pager.<cmd>, trailer.<k>.command, and so on). The rule is by the last word of the key, so a new spelling of a
+ * name needs no new code; each is passed as env config (`GIT_CONFIG_KEY_n`), never `-c`, because `-c` splits at the first `=` and a driver called `a=b` would slip through. Fail closed: if the listing cannot be read
+ * or its shape is odd, the call is refused. The owner's own global and system values stay (git lfs); a repo that overrides one of them gets it emptied.
+ */
+const EXEC_VAR = /^(clean|smudge|process|driver|command|cmd|textconv|program|helper|editor|pager|sshcommand|gitproxy|askpass|fsmonitor|hookspath|uploadpack|receivepack|vcs|external|tool|guitool|defaultkeycommand|alternaterefscommand|gpgsign|required|auto|signingkey)$/
+const OWN_DEFAULT: Record<string, string> = { uploadpack: 'git-upload-pack', receivepack: 'git-receive-pack', gpgsign: 'false', required: 'false', auto: '0' }
+const PIN_FIRST = /^(core\.(sshcommand|gitproxy|askpass)|credential\.helper)$/i // these are re-set from the owner's own config afterwards
+export async function repoExecPairs(cwd: string, hooks = false): Promise<[string, string][]> {
+  let out: string
+  try { out = String((await configList('git', ['config', '--show-scope', '--null', '--name-only', '--list'], { cwd, timeout: 10_000, maxBuffer: 4 * 1024 * 1024, env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0' } as NodeJS.ProcessEnv })).stdout) } catch (e) { throw new GitRefused(`git config could not be read: ${(e as Error).message}`.slice(0, 200)) }
+  const f = out.split('\0')
+  if (f.pop() !== '' || f.length % 2) throw new GitRefused('git config listing has an unexpected shape')
+  const r = new Map<string, string>()
+  for (let i = 0; i < f.length; i += 2) {
+    const [scope, key] = [f[i]!, f[i + 1]!]
+    if (scope === 'global' || scope === 'system' || NEVER.test(key) || PIN_FIRST.test(key) || (hooks && /^core\.hookspath$/i.test(key))) continue // hooks: the owner opted in to this repo's own hook folder
+    const v = key.slice(key.lastIndexOf('.') + 1).toLowerCase(), sec = key.slice(0, key.indexOf('.')).toLowerCase()
+    if (EXEC_VAR.test(v) || sec === 'pager') r.set(key, OWN_DEFAULT[v] ?? '')
+  }
+  if (r.size > 400) throw new GitRefused('too many program settings in the repo config')
+  return [...r]
+}
+export const safeEnv = (extra?: Record<string, string>, o: { repo?: [string, string][]; hooks?: boolean } = {}): NodeJS.ProcessEnv => {
   const e: Record<string, string | undefined> = { ...childEnv(), ...extra, GIT_TERMINAL_PROMPT: '0' }
   // Config pairs, in this order (a later one wins): the inherited ones, then the caller's (core.excludesFile for undo, commit.gpgsign for a checkpoint commit), then ours, so nothing earlier can switch a safety setting back on.
   const pairs = (src: Record<string, string | undefined>): [string, string][] => Array.from({ length: Math.min(Number(src.GIT_CONFIG_COUNT) || 0, 50) }, (_, i) => [src[`GIT_CONFIG_KEY_${i}`], src[`GIT_CONFIG_VALUE_${i}`]] as [string | undefined, string | undefined]).filter((p): p is [string, string] => !!p[0] && p[1] !== undefined && !NEVER.test(p[0]))
-  const all = [...pairs(childEnv()), ...pairs(extra ?? {}), ...SAFE()]
+  const all = [...pairs(childEnv()), ...pairs(extra ?? {}), ...(o.repo ?? []), ...hardenPairs().filter(([k]) => !(o.hooks && k === 'core.hooksPath'))]
   for (const k of Object.keys(e)) if (/^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(k)) delete e[k]
   delete e.GIT_EXTERNAL_DIFF
   delete e.GIT_PROXY_COMMAND // it overrides core.gitProxy
@@ -148,12 +176,12 @@ export const noExec = (remote = false): string[] => hardenPairs(remote).flatMap(
 /** Allowlisted git (see spec). Throws GitRefused before spawning anything not in SHAPES; returns stdout. */
 export async function git(cwd: string, args: string[], { timeout = 60_000, env: extra, maxBuffer = 8 * 1024 * 1024, literal, signal }: { timeout?: number; /** Abort the git child (a cancelled worktree setup). */ signal?: AbortSignal; /** The paths named after `--` are file names, never pathspec magic or globs (a worker's file can be called `:!x` or `c*`). Off by default: the checkpoint code names directories. */ literal?: boolean; env?: Record<string, string>; /** Raise only for a call whose output is a plain list (git's own ceiling is the memory it takes). */ maxBuffer?: number } = {}): Promise<string> {
   if (!allowed(args)) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', argvOf(args), { cwd, timeout, maxBuffer, ...(signal ? { signal } : {}), env: safeEnv({ ...extra, ...(literal ? { GIT_LITERAL_PATHSPECS: '1' } : {}), GIT_ATTR_SOURCE: NO_ATTRS }) })).stdout)
+  return String((await env.execFile('git', argvOf(args), { cwd, timeout, maxBuffer, ...(signal ? { signal } : {}), env: safeEnv({ ...extra, ...(literal ? { GIT_LITERAL_PATHSPECS: '1' } : {}), GIT_ATTR_SOURCE: NO_ATTRS }, { repo: await repoExecPairs(cwd) }) })).stdout)
 }
 /** `git(...)` for the index shapes, always with `indexFile` as GIT_INDEX_FILE (absolute path, never the repo's own). */
 export async function gitIndexed(cwd: string, indexFile: string, args: string[], extra: Record<string, string> = {}, timeout = 60_000): Promise<string> {
   if (!path.isAbsolute(indexFile) || !(isAddPaths(args) || INDEX_SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!)))))) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', argvOf(args), { cwd, timeout, maxBuffer: 8 * 1024 * 1024, env: safeEnv({ ...extra, GIT_ATTR_SOURCE: NO_ATTRS, GIT_INDEX_FILE: indexFile }) })).stdout)
+  return String((await env.execFile('git', argvOf(args), { cwd, timeout, maxBuffer: 8 * 1024 * 1024, env: safeEnv({ ...extra, GIT_ATTR_SOURCE: NO_ATTRS, GIT_INDEX_FILE: indexFile }, { repo: await repoExecPairs(cwd) }) })).stdout)
 }
 
 // ---- helpers (all through the allowlisted wrapper) ----

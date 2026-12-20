@@ -15,7 +15,7 @@ import { cancelProg, endProg, progOf, startProg, type Prog } from './gitprogress
 import { untrackedLines } from './details.js'
 import { gather, measuredLine, numstat, plainFacts, prLine } from './facts.js'
 import { refreshPr } from './finish.js'
-import { argvOf, BRANCH_NAME, env as gitEnv, hardenPairs, NO_ATTRS } from './git.js'
+import { argvOf, BRANCH_NAME, env as gitEnv, NO_ATTRS, repoExecPairs, safeEnv } from './git.js'
 import { env as cliEnv, firstLine } from './forge/cli.js'
 import { createAllowed, forgeOf, remoteOf } from './forge/index.js'
 import { SECRET } from './policy.js'
@@ -55,24 +55,13 @@ const allowed = (a: string[]): boolean => SHAPES.some((p) => p.length === a.leng
   || (a[0] === 'commit' && a[1] === '--no-verify' && a[2] === '-m' && (MSG as (a: string) => boolean)(a[3]!) && tail(a, 4))
 class Refused extends Error {}
 /**
- * add and commit must read .gitattributes (line endings, the owner's own LFS), so GIT_ATTR_SOURCE cannot hide them. What a repo's OWN config (local, worktree) names as a clean/smudge/process filter is a program the repo chose,
- * so it is emptied for the call (an empty command is no filter); the owner's global and system filters (git lfs) stay.
- */
-async function repoFilters(cwd: string): Promise<[string, string][]> {
-  let out = ''
-  try { out = String((await gitEnv.execFile('git', ['config', '--show-scope', '--null', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process)$'], { cwd, timeout: 10_000, maxBuffer: 1024 * 1024, env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0' } as NodeJS.ProcessEnv })).stdout) } catch { return [] }
-  const f = out.split('\0'), r: [string, string][] = [] // scope, key, scope, key, ...
-  for (let i = 0; i + 1 < f.length; i += 2) if (f[i] !== 'global' && f[i] !== 'system') r.push([f[i + 1]!, ''], [f[i + 1]!.replace(/\.[^.]+$/, '.required'), 'false']) // `required` with no command would fail the whole add
-  return r
-}
-/**
  * Git with the credential-stripped environment of every agent child (childEnv), no filesystem monitor, and, unless the repo opted in, hooks off entirely (`core.hooksPath` at nothing, which also covers post-commit and
  * prepare-commit-msg that --no-verify leaves running): a hook a worker wrote must never run with Boathouse's keys.
  */
 export async function og(cwd: string, args: string[], o: { timeout?: number; hooks?: boolean; maxBuffer?: number; signal?: AbortSignal; onData?: (chunk: string) => void } = {}): Promise<string> {
   if (!allowed(args)) throw new Refused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  const cfg = [...hardenPairs().filter(([k]) => !(o.hooks && k === 'core.hooksPath')), ...(args[0] === 'add' || args[0] === 'commit' ? await repoFilters(cwd) : [])].flatMap(([k, v]) => ['-c', `${k}=${v}`]) // the shared list; a commit the owner asked to run its hooks keeps them
-  const run = gitEnv.execFile('git', [...cfg, ...argvOf(args)], { cwd, timeout: o.timeout ?? 30_000, maxBuffer: o.maxBuffer ?? 8 * 1024 * 1024, ...(o.signal ? { signal: o.signal } : {}), env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1', ...(args[0] === 'add' || args[0] === 'commit' ? {} : { GIT_ATTR_SOURCE: NO_ATTRS }) } as NodeJS.ProcessEnv })
+  const repo = await repoExecPairs(cwd, o.hooks) // add and commit read .gitattributes (eol, the owner's LFS), so GIT_ATTR_SOURCE cannot hide a repo's own filter: it is emptied by name here
+  const run = gitEnv.execFile('git', argvOf(args), { cwd, timeout: o.timeout ?? 30_000, maxBuffer: o.maxBuffer ?? 8 * 1024 * 1024, ...(o.signal ? { signal: o.signal } : {}), env: safeEnv({ GIT_LITERAL_PATHSPECS: '1', ...(args[0] === 'add' || args[0] === 'commit' ? {} : { GIT_ATTR_SOURCE: NO_ATTRS }) }, { repo, hooks: o.hooks }) }) // config rides in the environment, not `-c` (which splits at the first `=`)
   if (o.onData) { const ch = (run as unknown as { child?: ChildProcess }).child; ch?.stderr?.on('data', (d) => o.onData!(String(d))); ch?.stdout?.on('data', (d) => o.onData!(String(d))) } // the hook's and git's own words, live
   return String((await run).stdout)
 }
