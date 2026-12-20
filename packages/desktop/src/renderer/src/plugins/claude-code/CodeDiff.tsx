@@ -266,7 +266,9 @@ function UndoDialog({ id, kind, turn, onClose, onDone }: { id: string; kind: 'un
 }
 
 /** Turn mode: loaded only when opened, so Branch alone makes the same one request as before. */
-function TurnPane({ id, turn, setTurn, ht, live }: { id: string; turn: number | null; setTurn: (n: number | null) => void; ht: HT; live: number }) {
+function TurnPane({ id, turn, setTurn, ht, live, ws }: { id: string; turn: number | null; setTurn: (n: number | null) => void; ht: HT; live: number; ws: boolean }) {
+  const [since, setSince] = useState<number | null>(null) // a run of turns: from the start of this one to the end of the selected one
+  const [pulled, setPulled] = useState(false) // show the files a pull, merge or rebase brought in
   const [dlg, setDlg] = useState<'undo' | 'redo' | null>(null)
   const [rev, setRev] = useState(0) // bumped after an undo or redo so the list and the diff reload
   const cps = usePoll(() => codeApi.checkpoints(id), null, `${id}:${rev}`)
@@ -277,12 +279,20 @@ function TurnPane({ id, turn, setTurn, ht, live }: { id: string; turn: number | 
   const latest = cps.data?.latest ?? null
   const redo = cps.data?.redo ?? null // the newest undo that can still be reversed
   const undone = redo !== null && sel === redo.turn
+  const from = since !== null && sel !== null && since < sel && turns.some((t) => t.turn === since) ? since : null
+  const loadTurns = async () => { // the server marks files that came in with a pull or merge: they are the turn's own only when shown on purpose
+    const d = await (from !== null ? codeApi.turnsDiff(id, from, sel!, ws) : codeApi.turnDiff(id, sel!, ws))
+    const hid = pulled ? 0 : d.files.filter((f) => f.brought).length
+    return hid ? { base: `${d.base} · ${hid} pulled or merged ${hid === 1 ? 'file' : 'files'} hidden`, files: d.files.filter((f) => !f.brought) } : d
+  }
   return (
     <>
       {turns.length > 0 && sel !== null && (
         <div className="cd-bar">
           <Pick label="Turn" value={String(sel)} options={turns.map((t) => ({ value: String(t.turn), label: `Turn ${t.turn} · ${when(t.at)}${redo?.turn === t.turn ? ' · undone' : ''}` }))} onChange={(v) => setTurn(Number(v))} />
-          {sel === latest && redo?.turn !== latest && <Button size="sm" variant="secondary" icon="reply" onClick={() => setDlg('undo')}>Undo turn {sel}</Button>}
+          {turns.some((t) => t.turn < sel) && <Pick label="Since" value={from === null ? '' : String(from)} options={[{ value: '', label: 'This turn only' }, ...turns.filter((t) => t.turn < sel).map((t) => ({ value: String(t.turn), label: `From turn ${t.turn}` }))]} onChange={(v) => setSince(v === '' ? null : Number(v))} />}
+          <Checkbox label="Show pulled and merged changes" checked={pulled} onChange={setPulled} />
+          {from === null && sel === latest && redo?.turn !== latest && <Button size="sm" variant="secondary" icon="reply" onClick={() => setDlg('undo')}>Undo turn {sel}</Button>}
           {redo && <Button size="sm" variant="secondary" icon="redo" onClick={() => setDlg('redo')}>Redo{redo.turn !== sel ? ` turn ${redo.turn}` : ''}</Button>}
         </div>
       )}
@@ -290,7 +300,7 @@ function TurnPane({ id, turn, setTurn, ht, live }: { id: string; turn: number | 
         : !cps.data ? <Skeleton lines={4} />
         : sel === null ? <p className="hint">{cps.data.none ?? 'No turns recorded yet. A turn is recorded each time the session finishes one.'}</p>
         : undone ? <Banner kind="info">Turn {sel} is undone: its changes are not in the files now. Redo puts them back.</Banner>
-        : <View sid={id} {...ht} live={live} k={`t:${id}:${sel}:${rev}`} load={() => codeApi.turnDiff(id, sel)} empty={`Turn ${sel} changed no files.`} />}
+        : <View sid={id} {...ht} live={live} k={`t:${id}:${sel}:${from}:${ws}:${pulled}:${rev}`} load={loadTurns} empty={from === null ? `Turn ${sel} changed no files.` : `Turns ${from} to ${sel} changed no files.`} />}
       {dlg && (sel !== null || dlg === 'redo') && <UndoDialog id={id} kind={dlg} turn={dlg === 'undo' ? sel! : redo?.turn ?? 0} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setTurn(null); setRev((r) => r + 1) }} />}
     </>
   )
@@ -360,7 +370,7 @@ export function CodeDiff({ id, title }: { id: string; title?: string }) {
       {sheet && title !== undefined && <CommitSheet id={id} title={title} onClose={() => setSheet(false)} onDone={(text) => { toast(text); setRev((r) => r + 1); emit('code:update', { sessionId: id }) }} />}
       {mode === 'branch' && <View sid={id} {...ht} live={live} k={`b:${id}:${rev}:${base}:${ws}:${ctxN}`} load={() => codeApi.diff(id, { ...(base ? { base } : {}), ...opts })} />}
       {mode === 'worktree' && <View sid={id} {...ht} live={live} k={`w:${id}:${rev}:${ws}:${ctxN}`} load={() => codeApi.diff(id, { scope: 'worktree', ...opts })} empty="No uncommitted changes." />}
-      {mode === 'turn' && <TurnPane id={id} turn={turn} setTurn={setTurn} ht={ht} live={live} />}
+      {mode === 'turn' && <TurnPane id={id} turn={turn} setTurn={setTurn} ht={ht} live={live} ws={opts.ws} />}
       {mode === 'commits' && <CommitsPane id={id} commit={commit} setCommit={setCommit} ht={ht} live={live} />}
     </div>
     </CwdCtx.Provider>
