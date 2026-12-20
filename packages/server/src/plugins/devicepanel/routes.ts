@@ -49,7 +49,7 @@ export function deviceRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/devicepanel/phone/sims/:id/input', async (c) => {
     const no = phone(c); if (no) return no
     const b = inputBody.parse(await c.req.json())
-    const p = c.get('principal') as { kind: string; deviceId?: string } | undefined, who = p?.deviceId ?? p?.kind ?? 'unknown', t = Date.now()
+    const p = (c as unknown as { get(k: string): unknown }).get('principal') as { kind: string; deviceId?: string } | undefined, who = p?.deviceId ?? p?.kind ?? 'unknown', t = Date.now()
     const recent = (phoneHits.get(who) ?? []).filter((x) => t - x < 60_000)
     if (recent.length >= PHONE_INPUTS_PER_MINUTE) { phoneHits.set(who, recent); throw new HttpError(429, 'Too many taps from this phone. Wait a moment and try again.') }
     phoneHits.set(who, [...recent, t])
