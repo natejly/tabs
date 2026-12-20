@@ -871,6 +871,8 @@ export interface RoutineCode {
   sessionId?: string
   /** 'queue' (default) waits for the session's current turn; 'steer' goes into a running turn. */
   send: 'queue' | 'steer'
+  /** `new` only: a run that changed nothing and answered NO_REPLY discards its own session, so quiet runs leave no thread behind. Default off. */
+  settle?: boolean
 }
 export interface Routine {
   id: string
