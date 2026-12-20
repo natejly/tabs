@@ -19,6 +19,8 @@ import { askConfirm, Button, Popover, Tip } from '../ui'
 import { Menu, type MenuEntry } from '../ui/Menu'
 import { consumeComposerFocus, emit, on } from '../lib/bus'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
+import { DictateButton, DictateStatus, useDictateInsert, useDictationOn } from './DictateButton'
+import { dictateShortcut, getDictation } from '../lib/dictation'
 import { Icon, type IconName } from './icons'
 import { AddProjectDialog, type AddProjectMode } from './AddProjectDialog'
 import { CcOptionsToggle, CcStartOptions, checkCc, EMPTY_CC, toCcOptions, useCcCaps, type CcForm } from './CcStartOptions'
@@ -31,6 +33,8 @@ import './modelpicker.css'
 import './newtabcoding.css'
 import './ccstartoptions.css'
 
+/** The dictation host inserts into whoever listens for this id, so the chat's own composer never also takes the words. */
+const DICTATE_ID = 'code-start'
 const KEY = 'boathouse.newtab.coding'
 const ADD = '__add__'
 const SCRATCH = 'scratch' // the server's SCRATCH_REPO: coding in a fresh folder with no project
@@ -199,6 +203,8 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const [ccOpen, setCcOpen] = useState(false)
   const ccId = useId()
   const box = useRef<HTMLTextAreaElement>(null)
+  const dictOn = useDictationOn()
+  useDictateInsert(DICTATE_ID, box, (v, c) => { setText(v); setCaret(c); requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(c, c) }) })
   const pickFile = useRef<HTMLInputElement>(null)
   const stage = useRef(newStage()) // the start page has no session id yet: files are uploaded under this one and the start request names it
   const io = useMemo<AttachIo>(() => ({ upload: (f) => tabApi.stageUpload(stage.current, f), unattach: (id) => tabApi.stageRemove(stage.current, id) }), [])
@@ -440,11 +446,14 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         {folder.dialog}
         {dlg && <AddProjectDialog mode={dlg} repoId={repo?.id} onClose={() => setDlg(null)} onDone={(out) => { setDlg(null); if (out) { setCfg(out); set({ repoId: out.repoId }) } setErr(null) }} />}
         {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={dollar ? 'Skills' : at ? 'Files and projects' : 'Commands'} testid={at ? 'ncs-files' : 'ncs-slash'} />}
-        <textarea ref={box} aria-label="Coding request" rows={2} value={text} maxLength={50_000} placeholder="Plan, Build, / for skills, @ for context" disabled={busy}
+        {dictOn && <DictateStatus target={DICTATE_ID} />}
+        <textarea ref={box} data-dictate aria-label="Coding request" rows={2} value={text} maxLength={50_000} placeholder="Plan, Build, / for skills, @ for context" disabled={busy}
           onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart) }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
           onKeyDown={(e) => {
+            const dk = dictOn ? dictateShortcut(e, /Mac|iPhone|iPad/.test(navigator.platform), getDictation().target === DICTATE_ID) : null
+            if (dk) { e.preventDefault(); e.stopPropagation(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', DICTATE_ID); return }
             if (pickerOpen && rows.length) {
               if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length); return }
               if ((e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) || e.key === 'Tab') { e.preventDefault(); choose(pick); return }
@@ -464,6 +473,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
           {engine?.decides
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label="Agent decides what to ask"><Icon name="lock" size={14} /><span className="mode-text">Agent decides</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
+          {dictOn && <DictateButton target={DICTATE_ID} className="ncs-mic" />}
           <Button variant="primary" icon="send" className="ncs-send" aria-label="Start coding session" tip={hasContent ? 'Start (Enter). ⌘Enter starts in the background' : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, type MissionView, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type VoiceInfo, type ExistingModel, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import type { RoutineRun } from './plugins/routines/runs'
 import type { HealthSummary } from './lib/health'
@@ -107,6 +107,21 @@ export const transcriptionInfo = async (): Promise<TranscriptionInfo> => (await 
 export const transcriptionLocal = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/transcription/local'))).json()
 export const installWhisper = async (): Promise<void> => { await rawOk(await rawFetch('/api/transcription/local/install', { method: 'POST', timeoutMs: LONG_TIMEOUT_MS })) }
 export const setWhisperModel = async (model: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/transcription/local/model', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) }))).json()
+const jsonInit = (method: string, body?: unknown): RequestInit => ({ method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+export const existingWhisperModels = async (): Promise<ExistingModel[]> => ((await (await rawOk(await rawFetch('/api/transcription/local/existing'))).json()) as { files: ExistingModel[] }).files
+export const linkWhisperModel = async (model: string, path: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/transcription/local/link', jsonInit('POST', { model, path })))).json()
+export const removeWhisperModel = async (model: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch(`/api/transcription/local/models/${encodeURIComponent(model)}`, { method: 'DELETE' }))).json()
+export const unloadWhisper = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/transcription/local/unload', { method: 'POST' }))).json()
+export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
+/** Dictation: one recorded clip (or, with `partial`, the clip so far) to text. */
+export async function transcribe(blob: Blob, o: { partial?: boolean; language?: string; engine?: 'local' | 'openai'; signal?: AbortSignal } = {}): Promise<string> {
+  const qs = new URLSearchParams()
+  if (o.partial) qs.set('partial', '1')
+  if (o.language) qs.set('language', o.language)
+  if (o.engine) qs.set('engine', o.engine)
+  const res = await rawOk(await rawFetch(`/api/voice/transcribe${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob, signal: o.signal, timeoutMs: LONG_TIMEOUT_MS }))
+  return ((await res.json()) as { text: string }).text
+}
 
 export function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
   return request<T>({ fetch: (...a) => fetch(...a), getConnection, platform: window.desktop.environment.platform, ...authEnv() }, method, path, body, raw, asText, timeoutMs)
