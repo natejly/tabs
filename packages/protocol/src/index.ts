@@ -98,17 +98,25 @@ export interface ClaudePlanSignin { phase: 'idle' | 'waiting' | 'done' | 'failed
 export interface PlanWindow { kind: string; label?: string; percent?: number; resetsAt?: number }
 export interface ClaudePlanWindow { kind: string; status: string; percent?: number; resetsAt?: number; label?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean; /** Every window the plan reports (the CLI's usage answer), else the last rate_limit_event per window. */ windows?: ClaudePlanWindow[] }
-/** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli and Cursor (the `cursor-agent` CLI) is plugins/cursor-cli and Grok (the `grok` CLI, engine id `grok`) is plugins/grok-cli. Records from the removed OpenCode, SDK-based Cursor (`cursor`) and ACP engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
-export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok'] as const
+/** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli and Cursor (the `cursor-agent` CLI) is plugins/cursor-cli and Grok (the `grok` CLI, engine id `grok`) is plugins/grok-cli. Any other ACP agent is the `acp` engine (plugins/acp-engine, off until the owner turns it on). Records from the removed OpenCode and SDK-based Cursor (`cursor`) engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
+export const CODE_ENGINES = ['claude-code', 'codex', 'cursor-cli', 'grok', 'acp'] as const
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
 /** Git hosts a coding session can open a pull/merge request on, each through its own official CLI (plugins/claude-code/forge). */
 export type CodeForge = 'github' | 'gitlab' | 'bitbucket' | 'azure' | 'forgejo'
 export const CODE_FORGE_LABELS: Record<CodeForge, string> = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket', azure: 'Azure DevOps', forgejo: 'Forgejo / Gitea' }
-export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'cursor-cli': 'Cursor', grok: 'Grok' }
+export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'cursor-cli': 'Cursor', grok: 'Grok', acp: 'Other agent' }
 /** What a session's engine is called in copy; a record from before engines has none, and a removed engine (opencode, cursor, acp) shows its raw id. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code'] ?? String(s.engine)
 /** The stored engine as a current one: a removed engine's id reads as unset (Claude Code's built-in path). */
 export const knownEngine = (e: unknown): CodeEngineId | undefined => ((CODE_ENGINES as readonly unknown[]).includes(e) ? (e as CodeEngineId) : undefined)
+/** One configured "Other agent" as the Settings card sees it. `command` is display text (a preset's template or the custom line). */
+export interface AcpAgentView { id: string; preset?: string; name: string; /** The owner's own display name; `name` is what to show (this, else the preset's label or the command). */ displayName?: string; enabled: boolean; command: string; installed: boolean; path?: string }
+export interface AcpAgentsRes { agents: AcpAgentView[]; presets: { id: string; label: string; command: string }[] }
+/** One validated ACP Registry entry for "Browse agents". `install` is the command the owner runs in Terminal; Boathouse never runs it. */
+export interface AcpRegistryEntry { id: string; name: string; description: string; version: string; command: string; args: string[]; install: string; installed: boolean }
+export interface AcpRegistryRes { entries: AcpRegistryEntry[]; /** Set when entries were left out on purpose (agents Tabs connects natively). */ note?: string }
+/** PUT /api/acp/agents: the whole list. A preset entry carries no command; a custom one carries a local command line. */
+export interface AcpAgentInput { id?: string; preset?: string; name?: string; command?: string; enabled: boolean }
 /** What Settings > Connections > Codex shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */
 export interface CodexStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** How Codex is signed in. A ChatGPT sign-in only runs attended chats. */ auth?: 'chatgpt' | 'apiKey'; plan?: string; /** The ChatGPT plan's rate-limit windows (5-hour, weekly), when signed in with ChatGPT and Codex reported them. */ windows?: PlanWindow[]; enabled: boolean; /** The models Codex offers (empty until it is installed). Ids are Codex's own, e.g. `gpt-5.1-codex`. */ models: { id: string; label: string; isDefault?: boolean }[] }
 /** What Settings shows about the Cursor CLI (`cursor-agent`). `ready` = installed and signed in with the owner's own Cursor login. */
@@ -163,6 +171,7 @@ export type Effort = 'low' | 'medium' | 'high'
 export interface ChatPrefs { model?: string; effort?: Effort }
 /** GET/PUT /api/agents/:id/chatprefs: this chat's picks plus what each one falls back to. */
 export interface ChatPrefsView extends ChatPrefs { botModel: string; botEffort: Effort; /** false: this chat's model is on a provider that is no longer connected (turns use the Bot's own). */ usable?: false }
+export interface KeyRule { command: string; key: string; when?: string }
 export interface Settings {
   model: string
   /** Machine id of the default agent box (where host tools run); null = the home computer. */
@@ -225,6 +234,20 @@ export interface Settings {
   dashboardStylePrompt: string
   /** Sites web_fetch, web_search and Chrome skip approval on, even after untrusted content was read. `github.com` covers every subdomain. */
   trustedDomains: string[]
+  /** Coding model picker: model ids shown first (favorites), left out of the menu (hidden), and extra ids typed in (custom). */
+  codeModelFavorites: string[]
+  codeModelHidden: string[]
+  codeCustomModels: string[]
+  /** What a coding session does at a usage limit that names a reset time: 'resume' sends it on at that time, 'snooze' holds it until the owner resumes, 'off' ends the turn with the error. */
+  codeLimitRecovery: 'resume' | 'snooze' | 'off'
+  /** Model id a new coding session starts on while its engine's plan is out of usage; empty = none. */
+  codeFallbackModel: string
+  /** Claude Code auto-compact threshold in tokens; 0 leaves it to Claude Code. */
+  codeAutoCompact: number
+  /** Compacting a long (over 200k tokens) idle session: 'on-return' when the owner next writes, 'before-expiry' just before the prompt cache lapses, 'never'. */
+  codeIdleCompaction: 'never' | 'on-return' | 'before-expiry'
+  /** How the coding model chip shows the effort: its name or level bars. */
+  codeEffortDisplay: 'label' | 'bars'
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
   /** One-knob preset for approvalModes + assistant.decide. PUTting a different level applies it (see `autonomyPatch`); the same level is a no-op. */
@@ -243,6 +266,8 @@ export interface Settings {
   pluginCatalog: string
   /** Install plugins that Boathouse did not sign. Off by default; a bad signature is refused either way. */
   allowUnsignedPlugins: boolean
+  /** Keybinding file: owner rules over the default chords (desktop/src/shared/keybindings.ts). One rule per command, last wins; a command written "-id" unbinds it. `when` is a context like "!typing && !terminal". */
+  keybindings: KeyRule[]
   /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
   allowWebhooks: boolean
   /** Let a routine carry a gate script (a shell command that decides whether a timed run happens). Off by default. */
@@ -516,6 +541,14 @@ export const DEFAULT_SETTINGS: Settings = {
   dashboardStyle: 'apple-hig',
   dashboardStylePrompt: '',
   trustedDomains: [],
+  codeModelFavorites: [],
+  codeModelHidden: [],
+  codeCustomModels: [],
+  codeLimitRecovery: 'resume',
+  codeFallbackModel: '',
+  codeAutoCompact: 0,
+  codeIdleCompaction: 'never',
+  codeEffortDisplay: 'label',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   autonomy: 'high',
@@ -527,6 +560,7 @@ export const DEFAULT_SETTINGS: Settings = {
   disabledPlugins: [],
   pluginCatalog: '',
   allowUnsignedPlugins: false,
+  keybindings: [],
   allowWebhooks: true,
   routineGateScripts: false,
   agentSchedules: false,
@@ -2023,6 +2057,8 @@ export interface DesktopApi {
   setVisibleChat?(agentId: string | null): Promise<void>
   /** The coding sessions whose tab is on screen right now (ids), so a note about one the owner is looking at stays quiet. */
   setViewingCode?(sessionIds: string[]): Promise<void>
+  /** How many coding sessions are unread: the dock badge (when no approval is pending) and the window title mirror it. */
+  setCodeUnread?(count: number): Promise<void>
   /** The remote server the next launch uses (url only, never its token); null when the local one is active. */
   getRemoteServer(): Promise<{ url: string } | null>
   openExternal(url: string): Promise<void>
@@ -2221,6 +2257,8 @@ export interface DesktopApi {
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
   /** Focus moved into or out of an <iframe> of this window (canvas, html preview): main then forwards the app's shortcuts a frame would swallow (main/appKeys.ts). */
+  /** The effective keybindings (id -> chord): main forwards these from pages and shows them in the menu. */
+  setChords?(chords: Record<string, string>): void
   frameFocus?(inFrame: boolean): void
   /** Open a doc/canvas/file in its own window (one per item; focuses it if open). Desktop only. */
   popOut?(item: PopOutItem): Promise<void>
@@ -2232,6 +2270,8 @@ export interface DesktopApi {
   onWindowHidden?(cb: () => void): () => void
   /** macOS native full screen entered or left (the window's traffic lights go away). Fires once on load if already full screen. Returns an unsubscribe. */
   onFullScreen?(cb: (on: boolean) => void): () => void
+  /** A coding note delivered as an in-app toast (Settings > Coding): the target to open and the words. */
+  onCodeToast?(cb: (t: { target: string; text: string }) => void): () => void
   /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */
   touchid?: {
     available(): Promise<boolean>
@@ -2747,6 +2787,12 @@ export interface CodeSession {
   model?: string
   /** The thinking effort set for it (Claude Code and Codex), once one was picked or asked for in words. */
   effort?: string
+  /** Fast mode (Claude Code) or the fast service tier (Codex). */
+  fast?: boolean
+  /** Claude Code: every owner message goes out with "Ultrathink:" in front. */
+  ultrathink?: boolean
+  /** It started on the fallback model because `from`'s plan was out of usage until `until`. */
+  usingFallback?: { from: string; until?: number }
   source: Initiator
   /** Who opened it. 'agent' for tools, pick-repo, and routines. 'user' only when the owner attached or opened it. Old records omit it and read as 'agent'. It does not lock input. */
   origin?: 'user' | 'agent'
@@ -2810,6 +2856,8 @@ export interface CodeSession {
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
   pinnedAt?: number
   settledAt?: number
+  /** Unread: set when a turn finishes, fails or asks for the owner (or by Mark as unread); cleared when the owner opens the session or marks it read. Kept on the server so every device agrees. */
+  unreadAt?: number
   /** The browser pages this live session has open. Only the session route's owner answer carries it; never the list, never a paired device. */
   pages?: CodePage[]
   /** What Claude Code reported it offers (models, commands, agents, MCP servers, tools): codeClaude.ts. */
@@ -2995,6 +3043,7 @@ export * from './codeMode.js'
 export * from './codeCommands.js'
 export * from './codeScratch.js'
 export * from './codeNote.js'
+export * from './codeRowLayout.js'
 export * from './noticeClass.js'
 export * from './engineProfiles.js'
 

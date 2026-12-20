@@ -138,12 +138,13 @@ export interface CodePrsRes { prs: CodeMentionPr[] }
 export interface CodeGoal { text: string; native: boolean; setAt: number; /** Who set it: the Mac, a paired phone, or the agent itself (it rewrote the goal). A Bot cannot. */ by?: 'owner' | 'phone' | 'agent'; /** `pending`: sent, the engine has not confirmed it yet. `active`: it is working toward it. `met` / `cleared`: the goal is over (only on `CodeSession.lastGoal`). Codex reports its own words. */ status?: 'pending' | 'active' | 'met' | 'cleared' | (string & {}); /** Engine-reported progress, native goals only. */ iterations?: number; reason?: string; /** When it was met or cleared. */ endedAt?: number }
 export interface CodeGoalReq { text: string | null }
 
-/** What each engine takes in a message and how it handles /goal. */
-export const CODE_ENGINE_ATTACH: Record<CodeEngineId, { images: boolean; pdf: boolean; goal: 'native' | 'pinned'; compact: boolean }> = {
+/** What each engine takes in a message and how it handles /goal. ACP images depend on the agent, so they are tried and the agent's own refusal is shown. */
+export const CODE_ENGINE_ATTACH: Record<CodeEngineId, { images: boolean | 'agent'; pdf: boolean; goal: 'native' | 'pinned'; compact: boolean }> = {
   'claude-code': { images: true, pdf: true, goal: 'native', compact: true },
   codex: { images: true, pdf: false, goal: 'native', compact: false },
   'cursor-cli': { images: false, pdf: false, goal: 'pinned', compact: false }, // the prompt is one argv string: text only
   grok: { images: false, pdf: false, goal: 'pinned', compact: false }, // the prompt is one argv string: text only
+  acp: { images: 'agent', pdf: false, goal: 'pinned', compact: false },
 }
 /** Can the engine's worker commit and push itself? Mirrors the server (engines.ts shipsItself): Codex's sandbox has .git read-only and no network, so Boathouse does its git; Cursor's and Grok's CLIs have no approval hook, so Boathouse does its git too. */
 export const engineShipsItself = (engine: CodeEngineId | undefined): boolean => engine !== 'codex' && engine !== 'cursor-cli' && engine !== 'grok'
