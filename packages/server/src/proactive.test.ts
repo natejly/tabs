@@ -443,17 +443,18 @@ test('H2: identical calls inside ONE round are not a loop', async () => {
   })
 })
 
-test('H2: a tool called 40 times gets a note, and 60 calls halt the run; the streak resets on different input', async () => {
-  const script: Script = Array.from({ length: 61 }, (_, i) => [toolUse(`t${i}`, 'memory_recall', { regex: `q${i}` })])
+test('H2: a tool called capNote times gets a note, and capHalt calls halt the run (both scale up with maxRounds, A03); the streak resets on different input', async () => {
+  const script: Script = Array.from({ length: 101 }, (_, i) => [toolUse(`t${i}`, 'memory_recall', { regex: `q${i}` })])
   await withCtx(script, async ({ ctx, claude, main }) => {
-    ctx.settings.put({ loop: { maxRounds: 100 } }, 'owner') // the default 60 rounds would end the run first
+    ctx.settings.put({ loop: { maxRounds: 100 } }, 'owner') // A03: the caps scale to maxRounds (note at 80, halt at 100), so one tool used every round never trips them before the round limit
     await send(ctx, main.id, 'm', 'go')
     await ctx.loop.idle(main.id)
-    assert.equal(claude.calls.length, 60)
-    assert.equal(toolCalls(ctx, main.id).length, 59)
-    assert.match(toolCalls(ctx, main.id)[39]!.output ?? '', /./)
-    assert.match(JSON.stringify(ctx.msgs.load(main.currentSessionId)), /called this tool 40 times/)
-    assert.deepEqual(errors(ctx, main.id).at(-1), 'Stopped: the Bot repeated the same action')
+    assert.equal(claude.calls.length, 100)
+    assert.equal(toolCalls(ctx, main.id).length, 99)
+    assert.match(toolCalls(ctx, main.id)[79]!.output ?? '', /./)
+    assert.match(JSON.stringify(ctx.msgs.load(main.currentSessionId)), /called this tool many times/)
+    // the per-tool halt (capHalt, scaled to maxRounds) lands on the round limit's own no-tools round, so the run ends with the round-limit notice
+    assert.ok(ctx.tx.page(main.id).some((e) => e.body.kind === 'notice' && /Stopped after 100 tool rounds/.test(e.body.text)))
   })
 })
 

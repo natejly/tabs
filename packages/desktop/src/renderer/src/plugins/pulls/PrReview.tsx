@@ -10,6 +10,8 @@ import { ignoreWhitespace } from './diffws'
 import { HandoffMenu } from './PrCheckout'
 import type { PrRef } from './handoff'
 import { codeWrapDefault } from '../../lib/codeWrap'
+import { t } from '../../../../shared/i18n'
+import { t as tr } from '../../../../shared/i18n'
 
 const draftKey = (url: string): string => `tabs.pulls.drafts:${url}`
 /** Pending line comments live on this device until the review is submitted. */
@@ -25,7 +27,7 @@ export async function headMoved(url: string, toast: (m: string) => void): Promis
   const was = readSha.get(url); if (!was) return false
   const now = await pullsApi.head(url).then((h) => h.sha).catch(() => was)
   if (now === was) return false
-  toast('New commits were pushed. Open Files changed and load them first.'); return true
+  toast(t('New commits were pushed. Open Files changed and load them first.')); return true
 }
 export const prRef = (d: Detail): PrRef => ({ repo: d.repo, number: d.number, url: d.url, head: d.head, base: d.base })
 
@@ -41,7 +43,7 @@ function Editor({ initial = '', label, onSave, onCancel }: { initial?: string; l
   return (
     <div className="pr-edit">
       <textarea className="input" aria-label={label} rows={3} autoFocus value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && t.trim()) onSave(t.trim()); if (e.key === 'Escape') onCancel() }} />
-      <div className="pr-bar"><Button size="sm" disabled={!t.trim()} onClick={() => onSave(t.trim())}>Save</Button><Button size="sm" variant="secondary" onClick={onCancel}>Cancel</Button></div>
+      <div className="pr-bar"><Button size="sm" disabled={!t.trim()} onClick={() => onSave(t.trim())}>{tr('Save')}</Button><Button size="sm" variant="secondary" onClick={onCancel}>{tr('Cancel')}</Button></div>
     </div>
   )
 }
@@ -51,19 +53,19 @@ function ThreadView({ t, pr, act, busy }: { t: Thread; pr: PrRef; act(b: Paramet
   const [reply, setReply] = useState(false)
   const [edit, setEdit] = useState<string | null>(null)
   const items = t.comments.map((c) => ({ who: c.who, body: c.body, path: t.path, line: t.line }))
-  if (!shown) return <div className="pr-bar"><span className="pr-badge">resolved</span><span className="pr-meta">{t.comments[0]?.who}: {t.comments[0]?.body.slice(0, 80)}</span><Button size="sm" variant="ghost" onClick={() => setShown(true)}>Show</Button></div>
+  if (!shown) return <div className="pr-bar"><span className="pr-badge">{tr('resolved')}</span><span className="pr-meta">{t.comments[0]?.who}: {t.comments[0]?.body.slice(0, 80)}</span><Button size="sm" variant="ghost" onClick={() => setShown(true)}>{tr('Show')}</Button></div>
   return (
     <div className="pr-item" data-testid="pr-thread">
       {t.comments.map((c) => (
         <div key={c.id}>
-          <div className="pr-item-head"><strong>{c.who || 'Someone'}</strong><span className="pr-meta">{c.at.slice(0, 16).replace('T', ' ')}</span>{c.canEdit && edit !== c.id && <Button size="sm" variant="ghost" onClick={() => setEdit(c.id)}>Edit</Button>}</div>
-          {edit === c.id ? <Editor initial={c.body} label="Edit comment" onCancel={() => setEdit(null)} onSave={(b) => { setEdit(null); act({ kind: 'edit', id: c.id, body: b }) }} /> : <PlainMarkdown text={c.body} />}
+          <div className="pr-item-head"><strong>{c.who || tr('Someone')}</strong><span className="pr-meta">{c.at.slice(0, 16).replace('T', ' ')}</span>{c.canEdit && edit !== c.id && <Button size="sm" variant="ghost" onClick={() => setEdit(c.id)}>{tr('Edit')}</Button>}</div>
+          {edit === c.id ? <Editor initial={c.body} label={tr('Edit comment')} onCancel={() => setEdit(null)} onSave={(b) => { setEdit(null); act({ kind: 'edit', id: c.id, body: b }) }} /> : <PlainMarkdown text={c.body} />}
         </div>
       ))}
-      {reply ? <Editor label="Reply" onCancel={() => setReply(false)} onSave={(b) => { setReply(false); act({ kind: 'reply', id: t.id, body: b }) }} /> : (
+      {reply ? <Editor label={tr('Reply')} onCancel={() => setReply(false)} onSave={(b) => { setReply(false); act({ kind: 'reply', id: t.id, body: b }) }} /> : (
         <div className="pr-bar">
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setReply(true)}>Reply</Button>
-          {t.canResolve && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ kind: t.resolved ? 'unresolve' : 'resolve', id: t.id })}>{t.resolved ? 'Unresolve' : 'Resolve'}</Button>}
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setReply(true)}>{tr('Reply')}</Button>
+          {t.canResolve && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ kind: t.resolved ? 'unresolve' : 'resolve', id: t.id })}>{t.resolved ? tr('Unresolve') : tr('Resolve')}</Button>}
           <HandoffMenu pr={pr} items={items} />
         </div>
       )}
@@ -135,9 +137,9 @@ export function PrFiles({ d, toast, onSubmitted }: { d: Detail; toast(m: string)
         <div className="cd-ext" data-testid="pr-line-ext">
           {ts?.map((t) => <ThreadView key={t.id} t={t} pr={pr} act={act} busy={busy} />)}
           {ds.map((x) => editing === x.id
-            ? <Editor key={x.id} initial={x.body} label="Edit pending comment" onCancel={() => setEditing('')} onSave={(b) => { setEditing(''); setAll(drafts.map((y) => (y.id === x.id ? { ...y, body: b } : y))) }} />
-            : <div key={x.id} className="pr-item"><div className="pr-item-head"><span className="pr-badge" data-tone="warn">pending</span><span className="pr-meta">Not sent until you submit the review</span><Button size="sm" variant="ghost" onClick={() => setEditing(x.id)}>Edit</Button><Button size="sm" variant="ghost" onClick={() => setAll(drafts.filter((y) => y.id !== x.id))}>Delete</Button></div><PlainMarkdown text={x.body} /></div>)}
-          {comp && <Editor label="Line comment" onCancel={() => setComposing(null)} onSave={(b) => { setAll([...drafts, { id: `${Date.now()}`, path, line: l.no!, side, body: b }]); setComposing(null) }} />}
+            ? <Editor key={x.id} initial={x.body} label={t('Edit pending comment')} onCancel={() => setEditing('')} onSave={(b) => { setEditing(''); setAll(drafts.map((y) => (y.id === x.id ? { ...y, body: b } : y))) }} />
+            : <div key={x.id} className="pr-item"><div className="pr-item-head"><span className="pr-badge" data-tone="warn">{t('pending')}</span><span className="pr-meta">{t('Not sent until you submit the review')}</span><Button size="sm" variant="ghost" onClick={() => setEditing(x.id)}>{t('Edit')}</Button><Button size="sm" variant="ghost" onClick={() => setAll(drafts.filter((y) => y.id !== x.id))}>{t('Delete')}</Button></div><PlainMarkdown text={x.body} /></div>)}
+          {comp && <Editor label={t('Line comment')} onCancel={() => setComposing(null)} onSave={(b) => { setAll([...drafts, { id: `${Date.now()}`, path, line: l.no!, side, body: b }]); setComposing(null) }} />}
         </div>
       )
     },
@@ -147,40 +149,40 @@ export function PrFiles({ d, toast, onSubmitted }: { d: Detail; toast(m: string)
   return (
     <div className="pr-edit">
       <div className="pr-bar">
-        <Select label="Changes" value={commit} options={[{ value: '', label: `All commits (${commits.length})` }, ...commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 7)} ${c.subject}`.slice(0, 80) }))]} onChange={setCommit} />
-        <Checkbox label="Wrap lines" checked={wrap} onChange={setWrap} />
-        <Checkbox label="Hide whitespace" checked={ws} onChange={setWs} />
-        <Checkbox label="Hide test files" checked={hideTests} onChange={setHideTests} />
+        <Select label={t('Changes')} value={commit} options={[{ value: '', label: `All commits (${commits.length})` }, ...commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 7)} ${c.subject}`.slice(0, 80) }))]} onChange={setCommit} />
+        <Checkbox label={t('Wrap lines')} checked={wrap} onChange={setWrap} />
+        <Checkbox label={t('Hide whitespace')} checked={ws} onChange={setWs} />
+        <Checkbox label={t('Hide test files')} checked={hideTests} onChange={setHideTests} />
         <span className="grow" />
-        <Button size="sm" disabled={d.state !== 'open'} onClick={() => setForm(true)}>Review{drafts.length ? ` (${drafts.length})` : ''}</Button>
+        <Button size="sm" disabled={d.state !== 'open'} onClick={() => setForm(true)}>{t('Review{v0}', { v0: drafts.length ? ` (${drafts.length})` : '' })}</Button>
       </div>
-      {fresh && <Banner kind="info" onRetry={() => { setRev((r) => r + 1) }} retryLabel="Load new commits">New commits were pushed to this branch. Merging or submitting a review waits until you load them.</Banner>}
+      {fresh && <Banner kind="info" onRetry={() => { setRev((r) => r + 1) }} retryLabel="Load new commits">{t('New commits were pushed to this branch. Merging or submitting a review waits until you load them.')}</Banner>}
       {err ? <Banner kind="error" onRetry={() => setRev((r) => r + 1)}>{err}</Banner>
         : !files ? <Spinner />
         : <div className={`cd${wrap ? ' cd-wrap' : ''}`}><PrDiffFiles key={`${commit}:${rev}:${ws}`} id={`pr:${url}`} base={d.base} files={shownFiles} hideTests={hideTests} setHideTests={setHideTests} extra={extra} /></div>}
       {elsewhere.length > 0 && (
-        <div className="pr-edit" aria-label="Conversations not on this diff">
-          <strong>Other conversations</strong>
-          {elsewhere.map((t) => <div key={t.id}><span className="pr-meta">{t.path}{t.line ? `:${t.line}` : ''}{t.outdated ? ' (outdated)' : ''}</span><ThreadView t={t} pr={pr} act={act} busy={busy} /></div>)}
+        <div className="pr-edit" aria-label={t('Conversations not on this diff')}>
+          <strong>{t('Other conversations')}</strong>
+          {elsewhere.map((t) => <div key={t.id}><span className="pr-meta">{t.path}{t.line ? `:${t.line}` : ''}{t.outdated ? tr(' (outdated)') : ''}</span><ThreadView t={t} pr={pr} act={act} busy={busy} /></div>)}
         </div>
       )}
-      {form && <ReviewForm d={d} drafts={drafts} onClose={() => setForm(false)} onDone={() => { setForm(false); setDrafts([]); toast('Review submitted'); onSubmitted() }} toast={toast} />}
+      {form && <ReviewForm d={d} drafts={drafts} onClose={() => setForm(false)} onDone={() => { setForm(false); setDrafts([]); toast(t('Review submitted')); onSubmitted() }} toast={toast} />}
     </div>
   )
 }
 
-const VERDICTS: { value: Verdict; label: string }[] = [{ value: 'COMMENT', label: 'Comment' }, { value: 'APPROVE', label: 'Approve' }, { value: 'REQUEST_CHANGES', label: 'Request changes' }]
+const VERDICTS: { value: Verdict; label: string }[] = [{ value: 'COMMENT', get label() { return t('Comment') } }, { value: 'APPROVE', get label() { return t('Approve') } }, { value: 'REQUEST_CHANGES', get label() { return t('Request changes') } }]
 function ReviewForm({ d, drafts, onClose, onDone, toast }: { d: Detail; drafts: Draft[]; onClose(): void; onDone(): void; toast(m: string): void }) {
   const [event, setEvent] = useState<Verdict>('COMMENT')
   const [body, setBody] = useState('')
   const [busy, setBusy] = useState(false)
   const need = event !== 'APPROVE' && !body.trim() && drafts.length === 0
   return (
-    <Dialog title="Submit review" size="md" onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={need} onClick={() => { setBusy(true); sendReview(d, event, body, drafts).then(onDone, (e) => { toast(errText(e)); setBusy(false) }) }}>Submit review</Button></>}>
+    <Dialog title={t('Submit review')} size="md" onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button><Button loading={busy} disabled={need} onClick={() => { setBusy(true); sendReview(d, event, body, drafts).then(onDone, (e) => { toast(errText(e)); setBusy(false) }) }}>{t('Submit review')}</Button></>}>
       <div className="pr-edit">
-        <SegmentedControl label="Review" value={event} options={VERDICTS} onChange={(v) => setEvent(v as Verdict)} />
-        <textarea className="input" aria-label="Summary" rows={5} placeholder="Summary (optional for approve)" value={body} onChange={(e) => setBody(e.target.value)} />
-        <p className="hint">{drafts.length === 0 ? 'No pending line comments.' : `${drafts.length} pending line comment${drafts.length === 1 ? '' : 's'} will be sent with it.`}</p>
+        <SegmentedControl label={t('Review')} value={event} options={VERDICTS} onChange={(v) => setEvent(v as Verdict)} />
+        <textarea className="input" aria-label={t('Summary')} rows={5} placeholder={t('Summary (optional for approve)')} value={body} onChange={(e) => setBody(e.target.value)} />
+        <p className="hint">{drafts.length === 0 ? t('No pending line comments.') : `${drafts.length} pending line comment${drafts.length === 1 ? '' : 's'} will be sent with it.`}</p>
       </div>
     </Dialog>
   )
@@ -189,6 +191,6 @@ function ReviewForm({ d, drafts, onClose, onDone, toast }: { d: Detail; drafts: 
 /** Header shortcut: approve in two presses (button, then confirm), with any pending line comments. */
 export async function quickApprove(d: Detail, toast: (m: string) => void): Promise<boolean> {
   const drafts = loadDrafts(d.url)
-  if (!(await askConfirm({ title: `Approve #${d.number}?${drafts.length ? ` ${drafts.length} pending line comment${drafts.length === 1 ? '' : 's'} will be sent too.` : ''}`, confirmLabel: 'Approve' }))) return false
-  try { await sendReview(d, 'APPROVE', '', drafts); toast('Approved'); return true } catch (e) { toast(errText(e)); return false }
+  if (!(await askConfirm({ title: `Approve #${d.number}?${drafts.length ? ` ${drafts.length} pending line comment${drafts.length === 1 ? '' : 's'} will be sent too.` : ''}`, confirmLabel: t('Approve') }))) return false
+  try { await sendReview(d, 'APPROVE', '', drafts); toast(t('Approved')); return true } catch (e) { toast(errText(e)); return false }
 }

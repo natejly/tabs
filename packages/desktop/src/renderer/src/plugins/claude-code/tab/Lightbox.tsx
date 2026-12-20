@@ -5,6 +5,7 @@ import { useFilesHere } from '../useCodeMachines'
 import { ImageAnnotator } from '../../../components/ImageAnnotator'
 import { emit } from '../../../lib/bus'
 import { useImage } from './ToolThumbs'
+import { t } from '../../../../../shared/i18n'
 
 export interface LbItem { kind: 'tool' | 'att' | 'media'; id: string; name: string; path?: string }
 
@@ -26,11 +27,11 @@ export function Lightbox({ sessionId, agentId, items, index, onIndex, onClose, o
   const filesHere = useFilesHere()
   const abs = !!it.path && it.path.startsWith('/')
   return <>
-    <ImageViewer src={src} name={it.name} path={it.path} count={items.length} index={index} onIndex={onIndex} onClose={onClose} opener={opener} label="picture" paused={drawing}
+    <ImageViewer src={src} name={it.name} path={it.path} count={items.length} index={index} onIndex={onIndex} onClose={onClose} opener={opener} label={t('picture')} paused={drawing}
       onAdd={(file) => { emit('code-add-files', { sessionId, files: [file] }); onClose() }}
       extra={<>
-        {abs && filesHere && typeof desk?.revealPath === 'function' && <Button size="sm" variant="ghost" icon="folder" onClick={() => void desk.revealPath(it.path!).catch(() => {})}>Show in Finder</Button>}
-        {agentId && src && <Button size="sm" variant="ghost" icon="edit" onClick={() => setDrawing(true)}>Draw</Button>}
+        {abs && filesHere && typeof desk?.revealPath === 'function' && <Button size="sm" variant="ghost" icon="folder" onClick={() => void desk.revealPath(it.path!).catch(() => {})}>{t('Show in Finder')}</Button>}
+        {agentId && src && <Button size="sm" variant="ghost" icon="edit" onClick={() => setDrawing(true)}>{t('Draw')}</Button>}
       </>} />
     {drawing && agentId && src && <ImageAnnotator src={src} mediaType="image/png" onCancel={() => setDrawing(false)} onDone={(image) => { emit('composer-add-image', { agentId, image }); emit('focus-composer', { at: Date.now() }); onClose() }} />}
   </>

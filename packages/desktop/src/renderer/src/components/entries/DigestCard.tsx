@@ -1,5 +1,6 @@
 import type { EntryBody } from '@boathouse/protocol'
 import { Tip } from '../../ui'
+import { t } from '../../../../shared/i18n'
 
 type Digest = Extract<EntryBody, { kind: 'digest' }>
 
@@ -15,13 +16,13 @@ const jump = (entryId: string) => {
 export function DigestCard({ digest }: { digest: Digest }) {
   const items = digest.items.filter((it) => it.preview.trim())
   return (
-    <section className="digest" aria-label="Your digest">
-      <h3 className="digest-title">Your digest</h3>
-      {items.length === 0 && <p className="muted">Nothing new</p>}
+    <section className="digest" aria-label={t('Your digest')}>
+      <h3 className="digest-title">{t('Your digest')}</h3>
+      {items.length === 0 && <p className="muted">{t('Nothing new')}</p>}
       <ul>
         {items.map((it, i) => (
           <li key={it.entryId || i}>
-            <Tip label="Jump to message"><button
+            <Tip label={t('Jump to message')}><button
               type="button" className="digest-preview" disabled={!it.entryId}
               onClick={() => jump(it.entryId)}>
               {it.preview}

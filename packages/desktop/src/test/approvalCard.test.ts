@@ -165,7 +165,9 @@ test('expiry: attended cards show the clock only in the last 5 minutes and read 
   assert.ok(!html(mk(undefined, { expiresAt: now + 30 * 60_000 })).includes('Expires in'))
   assert.ok(html(mk(undefined, { expiresAt: now + 2 * 60_000 })).includes('Expires in'))
   assert.ok(html(mk(undefined, { expiresAt: now + 30 * 60_000, unattended: true })).includes('Expires in'))
-  const gone = html(mk(undefined, { expiresAt: now - 1000 }))
+  // The server settles expiry (the client clock may be skewed): a pending card keeps its buttons past expiresAt until the server's update says expired.
+  assert.ok(html(mk(undefined, { expiresAt: now - 1000 })).includes('Approve'))
+  const gone = html(mk(undefined, { expiresAt: now - 1000, status: 'expired' }))
   assert.ok(gone.includes('Expired') && !gone.includes('>Approve<'))
 })
 

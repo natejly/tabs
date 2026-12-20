@@ -135,3 +135,8 @@ html[data-input='key'] .bs-tab[data-fresh] { animation: none; }
 /* Multi-selected tabs (shift or cmd-click): a ring in the accent colour over the hover fill. */
 .bs-tab[data-sel] { background: var(--tab-hover-bg); box-shadow: inset 0 0 0 1px var(--accent); }
 .bs-tab[data-sel].on { background: var(--tab-raised-bg); }
+
+/* Memory Saver: a freed tab shows its icon smaller inside a dotted ring (Chrome's discard ring) until it is opened again */
+.bs-ico[data-discarded] { position: relative; }
+.bs-ico[data-discarded] > :first-child { transform: scale(.75); opacity: .8; }
+.bs-ico[data-discarded]::after { content: ''; position: absolute; inset: -1px; border: 1.5px dotted var(--text-3); border-radius: var(--radius-full); pointer-events: none; }

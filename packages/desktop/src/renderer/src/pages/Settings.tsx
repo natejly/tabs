@@ -14,6 +14,7 @@ import { Icon, type IconName } from '../components/icons'
 import { ADVANCED_PAGES, SETTINGS_GROUPS, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
 import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
+import { isManaged, useManaged } from '../lib/managed'
 import { ErrorBanner, Sec, type Save, type SettingsBlock } from './common'
 import { SettingRow } from './settingRow'
 import { DisplaySections, ScreenReaderSection } from './SettingsDisplay'
@@ -43,6 +44,7 @@ import { DiagnosticsPage } from './Diagnostics'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { MemoryTuning } from '../plugins/memory/SettingsMemory'
 import { useViewActive } from '../components/KeepAlive'
+import { SnapShotsPage } from './SettingsSnapShots'
 import { ArchivedSessions } from '../plugins/claude-code/ArchivedSessions'
 import { t } from '../../../shared/i18n'
 
@@ -51,7 +53,7 @@ const BLOCKS: SettingsBlock[] = Object.values(import.meta.glob<{ settingsPages: 
 
 /** Core owns the page list, labels and order; plugins only add blocks to a page. */
 const ICONS: Record<SettingsPage, IconName> = {
-  general: 'settings', appearance: 'pick', chat: 'chat', backends: 'laptop', models: 'sparkle', tools: 'plug', safety: 'lock', connections: 'apps', shortcuts: 'key', voice: 'mic', archive: 'folder', advanced: 'tool', labs: 'asterisk', about: 'info',
+  general: 'settings', appearance: 'pick', chat: 'chat', backends: 'laptop', models: 'sparkle', tools: 'plug', safety: 'lock', connections: 'apps', shortcuts: 'key', voice: 'mic', snapshots: 'image', archive: 'folder', advanced: 'tool', labs: 'asterisk', about: 'info',
   'advanced/tuning': 'activity', 'advanced/engines': 'terminal', 'advanced/server': 'globe',
 }
 const CORE_PAGES = Object.fromEntries(SETTINGS_PAGES.map((id) => [id, { label: SETTINGS_PAGE_LABELS[id], icon: ICONS[id] }])) as Record<SettingsPage, { label: string; icon: IconName }>
@@ -67,7 +69,8 @@ function PluginBlocks({ page, save, devMode }: { page: SettingsPage; save: Save;
 /** Restore defaults: every row with a known default goes back to it, after a confirm that says how many. Safety rows stay (defaultsDiff `all: false`). */
 function RestoreDefaults() {
   const { settings, patchSettings } = useApp()
-  const rows = defaultsDiff(settings, DEFAULT_SETTINGS, { all: false })
+  const managed = useManaged()
+  const rows = defaultsDiff(settings, DEFAULT_SETTINGS, { all: false }).filter((r) => !isManaged(managed, r.key)) // a managed setting cannot be restored
   const restore = async () => {
     const ok = await askConfirm({ title: t('Restore defaults?'), body: `${rows.length} setting${rows.length === 1 ? '' : 's'} will go back to ${rows.length === 1 ? 'its' : 'their'} default: ${rows.slice(0, 6).map((x) => x.label).join(', ')}${rows.length > 6 ? ` and ${rows.length - 6} more` : ''}. Safety and approval settings are not changed.`, confirmLabel: t('Restore defaults'), danger: true })
     if (ok) patchSettings(resetPatch(rows, settings, DEFAULT_SETTINGS) as never).catch(notifyError)
@@ -83,6 +86,7 @@ export function Settings() {
   const [engineOpen, setEngineOpen] = useState(false)
   const allowed = visibleSettingsPages(devMode)
   const pages = PAGES.filter((p) => allowed.includes(p.id))
+  const managed = useManaged()
   const cur = currentSettingsPage(page, pages.map((p) => p.id))
 
   // Keyboard users start inside Settings, on the current page's nav item. Esc (in the Dialog) closes it; a field, menu or dialog that wants Esc keeps it.
@@ -137,6 +141,7 @@ export function Settings() {
           <select className="set-select" aria-label={t('Settings page')} value={cur} onChange={(e) => setPage(e.target.value as SettingsPage)}>
             {groups.map((g) => <optgroup key={g.label} label={t(g.label)}>{g.tabs.map((p) => <option key={p.id} value={p.id}>{t(p.label)}</option>)}</optgroup>)}
           </select>
+          {managed.managed && <Banner kind="info" data-testid="managed-notice">{managed.organization ? `${t('Some settings are managed by your organization and cannot be changed here.')} (${managed.organization})` : t('Some settings are managed by your organization and cannot be changed here.')}</Banner>}
           {err && <Banner kind="error" onDismiss={() => setErr(null)}>{shownError(err, devMode)}</Banner>}
           {cur === 'general' && (
             <>
@@ -153,12 +158,19 @@ export function Settings() {
               <SettingRow setting="general.confirm-delete" label={t('Confirm before deleting')} desc={t('Ask before a Bot or crew is deleted from the sidebar menu. Off deletes at once.')}>
                 <Switch checked={settings.confirmDelete !== false} label={t('Confirm before deleting')} onChange={(v) => void save({ confirmDelete: v })} />
               </SettingRow>
+              <SettingRow setting="general.confirm-unpin" label={t('Confirm before unpinning')} desc={t('Ask before a pinned Bot, site or coding session is unpinned. Off unpins at once.')}>
+                <Switch checked={settings.confirmUnpin === true} label={t('Confirm before unpinning')} onChange={(v) => void save({ confirmUnpin: v })} />
+              </SettingRow>
+              <SettingRow setting="general.confirm-archive" label={t('Confirm before archiving')} desc={t('Ask before a coding session is archived or settled. Off does it at once; Undo still brings it back.')}>
+                <Switch checked={settings.confirmArchive === true} label={t('Confirm before archiving')} onChange={(v) => void save({ confirmArchive: v })} />
+              </SettingRow>
             </Sec>
             </>
           )}
           {cur === 'appearance' && <Appearance save={save} />}
           {cur === 'chat' && <ChatSettings save={save} />}
           {cur === 'labs' && <LabsPage />}
+          {cur === 'snapshots' && <SnapShotsPage />}
           {cur === 'archive' && <ArchivedSessions />}
           {cur === 'about' && <AboutPage />}
           {cur === 'models' && (usage
@@ -246,6 +258,9 @@ function Appearance({ save }: { save: Save }) {
           <span className="g-opacity"><input type="range" min={40} max={100} step={5} value={settings.glassOpacity ?? 80} aria-label={t('Glass opacity')} onChange={(e) => void save({ glassOpacity: Number(e.target.value) })} /><span aria-hidden>{settings.glassOpacity ?? 80}</span></span>
         </SettingRow>
       )}
+      <SettingRow setting="appearance.contrast" label={t('Contrast')} desc={t('Makes secondary text and borders stronger (above 100) or softer (below 100). Works with Liquid Glass on or off.')}>
+        <span className="g-opacity"><input type="range" min={50} max={200} step={10} value={settings.contrast ?? 100} aria-label={t('Contrast')} onChange={(e) => void save({ contrast: Number(e.target.value) })} /><span aria-hidden>{settings.contrast ?? 100}</span></span>
+      </SettingRow>
       <SettingRow setting="appearance.panel-animation" label={t('Panel animations')} desc={t('How long the sidebar and tabs take to slide in and out, in milliseconds. 0 turns them off. Reduce Motion in System Settings always wins.')}>
         <span className="g-opacity"><input type="range" min={0} max={400} step={50} value={settings.panelAnimation ?? 200} aria-label={t('Panel animations')} onChange={(e) => void save({ panelAnimation: Number(e.target.value) })} /><span aria-hidden>{t('{v0} ms', { v0: settings.panelAnimation ?? 200 })}</span></span>
       </SettingRow>
@@ -312,8 +327,8 @@ function ChatSettings({ save }: { save: Save }) {
       <SettingRow setting="chat.follow-up" label={t('Follow-ups while a reply runs')} desc={t('Steer hands a message you send to the running turn at its next step. Queue waits for the turn to finish. Applies to Enter; the buttons next to Send always say what they do.')}>
         <Segmented<string> label={t('Follow-ups while a reply runs')} value={settings.followUpDefault ?? 'steer'} options={[{ value: 'steer', label: t('Steer') }, { value: 'queue', label: t('Queue') }]} onChange={(v) => void save({ followUpDefault: v as SettingsT['followUpDefault'] })} />
       </SettingRow>
-      <SettingRow setting="chat.subagent-click" label={t('Opening subagents')} desc={t('Clicking a subagent in a coding session opens its timeline as a tab beside the session, or expands it in place. ⌘/Ctrl-click or middle-click does the other.')}>
-        <Segmented<string> label={t('Opening subagents')} value={settings.subagentClick ?? 'tab'} options={[{ value: 'tab', label: t('In a tab') }, { value: 'main', label: t('In place') }]} onChange={(v) => void save({ subagentClick: v as SettingsT['subagentClick'] })} />
+      <SettingRow setting="chat.subagent-click" label={t('Subagents and side chats')} desc={t("Where they open. In the side panel (default): a subagent's timeline and a side chat open as a tab beside the session. In the main view: a subagent expands in place and a side chat replaces the open view. ⌘/Ctrl-click or middle-click on a subagent does the other.")}>
+        <Segmented<string> label={t('Subagents and side chats')} value={settings.subagentClick ?? 'tab'} options={[{ value: 'tab', label: t('Side panel') }, { value: 'main', label: t('Main view') }]} onChange={(v) => void save({ subagentClick: v as SettingsT['subagentClick'] })} />
       </SettingRow>
       <SettingRow setting="chat.resize-images" label={t('Resize images')} desc={t('Shrink attached images to 2000 px on the long edge. Off keeps the originals, up to 10 MB each.')}>
         <Switch checked={settings.resizeImages !== false} label={t('Resize images')} onChange={(v) => void save({ resizeImages: v })} />
@@ -390,6 +405,11 @@ function PowerSection({ save }: { save: Save }) {
       <SettingRow setting="general.hold-to-quit" label={t('Hold ⌘Q to quit')} desc={t('A single ⌘Q only shows a hint. Hold it or press it twice to quit. The Quit menu item and the tray still quit at once.')}>
         <Switch checked={settings.warnBeforeQuit !== false} label={t('Hold ⌘Q to quit')} onChange={(v) => void save({ warnBeforeQuit: v })} />
       </SettingRow>
+      {settings.warnBeforeQuit !== false && (
+        <SettingRow setting="general.quit-mode" label={t('Quit shortcut')} desc={t('Hold ⌘Q or press it twice (default), or press it twice only. Turn the switch above off to quit on one press.')}>
+          <Segmented<string> label={t('Quit shortcut')} value={settings.quitMode ?? 'hold'} options={[{ value: 'hold', label: t('Hold or press twice') }, { value: 'double', label: t('Press twice') }]} onChange={(v) => void save({ quitMode: v as SettingsT['quitMode'] })} />
+        </SettingRow>
+      )}
       <SettingRow setting="general.power-profile" label={t('Power profile')} desc={t('Battery saver pauses background indexing, fetches, pull request checks and engine checks whenever the Mac is on battery, and checks three times less often. Performance checks twice as often and never pauses for battery.')}>
         <Segmented<string> label={t('Power profile')} value={settings.powerProfile ?? 'balanced'} options={[{ value: 'balanced', label: t('Balanced') }, { value: 'performance', label: t('Performance') }, { value: 'battery', label: t('Battery saver') }]} onChange={(v) => void save({ powerProfile: v as SettingsT['powerProfile'] })} />
       </SettingRow>
@@ -399,8 +419,11 @@ function PowerSection({ save }: { save: Save }) {
       <SettingRow setting="general.pause-low-power" label={t('Pause background work in Low Power Mode')} desc={t('Background indexing, fetches and engine checks wait while macOS Low Power Mode is on.')}>
         <Switch checked={settings.pauseWhenLowPower !== false} label={t('Pause background work in Low Power Mode')} onChange={(v) => void save({ pauseWhenLowPower: v })} />
       </SettingRow>
+      <SettingRow setting="general.power-check" label={t('Check power state every')} desc={t('How often Tabs reads whether the Mac is on battery, in Low Power Mode or locked, which the pauses above follow.')}>
+        <Select label={t('Check power state every')} value={String(settings.powerCheckSeconds ?? 60)} options={[{ value: '15', label: t('Every 15 seconds') }, { value: '30', label: t('Every 30 seconds') }, { value: '60', label: t('Every minute (default)') }, { value: '120', label: t('Every 2 minutes') }, { value: '300', label: t('Every 5 minutes') }]} onChange={(v) => void save({ powerCheckSeconds: Number(v) as SettingsT['powerCheckSeconds'] })} />
+      </SettingRow>
       <SettingRow setting="general.provider-check" label={t('Check coding engines every')} desc={t('How often Tabs re-checks each coding engine\'s command-line tool (sign-in, version, models) in the background. The power profile stretches or shortens it. Git fetches have their own interval in the coding settings.')}>
-        <Select label={t('Check coding engines every')} value={String(settings.providerCheckMinutes ?? 2)} options={[1, 2, 5, 10, 30].map((m) => ({ value: String(m), label: m === 1 ? 'Every minute' : `Every ${m} minutes` }))} onChange={(v) => void save({ providerCheckMinutes: Number(v) as SettingsT['providerCheckMinutes'] })} />
+        <Select label={t('Check coding engines every')} value={String(settings.providerCheckMinutes ?? 5)} options={[1, 2, 5, 10, 30].map((m) => ({ value: String(m), label: m === 1 ? t('Every minute') : m === 5 ? t('Every 5 minutes (default)') : t('Every {v0} minutes', { v0: m }) }))} onChange={(v) => void save({ providerCheckMinutes: Number(v) as SettingsT['providerCheckMinutes'] })} />
       </SettingRow>
     </>
   )

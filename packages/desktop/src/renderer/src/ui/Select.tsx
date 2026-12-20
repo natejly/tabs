@@ -12,6 +12,7 @@ import { findItemIndex } from './focus'
 import { Popover } from './Popover'
 import { createTypeahead, typeaheadPrefixMatch } from './typeahead'
 import { cx } from './util'
+import { t } from '../../../shared/i18n'
 
 export type SelectOption = { value: string; label: string; disabled?: boolean; /** Options sharing a `group` render under that heading (keep them adjacent). */ group?: string }
 const norm = (o: SelectOption[] | readonly string[]): SelectOption[] => (o as unknown[]).map((x) => (typeof x === 'string' ? { value: x, label: x } : (x as SelectOption)))
@@ -19,7 +20,7 @@ const unknownText = (v: string) => `Unknown (${v})`
 
 function Options({ id, opts, active, value, onPick, onHover, empty }: { id: string; opts: SelectOption[]; active: number; value: string; onPick: (o: SelectOption) => void; onHover: (i: number) => void; empty?: string }) {
   useEffect(() => { document.getElementById(`${id}-o${active}`)?.scrollIntoView?.({ block: 'nearest' }) }, [id, active])
-  if (!opts.length) return <div className="ui-option empty" role="option" aria-disabled="true" aria-selected="false">{empty ?? 'No match'}</div>
+  if (!opts.length) return <div className="ui-option empty" role="option" aria-disabled="true" aria-selected="false">{empty ?? t('No match')}</div>
   const row = (o: SelectOption, i: number) => (
     <div key={o.value} id={`${id}-o${i}`} role="option" aria-selected={o.value === value} aria-disabled={o.disabled || undefined} data-active={i === active || undefined} className="ui-option"
       onPointerDown={(e) => e.preventDefault() /* keep focus on the trigger or input */} onClick={() => { if (!o.disabled) onPick(o) }} onPointerMove={() => onHover(i)}>
@@ -133,7 +134,7 @@ export function Combobox({ value, options, onChange, label, disabled, invalid, i
       <input
         ref={input} id={lid} role="combobox" className="ui-field ui-input" aria-label={label} aria-expanded={open} aria-controls={open ? `${lid}-list` : undefined} aria-autocomplete="list" aria-haspopup="listbox"
         aria-activedescendant={open && shownOpts.length ? `${lid}-list-o${active}` : undefined} aria-invalid={invalid || (!known && !!value) || undefined} disabled={disabled} autoComplete="off" spellCheck={false} data-setting={setting}
-        value={open ? q : known ? known.label : value ? unknownLabel(value) : ''} placeholder={open ? (known ? known.label : 'Search…') : placeholder}
+        value={open ? q : known ? known.label : value ? unknownLabel(value) : ''} placeholder={open ? (known ? known.label : t('Search…')) : placeholder}
         onFocus={() => { setQ(''); start(); setOpen(true) }} onBlur={close}
         onChange={(e) => { setQ(e.target.value); setActive(0); setOpen(true) }} onKeyDown={key}
       />

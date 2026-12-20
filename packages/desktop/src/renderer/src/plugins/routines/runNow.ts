@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { t, tn } from '../../../../shared/i18n'
 import { api } from '../../api'
 import { showToast } from '../../lib/toast'
 import { finishedToast, runSince } from './runs'
@@ -27,12 +28,12 @@ export async function runRoutineNow(r: { id: string; name: string; agentId: stri
       await new Promise((res) => setTimeout(res, POLL_MS))
       const run = runSince(await api.routineRuns(r.id).catch(() => []), t0)
       if (!run) {
-        if (Date.now() - t0 > START_WAIT_MS) { showToast(`${r.name} did not start. Check that the Bot is not paused or over its limit.`); return }
+        if (Date.now() - t0 > START_WAIT_MS) { showToast(t('{name} did not start. Check that the Bot is not paused or over its limit.', { name: r.name })); return }
         continue
       }
       if (run.status === 'running') continue
-      const t = finishedToast(r.name, run)
-      showToast(t.text, run.entryId ? { action: { label: 'Open', run: () => o.open(`chat/${r.agentId}?entry=${run.entryId}`) } } : undefined)
+      const done = finishedToast(r.name, run)
+      showToast(done.text, run.entryId ? { action: { label: t('Open'), run: () => o.open(`chat/${r.agentId}?entry=${run.entryId}`) } } : undefined)
       return
     }
   } catch (e) { o.onError(e) } finally { set((s) => s.delete(r.id)) }

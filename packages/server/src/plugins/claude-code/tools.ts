@@ -38,6 +38,7 @@ import type { CodeCaps, CodeControl } from '@boathouse/protocol'
 import { BOT_OPS, control, dropBypass } from './sessionctl.js'
 import { BYPASS, auditMode, bypassProblem } from './bypass.js'
 import { makePrTool } from './prtools.js'
+import { linkMachineTool } from './linkmachine.js'
 
 /** The session a follow-up means, from its words (id, title, repo, branch, engine) or, with none, the one running. Scoped to the calling Bot. Several fit -> a plain question for the owner, thrown so no approval card is raised first. */
 const which = (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown, o?: { live?: boolean }): Rec => {
@@ -86,6 +87,7 @@ const oneLine = (e: CodeEvent): string => {
     case 'note': return e.from ? `${SENT[e.from]}${e.botId ? ` (${e.botId.slice(0, 8)})` : ''}: ${flat1(e.text.replace(/^(Owner|Bot|Relay)( \(queued\))?: /, ''), 120)}` : `note (not from a sender): ${flat1(e.text, 120)}`
     case 'queue': return `queued message${e.count === 1 ? '' : 's'}: ${e.count} ${e.state === 'sent' ? 'sent' : 'not delivered'}`
     case 'rewind': return `rewound to turn ${e.to}`
+    case 'mcp_app': return `app view: ${flat1(e.title, 80)}`
     case 'media': return `sent ${e.items.length} file${e.items.length === 1 ? '' : 's'} to the owner`
     case 'mcp_app': return `an interactive view: ${flat1(e.title, 80)}`
   }
@@ -294,7 +296,7 @@ export const codeTools: ToolDef[] = [
     properties: {
       action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | end (ENDS the session, keeps worktree and commits; `stop` is the same) | join | import (offers the owner their earlier terminal sessions as a card; you cannot see them)' },
       prompt: S('start: the brief (leave it out to open the session idle in the folder; nothing is sent until the owner types). message: what to tell the session'),
-      repo: S("start: folder name, or an absolute folder path, git repo or not, or a full repository URL (https or ssh: the owner gets one card to clone it) (omit for the one used last). 'scratch' only when the owner asks for a scratch folder: a throwaway folder, no project"),
+      repo: S("start: folder name, absolute path (git or not), or a repository URL (https or ssh: the owner gets a clone card); omit for the last one. 'scratch' only when the owner asks for a throwaway folder"),
       machine: S("start: computer name from Your computers. Omit: where the repo is (several: the cloud one; no folder: Run work on rule). An offline or unpaired name is refused."),
       title: S('start: short title (default: first line of the brief)'),
       engine: S("start: the coding engine in the owner's words, e.g. codex, claude (default: the Bot's setting)"),
@@ -567,4 +569,5 @@ export const codeTools: ToolDef[] = [
     },
   },
   makePrTool(which, opt),
+  linkMachineTool,
 ]

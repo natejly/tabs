@@ -1,3 +1,5 @@
+import type { Msg } from './display.js'
+
 /** Which grey "notice" rows are live status (a toast, never a transcript row) and which are conversation history (they stay inline).
  *  Status = a passing condition the owner only needs to know about once: a fallback model, a retry, a restart, an offline computer, an auto-save.
  *  History = anything that explains the transcript in place or needs an action: Stopped by you, Start fresh, a sign-in link, a plan that did not change.
@@ -8,6 +10,8 @@ export interface NoticeEvent {
   /** Same key = same toast, replaced in place (a repeat never stacks). */
   key: string
   text: string
+  /** The same notice as a translatable message: clients show it in their language and fall back to `text`. */
+  msg?: Msg
 }
 
 const STATUS = [

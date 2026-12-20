@@ -7,6 +7,7 @@ import { formatRelative } from '../../../lib/format'
 import { askConfirm, Button, EmptyState, Select, Skeleton, useNow } from '../../../ui'
 import { codeApi, type TerminalRow } from '../api'
 import { tabApi } from '../tab/api'
+import { t } from '../../../../../shared/i18n'
 
 const WHO = { 'claude-code': 'Claude Code', codex: 'Codex' } as const
 const key = (s: Pick<NativeSession, 'engine' | 'id'>) => `${s.engine}:${s.id}`
@@ -39,7 +40,7 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
     try {
       let repoId = r.repo?.id
       if (!repoId) {
-        if (!(await askConfirm({ title: 'Approve this folder?', body: `${r.cwd} is not an approved project yet. Approving lets Bots start coding sessions there.`, confirmLabel: 'Approve and resume' }))) return
+        if (!(await askConfirm({ title: t('Approve this folder?'), body: `${r.cwd} is not an approved project yet. Approving lets Bots start coding sessions there.`, confirmLabel: t('Approve and resume') }))) return
         repoId = (await codeApi.addRepo(r.cwd)).repoId
       }
       const a = await codeApi.adopt(r.engine, r.id, repoId, agent.id)
@@ -57,7 +58,7 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
     try {
       let repoId = r.repo?.id
       if (!repoId) {
-        if (!(await askConfirm({ title: 'Approve this folder?', body: `${r.cwd} is not an approved project yet. Approving lets Bots start coding sessions there. Hand this terminal session to ${agent.name} too?`, confirmLabel: 'Approve and hand over' }))) return
+        if (!(await askConfirm({ title: t('Approve this folder?'), body: `${r.cwd} is not an approved project yet. Approving lets Bots start coding sessions there. Hand this terminal session to ${agent.name} too?`, confirmLabel: t('Approve and hand over') }))) return
         repoId = (await codeApi.addRepo(r.cwd)).repoId
       }
       const a = await codeApi.adopt(r.engine, r.id, repoId, agent.id)
@@ -87,7 +88,7 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
     try {
       const go = (confirm: boolean) => codeApi.start(continueLatestReq(repo, confirm))
       const r = await go(false).catch(async (e) => { // low memory: the same "start anyway" the start box offers
-        if (!/start anyway/.test(errText(e)) || !(await askConfirm({ title: 'Start anyway?', body: errText(e), confirmLabel: 'Start anyway' }))) throw e
+        if (!/start anyway/.test(errText(e)) || !(await askConfirm({ title: t('Start anyway?'), body: errText(e), confirmLabel: t('Start anyway') }))) throw e
         return go(true)
       })
       onOpen({ id: r.id, title: r.title })
@@ -99,22 +100,22 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
   return (
     <div className="ss" data-testid="import-pane">
       <div className="ss-top">
-        <Button variant="ghost" size="sm" icon="chevron" className="ss-back" onClick={onBack} aria-label="Back to coding">Coding</Button>
-        <h3 className="pane-title">Import from Claude Code / Codex</h3>
-        <p className="hint">Sessions you already ran in a terminal. You choose which to bring in; they keep their own history and run here only when you write to them.</p>
-        {repos && repos.length > 0 && <Select label="Project" value={repo} options={repos} onChange={setRepo} />}
+        <Button variant="ghost" size="sm" icon="chevron" className="ss-back" onClick={onBack} aria-label={t('Back to coding')}>{t('Coding')}</Button>
+        <h3 className="pane-title">{t('Import from Claude Code / Codex')}</h3>
+        <p className="hint">{t('Sessions you already ran in a terminal. You choose which to bring in; they keep their own history and run here only when you write to them.')}</p>
+        {repos && repos.length > 0 && <Select label={t('Project')} value={repo} options={repos} onChange={setRepo} />}
         {list && ccOk && (
           <Button size="sm" className="ss-continue" data-testid="import-continue" loading={busy === 'continue'} disabled={!ccAny}
             tip={ccAny ? `A new Claude Code session in ${list.repo.label} that picks up your latest conversation there, as a copy` : `No Claude Code conversation in ${list.repo.label} yet`}
-            onClick={() => void continueLatest()}>Continue the most recent conversation</Button>
+            onClick={() => void continueLatest()}>{t('Continue the most recent conversation')}</Button>
         )}
       </div>
-      {repos && !repos.length && <EmptyState title="No approved project yet" desc={`Approve a repo first (your Bot asks, or add one in ${SETTINGS_PATHS.claudeCode}), then its earlier sessions show up here.`} />}
+      {repos && !repos.length && <EmptyState title={t('No approved project yet')} desc={`Approve a repo first (your Bot asks, or add one in ${SETTINGS_PATHS.claudeCode}), then its earlier sessions show up here.`} />}
       {err && <p className="hint" role="alert">{err}</p>}
       {repo && !list && !err && <Skeleton lines={4} />}
-      {list && !sessions.length && <EmptyState title="No earlier sessions found" desc={`Nothing from Claude Code or Codex was run inside ${list.repo.label}.`} />}
+      {list && !sessions.length && <EmptyState title={t('No earlier sessions found')} desc={`Nothing from Claude Code or Codex was run inside ${list.repo.label}.`} />}
       {terms.length > 0 && (
-        <ul className="list compact" data-testid="import-terminals" aria-label="Running in a terminal">
+        <ul className="list compact" data-testid="import-terminals" aria-label={t('Running in a terminal')}>
           {terms.map((r) => (
             <li key={`${r.engine}:${r.id}`} className="item-col pane-tile ss-imp" data-terminal={r.id}>
               <div className="ss-imp-head">
@@ -122,7 +123,7 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
                   <span className="truncate item-title" title={r.title}>{r.title}</span>
                   <span className="hint truncate">{[WHO[r.engine], r.repo?.label ?? r.cwd, r.branch, r.running ? 'running in a terminal now' : formatRelative(r.updatedAt, now), 'the Bot continues a copy; the terminal will not see its messages'].filter(Boolean).join(' · ')}</span>
                 </span>
-                <Button size="sm" variant="primary" data-testid="terminal-hand" loading={busy === `t:${r.id}`} onClick={() => void handTerm(r)}>Hand to {agent.name}</Button>
+                <Button size="sm" variant="primary" data-testid="terminal-hand" loading={busy === `t:${r.id}`} onClick={() => void handTerm(r)}>{t('Hand to {name}', { name: agent.name })}</Button>
               </div>
             </li>
           ))}
@@ -136,20 +137,20 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
                 <span className="truncate item-title" title={s.title}>{s.title}</span>
                 <span className="hint truncate">{[WHO[s.engine], s.branch, `${s.messages}${s.approx ? '+' : ''} ${s.messages === 1 ? 'message' : 'messages'}`, formatRelative(s.updatedAt, now), ...(s.recent ? ['active a moment ago: it continues as a copy'] : [])].join(' · ')}</span>
               </span>
-              <Button variant="ghost" size="sm" aria-expanded={open === key(s)} onClick={() => preview(s)}>{open === key(s) ? 'Hide' : 'Preview'}</Button>
+              <Button variant="ghost" size="sm" aria-expanded={open === key(s)} onClick={() => preview(s)}>{open === key(s) ? t('Hide') : t('Preview')}</Button>
               {s.adopted
-                ? <Button size="sm" onClick={() => void codeApi.session(s.adopted!).then(onOpen).catch(notifyError)}>Open</Button>
-                : <><Button size="sm" data-testid="import-hand" disabled={busy === key(s) || !list!.engines[s.engine]} tip={`Import it and let ${agent.name} read and steer it`} onClick={() => adopt(s, true)}>Hand to Bot</Button><Button size="sm" variant="primary" loading={busy === key(s)} disabled={!list!.engines[s.engine]} tip={list!.engines[s.engine] ? undefined : `${WHO[s.engine]} is not available`} onClick={() => adopt(s)}>Adopt</Button></>}
+                ? <Button size="sm" onClick={() => void codeApi.session(s.adopted!).then(onOpen).catch(notifyError)}>{t('Open')}</Button>
+                : <><Button size="sm" data-testid="import-hand" disabled={busy === key(s) || !list!.engines[s.engine]} tip={`Import it and let ${agent.name} read and steer it`} onClick={() => adopt(s, true)}>{t('Hand to Bot')}</Button><Button size="sm" variant="primary" loading={busy === key(s)} disabled={!list!.engines[s.engine]} tip={list!.engines[s.engine] ? undefined : `${WHO[s.engine]} is not available`} onClick={() => adopt(s)}>{t('Adopt')}</Button></>}
             </div>
             {open === key(s) && (
-              <div className="ss-view" data-testid="import-transcript" aria-label="Transcript preview">
+              <div className="ss-view" data-testid="import-transcript" aria-label={t('Transcript preview')}>
                 {view === 'loading' && <Skeleton lines={3} />}
-                {view === 'failed' && <p className="hint">Could not read that transcript.</p>}
+                {view === 'failed' && <p className="hint">{t('Could not read that transcript.')}</p>}
                 {view && typeof view === 'object' && (
                   <>
-                    {view.hidden > 0 && <p className="hint">{view.hidden} earlier messages not shown.</p>}
+                    {view.hidden > 0 && <p className="hint">{t('{hidden} earlier messages not shown.', { hidden: view.hidden })}</p>}
                     {view.messages.map((m, i) => (
-                      <div key={i} className="ss-msg" data-role={m.role}><span className="ss-role">{m.role === 'user' ? 'You' : WHO[s.engine]}</span><pre>{m.text}</pre></div>
+                      <div key={i} className="ss-msg" data-role={m.role}><span className="ss-role">{m.role === 'user' ? t('You') : WHO[s.engine]}</span><pre>{m.text}</pre></div>
                     ))}
                   </>
                 )}
@@ -158,10 +159,10 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
           </li>
         ))}
       </ul>
-      <h4 className="pane-title" id="import-all-h">All Claude sessions on this computer</h4>
-      <input className="input" type="search" placeholder="Search by title or folder" aria-label="Search all Claude sessions" value={q} onChange={(e) => setQ(e.target.value)} />
+      <h4 className="pane-title" id="import-all-h">{t('All Claude sessions on this computer')}</h4>
+      <input className="input" type="search" placeholder={t('Search by title or folder')} aria-label={t('Search all Claude sessions')} value={q} onChange={(e) => setQ(e.target.value)} />
       {!all && <Skeleton lines={3} />}
-      {all && !allShown.length && <p className="hint">{all.length ? 'No session matches.' : 'No Claude Code sessions found on this computer.'}</p>}
+      {all && !allShown.length && <p className="hint">{all.length ? t('No session matches.') : t('No Claude Code sessions found on this computer.')}</p>}
       <ul className="list compact" data-testid="import-all" aria-labelledby="import-all-h">
         {allShown.map((r) => (
           <li key={`${r.engine}:${r.id}`} className="item-col pane-tile ss-imp" data-any={r.id}>
@@ -170,7 +171,7 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
                 <span className="truncate item-title" title={r.title}>{r.title}</span>
                 <span className="hint truncate" title={r.cwd}>{[r.repo?.label ?? r.cwd, r.branch, `${r.messages} ${r.messages === 1 ? 'message' : 'messages'}`, formatRelative(r.updatedAt, now)].filter(Boolean).join(' · ')}</span>
               </span>
-              <Button size="sm" variant={r.adopted ? 'secondary' : 'primary'} data-testid="import-any" loading={busy === `a:${r.id}`} tip={r.adopted ? undefined : 'Continue it here as a copy; the original is never changed'} onClick={() => void resumeAny(r)}>{r.adopted ? 'Open' : 'Resume'}</Button>
+              <Button size="sm" variant={r.adopted ? 'secondary' : 'primary'} data-testid="import-any" loading={busy === `a:${r.id}`} tip={r.adopted ? undefined : 'Continue it here as a copy; the original is never changed'} onClick={() => void resumeAny(r)}>{r.adopted ? t('Open') : t('Resume')}</Button>
             </div>
           </li>
         ))}

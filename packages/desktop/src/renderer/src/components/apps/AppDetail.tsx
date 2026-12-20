@@ -14,6 +14,8 @@ import { ConnectButton } from './ConnectButton'
 import { LocalServer } from './LocalServer'
 import { appViews, viewsWhenNotReady } from './views'
 import { MOVED_APP_VIEWS } from './viewsLib'
+import { t } from '../../../../shared/i18n'
+import { t as tr } from '../../../../shared/i18n'
 
 /** One line under a Core section. The sandbox is not a plugin: it is part of Core, always available, and has no switch. */
 const SECTION_NOTES: Record<string, string> = {
@@ -22,10 +24,10 @@ const SECTION_NOTES: Record<string, string> = {
   Computers: 'Per-Bot access to a Bot\'s own computer and to this Mac. Both stay off until you turn them on for a Bot.',
 }
 
-const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', label: 'Allow' }, { value: 'ask', label: 'Ask' }, { value: 'block', label: 'Block' }]
+const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', get label() { return t('Allow') } }, { value: 'ask', get label() { return t('Ask') } }, { value: 'block', get label() { return t('Block') } }]
 
 export function Back({ onBack }: { onBack(): void }) {
-  return <Button type="button" onClick={onBack} variant="ghost" size="sm" className="back"><span className="chev chev-back"><Icon name="chevron" size={11} /></span> Apps</Button>
+  return <Button type="button" onClick={onBack} variant="ghost" size="sm" className="back"><span className="chev chev-back"><Icon name="chevron" size={11} /></span> {t('Apps')}</Button>
 }
 
 /** Memory export/import: JSON lines, the owner's way to move memories between engines. */
@@ -43,8 +45,8 @@ export function MemoryMove() {
   })
   return (
     <>
-      <Button type="button" onClick={exportAll} size="sm">Export</Button>
-      <Button type="button" onClick={() => pick.current?.click()} size="sm">Import…</Button>
+      <Button type="button" onClick={exportAll} size="sm">{t('Export')}</Button>
+      <Button type="button" onClick={() => pick.current?.click()} size="sm">{t('Import…')}</Button>
       <input ref={pick} type="file" accept=".jsonl,.txt" hidden onChange={(e) => {
         const f = e.target.files?.[0]
         e.target.value = ''
@@ -95,49 +97,49 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
           <div className="row gap wrap">{p.label && <span className={`badge ${p.tone}`}>{p.label}</span>}{badge && <span className="badge">{badge}</span>}{row.account && <span className="hint">{row.account.label}</span>}</div>
           <p className="hint desc">{row.description}</p>
           {row.engines?.map((e) => (
-            <div key={e.slot} className="row gap wrap"><span className="hint">Engine: {e.label}</span>
-              {devMode && <Button type="button" onClick={() => navigate('settings:advanced/engines')} variant="ghost" size="sm">Change in {SETTINGS_PAGE_LABELS['advanced/engines']}</Button>}
+            <div key={e.slot} className="row gap wrap"><span className="hint">{t('Engine: {label}', { label: e.label })}</span>
+              {devMode && <Button type="button" onClick={() => navigate('settings:advanced/engines')} variant="ghost" size="sm">{t('Change in {v0}', { v0: SETTINGS_PAGE_LABELS['advanced/engines'] })}</Button>}
             </div>
           ))}
         </div>
         <div className="page-actions">
           {row.connect && row.state === 'needs_connection' && <>{row.hint && <span className="hint">{row.hint}</span>}<ConnectButton row={row} onChanged={onChanged} autoStart={autoConnect} /></>}
           {row.kind === 'account' && (connected || !!row.account) && (confirming
-            ? <><Button disabled={busy} onClick={disconnect} variant="danger">{lbl ? `Confirm ${lbl.disconnect.toLowerCase()}` : 'Confirm disconnect'}</Button><Button onClick={() => setConfirming(false)}>Cancel</Button></>
-            : <Button disabled={busy} onClick={disconnect} variant="danger">{lbl?.disconnect ?? 'Disconnect'}</Button>)}
+            ? <><Button disabled={busy} onClick={disconnect} variant="danger">{lbl ? `Confirm ${lbl.disconnect.toLowerCase()}` : t('Confirm disconnect')}</Button><Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button></>
+            : <Button disabled={busy} onClick={disconnect} variant="danger">{lbl?.disconnect ?? t('Disconnect')}</Button>)}
           {row.kind === 'mcp' && !managed && (confirming
-            ? <><Button disabled={busy} onClick={disconnect} variant="danger">Confirm remove</Button><Button onClick={() => setConfirming(false)}>Cancel</Button></>
-            : <Button disabled={busy} onClick={disconnect} variant="danger">Remove</Button>)}
-          {row.kind === 'mcp' && managed && <Button disabled tip="Remove the package in Settings" variant="danger">Remove</Button>}
+            ? <><Button disabled={busy} onClick={disconnect} variant="danger">{t('Confirm remove')}</Button><Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button></>
+            : <Button disabled={busy} onClick={disconnect} variant="danger">{t('Remove')}</Button>)}
+          {row.kind === 'mcp' && managed && <Button disabled tip="Remove the package in Settings" variant="danger">{t('Remove')}</Button>}
         </div>
       </div>
       {managed && (
-        <p className="hint desc">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package in ${SETTINGS_PATHS.builtIn}.` : 'Installed as a plugin package.'}</p>
+        <p className="hint desc">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package in ${SETTINGS_PATHS.builtIn}.` : t('Installed as a plugin package.')}</p>
       )}
-      {!row.enabledGlobally && <p className="hint" role="status">Off for the whole app. Turn it on here before a Bot can use it.{' '}
-        {(row.app || row.kind !== 'builtin') && <Button type="button" disabled={busy} onClick={() => act(() => api.setPluginEnabled(row.id, true))} size="sm">Turn on</Button>}</p>}
+      {!row.enabledGlobally && <p className="hint" role="status">{t('Off for the whole app. Turn it on here before a Bot can use it.')}{' '}
+        {(row.app || row.kind !== 'builtin') && <Button type="button" disabled={busy} onClick={() => act(() => api.setPluginEnabled(row.id, true))} size="sm">{t('Turn on')}</Button>}</p>}
       {confirming && <p className="hint" role="status">{what}</p>}
-      {row.state === 'needs_connection' && row.account && <p className="hint">Google sign-in expired. Sign in again to keep using it.</p>}
+      {row.state === 'needs_connection' && row.account && <p className="hint">{t('Google sign-in expired. Sign in again to keep using it.')}</p>}
       <ErrorBanner error={row.state === 'error' ? row.error : err} onDismiss={() => setErr(null)} />
 
       {row.kind === 'mcp' && mcp && (
-        <Sec title="Server">
-          {mcp.stdio ? <LocalServer id={row.id} info={mcp.stdio} onChanged={onChanged} /> : <div className="card"><span className="mono pre-wrap">{mcp.url}</span>{mcp.lastConnectedAt && <span className="hint">Last connected {formatRelative(mcp.lastConnectedAt, Date.now())}</span>}</div>}
-          {mcp.skipped?.length ? <div className="card"><span className="hint">Some tools were skipped because their schema is invalid:</span>{mcp.skipped.map((n) => <div key={n} className="mono pre-wrap">{n}</div>)}</div> : null}
+        <Sec title={t('Server')}>
+          {mcp.stdio ? <LocalServer id={row.id} info={mcp.stdio} onChanged={onChanged} /> : <div className="card"><span className="mono pre-wrap">{mcp.url}</span>{mcp.lastConnectedAt && <span className="hint">{t('Last connected {v0}', { v0: formatRelative(mcp.lastConnectedAt, Date.now()) })}</span>}</div>}
+          {mcp.skipped?.length ? <div className="card"><span className="hint">{t('Some tools were skipped because their schema is invalid:')}</span>{mcp.skipped.map((n) => <div key={n} className="mono pre-wrap">{n}</div>)}</div> : null}
           {row.state === 'needs_review' && mcp.diff && (
-            <div className="card app-review" role="group" aria-label="Review changes">
-              <strong>This server's tools changed since you approved them</strong>
-              <p className="hint">Its tools are turned off until you accept the changes.</p>
+            <div className="card app-review" role="group" aria-label={t('Review changes')}>
+              <strong>{t('This server\'s tools changed since you approved them')}</strong>
+              <p className="hint">{t('Its tools are turned off until you accept the changes.')}</p>
               {mcp.diff.added.map((n) => <div key={`a${n}`} className="diff add">+ {n}</div>)}
               {mcp.diff.removed.map((n) => <div key={`r${n}`} className="diff del">- {n}</div>)}
-              {mcp.diff.changed.map((n) => <div key={`c${n}`} className="diff chg">~ {n} (description or inputs changed)</div>)}
-              <div className="row gap"><Button disabled={busy} onClick={() => act(() => api.connectApp(row.id, { step: 'accept' }))} variant="primary">Accept</Button><Button disabled={busy} onClick={disconnect} variant="danger">{confirming ? 'Confirm remove' : 'Remove'}</Button></div>
+              {mcp.diff.changed.map((n) => <div key={`c${n}`} className="diff chg">{t('~ {n} (description or inputs changed)', { n })}</div>)}
+              <div className="row gap"><Button disabled={busy} onClick={() => act(() => api.connectApp(row.id, { step: 'accept' }))} variant="primary">{t('Accept')}</Button><Button disabled={busy} onClick={disconnect} variant="danger">{confirming ? t('Confirm remove') : t('Remove')}</Button></div>
             </div>
           )}
         </Sec>
       )}
 
-      {moved && <p className="hint">Its settings are under {moved.label}. <Button type="button" onClick={() => navigate(`settings:${moved.page}`)} size="sm">Open {moved.label}</Button></p>}
+      {moved && <p className="hint">{t('Its settings are under {label}.', { label: moved.label })} <Button type="button" onClick={() => navigate(`settings:${moved.page}`)} size="sm">{t('Open {label}', { label: moved.label })}</Button></p>}
       {hasView && (() => { const V = appViews[row.id]!; return <V plugin={row} onChanged={onChanged} reconnect={reconnect} /> })()}
 
       {extra}
@@ -150,10 +152,10 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
               <ul className="list">
                 {row.includes!.filter((i) => i.section === section).map((i) => (
                   <li key={i.id} className="interactive stack">
-                    <div className="row gap"><button type="button" className="app-card grow row gap" onClick={() => onOpen?.(i.id)}><span className="grow stack"><strong>{i.name}</strong><span className="hint app-desc">{i.description}</span></span>{i.state !== 'ready' && <span className="badge warn">Needs setup</span>}{!i.optional && <span className="badge">Always on</span>}</button></div>
+                    <div className="row gap"><button type="button" className="app-card grow row gap" onClick={() => onOpen?.(i.id)}><span className="grow stack"><strong>{i.name}</strong><span className="hint app-desc">{i.description}</span></span>{i.state !== 'ready' && <span className="badge warn">{t('Needs setup')}</span>}{!i.optional && <span className="badge">{t('Always on')}</span>}</button></div>
                     {i.optional && (
                       <details className="core-switches">
-                        <summary className="hint">{i.usedBy?.length ? `On for ${i.usedBy.length} of ${bots.length} Bots` : 'Off for every Bot'}{i.defaultOn ? ' · on for new Bots' : ' · off for new Bots'}</summary>
+                        <summary className="hint">{i.usedBy?.length ? `On for ${i.usedBy.length} of ${bots.length} Bots` : t('Off for every Bot')}{i.defaultOn ? t(' · on for new Bots') : t(' · off for new Bots')}</summary>
                         <ul className="list">{bots.map((a) => (
                           <li key={a.id}><Avatar agent={a} size="sm" /><span className="grow truncate">{a.name}</span>
                             <Switch label={`${a.name} can use ${i.name}`} checked={!!i.usedBy?.includes(a.id)} disabled={busy || (i.enabledGlobally === false && !i.usedBy?.includes(a.id))} onChange={(v) => act(() => api.setAppAgent(i.id, a.id, v))} /></li>
@@ -168,12 +170,12 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
         </>
       ) : null}
 
-      <Sec title="What it can do" setting="apps.tools">
-        {row.tools.length === 0 ? <p className="hint">Nothing yet.</p> : (
+      <Sec title={t('What it can do')} setting="apps.tools">
+        {row.tools.length === 0 ? <p className="hint">{t('Nothing yet.')}</p> : (
           <ul className="list">
             {row.tools.map((t) => (
               <li key={t.name} className="app-tool">
-                <div className="grow stack"><span className="row gap"><span className="mono">{t.name}</span>{t.outbound && <span className="badge warn">sends outside</span>}{t.engine && <span className="badge">from {t.engine}</span>}</span>{t.description && <span className="hint app-desc">{t.description}</span>}</div>
+                <div className="grow stack"><span className="row gap"><span className="mono">{t.name}</span>{t.outbound && <span className="badge warn">{tr('sends outside')}</span>}{t.engine && <span className="badge">{tr('from {engine}', { engine: t.engine })}</span>}</span>{t.description && <span className="hint app-desc">{t.description}</span>}</div>
                 <Segmented label={`${t.name} policy`} value={t.policy} options={POLICIES} onChange={(v) => act(() => api.setToolPolicy(row.id, t.name, v))} />
               </li>
             ))}
