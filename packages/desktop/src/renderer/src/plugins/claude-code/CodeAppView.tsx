@@ -4,6 +4,7 @@ import { useDesktopPlugins } from '../../lib/useDesktopPlugins'
 import { ReposSettings } from './ReposSettings'
 import { useCode } from '../coding/hooks'
 import { NotifySettings } from './NotifySettings'
+import { RowLayoutSettings } from './RowLayoutSettings'
 import { WorktreeSettings } from './WorktreeSettings'
 import { PullsSettings } from '../pulls/PullsSettings'
 import { OutsideAgents } from './OutsideAgents'
@@ -31,6 +32,7 @@ export function CodeAppPage({ devMode, summary }: { devMode: boolean; summary: C
         <span className="grow">{codeAppStatus(devMode, summary)}</span>
       </section>
       <NotifySettings />
+      <RowLayoutSettings />
       <WorktreeSettings />
       <PullsSettings />
       <OutsideAgents />

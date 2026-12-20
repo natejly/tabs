@@ -17,9 +17,22 @@ export function getDraft(id: string): string { load(); return mem.get(scoped(id)
 export function setDraft(id: string, text: string): void {
   load()
   const k = scoped(id) // a chat id can exist on both servers: each keeps its own draft
-  if (text) mem.set(k, text); else mem.delete(k)
+  mem.delete(k) // a re-set moves to the end: the map's order is edit order, newest last
+  if (text) mem.set(k, text)
   try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(mem))) } catch { /* quota or no storage */ }
+  subs.forEach((f) => f())
 }
+
+const subs = new Set<() => void>()
+/** Runs `fn` after every draft change; returns the unsubscribe. */
+export const subscribeDrafts = (fn: () => void): (() => void) => { subs.add(fn); return () => { subs.delete(fn) } }
 
 /** Test hook: forget the in-memory copy so the next read goes back to storage. */
 export function resetDraftsCache(): void { mem.clear(); loaded = false }
+
+/** Every unsent draft whose id starts with `prefix`, newest edit first, for this server (the sidebar's "Unsent drafts"). The id has the prefix stripped. */
+export function listDrafts(prefix: string): { id: string; text: string }[] {
+  load()
+  const base = scoped(prefix)
+  return [...mem.entries()].filter(([k, v]) => k.startsWith(base) && v.trim()).map(([k, text]) => ({ id: k.slice(base.length), text })).reverse()
+}

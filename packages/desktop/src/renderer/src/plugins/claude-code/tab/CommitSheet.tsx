@@ -47,7 +47,7 @@ export function CommitSheet({ id, title, onClose, onDone }: { id: string; title:
     setBusy(true); setErr(''); setSecs(0)
     const out: string[] = []
     try {
-      if (commitNeeded) { setPhase('Committing'); out.push(await gitCommit(id, msg.trim(), picked)) }
+      if (commitNeeded) { setPhase('Committing'); out.push(await gitCommit(id, msg.trim(), picked, d!.list.map((f) => f.path))) }
       if (pr) { setPhase(`Pushing and opening the ${noun}`); out.push(await gitPr(id, '', title)) }
       else if (push) { setPhase('Pushing'); out.push(await gitPush(id)) }
       onDone(joinSteps(out), true)

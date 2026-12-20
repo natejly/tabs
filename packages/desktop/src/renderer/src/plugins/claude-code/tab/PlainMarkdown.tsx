@@ -15,6 +15,7 @@ const Anchor = ({ href, children }: { href?: string; children?: React.ReactNode 
   return href && PR_LINK.test(href) ? <PrLink href={href} sessionId={sid}>{children}</PrLink> : <span className="ct-link">{children}</span>
 }
 const plain = { a: Anchor, img: ({ alt }: { alt?: string }) => <span className="ct-link">{alt ? `[image: ${alt}]` : '[image]'}</span> }
-export function PlainMarkdown({ text }: { text: string }) {
+/** memo: a settled block keeps its text, so the 80 ms stream frames re-parse only the block that is growing. */
+export const PlainMarkdown = React.memo(function PlainMarkdown({ text }: { text: string }) {
   return <div className="md"><ReactMarkdown remarkPlugins={[remarkGfm]} components={plain as never} skipHtml urlTransform={(u) => (PR_LINK.test(u) ? u : '')}>{text}</ReactMarkdown></div>
-}
+})

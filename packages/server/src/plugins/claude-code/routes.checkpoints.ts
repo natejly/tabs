@@ -1,6 +1,6 @@
 import type { Context, Hono } from 'hono'
 import { denyNonOwner } from '../../auth.js'
-import { ownerOrPhone } from './ownerphone.js'
+import { ownerOrReviewPhone } from './ownerphone.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { applyMove, canCheckpoint, NO_CHECKPOINTS_PLAIN, diffTurn, noteFor, previewMove, redoOf, refs, setUndoNote, turnsOf, type Opts } from './checkpoint.js'
@@ -30,7 +30,7 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
   }
   const turnOf = (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new HttpError(400, 'Bad turn'); return n }
   app.get(`${B}/checkpoints`, async (c) => {
-    const no = ownerOrPhone(ctx, c); if (no) return no
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const known = sessions(ctx).get(c.req.param('id'))
     if (known && onOtherComputer(ctx, known)) return c.json({ turns: [], latest: null, redo: null, none: 'Turn checkpoints are not recorded for a session on another computer. The Diff and Commits views read its git there.' })
     // A read, not an error: the tab asks for every session. `none` says why the list is empty.
@@ -42,20 +42,20 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ turns: done.map((t) => ({ turn: t.turn, at: t.end!.at })), latest: done.length ? done[done.length - 1]!.turn : null, redo: r ? { at: r.at, turn: r.turn } : null })
   })
   app.get(`${B}/diff/turn/:n`, async (c) => {
-    const no = ownerOrPhone(ctx, c); if (no) return no
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = own(c.req.param('id'))
     const n = turnOf(c.req.param('n'))
     return c.json({ base: `Turn ${n}`, files: await read(() => diffTurn(s.cwd, s.id, n), 'The turn diff could not be read') })
   })
   app.get(`${B}/commits`, async (c) => {
-    const no = ownerOrPhone(ctx, c); if (no) return no
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const { s, g } = gitSession(c.req.param('id'))
     const base = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
     if (!base) throw new HttpError(409, 'This task has no recorded base to compare against.')
     return c.json({ commits: await read(() => commitsSince(g, base), 'The commits could not be read') })
   })
   app.get(`${B}/diff/commit/:sha`, async (c) => {
-    const no = ownerOrPhone(ctx, c); if (no) return no
+    const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const { g } = gitSession(c.req.param('id'))
     const sha = c.req.param('sha')
     if (!/^[0-9a-f]{7,64}$/.test(sha)) throw new HttpError(400, 'Bad commit')
