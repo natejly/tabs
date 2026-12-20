@@ -172,7 +172,7 @@ const schema = z
     guide: rel.optional(),
     skills: z.array(rel).max(LIMITS.skills, `at most ${LIMITS.skills} skills`).default([]),
     mcp: z
-      .array(z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'must be lowercase letters, digits and hyphens'), name: z.string().min(1).max(LIMITS.name), url: z.string().max(500), auth: z.enum(['none', 'bearer']), enabled_tools: z.array(z.string().max(64)).max(100).optional(), startup_timeout_sec: z.number().positive().max(120).optional(), tools: z.record(z.object({ output_token_limit: z.number().int().positive().max(100000).optional() }).strict()).optional() }).strict())
+      .array(z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'must be lowercase letters, digits and hyphens'), name: z.string().min(1).max(LIMITS.name), url: z.string().max(500), auth: z.enum(['none', 'bearer', 'header']), auth_header: z.string().regex(/^[A-Za-z0-9-]{1,64}$/, 'must be a header name').optional(), enabled_tools: z.array(z.string().max(64)).max(100).optional(), startup_timeout_sec: z.number().positive().max(120).optional(), tools: z.record(z.object({ output_token_limit: z.number().int().positive().max(100000).optional() }).strict()).optional() }).strict())
       .max(LIMITS.mcp, `at most ${LIMITS.mcp} MCP servers`)
       .default([]),
     hooks: hooksSchema.optional(),
@@ -182,6 +182,9 @@ const schema = z
 export type Manifest = z.infer<typeof schema>
 
 /** `https:` only, no credentials, and never an IP literal, `localhost` or `.local` (nothing is contacted at install time). */
+/** Headers a package server must not set: the ones the protocol or the connection itself owns. */
+const OWN_HEADERS = new Set(['host', 'content-length', 'content-type', 'accept', 'connection', 'transfer-encoding', 'upgrade', 'te', 'cookie', 'origin', 'mcp-session-id', 'mcp-protocol-version', 'last-event-id'])
+export const ownHeader = (n: string): boolean => OWN_HEADERS.has(n.toLowerCase())
 export function mcpUrlProblem(raw: string): string | null {
   let u: URL
   try { u = new URL(raw) } catch { return 'is not a valid URL' }
@@ -261,6 +264,8 @@ function finish(files: Files, json: unknown, label: string, problems: string[], 
   for (const s of manifest.mcp) {
     const bad = mcpUrlProblem(s.url)
     if (bad) problems.push(`MCP server ${s.id}: the URL ${bad}.`)
+    if ((s.auth === 'header') !== (s.auth_header !== undefined)) problems.push(`MCP server ${s.id}: auth "header" needs auth_header, and only it.`)
+    if (s.auth_header && ownHeader(s.auth_header)) problems.push(`MCP server ${s.id}: the header ${s.auth_header} cannot be set by a package.`)
     if (ids.has(s.id)) problems.push(`Two MCP servers are both named ${s.id}.`)
     ids.add(s.id)
   }

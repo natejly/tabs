@@ -3016,7 +3016,7 @@ export interface AppRow {
   /** Owning plugin (`pkg:<id>`) for package-declared MCP servers. */
   source?: string
   /** MCP server that still needs its first connection (and maybe a bearer token). */
-  connectFirst?: { auth: 'none' | 'bearer' }
+  connectFirst?: { auth: 'none' | 'bearer' | 'header'; /** `header`: the request header the value goes in. */ header?: string }
   /** Present on `GET /api/plugins/manage` rows of installed packages. */
   package?: PackageInfo
 }
@@ -3048,7 +3048,7 @@ export interface PackagePreview {
   skipped: { path: string; reason: string }[]
   guide?: string
   skills: { name: string; description: string; body: string; files: string[] }[]
-  mcp: { id: string; name: string; url: string; auth: 'none' | 'bearer' }[]
+  mcp: { id: string; name: string; url: string; auth: 'none' | 'bearer' | 'header'; authHeader?: string }[]
   hooks?: { event: string; server: string; tool: string }[]
   files: { path: string; size: number }[]
 }
