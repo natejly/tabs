@@ -1,5 +1,6 @@
 import { bodyLimit } from 'hono/body-limit'
-import { SETTINGS_PATHS, type VoiceInfo } from '@boathouse/protocol'
+import { INSTANT_COMMAND_KINDS, INSTANT_COMMAND_TARGETS, SETTINGS_PATHS, type VoiceInfo } from '@boathouse/protocol'
+import { denyNonOwner } from '../../auth.js'
 import type { PluginManifest } from '../types.js'
 import { SlotError } from '../../slots.js'
 import { TranscriptionError } from '../transcription/errors.js'
@@ -51,6 +52,18 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
           local, streaming: s.voiceStreaming, language: s.voiceLanguage,
         }
         return c.json(info)
+      })
+
+      // The desktop records an instant command it already ran (kind and a fixed target). This only records: it can act on nothing.
+      app.use('/api/voice/command-audit', bodyLimit({ maxSize: 1024, onError: (c) => c.json({ error: 'too_large', message: 'Too large.' }, 413) }))
+      app.post('/api/voice/command-audit', async (c) => {
+        const no = denyNonOwner(c); if (no) return no
+        const b = (await c.req.json().catch(() => ({}))) as { kind?: unknown; target?: unknown }
+        if (typeof b.kind !== 'string' || !(INSTANT_COMMAND_KINDS as readonly string[]).includes(b.kind)) return c.json({ error: 'bad_kind', message: 'Unknown command kind.' }, 400)
+        // Exact match per kind, checked after the kind itself, so nothing free-form reaches the audit row.
+        if (typeof b.target !== 'string' || !INSTANT_COMMAND_TARGETS[b.kind as keyof typeof INSTANT_COMMAND_TARGETS].includes(b.target)) return c.json({ error: 'bad_target', message: 'Bad target.' }, 400)
+        ctx.audit.log('instant_command', undefined, { kind: b.kind, target: b.target })
+        return c.json({ ok: true })
       })
 
       // `use`, not an inline middleware: the app rejects two routes with the same method and path.
