@@ -101,13 +101,31 @@ export function modelChoices(engine: string, caps: CodeCaps | null | undefined, 
   const list = caps?.models?.length ? caps.models.map((m) => ({ id: m.id, label: m.label || m.id, ...(m.efforts?.length ? { efforts: m.efforts } : {}) })) : fallback
   return engine === 'claude-code' && !list.some((m) => m.id === 'default') ? [{ id: 'default', label: 'Default' }, ...list] : list
 }
-/** The picker's list after the owner's choices: custom ids added, hidden ones dropped (never the session's own model or Default), favorites first. */
-export function arrangeModels<T extends { id: string; label: string }>(list: T[], p: { favorites?: string[]; hidden?: string[]; custom?: string[] }, current?: string): (T | { id: string; label: string })[] {
-  const all: { id: string; label: string }[] = [...list, ...(p.custom ?? []).filter((c, i, a) => a.indexOf(c) === i && !list.some((m) => m.id === c)).map((c) => ({ id: c, label: c }))]
-  const shown = all.filter((m) => !p.hidden?.includes(m.id) || m.id === current || m.id === 'default')
-  const fav = (m: { id: string }) => (p.favorites?.includes(m.id) ? 0 : 1)
-  return shown.map((m, i) => ({ m, i })).sort((a, b) => fav(a.m) - fav(b.m) || a.i - b.i).map((x) => x.m)
+/** A custom model line: `id` or `id | Display name`. */
+export function parseCustom(line: string): { id: string; label: string } {
+  const [id = '', ...rest] = line.split('|')
+  const name = rest.join('|').trim()
+  return { id: id.trim(), label: name || id.trim() }
 }
+/** The picker's list after the owner's choices: custom ids added (with their display names), hidden ones dropped (never the session's own model or Default), favorites first in the order the owner gave them. */
+export function arrangeModels<T extends { id: string; label: string }>(list: T[], p: { favorites?: string[]; hidden?: string[]; custom?: string[] }, current?: string): (T | { id: string; label: string })[] {
+  const seen = new Set(list.map((m) => m.id))
+  const extra = (p.custom ?? []).map(parseCustom).filter((c) => c.id && !seen.has(c.id) && seen.add(c.id))
+  const all: { id: string; label: string }[] = [...list, ...extra]
+  const shown = all.filter((m) => !p.hidden?.includes(m.id) || m.id === current || m.id === 'default')
+  const rank = (m: { id: string }) => { const i = p.favorites?.indexOf(m.id) ?? -1; return i < 0 ? Infinity : i }
+  return shown.map((m, i) => ({ m, i })).sort((a, b) => (rank(a.m) === rank(b.m) ? a.i - b.i : rank(a.m) < rank(b.m) ? -1 : 1)).map((x) => x.m)
+}
+/** `ids` with `id` moved one place `dir` (a no-op at either end). */
+export function moveId(ids: string[], id: string, dir: -1 | 1): string[] {
+  const i = ids.indexOf(id), j = i + dir
+  if (i < 0 || j < 0 || j >= ids.length) return ids
+  const out = [...ids]; [out[i], out[j]] = [out[j]!, out[i]!]
+  return out
+}
+/** The model id with Claude's 1M-token context variant switched on or off (`opus` <-> `opus[1m]`). */
+export const withContext = (id: string, million: boolean): string => { const base = id.replace(/\[1m\]$/i, ''); return million ? `${base}[1m]` : base }
+export const hasMillion = (id: string | undefined): boolean => /\[1m\]$/i.test(id ?? '')
 /** The efforts the current model lists, or every effort when it lists none. */
 export function effortChoices<T extends { value: string }>(all: T[], model: string | undefined, models: { id: string; efforts?: string[] }[]): T[] {
   const own = models.find((m) => m.id === (model || 'default'))?.efforts
