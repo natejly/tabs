@@ -21,6 +21,12 @@ export function SessionListSettings() {
       <SettingRow setting="coding.thread-groups" label="Thread groups (beta)" desc="Named, coloured groups that keep sessions with a shared goal together across projects and computers. Off by default.">
         <Switch checked={prefs.threadGroups} label="Thread groups" onChange={(v) => save(set('threadGroups', v))} />
       </SettingRow>
+      <SettingRow setting="coding.hide-tagged-threads" label="Hide tagged threads" desc="Off by default. On: sessions and old Bot threads carrying one of the tags below leave every list and search, along with their helper sessions and side chats. Set tags from a thread's menu (Tags…).">
+        <Switch checked={prefs.hideTaggedThreads} label="Hide tagged threads" onChange={(v) => save(set('hideTaggedThreads', v))} />
+      </SettingRow>
+      <SettingRow setting="coding.hidden-thread-tags" label="Tags to hide" desc="Comma separated, up to 16 tags of 64 characters; case is ignored. Used only while Hide tagged threads is on.">
+        <input aria-label="Tags to hide" className="grow" placeholder="wip, later" disabled={!prefs.hideTaggedThreads} defaultValue={prefs.hiddenThreadTags} key={prefs.hiddenThreadTags} onBlur={(e) => { const v = e.currentTarget.value; if (v !== prefs.hiddenThreadTags) save(set('hiddenThreadTags', v)) }} />
+      </SettingRow>
       {err && <Banner kind="error">{err}</Banner>}
     </section>
   )
