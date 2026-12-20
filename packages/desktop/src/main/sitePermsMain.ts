@@ -1,5 +1,5 @@
 // Electron half of the Browser tab's per-site permissions (policy: sitePerms.ts). Owner tabs prompt in the app and remember the answer; a Bot's camera, microphone and location wait on an approval card in that Bot's chat.
-import { ipcMain, session, systemPreferences, type Session, type WebContents } from 'electron'
+import { BrowserWindow, desktopCapturer, dialog, ipcMain, session, systemPreferences, type Session, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { botOfPartition, type SitePermKind } from '@boathouse/protocol'
@@ -113,4 +113,20 @@ export function registerSitePermsIpc(handle: IpcHandle): void {
   handle('web:sitePermissions:set', (origin, kind, value) => setSitePermissions(setSitePerm(getSitePermissions(), String(origin), String(kind), String(value))))
   handle('web:clearSiteData', async (origin) => { const u = new URL(String(origin)); if (u.protocol === 'http:' || u.protocol === 'https:') await session.fromPartition(WEB_PARTITION).clearStorageData({ origin: u.origin }) })
   handle('web:sitePermissions:forget', (origin) => setSitePermissions(forgetSite(getSitePermissions(), String(origin))))
+}
+
+/** `ses.setDisplayMediaRequestHandler`: getDisplayMedia (Meet, Zoom, Loom) on an owner tab asks which screen to share; a Bot's page, a page that is not showing, or a cancel gets nothing.
+ *  ponytail: screens only (the OS picker for windows needs a thumbnail grid), add a window list when asked. */
+export const displayMediaRequest = (bot: boolean) => (req: { frame: { top?: unknown } | null; videoRequested: boolean }, cb: (streams: { video?: Electron.DesktopCapturerSource }) => void): void => {
+  if (bot || !req.videoRequested) return cb({})
+  void (async () => {
+    try {
+      const screens = (await desktopCapturer.getSources({ types: ['screen'] })).slice(0, 4)
+      if (!screens.length) return cb({})
+      const w = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+      const o = { type: 'question' as const, buttons: [...screens.map((s) => s.name.slice(0, 40)), 'Cancel'], defaultId: screens.length, cancelId: screens.length, title: 'Share your screen', message: 'A page wants to share your screen', detail: 'Choose what to share.' }
+      const r = await (w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o))
+      cb(screens[r.response] ? { video: screens[r.response]! } : {})
+    } catch { cb({}) } // no screen-recording permission, or the dialog failed: refuse
+  })()
 }
