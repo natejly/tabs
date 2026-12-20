@@ -5,6 +5,7 @@ import { useAppOptional } from '../context'
 import { emit } from '../lib/bus'
 import { Banner, Button } from '../ui'
 import { NO_KEY_NOTE } from './onboarding/cards'
+import { t } from '../../../shared/i18n'
 
 const DISMISSED = 'boathouse.localFallbacksDismissed'
 const read = (): boolean => { try { return localStorage.getItem(DISMISSED) === '1' } catch { return false } }
@@ -49,7 +50,7 @@ export function LocalFallbackHint({ feature }: { feature: LocalFallback['feature
   return (
     <p className="hint row gap wrap" role="status">
       <span>{f.note}</span>
-      <Button type="button" onClick={openModels} size="sm">Open Models</Button>
+      <Button type="button" onClick={openModels} size="sm">{t('Open Models')}</Button>
     </p>
   )
 }
@@ -63,7 +64,7 @@ export function LocalFallbackBanner() {
   return (
     <Banner onDismiss={dismiss}>
       {NO_KEY_NOTE}{' '}
-      <Button type="button" onClick={openModels} size="sm">Open Models</Button>
+      <Button type="button" onClick={openModels} size="sm">{t('Open Models')}</Button>
     </Banner>
   )
 }
@@ -79,7 +80,7 @@ export function SearchModelStatus({ setting }: { setting?: string } = {}) {
   }, [])
   if (s?.download) {
     const pct = s.download.total ? Math.round((s.download.received / s.download.total) * 100) : null
-    return <p className="hint" role="status" data-setting={setting}>Downloading the search model once ({Math.round(s.download.received / 1e6)}{s.download.total ? ` of ${Math.round(s.download.total / 1e6)}` : ''} MB{pct !== null ? `, ${pct}%` : ''}). Search uses keywords until it finishes.</p>
+    return <p className="hint" role="status" data-setting={setting}>{t('Downloading the search model once ({v0}{v1} MB{v2}). Search uses keywords until it finishes.', { v0: Math.round(s.download.received / 1e6), v1: s.download.total ? ` of ${Math.round(s.download.total / 1e6)}` : '', v2: pct !== null ? `, ${pct}%` : '' })}</p>
   }
   return s?.engine === 'failed' && s.error ? <p className="hint" role="alert" data-setting={setting}>{errText(s.error)}</p> : null
 }

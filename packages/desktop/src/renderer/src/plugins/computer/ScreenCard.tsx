@@ -7,6 +7,7 @@ import { attachScreen, refreshScreen, retryScreen, type ScreenClaim } from '../.
 import { ErrorBanner } from '../../pages/common'
 import { askConfirm, Skeleton, Button, Tip } from '../../ui'
 import { useViewActive } from '../../components/KeepAlive'
+import { t } from '../../../../shared/i18n'
 
 /** The Bot's screen: live and view-only by default, with an explicit Take control / hand back. Remount (key) per Bot. */
 export function ScreenCard({ agent, tab }: { agent: Agent; /** In its own tab: the tab says what it is, and the button says Take over. */ tab?: boolean }) {
@@ -39,7 +40,7 @@ export function ScreenCard({ agent, tab }: { agent: Agent; /** In its own tab: t
     if (claim.current) { claim.current.viewOnly = viewOnly(r.state); refreshScreen(id) }
     clearTimeout(idleTimer.current)
     if (r.state.on) idleTimer.current = setTimeout(() => void apply('idle'), CONTROL_IDLE_MS)
-    if (r.effect === 'confirm-dialog') return apply(await askConfirm({ title: 'Take control?', body: "You'll control this Bot's screen. It will pause while you do.", confirmLabel: 'Take control' }) ? 'confirm' : 'cancel')
+    if (r.effect === 'confirm-dialog') return apply(await askConfirm({ title: t('Take control?'), body: "You'll control this Bot's screen. It will pause while you do.", confirmLabel: t('Take control') }) ? 'confirm' : 'cancel')
     if (r.effect === 'post-on') await api.setDisplayControl(id, true).catch((x) => { setErr(x); void apply('off') })
     if (r.effect === 'post-off') {
       const n = noteRef.current.trim()
@@ -129,26 +130,26 @@ export function ScreenCard({ agent, tab }: { agent: Agent; /** In its own tab: t
         <span className={`badge ${v.badge.tone}`}>{v.badge.text}</span>
       </div>
       <div className="row gap wrap">
-        <Tip label="Mouse and keyboard go to the Bot's screen. It will pause while you do."><button className={ctl.on ? 'btn sm' : 'btn sm primary'} disabled={!v.live} aria-pressed={ctl.on} onClick={() => void apply(ctl.on ? 'off' : 'ask')}>{ctl.on ? 'Hand back' : tab ? 'Take over' : 'Take control'}</button></Tip>
-        {ctl.on && <input className="input grow" aria-label="Note for the Bot" placeholder="Note for the Bot (optional)" maxLength={500} value={note} onChange={(e) => { noteRef.current = e.target.value; setNote(e.target.value) }} />}
+        <Tip label={t('Mouse and keyboard go to the Bot\'s screen. It will pause while you do.')}><button className={ctl.on ? 'btn sm' : 'btn sm primary'} disabled={!v.live} aria-pressed={ctl.on} onClick={() => void apply(ctl.on ? 'off' : 'ask')}>{ctl.on ? t('Hand back') : tab ? t('Take over') : t('Take control')}</button></Tip>
+        {ctl.on && <input className="input grow" aria-label={t('Note for the Bot')} placeholder={t('Note for the Bot (optional)')} maxLength={500} value={note} onChange={(e) => { noteRef.current = e.target.value; setNote(e.target.value) }} />}
         {!ctl.on && <span className="grow" />}
-        <Button aria-pressed={fit} onClick={() => setFit((x) => !x)} variant="ghost" size="sm">{fit ? 'Fit' : '100%'}</Button>
-        <Button aria-pressed={pop} onClick={() => setPop((x) => !x)} variant="ghost" size="sm">{pop ? 'Close' : 'Pop out'}</Button>
-        <Button aria-pressed={full} onClick={toggleFull} variant="ghost" size="sm">{full ? 'Exit full screen' : 'Full screen'}</Button>
+        <Button aria-pressed={fit} onClick={() => setFit((x) => !x)} variant="ghost" size="sm">{fit ? t('Fit') : '100%'}</Button>
+        <Button aria-pressed={pop} onClick={() => setPop((x) => !x)} variant="ghost" size="sm">{pop ? t('Close') : t('Pop out')}</Button>
+        <Button aria-pressed={full} onClick={toggleFull} variant="ghost" size="sm">{full ? t('Exit full screen') : t('Full screen')}</Button>
       </div>
       {bar.text && <div className={`screen-control-bar ${bar.tone}`} role="status">{bar.text}</div>}
       <div ref={frame} className={`screen-frame${ctl.on ? ' control' : ''}${v.live ? '' : ' idle'}`}>
         {!d && <Skeleton lines={2} />}
-        <div ref={slot} className="screen-slot" aria-label="Bot's screen" />
+        <div ref={slot} className="screen-slot" aria-label={t('Bot\'s screen')} />
         {snap && <img className="screen-snap" alt="" src={snap} />}
         {!v.live && d && (
           <div className="screen-placeholder">
             {waking !== null ? <span>{`Waking… ${waking}s`}</span> : v.canWake ? <Button onClick={() => void (conn === 'failed' ? retryScreen(id) : wake())}>{v.placeholder}</Button> : <span>{v.placeholder}</span>}
-            {d.display === 'unavailable' && d.state !== 'unavailable' && <Button onClick={() => copy('pnpm box:build')} size="sm">Copy build command</Button>}
+            {d.display === 'unavailable' && d.state !== 'unavailable' && <Button onClick={() => copy('pnpm box:build')} size="sm">{t('Copy build command')}</Button>}
           </div>
         )}
-        {full && <Button type="button" aria-label="Exit full screen" onClick={toggleFull} size="sm" className="screen-exit">Exit full screen</Button>}
-        {working && <span className="screen-chip working">Bot is working</span>}
+        {full && <Button type="button" aria-label={t('Exit full screen')} onClick={toggleFull} size="sm" className="screen-exit">{t('Exit full screen')}</Button>}
+        {working && <span className="screen-chip working">{t('Bot is working')}</span>}
       </div>
       {err !== null && err !== undefined && <span className="hint">{errText(err)}</span>}
     </section>
@@ -174,10 +175,10 @@ export function ScreenThumb({ agentId }: { agentId: string }) {
     return attachScreen(agentId, { el, size: 'thumb', viewOnly: true, fit: true, onStatus: () => {}, onSnap: setSnap, onControlLost: () => {} })
   }, [agentId, ready])
   return (
-    <button type="button" className="screen-thumb" aria-label="Open the Bot's screen" onClick={() => requestPane('Computer')}>
+    <button type="button" className="screen-thumb" aria-label={t('Open the Bot\'s screen')} onClick={() => requestPane('Computer')}>
       <div ref={slot} className="screen-slot" />
       {snap && <img alt="" src={snap} />}
-      {!ready && !snap && <span>Screen</span>}
+      {!ready && !snap && <span>{t('Screen')}</span>}
     </button>
   )
 }

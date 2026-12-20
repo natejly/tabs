@@ -7,6 +7,7 @@ import { humanCron, suggestionPrefill } from '../../lib/routines'
 import { Banner, Button } from '../../ui'
 import { Markdown } from '../Markdown'
 import { AddRoutineDialog } from '../AddRoutine'
+import { t } from '../../../../shared/i18n'
 
 type Suggestion = Extract<EntryBody, { kind: 'suggestion' }>
 const STATUS = { accepted: 'Accepted', dismissed: 'Dismissed' } as const
@@ -35,7 +36,7 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
       {s.reason && <div className="approval-sub">{s.reason}</div>}
       {text && (
         <>
-          <Button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} variant="ghost" size="sm">{open ? 'Hide full text' : 'Show full text'}</Button>
+          <Button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} variant="ghost" size="sm">{open ? t('Hide full text') : t('Show full text')}</Button>
           {open && (s.payload.kind === 'skill' ? <div className="suggestion-text"><Markdown text={text} /></div> : <pre className="approval-detail">{text}</pre>)}
         </>
       )}
@@ -43,9 +44,9 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {s.status === 'open' && (
         <div className="approval-actions">
-          <Button disabled={busy} onClick={() => act(() => api.acceptSuggestion(s.suggestionId))} variant="primary" size="sm">Accept</Button>
-          {s.payload.kind === 'routine' && <Button disabled={busy} onClick={() => setMaking(true)} size="sm">Make it a routine</Button>}
-          <Button disabled={busy} onClick={() => act(() => api.dismissSuggestion(s.suggestionId))} size="sm">Dismiss</Button>
+          <Button disabled={busy} onClick={() => act(() => api.acceptSuggestion(s.suggestionId))} variant="primary" size="sm">{t('Accept')}</Button>
+          {s.payload.kind === 'routine' && <Button disabled={busy} onClick={() => setMaking(true)} size="sm">{t('Make it a routine')}</Button>}
+          <Button disabled={busy} onClick={() => act(() => api.dismissSuggestion(s.suggestionId))} size="sm">{t('Dismiss')}</Button>
         </div>
       )}
       {making && s.payload.kind === 'routine' && (
@@ -53,10 +54,10 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
         <AddRoutineDialog agentId={bot?.id} initial={suggestionPrefill(s.payload)} onClose={() => setMaking(false)} onSaved={() => void api.dismissSuggestion(s.suggestionId).catch(() => {})} />
       )}
       {s.status === 'accepted' && s.payload.kind === 'integration' && s.note === 'needs connection' && (
-        <div><Button onClick={() => navigate(`connect:${(s.payload as { pluginId: string }).pluginId}`)} variant="primary" size="sm">Connect</Button></div>
+        <div><Button onClick={() => navigate(`connect:${(s.payload as { pluginId: string }).pluginId}`)} variant="primary" size="sm">{t('Connect')}</Button></div>
       )}
       {s.status === 'accepted' && (s.payload.kind === 'skill' || (s.payload.kind === 'integration' && s.note !== 'needs connection')) && (
-        <div><Button onClick={() => navigate('apps')} variant="ghost" size="sm">Open in Apps</Button></div>
+        <div><Button onClick={() => navigate('apps')} variant="ghost" size="sm">{t('Open in Apps')}</Button></div>
       )}
     </div>
   )

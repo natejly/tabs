@@ -1,4 +1,5 @@
 import { emit } from '../lib/bus'
+import { t } from '../../../shared/i18n'
 
 /** One model from a fixed list of usable models. A stored id outside the list stays selected as "(not connected)" so a saved setting never changes silently. */
 export interface ModelPickerOption {
@@ -39,5 +40,5 @@ export function ModelPicker({ id, label, value, options, groups, onChange, nameO
     </select>
   )
   if (!empty) return select
-  return <span className="row gap">{select}<button type="button" className="link-btn" onClick={() => emit('navigate', 'settings:models')}>Connect a model provider</button></span>
+  return <span className="row gap">{select}<button type="button" className="link-btn" onClick={() => emit('navigate', 'settings:models')}>{t('Connect a model provider')}</button></span>
 }

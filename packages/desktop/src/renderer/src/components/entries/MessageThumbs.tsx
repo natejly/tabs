@@ -2,6 +2,7 @@ import type { ImageInput } from '@boathouse/protocol'
 import { useState } from 'react'
 import { emit } from '../../lib/bus'
 import { ImageViewer } from '../ImageViewer'
+import { t } from '../../../../shared/i18n'
 
 const ext = (mt: string) => mt.split('/')[1]?.replace('jpeg', 'jpg').replace(/\+.*/, '') || 'png'
 
@@ -14,7 +15,7 @@ export function MessageThumbs({ agentId, images }: { agentId: string; images: Im
     <div className="thumbs">
       {images.map((im, i) => (
         <button key={i} type="button" className="thumb-btn" aria-label={`Open picture ${i + 1} of ${images.length}`} onClick={() => setAt(i)}>
-          <img className="thumb" alt="Attached" src={src(im)} />
+          <img className="thumb" alt={t('Attached')} src={src(im)} />
         </button>
       ))}
       {cur && <ImageViewer src={src(cur)} name={`image-${at! + 1}.${ext(cur.mediaType)}`} count={images.length} index={at!} onIndex={setAt} onClose={() => setAt(null)}

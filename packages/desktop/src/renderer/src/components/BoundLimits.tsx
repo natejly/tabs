@@ -2,6 +2,7 @@ import type { UsageLimitAccount } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { PlanBars } from './PlanBars'
+import { t } from '../../../shared/i18n'
 import './planbars.css'
 
 /** A coding session's Details: the windows an outside quota source (Usage > Limits) reports for the engine account this session runs under. Nothing when no source is bound to it. */
@@ -15,7 +16,7 @@ export function BoundLimits({ engine, profileId }: { engine: string; profileId?:
   if (!mine.length) return null
   return (
     <section className="dp-sec" aria-labelledby="dp-h-quota" data-testid="dp-bound-limits">
-      <div className="dp-head"><h3 id="dp-h-quota">Plan limits</h3></div>
+      <div className="dp-head"><h3 id="dp-h-quota">{t('Plan limits')}</h3></div>
       <div className="dp-usage">{mine.map((a) => <PlanBars key={`${a.source?.id}:${a.source?.accountId ?? a.account}`} title={a.account ?? a.source?.label} windows={a.windows} detailed />)}</div>
     </section>
   )

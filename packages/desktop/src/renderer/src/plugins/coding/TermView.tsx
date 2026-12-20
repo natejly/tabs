@@ -7,6 +7,7 @@ import { termClipboardKey, termPassesToApp, termPromptKey } from './termKeys'
 import { findLinks, type TermHit } from './termLinks'
 import { findInRows, pickMatch } from './termFind'
 import { BROWSER_OSC, browserOscUrl } from '@boathouse/protocol/browsershim'
+import { t } from '../../../../shared/i18n'
 
 export interface TermPage { text: string; next: number; reset: boolean; source?: 'pty' | 'log' }
 
@@ -248,9 +249,9 @@ export function TermView({ load, open, onData, onResize, surface, fontSize, scre
     })()
     return () => { dead = true; clearInterval(timer); clearTimeout(debounce); cancelAnimationFrame(raf); ro?.disconnect(); mo?.disconnect(); if (ws) { ws.onmessage = null; ws.onclose = null; ws.close() } term?.dispose(); termRef.current = undefined; fitRef.current = undefined; readyRef.current?.(null) }
   }, [])
-  const div = <div ref={host} className={`code-term${surface ? ' surface' : ''}`} data-testid="code-term" role="log" aria-label="Session terminal" onMouseUp={onQuote ? () => setPicked(termRef.current?.hasSelection() ? termRef.current.getSelection() : '') : undefined} onMouseDown={onQuote ? () => setPicked('') : undefined} />
+  const div = <div ref={host} className={`code-term${surface ? ' surface' : ''}`} data-testid="code-term" role="log" aria-label={t('Session terminal')} onMouseUp={onQuote ? () => setPicked(termRef.current?.hasSelection() ? termRef.current.getSelection() : '') : undefined} onMouseDown={onQuote ? () => setPicked('') : undefined} />
   if (!onQuote) return div
-  return <>{div}{picked.trim() && <Button size="sm" variant="secondary" className="tv-quote" icon="chat" onClick={() => { onQuote(picked); setPicked(''); termRef.current?.focus() }}>Add to chat</Button>}</>
+  return <>{div}{picked.trim() && <Button size="sm" variant="secondary" className="tv-quote" icon="chat" onClick={() => { onQuote(picked); setPicked(''); termRef.current?.focus() }}>{t('Add to chat')}</Button>}</>
 }
 
 /** The links on the logical line (a wrapped line is one) that cross buffer row `y` (1-based). Offsets map to rows by the terminal's width: a wide character shifts them, which only moves the underline. */

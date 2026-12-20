@@ -25,6 +25,7 @@ import { viewApi, type FileEntry, type Listing, type Preview } from './viewApi'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
 import './view.css'
 import { codeWrapDefault } from '../../../lib/codeWrap'
+import { t } from '../../../../../shared/i18n'
 
 /** A viewer preference kept across files and restarts. */
 const usePref = (key: string, init: boolean): [boolean, (v: boolean) => void] => {
@@ -115,7 +116,7 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   const [crumbMenu, setCrumbMenu] = useState<{ x: number; y: number; items: MenuEntry[]; label: string } | null>(null)
   const sibMenu = (parent: string, ev: React.MouseEvent) => { // the crumb's dropdown: the entries beside it, to jump to one
     const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
-    void onList?.(parent).then((es) => setCrumbMenu({ x: r.left, y: r.bottom, label: parent || 'Worktree', items: es.length ? es.map((e) => ({ label: e.name, icon: e.kind === 'dir' ? 'folder' as const : 'file' as const, disabled: e.blocked, onSelect: () => onGo?.(e) })) : [{ label: 'Empty', disabled: true, onSelect: () => {} }] })).catch(() => {})
+    void onList?.(parent).then((es) => setCrumbMenu({ x: r.left, y: r.bottom, label: parent || 'Worktree', items: es.length ? es.map((e) => ({ label: e.name, icon: e.kind === 'dir' ? 'folder' as const : 'file' as const, disabled: e.blocked, onSelect: () => onGo?.(e) })) : [{ label: t('Empty'), disabled: true, onSelect: () => {} }] })).catch(() => {})
   }
   const [p, setP] = useState<Preview | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -202,41 +203,41 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   return (
     <div className="fv-preview" data-testid="files-preview" ref={box} onScrollCapture={(e) => { if (e.target instanceof HTMLElement && e.target.scrollHeight > e.target.clientHeight) rememberScroll(session.id, path, e.target.scrollTop) }}>
       <div className="fv-head">
-        {onBack && <Button size="sm" variant="ghost" className="fv-back" onClick={onBack}>Files</Button>}
-        <span className="fv-path truncate" title={path} aria-label="Path">{path.split('/').map((seg, i, a) => { const parent = a.slice(0, i).join('/'); return (
+        {onBack && <Button size="sm" variant="ghost" className="fv-back" onClick={onBack}>{t('Files')}</Button>}
+        <span className="fv-path truncate" title={path} aria-label={t('Path')}>{path.split('/').map((seg, i, a) => { const parent = a.slice(0, i).join('/'); return (
           <span key={i} className="fv-crumbs">
             {i === a.length - 1 || !onCrumb ? <span>{seg}</span> : <button type="button" className="fv-crumb" onClick={() => onCrumb(a.slice(0, i + 1).join('/'))}>{seg}</button>}
             {onList ? <button type="button" className="fv-crumb fv-sib" aria-label={`Entries beside ${seg}`} aria-haspopup="menu" onClick={(ev) => sibMenu(parent, ev)}>{i === a.length - 1 ? '' : '/'}<Icon name="chevron" size={10} /></button> : i < a.length - 1 && '/'}
-          </span>) })}{dirty && <span className="fv-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes"> ●</span>}</span>
+          </span>) })}{dirty && <span className="fv-dirty" role="img" aria-label={t('Unsaved changes')} title={t('Unsaved changes')}> ●</span>}</span>
         {p && <span className="hint tnum">{kb(p.size)}</span>}
-        {saved && <span className="hint" role="status" data-testid="files-saved">Saved</span>}
-        {p && !p.binary && !media && !p.truncated && <Button size="sm" variant="ghost" data-testid="files-copy" onClick={() => void navigator.clipboard.writeText(draft ?? p.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? 'Copied' : 'Copy'}</Button>}
-        {name.toLowerCase().endsWith('.svg') && draft === null && <Button size="sm" variant="ghost" aria-pressed={svgSrc} data-testid="files-svg-src" onClick={() => setSvgSrc(!svgSrc)}>{svgSrc ? 'Image' : 'Source'}</Button>}
-        {p && !p.binary && !media && !nbFile && draft === null && !(rendered && (mdFile || mmdFile)) && <Button size="sm" variant="ghost" aria-pressed={wrap} data-testid="files-wrap" onClick={() => setWrap(!wrap)}>Wrap</Button>}
-        {(mdFile || mmdFile) && draft === null && p && !p.binary && <Button size="sm" variant="ghost" aria-pressed={rendered} data-testid="files-render" onClick={() => setRendered(!rendered)}>{rendered ? 'Source' : 'Preview'}</Button>}
-        {p?.version && !gone && !media && !(rendered && (mdFile || mmdFile)) && draft === null && <Button size="sm" variant="ghost" icon="edit" data-testid="files-edit" onClick={() => { setSaveErr(null); setDraft(normalizeLf(p.text)) }}>Edit</Button>}
+        {saved && <span className="hint" role="status" data-testid="files-saved">{t('Saved')}</span>}
+        {p && !p.binary && !media && !p.truncated && <Button size="sm" variant="ghost" data-testid="files-copy" onClick={() => void navigator.clipboard.writeText(draft ?? p.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? t('Copied') : t('Copy')}</Button>}
+        {name.toLowerCase().endsWith('.svg') && draft === null && <Button size="sm" variant="ghost" aria-pressed={svgSrc} data-testid="files-svg-src" onClick={() => setSvgSrc(!svgSrc)}>{svgSrc ? t('Image') : t('Source')}</Button>}
+        {p && !p.binary && !media && !nbFile && draft === null && !(rendered && (mdFile || mmdFile)) && <Button size="sm" variant="ghost" aria-pressed={wrap} data-testid="files-wrap" onClick={() => setWrap(!wrap)}>{t('Wrap')}</Button>}
+        {(mdFile || mmdFile) && draft === null && p && !p.binary && <Button size="sm" variant="ghost" aria-pressed={rendered} data-testid="files-render" onClick={() => setRendered(!rendered)}>{rendered ? t('Source') : t('Preview')}</Button>}
+        {p?.version && !gone && !media && !(rendered && (mdFile || mmdFile)) && draft === null && <Button size="sm" variant="ghost" icon="edit" data-testid="files-edit" onClick={() => { setSaveErr(null); setDraft(normalizeLf(p.text)) }}>{t('Edit')}</Button>}
         {draft !== null && <>
-          <Button size="sm" variant="ghost" data-testid="files-cancel" disabled={saving} onClick={() => { if (!dirty) { setDraft(null); setSaveErr(null); return } void askConfirm({ title: 'Discard your changes?', body: `${name} has unsaved edits.`, confirmLabel: 'Discard', danger: true }).then((ok) => { if (ok) { setDraft(null); setSaveErr(null) } }) }}>Cancel</Button>
-          <Checkbox checked={autosave} onChange={setAutosave} label="Autosave" />
-          <Button size="sm" variant="primary" data-testid="files-save" disabled={saving || (!autosave && !dirty)} aria-busy={saving || undefined} onClick={() => { if (!dirty) setDraft(null); else void save() }}>{autosave ? 'Done' : 'Save'}</Button>
+          <Button size="sm" variant="ghost" data-testid="files-cancel" disabled={saving} onClick={() => { if (!dirty) { setDraft(null); setSaveErr(null); return } void askConfirm({ title: t('Discard your changes?'), body: `${name} has unsaved edits.`, confirmLabel: t('Discard'), danger: true }).then((ok) => { if (ok) { setDraft(null); setSaveErr(null) } }) }}>{t('Cancel')}</Button>
+          <Checkbox checked={autosave} onChange={setAutosave} label={t('Autosave')} />
+          <Button size="sm" variant="primary" data-testid="files-save" disabled={saving || (!autosave && !dirty)} aria-busy={saving || undefined} onClick={() => { if (!dirty) setDraft(null); else void save() }}>{autosave ? t('Done') : t('Save')}</Button>
         </>}
-        {asPage && draft === null && <Button size="sm" variant="ghost" icon="globe" data-testid="files-as-page" onClick={() => { openItem(newFileTab(session.agentId, { kind: 'path', path: `${session.cwd.replace(/\/$/, '')}/${path}`, sessionId: session.id })); select(session.agentId) }}>Open as page</Button>}
+        {asPage && draft === null && <Button size="sm" variant="ghost" icon="globe" data-testid="files-as-page" onClick={() => { openItem(newFileTab(session.agentId, { kind: 'path', path: `${session.cwd.replace(/\/$/, '')}/${path}`, sessionId: session.id })); select(session.agentId) }}>{t('Open as page')}</Button>}
         {editor && draft === null && <OpenInEditor file={`${session.cwd.replace(/\/$/, '')}/${path}`} />}
       </div>
       {crumbMenu && <ContextMenu x={crumbMenu.x} y={crumbMenu.y} items={crumbMenu.items} onClose={() => setCrumbMenu(null)} label={crumbMenu.label} />}
-      {gone && <div className="fv-note" data-testid="files-gone"><Banner kind="error">This file was renamed or deleted. It is shown as it was.</Banner></div>}
-      {p?.encoding && <p className="hint fv-note" data-testid="files-encoding">Not UTF-8: decoded as {p.encoding.toUpperCase()}. Read only.</p>}
-      {saveErr && <div className="fv-note" data-testid="files-save-err"><Banner kind="error">{saveErr.text}</Banner>{saveErr.stale && <Button size="sm" variant="ghost" data-testid="files-reload" onClick={() => { load() }}>Load the file as it is now (drops your edit)</Button>}</div>}
-      {draft !== null && working && !saveErr && <p className="hint fv-note" data-testid="files-working-hint">The session is working. If it changes this file first, your save is refused and nothing is overwritten.</p>}
+      {gone && <div className="fv-note" data-testid="files-gone"><Banner kind="error">{t('This file was renamed or deleted. It is shown as it was.')}</Banner></div>}
+      {p?.encoding && <p className="hint fv-note" data-testid="files-encoding">{t('Not UTF-8: decoded as {v0}. Read only.', { v0: p.encoding.toUpperCase() })}</p>}
+      {saveErr && <div className="fv-note" data-testid="files-save-err"><Banner kind="error">{saveErr.text}</Banner>{saveErr.stale && <Button size="sm" variant="ghost" data-testid="files-reload" onClick={() => { load() }}>{t('Load the file as it is now (drops your edit)')}</Button>}</div>}
+      {draft !== null && working && !saveErr && <p className="hint fv-note" data-testid="files-working-hint">{t('The session is working. If it changes this file first, your save is refused and nothing is overwritten.')}</p>}
       {err ? <div className="fv-note"><Banner kind="error">{err}</Banner></div>
         : !p ? <div className="fv-note"><Skeleton lines={4} /></div>
         : media ? <MediaPreview sessionId={session.id} path={path} stamp={`${p.size}:${p.mtimeMs ?? 0}`} cwd={filesHere ? session.cwd.replace(/\/$/, '') : undefined} onSave={saveAs} />
-        : p.binary ? <p className="hint fv-note" data-testid="files-binary">No preview for this file. Binary, {kb(p.size)}. <Button size="sm" variant="ghost" onClick={saveAs}>Save</Button></p>
+        : p.binary ? <p className="hint fv-note" data-testid="files-binary">{t('No preview for this file. Binary, {size}.', { size: kb(p.size) })} <Button size="sm" variant="ghost" onClick={saveAs}>{t('Save')}</Button></p>
         : draft !== null ? <textarea ref={ta} className="fv-edit" data-testid="files-editor" aria-label={`Edit ${name}`} spellCheck={false} autoCapitalize="off" autoCorrect="off" value={draft} readOnly={saving} data-wrap={wrap || undefined} onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save() } }} />
         : <>
           {p.truncated ? <LargeText sessionId={session.id} path={path} size={p.size} lang={langOf(name) || shebangLang(p.text)} onSave={saveAs} remote={!filesHere} />
-            : p.text === '' ? <p className="hint fv-note">Empty file.</p>
+            : p.text === '' ? <p className="hint fv-note">{t('Empty file.')}</p>
             : nbFile ? <NotebookPreview text={p.text} />
             : rendered && mdFile ? <MarkdownPreview text={p.text} onToggle={p.version ? toggleBox : undefined} sessionId={session.id} path={path} />
             : rendered && mmdFile ? <MermaidFile text={p.text} source={<Code name={name} text={p.text} />} />
@@ -259,7 +260,7 @@ export default function FilesView({ session, setDirty }: TabCtx) {
   const filesHere = useFilesHere(session.machineId)
   const dirty = useRef(false)
   const onDirty = useCallback((d: boolean) => { dirty.current = d; setDirty?.(d) }, [setDirty])
-  const leave = useCallback(async () => !dirty.current || askConfirm({ title: 'Discard your changes?', body: 'This file has unsaved edits.', confirmLabel: 'Discard', danger: true }), [])
+  const leave = useCallback(async () => !dirty.current || askConfirm({ title: t('Discard your changes?'), body: 'This file has unsaved edits.', confirmLabel: t('Discard'), danger: true }), [])
   const [ignored, setIgnored] = useState(false)
   const [nodes, setNodes] = useState<Record<string, Node>>({})
   const [open, setOpen] = useState<Set<string>>(() => new Set(readOpen(cwd)))
@@ -335,29 +336,29 @@ export default function FilesView({ session, setDirty }: TabCtx) {
     if (ev.altKey && filesHere && typeof window.desktop?.startFileDrag === 'function') { ev.preventDefault(); void window.desktop.startFileDrag(abs(path)).catch(() => {}); return }
     ev.dataTransfer.setData('application/x-tabs-file', path); ev.dataTransfer.setData('text/plain', `@${path}`); ev.dataTransfer.effectAllowed = 'copy'
   }
-  const download = (e: FileEntry) => void viewApi.download(id, e.path).then((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = e.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) }).catch((x) => void askConfirm({ title: 'Could not download', body: errText(x), confirmLabel: 'OK' }))
+  const download = (e: FileEntry) => void viewApi.download(id, e.path).then((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = e.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) }).catch((x) => void askConfirm({ title: t('Could not download'), body: errText(x), confirmLabel: t('OK') }))
   const here = filesHere && typeof window.desktop?.openInEditor === 'function'
   const listDir = async (dir: string): Promise<FileEntry[]> => { const n = nodes[dir]; return n && typeof n === 'object' && 'entries' in n ? n.entries : (await viewApi.files(id, dir, ignored)).entries }
   const goTo = (e: FileEntry) => { if (e.kind !== 'dir') return void pick(e.path); setHidden(false); setSel(null); setOpen((o) => new Set(o).add(e.path)); if (!nodes[e.path]) void load(e.path) }
   const copy = (t: string) => void navigator.clipboard?.writeText(t).catch(() => {})
   const menuItems = (e: FileEntry): MenuEntry[] => [
-    ...(e.kind === 'dir' ? [] : [{ label: 'Open', icon: 'file' as const, onSelect: () => void pick(e.path) }, { label: 'Open in new tab', icon: 'file' as const, onSelect: () => openFileTab(session, e.path, false) }]),
-    ...(e.kind !== 'dir' && isMarkdownName(e.name) ? [{ label: 'Open preview', icon: 'eye' as const, onSelect: () => { setRendered(true); setPv((n) => n + 1); void pick(e.path) } }] : []),
-    { label: 'Add to chat', icon: 'chat', onSelect: () => emit('code-insert', { sessionId: id, text: `@${e.path}` }) },
+    ...(e.kind === 'dir' ? [] : [{ label: t('Open'), icon: 'file' as const, onSelect: () => void pick(e.path) }, { label: t('Open in new tab'), icon: 'file' as const, onSelect: () => openFileTab(session, e.path, false) }]),
+    ...(e.kind !== 'dir' && isMarkdownName(e.name) ? [{ label: t('Open preview'), icon: 'eye' as const, onSelect: () => { setRendered(true); setPv((n) => n + 1); void pick(e.path) } }] : []),
+    { label: t('Add to chat'), icon: 'chat', onSelect: () => emit('code-insert', { sessionId: id, text: `@${e.path}` }) },
     'sep',
-    { label: 'Copy path', icon: 'copy', onSelect: () => copy(e.path) },
-    { label: 'Copy mention', icon: 'copy', onSelect: () => copy(`@${e.path}`) },
-    { label: 'Copy absolute path', icon: 'copy', onSelect: () => copy(abs(e.path)) },
-    ...(filesHere && typeof window.desktop?.revealPath === 'function' ? [{ label: 'Reveal in Finder', icon: 'folder' as const, onSelect: () => void window.desktop.revealPath(abs(e.path)).catch(() => {}) }] : []),
-    ...(here && e.kind !== 'dir' ? [{ label: 'Open in editor', icon: 'code' as const, onSelect: () => void window.desktop.openInEditor(abs(e.path)).catch(() => {}) }, { label: 'Open (default app)', icon: 'file' as const, onSelect: () => void window.desktop.openInEditor(abs(e.path), 'default').catch(() => {}) }] : []),
-    ...(here ? [{ label: 'Open with', icon: 'code' as const, sub: EDITORS.map((x) => ({ label: x.label, onSelect: () => void window.desktop.openInEditor(abs(e.path), x.id).catch(() => {}) })) }] : []),
-    ...(e.kind !== 'dir' ? ['sep' as const, { label: 'Download', icon: 'arrowIn' as const, onSelect: () => download(e) }] : []),
+    { label: t('Copy path'), icon: 'copy', onSelect: () => copy(e.path) },
+    { label: t('Copy mention'), icon: 'copy', onSelect: () => copy(`@${e.path}`) },
+    { label: t('Copy absolute path'), icon: 'copy', onSelect: () => copy(abs(e.path)) },
+    ...(filesHere && typeof window.desktop?.revealPath === 'function' ? [{ label: t('Reveal in Finder'), icon: 'folder' as const, onSelect: () => void window.desktop.revealPath(abs(e.path)).catch(() => {}) }] : []),
+    ...(here && e.kind !== 'dir' ? [{ label: t('Open in editor'), icon: 'code' as const, onSelect: () => void window.desktop.openInEditor(abs(e.path)).catch(() => {}) }, { label: t('Open (default app)'), icon: 'file' as const, onSelect: () => void window.desktop.openInEditor(abs(e.path), 'default').catch(() => {}) }] : []),
+    ...(here ? [{ label: t('Open with'), icon: 'code' as const, sub: EDITORS.map((x) => ({ label: x.label, onSelect: () => void window.desktop.openInEditor(abs(e.path), x.id).catch(() => {}) })) }] : []),
+    ...(e.kind !== 'dir' ? ['sep' as const, { label: t('Download'), icon: 'arrowIn' as const, onSelect: () => download(e) }] : []),
   ]
   const rows = (dir: string, depth: number): ReactNode => {
     const n = nodes[dir]
-    if (!n || n === 'loading') return depth === 0 ? <Skeleton lines={5} /> : <li className="fv-sub hint" style={{ paddingLeft: 12 + depth * 14 }}>Loading…</li>
+    if (!n || n === 'loading') return depth === 0 ? <Skeleton lines={5} /> : <li className="fv-sub hint" style={{ paddingLeft: 12 + depth * 14 }}>{t('Loading…')}</li>
     if ('err' in n) return <li className="fv-sub"><Banner kind="error">{n.err}</Banner></li>
-    if (n.entries.length === 0) return depth === 0 ? <EmptyState title="This folder is empty" /> : <li className="fv-sub hint" style={{ paddingLeft: 12 + depth * 14 }}>Empty</li>
+    if (n.entries.length === 0) return depth === 0 ? <EmptyState title={t('This folder is empty')} /> : <li className="fv-sub hint" style={{ paddingLeft: 12 + depth * 14 }}>{t('Empty')}</li>
     return <>
       {n.entries.map((e) => {
         const { tail, label } = e.kind === 'dir' ? flattenChain(e, nodes, open) : { tail: e.path, label: e.name }
@@ -370,13 +371,13 @@ export default function FilesView({ session, setDirty }: TabCtx) {
             <span className="fv-chev" aria-hidden="true">{e.kind === 'dir' && <Icon name="chevron" size={12} />}</span>
             <Icon name={fileIcon(e)} size={14} />
             <span className="truncate">{label}</span>
-            {e.blocked && <span className="hint">hidden</span>}
+            {e.blocked && <span className="hint">{t('hidden')}</span>}
           </Button>
           {e.kind === 'dir' && open.has(e.path) && <ul className="fv-list">{rows(tail, depth + 1)}</ul>}
         </li>
         )
       })}
-      {n.truncated && <li className="fv-sub hint">More entries than shown.</li>}
+      {n.truncated && <li className="fv-sub hint">{t('More entries than shown.')}</li>}
     </>
   }
   return (
@@ -384,28 +385,28 @@ export default function FilesView({ session, setDirty }: TabCtx) {
       onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && !(e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); setHidden(false); setTimeout(() => { search.current?.focus(); search.current?.select() }, 0) } }}>
       <div className="fv-tree" style={{ ['--fv-w' as string]: `${w}px` }}>
         <div className="fv-bar">
-          <strong className="truncate">Files</strong>
+          <strong className="truncate">{t('Files')}</strong>
           <span className="grow" />
-          <Checkbox checked={ignored} onChange={setIgnored} label="Show ignored" />
-          <Tip label="Expand all folders (up to 150)"><Button size="sm" variant="ghost" icon="expand" aria-label="Expand all" disabled={busy} onClick={() => void expandAll()} /></Tip>
-          <Tip label="Collapse all folders"><Button size="sm" variant="ghost" icon="collapse" aria-label="Collapse all" onClick={collapseAll} /></Tip>
-          <Tip label="Hide the file tree"><Button size="sm" variant="ghost" icon="panel" aria-label="Hide file tree" onClick={() => setHidden(true)} /></Tip>
-          <Tip label="Read the folder again"><Button size="sm" variant="ghost" icon="redo" aria-label="Refresh files" onClick={reloadAll} /></Tip>
+          <Checkbox checked={ignored} onChange={setIgnored} label={t('Show ignored')} />
+          <Tip label={t('Expand all folders (up to 150)')}><Button size="sm" variant="ghost" icon="expand" aria-label={t('Expand all')} disabled={busy} onClick={() => void expandAll()} /></Tip>
+          <Tip label={t('Collapse all folders')}><Button size="sm" variant="ghost" icon="collapse" aria-label={t('Collapse all')} onClick={collapseAll} /></Tip>
+          <Tip label={t('Hide the file tree')}><Button size="sm" variant="ghost" icon="panel" aria-label={t('Hide file tree')} onClick={() => setHidden(true)} /></Tip>
+          <Tip label={t('Read the folder again')}><Button size="sm" variant="ghost" icon="redo" aria-label={t('Refresh files')} onClick={reloadAll} /></Tip>
         </div>
-        <div className="fv-search"><input ref={search} className="ui-field ui-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search files" aria-label="Search files" spellCheck={false} onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') } }} /></div>
+        <div className="fv-search"><input ref={search} className="ui-field ui-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search files')} aria-label={t('Search files')} spellCheck={false} onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') } }} /></div>
         {hits ? (
-          <ul className="fv-list fv-root" aria-label="Matching files">
-            {hits.length === 0 ? <li className="fv-sub hint">No files match.</li> : hits.slice(0, 200).map((f) => (
+          <ul className="fv-list fv-root" aria-label={t('Matching files')}>
+            {hits.length === 0 ? <li className="fv-sub hint">{t('No files match.')}</li> : hits.slice(0, 200).map((f) => (
               <li key={f}><Button size="sm" variant="ghost" className="fv-row" data-kind="file" data-selected={sel === f || undefined} draggable onDragStart={(ev) => dragRow(ev, f)} onClick={() => void pick(f)}><Icon name={fileIcon({ name: f, kind: 'file' })} size={14} /><span className="truncate" title={f}>{f}</span></Button></li>
             ))}
-            {hits.length > 200 && <li className="fv-sub hint">More matches available. Refine your search.</li>}
+            {hits.length > 200 && <li className="fv-sub hint">{t('More matches available. Refine your search.')}</li>}
           </ul>
-        ) : <ul className="fv-list fv-root" aria-label="Worktree files">{rows('', 0)}</ul>}
-        <div className="fv-grip" role="separator" aria-orientation="vertical" aria-label="Resize the file tree" aria-valuemin={160} aria-valuemax={560} aria-valuenow={w} tabIndex={0} onPointerDown={startResize}
+        ) : <ul className="fv-list fv-root" aria-label={t('Worktree files')}>{rows('', 0)}</ul>}
+        <div className="fv-grip" role="separator" aria-orientation="vertical" aria-label={t('Resize the file tree')} aria-valuemin={160} aria-valuemax={560} aria-valuenow={w} tabIndex={0} onPointerDown={startResize}
           onKeyDown={(e) => { if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(-16) } else if (e.key === 'ArrowRight') { e.preventDefault(); nudge(16) } }} />
       </div>
-      {hidden && <Tip label="Show the file tree (Cmd+F searches it)"><Button size="sm" variant="ghost" icon="panel" className="fv-show" aria-label="Show file tree" onClick={() => setHidden(false)} /></Tip>}
-      {sel ? <PreviewPane key={`${sel}:${pv}`} session={session} onList={listDir} onGo={goTo} path={sel} line={line} onDirty={onDirty} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} onCrumb={(dir) => void leave().then((ok) => { if (ok) { setSel(null); setOpen((o) => new Set(o).add(dir)); if (!nodes[dir]) void load(dir) } })} /> : <div className="fv-preview fv-empty"><EmptyState title="Pick a file" desc="Open a file, then Edit to change it. Saved into the session's folder." /></div>}
+      {hidden && <Tip label={t('Show the file tree (Cmd+F searches it)')}><Button size="sm" variant="ghost" icon="panel" className="fv-show" aria-label={t('Show file tree')} onClick={() => setHidden(false)} /></Tip>}
+      {sel ? <PreviewPane key={`${sel}:${pv}`} session={session} onList={listDir} onGo={goTo} path={sel} line={line} onDirty={onDirty} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} onCrumb={(dir) => void leave().then((ok) => { if (ok) { setSel(null); setOpen((o) => new Set(o).add(dir)); if (!nodes[dir]) void load(dir) } })} /> : <div className="fv-preview fv-empty"><EmptyState title={t('Pick a file')} desc={t('Open a file, then Edit to change it. Saved into the session\'s folder.')} /></div>}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.e)} onClose={() => setMenu(null)} label={menu.e.name} />}
     </div>
   )

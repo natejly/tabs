@@ -5,6 +5,7 @@ import { Icon } from '../../../components/icons'
 import { Button, Spinner } from '../../../ui'
 import { tabApi } from './api'
 import { lbAttrs } from './ToolThumbs'
+import { t } from '../../../../../shared/i18n'
 
 const MB = 1024 * 1024
 /** What a browser file is, from its type and name, only to refuse early. The server decides from the bytes. */
@@ -54,12 +55,12 @@ export function useAttach(s: Pick<CodeSession, 'id' | 'engine' | 'live'>, io?: A
 export function AttachStrip({ items, onRemove }: { items: Pending[]; onRemove(key: string): void }) {
   if (!items.length) return null
   return (
-    <ul className="ct-att" aria-label="Attached files" data-testid="ct-attach-strip">
+    <ul className="ct-att" aria-label={t('Attached files')} data-testid="ct-attach-strip">
       {items.map((p) => (
         <li key={p.key} className="ct-att-chip" data-kind={p.ref?.kind} data-testid="ct-attach">
           {p.preview ? <img src={p.preview} alt="" className="ct-att-img" /> : <span className="ct-att-ico"><Icon name="file" size={14} /></span>}
           <span className="ct-att-name truncate" title={p.name}>{p.name}</span>
-          {p.busy ? <Spinner label="Uploading" /> : <Button size="sm" variant="ghost" icon="x" className="ct-att-x" aria-label={`Remove ${p.name}`} onClick={() => onRemove(p.key)} />}
+          {p.busy ? <Spinner label={t('Uploading')} /> : <Button size="sm" variant="ghost" icon="x" className="ct-att-x" aria-label={`Remove ${p.name}`} onClick={() => onRemove(p.key)} />}
         </li>
       ))}
     </ul>
@@ -73,7 +74,7 @@ export function Picker({ rows, active, onPick, label, testid }: { rows: Row[]; a
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' }) }, [active])
   return (
     <ul ref={ref} className="ct-pick" role="listbox" aria-label={label} data-testid={testid}>
-      {rows.length === 0 && <li className="ct-pick-none">Nothing matches</li>}
+      {rows.length === 0 && <li className="ct-pick-none">{t('Nothing matches')}</li>}
       {rows.map((r, i) => (
         <Fragment key={r.key}>
         {r.group && <li role="presentation" className="ct-pick-group">{r.group}</li>}
@@ -98,10 +99,10 @@ export function GoalLine({ goal, busy, onClear }: { goal: CodeGoal; busy: boolea
   const note = goal.status === 'pending' ? 'Setting…' : goal.native ? (goal.iterations ? `checked ${goal.iterations}×` : '') : 'sent with every message'
   return (
     <div className="ct-row ct-goal" data-testid="ct-goal" data-native={goal.native} data-status={goal.status ?? 'active'} title={goal.text}>
-      <span className="ct-goal-k">Goal</span>
+      <span className="ct-goal-k">{t('Goal')}</span>
       <span className="ct-goal-text truncate">{goal.text}</span>
       {note && <span className="ct-goal-note">{note}</span>}
-      <Button size="sm" variant="ghost" icon="x" aria-label="Clear the goal" disabled={busy} onClick={onClear} />
+      <Button size="sm" variant="ghost" icon="x" aria-label={t('Clear the goal')} disabled={busy} onClick={onClear} />
     </div>
   )
 }
