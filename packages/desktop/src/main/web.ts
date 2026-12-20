@@ -17,7 +17,7 @@ import { remoteServer, serverToken, serverUrl } from './server'
 import { shareRefusal } from './remote'
 import { registrableDomain, type ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
-import { installWebMenu } from './webMenu'
+import { devKey, installWebMenu } from './webMenu'
 import { isReserved, trackDownload } from './downloads'
 import { installLeavePrompt } from './pageDialogs'
 import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
@@ -309,4 +309,10 @@ export async function webPageIcon(guestId: number): Promise<string | null> {
     }
   } catch { /* the page went away */ }
   return null
+}
+
+/** Developer > View Source / JavaScript Console from the app menu, for one owner tab. */
+export function webDev(guestId: number, k: 'console' | 'source'): void {
+  const wc = ownerGuest(guestId)
+  if (wc) devKey(wc, k)
 }
