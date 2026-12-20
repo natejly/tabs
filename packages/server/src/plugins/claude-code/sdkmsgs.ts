@@ -30,6 +30,8 @@ export function taskOf(ctx: Ctx, s: Rec, x: Loose): boolean {
   let t = list.find((y) => y.id === id)
   const desc = (str(x.description) || str(x.summary) || str(x.prompt) || str(x.task_type) || 'Background task').replace(/\s+/g, ' ').slice(0, 200)
   if (!t) { t = { id, description: desc, status: 'running', ...(str(x.task_type) ? { kind: str(x.task_type) } : {}), at: clock.now() }; list.push(t); if (list.length > 30) list.splice(0, list.length - 30) }
+  if (str(x.workflow_name) && !t.workflow) t.workflow = str(x.workflow_name).slice(0, 80)
+  if (str(x.parent_task_id) && !t.parentId) t.parentId = str(x.parent_task_id)
   if (str(x.tool_use_id) && !t.toolUseId) t.toolUseId = str(x.tool_use_id)
   if (x.subtype === 'task_notification') {
     t.status = str(x.status) || 'completed'

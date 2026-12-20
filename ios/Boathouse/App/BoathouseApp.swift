@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct BoathouseApp: App {
+    @UIApplicationDelegateAdaptor(ShortcutDelegate.self) private var shortcutDelegate
     @State private var state = AppState()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Appearance.themeKey) private var themeRaw = ThemeSync.fallback
@@ -28,8 +29,11 @@ struct BoathouseApp: App {
                 .tint(Theme.accent)
                 .preferredColorScheme(Appearance.scheme(themeRaw))
                 .onOpenURL { state.handle($0) }
+                // Universal links (https .../open?agent=): unverified, needs the Associated Domains capability on a paid team.
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { if let u = $0.webpageURL { state.handle(u) } }
                 .task {
                     state.launch()
+                    ShortcutRouter.handler = { state.handle($0) }
                     #if DEBUG
                     let args = ProcessInfo.processInfo.arguments
                     if args.contains("-uiPreviewHomeSample") { state.seedHomeSample() }
@@ -64,7 +68,7 @@ struct BoathouseApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:
-                        if state.phase == .ready { state.foreground() }
+                        if state.phase == .ready { state.foreground(); Task { await state.drainShares() } }
                         if state.locked { Task { if await Lock.authenticate() { state.locked = false } } }
                     case .background:
                         state.background()
