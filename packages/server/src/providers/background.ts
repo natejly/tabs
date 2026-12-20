@@ -21,10 +21,10 @@ export function unattendedAgent(ctx: Ctx, agent: Agent, source: string): Agent {
 
 const cost = (id: string): number => { const p = priceOf(id); return p ? p.in + p.out : Infinity }
 
-/** API-key models only (never plan or local), the cheapest suitable one first. */
+/** Connected models that can run unattended (the Claude plan cannot; Cursor and Grok chats are never a background pick), the cheapest suitable one first. */
 export async function backgroundChoices(ctx: Ctx): Promise<BackgroundModelInfo> {
   const list = await allProviders(ctx)
-  const rows = list.filter((p) => p.connected || p.custom).flatMap((p) => p.models.filter((m) => m.pays === 'key').map((m) => ({ id: m.id, label: `${p.name}: ${m.label}`, provider: p.id })))
+  const rows = list.filter((p) => p.connected || p.custom).flatMap((p) => p.models.filter((m) => !/^(cursor|grok):/.test(m.id) && ctx.claude?.runsUnattended?.(m.id, 'routine') !== false).map((m) => ({ id: m.id, label: `${p.name}: ${m.label}`, provider: p.id })))
   const seen = new Set<string>()
   const options = rows.filter((r) => !seen.has(r.id) && !!seen.add(r.id))
   // The low tier of each provider is what Automatic picks for it; of those, the cheapest. Unpriced models sort last.
