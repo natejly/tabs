@@ -3,7 +3,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, test } from 'node:test'
 import { goodFolder } from './fixtures/pkg/zip.js'
-import { acceptChanges, manifestFor, netGuard, servers } from './plugins/mcp/servers.js'
+import { acceptChanges, manifestFor, netGuard, peek, servers } from './plugins/mcp/servers.js'
 import { install, stage } from './plugins/packages/store.js'
 import { fromFolder } from './plugins/packages/validate.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -60,5 +60,13 @@ test('a redirect from a package server is not followed (first connect and accept
   hits.length = 0
   servers(s.ctx).put({ ...servers(s.ctx).get(s.id)!, hash: 'h0', pending: { hash: 'h1', tools: [] } })
   await assert.rejects(acceptChanges(s.ctx, s.id))
+  assert.ok(hits.length > 0 && hits.every((h) => h.startsWith('outer')), hits.join(','))
+})
+
+test('strict also holds when auth is a fetch function (the OAuth path)', async () => {
+  const inner = await listen((req, res) => { hits.push(`inner ${req.method}`); res.writeHead(200).end() })
+  const outer = await listen((req, res) => { hits.push(`outer ${req.method}`); res.writeHead(307, { location: inner.url }).end() })
+  cleanups.push(inner.close, outer.close)
+  await assert.rejects(peek(outer.url, ((u: string | URL, i?: RequestInit) => fetch(u, i)) as never, undefined, true))
   assert.ok(hits.length > 0 && hits.every((h) => h.startsWith('outer')), hits.join(','))
 })
