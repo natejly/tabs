@@ -40,7 +40,7 @@ export function RoutineDetail({ routine: r, onClose, onRun, onToggle, onEdit, on
         <dl className="routine-facts">
           <dt>Schedule</dt><dd>{sched}</dd>
           <dt>Next run</dt><dd>{nextText(r, now)}</dd>
-          {r.code && <><dt>Runs in</dt><dd>{[r.code.engine, r.code.model, { new: 'a new session each run', continue: 'one session', fresh: 'one session, fresh each run' }[r.code.destination], r.code.send === 'steer' ? 'steers a running turn' : 'queues behind a running turn'].filter(Boolean).join(' · ')}</dd></>}
+          {r.code && <><dt>Runs in</dt><dd>{[r.code.engine, r.code.model, { new: 'a new session each run', continue: 'one session', fresh: 'one session, fresh each run' }[r.code.destination], r.code.destination === 'new' ? (r.code.settle ? 'quiet runs are discarded' : '') : r.code.send === 'steer' ? 'steers a running turn, or starts one' : 'queues behind a running turn'].filter(Boolean).join(' · ')}</dd></>}
           {r.gate && <><dt>Gate script</dt><dd><code>{r.gate}</code></dd></>}
           <dt>{r.reminder ? 'Reminder' : 'Prompt'}</dt><dd>{plainRoutineText(body)}</dd>
         </dl>

@@ -7,6 +7,7 @@ import { Field, Switch, Tip, Button, Select, Spinner } from '../../ui'
 import { useRunningRoutines } from './runNow'
 import { Icon } from '../../components/icons'
 import { useApp } from '../../context'
+import { CodeTargetFields, codeBlocker, codeFormOf, codeOf, type CodeForm } from './CodeTarget'
 
 /** One routine as its own card: title + toggle, schedule, next/last, a 2-line prompt preview, a footer of actions. Shared by every routines list. */
 export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEditDone, onOpen, onRun, onDelete, onToggle, onError, onContextMenu, onMore, children }: {
@@ -36,6 +37,7 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
   const once = r.trigger.kind === 'once' ? r.trigger.at : null
   const isHook = r.trigger.kind === 'webhook'
   const cronShape = r.trigger.kind === 'cron' ? parseCron(r.trigger.cron) : null // null: not a shape the picker makes, so the schedule is left alone
+  const [codeForm, setCodeForm] = useState<CodeForm>(() => codeFormOf(r))
   const [hookSched, setHookSched] = useState(false) // a webhook routine can be switched to a schedule
   const sched = cronShape ?? (isHook && hookSched ? { freq: 'daily' as Frequency, time: '09:00', dow: '1' } : null)
   const [at, setAt] = useState(once ? localInput(once) : '')
@@ -43,11 +45,13 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
   const [freq, setFreq] = useState<Frequency>(sched?.freq ?? 'daily')
   const [time, setTime] = useState(sched?.time ?? '09:00')
   const [dow, setDow] = useState(sched?.dow ?? '1')
-  useEffect(() => { if (editing) { setName(r.name); setText(r.reminder ?? r.prompt); setFreq(cronShape?.freq ?? 'daily'); setTime(cronShape?.time ?? '09:00'); setDow(cronShape?.dow ?? '1'); setAt(once ? localInput(once) : ''); setHookSched(false); nameRef.current?.focus() } }, [editing]) // eslint-disable-line react-hooks/exhaustive-deps -- the form takes focus when it opens (from the detail dialog too)
+  useEffect(() => { if (editing) { setName(r.name); setText(r.reminder ?? r.prompt); setFreq(cronShape?.freq ?? 'daily'); setTime(cronShape?.time ?? '09:00'); setDow(cronShape?.dow ?? '1'); setAt(once ? localInput(once) : ''); setHookSched(false); setCodeForm(codeFormOf(r)); nameRef.current?.focus() } }, [editing]) // eslint-disable-line react-hooks/exhaustive-deps -- the form takes focus when it opens (from the detail dialog too)
   const atMs = at ? new Date(at).getTime() : NaN
   const pastTime = once !== null && !(atMs > Date.now()) && atMs !== once // an unchanged time that already passed is left alone
   const body = r.reminder ?? r.prompt
   const next = r.state === 'active' && !r.needs && r.nextRunAt ? nextText(r, now) : r.state === 'active' ? 'On event' : nextText(r, now)
+  const codeChanged = JSON.stringify(codeOf(codeForm, r.code)) !== JSON.stringify(r.code ?? null)
+  const codeWhy = codeBlocker(codeForm)
   const save = () => {
     const base = r.reminder ?? r.prompt
     const cron = sched ? buildCron(freq, time, dow) : undefined
@@ -56,6 +60,8 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
       ...(name.trim() !== r.name ? { name: name.trim() } : {}),
       ...(text.trim() !== base ? (r.reminder ? { reminder: text.trim() } : { prompt: text.trim() }) : {}),
       ...(cronChanged ? { cron } : {}),
+      ...(codeChanged ? { code: codeOf(codeForm, r.code) } : {}),
+      ...(codeForm.gate.trim() !== (r.gate ?? '') ? { gate: codeForm.gate.trim() || null } : {}),
       ...(once !== null && Number.isFinite(atMs) && atMs !== once ? { at: atMs } : {}),
     }).then(onEditDone).catch(onError)
   }
@@ -102,8 +108,10 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
               <Field label={freq === 'hourly' ? 'Minute past the hour' : 'Time'}>{(id) => <input id={id} className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} />}</Field>
             </div>
           )}
+          {!r.reminder && <CodeTargetFields value={codeForm} onChange={setCodeForm} bot />}
+          {codeWhy && <p className="hint error-text" role="alert">{codeWhy}</p>}
           <div className="row gap">
-            <Button type="submit" disabled={!name.trim() || !text.trim() || pastTime} variant="primary" size="sm">Save</Button>
+            <Button type="submit" disabled={!name.trim() || !text.trim() || pastTime || !!codeWhy} variant="primary" size="sm">Save</Button>
             {(!name.trim() || !text.trim()) && <span className="hint">{!name.trim() ? 'Add a name to save.' : `Add ${r.reminder ? 'a message' : 'instructions'} to save.`}</span>}
             <Button type="button" onClick={onEditDone} size="sm">Cancel</Button>
           </div>

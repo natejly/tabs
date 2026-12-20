@@ -106,11 +106,13 @@ export class Scheduler {
     return r
   }
 
-  update(id: string, patch: Partial<Pick<Routine, 'name' | 'prompt' | 'reminder' | 'reminderUntrusted' | 'cron' | 'timezone' | 'paused' | 'until' | 'code' | 'gate'>> & { trigger?: RoutineTrigger; pausedBy?: 'halt' }, by?: Actor): Routine {
+  update(id: string, patch: Partial<Pick<Routine, 'name' | 'prompt' | 'reminder' | 'reminderUntrusted' | 'cron' | 'timezone' | 'paused' | 'until'>> & { /** null clears. */ code?: Routine['code'] | null; gate?: string | null; trigger?: RoutineTrigger; pausedBy?: 'halt' }, by?: Actor): Routine {
     const r = this.get(id)
     if (!r) throw new HttpError(404, 'No such routine')
-    const { paused, trigger, cron, pausedBy, ...rest } = patch
+    const { paused, trigger, cron, pausedBy, code, gate, ...rest } = patch
     const next: Stored = { ...r, ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) }
+    if (code !== undefined) code === null ? delete next.code : (next.code = code)
+    if (gate !== undefined) gate === null ? delete next.gate : (next.gate = gate)
     if (rest.prompt !== undefined) next.promptBy = by ? 'owner' : 'bot' // whoever wrote the prompt last; a schedule, name or pause change leaves it
     const t: RoutineTrigger | undefined = trigger ?? (cron !== undefined && r.trigger.kind === 'cron' ? { kind: 'cron', cron } : undefined)
     if (t) {
