@@ -1,7 +1,7 @@
 import type { CodeMachine } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chooseMachine, envOptions, machineName, platformLabel, reposOn, nativePicker } from '../renderer/src/lib/codeMachines'
+import { chooseMachine, envOptions, machineName, platformLabel, reposOn, nativePicker, forPicker } from '../renderer/src/lib/codeMachines'
 
 const m = (o: Partial<CodeMachine> & { id: string }): CodeMachine => ({ label: o.id, platform: 'linux', online: true, server: false, canRun: true, ...o })
 const ms = [m({ id: 'home', label: 'sliger-ubuntu', server: true }), m({ id: 'mac', label: 'Nate MacBook Pro', platform: 'darwin', online: false, canRun: false, reason: 'Offline' }), m({ id: 'old', label: 'Old', online: true, canRun: false, reason: 'Update its Tabs app to run coding sessions' })]
@@ -44,4 +44,9 @@ test('machine name never falls back to a hardcoded Mac', () => {
   assert.equal(machineName(ms, 'mac'), 'Nate MacBook Pro')
   assert.equal(machineName(ms, 'mac', 'Named'), 'Named')
   assert.equal(machineName([], undefined), undefined)
+})
+
+test('pickers hide archived projects and list pinned ones first', () => {
+  const r = [{ id: 'a' }, { id: 'b', pinned: true }, { id: 'c', archived: true }, { id: 'd', pinned: true, archived: true }]
+  assert.deepEqual(forPicker(r).map((x) => x.id), ['b', 'a'])
 })
