@@ -160,6 +160,7 @@ export const CODE_ENGINE_ATTACH: Record<CodeEngineId, { images: boolean | 'agent
   'cursor-cli': { images: false, pdf: false, goal: 'pinned', compact: false }, // the prompt is one argv string: text only
   grok: { images: false, pdf: false, goal: 'pinned', compact: false }, // the prompt is one argv string: text only
   acp: { images: 'agent', pdf: false, goal: 'pinned', compact: false },
+  cursor: { images: true, pdf: false, goal: 'pinned', compact: false }, // the SDK takes `images` on a send; a PDF has no slot
 }
 /** Can the engine's worker commit and push itself? Mirrors the server (engines.ts shipsItself): Codex's sandbox has .git read-only and no network, so Boathouse does its git; Cursor's and Grok's CLIs have no approval hook, so Boathouse does its git too. */
 export const engineShipsItself = (engine: CodeEngineId | undefined): boolean => engine !== 'codex' && engine !== 'cursor-cli' && engine !== 'grok'
