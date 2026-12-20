@@ -56,6 +56,12 @@ public enum ApprovalDetail {
 
     /// Approve is offered only when the whole action is on screen.
     public static func canApprove(_ a: ApprovalBody) -> Bool { !(shown(a)?.cut ?? false) }
+
+    /// Same rule for a card that is only the pending-list row (no `ApprovalBody`).
+    public static func canApprove(detail: String?, command: String?, serverCut: Bool) -> Bool {
+        if serverCut { return false }
+        return !([detail, command].compactMap { $0 }.contains { $0.unicodeScalars.count > phoneLimit })
+    }
 }
 
 public extension ApprovalDetail {

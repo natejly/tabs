@@ -1180,6 +1180,8 @@ final class AppState {
     /// Approve or decline a pending approval from Home without opening its chat. False when it could not be answered here (no action hash, offline, out of date).
     func resolvePending(_ p: PendingApproval, _ r: ApprovalResolution) async -> Bool {
         guard let api, let h = p.actionHash else { open(agentId: p.botId); return false }
+        // A card the list cut is Deny-only here, whatever button or notification action asked.
+        if r != .deny && !p.canApprove { show(ApprovalDetail.cutNote); open(agentId: p.botId); return false }
         do { try await resolveWithRetry(api, p.approvalId, r, h); Haptics.nudge(); await refreshApprovals(); return true }
         catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
         catch APIError.notFound { show("Already answered."); await refreshApprovals() }

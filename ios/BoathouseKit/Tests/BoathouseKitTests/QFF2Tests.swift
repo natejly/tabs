@@ -161,6 +161,23 @@ final class QFF2Tests: XCTestCase {
         XCTAssertEqual(ApprovalDetail.shown(approval(detail: zalgo))?.text.unicodeScalars.count, ApprovalDetail.phoneLimit + ApprovalDetail.cutMarker.unicodeScalars.count + 1)
     }
 
+    // round 2: the Home pending list and the notification Approve button read PendingApproval
+    func testPendingListCutCardIsDenyOnlyAndSensitive() throws {
+        func row(_ extra: String) throws -> PendingApproval {
+            try JSONDecoder().decode(PendingApproval.self, from: Data(("{\"approvalId\":\"a\",\"botId\":\"b\",\"title\":\"t\",\"summary\":\"s\",\"inline\":true,\"actionHash\":\"h\"" + extra + "}").utf8))
+        }
+        let whole = try row(",\"detail\":\"ls\",\"command\":\"ls\"")
+        XCTAssertTrue(whole.canApprove)
+        XCTAssertFalse(ApprovalSensitivity.isSensitive(whole))
+        let cut = try row(",\"detail\":\"ls\",\"detailCut\":true")
+        XCTAssertEqual(cut.detailCut, true)
+        XCTAssertFalse(cut.canApprove)
+        XCTAssertTrue(ApprovalSensitivity.isSensitive(cut)) // the notification category opens the app instead of approving
+        let long = try row(",\"command\":\"" + String(repeating: "x", count: ApprovalDetail.phoneLimit + 1) + "\"")
+        XCTAssertFalse(long.canApprove) // the phone's own limit cuts it too
+        XCTAssertTrue(try row("").canApprove) // older server: no text, nothing known to be hidden
+    }
+
     func testPairLinksAreHeldUntilConfirmed() {
         var gate = LinkGate()
         let chat = DeepLink.chat(agentId: "a", entryId: nil)
