@@ -9,6 +9,8 @@ import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, 
 import { installWebZoom } from './webZoom'
 import { displayMediaRequest, permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
+import { DEFAULT_PROFILE, profileOfPartition } from '../shared/webProfiles'
+import { profileKnown } from './webProfiles'
 import { parsePageUrl } from '../shared/htmlPage'
 import { isHtmlSession } from './htmlPages'
 import { isPreviewOrigin } from '../shared/previewUrl'
@@ -39,7 +41,10 @@ const botSessions = new WeakSet<Session>()
 export const isBotSession = (s: Session): boolean => botSessions.has(s)
 /** Sessions of the previews a Bot opened (`agentpreview:<id>`), added by main/preview.ts when it locks one. */
 export const agentPreviewSessions = new WeakSet<Session>()
-export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s)
+/** Owner sessions of the Private profile and the named profiles: guarded like the Default one, but their visits never feed address suggestions. */
+const profileSessions = new WeakSet<Session>()
+export const isProfileSession = (s: Session): boolean => profileSessions.has(s)
+export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s) || profileSessions.has(s)
 
 /** Guests whose focus is in a text field (preload/popupGesture.ts reports it): ⌘I/U/K stay with the page there. */
 const editing = new Set<number>()
@@ -47,10 +52,11 @@ export function installWebGuard(appUrls: () => string[]): void {
   installPopupIpc()
   ipcMain.on('web:editing', (e, on: unknown) => { if (on === true) editing.add(e.sender.id); else editing.delete(e.sender.id) })
   const locked = new WeakSet<Session>() // each session (the owner's, and one per Bot) is configured once
-  const lock = (ses: Session, bot: boolean, botId?: string | null) => {
+  const lock = (ses: Session, bot: boolean, botId?: string | null, profile = false) => {
     if (locked.has(ses)) return
     locked.add(ses)
     if (bot) botSessions.add(ses)
+    if (profile) profileSessions.add(ses)
     ses.setUserAgent(chromeUA(ses.getUserAgent(), app.getName())) // a plain Chrome UA: Electron/ and app tokens make WhatsApp Web and Google sign-in refuse the browser
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/popupGesture.cjs'), matches: ['http://*/*', 'https://*/*'] }) // trusted clicks and keys, so a popup from a click can be told from one a page opened alone (main/popups.ts)
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/googleSignin.cjs'), matches: ['https://accounts.google.com/*'] }) // Google sign-in only (the script re-checks the host): Electron's empty window.chrome is what it rejects
@@ -78,7 +84,9 @@ export function installWebGuard(appUrls: () => string[]): void {
     wc.on('will-attach-webview', (e, prefs, params) => {
       if (!isWebPartition(params.partition)) return // the Preview guard handles its own
       if (!guardWebAttach(prefs as unknown as Record<string, unknown>, params)) return e.preventDefault()
-      lock(session.fromPartition(params.partition!), params.partition !== WEB_PARTITION, botOfPartition(params.partition))
+      const prof = profileOfPartition(params.partition)
+      if (prof && !profileKnown(prof)) return e.preventDefault() // a removed profile's tab does not reopen its session
+      lock(session.fromPartition(params.partition!), !prof, botOfPartition(params.partition), !!prof && prof !== DEFAULT_PROFILE)
     })
     const file = wc.getType() === 'webview' && isHtmlSession(wc.session) // an HTML file shown as a page (main/htmlPages.ts): guarded like an owner tab, but it never leaves its own file origin
     const guest = wc.getType() === 'webview' && (isWebSession(wc.session) || file)
@@ -111,7 +119,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     installWebZoom(wc, isBotSession(wc.session)) // ⌘= ⌘+ ⌘- ⌘0, Ctrl+wheel, pinch, per-site levels (a popup too)
     if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
-    if (!isBotSession(wc.session) && !file) { // a file page and a Bot's visits and favicons never feed the owner's autocomplete
+    if (!isBotSession(wc.session) && !isProfileSession(wc.session) && !file) { // a file page, a Private or named profile's and a Bot's visits and favicons never feed the owner's autocomplete
       wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
       wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle()) })
       wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
