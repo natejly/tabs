@@ -82,6 +82,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Appearance
   e('appearance.theme', 'Theme', 'appearance', { key: 'theme', kw: ['dark', 'light', 'colors'] }),
+  e('appearance.theme-light', 'Light theme', 'appearance', { key: 'themeLight', kw: ['light', 'system', 'pair', 'mode', 'colors'] }),
+  e('appearance.theme-dark', 'Dark theme', 'appearance', { key: 'themeDark', kw: ['dark', 'system', 'pair', 'mode', 'colors'] }),
   e('appearance.liquid-glass', 'Liquid Glass', 'appearance', { key: 'liquidGlass', kw: ['glass', 'frosted', 'transparent', 'blur', 'vibrancy', 'translucent', 'messages'] }),
   e('appearance.glass-opacity', 'Glass opacity', 'appearance', { key: 'glassOpacity', cond: true, kw: ['transparency', 'opacity', 'frosted', 'glass'] }),
   e('appearance.panel-animation', 'Panel animations', 'appearance', { key: 'panelAnimation', kw: ['animation', 'motion', 'speed', 'duration', 'sidebar', 'slide', 'reduce motion'] }),
@@ -94,6 +96,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.show-bookmarks-bar', 'Always show bookmarks bar', 'general', { key: 'showBookmarksBar', kw: ['bookmarks', 'favorites', 'toolbar', 'bar', 'browser', 'chrome'] }),
   e('general.open-links-in', 'Open links in', 'general', { key: 'openLinksIn', kw: ['chat links', 'terminal links', 'system browser', 'in-app tab', 'default browser', 'link target'] }),
   e('general.default-browser', 'Default web browser', 'general', { scope: 'mac', kw: ['make default', 'http', 'https', 'links from other apps', 'html files'] }),
+  e('general.passkeys', 'Passkeys', 'general', { scope: 'mac', kw: ['webauthn', 'touch id', 'security key', 'sign in', 'fido', 'browser'] }),
   e('general.browser-zoom', 'Default page zoom', 'general', { key: 'browserZoom', kw: ['zoom', 'magnify', 'page size', 'text size', 'percent', 'browser', '125%', '150%'] }),
   // Voice
   e('voice.transcribe-with', 'Transcribe with', 'voice', { scope: 'mac', kw: ['dictation', 'speech', 'whisper', 'openai', 'engine', 'local', 'microphone', 'mic'] }),
