@@ -10,6 +10,7 @@ import { kitSource, RENDER_CSP } from '../../uploads/sandboxRender.js'
 import { storeDelivered } from '../files/deliver.js'
 import { findBrowser } from '../files/pdf.js'
 import { compiledFor } from './compile.js'
+import { hostIsLoopback } from '../../localHost.js'
 
 // A canvas is Bot-written code: it is printed by a local Chromium from a throwaway localhost server (never file://), under the same strict CSP as thumbnails
 // (no network, no frames) plus `sandbox allow-scripts` (opaque origin), with WebRTC stubbed and every other host sent to a dead proxy.
@@ -82,6 +83,7 @@ const READY = `new Promise((res)=>{const t=Date.now(),k=()=>window.__canvasReady
 export async function printPage(browser: string, page: string, signal?: AbortSignal): Promise<Buffer> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-canvaspdf-'))
   const server = http.createServer((req, res) => {
+    if (!hostIsLoopback(req.headers.host, (server.address() as { port: number } | null)?.port ?? 0)) { res.writeHead(421).end(); return } // DNS rebinding
     if (req.url !== '/doc') { res.writeHead(404).end(); return }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP, 'cache-control': 'no-store' }).end(page)
   })
