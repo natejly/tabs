@@ -74,6 +74,8 @@ const patchSchema = z
     model: z.string().min(1).max(200),
     agentBox: z.string().max(200).nullable(),
     runOn: z.enum(['auto', 'cloud', 'local']),
+    loadBalancing: z.boolean(),
+    loadWeights: z.record(z.string().min(1).max(200), z.enum(['prefer', 'normal', 'less', 'manual'])).refine((r) => Object.keys(r).length <= 200, 'Too many computers'),
     instanceName: z.string().trim().max(60), // '' = the computer's host name
     reviewerModel: z.string().min(1).max(200),
     fallbackModel: z.string().max(200),

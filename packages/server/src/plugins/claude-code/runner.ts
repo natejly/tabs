@@ -43,6 +43,7 @@ import { outputTail } from './outputtail.js'
 import { save, saveWith } from './save.js'
 import { followWorktree } from './followwt.js'
 import { contractFor, resolveShip } from './ship.js'
+import { balanced } from './balance.js'
 import { mem } from './memory.js'
 import { claudeExtraArgs, launchOf, RefsNeeded, warmLaunch, type Launch } from './enginelaunch.js'
 import { canUseToolFor } from './perms.js'
@@ -1687,6 +1688,7 @@ function startsAway(ctx: Ctx, o: { machineId?: string; repoId: string; scratch?:
   } catch { return false } // the real resolution below says why
 }
 async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: string): Promise<Rec> {
+  { const r0 = !o.machineId && !o.resume && !o.scratch && !o.delegatedBy ? repoOf(ctx, o.repoId) : undefined; const pick = r0 ? balanced(ctx, r0) : undefined; if (pick) { o = { ...o, repoId: pick.repo.id, machineId: pick.machineId }; ctx.audit.log('claude_code_load_balanced', o.agentId, { repo: pick.repo.label, machine: pick.machineId }) } } // Settings > Devices > Load balancing (balance.ts)
   const engine = o.engine ?? pickEngine(ctx, o.agentId, { remote: startsAway(ctx, o) }) // throws when the chosen engine is not available (on another computer: when its plugin is off)
   const autoCompactAt = ctx.settings.get().codeAutoCompact || undefined // the owner's auto-compact threshold, unless the start named its own
   let start: ReturnType<typeof startModel>
