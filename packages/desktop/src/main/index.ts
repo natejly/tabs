@@ -264,7 +264,30 @@ if (!e2e && !app.requestSingleInstanceLock()) {
       ] }))
       Menu.setApplicationMenu(menu)
     }
+    // Chrome's File / View / Help / app-menu items. Page actions go to the front Browser tab over web:nav (WebTab.tsx); accelerators are display only (the renderer or the guest owns the keys).
+    const web = (d: string) => () => mainWindow?.webContents.send('web:nav', d)
+    const item = (label: string, click: () => void, accelerator?: string) => () => new MenuItem({ label, click, ...(accelerator ? { accelerator, registerAccelerator: false } : {}) })
+    const sep = () => new MenuItem({ type: 'separator' })
+    if (menu) {
+      appendToMenu(menu.items, 'fileMenu', sep, item('Open Location…', web('open-location')), item('Print…', web('print'), 'CmdOrCtrl+P'))
+      appendToMenu(menu.items, 'viewMenu', sep, item('Stop', web('stop')), item('Hard Reload', web('hard-reload'), 'CmdOrCtrl+Shift+R'),
+        () => new MenuItem({ label: 'Developer', submenu: [
+          { label: 'View Source', accelerator: 'CmdOrCtrl+Alt+U', registerAccelerator: false, click: web('source') },
+          { label: 'JavaScript Console', accelerator: 'CmdOrCtrl+Alt+J', registerAccelerator: false, click: web('console') },
+        ] }))
+      appendToMenu(menu.items, 'help', item('Report an Issue…', () => void shell.openExternal('https://github.com/natejly/tabs/issues/new')))
+      const app0 = menu.items[0]?.submenu
+      if (process.platform === 'darwin' && app0) { const at = app0.items.findIndex((i) => i.role === 'services'); app0.insert(Math.max(at, 1) - 0, new MenuItem({ label: 'Settings…', accelerator: 'CmdOrCtrl+,', registerAccelerator: false, click: () => navigate('settings') })) }
+      Menu.setApplicationMenu(menu)
+    }
     // Edit > Paste as Text (⌘⇧V): plain-text paste into the focused field (the role acts on whichever window has focus).
+    // Edit > Find (Chrome's): the front Browser tab's find bar; accelerators are display only (the tab and the chord table own the keys).
+    if (menu && appendToMenu(menu.items, 'editMenu', () => new MenuItem({ label: 'Find', submenu: [
+      { label: 'Find…', accelerator: 'CmdOrCtrl+F', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'find') },
+      { label: 'Find Next', accelerator: 'CmdOrCtrl+G', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'find-next') },
+      { label: 'Find Previous', accelerator: 'CmdOrCtrl+Shift+G', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'find-prev') },
+      { label: 'Use Selection for Find', accelerator: 'CmdOrCtrl+E', registerAccelerator: false, click: () => mainWindow?.webContents.send('web:nav', 'find-sel') },
+    ] }))) Menu.setApplicationMenu(menu)
     if (menu && appendToMenu(menu.items, 'editMenu', () => new MenuItem({ label: 'Paste as Text', role: 'pasteAndMatchStyle', accelerator: 'CmdOrCtrl+Shift+V' }))) Menu.setApplicationMenu(menu)
     // Help > Reveal logs: where server.log and the desktop log live, for bug reports.
     const help = menu?.items.find((i) => i.role === 'help')?.submenu

@@ -16,6 +16,7 @@ import { browserWho, clearOffer, dismissOffer, offersOff, lastWebBot, openWebTab
 import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { emit, on } from '../lib/bus'
+import { lastFind, setLastFind } from '../lib/findQuery'
 import { stageDispatch, stageGet } from '../lib/stage'
 import { markFresh, rememberActive } from '../lib/browserTabs'
 import { forgetOrigin, rememberOrigin, setDriven } from '../lib/drivenTabs'
@@ -23,6 +24,7 @@ import { useHandedTabs } from '../lib/handedTabs'
 import { useOwnerDriving } from '../lib/ownerDriving'
 import { takeBack } from '../lib/handOff'
 import { Button, ContextMenu, Tip } from '../ui'
+import { useLinkBubble } from '../lib/linkBubble'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
 import { HTML_PARTITION, addressOfSource, codeContext, filePathOf, parsePageUrl } from '../../../shared/htmlPage'
 import { fileSourceOf, fileTitle } from '../lib/htmlPage'
@@ -91,6 +93,7 @@ const FAIL_WORDS: [RegExp, string][] = [
 ]
 const failReason = (d: string): string => FAIL_WORDS.find(([re]) => re.test(d))?.[1] ?? 'The page failed to load.'
 
+const STUCK = 'This page stopped responding.'
 export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const { agents, toast, settings, select, navigate, selected, subscribeCanvas } = useApp()
   const wv = useRef<Webview | null>(null)
@@ -231,7 +234,18 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const focusedRef = useRef(focused)
   focusedRef.current = focused
   // Swipe and the mouse's Back/Forward buttons (main/window.ts) step the tab in front.
-  useEffect(() => window.desktop.web?.onNav((d) => { if (focusedRef.current) { try { if (d === 'back') wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } }), [])
+  useEffect(() => window.desktop.web?.onNav((d) => {
+    if (!focusedRef.current) return
+    const el = wv.current as unknown as { goBack(): void; goForward(): void; stop(): void; reloadIgnoringCache(): void; print(): void; getWebContentsId(): number } | null
+    try {
+      if (d === 'back') el?.goBack(); else if (d === 'forward') el?.goForward()
+      else if (d === 'stop') el?.stop(); else if (d === 'hard-reload') el?.reloadIgnoringCache(); else if (d === 'print') el?.print()
+      else if (d === 'open-location') openAddr()
+      else if (d === 'find') openFind()
+      else if (d === 'find-next' || d === 'find-prev' || d === 'find-sel') findAct.current(d === 'find-next' ? 'next' : d === 'find-prev' ? 'prev' : 'sel')
+      else if ((d === 'console' || d === 'source') && el) void window.desktop.web?.dev(el.getWebContentsId(), d)
+    } catch { /* not ready */ }
+  }), []) // eslint-disable-line react-hooks/exhaustive-deps
   const sync = useCallback(() => {
     const el = wv.current
     if (!el || !ready.current) return
@@ -275,12 +289,15 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => (token ? window.desktop.htmlPage?.onChanged((e) => { if (e.token === token) void reloadPage() }) : undefined), [token, reloadPage]) // a folder page: the file or an asset changed on disk
   useEffect(() => (fsrc?.kind === 'library' ? subscribeCanvas((m) => { if (m.type === 'updated' && (m.id === fsrc.id || served.current.has(m.id))) void reloadPage() }) : undefined), [subscribeCanvas, reloadPage]) // eslint-disable-line react-hooks/exhaustive-deps -- a Library page: the Bot saved a new version
 
+  const [target, setTarget] = useState(''), [dodge, setDodge] = useState(false) // the hovered link (Chrome's status bubble); the bubble hops to the right when the pointer reaches it
+  const bubble = useLinkBubble(target)
   useEffect(() => {
     const el = wv.current
     if (!el) return
     const on: [string, (e: Event) => void][] = [
       ['dom-ready', () => { ready.current = true; if (pending.current) { const u = pending.current; pending.current = null; el.loadURL(u).catch(() => {}) } sync() }],
       ['did-start-loading', () => { setLoading(true); setCrashed(false) }],
+      ['update-target-url', (e) => setTarget((e as Event & { url?: string }).url ?? '')], ['did-start-navigation', () => setTarget('')],
       ['media-started-playing', () => setAudible(true)], ['media-paused', () => setAudible(false)],
       // The page's renderer died: reload after a short back-off (3 tries in 30 s), then leave the crash card with Try again (Chrome's "Aw, Snap").
       ['render-process-gone', (e) => {
@@ -294,6 +311,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       // After an address is typed the field closes and focus falls to the page body: hand it to the page so Space, arrows and Tab work at once. Never takes it from the composer or another field.
       ['did-stop-loading', () => { setLoading(false); sync(); afterLoad(); if (focusedRef.current && !handedRef.current && (document.activeElement === document.body || !document.activeElement)) el.focus() }],
       ['did-navigate', () => { setLh('navigate'); sync() }], ['did-navigate-in-page', sync],
+      // back, forward, reload and links leave the old failure card behind otherwise; a failed load reports again through did-fail-load
+      ['did-start-navigation', (e) => { const n = e as Event & { isMainFrame: boolean; isInPlace: boolean }; if (n.isMainFrame && !n.isInPlace) { setFail(''); setFailMore(null) } }],
+      ['render-process-gone', (e) => { setLoading(false); setFail(`The page's process ended (${(e as Event & { reason?: string }).reason ?? 'crashed'}). Try again to reload it.`); setFailMore(null) }],
+      ['unresponsive', () => setFail(STUCK)], ['responsive', () => setFail((f) => (f === STUCK ? '' : f))],
       ['enter-html-full-screen', () => setLh('enter-fs')], ['leave-html-full-screen', () => setLh('leave-fs')],
       ['page-title-updated', (e) => { const t = (e as Event & { title: string }).title; setPageTitle(t); setTitleRef.current(t || webLabel(el.getURL())) }],
       ['did-fail-load', (e) => { const f = e as Event & { errorCode: number; errorDescription: string; isMainFrame: boolean; validatedURL: string }; if (f.isMainFrame && f.errorCode !== -3) { setFail(failReason(f.errorDescription)); setFailMore({ code: errCode(f.errorDescription), host: failHost(f.validatedURL) }) } }],
@@ -327,13 +348,39 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }), [])
   const answerPopup = (answer: boolean | null) => { const g = ready.current && wv.current ? wv.current.getWebContentsId() : null; setPopupBlocked(null); if (g !== null) void window.desktop.web?.popupAnswer(g, answer) }
   useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name} to Downloads` : `Could not save ${e.name}`) }), [focused, toast])
-  const openFind = useCallback(() => { setFinding((f) => f ?? { q: '', at: 0, n: 0 }); setTimeout(() => find.current?.select(), 0) }, [])
-  const closeFind = () => { setFinding(null); try { wv.current?.stopFindInPage('clearSelection') } catch { /* gone */ } }
+  // The query is shared by every tab (Chrome's find pasteboard): a new bar opens with it already searched.
+  const openFind = useCallback(() => {
+    const q = lastFind()
+    setFinding((f) => f ?? { q, at: 0, n: 0 })
+    if (q) try { wv.current?.findInPage(q) } catch { /* not ready */ }
+    setTimeout(() => find.current?.select(), 0)
+  }, [])
+  const closeFind = () => { setFinding(null); try { wv.current?.stopFindInPage('keepSelection') } catch { /* gone */ } } // Esc keeps the match selected, as Chrome does
+  // ⌘G / ⌘⇧G: next / previous; with the bar closed they open it and search the shared query. ⌘E: the page's selection becomes the query.
+  const findAct = useRef<(d: 'next' | 'prev' | 'sel') => void>(() => {})
+  findAct.current = (d) => {
+    if (d === 'sel') {
+      void (wv.current as unknown as { executeJavaScript(c: string): Promise<string> } | null)?.executeJavaScript('getSelection().toString()').then((t) => {
+        const q = String(t).trim().slice(0, 200)
+        if (!q) return
+        setFinding((f) => f ?? { q, at: 0, n: 0 }); runFind(q)
+      }).catch(() => {})
+    } else if (!finding) { if (lastFind()) { openFind() } } else runFind(finding.q || lastFind(), d === 'next', !!finding.q)
+  }
+  useEffect(() => on('web-reload', (d) => { // the tab menu's Reload and Hard reload
+    const e = d as { id: string; hard: boolean }
+    if (e.id !== tab.id) return
+    try { e.hard ? (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() : wv.current?.reload() } catch { /* not ready */ }
+  }), [tab.id])
   useEffect(() => {
     if (!focused) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || !modOnly(e, mac) || e.altKey || e.shiftKey) return
+      if (e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r' && modOnly(e, mac)) { e.preventDefault(); try { (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() } catch { /* not ready */ } return } // ⌘⇧R: hard reload
+      if (e.defaultPrevented || !modOnly(e, mac) || e.altKey) return
       const k = e.key.toLowerCase()
+      if (k === 'g') { e.preventDefault(); findAct.current(e.shiftKey ? 'prev' : 'next'); return }
+      if (e.shiftKey) return
+      if (k === 'e') { e.preventDefault(); findAct.current('sel'); return }
       if (e.code === 'BracketLeft' || e.code === 'BracketRight') { e.preventDefault(); try { if (e.code === 'BracketLeft') wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } // ⌘[ and ⌘]: Back and Forward
       else if (k === 'l') { e.preventDefault(); openAddr() } // focuses and selects the address
       else if (k === 'r') { e.preventDefault(); try { loading ? wv.current?.stop() : wv.current?.reload() } catch { /* not ready */ } }
@@ -345,7 +392,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => { if (focused && !webStart && !fsrc) openAddr() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- a blank page asks where to go
 
   const runFind = (q: string, forward = true, next = false) => {
-    setFinding((f) => (f ? { ...f, q } : f))
+    setFinding((f) => (f ? { ...f, q } : f)); setLastFind(q)
     // findNext is only ever passed as true: an explicit findNext:false makes Chromium report no result at all
     try { if (q) wv.current?.findInPage(q, next ? { forward, findNext: true } : { forward }); else wv.current?.stopFindInPage('clearSelection') } catch { /* not ready */ }
   }
@@ -435,13 +482,16 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     },
     inspect: () => { try { (wv.current as unknown as { openDevTools(): void } | null)?.openDevTools() } catch { /* not ready */ } },
     importLogins: () => setImporting(true),
+    print: () => { try { (wv.current as unknown as { print(): void } | null)?.print() } catch { /* not ready */ } },
+    hardReload: () => { try { (wv.current as unknown as { reloadIgnoringCache(): void } | null)?.reloadIgnoringCache() } catch { /* not ready */ } },
+    viewSource: () => { try { const el = wv.current as unknown as { getWebContentsId(): number } | null; if (el) void window.desktop.web?.dev(el.getWebContentsId(), 'source') } catch { /* not ready */ } },
     fill: (id) => { const l = saved.find((x) => x.id === id); if (l) void fillLogin(l) },
     stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
     ask: () => void askBot(), hand: openHand,
   }
   const proxy = useMemo<WebBar['act']>(() => ({
     back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
-    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), importLogins: () => act.current!.importLogins(),
+    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), print: () => act.current!.print(), hardReload: () => act.current!.hardReload(), viewSource: () => act.current!.viewSource(), importLogins: () => act.current!.importLogins(),
     fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), hand: () => act.current!.hand(),
   }), [])
   const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource])
@@ -484,10 +534,12 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
       <div className={`web-load${loading ? ' on' : ''}`} role="status" aria-label={loading ? 'Loading' : 'Loaded'} />
       {finding && (
-        <div className="web-find" role="search">
+        <div className="web-find" role="search" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeFind() } }}>
           <input ref={find} aria-label="Find in page" placeholder="Find in page" value={finding.q} onChange={(e) => runFind(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); runFind(finding.q, !e.shiftKey, true) } else if (e.key === 'Escape') { e.preventDefault(); closeFind() } }} />
-          <span className="hint">{finding.q ? `${finding.at} of ${finding.n}` : ''}</span>
+          <span className="hint">{finding.q ? `${finding.at}/${finding.n}` : ''}</span>
+          <Button variant="ghost" size="sm" icon="chevronUp" aria-label="Previous match" onClick={() => runFind(finding.q, false, true)} />
+          <Button variant="ghost" size="sm" icon="chevronDown" aria-label="Next match" onClick={() => runFind(finding.q, true, true)} />
           <button type="button" className="btn sm ghost icon" aria-label="Close find" onClick={closeFind}><Icon name="x" size={12} /></button>
         </div>
       )}
@@ -508,6 +560,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
       <div className="web-stage">
         {(!fsrc || fileUrl) && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
+        {bubble && <div className={`web-bubble${dodge ? ' right' : ''}`} role="status" onMouseEnter={() => setDodge((d) => !d)}>{bubble}</div>}
         {source !== null && <pre className="viewer-source web-source" aria-label="Source" tabIndex={0}>{source}</pre>}
         {picking && gid !== null && <PickOverlay guestId={gid} onPick={(e) => void picked(e)} onCancel={stopPick} />}
         {pick && !driverId && wv.current && (() => { const b = wv.current!.getBoundingClientRect(); return <ContextMenu x={b.left + pick.field.x} y={b.top + pick.field.y + 4} onClose={() => closePick2()} items={pick.accounts.map((a) => ({ label: a.username ? `${a.username} \u00b7 ${a.host}` : a.host, icon: 'key' as const, onSelect: () => void fillLogin(a) }))} /> })()}
