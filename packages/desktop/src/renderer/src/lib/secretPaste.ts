@@ -38,3 +38,22 @@ export function uniqueName(name: string, taken: Set<string>): string {
   while (taken.has(n)) n = `${(name || 'api_key').slice(0, 36)}_${i++}`
   return n
 }
+
+/** Key-shaped words anywhere in a typed or edited message (a paste is caught earlier, as chips). */
+export function typedKeys(text: string): string[] {
+  return text.split(/[\s"'`=,;()<>]+/).filter((w) => KEY.test(w))
+}
+
+const PASTED_KEY = 'tabs:pasted-key'
+/** A single pasted key goes to an open secret-request card instead of the composer. True when a card took it. */
+export function offerPastedKey(value: string): boolean {
+  const detail = { value, taken: false }
+  window.dispatchEvent(new CustomEvent(PASTED_KEY, { detail }))
+  return detail.taken
+}
+/** The open secret-request card listens here; `take` returns true when it kept the key. */
+export function onPastedKey(take: (value: string) => boolean): () => void {
+  const h = (e: Event) => { const d = (e as CustomEvent<{ value: string; taken: boolean }>).detail; if (!d.taken && take(d.value)) d.taken = true }
+  window.addEventListener(PASTED_KEY, h)
+  return () => window.removeEventListener(PASTED_KEY, h)
+}
