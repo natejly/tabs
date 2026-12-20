@@ -65,10 +65,10 @@ export function ZoomableImage({ src, alt, testid }: { src: string; alt: string; 
 }
 
 /** The picture full size over the app: Esc or a click outside closes; arrows move through `count` pictures; Save, Copy image, Add to chat and a right-click menu. */
-export function ImageViewer({ src, name, path, url, count = 1, index = 0, onIndex, onClose, opener, onAdd, extra, label = 'picture' }: {
+export function ImageViewer({ src, name, path, url, count = 1, index = 0, onIndex, onClose, opener, onAdd, extra, label = 'picture', paused }: {
   src?: string; name: string; /** A file path or web address the Copy item offers. */ path?: string; url?: string
   count?: number; index?: number; onIndex?(i: number): void; onClose(): void; opener?: HTMLElement
-  /** Puts the picture in the composer; absent = no button. */ onAdd?(file: File): void; /** More buttons in the bar. */ extra?: ReactNode; label?: string
+  /** Puts the picture in the composer; absent = no button. */ onAdd?(file: File): void; /** More buttons in the bar. */ extra?: ReactNode; label?: string; /** Another layer (the annotator) owns the keys. */ paused?: boolean
 }) {
   const dlg = useRef<HTMLDivElement>(null)
   const [note, setNote] = useState('')
@@ -76,6 +76,7 @@ export function ImageViewer({ src, name, path, url, count = 1, index = 0, onInde
   useEffect(() => { dlg.current?.focus(); return () => opener?.focus?.() }, [opener])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (paused) return
       if (e.key === 'Escape') onClose()
       else if (e.key === 'ArrowLeft' && index > 0 && onIndex && !dlg.current?.querySelector('.iv-stage.zoomed')) onIndex(index - 1)
       else if (e.key === 'ArrowRight' && index < count - 1 && onIndex && !dlg.current?.querySelector('.iv-stage.zoomed')) onIndex(index + 1)
@@ -84,7 +85,7 @@ export function ImageViewer({ src, name, path, url, count = 1, index = 0, onInde
     }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
-  }, [index, count, onClose, onIndex])
+  }, [index, count, onClose, onIndex, paused])
   const say = (t: string) => { setNote(t); setTimeout(() => setNote(''), 2500) }
   const copyImage = () => { if (src) void srcBlob(src).then((b) => navigator.clipboard.write([new ClipboardItem({ 'image/png': b })])).then(() => say('Copied'), () => say('Could not copy the image')) }
   const add = () => { if (src && onAdd) void srcBlob(src).then((b) => { onAdd(new File([b], /\.png$/i.test(name) ? name : `${name || 'image'}.png`, { type: 'image/png' })); say('Added to chat') }, () => say('Could not read the image')) }

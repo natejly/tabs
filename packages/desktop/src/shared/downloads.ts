@@ -1,5 +1,5 @@
 // Pure half of the owner's Downloads list (main/downloads.ts wires it to Electron): tests load this directly.
-import type { DownloadRow, DownloadState } from '@boathouse/protocol'
+import type { DownloadPrefs, DownloadRow, DownloadState } from '@boathouse/protocol'
 
 /** The in-memory partition the "open in browser" tab uses: no cookies, never the web partition's. */
 export const DL_PARTITION = 'dlview'
@@ -20,10 +20,13 @@ export interface DownloadEntry {
   started: number
   ended: number
   state: DownloadState
+  /** Saved where the owner chose in a Save panel ("Ask where to save"): the open check then uses that folder, not Downloads. */
+  asked?: boolean
 }
 
 const ABS = /^([\\/]|[A-Za-z]:[\\/])/
 const baseOf = (p: string): string => p.split(/[\\/]/).pop() ?? ''
+const dirOf = (p: string): string => { const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')); return i > 0 ? p.slice(0, i) : p.slice(0, i + 1) }
 const STATES: DownloadState[] = ['progress', 'done', 'failed', 'cancelled', 'deleted']
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
 const str = (v: unknown, max = 2048): string => (typeof v === 'string' ? v.slice(0, max) : '')
@@ -39,7 +42,7 @@ export function parseList(raw: unknown): DownloadEntry[] {
     if (!/^[A-Za-z0-9-]{1,64}$/.test(id) || seen.has(id) || !ABS.test(path) || !name) continue
     const st = STATES.includes(r['state'] as DownloadState) ? (r['state'] as DownloadState) : 'failed'
     seen.add(id)
-    out.push({ id, name, path, url: str(r['url']), mime: str(r['mime'], 128), received: num(r['received']), total: num(r['total']), started: num(r['started']), ended: num(r['ended']), state: st === 'progress' ? 'failed' : st })
+    out.push({ id, name, path, url: str(r['url']), mime: str(r['mime'], 128), received: num(r['received']), total: num(r['total']), started: num(r['started']), ended: num(r['ended']), state: st === 'progress' ? 'failed' : st, ...(r['asked'] === true ? { asked: true } : {}) })
   }
   return capList(out.sort((a, b) => b.started - a.started))
 }
@@ -64,7 +67,7 @@ export function resolveDownload(list: DownloadEntry[], id: unknown, dir: string,
   const e = typeof id === 'string' ? list.find((x) => x.id === id) : undefined
   if (!e || e.state !== 'done') return null
   try {
-    const home = io.realpath(dir)
+    const home = io.realpath(e.asked ? dirOf(e.path) : dir) // a file the owner placed with the Save panel is checked against the folder they chose
     const real = io.realpath(e.path)
     if (real !== `${home.replace(/[\\/]+$/, '')}${real.includes('\\') ? '\\' : '/'}${baseOf(e.path)}` || !io.isFile(real)) return null
     return real
@@ -109,7 +112,21 @@ export const viewUrl = (id: string, name: string): string => `${DL_SCHEME}://f/$
 export const viewIdOf = (url: string): string | null => /^tabsdl:\/\/f\/([A-Za-z0-9-]{1,64})(?:\/[^?#]*)?$/.exec(url)?.[1] ?? null
 
 export const siteOf = (url: string): string => { try { return /^https?:$/.test(new URL(url).protocol) ? new URL(url).host.replace(/^www\./, '') : '' } catch { return '' } }
-export const toRow = (e: DownloadEntry): DownloadRow => {
-  const { path: _p, ...rest } = e
-  return { ...rest, site: siteOf(e.url), openable: e.state === 'done' && canOpenWithApp(e.name), viewable: e.state === 'done' && !!viewType(e.name), retryable: (e.state === 'failed' || e.state === 'cancelled') && /^https?:\/\//i.test(e.url) }
+export const toRow = (e: DownloadEntry, o: { paused?: boolean; alwaysOpen?: readonly string[] } = {}): DownloadRow => {
+  const { path: _p, asked: _a, ...rest } = e
+  return { ...rest, paused: !!o.paused && e.state === 'progress', alwaysOpen: !!o.alwaysOpen?.includes(extOf(e.name)), site: siteOf(e.url), openable: e.state === 'done' && canOpenWithApp(e.name), viewable: e.state === 'done' && !!viewType(e.name), retryable: (e.state === 'failed' || e.state === 'cancelled') && /^https?:\/\//i.test(e.url) }
+}
+
+/** The saved download choices, defensively: only extensions the open allowlist accepts, lower-case, no repeats. */
+export function parsePrefs(raw: unknown): DownloadPrefs {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const list = Array.isArray(r['alwaysOpen']) ? (r['alwaysOpen'] as unknown[]) : []
+  const alwaysOpen = [...new Set(list.filter((x): x is string => typeof x === 'string').map((x) => x.toLowerCase()).filter((x) => OPENABLE.has(x)))]
+  return { ask: r['ask'] === true, alwaysOpen }
+}
+/** "Always open files of this type" turned on or off for one extension (a type the allowlist refuses is never added). */
+export function withType(p: DownloadPrefs, ext: string, on: boolean): DownloadPrefs {
+  const e = ext.toLowerCase()
+  const rest = p.alwaysOpen.filter((x) => x !== e)
+  return { ...p, alwaysOpen: on && OPENABLE.has(e) ? [...rest, e] : rest }
 }
