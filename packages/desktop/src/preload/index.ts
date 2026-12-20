@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { parsePopItem } from '../renderer/src/lib/popout'
 import type { DesktopApi, OverlaySettings } from '@boathouse/protocol'
 
@@ -59,6 +59,9 @@ const api: DesktopApi = {
     onPopupBlocked: (cb) => sub('web:popup-blocked', cb),
     popupAnswer: (guestId, answer) => ipcRenderer.invoke('web:popup-answer', guestId, answer),
     onKey: (cb) => sub('web:key', cb),
+    onNav: (cb) => sub('web:nav', cb),
+    navList: (guestId) => ipcRenderer.invoke('desktop:webNavList', guestId),
+    goToIndex: (guestId, index) => ipcRenderer.invoke('desktop:webGoToIndex', guestId, index),
     onFavicon: (cb) => sub('web:favicon', cb),
     favicon: (url, probe) => ipcRenderer.invoke('desktop:webFavicon', url, probe),
     share: (agentId, url) => ipcRenderer.invoke('desktop:webShare', agentId, url),
@@ -122,6 +125,7 @@ const api: DesktopApi = {
     favorites: () => ipcRenderer.invoke('chromeOwner:favorites'),
     home: () => ipcRenderer.invoke('chromeOwner:home'),
     top: () => ipcRenderer.invoke('chromeOwner:top'),
+    history: (q) => ipcRenderer.invoke('chromeOwner:history', q),
     forget: (u) => ipcRenderer.invoke('chromeOwner:forget', u),
     e2eHistory: (d) => ipcRenderer.invoke('chromeOwner:e2eHistory', d),
     suggest: (t) => ipcRenderer.invoke('chromeOwner:suggest', t),
@@ -137,10 +141,11 @@ const api: DesktopApi = {
   closeOfficeCopy: (id) => ipcRenderer.invoke('desktop:closeOfficeCopy', id),
   onOfficeChanged: (cb) => sub('desktop:officeChanged', (e: { id: string; size: number }) => cb(e)),
   revealPath: (file) => ipcRenderer.invoke('desktop:revealPath', file),
-  openInEditor: (file, editor) => ipcRenderer.invoke('desktop:openInEditor', file, editor),
+  openInEditor: (file, editor, pos) => ipcRenderer.invoke('desktop:openInEditor', file, editor, pos),
   perms: { status: () => ipcRenderer.invoke('perms:status'), ask: (k) => ipcRenderer.invoke('perms:ask', k) },
   openPrivacyPane: (pane) => ipcRenderer.invoke('desktop:openPrivacyPane', pane),
   pickFolder: () => ipcRenderer.invoke('desktop:pickFolder'),
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file) } catch { return '' } },
   pickPackage: () => ipcRenderer.invoke('desktop:pickPackage'),
   oauthListen: () => ipcRenderer.invoke('desktop:oauthListen'),
   oauthResult: (url) => ipcRenderer.invoke('desktop:oauthResult', url),
