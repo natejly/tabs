@@ -3,7 +3,7 @@
 /* ---------- G1b: edge-to-edge sidebar, Messages-style Bot rows, capsule search. Spec section 5.3. ---------- */
 html.glass { --rail-w: var(--g-sidebar-w); --rail-live-w: var(--g-sidebar-w); }
 html.glass .rail {
-  margin-top: -40px; padding-top: 40px; position: relative; z-index: 7; box-sizing: border-box;
+  margin-top: -41px; padding-top: 41px; position: relative; z-index: 7; box-sizing: border-box;
   align-items: stretch; border-right: 0; background: var(--material-sidebar);
 }
 html.glass .main {
