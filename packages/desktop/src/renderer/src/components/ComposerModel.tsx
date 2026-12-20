@@ -165,7 +165,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   const close = () => setOpen(false) // Popover returns focus to the trigger
   const fail = (e: unknown) => setErr(e instanceof Error ? e.message : 'Could not save the choice')
   // The Bot's own model is stored as no pick, so the chat keeps following the Bot if the Bot's model changes.
-  const pick = (id: string) => { set({ model: id === defaultId ? null : id }).catch(fail); close() }
+  const pick = (id: string) => { set({ model: id === defaultId ? null : id }).then(close, fail) } // stays open on failure so the error shows
   const pickEffort = (e: Effort) => { set({ effort: e === effortDef ? null : e }).catch(fail) } // stays open: the effort sits beside the list
   const picked = !!prefs?.model || !!prefs?.effort
   const toggleFav = (id: string) => setFavs((cur) => { const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]; try { localStorage.setItem(FAV_KEY, JSON.stringify(next)) } catch { /* private window: favorites last for this session */ } return next })
@@ -222,7 +222,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
               value={q} onChange={(e) => { setQ(e.target.value); setActive(0) }}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (visible.length) setActive((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + visible.length) % visible.length) }
-                else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (visible[active]) pick(visible[active]!.r.id) }
+                else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); const row = visible[active]; if (row) e.shiftKey ? toggleFav(row.r.id) : pick(row.r.id) } // Shift+Enter stars the highlighted model
               }} />
             <div id={`${uid}-list`} className="mp-list" role="listbox" aria-label="Models">
               {(() => { let i = -1; return sections.map((s) => (
@@ -231,12 +231,12 @@ export function ComposerModel({ agentId }: { agentId: string }) {
                     ? <button type="button" className="mp-sec-head fold" aria-expanded={olderOpen} onClick={() => setOlderOpen((o) => !o)}><Icon name="chevron" size={12} />{s.title}</button>
                     : <div className="mp-sec-head">{s.title}</div>)}
                   {s.rows.map((r) => { i++; const k = i; const fav = favs.includes(r.id); return (
-                    <div key={`${s.key}:${r.id}`} id={`${uid}-o${k}`} role="option" aria-selected={r.id === current} aria-label={fullLabel(r)} title={fullLabel(r)} className={`mp-opt${k === active ? ' act' : ''}`} onClick={() => pick(r.id)} onPointerMove={() => setActive(k)}>
+                    <div key={`${s.key}:${r.id}`} id={`${uid}-o${k}`} role="option" aria-selected={r.id === current} aria-label={`${fullLabel(r)}${fav ? ', favorite' : ''}`} aria-keyshortcuts="Shift+Enter" title={fullLabel(r)} className={`mp-opt${k === active ? ' act' : ''}`} onClick={() => pick(r.id)} onPointerMove={() => setActive(k)}>
                       <span className={`mp-radio${r.id === current ? ' on' : ''}`} aria-hidden="true">{r.id === current && <Icon name="check" size={12} />}</span>
                       <span className="mp-opt-name">{short(r)}</span>
                       {r.id === defaultId && <span className="mp-def">Default</span>}
                       {needle && <span className="mp-via">{routes.find((x) => x.key === r.route)?.tip}</span>}
-                      <button type="button" className={`mp-star${fav ? ' on' : ''}`} aria-label={`${fav ? 'Remove from' : 'Add to'} favorites: ${short(r)}`} aria-pressed={fav} tabIndex={-1} onClick={(e) => { e.stopPropagation(); toggleFav(r.id) }}><Star on={fav} /></button>
+                      <button type="button" className={`mp-star${fav ? ' on' : ''}`} aria-label={`${fav ? 'Remove from' : 'Add to'} favorites: ${short(r)}`} aria-hidden="true" tabIndex={-1} onClick={(e) => { e.stopPropagation(); toggleFav(r.id) }}><Star on={fav} /></button>
                     </div>
                   ) })}
                 </div>
