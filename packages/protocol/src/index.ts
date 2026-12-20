@@ -737,6 +737,8 @@ export interface Task {
   boxAgentId?: string
   /** The Bot that owns a worker started in a scope (a run's `rt:<id>`) that may not outlive it: where a late result is reported. */
   homeAgentId?: string
+  /** Length of the Bot-to-Bot chain the starting turn belonged to; its finish wake carries it on. */
+  chain?: number
   /** Poll `pid` for exit. Off for in-process work and pids that are not on this machine. */
   watchPid?: boolean
   /** The owner of this task says how it ended in its own card: no "finished" or "failed" line of the generic task card (the start line stays). */
