@@ -114,10 +114,11 @@ export function startHaltedPoll(): void {
         signal: AbortSignal.timeout(3000),
       })
       if (res.ok) {
-        const body = (await res.json()) as { halted?: boolean; keepAwake?: boolean; warnBeforeQuit?: boolean; budget?: { ntfy?: boolean } }
+        const body = (await res.json()) as { halted?: boolean; keepAwake?: boolean; warnBeforeQuit?: boolean; showFullUrls?: boolean; budget?: { ntfy?: boolean } }
         halted = halted || body.halted === true
         state.notify = body.budget?.ntfy !== false
         state.warnBeforeQuit = body.warnBeforeQuit !== false
+        state.showFullUrls = body.showFullUrls === true
         if ((body.keepAwake !== false) !== state.keepAwake) { state.keepAwake = body.keepAwake !== false; emitState() }
       }
     } catch { /* server down: local file only */ }

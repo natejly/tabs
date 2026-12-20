@@ -27,6 +27,7 @@ import { ErrorBoundary } from '../lib/reportError'
 import { EXPAND_KEY, parseExpanded } from '../lib/dockChat'
 import { Chat } from './Chat'
 import { HistoryDialog } from './HistoryDialog'
+import { TaskManagerDialog } from './TaskManagerDialog'
 import { useViewActive, ViewActive, KeepAlive, StreamSlot } from './KeepAlive'
 import { BS_MIME, TabGlyph, useStripTabs } from './BrowserStrip'
 import { GridDividers, SplitDrop } from './StageGrid'
@@ -419,6 +420,7 @@ export function ChatStage() {
       </div>
       <BrowserStateDriver front={on_ ? lit_ : null} />
       <HistoryDialog {...(ownerBot ? { botId: ownerBot.id } : {})} />
+      <TaskManagerDialog />
     </div>
   )
 }

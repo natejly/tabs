@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { MenuEntry } from '../ui'
+import { emit } from './bus'
 
 /** What a page tab shows in the one-row toolbar (the top rail): its address, loading state and actions. The page (WebTab) publishes it while mounted; the rail reads the front tab's. */
 export interface WebBar {
@@ -18,7 +19,7 @@ export interface WebBar {
   shared: { id: string; label: string }[]
   act: {
     back(): void; forward(): void; reload(): void; stop(): void; find(): void
-    copyLink(): void; openInChrome(): void; inspect(): void; print(): void; hardReload(): void; clearCookies(): void; clearCache(): void; viewSource(): void; importLogins(): void
+    copyLink(): void; openInChrome(): void; inspect(): void; print(): void; hardReload(): void; clearCookies(): void; clearCache(): void; viewSource(): void; savePage(): void; savePdf(): void; settings(): void; importLogins(): void
     fill(id: string): void; stopSharing(id: string): void
     /** The toolbar Bot chip's two actions; in Full the rail's Bot chip carries them in its menu. */
     ask(): void; hand(): void
@@ -55,7 +56,15 @@ export const webMoreItems = (bar: WebBar): MenuEntry[] => [
     { label: 'Appearance', icon: 'canvas', sub: (['system', 'light', 'dark'] as const).map((m): MenuEntry => ({ label: m[0]!.toUpperCase() + m.slice(1), checked: bar.appearance === m, onSelect: () => bar.act.setAppearance(m) })) } as MenuEntry,
   ]),
   ...(bar.file ? [] : [{ label: `Zoom in (${bar.zoom}%)`, icon: 'plus', shortcut: `${MOD}+`, onSelect: () => bar.act.zoom('in') } as MenuEntry, { label: 'Zoom out', icon: 'minus', shortcut: `${MOD}-`, onSelect: () => bar.act.zoom('out') } as MenuEntry, { label: 'Actual size', icon: 'search', shortcut: `${MOD}0`, onSelect: () => bar.act.zoom('reset') } as MenuEntry]),
+  ...(bar.file ? [] : [{ label: 'Save page as…', icon: 'download', disabled: !bar.url, onSelect: bar.act.savePage } as MenuEntry, { label: 'Save as PDF…', icon: 'file', disabled: !bar.url, onSelect: bar.act.savePdf } as MenuEntry]),
   { label: 'Inspect', icon: 'code', onSelect: bar.act.inspect },
+  'sep',
+  { label: 'New window', icon: 'plus', shortcut: `${MOD}⌥N`, onSelect: () => emit('new-window', { private: false }) },
+  { label: 'New private window', icon: 'plus', shortcut: `${MOD}⌥⇧N`, onSelect: () => emit('new-window', { private: true }) },
+  { label: 'History', icon: 'clock', shortcut: `${MOD}Y`, onSelect: () => emit('open-history') },
+  { label: 'Downloads', icon: 'download', shortcut: `${MOD}⇧J`, onSelect: () => emit('open-downloads') },
+  { label: 'Settings', icon: 'settings', shortcut: `${MOD},`, onSelect: bar.act.settings },
+  'sep',
   ...(bar.file ? [] : [{ label: 'Import sign-ins…', icon: 'key', onSelect: bar.act.importLogins } as MenuEntry]),
   ...(bar.saved.length ? ['sep' as const, ...bar.saved.map((l): MenuEntry => ({ label: `Fill ${l.label} · ${l.host}`, icon: 'key', onSelect: () => bar.act.fill(l.id) }))] : []),
   ...(bar.shared.length ? ['sep' as const, ...bar.shared.map((g): MenuEntry => ({ label: `Stop sharing: ${g.label}`, onSelect: () => bar.act.stopSharing(g.id) }))] : []),
