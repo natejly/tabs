@@ -52,6 +52,7 @@ export async function openCall(agentId: string, cfg: CallCfg, h: CallHooks) {
   let lastLevel = 0
   let raw = '', sent = '', spoken = ''
   let sayAbort = new AbortController()
+  const handed = new Set<string>()
   const ptt = cfg.listen === 'ptt'
 
   const queue = createSpeechQueue({
@@ -184,6 +185,14 @@ export async function openCall(agentId: string, cfg: CallCfg, h: CallHooks) {
     outLevel: () => voice.level(),
     /** One entry of the Bot's stream: its reply becomes speech, its approvals pause the call. */
     feed(e: Entry) {
+      // A Bot's voice_handback (or a voice_speak typed during the call) is said at the next pause, once.
+      const b = e.body
+      if (e.agentId === agentId && !e.authorAgentId && b.kind === 'tool_call' && b.status === 'done' && (b.name === 'voice_handback' || b.name === 'voice_speak') && e.seq > floorSeq && !handed.has(e.entryId)) {
+        handed.add(e.entryId)
+        const text = toSpeakable(String((b.input as { text?: unknown } | null)?.text ?? '')).trim()
+        if (text) { pushLine('assistant', text); queue.enqueue(text) }
+        return
+      }
       const r = adapter.feed(e)
       if (r.delta || r.final) speakDelta(r.delta, r.final)
       for (const ev of r.events) dispatch(ev)
