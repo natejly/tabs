@@ -26,3 +26,5 @@ Layout changes go through `withMotion` (`packages/desktop/src/renderer/src/lib/m
 Chrome hover does not lift: colour and background only, `--dur-hover`. Presses sink 1px on `translate` (or `scale` 0.94–0.985 on tiles and cards) so they compose with other transforms.
 
 `withMotion` applies the update immediately under reduced motion or when the change came from the keyboard.
+
+Liquid Glass (`html.glass`): the `.g-round` hover and press transitions use the same hover and release tokens and are off under Reduce Motion.

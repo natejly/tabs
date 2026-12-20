@@ -106,6 +106,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!isPermission(p)) throw new Error('Invalid permission')
     setLocalToolPermission(p)
   })
+  handle('desktop:setGlass', (on) => deps.quick.setGlass(on === true))
   handle('desktop:setTheme', (t) => {
     if (!THEMES.some((x) => x.id === t)) throw new Error('Invalid theme')
     nativeTheme.themeSource = themeById(t).base // native chrome follows the theme's light/dark base
