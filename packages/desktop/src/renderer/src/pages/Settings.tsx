@@ -35,6 +35,7 @@ import { SettingsSearch } from './SettingsSearch'
 import { ShortcutsPage } from './SettingsShortcuts'
 import { AboutPage } from './SettingsAbout'
 import { LabsPage } from './SettingsLabs'
+import { CliUpdates } from './SettingsCliUpdates'
 import { RecentErrors } from './RecentErrors'
 import { FOOTER_LINKS, setFooterHidden, useFooterHidden } from '../lib/railFooter'
 import { HealthPage } from './Health'
@@ -161,7 +162,7 @@ export function Settings() {
           {cur === 'about' && <AboutPage />}
           {cur === 'models' && (usage
             ? <Usage onBack={() => setUsage(false)} />
-            : <><ModelDefaults save={save} /><ProvidersSec /><LocalModels /><CodingAgents /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
+            : <><ModelDefaults save={save} /><ProvidersSec /><LocalModels /><CodingAgents /><CliUpdates /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
           {cur === 'backends' && <BackendsSection setting="health.server" />}
           {cur === 'tools' && blocks}
           {cur === 'voice' && blocks}
@@ -187,7 +188,7 @@ export function Settings() {
           {cur === 'advanced/server' && (
             <>
             {blocks}
-            <LoopLog /><HealthPage save={save} /><DiagnosticsPage />
+            <LoopLog /><HealthPage save={save} /><DiagnosticsPage save={save} />
             </>
           )}
         </div>

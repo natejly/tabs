@@ -6,6 +6,7 @@ import { HttpError, errMsg } from '../../util.js'
 import { applyMove, canCheckpoint, NO_CHECKPOINTS, diffTurns, ownerFolder, noteFor, previewMove, redoOf, refs, setUndoNote, turnsOf, type Opts } from './checkpoint.js'
 import { sharedWorktree } from './finish.js'
 import { commitsSince, diffCommit, type GitRun } from './git.js'
+import { diffTarget, tagRepos } from './diffrepo.js'
 import { gitOf, onOtherComputer } from './remotefiles.js'
 import { addEvent, repoOf, sessions } from './store.js'
 
@@ -24,12 +25,12 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
   const read = async <T>(f: () => Promise<T>, what: string): Promise<T> => { try { return await f() } catch (e) { throw new HttpError(409, `${what}: ${errMsg(e).slice(0, 300)}`) } }
   const opts = (id: string): Opts => ({ ...ownerNote(ctx, id), isLive: () => !!sessions(ctx).get(id)?.live, isShared: () => { const s = sessions(ctx).get(id); return !s || sharedWorktree(ctx, s) } })
   /** Commits and one commit's diff work on any computer: a session's git is read where its folder is. */
-  const gitSession = (id: string) => {
+  const gitSession = (id: string, repo?: string) => {
     const s = sessions(ctx).get(id)
     if (!s) throw new HttpError(404, 'No such session')
-    if (!onOtherComputer(ctx, s)) return { s: own(id), g: s.cwd as string | GitRun }
+    if (!onOtherComputer(ctx, s)) { const t = diffTarget(s, repo); return { s: own(id), g: (t?.cwd ?? s.cwd) as string | GitRun, base: t ? t.base : undefined, picked: !!t } } // `?repo=` reads another repository of a multi-repository session
     if (s.vcs === 'none') throw new HttpError(409, 'Not a git folder: there are no commits.')
-    return { s, g: gitOf(ctx, s) }
+    return { s, g: gitOf(ctx, s), base: undefined, picked: false }
   }
   const turnOf = (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new HttpError(400, 'Bad turn'); return n }
   app.get(`${B}/checkpoints`, async (c) => {
@@ -48,7 +49,7 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
     const no = ownerOrReviewPhone(ctx, c); if (no) return no
     const s = own(c.req.param('id'))
     const n = turnOf(c.req.param('n'))
-    return c.json({ base: `Turn ${n}`, files: await read(() => diffTurns(s.cwd, s.id, n, n, { ignoreWs: c.req.query('ws') === '1', only: c.req.query('file') }), 'The turn diff could not be read') })
+    return c.json({ base: `Turn ${n}`, files: tagRepos(s, await read(() => diffTurns(s.cwd, s.id, n, n, { ignoreWs: c.req.query('ws') === '1', only: c.req.query('file') }), 'The turn diff could not be read')) })
   })
   // A run of turns: the start of `from` to the end of `to`.
   app.get(`${B}/diff/turns`, async (c) => {
@@ -56,18 +57,18 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
     const s = own(c.req.param('id'))
     const from = turnOf(c.req.query('from')), to = turnOf(c.req.query('to'))
     if (from > to) throw new HttpError(400, 'The first turn comes after the last')
-    return c.json({ base: from === to ? `Turn ${from}` : `Turns ${from}-${to}`, files: await read(() => diffTurns(s.cwd, s.id, from, to, { ignoreWs: c.req.query('ws') === '1', only: c.req.query('file') }), 'The turn diff could not be read') })
+    return c.json({ base: from === to ? `Turn ${from}` : `Turns ${from}-${to}`, files: tagRepos(s, await read(() => diffTurns(s.cwd, s.id, from, to, { ignoreWs: c.req.query('ws') === '1', only: c.req.query('file') }), 'The turn diff could not be read')) })
   })
   app.get(`${B}/commits`, async (c) => {
     const no = ownerOrReviewPhone(ctx, c); if (no) return no
-    const { s, g } = gitSession(c.req.param('id'))
-    const base = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
+    const { s, g, base: picked, picked: other } = gitSession(c.req.param('id'), c.req.query('repo'))
+    const base = other ? picked : s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
     if (!base) throw new HttpError(409, 'This task has no recorded base to compare against.')
     return c.json({ commits: await read(() => commitsSince(g, base), 'The commits could not be read') })
   })
   app.get(`${B}/diff/commit/:sha`, async (c) => {
     const no = ownerOrReviewPhone(ctx, c); if (no) return no
-    const { g } = gitSession(c.req.param('id'))
+    const { g } = gitSession(c.req.param('id'), c.req.query('repo'))
     const sha = c.req.param('sha')
     if (!/^[0-9a-f]{7,64}$/.test(sha)) throw new HttpError(400, 'Bad commit')
     return c.json({ base: sha.slice(0, 7), files: await read(() => diffCommit(g, sha, c.req.query('file')), 'The commit diff could not be read') })

@@ -3,6 +3,7 @@ import handoff from './handoff/index.js'
 import insight from './insight/index.js'
 import activity from './activity/index.js'
 import keepawake from './keepawake/index.js'
+import providerupdates from './providerupdates/index.js'
 import steerack from './steerack/index.js'
 import steerplan from './steerplan/index.js'
 import agents from './agents/index.js'
@@ -70,6 +71,7 @@ import watches from './watches/index.js'
 import devicepanel from './devicepanel/index.js'
 import pulls from './pulls/index.js'
 import homewidgets from './homewidgets/index.js'
+import liveactivity from './liveactivity/index.js'
 import type { SlotId } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
 import { pickRuntime } from './local/runtime.js'
@@ -77,7 +79,7 @@ import { runtimeRows } from './local/index.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, bookmarks, code, google, chatgpt, imessage, notify, mcp, codeMcp, packages, transcription, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, keepawake, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, codexCli, cursorCli, grokCli, acpEngine, briefings, capture, boathouseBrowser, backup, librarybackup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, recommended, python, botthreads, chatprefs, missions, usage, tabscli, themes, botcomputer, watches, devicepanel, pulls, homewidgets]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, bookmarks, code, google, chatgpt, imessage, notify, mcp, codeMcp, packages, transcription, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, keepawake, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, codexCli, cursorCli, grokCli, acpEngine, briefings, capture, boathouseBrowser, backup, librarybackup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, recommended, python, botthreads, chatprefs, missions, usage, tabscli, themes, providerupdates, botcomputer, watches, devicepanel, pulls, homewidgets, liveactivity]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']

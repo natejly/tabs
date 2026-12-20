@@ -1,6 +1,6 @@
 // Per-chat unsent composer text: in memory, mirrored to localStorage so it survives a reload.
 // ponytail: text only; attachments upload on add and are not restored.
-import { scoped } from './workspace'
+import { serverScoped as scoped } from './workspace' // not window-scoped: a pop-out window shares its chat's draft
 
 const KEY = 'boathouse.drafts'
 const mem = new Map<string, string>()
@@ -9,13 +9,20 @@ let loaded = false
 const load = () => {
   if (loaded) return
   loaded = true
-  try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, string>)) if (typeof v === 'string') mem.set(k, v) } catch { /* no storage */ }
+  read()
+}
+/** Replaces the in-memory copy with storage's; unchanged when storage cannot be read. */
+const read = () => {
+  try {
+    const all = Object.entries(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, string>).filter(([, v]) => typeof v === 'string')
+    mem.clear(); for (const [k, v] of all) mem.set(k, v)
+  } catch { /* no storage */ }
 }
 
 export function getDraft(id: string): string { load(); return mem.get(scoped(id)) ?? '' }
 
 export function setDraft(id: string, text: string): void {
-  load()
+  loaded = true; read() // another window may have written since: start from storage, never overwrite its drafts
   const k = scoped(id) // a chat id can exist on both servers: each keeps its own draft
   mem.delete(k) // a re-set moves to the end: the map's order is edit order, newest last
   if (text) mem.set(k, text)
@@ -35,4 +42,9 @@ export function listDrafts(prefix: string): { id: string; text: string }[] {
   load()
   const base = scoped(prefix)
   return [...mem.entries()].filter(([k, v]) => k.startsWith(base) && v.trim()).map(([k, text]) => ({ id: k.slice(base.length), text })).reverse()
+}
+
+// Another window of the app (a pop-out) changed the drafts: take its copy and tell the subscribers.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (e) => { if (e.key !== KEY) return; loaded = true; read(); subs.forEach((f) => f()) })
 }

@@ -5,7 +5,7 @@
 html[data-rail-dragging] { cursor: col-resize; user-select: none; }
 html[data-rail-dragging] iframe, html[data-rail-dragging] webview { pointer-events: none; }
 
-.rail-edge { position: fixed; left: 0; top: 40px; bottom: 0; width: 8px; z-index: 40; cursor: e-resize; -webkit-app-region: no-drag; touch-action: none; }
+.rail-edge { position: fixed; left: 0; top: 41px; bottom: 0; width: 8px; z-index: 40; cursor: e-resize; -webkit-app-region: no-drag; touch-action: none; }
 .rail-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: transparent; transition: background var(--dur-hover) var(--ease-out); }
 .rail-edge:hover::after { background: var(--accent); }
 

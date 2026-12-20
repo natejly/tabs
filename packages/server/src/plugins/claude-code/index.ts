@@ -9,7 +9,7 @@ import { ownWorktree } from './ship.js'
 import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
 import { outsideMcp } from './outside.js'
-import { prune, startCheckpoints } from './checkpoint.js'
+import { extraDirs, prune, startCheckpoints } from './checkpoint.js'
 import { startRewind } from './rewind.js'
 import { codeRoutes } from './routes.js'
 import { stoppedByOwner } from './botwake.js'
@@ -17,10 +17,12 @@ import { resumeWakes } from './delegate.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
+import { remoteMcpRoutes } from './remotebrowser.js'
 import { CODE_SETTINGS, config, migrateAutoPermissions, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git, removeWorktree } from './git.js'
 import { lockSessionWorktrees } from './wtsafe.js'
 import { installLayoutHooks } from './wtlayout.js'
+import { removeTaskRepos } from './taskfolder.js'
 import { allowRepoWidget } from './allowrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
@@ -128,6 +130,7 @@ const plugin: PluginManifest = {
     void measureRecovered(ctx, pending).finally(() => { recovering = false })
     resumeWakes(ctx) // helper results still owed to a parent from before the restart
     installLayoutHooks((p) => config(ctx).repos.find((r) => r.path === p))
+    extraDirs.of = (id) => sessions(ctx).get(id)?.taskRepos?.map((r) => ({ name: r.name, cwd: r.cwd })) ?? [] // turn checkpoints follow every repository of a task folder
     void lockSessionWorktrees(ctx).catch(() => {}) // sessions made before locking existed
     pending = []
     setTimeout(() => void cleanupTick(ctx, true).catch(() => {}), 90_000).unref() // once soon after start
@@ -167,6 +170,7 @@ const plugin: PluginManifest = {
       dropAll(ctx, s.id) // its attachments go with it
       // Prune the session's own worktree and branch. Plain remove/-d refuse a dirty tree or unmerged branch, so unfinished work stays.
       const repo = repoOf(ctx, s.repoId)
+      if (s.taskRepos?.length) await removeTaskRepos(s).catch(() => [])
       if (repo && s.branch && s.cwd !== repo.path && ownWorktree(s, repo.path) && !sharedWorktree(ctx, s, agentId)) {
         await removeWorktree(repo.path, s.cwd, s.id).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
       }
@@ -182,7 +186,7 @@ const plugin: PluginManifest = {
   inbox: {
     reconcile: reconcileItems,
   },
-  publicRoutes: (app, ctx) => { hookRoutes(app, ctx); outsideMcp(app, ctx) }, // /mcp checks its own token, loopback and Host
+  publicRoutes: (app, ctx) => { hookRoutes(app, ctx); outsideMcp(app, ctx); remoteMcpRoutes(app, ctx) }, // /mcp checks its own token, loopback and Host
   routes: codeRoutes,
   upgrades: (ctx) => [...termUpgrades(ctx), ...shellUpgrades(ctx)],
 }

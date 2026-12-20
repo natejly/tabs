@@ -1,5 +1,6 @@
 import { BrowserWindow, nativeTheme, session, shell } from 'electron'
 import { join } from 'node:path'
+import { release } from 'node:os'
 import { installAppTextMenu } from './webMenu'
 import { isOpenableExternally } from './external'
 import { parseCanvasUrl, parseFileUrl } from './canvas'
@@ -100,7 +101,7 @@ export function createWindow(): BrowserWindow {
     ...(vibrant && { vibrancy: vibrancyMaterial(nativeTheme.shouldUseDarkColors), visualEffectState: (process.env.BOATHOUSE_E2E_VIBRANCY_ACTIVE === '1' ? 'active' : 'followWindow') as 'active' | 'followWindow' }),
     show: false,
     icon: join(__dirname, '../../build/icon.png'),
-    ...darwinFrame(process.platform),
+    ...darwinFrame(process.platform, release()),
     ...overlayFrame(process.platform, nativeTheme.shouldUseDarkColors),
     webPreferences: { ...webPreferences(), ...(vibrant && { additionalArguments: ['--boathouse-vibrancy'] }) },
   })
