@@ -1,5 +1,6 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { modOnly } from '../lib/keynav'
+import { inWebTab, keyInput, modOnly } from '../lib/keynav'
+import { webMeaning } from '../../../shared/appChords'
 import { createElement, useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react'
 import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@boathouse/protocol'
 import { LOCK_HINT_MS, hintOn, lockHintStep } from '../lib/lockHint'
@@ -16,7 +17,7 @@ import { browserWho, clearOffer, dismissOffer, offersOff, lastWebBot, openWebTab
 import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { emit, on } from '../lib/bus'
-import { lastFind, setLastFind } from '../lib/findQuery'
+import { lastFind, setLastFind, coversMatch, type Box } from '../lib/findQuery'
 import { stageDispatch, stageGet } from '../lib/stage'
 import { markFresh, rememberActive } from '../lib/browserTabs'
 import { forgetOrigin, rememberOrigin, setDriven } from '../lib/drivenTabs'
@@ -136,6 +137,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const crashes = useRef<number[]>([])
   const [failMore, setFailMore] = useState<{ code: string; host: string } | null>(null) // the Chrome-style ERR_ line under the plain reason
   const [finding, setFinding] = useState<{ q: string; at: number; n: number } | null>(null)
+  const findBar = useRef<HTMLDivElement>(null)
+  const [findLeft, setFindLeft] = useState(false) // the bar dodged to the left because it covered the current match
   const bots = useMemo(() => agents.filter((a) => !a.archived && !a.hidden), [agents])
   // The toolbar's Bot is the workspace's selected Bot, never the tab's opener (owner web tabs are shared across Bots). Only the hand-off sheet may aim at another Bot (its picker, or a page dropped on a Bot in the rail).
   const [handTo, setHandTo] = useState<string | null>(null)
@@ -323,7 +326,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       ['enter-html-full-screen', () => setLh('enter-fs')], ['leave-html-full-screen', () => setLh('leave-fs')],
       ['page-title-updated', (e) => { const t = (e as Event & { title: string }).title; setPageTitle(t); setTitleRef.current(t || webLabel(el.getURL())) }],
       ['did-fail-load', (e) => { const f = e as Event & { errorCode: number; errorDescription: string; isMainFrame: boolean; validatedURL: string }; if (f.isMainFrame && f.errorCode !== -3) { setFail(failReason(f.errorDescription)); setFailMore({ code: errCode(f.errorDescription), host: failHost(f.validatedURL) }) } }],
-      ['found-in-page', (e) => { const r = (e as Event & { result: { activeMatchOrdinal: number; matches: number } }).result; setFinding((f) => (f ? { ...f, at: r.activeMatchOrdinal, n: r.matches } : f)) }],
+      ['found-in-page', (e) => { const r = (e as Event & { result: { activeMatchOrdinal: number; matches: number; selectionArea?: Box } }).result; setFinding((f) => (f ? { ...f, at: r.activeMatchOrdinal, n: r.matches } : f))
+        const bar = findBar.current?.getBoundingClientRect(), page = el.getBoundingClientRect(), m = r.selectionArea
+        if (bar && m && m.width > 0 && coversMatch(bar, { x: m.x + page.left, y: m.y + page.top, width: m.width, height: m.height })) setFindLeft((l) => !l) }],
     ]
     for (const [n, h] of on) el.addEventListener(n, h)
     try { el.getURL(); ready.current = true; sync() } catch { /* not attached yet: dom-ready sets it */ }
@@ -364,7 +369,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (q) try { wv.current?.findInPage(q) } catch { /* not ready */ }
     setTimeout(() => find.current?.select(), 0)
   }, [])
-  const closeFind = () => { setFinding(null); try { wv.current?.stopFindInPage('keepSelection') } catch { /* gone */ } } // Esc keeps the match selected, as Chrome does
+  const closeFind = () => { setFinding(null); setFindLeft(false); try { wv.current?.stopFindInPage('keepSelection') } catch { /* gone */ } } // Esc keeps the match selected, as Chrome does
   // ⌘G / ⌘⇧G: next / previous; with the bar closed they open it and search the shared query. ⌘E: the page's selection becomes the query.
   const findAct = useRef<(d: 'next' | 'prev' | 'sel') => void>(() => {})
   findAct.current = (d) => {
@@ -388,9 +393,11 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       if (e.defaultPrevented || !modOnly(e, mac) || e.altKey) return
       const k = e.key.toLowerCase()
       if (k === 'g') { e.preventDefault(); findAct.current(e.shiftKey ? 'prev' : 'next'); return }
+      const m = webMeaning(keyInput(e), mac, inWebTab(e.target))
+      if (m?.t === 'history') { e.preventDefault(); e.stopImmediatePropagation(); const back = (m.dir < 0) !== (document.documentElement.dir === 'rtl'); try { if (back) wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } return } // ⌘← ⌘→ (Chrome: when no field has focus; main keeps them from a field), mirrored in a right-to-left window
       if (e.shiftKey) return
       if (k === 'e') { e.preventDefault(); findAct.current('sel'); return }
-      if (e.code === 'BracketLeft' || e.code === 'BracketRight') { e.preventDefault(); try { if (e.code === 'BracketLeft') wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } // ⌘[ and ⌘]: Back and Forward
+      if (e.code === 'BracketLeft' || e.code === 'BracketRight') { e.preventDefault(); try { if ((e.code === 'BracketLeft') !== (document.documentElement.dir === 'rtl')) wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } // ⌘[ and ⌘]: Back and Forward (swapped in a right-to-left window)
       else if (k === 'l') { e.preventDefault(); openAddr() } // focuses and selects the address
       else if (k === 'r') { e.preventDefault(); try { loading ? wv.current?.stop() : wv.current?.reload() } catch { /* not ready */ } }
       else if (k === 'f') { e.preventDefault(); openFind() }
@@ -529,7 +536,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), device: deviceBar, appearance, zoom: zoom?.percent ?? 100, act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource, deviceBar, appearance, zoom])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
   const toggleMute = useCallback(() => { try { const m = !wv.current!.isAudioMuted(); wv.current!.setAudioMuted(m); setMuted(m) } catch { /* not ready */ } }, [])
-  useEffect(() => { setTabLive(tab.id, { loading, audible, muted, crashed, mute: toggleMute }) }, [tab.id, loading, audible, muted, crashed, toggleMute])
+  useEffect(() => { setTabLive(tab.id, { loading, audible, muted, crashed, mute: toggleMute, guest: guestId }) }, [tab.id, loading, audible, muted, crashed, toggleMute])
   useEffect(() => () => setTabLive(tab.id, null), [tab.id])
   useEffect(() => () => setWebBar(tab.id, null), [tab.id])
   const label = sharedLabel(shared, bot?.id)
@@ -567,7 +574,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
       <div className={`web-load${loading ? ' on' : ''}`} role="status" aria-label={loading ? 'Loading' : 'Loaded'} />
       {finding && (
-        <div className="web-find" role="search" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeFind() } }}>
+        <div ref={findBar} className={`web-find${findLeft ? ' left' : ''}`} role="search" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeFind() } }}>
           <input ref={find} aria-label="Find in page" placeholder="Find in page" value={finding.q} onChange={(e) => runFind(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); runFind(finding.q, !e.shiftKey, true) } else if (e.key === 'Escape') { e.preventDefault(); closeFind() } }} />
           <span className="hint">{finding.q ? `${finding.at}/${finding.n}` : ''}</span>
