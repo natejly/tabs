@@ -37,3 +37,11 @@ export function remapAccelerators<T extends MenuTpl>(items: T[], map: Record<str
     return { ...it, ...(to !== undefined ? { accelerator: to ?? undefined } : {}), ...(it.submenu ? { submenu: remapAccelerators(it.submenu, map) } : {}) }
   })
 }
+
+/** Menu labels in the interface language. The base tree keeps English (it is the message key); a rebuild runs it through `tr`. An item marked `i18n: false` (a bookmark: the owner's own words) is left alone, and the mark is dropped. Returns a new tree. */
+export function localizeMenu<T extends MenuTpl>(items: T[], tr: (s: string) => string): T[] {
+  return items.map((it) => {
+    const { i18n, ...rest } = it as MenuTpl & { i18n?: boolean }
+    return { ...rest, ...(typeof it.label === 'string' && i18n !== false ? { label: tr(it.label) } : {}), ...(it.submenu ? { submenu: localizeMenu(it.submenu, tr) } : {}) } as unknown as T
+  })
+}
