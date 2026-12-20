@@ -85,7 +85,8 @@ const limitsText = (ctx: Ctx, parent: Rec): string => {
 }
 
 async function listEngines(ctx: Ctx, parent: Rec): Promise<string> {
-  const rows = (await engineViews(ctx)).map((e) => `${e.id} · ${e.label} · ${e.ready ? 'ready' : `not ready: ${e.hint ?? 'unavailable'}`}${e.ready && e.models.length ? ` · models: ${e.models.map((m) => m.id).join(', ')}` : ''}${e.efforts ? ` · efforts: ${e.efforts.join(', ')}` : ''}${e.decides ? ' · its agent decides its own asks, so every start asks the owner first' : ''}`)
+  const attended = async (id: CodeEngineId): Promise<boolean> => { const a = engineFor({ engine: id })?.attendedOnly; try { return typeof a === 'function' ? await a(ctx) : !!a } catch { return false } }
+  const rows = (await Promise.all((await engineViews(ctx)).map(async (e) => ({ e, att: await attended(e.id) })))).map(({ e, att }) => `${e.id} · ${e.label} · ${e.ready ? 'ready' : `not ready: ${e.hint ?? 'unavailable'}`}${e.ready && e.models.length ? ` · models: ${e.models.map((m) => m.id).join(', ')}` : ''}${e.efforts ? ` · efforts: ${e.efforts.join(', ')}` : ''}${e.decides ? ' · its agent decides its own asks, so every start asks the owner first' : ''}${att ? ' · attended only: a Bot cannot start or message it, only the owner can' : ''}`)
   return [...rows, limitsText(ctx, parent)].join('\n')
 }
 
