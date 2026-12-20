@@ -11,6 +11,7 @@ import { handoffRoutes } from './routes.handoff.js'
 import { sideRoutes } from './routes.side.js'
 import { profileRoutes } from './routes.profiles.js'
 import { importRoutes } from './routes.import.js'
+import { groupRoutes } from './routes.groups.js'
 import { planRoutes } from './routes.plan.js'
 import { reviewRoutes } from './routes.review.js'
 import { scratchRoutes } from './routes.scratch.js'
@@ -42,6 +43,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   commandRoutes(app, ctx)
   attachRoutes(app, ctx)
   importRoutes(app, ctx)
+  groupRoutes(app, ctx)
   checkpointRoutes(app, ctx)
   rewindRoutes(app, ctx)
   clearRoutes(app, ctx)

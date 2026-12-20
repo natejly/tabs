@@ -27,6 +27,9 @@ export const repoMachine = (r: Pick<CodeRepo, 'machineId'>, ms: CodeMachine[]): 
   !r.machineId || r.machineId === CODE_LOCAL_MACHINE ? serverMachineId(ms) ?? CODE_LOCAL_MACHINE : r.machineId
 export const reposOn = <R extends Pick<CodeRepo, 'machineId'>>(repos: R[], machineId: string | undefined, ms: CodeMachine[]): R[] => repos.filter((r) => repoMachine(r, ms) === machineId)
 
+/** Projects a picker lists: archived ones leave it (their sessions stay), pinned ones come first, the rest keep their order. */
+export const forPicker = <R extends Pick<CodeRepo, 'archived' | 'pinned'>>(repos: R[]): R[] => [...repos.filter((r) => !r.archived)].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
+
 /** The native OS folder dialog when the chosen computer is the one this app runs on (its own server's, or this app's paired id). Otherwise browse through the server. */
 export const nativePicker = (remoteServer: boolean, m: Pick<CodeMachine, 'server' | 'id'> | undefined, here?: string): boolean => (!remoteServer && !!m?.server) || (!!here && m?.id === here)
 
