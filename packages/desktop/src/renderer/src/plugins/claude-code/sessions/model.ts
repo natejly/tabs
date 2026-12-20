@@ -106,3 +106,14 @@ export function byProject(rows: readonly CodeSession[], repos: ReadonlyMap<strin
   }
   return [...out.values()].sort((a, b) => Math.max(...b.rows.map(at)) - Math.max(...a.rows.map(at)))
 }
+
+/** The project and computer choices the Sessions list offers: "All" first, then each one that has a session. The computer list is only worth showing with more than one. */
+export function scopeOptions(list: readonly CodeSession[], repoLabel: (id: string) => string): { projects: { value: string; label: string }[]; machines: { value: string; label: string }[] } {
+  const projects = new Map<string, string>(), machines = new Map<string, string>()
+  for (const s of list) { if (!projects.has(s.repoId)) projects.set(s.repoId, repoLabel(s.repoId)); const m = s.peer?.id ?? s.machineId ?? ''; if (m && !machines.has(m)) machines.set(m, s.peer?.label ?? s.machineLabel ?? m) }
+  const opts = (all: string, m: Map<string, string>) => [{ value: '', label: all }, ...[...m].sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label }))]
+  return { projects: opts('All projects', projects), machines: opts('All computers', machines) }
+}
+/** The sessions in the chosen project and on the chosen computer ('' = any). */
+export const inScope = (list: readonly CodeSession[], project: string, machine: string): CodeSession[] =>
+  project || machine ? list.filter((s) => (!project || s.repoId === project) && (!machine || (s.peer?.id ?? s.machineId ?? '') === machine)) : [...list]

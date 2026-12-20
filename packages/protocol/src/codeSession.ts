@@ -9,7 +9,7 @@ export type CodeBotsRes = { bots: string[] }
 export interface CodeRenameReq { title: string }
 export type CodeRenameRes = { title: string }
 /** One row of GET /api/claude-code/sessions/:id/lineage (owner only). `Delegated by` names the parent of a helper; `Helper` is each child of a session that delegated (engine, phase and live say how it is going). */
-export interface CodeLineageItem { id?: string; agentId?: string; title: string; relation: string; state?: string; engine?: CodeEngineId; phase?: string; live?: boolean }
+export interface CodeLineageItem { id?: string; agentId?: string; title: string; relation: string; state?: string; engine?: CodeEngineId; phase?: string; live?: boolean; /** This fork or side chat's reply was already merged back into the session it came from. */ mergedBack?: boolean }
 export type CodeLineageRes = { items: CodeLineageItem[] }
 
 /** `code_status` blocks until one (`any`) or every (`all`) listed session reaches needs_you, ready, failed or done, or a capped timeout. */
@@ -25,7 +25,7 @@ export interface CodePlanAnswerReq { decision: 'accept' | 'reject'; approvalId?:
 export type CodePlanAnswerRes = { ok: true; how: 'gate' | 'message'; queued?: boolean }
 /** One pending question of a session (a Claude AskUserQuestion, a Codex question, or a post-restart resume card), as the tab draws it. */
 export interface CodeQuestionCard { entryId: string; title: string; questions: { id: string; header?: string; question: string; options: { id: string; label: string }[]; multi: boolean }[]; /** The Bot answered for the owner; the owner may override or keep. */ decided?: { by: 'bot'; answers: string[]; reason: string } }
-/** POST /api/claude-code/sessions/:id/question: `answers` is the card's JSON (Record<questionId, { options?: string[]; other?: string }>); `dismiss` closes it without answering. */
+/** POST /api/claude-code/sessions/:id/question: `answers` is the card's JSON (Record<questionId, { options?: string[]; other?: string; files?: string[] }>), where `files` are attachment ids uploaded to the session (up to 100 across the set); `dismiss` closes it without answering. */
 export interface CodeQuestionAnswerReq { entryId: string; answers?: string; dismiss?: boolean }
 /** Plan and todo limits shared by the server's event cap and the tab. */
 export const CODE_PLAN_MAX = 20_000
@@ -172,3 +172,16 @@ export function parseGoal(text: string): { text: string | null } | undefined {
   if (!m) return undefined
   return { text: /^(clear|off|none)$/i.test(m[1]!) ? null : m[1]! }
 }
+
+// ---- side chats, merge back and moving a session to another project (docs: threads-projects-30, 33, 41) ----
+
+/** POST /api/claude-code/sessions/:id/side { prompt }: the owner asks a question in a side chat. It starts from the session's record, folder, engine, model and permission step, and is hidden from the list. */
+export interface CodeSideReq { prompt: string }
+/** POST /api/claude-code/sessions/:id/merge-back: the fork's or side chat's last reply goes into the session it came from as a message from the owner. */
+export type CodeMergeBackRes = { ok: true; queued: boolean; into: string }
+/** POST /api/claude-code/sessions/:id/project: an idle session continues in another project's folder (`repoId`), or in a fresh scratch folder without a project (`scratch`). The conversation and links stay. */
+export interface CodeProjectMoveReq { repoId?: string; scratch?: true }
+/** The refusal a send gets while the session's folder is gone: the tab offers Check again, Change project folder and Continue without project. */
+export const FOLDER_GONE = 'The working folder is gone. Check again, change the project folder, or continue without a project.'
+/** A fork or side chat can merge back once a turn has finished and the session is not running. */
+export const canMergeBack = (s: Pick<CodeSession, 'forkedFrom' | 'sideOf' | 'turns' | 'state'>): boolean => !!(s.forkedFrom ?? s.sideOf) && s.turns > 0 && s.state !== 'running' && s.state !== 'queued'
