@@ -1,6 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { wake } from './lifecycle.js'
+import { wake } from './lifestate.js'
 import { liveRec } from './runner.js'
 import { saveWith } from './save.js'
 import { env as clock, sessions, type Rec } from './store.js'

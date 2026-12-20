@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SNOOZE_FOREVER } from '@boathouse/protocol'
-import { autoSettleDue, wake } from './lifecycle.js'
+import { autoSettleDue, wake } from './lifestate.js'
 import { refuseArchived, reactivate } from './store.js'
 
 const DAY = 86_400_000
