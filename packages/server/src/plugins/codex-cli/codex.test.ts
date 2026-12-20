@@ -1107,6 +1107,18 @@ t('token deltas: a turn adds only its own spend to the session and to the usage 
   assert.equal(calls().length, 3)
 })
 
+t('an API-key Codex turn is recorded under openai:<model>, so it is priced from the OpenAI table and never as Opus', async (x) => {
+  process.env.FAKE_CODEX_AUTH = 'apiKey'
+  try {
+    x.ctx.agents.update(x.agentId, { codingModel: 'fake-codex-1' })
+    await idle(x, await x.start({ prompt: 'say hello' }))
+    const row = x.ctx.db.prepare("SELECT model, billing, usd FROM usage_calls WHERE source='codex' ORDER BY at, rowid").get() as { model: string; billing: string; usd: number }
+    assert.equal(row.model, 'openai:fake-codex-1')
+    assert.equal(row.billing, 'api_key')
+    assert.equal(row.usd, 0) // an id missing from the table is unpriced (shown as "-"), not Opus
+  } finally { delete process.env.FAKE_CODEX_AUTH }
+})
+
 t('the Bot\'s coding model is what Codex runs when the start names none, only when Codex lists it (the chat model is the fallback after it)', async (x) => {
   const sent = (): unknown => lines().find((l) => l['thread/start'])?.['thread/start']?.model
   x.ctx.agents.update(x.agentId, { codingModel: 'fake-codex-1' })

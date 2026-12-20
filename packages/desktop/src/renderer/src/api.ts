@@ -384,6 +384,8 @@ export const api = {
   testNotify: () => req<{ ok: boolean; result: string }>('POST', '/api/apps/notify/test'),
   memories: async (agentId?: string, scope?: 'owner') => list<MemoryLine>(await req('GET', `/api/memories${q({ agentId, scope })}`), 'memories'),
   /** Same list. The raw body, so a later run can add `tree` / `nodes` without a second route. */
+  /** The summaries over a scope's lines: `{tree: [{lo, hi, text}]}`. */
+  memoryTree: async (agentId?: string, scope?: 'owner') => req<unknown>('GET', `/api/memories/tree${q({ agentId, scope })}`),
   memoryBody: async (agentId?: string, scope?: 'owner') => req<unknown>('GET', `/api/memories${q({ agentId, scope })}`),
   remember: (agentId: string, text: string, shared?: boolean) => req<unknown>('POST', '/api/memories', { agentId, text, shared }),
   deleteMemory: (id: string) => req<{ ok: true; undo?: string }>('DELETE', `/api/memories/${id}`),

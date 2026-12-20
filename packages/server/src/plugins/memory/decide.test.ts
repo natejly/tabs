@@ -4,7 +4,7 @@ import type { ReviewRequest } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { mem, OWNER } from '../optmem/optmem.js'
-import { decideMemory, type MemoryDecision } from './decide.js'
+import { decideMemory, rememberLine, type MemoryDecision } from './decide.js'
 
 const note = (ctx: Ctx, a: string, input: Record<string, unknown>) => {
   const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
@@ -130,5 +130,34 @@ test('memory_note: over-length text is rejected before the decide model is calle
     await note(ctx, a, { text: 'a neighbour' })
     await assert.rejects(note(ctx, a, { text: 'a neighbour '.repeat(40) }), /Too long/)
     assert.equal(claude.reviews.length, 0)
+  } finally { cleanup() }
+})
+
+test('decideMemory: an untrusted twin never absorbs a clean write (exact match)', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    await rememberLine(ctx, agent, 'the vault code word is walrus', { source: 'web' })
+    const clean = await decideMemory(ctx, { agent, text: 'the vault code word is walrus', scope: 'bot', source: 'owner' })
+    assert.equal(clean.op, 'ADD')
+    const noSource = await decideMemory(ctx, { agent, text: 'The vault code  word is walrus', scope: 'bot' })
+    assert.equal(noSource.op, 'ADD')
+    const twin = await decideMemory(ctx, { agent, text: 'the vault code word is walrus', scope: 'bot', source: 'web' })
+    assert.equal(twin.op, 'NOOP') // both untrusted: a repeat
+  } finally { cleanup() }
+})
+
+test('decideMemory: the model path never NOOPs a clean write against an untrusted line', async () => {
+  const claude = new FakeClaude([], (r: ReviewRequest) => {
+    const id = idOf(r.user, 'the vault holds a walrus statue')
+    return id ? { op: 'NOOP', id, text: '' } : { op: 'ADD', id: '', text: '' }
+  })
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    await rememberLine(ctx, agent, 'the vault holds a walrus statue', { source: 'web' })
+    const d = await decideMemory(ctx, { agent, text: 'the vault holds a walrus statue made of jade', scope: 'bot', source: 'owner' })
+    assert.ok(claude.reviews.length > 0, 'the model was asked')
+    assert.equal(d.op, 'ADD')
   } finally { cleanup() }
 })
