@@ -169,6 +169,8 @@ interface Live {
   steerEnd?: NodeJS.Timeout
   /** Main-thread tool calls in flight (a subagent's own calls carry a `parent_tool_use_id` and are not counted): when the last one answers, the session is between steps and held owner words go in (`deliverOwnerNow`). */
   mainTools?: Set<string>
+  /** WebFetch/WebSearch calls in flight: their results are a stranger's words, so the session is tainted when one answers. */
+  webTools?: Set<string>
   /** Main-thread tool calls that got their result (capped): a task launched by one of them and not in `bgLevel` is a foreground call that is over. */
   mainDone?: Set<string>
   /** Task ids of the latest `background_tasks_changed` of THIS process (REPLACE list): what the CLI itself holds in the background. Undefined until one arrives (older CLI); a restart is a new Live, so it starts empty. */
@@ -290,16 +292,34 @@ export function briefFor(s: Rec, eng?: { hint: string }): { hint: string; contra
   const withContract = !co && !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
   return { hint: `${eng?.hint ?? CARD_HINT}${co ? `\n${WORKTREE_HINT}` : ''}`, ...(withContract ? { contract: contractFor(s.ship!, s.branch!, s.engine) } : {}) }
 }
+const objOf = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {})
+const serversOf = (m: unknown): Record<string, unknown> => Object.fromEntries(Object.entries(objOf(m)).filter(([, v]) => v && typeof v === 'object'))
+const readJson = (f: string): Record<string, unknown> => { try { return objOf(JSON.parse(fs.readFileSync(f, 'utf8'))) } catch { return {} } }
+/** The MCP servers of the plugins the user settings enable, named like the CLI does (`plugin:<plugin>:<server>`), `${CLAUDE_PLUGIN_ROOT}` expanded. */
+function pluginMcpServers(settingsDir: string): Record<string, unknown> {
+  const enabled = objOf(readJson(path.join(settingsDir, 'settings.json')).enabledPlugins)
+  const installed = objOf(readJson(path.join(settingsDir, 'plugins', 'installed_plugins.json')).plugins)
+  const out: Record<string, unknown> = {}
+  for (const [id, on] of Object.entries(enabled)) {
+    if (on !== true) continue
+    const first = objOf(Array.isArray(installed[id]) ? (installed[id] as unknown[])[0] : undefined)
+    const root = typeof first.installPath === 'string' ? first.installPath : undefined
+    if (!root) continue
+    const manifest = readJson(path.join(root, '.claude-plugin', 'plugin.json'))
+    const file = readJson(path.join(root, '.mcp.json'))
+    const declared = typeof manifest.mcpServers === 'object' ? manifest.mcpServers : file.mcpServers ?? file // .mcp.json is either `{ mcpServers: {...} }` or the bare map
+    for (const [name, v] of Object.entries(serversOf(declared))) out[`plugin:${id.split('@')[0]}:${name}`] = JSON.parse(JSON.stringify(v).split('${CLAUDE_PLUGIN_ROOT}').join(JSON.stringify(root).slice(1, -1)))
+  }
+  return out
+}
 /**
- * The owner's USER-level MCP servers (`$CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`, top-level `mcpServers`), passed explicitly so `strictMcpConfig` can stay on:
- * a repo's own `.mcp.json` (+ enableAllProjectMcpServers) never auto-starts a process. Plugin- and project-scoped servers are not carried over.
+ * The owner's MCP servers, passed explicitly so `strictMcpConfig` can stay on (a repo's own `.mcp.json` + enableAllProjectMcpServers never auto-starts a process): the user-level ones
+ * (`$CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`, top-level `mcpServers`), the local-scope ones of this folder (`projects[folder].mcpServers`) and those of the enabled plugins.
+ * `configDir` is the session's own config folder (an engine account's profile), not the server's.
  */
-export function userMcpServers(home: string = os.homedir(), configDir: string | undefined = process.env.CLAUDE_CONFIG_DIR): NonNullable<Options['mcpServers']> {
-  try {
-    const j = JSON.parse(fs.readFileSync(configDir ? path.join(configDir, '.claude.json') : path.join(home, '.claude.json'), 'utf8')) as { mcpServers?: unknown }
-    const m = j.mcpServers
-    return m && typeof m === 'object' && !Array.isArray(m) ? Object.fromEntries(Object.entries(m).filter(([, v]) => v && typeof v === 'object')) as NonNullable<Options['mcpServers']> : {}
-  } catch { return {} }
+export function userMcpServers(home: string = os.homedir(), configDir: string | undefined = process.env.CLAUDE_CONFIG_DIR, folder?: string): NonNullable<Options['mcpServers']> {
+  const j = readJson(configDir ? path.join(configDir, '.claude.json') : path.join(home, '.claude.json'))
+  return { ...pluginMcpServers(configDir ?? path.join(home, '.claude')), ...serversOf(j.mcpServers), ...(folder ? serversOf(objOf(objOf(j.projects)[folder]).mcpServers) : {}) } as NonNullable<Options['mcpServers']>
 }
 /**
  * Owner sessions: Claude Code's own system prompt with nothing appended. An UNTAINTED owner session also gets the owner's own ~/.claude (CLAUDE.md, skills, commands, hooks, settings) and user-level MCP servers as in the terminal;
@@ -313,7 +333,7 @@ export const sdkCwd = (s: Pick<Rec, 'cwd' | 'launchCwd'>): string => s.launchCwd
 const inCheckout = (s: Rec): boolean => !s.scratch && !s.engine && s.madeWt === '' && !s.sdkSessionId
 /** A session on another computer: that computer's own Claude Code setup applies (it never sees this server's config, MCP servers or settings paths). */
 const remoteClaude = (ctx: Ctx, s: Rec): Pick<Options, 'systemPrompt'> & ReturnType<typeof isolation> => ({ ...(originOf(s) === 'user' ? { systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const } } : {}), ...isolation(useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted)) })
-export const plainClaude = (s: Rec): Pick<Options, 'systemPrompt' | 'mcpServers'> & ReturnType<typeof isolation> => (originOf(s) === 'user' ? { systemPrompt: { type: 'preset', preset: 'claude_code', ...(inCheckout(s) ? { append: WORKTREE_HINT } : {}) }, ...(s.tainted ? isolation(false) : { settingSources: ['user', 'project', 'local'] as const, strictMcpConfig: true, mcpServers: userMcpServers() }) } : isolation(false))
+export const plainClaude = (s: Rec, configDir?: string): Pick<Options, 'systemPrompt' | 'mcpServers'> & ReturnType<typeof isolation> => (originOf(s) === 'user' ? { systemPrompt: { type: 'preset', preset: 'claude_code', ...(inCheckout(s) ? { append: WORKTREE_HINT } : {}) }, ...(s.tainted ? isolation(false) : { settingSources: ['user', 'project', 'local'] as const, strictMcpConfig: true, mcpServers: userMcpServers(os.homedir(), configDir ?? process.env.CLAUDE_CONFIG_DIR, s.cwd) }) } : isolation(false))
 /** Anti-goals, enforced in code: the runner never auto-approves anything, except bypassPermissions on a session the owner's switch allowed (`bypass`, decided by spawn from bypass.ts). */
 export function assertSafe(o: Options, bypass = false): void {
   if (bypass) { if (o.permissionMode !== BYPASS || o.allowDangerouslySkipPermissions !== true) throw new Error('bypass needs permissionMode bypassPermissions with allowDangerouslySkipPermissions') }
@@ -418,6 +438,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         if (t.trim()) { const sub = trackSub(s, parent, {}); addEvent(ctx, s.id, { kind: 'text', text: t.slice(0, 20_000), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent, ...onModel } : {}) }); if (!parent) (s.lastText = redactSecrets(t.slice(0, LAST)), lastFull.set(s.id, t)) }
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
+        if (b.name === 'WebFetch' || b.name === 'WebSearch') (l.webTools ??= new Set()).add(b.id)
         if (!parent) { (l.mainTools ??= new Set()).add(b.id); l.toolSince ??= clock.now() } // a call is in flight: a quiet build or test run is not a stall (Codex sends nothing while a command runs); a turn cap, if the owner set one, still ends a hung one
         const sub = trackSub(s, parent, b)
         addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent, ...onModel } : {}) })
@@ -434,6 +455,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     let between = false // the last main-thread tool call just answered: only the model's next step is in flight
     for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
       if (b.type === 'tool_result' && b.tool_use_id) {
+        if (l.webTools?.delete(b.tool_use_id)) { s.tainted = true; s.taintSources = [...new Set([...(s.taintSources ?? []), 'web'])] } // saved with the event below
         const images = s.engine ? [] : keepImages(ctx, s.id, b.content) // a screenshot or an image Read: shown on its row
         addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, ...outputTail(textOf(b.content)), isError: !!b.is_error, ...(images.length ? { images } : {}) })
         if (!m.parent_tool_use_id) { const d = (l.mainDone ??= new Set()); d.add(b.tool_use_id); if (d.size > 200) d.delete(d.values().next().value!) }
@@ -1230,14 +1252,14 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
     if (!taken) { const m = userMsg((s.sdkSessionId || !brief || slashFirst ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`) + (extra?.tail ?? ''), undefined, extra?.blocks); input.push(goal ? markGoal(m, goal.text) : m) } // new session only: no systemPrompt option, so the hint rides the first message
-    const owned = !eng && !remote && originOf(s) === 'user' ? { ...plainClaude(s).mcpServers, ...(s.cc?.mcpConfig ? mcpServersOf(s.cc.mcpConfig) : {}) } : undefined // the session's own MCP config (owner-only option) rides the same 0600 file
+    const owned = !eng && !remote && originOf(s) === 'user' ? { ...plainClaude(s, sdkEnv.CLAUDE_CONFIG_DIR).mcpServers, ...(s.cc?.mcpConfig ? mcpServersOf(s.cc.mcpConfig) : {}) } : undefined // the session's own MCP config (owner-only option) rides the same 0600 file
     const servers = remote ? {} : { ...owned, ...sdkServers(ctx, s.id).mcpServers } // MCP servers and the browser host live on this server: another computer's claude cannot reach them // the owner's user-level servers (untainted owner sessions only) plus this session's own browser host
     const mcpFile = owned && Object.keys(owned).length ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
     const options: Options = {
       cwd: sdkCwd(s), ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}), ...resumeAtOptions(s) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
       permissionMode: 'default', disallowedTools: denyRules(ctx), canUseTool: canUseToolFor(ctx, s), includePartialMessages: !eng, ...(!eng ? { includeHookEvents: true, onElicitation: elicitFor(ctx, s) } : {}), ...(budgetLeft !== undefined ? { maxBudgetUsd: budgetLeft } : {}),
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) },
-      ...(remote ? remoteClaude(ctx, s) : eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...(mcpFile || !eng ? { extraArgs: { ...(mcpFile ? { 'mcp-config': mcpFile } : {}), ...(eng ? {} : { 'replay-user-messages': null }) } } : {}), ...(!mcpFile && Object.keys(servers).length ? { mcpServers: servers } : {}), env: remote ? sdkEnv : { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
+      ...(remote ? remoteClaude(ctx, s) : eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s, sdkEnv.CLAUDE_CONFIG_DIR) : isolation(useGlobalSetup(ctx))), ...(mcpFile || !eng ? { extraArgs: { ...(mcpFile ? { 'mcp-config': mcpFile } : {}), ...(eng ? {} : { 'replay-user-messages': null }) } } : {}), ...(!mcpFile && Object.keys(servers).length ? { mcpServers: servers } : {}), env: remote ? sdkEnv : { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(ctx, { ...remoteHooks(ctx, s), ...(taken ? { taken } : {}), onSpawn: (p) => { holder.p = p; if (!taken) trackRemote(ctx, s, p) } }) } : {}),
     }
     if (!eng && !remote) Object.assign(options, sdkCcOptions(s.cc, options, { debugFile: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.debug.log`), first: !s.sdkSessionId }))

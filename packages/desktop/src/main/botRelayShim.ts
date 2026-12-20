@@ -35,6 +35,8 @@ export interface PageLog { kind: 'console' | 'fail'; level?: string; text: strin
 export interface ShimHost {
   /** The Electron session of `persist:bot-<agentId>`. Every tab and every command is checked against it. */
   sessionOf(agentId: string): unknown
+  /** The downloads the owner let this Bot save (main/botDownloads.ts), newest first. */
+  downloadsOf?(agentId: string): { name: string; path: string; size: number; host: string; at: number }[]
   /** The renderer opens a Bot tab (background, not focused) and returns its webContents. */
   openTab(agentId: string, url: string): Promise<BotWc>
   /** The renderer opens a Preview tab (loopback only) in the Bot's `agentpreview:<agentId>` session and returns its webContents. */
@@ -87,7 +89,7 @@ const MARK_MAX_MS = 2000
 const kindOf = (type: string): Mark['kind'] | null => (type === 'mouseDown' ? 'mouseDown' : type === 'mouseWheel' ? 'mouseWheel' : type === 'keyDown' || type === 'rawKeyDown' || type === 'char' ? 'key' : null)
 
 /** Per Bot tab: what the page logged since the Bot last drained it (bounded) and the JS dialog it is blocked on, if any. Dropped with the tab. */
-interface PageState { off(): void; logs: string[]; dropped: number; dialog?: { type: string; message: string; defaultPrompt?: string }; listening?: boolean }
+interface PageState { off(): void; logs: string[]; dropped: number; dialog?: { type: string; message: string; defaultPrompt?: string }; chooser?: { multiple: boolean }; listening?: boolean }
 export const MAX_LOGS = 200
 export const MAX_LOG_CHARS = 400
 const oneLine = (v: unknown, n: number): string => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
@@ -195,9 +197,12 @@ export class BotShim {
       wc.debugger.on('message', (_e, method, p) => {
         if (method === 'Page.javascriptDialogOpening') st.dialog = { type: oneLine(p?.type, 20), message: oneLine(p?.message, 300), ...(typeof p?.defaultPrompt === 'string' ? { defaultPrompt: oneLine(p.defaultPrompt, 100) } : {}) }
         else if (method === 'Page.javascriptDialogClosed') st.dialog = undefined
+        else if (method === 'Page.fileChooserOpened') st.chooser = { multiple: p?.mode === 'selectMultiple' }
+        else if (method === 'Page.frameNavigated' && !(p?.frame as { parentId?: string } | undefined)?.parentId) st.chooser = undefined
       })
     }
     await wc.debugger.sendCommand('Page.enable').catch(() => undefined)
+    await wc.debugger.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true }).catch(() => undefined) // a picker would block with nobody to answer it: report it in status, the Bot answers with upload
   }
 
   private partitionOk(agentId: string, wc: BotWc): boolean { return !wc.isDestroyed() && wc.session === this.host.sessionOf(agentId) }
@@ -391,8 +396,10 @@ export class BotShim {
       case 'Boathouse.status': {
         const t = this.own(agentId, p.targetId)
         const d = t.owner ? undefined : this.pages.get(t.wc)?.dialog
-        return { loading: !!t.wc.isLoading?.(), ...(d ? { dialog: d } : {}) }
+        const ch = t.owner ? undefined : this.pages.get(t.wc)?.chooser
+        return { loading: !!t.wc.isLoading?.(), ...(d ? { dialog: d } : {}), ...(ch ? { chooser: ch } : {}) }
       }
+      case 'Boathouse.downloads': return { items: this.host.downloadsOf?.(agentId) ?? [] }
       case 'Boathouse.console': {
         const t = this.own(agentId, p.targetId)
         if (t.owner) throw new Error('console is not available on your tab')
@@ -430,7 +437,7 @@ export class BotShim {
     if (method === 'Page.bringToFront') return {}
     let args = p
     if (onPreview && method === 'DOM.setFileInputFiles') throw new Error('A file cannot be put into a preview page')
-    if (method === 'DOM.setFileInputFiles') args = { ...p, files: this.staged(agentId, p.files) }
+    if (method === 'DOM.setFileInputFiles') { args = { ...p, files: this.staged(agentId, p.files) }; const st = this.pages.get(t.wc); if (st) st.chooser = undefined }
     if (method === 'Page.handleJavaScriptDialog') {
       // Owner tabs never get here (not in OWNER_TAB_METHODS). On a Bot tab: only the dialog that is really open, and a leave-page prompt is never accepted for the owner.
       const d = this.pages.get(t.wc)?.dialog

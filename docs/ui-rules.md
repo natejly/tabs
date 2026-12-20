@@ -19,3 +19,10 @@ Nate's rules for every Boathouse UI change (desktop, iOS, plugins). Reviewers an
 - [ ] No second, fancier variant of an existing view.
 - [ ] Uses existing components and theme tokens; no one-off styling.
 - [ ] With Liquid Glass on: no new `backdrop-filter` outside `.g-surface` / `.g-edge`; blur layers on screen stay at 3 or fewer.
+
+## Settings shell (S1a)
+- Settings is a modal over the app (view `settings` renders a Dialog; the chat stays behind it). Deep link: `navigate('settings:<page>#<row id>')` scrolls, focuses and pulses the row (inset ring, 650 ms, twice).
+- Nav column and header use `var(--material-chrome, var(--bg))`; the content panel stays solid. No backdrop blur on the scrim.
+- Metrics are tokens in styles.css (`--set-*`): nav 240, content 896, header 48, section title 16/600, row title 14/500, select 160/224, slider 208.
+- Every registry row with a settings key and a known default gets a reset icon while it differs; "Restore defaults" (header, with confirm) resets all of them except Safety. Both go through `defaultsDiff` / `resetPatch` in protocol `settings-registry.ts`.
+- Nav groups live in `lib/nav.ts` `SETTINGS_GROUPS`. Saves are automatic.

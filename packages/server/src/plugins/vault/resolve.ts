@@ -1,5 +1,5 @@
 import type { Ctx } from '../../ctx.js'
-import type { ToolDef, TurnState, Target, VaultHooks } from '../../tools/types.js'
+import { botIdOf, type ToolDef, type TurnState, type Target, type VaultHooks } from '../../tools/types.js'
 import { byName, fieldKey, fieldList, fieldsOf, isTouchid, load, secrets, type VaultSecret } from './store.js'
 import { verifyProof } from './touchid.js'
 
@@ -92,7 +92,7 @@ export function makeHooks(ctx: Ctx): VaultHooks {
       for (const [n, fs] of want) {
         const s = byName(ctx, n)
         if (!s) throw new Error(`Secret '${n}' does not exist`)
-        await check(ctx, s, def.name, t.tAgentId, host, !!site)
+        await check(ctx, s, def.name, botIdOf(t), host, !!site)
         for (const f of fs) fieldKey(s, f)
         picked.push(s)
       }

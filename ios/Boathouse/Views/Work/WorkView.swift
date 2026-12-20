@@ -184,6 +184,8 @@ struct CodeSessionView: View {
             if let s = row {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
+                        NavigationLink { CodeReviewView(id: id, canSend: s.canSend) } label: { Label("Review changes", systemImage: "plus.forwardslash.minus") }
+                        NavigationLink { CodeFilesView(id: id) } label: { Label("Files", systemImage: "folder") }
                         Button { state.terminals = ScreenRoute(id: s.agentId) } label: { Label("Open terminal", systemImage: "terminal") }
                         if s.isActive {
                             Button("Interrupt (keep session)") { run { try await $0.codeInterrupt(id) } }

@@ -28,7 +28,7 @@ export const hasOpenLayer = () => stack.length > 0
  * @example
  * useDismiss({ active: open, onDismiss: close, inside: [panelRef, triggerRef] })
  */
-export function useDismiss(o: { active: boolean; onDismiss: () => void; inside: RefObject<Element | null>[]; escape?: boolean; outside?: boolean }): void {
+export function useDismiss(o: { active: boolean; onDismiss: () => void; inside: RefObject<Element | null>[]; /** 'not-in-fields': Escape typed in a text field, select or editable is the field's (Settings). */ escape?: boolean | 'not-in-fields'; outside?: boolean }): void {
   const cb = useRef(o.onDismiss)
   cb.current = o.onDismiss
   const inside = useRef(o.inside)
@@ -40,6 +40,8 @@ export function useDismiss(o: { active: boolean; onDismiss: () => void; inside: 
     stack.push(id)
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || !escape || !isTopLayer(id) || e.isComposing) return
+      const t = e.target as HTMLElement
+      if (escape === 'not-in-fields' && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return
       e.preventDefault(); e.stopPropagation()
       cb.current()
     }
