@@ -317,6 +317,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   // Owner gesture from the app window only (not in POPOUT_CHANNELS); a Bot tab has no app preload (only the sandboxed Google sign-in stub, which exposes nothing), so a page cannot reach it.
   handle('desktop:openInChrome', (url) => openInChrome(url, process.platform, chromeLauncher((u) => shell.openExternal(u))))
+  // Tabs as the macOS default web browser (links and .html files from other apps open as a tab). Asked for from Settings only: macOS shows its own confirmation.
+  handle('desktop:isDefaultBrowser', () => process.platform === 'darwin' && app.isDefaultProtocolClient('https'))
+  handle('desktop:setDefaultBrowser', () => process.platform === 'darwin' && app.setAsDefaultProtocolClient('https') && app.setAsDefaultProtocolClient('http'))
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
