@@ -53,3 +53,18 @@ test('rotateLog shifts server.log -> .1 -> .2 only past the cap', async () => {
   assert.equal(readFileSync(`${f}.1`, 'utf8')[0], 'b')
   assert.equal(readFileSync(`${f}.2`, 'utf8')[0], 'a')
 })
+
+test('rotateLogInPlace copies to .1 and truncates the live file past the cap', async () => {
+  const { mkdtempSync, writeFileSync, readFileSync, statSync, appendFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { rotateLogInPlace } = await import('./logic')
+  const f = join(mkdtempSync(join(tmpdir(), 'rotip-')), 'server.log')
+  writeFileSync(f, 'a'.repeat(5)); rotateLogInPlace(f, 10)
+  assert.equal(statSync(f).size, 5)
+  writeFileSync(f, 'b'.repeat(20)); rotateLogInPlace(f, 10)
+  assert.equal(statSync(f).size, 0)
+  assert.equal(readFileSync(`${f}.1`, 'utf8'), 'b'.repeat(20))
+  appendFileSync(f, 'c')
+  assert.equal(readFileSync(f, 'utf8'), 'c')
+})
