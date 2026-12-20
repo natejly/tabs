@@ -1,4 +1,5 @@
 import { log } from '../../log.js';
+import { rawCtx } from '../../rawctx.js'
 import { denyNonOwner } from '../../auth.js'
 import { z } from 'zod'
 import type { MemoryScope } from '@boathouse/protocol'
@@ -157,9 +158,9 @@ const memory: PluginManifest = {
   booted: (ctx) => { if (!offline()) setTimeout(() => void catchUpAll(ctx), CATCHUP_DELAY_MS).unref() },
   // Once: this plugin used to be part of the always-on core. Existing installs (legacy import already done) are left as the owner set them.
   migrate: (ctx) => {
-    for (const a of ctx.agents.list()) if (a.plugins?.includes('profile')) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'profile') })
+    for (const a of ctx.agents.list()) if (a.plugins?.includes('profile')) rawCtx(ctx).agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'profile') })
     if (kvGet(ctx.db, 'memory.plugin_given')) return
-    if (!kvGet(ctx.db, 'memory.migrated')) for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('memory')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'memory'] })
+    if (!kvGet(ctx.db, 'memory.migrated')) for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('memory')) rawCtx(ctx).agents.update(a.id, { plugins: [...a.plugins, 'memory'] })
     kvSet(ctx.db, 'memory.plugin_given', '1')
   },
   search: async (ctx, q) => {

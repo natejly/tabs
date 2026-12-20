@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { rawCtx } from '../../rawctx.js'
 import type { Canvas } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -56,7 +57,7 @@ export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside t
 /** Boot, once: Bots that could write documents get the canvas plugin. */
 export function migrateCanvas(ctx: Ctx): void {
   if (kvGet(ctx.db, 'canvas.migrated')) return
-  for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins?.includes('docs') && !a.plugins.includes('canvas')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'canvas'] })
+  for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins?.includes('docs') && !a.plugins.includes('canvas')) rawCtx(ctx).agents.update(a.id, { plugins: [...a.plugins, 'canvas'] })
   kvSet(ctx.db, 'canvas.migrated', '1')
 }
 

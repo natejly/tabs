@@ -1,4 +1,5 @@
 import type { Ctx } from '../../ctx.js'
+import { rawCtx } from '../../rawctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { ownerBlockReason, ownerWriteBlock } from '../memory/gate.js'
@@ -47,7 +48,7 @@ const ownerprofile: PluginManifest = {
   contextInfo: () => ({ label: 'Owner profile', group: 'memory' }),
   migrate: (ctx: Ctx) => {
     if (kvGet(ctx.db, 'ownerprofile.given')) return
-    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('ownerprofile')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'ownerprofile'] })
+    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('ownerprofile')) rawCtx(ctx).agents.update(a.id, { plugins: [...a.plugins, 'ownerprofile'] })
     kvSet(ctx.db, 'ownerprofile.given', '1')
   },
 }

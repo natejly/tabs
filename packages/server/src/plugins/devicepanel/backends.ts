@@ -25,18 +25,22 @@ export function sourceOf(ctx: Ctx, id: string | undefined): Source | null {
 }
 export const tokenOf = (ctx: Ctx, s: Source): string | undefined => s.tokenSealed ? open(ctx.cfg.dataRoot, s.tokenSealed) : undefined
 
-/** The backend for a source id (this Mac when absent). A machine over SSH gets its helpers installed on its first listing. */
-export function backendFor(ctx: Ctx, id: string | undefined): Backend {
+/** Put the device helpers on an SSH machine, once per source. Only owner routes call this (the owner just asked for that source): a Bot's device tool never installs software on a machine. */
+export async function installHelpers(ctx: Ctx, s: Source): Promise<void> {
+  if (s.kind !== 'ssh') return
+  const m = helperRuns.get(ctx) ?? (helperRuns.set(ctx, new Map()), helperRuns.get(ctx)!)
+  if (!s.helpersAt && !m.has(s.id)) m.set(s.id, ensureHelpers(s).then((r) => { if (!r.error) sources(ctx).put({ ...s, helpersAt: Date.now() }) }, () => undefined))
+  await m.get(s.id)
+}
+
+/** The backend for a source id (this Mac when absent). With `install` (owner routes only), a machine over SSH gets its helpers installed on its first listing; tools never install. */
+export function backendFor(ctx: Ctx, id: string | undefined, install = false): Backend {
   const s = sourceOf(ctx, id)
   if (!s) return simBackend(runner.run)
   if (s.kind === 'ssh') {
     const b = simBackend(sshRun(s))
-    return { ...b, async list() {
-      const m = helperRuns.get(ctx) ?? (helperRuns.set(ctx, new Map()), helperRuns.get(ctx)!)
-      if (!s.helpersAt && !m.has(s.id)) m.set(s.id, ensureHelpers(s).then((r) => { if (!r.error) sources(ctx).put({ ...s, helpersAt: Date.now() }) }, () => undefined))
-      await m.get(s.id)
-      return b.list()
-    } }
+    if (!install) return b
+    return { ...b, async list() { await installHelpers(ctx, s); return b.list() } }
   }
   return restBackend(s, tokenOf(ctx, s), capsOf(ctx))
 }

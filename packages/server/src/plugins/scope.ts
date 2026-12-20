@@ -1,4 +1,4 @@
-import { CORE_PLUGIN } from '@boathouse/protocol'
+import { AGENT_OWNER_FIELDS, CORE_PLUGIN, SETTINGS_OWNER_FIELDS, SETTINGS_OWNER_SUBFIELDS, SETTINGS_PLUGIN_ALLOW } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
 import { CtxWeakMap, RAW_CTX, rawCtx } from '../rawctx.js'
 import type { PluginManifest } from './types.js'
@@ -17,8 +17,9 @@ export class PluginScopeError extends Error {
   constructor(readonly plugin: string, readonly key: string, msg: string) { super(msg); this.name = 'PluginScopeError' }
 }
 
-export const SETTINGS_SAFETY = ['halted', 'autonomy', 'autonomyOverride', 'approvalModes', 'toolPolicy', 'trustedDomains', 'autoReview', 'disabledPlugins', 'capabilities', 'agentBox', 'runOn']
-export const AGENT_SAFETY = ['skipPermissions', 'allowTools', 'approvalModes', 'agentBox', 'runOn']
+// One list per surface, shared with http.ts (the paired-device refusals) through @boathouse/protocol so the two cannot drift.
+export const SETTINGS_SAFETY: string[] = [...SETTINGS_OWNER_FIELDS]
+export const AGENT_SAFETY: string[] = [...AGENT_OWNER_FIELDS]
 
 /** Every Agents write that can set a safety key: update/create take a patch; setMode writes approvalModes and grantTool writes allowTools. (resetModes only restores the owner's own values, so it is not guarded.) */
 const AGENT_WRITES: PatchOf = { update: (a) => a[1], create: (a) => a[0], setMode: () => ({ approvalModes: 1 }), grantTool: () => ({ allowTools: 1 }) }
@@ -42,7 +43,7 @@ const bind = (m: Memo, t: object, k: string | symbol, v: unknown): unknown => (t
 
 /** Proxy `t` so that calling a method in `patchOf` with a patch touching one of `keys` warns, then calls straight through. `patchOf` picks the patch out of the call's arguments. */
 type PatchOf = Record<string, (a: unknown[]) => unknown>
-function guard<T extends object>(t: T, patchOf: PatchOf, keys: string[], onHit: (hit: string[]) => void): T {
+function guard<T extends object>(t: T, patchOf: PatchOf, keys: string[], onHit: (hit: string[]) => void, subkeys: readonly string[] = [], allow: readonly string[] = []): T {
   const m: Memo = new Map()
   return new Proxy(t, {
     get(_, k) {
@@ -51,7 +52,8 @@ function guard<T extends object>(t: T, patchOf: PatchOf, keys: string[], onHit: 
       return memo(m, k, v, () => (...a: unknown[]) => {
         const patch = patchOf[k](a)
         if (patch && typeof patch === 'object') {
-          const hit = keys.filter((x) => x in patch)
+          const p = patch as Record<string, unknown>
+          const hit = [...keys.filter((x) => x in p && !allow.includes(x)), ...subkeys.filter((x) => { const [a, b] = x.split('.'); const n = p[a]; return !!n && typeof n === 'object' && b in n })]
           if (hit.length) onHit(hit)
         }
         return (v as (...x: unknown[]) => unknown).apply(t, a)
@@ -77,7 +79,7 @@ export function scopeCtx(ctx: Ctx, m: PluginManifest, warn: Warn = defaultWarn):
   const derived: Memo = new Map()
   const member = (k: string): unknown => {
     const v = (real as unknown as Record<string, unknown>)[k]
-    if (k === 'settings' && v) return memo(derived, k, v, () => guard(v as object, { put: (a) => a[0] }, SETTINGS_SAFETY, (h) => w(`settings.${h.join(',')}`, `settings.put touches safety key(s) ${h.join(', ')} (owner-only)`)))
+    if (k === 'settings' && v) return memo(derived, k, v, () => guard(v as object, { put: (a) => a[0] }, SETTINGS_SAFETY, (h) => w(`settings.${h.join(',')}`, `settings.put touches safety key(s) ${h.join(', ')} (owner-only)`), SETTINGS_OWNER_SUBFIELDS, SETTINGS_PLUGIN_ALLOW[m.id] ?? []))
     if (k === 'agents' && v) return memo(derived, k, v, () => guard(v as object, AGENT_WRITES, AGENT_SAFETY, (h) => w(`agents.${h.join(',')}`, `agents.write touches safety key(s) ${h.join(', ')} (owner-only)`)))
     // Without vault:resolve a plugin may only redact (scrubAll only ever adds safety); anything else on the hooks is the vault's.
     if (k === 'vault' && v && !m.capabilities?.includes('vault:resolve')) return memo(derived, k, v, () => new Proxy(v as object, {
