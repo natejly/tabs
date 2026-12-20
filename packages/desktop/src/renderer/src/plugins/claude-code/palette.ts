@@ -6,6 +6,7 @@ import { currentItem, stageGet } from '../../lib/stage'
 import { codeApi } from './api'
 import { tabApi } from './tab/api'
 import { startHere } from './tab/SideChat'
+import { copyPr } from './sessions/actions'
 
 const SCRATCH = 'scratch' // the server's SCRATCH_REPO
 const PR_URL = /^https?:\/\/\S+\/(pull|pulls|merge_requests|pullrequest|pull-requests)\/\d+/i
@@ -54,6 +55,9 @@ export async function paletteActions(): Promise<PaletteAction[]> {
     }, 'pr github merge request attach'),
     ...(s.sideOf ? [] : [one('side', 'Ask in side chat…', () => emit('code:side', { text: picked ? `About this part of the session:\n\n"${picked}"\n\n` : '' }), 'side chat btw question ask selection')]),
     ...(s.scratch || s.peer ? [] : [one('new-here', `New session on ${s.branch ?? 'this worktree'}`, async (env) => { await startHere(s); env.toast('Started a session in this worktree') }, 'new thread worktree branch reuse existing')]),
+    one('link-pr-dialog', 'Link pull request to thread', () => emit('code:link-pr', { id: s.id }), 'pr github merge request attach unlink'),
+    one('copy-pr', 'Copy pull request link', () => void copyPr(s.id, 'url'), 'copy pr url'),
+    one('copy-pr-number', 'Copy pull request number', () => void copyPr(s.id, 'number'), 'copy pr'),
     one('ports', 'Show forwarded ports', () => emit('code:details'), 'ports servers localhost listening details'),
   )
   return out
