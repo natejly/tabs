@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_SETTINGS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, DEFAULT_USAGE_CONFIG, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES, validSearchTemplate, VOICE_DEVICES, VOICE_IDLE_UNLOADS, VOICE_LANGUAGES } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { seal } from './secrets.js'
 import { kvGet, kvSet, type DB } from './db.js'
-import { isBuiltin, isCliChat, migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
+import { isBuiltin, isCliChat, migrateOpenAi, normModel, providerOf, setUsagePrices, tierModel } from './providers/models.js'
 import { customProvider as configuredCustomProvider, setModelConfig } from './providers/registry.js'
 import { SETTINGS_SAFETY } from './plugins/scope.js'
 import { normDomains } from './trusted.js'
@@ -44,6 +44,15 @@ const modelOverride = z.object({
   contextWindow: z.number().int().min(1000).max(100_000_000), vision: z.boolean(), reasoning: z.boolean(),
   priceIn: z.number().min(0).max(100_000), priceOut: z.number().min(0).max(100_000),
 }).partial().strict()
+const usdPerM = z.number().min(0).max(100_000)
+const modelId = z.string().min(1).max(250)
+/** Usage page: prices, aliases, filter and retention. Whole-map writes; an alias may not point at itself or at another alias (no chains). */
+const usageConfig = z.object({
+  priceOverrides: z.record(modelId, z.object({ in: usdPerM, out: usdPerM, cacheRead: usdPerM.optional(), cacheWrite: usdPerM.optional() }).strict()),
+  aliases: z.record(modelId, modelId).superRefine((a, ctx) => { for (const [k, v] of Object.entries(a)) if (k === v || v in a) ctx.addIssue({ code: 'custom', message: `alias ${k} must point at a model that is not itself an alias` }) }),
+  filter: z.object({ mode: z.enum(['off', 'include', 'exclude']), models: z.array(modelId).max(500) }).strict(),
+  retentionDays: z.number().int().min(0).max(3650),
+}).partial().strict()
 const knownZone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true } catch { return false } }
 const patchSchema = z
   .object({
@@ -66,6 +75,10 @@ const patchSchema = z
     stageSide: z.enum(['right', 'left']),
     liquidGlass: z.boolean(),
     glassOpacity: z.number().int().min(40).max(100),
+    voiceStreaming: z.boolean(),
+    voiceDevice: z.enum(VOICE_DEVICES),
+    voiceIdleUnload: z.enum(VOICE_IDLE_UNLOADS),
+    voiceLanguage: z.string().refine((l) => VOICE_LANGUAGES.some(([id]) => id === l), 'Unknown language'),
     keepAwake: z.boolean(),
     warnBeforeQuit: z.boolean(),
     powerProfile: z.enum(['balanced', 'performance', 'battery']),
@@ -93,6 +106,7 @@ const patchSchema = z
     largePasteAttach: z.boolean(),
     secretPasteGuard: z.boolean(),
     recentSwitcher: z.boolean(),
+    openLinksIn: z.enum(['tab', 'system']),
     showBotNames: z.boolean(),
     docDiffs: z.boolean(),
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
@@ -143,6 +157,7 @@ const patchSchema = z
     planOnly: z.boolean(),
     rerank: z.boolean(), // flat alias kept on purpose (rollback builds + /api/settings shape; Nate 2026-11-03)
     plugins: z.record(z.string().max(100), z.record(z.string().max(100), z.unknown())), // shape only; put() validates against the registered schemas
+    usageConfig,
     healthDigest: z.object({ enabled: z.boolean(), threshold: z.number().int().min(1).max(100) }).partial().strict(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
@@ -328,6 +343,10 @@ export class SettingsStore {
       stageSide: s.stageSide === 'left' ? 'left' : 'right',
       liquidGlass: s.liquidGlass !== false,
       glassOpacity: Math.min(100, Math.max(40, Math.round(Number(s.glassOpacity) || DEFAULT_SETTINGS.glassOpacity))),
+      voiceStreaming: s.voiceStreaming !== false,
+      voiceDevice: VOICE_DEVICES.find((v) => v === s.voiceDevice) ?? DEFAULT_SETTINGS.voiceDevice,
+      voiceIdleUnload: VOICE_IDLE_UNLOADS.find((v) => v === s.voiceIdleUnload) ?? DEFAULT_SETTINGS.voiceIdleUnload,
+      voiceLanguage: VOICE_LANGUAGES.find(([id]) => id === s.voiceLanguage)?.[0] ?? DEFAULT_SETTINGS.voiceLanguage,
       keepAwake: s.keepAwake !== false,
       warnBeforeQuit: s.warnBeforeQuit !== false,
       powerProfile: s.powerProfile === 'battery' || s.powerProfile === 'performance' ? s.powerProfile : 'balanced',
@@ -337,6 +356,7 @@ export class SettingsStore {
       searchTemplate: typeof s.searchTemplate === 'string' && validSearchTemplate(s.searchTemplate) ? s.searchTemplate : '',
       searchSuggestions: s.searchSuggestions === true,
       showFullUrls: s.showFullUrls === true,
+      openLinksIn: s.openLinksIn === 'system' ? 'system' : 'tab',
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       showBotToolCalls: (s.showBotToolCalls ?? s.showToolCalls) !== false, // one `showToolCalls` switch used to cover both surfaces
       showCodeToolCalls: (s.showCodeToolCalls ?? s.showToolCalls) !== false,
@@ -346,11 +366,13 @@ export class SettingsStore {
       planOnly: s.planOnly === true,
       rerank: s.rerank === true,
       healthDigest: { ...DEFAULT_SETTINGS.healthDigest, ...s.healthDigest },
+      usageConfig: { ...DEFAULT_USAGE_CONFIG, ...s.usageConfig },
       customProviders: s.customProviders ?? [],
       modelOverrides: s.modelOverrides ?? {},
       fallbackModel: s.fallbackModel ? normModel(s.fallbackModel) : '',
       plugins: s.plugins ?? {},
     }
+    setUsagePrices(out.usageConfig.priceOverrides)
     setModelConfig(out.customProviders, out.modelOverrides) // before anything reads a model id: splitModel/priceOf/capsOf use it
     // Dual read: a stored flat key wins (new builds keep it identical to plugins[id], so they only differ when an OLDER build wrote the flat key after a rollback; its write must not be lost); plugins[id] is the fallback.
     for (const [id, sch] of this.schemas) for (const f of sch.fields) {
@@ -438,6 +460,7 @@ export class SettingsStore {
       planOnly: p.planOnly ?? cur.planOnly,
       rerank: p.rerank ?? cur.rerank,
       healthDigest: { ...cur.healthDigest, ...p.healthDigest },
+      usageConfig: { ...cur.usageConfig, ...p.usageConfig }, // each of the four members is written whole
       customProviders: p.customProviders ?? cur.customProviders,
       modelOverrides: p.modelOverrides ?? cur.modelOverrides, // whole map: a PUT-back or the editor sends the full set
       fallbackModel: p.fallbackModel ?? cur.fallbackModel,

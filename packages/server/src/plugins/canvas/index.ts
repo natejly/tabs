@@ -6,6 +6,7 @@ import { opened } from '../manifest.js'
 import { dataTitle } from '../versioned.js'
 import { clearRefresh, decorate, routineRemoved, setPinned, setRefresh, transferCanvas, LINKS } from './live.js'
 import { exportCanvasPdf } from './pdf.js'
+import { plain } from './htmlrender.js'
 import { canvases, canvasRoutes, writeVersion, canvasTools, CANVAS_GUIDE, deleteCanvas, migrateCanvas, STATE_MAX } from './tools.js'
 import { canvasTrashItems, purgeTrashedCanvas, restoreCanvas, sweepCanvasTrash, TRASH, trashedCanvases } from './trash.js'
 
@@ -25,9 +26,10 @@ const canvas: PluginManifest = {
   version: '1.0.0',
   description: 'Make live React pages the owner can open beside the chat',
   tools: canvasTools,
-  hot: ['canvas_create', 'canvas_style'],
+  hot: ['canvas_create', 'canvas_style', 'html_render'],
   settings: { fields: [
     { key: 'dashboardStyle', kind: 'select', label: 'Dashboard style', default: 'apple-hig', legacy: 'dashboardStyle', options: [{ value: 'apple-hig', label: 'Apple HIG' }, { value: 'editorial', label: 'Editorial' }, { value: 'terminal', label: 'Terminal' }, { value: 'boathouse', label: 'Tabs' }, { value: 'custom', label: 'Custom' }] },
+    { key: 'htmlWidth', kind: 'select', label: 'Page width in chat', desc: 'How wide an html_render page or canvas shows in the chat column.', default: 'full', options: [{ value: 'chat', label: 'Match chat text' }, { value: 'wide', label: 'Wide' }, { value: 'full', label: 'Full column' }] },
     { key: 'dashboardStylePrompt', kind: 'text', multiline: true, label: 'Custom style prompt', default: '', legacy: 'dashboardStylePrompt' },
   ] },
   outbound: [],
@@ -40,7 +42,7 @@ const canvas: PluginManifest = {
     createdAt: c.createdAt, updatedAt: c.updatedAt, author: 'bot' as const, ...(c.pinned ? { pinned: true } : {}), open: { type: 'canvas' as const, id: c.id, version: c.version },
   })),
   opened: (ctx, _a, tool, i) => (tool === 'canvas_read' ? [opened('canvas', 'canvas', String(i.id), canvases(ctx).get(String(i.id))?.title ?? String(i.id))] : []),
-  index: (ctx, agent) => canvases(ctx).list(agent.id).map((c) => ({ kind: 'canvas', id: c.id, title: c.title, text: c.html, updatedAt: c.updatedAt, ...(c.source ? { untrusted: { source: c.source } } : {}) })),
+  index: (ctx, agent) => canvases(ctx).list(agent.id).map((c) => ({ kind: 'canvas', id: c.id, title: c.title, text: plain(c.html), updatedAt: c.updatedAt, ...(c.source ? { untrusted: { source: c.source } } : {}) })),
   migrate: migrateCanvas,
   parseViewing: (raw) => {
     if (raw.point === undefined) return undefined

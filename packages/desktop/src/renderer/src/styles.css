@@ -2162,6 +2162,10 @@ body:has(.ov) { background: transparent; }
 /* inline canvas card + resizable embed (shared with .md-embed) */
 .canvas-card { display: block; width: 100%; max-width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface); }
 .canvas-card:has(> .resizable-embed[style*="width"]), .md-embed:has(> .resizable-embed[style*="width"]) { width: fit-content; max-width: 100%; } /* shrink-wrap only once the user narrowed it */
+.canvas-card.canvas-card-chat { max-width: 720px; }
+.canvas-card.canvas-card-wide { max-width: 1000px; }
+.canvas-card:fullscreen { max-width: none; border-radius: 0; display: flex; flex-direction: column; }
+.canvas-card:fullscreen .resizable-embed, .canvas-card:fullscreen .resizable-embed-body { height: 100% !important; flex: 1; width: 100% !important; }
 .canvas-card-head { display: flex; align-items: center; gap: var(--s-2); padding: 4px 8px; min-height: 28px; font-size: var(--fs-1); color: var(--text-2); border-bottom: 1px solid var(--border); min-width: 0; }
 .resizable-embed { position: relative; max-width: 100%; min-width: 0; }
 .resizable-embed-body iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 0; background: var(--surface); }
