@@ -45,6 +45,7 @@
 .top-rail .bs-tab .bs-body { padding: 0 4px 0 12px; gap: 8px; font-size: var(--t-13); font-weight: 400; }
 .top-rail .bs-title { white-space: nowrap; overflow: hidden; min-width: 0; text-overflow: clip; } /* the icon (.bs-ico) and the × never shrink; the label gives way */
 /* Chrome's FADE_TAIL: the tail fades only when the text does not fit (BrowserStrip.tsx sets data-fade from a measurement); a name that fits has no mask and no ellipsis. */
+.top-rail .bs-title[data-preview] { font-style: italic; } /* a preview tab: the next file replaces it until it is kept */
 .top-rail .bs-title[data-fade] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
 .top-rail .bs-ico { flex: none; }
 /* An overflowing strip fades the edge that is cut (BrowserStrip.tsx marks data-cut-l / -r) and snaps to chip starts, so a half chip never sits at the edge looking broken. */
