@@ -125,7 +125,7 @@ export async function worktrees(repoPath: string): Promise<{ path: string; branc
   return out
 }
 
-export interface WorktreeWhere { /** Labs fast checkout: this repo's cache folder (fastcheckout.ts). */ fast?: string; /** Abort the checkout (a cancelled setup). */ signal?: AbortSignal; root?: string; /** Absolute folder that holds the worktree directly (overrides root). */ dir?: string }
+export interface WorktreeWhere { /** Labs fast checkout: this repo's cache folder (fastcheckout.ts). */ fast?: string; /** Abort the checkout (a cancelled setup). */ signal?: AbortSignal; root?: string; /** Absolute folder that holds the worktree directly (overrides root). */ dir?: string; /** The worktree folder's own name instead of the branch's last segment (a multi-repository task folder names each checkout after its repository). */ leaf?: string }
 /** Where a repo's task worktrees go. Folder modes without a usable folder fall back to the repo default. */
 export function worktreeParent(repo: { path: string; id: string; label: string; worktreeDir?: string }, c: { worktreeLocation?: string; worktreeFolder?: string }): string {
   const abs = (p?: string) => (p && path.isAbsolute(p) && !p.includes('\0') ? p : undefined)
@@ -149,7 +149,8 @@ export async function addWorktree(repoPath: string, name: string, base: string, 
   if (!w.dir && (w.root ?? '.claude') !== '.claude') throw new Error('worktree root must be .claude')
   const remote = base.includes('/') ? base.split('/')[0]! : undefined
   if (fetchFirst && remote && (await git(repoPath, ['branch', '--list', '-r', `${remote}/*`])).trim()) await git(repoPath, ['fetch', remote]).catch(() => {})
-  const dir = path.join(w.dir ?? path.join(repoPath, w.root ?? '.claude', 'worktrees'), leaf)
+  if (w.leaf !== undefined && (!w.dir || !/^(?!-)[^/\0]{1,200}$/.test(w.leaf) || w.leaf === '.' || w.leaf === '..')) throw new Error('That folder name is not usable')
+  const dir = path.join(w.dir ?? path.join(repoPath, w.root ?? '.claude', 'worktrees'), w.leaf ?? leaf)
   const fast = w.fast ? await import('./fastcheckout.js') : undefined // late: only the Labs switch loads it
   if (!(fast && (await fast.fastAdd(repoPath, name, dir, base, w.fast!, w.signal)))) {
     await git(repoPath, ['worktree', 'add', '-b', name, dir, base], { timeout: 600_000, ...(w.signal ? { signal: w.signal } : {}) })
