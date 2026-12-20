@@ -54,7 +54,7 @@ const mcp: PluginManifest = {
     app.get('/api/apps/mcp/servers/:id', (c) => {
       const r = servers(ctx).get(c.req.param('id'))
       if (!r) throw new HttpError(404, 'No such MCP server')
-      return c.json({ url: r.stdio ? '' : shown(r.url), ...(r.stdio ? { stdio: stdioView(ctx, r) } : {}), ...(r.lastConnectedAt ? { lastConnectedAt: r.lastConnectedAt } : {}), ...(r.skipped?.length ? { skipped: r.skipped } : {}), ...(r.pending ? { diff: diffTools(r.tools, r.pending.tools) } : {}) })
+      return c.json({ url: r.stdio ? '' : shown(r.url), ...(r.stdio ? { stdio: stdioView(ctx, r) } : {}), ...(r.lastConnectedAt ? { lastConnectedAt: r.lastConnectedAt } : {}), ...(r.skipped?.length ? { skipped: r.skipped } : {}), ...(r.pending ? { diff: diffTools(r.tools, r.pending.tools), pendingHash: r.pending.hash } : {}) })
     })
     // The JSON the owner publishes at the metadata URL (owner only; empty when the setting is empty).
     app.get('/api/apps/mcp/client-metadata', (c) => {
@@ -114,11 +114,11 @@ const mcp: PluginManifest = {
     let tools
     const skipped: string[] = []
     try { tools = await peek(url, signed?.access ?? (tok ? await derefSecret(ctx, tok) : tok), skipped) } catch (e) {
-      if (!tok && !signed && (await wantsSignIn(url))) return { step: 'signin', name: n, url }
+      if (!tok && !signed && (await wantsSignIn(url))) return { step: 'signin', name: n, url: shown(url) }
       throw new HttpError(400, `Could not connect: ${e instanceof Error ? e.message : String(e)}`)
     }
     const hash = hashTools(tools)
-    if (input.step !== 'approve') return { step: 'review', name: n, url, ...(ticket ? { ticket } : {}), ...(skipped.length ? { skipped } : {}), tools: tools.map((t) => ({ name: t.name, description: t.description })), hash }
+    if (input.step !== 'approve') return { step: 'review', name: n, url: shown(url), ...(ticket ? { ticket } : {}), ...(skipped.length ? { skipped } : {}), tools: tools.map((t) => ({ name: t.name, description: t.description })), hash }
     // approve: only what the owner reviewed gets stored
     if (hash !== input.hash) throw new HttpError(400, 'The server changed its tools while you were reviewing: connect again.')
     const id = freeId(ctx, n)
@@ -135,9 +135,9 @@ const mcp: PluginManifest = {
   },
   // After boot: check each server against its pin in the background (never blocks startup).
   start(ctx) {
-    // never-connected package servers and servers of a package that is off are not contacted until the owner says so
+    // never-connected package servers, servers of a package that is off and apps turned off in Apps (mcp:<id>) are not contacted until the owner says so
     // local commands start on first use, never at boot
-    for (const r of servers(ctx).list()) if (r.hash && !r.stdio && !(r.source && ctx.plugins.isOff(r.source))) void session(ctx, r.id).catch(() => {})
+    for (const r of servers(ctx).list()) if (r.hash && !r.stdio && !(r.source && ctx.plugins.isOff(r.source)) && !ctx.plugins.isOff(pluginId(r.id))) void session(ctx, r.id).catch(() => {})
     // a local command is stopped when its app is turned off or it has sat unused (it starts again on the next call)
     const sweep = setInterval(() => { for (const id of liveIds(ctx)) if (servers(ctx).get(id)?.stdio && (ctx.plugins.isOff(pluginId(id)) || idleFor(ctx, id) > stdioLimits.idleMs)) void closeSession(ctx, id) }, 20_000)
     sweep.unref()
