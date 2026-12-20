@@ -5,6 +5,7 @@ const TTL_MS = 5 * 60_000
 const MAX_WRONG = 3
 const REPLAY_MS = 2 * 60_000
 const SOURCE_WRONG = 3 // wrong guesses one source gets before it is locked out; the code itself survives
+const ASK_GAP_MS = 10_000 // between command-line pairing requests
 const LIMIT = 10 // attempts per IP per minute
 
 export type Grant = 'device' | 'owner'
@@ -13,8 +14,9 @@ interface Minted { grant: Grant; secrets: boolean; scope?: PairScope; label?: st
 
 /** In-memory pairing codes (one live code at a time, single use) and a per-IP attempt limiter. Lost on restart, which is fine: codes live 5 minutes. */
 export class Pairing {
-  private cur?: Pending & { wrong: number; label?: string; by?: string; scope?: PairScope; /** Set while the owner has not approved a code the `tabs` command minted: it redeems as a wrong code until then. */ requestId?: string; approved: boolean }
+  private cur?: Pending & { wrong: number; label?: string; by?: string; scope?: PairScope; /** Set while the owner has not approved a code the `tabs` command minted: it redeems as a wrong code until then. */ requestId?: string; /** Three digits, unrelated to the code, shown in the command's output and the app's dialog so the owner can tell their own request from a Bot's. */ tag?: string; approved: boolean }
   private done = new Map<string, { key: string; result: unknown; until: number }>() // in memory only: the result holds a token
+  private lastDeny = 0
   private hits = new Map<string, number[]>()
   private wrongBy = new Map<string, number>()
   constructor(private now: () => number = () => Date.now()) {} // late-bound so tests can move the clock
@@ -24,14 +26,20 @@ export class Pairing {
     const digits = grant === 'owner' ? 8 : 6 // full control gets a longer code: 10^8 against 3 tries a code and 10 tries a minute
     const code = String(crypto.randomInt(0, 10 ** digits)).padStart(digits, '0')
     this.wrongBy.clear()
-    this.cur = { code, url, expiresAt: this.now() + TTL_MS, grant, secrets, ...(label ? { label } : {}), ...(by ? { by } : {}), ...(scope ? { scope } : {}), wrong: 0, approved: !needsApproval, ...(needsApproval ? { requestId: crypto.randomBytes(8).toString('hex') } : {}) }
-    return { code, url, expiresAt: this.cur.expiresAt, grant, secrets, ...(this.cur.requestId ? { requestId: this.cur.requestId } : {}) }
+    this.cur = { code, url, expiresAt: this.now() + TTL_MS, grant, secrets, ...(label ? { label } : {}), ...(by ? { by } : {}), ...(scope ? { scope } : {}), wrong: 0, approved: !needsApproval, ...(needsApproval ? { requestId: crypto.randomBytes(8).toString('hex'), tag: String(crypto.randomInt(0, 1000)).padStart(3, '0') } : {}) }
+    return { code, url, expiresAt: this.cur.expiresAt, grant, secrets, ...(this.cur.requestId ? { requestId: this.cur.requestId, tag: this.cur.tag } : {}) }
+  }
+
+  /** Why a command-line code cannot be asked for now, if so: one request waits at a time (a newer one must not replace the one the owner is looking at), and a denied one is not asked again for a few seconds, so the dialog cannot be spammed. */
+  refuseAsk(): string | undefined {
+    if (this.awaiting()) return 'A pairing request is already waiting for the owner. Approve or deny it in the app (or `tabs pair deny`) first.'
+    return this.now() - this.lastDeny < ASK_GAP_MS ? 'That request was just denied. Wait a few seconds before asking again.' : undefined
   }
 
   /** The code waiting for the owner's yes, if any (never the code itself). */
-  awaiting(): { requestId: string; grant: Grant; label?: string; expiresAt: number } | undefined {
+  awaiting(): { requestId: string; tag: string; grant: Grant; label?: string; expiresAt: number } | undefined {
     const c = this.cur
-    return c && !c.approved && c.requestId && this.now() <= c.expiresAt ? { requestId: c.requestId, grant: c.grant, ...(c.label ? { label: c.label } : {}), expiresAt: c.expiresAt } : undefined
+    return c && !c.approved && c.requestId && c.tag && this.now() <= c.expiresAt ? { requestId: c.requestId, tag: c.tag, grant: c.grant, ...(c.label ? { label: c.label } : {}), expiresAt: c.expiresAt } : undefined
   }
 
   /** The owner's answer to `awaiting()`. False when that request is gone (a newer code replaced it, it expired, or it was answered). */
@@ -39,7 +47,7 @@ export class Pairing {
     const c = this.cur
     if (!c || c.approved || c.requestId !== requestId || this.now() > c.expiresAt) return false
     if (yes) c.approved = true
-    else this.cur = undefined
+    else (this.cur = undefined, this.lastDeny = this.now())
     return true
   }
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
@@ -67,10 +68,10 @@ test('a denied, replaced or unknown request is gone; the app can deny; the owner
     assert.equal((await complete(a.code)).status, 400)
     assert.equal((await t.call(t.owner, 'POST', `/api/devices/pair/requests/${a.requestId}`, { approve: true })).status, 404) // denied: gone
     assert.equal((await t.call(t.owner, 'POST', '/api/devices/pair/requests/nope', { approve: true })).status, 404)
-    const b = await mint(t.cli)
+    const again = await t.call(t.cli, 'POST', '/api/devices/pair/start', { url: 'http://100.64.0.1:4000' })
+    assert.equal(again.status, 409) // just denied: not asked again at once
     const c = await mint(t.owner) // the app's own UI
     assert.equal(c.pendingApproval, undefined)
-    assert.equal((await t.call(t.owner, 'POST', `/api/devices/pair/requests/${b.requestId}`, { approve: true })).status, 404) // replaced by a newer code
     assert.equal((await complete(c.code)).status, 200)
   } finally { t.close() }
 })
@@ -113,8 +114,10 @@ test('sec-4-05: /health answers a challenge only the holder of the command token
   try {
     const nonce = 'abc123'
     const j = (await (await fetch(`${t.base}/health?proof=${nonce}`)).json()) as { proof?: string; dataRootId?: string }
-    assert.equal(j.proof, crypto.createHmac('sha256', t.cli).update(`tabs-health:${nonce}`).digest('hex'))
-    assert.notEqual(j.proof, crypto.createHmac('sha256', t.owner).update(`tabs-health:${nonce}`).digest('hex'))
+    const port = new URL(t.base).port
+    assert.equal(j.proof, crypto.createHmac('sha256', t.cli).update(`tabs-health:${port}:${nonce}`).digest('hex'))
+    assert.notEqual(j.proof, crypto.createHmac('sha256', t.owner).update(`tabs-health:${port}:${nonce}`).digest('hex'))
+    assert.notEqual(j.proof, crypto.createHmac('sha256', t.cli).update(`tabs-health:${Number(port) + 1}:${nonce}`).digest('hex')) // bound to the port it was asked on
     assert.equal(((await (await fetch(`${t.base}/health`)).json()) as { proof?: string }).proof, undefined)
     assert.equal(((await (await fetch(`${t.base}/health?proof=${'x'.repeat(500)}`)).json()) as { proof?: string }).proof, undefined) // oversized
     const proxied = (await (await fetch(`${t.base}/health?proof=${nonce}`, { headers: { 'x-forwarded-for': '1.2.3.4' } })).json()) as { proof?: string }
@@ -126,8 +129,48 @@ test('a Bot cannot read the command token: the shell policy treats cli.json as o
   const t = await boot()
   try {
     const sh = (command: string) => touchesOwnerData(t.ctx, { command })
-    for (const c of [`cat ${t.root}/cli.json`, 'cat cli.json', 'cat ./cli.json', 'cat "$X/cli.json"', 'cat ~/.boathouse/cli.json', `cat ${t.root}/CLI.JSON`.toLowerCase(), `cd ${t.root} && cat cli.json`]) assert.equal(sh(c), true, c)
+    for (const c of [`cat ${t.root}/cli.json`, 'cat cli.json', 'cat ./cli.json', 'cat "$X/cli.json"', 'cat ~/.boathouse/cli.json', `cat ${t.root}/CLI.JSON`.toLowerCase(), `cd ${t.root} && cat cli.json`, 'cat cl*.json', 'cat c?i.json', 'cat [cs]*.json', "python3 -c \"open('cli'+'.json')\"", "cat c''li.json", 'cat ./c[l]i.json']) assert.equal(sh(c), true, c)
+    for (const c of ['ls *.json', 'cat package.json', 'cat tsconfig.json', 'cat x?.json', 'cat src/c*.ts']) assert.equal(sh(c), false, c)
     const env = childEnv({ PATH: '/bin', TABS_TOKEN: 'o', TABS_CLI_TOKEN: 'c', BOATHOUSE_TOKEN: 'b', BOATHOUSE_UC_CREDENTIAL: 'u', BOATHOUSE_SESSION: 's1' })
     assert.deepEqual(Object.keys(env).sort(), ['BOATHOUSE_SESSION', 'PATH'])
+  } finally { t.close() }
+})
+
+test('sec-4-01: a request already waiting is not replaced by another from the command; the dialog tag tells them apart', async () => {
+  const t = await boot()
+  try {
+    const start = (token: string) => t.call(token, 'POST', '/api/devices/pair/start', { url: 'http://100.64.0.1:4000', grant: 'owner' })
+    const a = (await (await start(t.cli)).json()) as { code: string; requestId: string; tag: string }
+    assert.match(a.tag, /^\d{3}$/)
+    assert.ok(!a.code.includes(a.tag) || a.code.length > 3) // the tag is not a slice of the code
+    const bot = await start(t.cli) // a Bot's shell right after the owner's `tabs pair`
+    assert.equal(bot.status, 409)
+    assert.match(((await bot.json()) as { error: string }).error, /already waiting/)
+    const list = (await (await t.call(t.owner, 'GET', '/api/devices/pair/requests')).json()) as { requestId: string; tag: string }[]
+    assert.deepEqual(list.map((x) => [x.requestId, x.tag]), [[a.requestId, a.tag]]) // still the owner's request, same tag the command printed
+  } finally { t.close() }
+})
+
+test('sec-4-01: the command token cannot raise a Bot or a session: trust fields, Skip/Act sessions, new folders, coding config', async () => {
+  const t = await boot()
+  try {
+    const agent = t.ctx.agents.ensureMain()
+    for (const body of [{ skipPermissions: true }, { autonomy: 'high' }, { allowTools: ['box_shell'] }, { autoMode: true }, { approvalModes: {} }]) assert.equal((await t.call(t.cli, 'PATCH', `/api/agents/${agent.id}`, body)).status, 403, JSON.stringify(body))
+    assert.equal(t.ctx.agents.get(agent.id)?.skipPermissions, undefined)
+    assert.equal((await t.call(t.cli, 'POST', '/api/agents', { name: 'x', skipPermissions: true })).status, 403)
+    assert.equal((await t.call(t.cli, 'PATCH', `/api/agents/${agent.id}`, { name: 'Renamed' })).status, 200) // ordinary edits still work
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qfe1-proj-')))
+    assert.equal((await t.call(t.cli, 'POST', '/api/claude-code/sessions', { path: dir, engine: 'claude-code', mode: 'skip' })).status, 403)
+    assert.equal((await t.call(t.cli, 'POST', '/api/claude-code/sessions', { path: dir, engine: 'claude-code', mode: 'act' })).status, 403)
+    const noNew = await t.call(t.cli, 'POST', '/api/claude-code/sessions', { path: dir, engine: 'claude-code' })
+    assert.equal(noNew.status, 403) // a folder the owner has not approved is not added by the command
+    assert.match(((await noNew.json()) as { error: string }).error, /cannot add a new folder/)
+    assert.equal((await t.call(t.cli, 'POST', '/api/claude-code/repos', { path: dir })).status, 403)
+    assert.equal((await t.call(t.cli, 'PUT', '/api/claude-code/config', {})).status, 403)
+    assert.equal((await t.call(t.cli, 'PATCH', '/api/claude-code/sessions/nope/mode', { mode: 'skip' })).status, 403)
+    assert.equal((await t.call(t.cli, 'PATCH', '/api/claude-code/sessions/nope/mode', { mode: 'ask' })).status, 404) // a safer mode is not refused (the session just does not exist)
+    // the owner token still can
+    assert.equal((await t.call(t.owner, 'POST', '/api/claude-code/repos', { path: dir })).status, 200)
+    assert.equal((await t.call(t.owner, 'PATCH', `/api/agents/${agent.id}`, { skipPermissions: true })).status, 200)
   } finally { t.close() }
 })

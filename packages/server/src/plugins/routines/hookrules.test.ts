@@ -6,6 +6,7 @@ import { open } from '../../secrets.js'
 import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
 import fs from 'node:fs'
 import path from 'node:path'
+import { admit, state } from './hookgate.js'
 import { getPaths, neutralize, passes, putHookConfig, render, replayHeld, signatureOk, listDeliveries, logDelivery, LOG_FILE_MAX } from './hookrules.js'
 
 test('render, filters and signature are exact', () => {
@@ -94,7 +95,7 @@ test('sec-5-07: a replayed delivery passes the same gate as a live one: switch, 
     // the routine's own minute window applies: 60 a minute, the rest come back rate_limited
     const many = replayHeld(ctx, Array.from({ length: 80 }, () => item({ k })), fire, 5).map((o) => o.outcome)
     assert.ok(many.includes('rate_limited'))
-    assert.ok(fired.length <= 31, `the per-source limit (30 a minute) caps replay: ${fired.length}`)
+    assert.equal(fired.length, 60, `the routine's own window (60 a minute), not a per-source cap, limits replay: ${fired.length}`)
   } finally { cleanup() }
 })
 
@@ -120,5 +121,27 @@ test('sec-4-08: deliveries are appended, not rewritten; the file rotates; the ol
     // a hostile id cannot leave the folder
     logDelivery(ctx, { id: '../../x', agentId: main }, { headers: {}, query: {}, raw: 'z' }, 'accepted', 1)
     assert.ok(fs.readdirSync(dir).every((f) => !f.includes('/')) && !fs.existsSync(path.join(ctx.cfg.dataRoot, '..', 'x.jsonl')))
+  } finally { cleanup() }
+})
+
+test('sec-4-03: wrong keys from a shared source cannot lock out keyed senders; sources are bounded; a 200-item replay is limited by the routine window, not a per-source cap', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([[text('x')]]))
+  try {
+    const main = ctx.agents.ensureMain().id
+    const r = ctx.scheduler.create(main, { name: 'H', prompt: 'p', trigger: { kind: 'webhook' } })
+    const k = open(ctx.cfg.dataRoot, (ctx.scheduler.get(r.id) as unknown as { webhookSealed: string }).webhookSealed)
+    ctx.settings.put({ allowWebhooks: true }, 'owner')
+    // 100 wrong keys from the one shared key ('loopback': no usable X-Forwarded-For): the wrong ones are limited, the keyed sender is still admitted
+    const bad = Array.from({ length: 100 }, () => admit(ctx, { id: r.id, k: 'nope', src: 'loopback' }, 1000))
+    assert.equal(bad.filter((a) => !a.ok && a.refusal.reason === 'rate_limited').length, 70)
+    assert.equal(admit(ctx, { id: r.id, k, src: 'loopback' }, 1000).ok, true)
+    // a forged header per request cannot grow the counters without bound
+    for (let i = 0; i < 12_000; i++) admit(ctx, { id: r.id, k: 'nope', src: `10.${i >> 8}.${i & 255}.1` }, 2000)
+    assert.ok((state(ctx).bad as unknown as { w: Map<string, unknown> }).w.size <= 5001)
+    // replay: 200 items with the right key, one source: the routine's 60 a minute is the limit
+    const fired: string[] = []
+    const out = replayHeld(ctx, Array.from({ length: 200 }, () => ({ routineId: r.id, receivedAt: 1, headers: {}, query: { k, n: String(Math.random()) }, body: '{"a":1}' })), (_i, t) => (fired.push(t), true), 100_000).map((o) => o.outcome)
+    assert.ok(fired.length >= 55 && fired.length <= 60, `got ${fired.length}`)
+    assert.equal(out.length - out.filter((o) => o === 'rate_limited').length, fired.length)
   } finally { cleanup() }
 })
