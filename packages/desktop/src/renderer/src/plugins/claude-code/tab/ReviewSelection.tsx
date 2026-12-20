@@ -1,12 +1,21 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import type { CodeSession } from '@boathouse/protocol'
+import { errText } from '../../../api'
+import { useApp } from '../../../context'
+import { on } from '../../../lib/bus'
 import { Button } from '../../../ui'
-import { addReview, lineAt, REVIEW_TEXT_MAX, type ReviewItem } from './reviewComments'
+import { askSideChat } from './sideChat'
+import { addReview, lineAt, MarksContext, useReviews, REVIEW_TEXT_MAX, type ReviewItem } from './reviewComments'
 
-type Target = Omit<ReviewItem, 'id' | 'kind' | 'comment'>
+type Target = Omit<ReviewItem, 'id' | 'kind' | 'comment'> & { /** `reply` mode: the rest of the reply from the selection's start, what Read from here speaks. */ rest?: string }
 /** `diff`: lines of a changed file (rows carry data-no, their section data-path). `file`: the open file's text, which `path` names. `reply`: any text in the transcript. */
 export type ReviewMode = 'diff' | 'file' | 'reply'
 
+/** What is being read aloud (the browser's own voices), so the same button stops it. */
+let reading = false
+const stopReading = () => { reading = false; window.speechSynthesis?.cancel() }
+const stripRest = ({ rest: _r, ...t }: Target): Omit<Target, 'rest'> => t
 const within = (root: Element, r: Range) => root.contains(r.commonAncestorContainer)
 
 /** What the selection covers in this mode, or null when it is not something to comment on. */
@@ -14,7 +23,12 @@ function resolve(root: HTMLElement, mode: ReviewMode, path: string | undefined, 
   const r = sel.getRangeAt(0)
   const text = sel.toString()
   if (!text.trim() || !within(root, r)) return null
-  if (mode === 'reply') return { excerpt: text.trim() }
+  if (mode === 'reply') {
+    const block = (r.startContainer instanceof Element ? r.startContainer : r.startContainer.parentElement)?.closest<HTMLElement>('.ct-text[data-seq]')
+    let rest: string | undefined
+    if (block) { const tail = document.createRange(); tail.setStart(r.startContainer, r.startOffset); tail.selectNodeContents(block); tail.setStart(r.startContainer, r.startOffset); rest = tail.toString() }
+    return { excerpt: text.trim(), ...(block ? { msg: block.dataset.seq } : {}), ...(rest ? { rest } : {}) }
+  }
   if (mode === 'file') {
     const code = root.querySelector('.fr-src code')
     if (!code || !path || !code.contains(r.startContainer) || !code.contains(r.endContainer)) return null
@@ -34,11 +48,16 @@ function resolve(root: HTMLElement, mode: ReviewMode, path: string | undefined, 
 }
 
 /** A floating Quote / Comment pair over a selection inside `root`. Quote adds the lines to the session composer as a chip; Comment asks for a note first (⌘Enter adds, Esc cancels). */
-export function ReviewSelection({ root, sid, mode, path }: { root: RefObject<HTMLElement | null>; sid: string; mode: ReviewMode; path?: string }) {
+export function ReviewSelection({ root, sid, mode, path, session }: { root: RefObject<HTMLElement | null>; sid: string; mode: ReviewMode; path?: string; /** `reply` mode: the session, for Ask in side chat. */ session?: CodeSession }) {
+  const { toast } = useApp()
+  const [, tick] = useState(0)
   const [bar, setBar] = useState<{ x: number; y: number; t: Target } | null>(null)
   const [note, setNote] = useState<string | null>(null) // null = not writing one
   const writing = useRef(false)
+  useEffect(() => () => { if (mode === 'reply') stopReading() }, [mode]) // leaving the tab ends the reading
   writing.current = note !== null
+  const barRef = useRef(bar)
+  barRef.current = bar
   useEffect(() => {
     const close = () => { setBar(null); setNote(null) }
     const change = () => {
@@ -50,19 +69,22 @@ export function ReviewSelection({ root, sid, mode, path }: { root: RefObject<HTM
       const b = s.getRangeAt(0).getBoundingClientRect()
       setBar((cur) => (cur && cur.t.excerpt === t.excerpt && cur.t.start === t.start && cur.t.path === t.path ? cur : { x: b.left + b.width / 2, y: b.top, t }))
     }
+    const unCite = mode === 'reply' ? on('cite-selection', (d) => { const g = d as { done?: boolean } | undefined; const b = barRef.current; if (!g || g.done || !b || writing.current) return; addReview(sid, { kind: 'quote', ...stripRest(b.t) }); window.getSelection()?.removeAllRanges(); setBar(null); g.done = true }) : undefined // the chat.citeSelection key
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
     document.addEventListener('selectionchange', change); document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('selectionchange', change); document.removeEventListener('keydown', key) }
-  }, [root, mode, path])
+    return () => { unCite?.(); document.removeEventListener('selectionchange', change); document.removeEventListener('keydown', key) }
+  }, [root, mode, path, sid])
   if (!bar) return null
   const done = () => { window.getSelection()?.removeAllRanges(); setBar(null); setNote(null) }
-  const add = (kind: ReviewItem['kind'], comment?: string) => { addReview(sid, { kind, ...bar.t, ...(comment ? { comment } : {}) }); done() }
+  const add = (kind: ReviewItem['kind'], comment?: string) => { addReview(sid, { kind, ...stripRest(bar.t), ...(comment ? { comment } : {}) }); done() }
   const sendable = note !== null && note.trim().length > 0
   return createPortal(
     <div className="selection-quote rc-bar" role="toolbar" aria-label="Review selection" style={{ left: bar.x, top: Math.max(8, bar.y - (note === null ? 38 : 130)) }} onMouseDown={(e) => { if (!(e.target instanceof HTMLTextAreaElement)) e.preventDefault() }}>
       {note === null ? <>
         <Button size="sm" variant="ghost" onClick={() => add('quote')}>{mode === 'reply' ? 'Cite' : 'Quote'}</Button>
         {mode !== 'reply' && <Button size="sm" variant="ghost" onClick={() => setNote('')}>Comment</Button>}
+        {mode === 'reply' && session && <Button size="sm" variant="ghost" onClick={() => { const t = bar.t.excerpt; done(); askSideChat(session, t).catch((e) => toast(errText(e))) }}>Ask in side chat</Button>}
+        {mode === 'reply' && bar.t.rest && typeof window !== 'undefined' && 'speechSynthesis' in window && <Button size="sm" variant="ghost" icon="speaker" onClick={() => { if (reading) { stopReading(); tick((n) => n + 1); return } const u = new SpeechSynthesisUtterance(bar.t.rest); u.onend = u.onerror = () => { reading = false; tick((n) => n + 1) }; reading = true; window.speechSynthesis.speak(u); tick((n) => n + 1) }}>{reading ? 'Stop reading' : 'Read from here'}</Button>}
       </> : <div className="rc-edit">
         <textarea className="ui-field rc-note" autoFocus rows={3} maxLength={REVIEW_TEXT_MAX} value={note} placeholder="Say what to change" aria-label="Review comment"
           onChange={(e) => setNote(e.target.value)}
@@ -72,4 +94,9 @@ export function ReviewSelection({ root, sid, mode, path }: { root: RefObject<HTM
     </div>,
     document.body,
   )
+}
+
+/** Gives the diff or file below it this session's waiting chips, so a commented line shows a mark in the gutter. */
+export function Marks({ sid, children }: { sid: string; children: ReactNode }) {
+  return <MarksContext.Provider value={useReviews(sid)}>{children}</MarksContext.Provider>
 }
