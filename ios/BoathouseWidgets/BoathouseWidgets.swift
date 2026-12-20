@@ -82,5 +82,5 @@ struct AgentRunLiveActivity: Widget {
 }
 
 @main struct BoathouseWidgetBundle: WidgetBundle {
-    var body: some Widget { AgentActivityWidget(); UsageWidget(); AgentRunLiveActivity() }
+    var body: some Widget { AgentActivityWidget(); UsageWidget(); HomeWidgetWidget(); AgentRunLiveActivity() }
 }
