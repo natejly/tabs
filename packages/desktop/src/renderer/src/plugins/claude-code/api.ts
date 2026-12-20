@@ -100,7 +100,7 @@ export const codeApi = {
   /** Rewind to the end of a turn: the turns that can be rewound to, and where each ended in the event log. */
   rewindPoints: (id: string) => req<{ points: { turn: number; seq: number; conversation: boolean }[]; /** Why there can be none (no worktree of its own). */ none?: string }>('GET', `${B}/sessions/${id}/rewind-points`),
   rewindPlan: (id: string, turn: number) => req<RewindPlan>('GET', `${B}/sessions/${id}/rewind-plan?turn=${turn}`),
-  rewind: (id: string, turn: number) => req<UndoPlan & { conversation: boolean; conversationNote: string | null }>('POST', `${B}/sessions/${id}/rewind`, { turn }),
+  rewind: (id: string, turn: number, files = true) => req<UndoPlan & { conversation: boolean; conversationNote: string | null }>('POST', `${B}/sessions/${id}/rewind`, { turn, ...(files ? {} : { files: false }) }),
   redoTurn: (id: string) => req<UndoPlan>('POST', `${B}/sessions/${id}/redo-turn`, {}),
   /** Every coding session (all Bots), for the Stage's Sessions list. */
   sessions: () => req<CodeSession[]>('GET', `${B}/sessions`),
