@@ -28,8 +28,8 @@
 
 /* The context dial (ContextRing), the same in the Bot and coding composers. */
 .cshell .ctx { align-self: auto; margin: 0; flex: none; }
-.cshell .ctx-btn { height: 28px; padding: 0 8px; border-radius: 8px; }
-.cshell .ctx-btn.ok { --c: var(--bot-strong); }
+.cshell .ctx-btn.ui-btn { height: 28px; padding: 0 8px; border-radius: 8px; }
+.cshell .ctx-btn.ui-btn.ok { --c: var(--bot-strong); }
 /* The hole is a mask, not a --bg disc: the composer is translucent glass, so a painted hole never matched it and read as a detached arc. */
 /* The ring fills to its new value instead of jumping (a registered --pct can transition). */
 @property --pct { syntax: '<percentage>'; inherits: false; initial-value: 0%; }

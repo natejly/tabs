@@ -498,10 +498,10 @@ html [data-sileo-viewport] [data-sileo-description] { display: flex; flex-wrap: 
 [data-sileo-viewport] [data-sileo-badge] { display: none; }
 [data-sileo-viewport] [data-sileo-badge][data-state='error'] { display: block; width: 8px; height: 8px; padding: 0; background: var(--bad); color: transparent; font-size: 0; }
 [data-sileo-viewport] [data-sileo-badge] > * { display: none; }
-.bh-toast-body { flex: 0 0 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-bottom: 6px; }
+.bh-toast-body { flex: 0 0 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-bottom: 8px; }
 /* Actions: the sileo action is the filled accent pill, Dismiss the faint one beside it. */
-[data-sileo-viewport] [data-sileo-button][data-state] { display: inline-flex; order: 1; --sileo-btn-color: var(--accent-fg); --sileo-btn-bg: var(--accent); --sileo-btn-bg-hover: var(--accent-hover); height: 36px; padding: 0 18px; margin: 0; border: 0; border-radius: var(--radius-full); font-size: 14px; font-weight: 500; text-decoration: none; }
-.bh-toast-dismiss { order: 2; height: 36px; padding: 0 18px; border: 0; border-radius: var(--radius-full); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-2); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+[data-sileo-viewport] [data-sileo-button][data-state] { display: inline-flex; order: 1; --sileo-btn-color: var(--accent-fg); --sileo-btn-bg: var(--accent); --sileo-btn-bg-hover: var(--accent-hover); height: 36px; padding: 0 16px; margin: 0; border: 0; border-radius: var(--radius-full); font-size: 14px; font-weight: 500; text-decoration: none; }
+.bh-toast-dismiss { order: 2; height: 36px; padding: 0 16px; border: 0; border-radius: var(--radius-full); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-2); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
 .bh-toast-dismiss:hover { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
 .bh-toast-dismiss:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
 
@@ -1383,10 +1383,10 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 
 /* Context bar (composer footer) */
 .ctx { position: relative; align-self: flex-end; margin-top: calc(var(--s-1) * -1); }
-.ctx-btn { display: inline-flex; align-items: center; gap: var(--s-2); background: none; border: 0; padding: 2px var(--s-2); border-radius: var(--radius-sm); color: var(--text-3); font-size: var(--fs-0); cursor: pointer; --c: var(--text-3); }
-.ctx-btn:hover { background: var(--surface-hover); color: var(--text-2); }
-.ctx-btn.warn { --c: var(--warn); }
-.ctx-btn.bad { --c: var(--bad); color: var(--bad); }
+.ctx-btn.ui-btn { display: inline-flex; align-items: center; gap: var(--s-2); background: none; border: 0; padding: 2px var(--s-2); border-radius: var(--radius-sm); color: var(--text-3); font-size: var(--fs-0); cursor: pointer; --c: var(--text-3); }
+.ctx-btn.ui-btn:hover { background: var(--surface-hover); color: var(--text-2); }
+.ctx-btn.ui-btn.warn { --c: var(--warn); }
+.ctx-btn.ui-btn.bad { --c: var(--bad); color: var(--bad); }
 .ctx-track { display: inline-block; width: 40px; height: 4px; border-radius: var(--radius-full); background: var(--border-strong); overflow: hidden; }
 .ctx-track > span { display: block; height: 100%; background: var(--c, var(--accent)); border-radius: inherit; }
 .ctx-label { font-variant-numeric: tabular-nums; }
@@ -2847,7 +2847,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .xl-tint { position: absolute; background: color-mix(in srgb, #1a73e8 16%, transparent); pointer-events: none; }
 .xl-sel { position: absolute; box-sizing: border-box; border: 2px solid #1a73e8; pointer-events: none; }
 .xl-act { position: absolute; box-sizing: border-box; box-shadow: inset 0 0 0 1px #fff; pointer-events: none; }
-.xl-edit { position: absolute; box-sizing: border-box; z-index: 7; padding: 0 3px; font: inherit; color: #000; background: #fff; border: 2px solid #1a73e8; outline: 0; }
+.xl-edit { position: absolute; box-sizing: border-box; z-index: 7; padding: 0 4px; font: inherit; color: #000; background: #fff; border: 2px solid #1a73e8; outline: 0; }
 .xl-hpane { position: absolute; overflow: hidden; z-index: 3; }
 .xl-ch, .xl-rh, .xl-corner { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--text-3); border-right: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); font-size: var(--fs-0); user-select: none; overflow: hidden; }
 .xl-ch { top: 0; }
@@ -2862,7 +2862,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .xl-printed-wait { display: flex; align-items: center; justify-content: center; }
 .xl-page { flex: none; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
 .xl-tabs { flex: none; display: flex; align-items: center; gap: 2px; overflow-x: auto; padding: 0 var(--s-2); border-top: 1px solid var(--border); background: var(--surface-2); }
-.xl-tab { flex: none; --tabc: transparent; padding: var(--s-1) var(--s-3) calc(var(--s-1) + 3px); border: 0; border-radius: 0 0 4px 4px; background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-0); cursor: pointer; box-shadow: inset 0 -3px 0 var(--tabc); }
+.xl-tab { flex: none; --tabc: transparent; padding: var(--s-1) var(--s-3) var(--s-2); border: 0; border-radius: 0 0 4px 4px; background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-0); cursor: pointer; box-shadow: inset 0 -3px 0 var(--tabc); }
 .xl-tab.on { background: var(--surface); color: var(--text); font-weight: 600; }
 .xl-tab:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
 .xl-tab-edit { display: inline-flex; flex-direction: column; }
@@ -2885,7 +2885,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .pptx-field { display: flex; flex-direction: column; gap: var(--s-1); }
 
 /* A card just answered or acknowledged leaves the chat: collapse the row, fade the card (lib/leavingCards.ts). Grid rows is the one height animation the motion rules allow. */
-.entry-leave { display: grid; grid-template-rows: 1fr; opacity: 1; animation: entry-leave var(--dur-reveal, 240ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) forwards; pointer-events: none; }
+.entry-leave { display: grid; grid-template-rows: 1fr; opacity: 1; animation: entry-leave var(--dur-reveal) var(--ease-out) forwards; pointer-events: none; }
 .entry-leave-in { min-height: 0; overflow: hidden; }
 @keyframes entry-leave { to { grid-template-rows: 0fr; opacity: 0; } }
 
@@ -2898,7 +2898,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .office-howto { flex-basis: 100%; }
 .pptx-fit { position: relative; background: #fff; } /* a slide is white paper in both themes */
 .pptx-approx { position: absolute; left: 0; top: 0; }
-.pptx-exact { position: absolute; left: 0; top: 0; background: #fff; transition: opacity 240ms ease; }
+.pptx-exact { position: absolute; left: 0; top: 0; background: #fff; transition: opacity var(--dur-reveal) var(--ease-out); }
 .pptx-thumb-skel { flex: none; }
 .pptx-present { position: fixed; inset: 0; z-index: 10000; background: #000; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .pptx-present-slide { background: #fff; display: block; }
@@ -2919,7 +2919,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .lib-lrows { list-style: none; margin: 0; padding: var(--s-1) 0 0; display: flex; flex-direction: column; gap: 1px; }
 .lib-lrow { display: flex; align-items: center; gap: var(--s-1); border-radius: var(--radius-sm); padding-right: var(--s-1); }
 .lib-lrow:hover, .lib-lrow:focus-within { background: var(--surface-hover); }
-.lib-lrow:has([aria-selected='true']:focus-visible) { background: var(--accent-soft); }
+.lib-lrow:has([aria-selected='true']) { background: var(--accent-soft); }
 .lib-lrow.drop-over { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
 .lib-lrow[data-fresh] { box-shadow: inset 0 0 0 2px var(--accent-soft); }
 .lib-lmain { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 120px 90px 76px; align-items: center; column-gap: var(--s-3); padding: var(--s-2) var(--s-3); min-height: 40px; cursor: pointer; border-radius: var(--radius-sm); font-size: var(--fs-3); color: var(--text); }
@@ -2963,7 +2963,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 /* office: docx pages (exact PDF over the docx-preview layer) */
 .office-docx-scroll { position: relative; }
 .docx-host[hidden] { display: none; }
-.docx-pdf { opacity: 0; transition: opacity 240ms ease; }
+.docx-pdf { opacity: 0; transition: opacity var(--dur-reveal) var(--ease-out); }
 .docx-pdf.on { opacity: 1; }
 .docx-pdf:not(.live) { position: absolute; left: 0; right: 0; top: 0; min-height: 100%; background: var(--bg-sunk); }
 .docx-pdf-stack { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 16px 12px 32px; }
