@@ -1944,7 +1944,7 @@ html:has(.quick), body:has(.quick) { background: transparent; }
 .slash-opts > .pop-foot { cursor: default; padding-top: var(--s-1); padding-bottom: var(--s-1); border-top: 1px solid var(--border); margin-top: var(--s-1); border-radius: 0; }
 
 .row-incoming { display: flex; justify-content: flex-start; }
-.bubble.incoming { max-width: 82%; overflow-wrap: anywhere; line-height: var(--lh-3); font-size: var(--fs-3); padding: var(--s-2) var(--s-4); border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-bubble) var(--radius-sm); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); }
+.bubble.incoming { max-width: 82%; overflow-wrap: anywhere; line-height: var(--lh-3); font-size: var(--fs-3); padding: var(--s-2) var(--s-4); border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-bubble) var(--radius-sm); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--info) 28%, transparent); }
 .incoming-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-1); font-size: var(--fs-1); color: var(--text-2); }
 .incoming-head > svg:first-child { color: var(--accent); }
 .link-btn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
@@ -2982,3 +2982,6 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .ip-tablebar { flex-direction: column; align-items: stretch; gap: 0; }
 .ip-tablebar .ip-sep { width: auto; height: 1px; margin: var(--s-1) 0; }
 .ip-tablebar .ui-btn, .ip-tablebar button { justify-content: flex-start; }
+/* Find in thread: ::highlight paints over the matched text without touching the rendered markdown. */
+::highlight(thread-find) { background: color-mix(in srgb, var(--info) 28%, transparent); }
+::highlight(thread-find-current) { background: color-mix(in srgb, var(--info) 60%, transparent); }
