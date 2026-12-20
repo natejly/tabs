@@ -16,3 +16,15 @@ test('drafts are per chat, clear on empty, and survive a reload', () => {
   assert.equal(getDraft('a'), '')
   assert.equal(getDraft('b'), 'world')
 })
+
+test('listDrafts: only the prefix, newest edit first, blanks left out; subscribers hear changes', async () => {
+  const { listDrafts, subscribeDrafts } = await import('../renderer/src/lib/composerDrafts')
+  resetDraftsCache()
+  setDraft('x', 'bot draft'); setDraft('code:1', 'one'); setDraft('code:2', 'two'); setDraft('code:1', 'one again')
+  assert.deepEqual(listDrafts('code:').map((d) => d.id), ['1', '2'])
+  let n = 0
+  const off = subscribeDrafts(() => n++)
+  setDraft('code:2', ''); off(); setDraft('code:3', 'three')
+  assert.equal(n, 1)
+  assert.deepEqual(listDrafts('code:').map((d) => d.id), ['3', '1'])
+})

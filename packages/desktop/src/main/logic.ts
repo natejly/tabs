@@ -140,8 +140,8 @@ export function shouldNotify(o: { enabled?: boolean; approval: boolean; focused:
   return !o.focused || !o.visible || o.visibleChat !== o.agentId
 }
 
-/** Dock badge text: pending approval count, empty when none or stopped. */
-export const badgeLabel = (pending: number, halted: boolean): string => (pending > 0 && !halted ? String(pending) : '')
+/** Dock badge text: pending approval count, else the unread coding sessions; empty when none or stopped. */
+export const badgeLabel = (pending: number, halted: boolean, unread = 0): string => (halted ? '' : pending > 0 ? String(pending) : unread > 0 ? String(unread) : '')
 
 /** Ids out of a `GET /api/approvals` body; null when the shape is wrong (keep the old set). */
 export function parseApprovals(body: unknown): string[] | null {

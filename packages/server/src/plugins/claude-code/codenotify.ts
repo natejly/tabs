@@ -7,6 +7,7 @@ import { ntfyNotifier } from '../notify/push.js'
 import { wakeBots } from './botwake.js'
 import { ownerActive } from './ownership.js'
 import { runningTasks } from './sdkmsgs.js'
+import { flagUnread } from './unread.js'
 import { originOf, sessions, type Rec } from './store.js'
 
 /** Settings → Coding → Notifications: `all` (default), `needs` (only when it waits on the owner) or `off`. Owner-only like every plugin setting. */
@@ -73,6 +74,7 @@ export function noteChange(ctx: Ctx, s: Rec): void {
         t2.base = want.key
         t2.sent.set(want.kind, Date.now())
         if (want.kind === 'needs' && !(want.ask === 'question' || want.approvalId)) wakeBots(ctx, cur, 'needs', want.ask) // only an ask with no card of its own (a terminal prompt) needs the Bot to relay it; a question, approval or plan is on its card (ends are woken from runner deliver)
+        if (want.kind === 'finished' || want.kind === 'failed' || want.kind === 'needs') flagUnread(ctx, cur.id) // the sidebar's unread dot, whatever the notify mode says
         announce(ctx, cur, want)
       } catch { /* a notification must never break a session */ }
     }
