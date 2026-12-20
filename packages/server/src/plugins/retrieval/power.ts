@@ -32,7 +32,7 @@ export class PowerWatch {
   current() { return this.p }
   onChange(cb: (p: { ac: boolean; pct?: number }) => void): void { this.cbs.push(cb) }
   stop(): void { clearInterval(this.t); this.t = undefined }
-  policy(queued: number): Policy { return policy(this.p, queued) }
+  policy(queued: number, saver = false): Policy { return policy(this.p, queued, saver) }
 }
 /** Battery under 20% pauses indexing; any battery trickles (10 batches a minute); mains runs flat out. */
-export const policy = (p: { ac: boolean; pct?: number }, _queued = 0): Policy => (p.ac ? 'full' : p.pct !== undefined && p.pct < 20 ? 'paused' : 'trickle')
+export const policy = (p: { ac: boolean; pct?: number }, _queued = 0, saver = false): Policy => (p.ac ? 'full' : saver ? 'paused' : p.pct !== undefined && p.pct < 20 ? 'paused' : 'trickle')

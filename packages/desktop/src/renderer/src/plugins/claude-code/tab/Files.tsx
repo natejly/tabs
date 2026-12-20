@@ -15,6 +15,7 @@ import { useFilesHere } from '../useCodeMachines'
 import { on } from '../../../lib/bus'
 import { takeOpenFile } from './openFile'
 import { openFileTab } from './fileTab'
+import { ReviewSelection } from './ReviewSelection'
 import { OpenInEditor } from '../../../components/OpenInEditor'
 import { viewApi, type FileEntry, type Listing, type Preview } from './viewApi'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
@@ -37,7 +38,7 @@ function useHighlighted(name: string, text: string): ReactNode {
   return useMemo(() => (hl && lang && text.length < 20_000 ? hl.highlightCode(lang, text) : null) ?? text, [hl, lang, text])
 }
 
-function Code({ name, text, line, wrap }: { name: string; text: string; line?: number; wrap?: boolean }) {
+function Code({ name, text, line, wrap, review }: { name: string; text: string; line?: number; wrap?: boolean; review?: { sid: string; path: string } }) {
   const body = useHighlighted(name, text)
   const box = useRef<HTMLDivElement>(null)
   const [hit, setHit] = useState<number | null>(null)
@@ -51,6 +52,7 @@ function Code({ name, text, line, wrap }: { name: string; text: string; line?: n
   const lines = Math.max(1, text.replace(/\n$/, '').split('\n').length)
   return (
     <div className="fr-code" data-testid="files-code" data-wrap={wrap || undefined} ref={box}>
+      {review && <ReviewSelection root={box} sid={review.sid} mode="file" path={review.path} />}
       {hit !== null && <div className="fr-hit" style={{ top: hit }} aria-hidden="true" />}
       <pre className="fr-gutter" aria-hidden="true">{Array.from({ length: lines }, (_, i) => i + 1).join('\n')}</pre>
       <pre className="fr-src"><code>{body}</code></pre>
@@ -143,12 +145,12 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb }: {
         : draft !== null ? <textarea ref={ta} className="fv-edit" data-testid="files-editor" aria-label={`Edit ${name}`} spellCheck={false} autoCapitalize="off" autoCorrect="off" value={draft} readOnly={saving} data-wrap={wrap || undefined} onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save() } }} />
         : <>
-          {p.truncated ? <LargeText sessionId={session.id} path={path} size={p.size} render={(t) => <Code name={name} text={t} line={line} wrap={wrap} />} />
+          {p.truncated ? <LargeText sessionId={session.id} path={path} size={p.size} render={(t) => <Code name={name} text={t} line={line} wrap={wrap} review={{ sid: session.id, path }} />} />
             : p.text === '' ? <p className="hint fv-note">Empty file.</p>
             : nbFile ? <NotebookPreview text={p.text} />
             : rendered && mdFile ? <MarkdownPreview text={p.text} onToggle={p.version ? toggleBox : undefined} />
             : rendered && mmdFile ? <MermaidFile text={p.text} source={<Code name={name} text={p.text} />} />
-            : <Code name={name} text={p.text} line={line} wrap={wrap} />}
+            : <Code name={name} text={p.text} line={line} wrap={wrap} review={{ sid: session.id, path }} />}
         </>}
     </div>
   )

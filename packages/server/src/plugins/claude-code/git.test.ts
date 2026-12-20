@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { addWorktree, branchOf, diffFiles, env, git, GitRefused, isClean, lockWorktree, removeWorktree, worktrees } from './git.js'
+import { addWorktree, branchOf, diffFiles, env, git, GitRefused, isClean, lockWorktree, REF_OK, refsOf, removeWorktree, worktrees } from './git.js'
 
 let gitOk = true
 try { execFileSync('git', ['--version']) } catch { gitOk = false }
@@ -109,6 +109,11 @@ test('worktrees, addWorktree, isClean, branchOf and diffFiles on a temp repo', o
     assert.equal(by['new.txt']!.status, '?')
     assert.match(by['new.txt']!.patch!, /\+fresh/)
     assert.equal(by['bin.dat']!.binary, true)
+    // Uncommitted scope: only the working tree against HEAD, so the committed a.txt change is not in it.
+    const wtree = await diffFiles(wt.path, 'main', { scope: 'worktree' })
+    assert.deepEqual(wtree.map((f) => f.path).sort(), ['bin.dat', 'gone.txt', 'new.txt'])
+    assert.ok((await refsOf(wt.path)).includes('main'))
+    assert.ok(REF_OK.test('origin/feat-1') && !REF_OK.test('--output=x') && !REF_OK.test('a b'))
     assert.equal(by['bin.dat']!.patch, undefined)
   } finally {
     fs.rmSync(repo, { recursive: true, force: true })

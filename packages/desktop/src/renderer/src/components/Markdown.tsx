@@ -7,7 +7,7 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import { containsMath, mermaidClosed } from '../lib/md'
 import { normalizeMathBlocks } from '../lib/mathBlocks'
 import { repairStreamingMarkdown } from '../lib/streamRepair'
-import { splitMarkdown, blockStartLine } from '../lib/splitMarkdown'
+import { splitMarkdown, blockStartLine, hasRawHtml } from '../lib/splitMarkdown'
 import { isHtmlPreview, prepEmbeds } from '../lib/embeds'
 import { emit } from '../lib/bus'
 import { parseConnectLink } from '../lib/connect'
@@ -260,7 +260,7 @@ function MarkdownImpl({ text, streaming = false, caret = true, saveTo, mentions,
     return prepEmbeds(withMath ? normalizeMathBlocks(t) : t, !!embeds)
   }, [text, streaming, withMath, !!embeds]) // eslint-disable-line react-hooks/exhaustive-deps -- `embeds` only matters as a flag
   // a tag-like `<` turns raw html on, and html like <details> can span blank lines, so such a source renders whole
-  const html = /<[a-z!/?]/i.test(src)
+  const html = hasRawHtml(src)
   const blocks = useMemo(() => (html ? [src] : splitMarkdown(src)), [html, src])
   const names = mentions?.join('\n')
   const hasAt = text.includes('@')

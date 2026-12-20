@@ -65,17 +65,21 @@ export function wakeBots(ctx: Ctx, s: Rec, kind: WakeKind, ask?: CodeNoteAsk): s
     const bots = botsOf(s, kind).filter((b) => ctx.agents.get(b))
     if (!bots.length || seen.get(s.id) === key) return bots // already told about this state
     seen.set(s.id, key)
-    const text = wakeText(ctx, s, kind, ask)
-    const why = `Coding session "${flat(s.title, 80)}" ${kind === 'needs' ? 'needs the owner' : kind}`
-    for (const b of bots) {
-      // The report goes back to where the work was asked for: a crew thread (tagging the Bot so the floor gives it the turn) or a mission step thread.
-      const from = s.parent?.agentId === b ? s.parent.sessionId : undefined
-      const crew = from ? ctx.store<Crew>('crews').list().find((c) => c.threadSessionId === from) : undefined
-      void ctx.loop.sendPrompt({ agentId: crew?.id ?? b, messageId: uid(), text: crew ? `@${ctx.agents.get(b)!.name} ${text}` : text, initiator: 'task', why, ...(crew ? {} : wakeAt(ctx, b, from)), hidden: true, plain: true, inheritSources: ['claude-code', ...(s.taintSources ?? [])] }).catch((e) => wakeFailed(ctx, b, `Coding session "${s.title}"`, e))
-    }
-    return bots
+    return sendWake(ctx, s, bots, wakeText(ctx, s, kind, ask), `Coding session "${flat(s.title, 80)}" ${kind === 'needs' ? 'needs the owner' : kind}`)
   } catch { return [] }
 }
+
+/** One hidden Bot-first task wake per Bot, back to where the work was asked for (a crew thread or mission step). Returns the Bots. */
+export function sendWake(ctx: Ctx, s: Rec, bots: string[], text: string, why: string): string[] {
+  for (const b of bots) {
+    const from = s.parent?.agentId === b ? s.parent.sessionId : undefined
+    const crew = from ? ctx.store<Crew>('crews').list().find((c) => c.threadSessionId === from) : undefined
+    void ctx.loop.sendPrompt({ agentId: crew?.id ?? b, messageId: uid(), text: crew ? `@${ctx.agents.get(b)!.name} ${text}` : text, initiator: 'task', why, ...(crew ? {} : wakeAt(ctx, b, from)), hidden: true, plain: true, inheritSources: ['claude-code', ...(s.taintSources ?? [])] }).catch((e) => wakeFailed(ctx, b, `Coding session "${s.title}"`, e))
+  }
+  return bots
+}
+/** The Bots a session's wake reaches (see botsOf), for other wakes of the same session. */
+export const wakeTargets = (ctx: Ctx, s: Rec): string[] => botsOf(s, 'finished').filter((b) => ctx.agents.get(b))
 
 /** The owner pressed Stop on the session (its tab or the phone card), after `stop` has run: the Bot reports it. Internal stops (finish, hand-off, delete) call `stop` alone. */
 export function stoppedByOwner(ctx: Ctx, id: string): void {
