@@ -10,7 +10,7 @@ const TZ = S('IANA timezone, e.g. America/New_York (defaults to the owner settin
 const TRIGGER = {
   type: 'object',
   description:
-    'What wakes the routine. {kind:"cron",cron} recurring; {kind:"once",at} one-shot at an epoch-ms time in the future; {kind:"webhook"} an incoming web call (the owner copies its URL in the app; you never see it); {kind:"plugin",pluginId,event,key?} an app event such as {pluginId:"google",event:"gmail.new_mail"}. Default: cron.',
+    'What wakes it: {kind:"cron",cron} | {kind:"once",at:<future epoch ms>} | {kind:"webhook"} (owner copies the URL) | {kind:"plugin",pluginId,event,key?} e.g. google gmail.new_mail. Default: cron.',
   properties: {
     kind: { type: 'string', enum: ['cron', 'once', 'webhook', 'plugin'] },
     cron: S('For cron'), at: { type: 'number', description: 'For once: epoch milliseconds' },
