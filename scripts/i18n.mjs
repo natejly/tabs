@@ -16,6 +16,7 @@ const BASELINE = join(desk, 'i18n/baseline.json'), CATALOG = join(desk, 'i18n/en
 const SKIP = /(\.test\.tsx?$|Gallery\.tsx$|\/test\/|\/mock\.ts$)/
 const ROOTS = [join(desk, 'src/renderer/src'), join(desk, 'src/main')]
 
+const walkTs = (d, out = []) => { for (const n of readdirSync(d)) { const p = join(d, n); if (statSync(p).isDirectory()) { if (n !== 'node_modules' && n !== 'dist') walkTs(p, out) } else if (/\.ts$/.test(n) && !/\.test\.ts$/.test(n)) out.push(p) } return out }
 const walk = (d, out = []) => { for (const n of readdirSync(d)) { const p = join(d, n); if (statSync(p).isDirectory()) { if (n !== 'node_modules') walk(p, out) } else if (/\.tsx?$/.test(n) && !SKIP.test(p)) out.push(p) } return out }
 const files = () => ROOTS.flatMap((r) => walk(r)).filter((f) => f.endsWith('.tsx') || /\/main\/(index|tray|bookmarksMenuLogic)\.ts$/.test(f))
 const rel = (f) => relative(desk, f)
@@ -35,6 +36,14 @@ export function catalog() {
   for (const mt of read(join(proto, 'settings-registry.ts')).matchAll(/\be\('[^']+',\s*'((?:[^'\\]|\\.)*)'/g)) m[mt[1].replace(/\\'/g, "'")] ??= mt[1].replace(/\\'/g, "'")
   const labels = /SETTINGS_PAGE_LABELS = \{([\s\S]*?)\n\} as const/.exec(read(join(proto, 'settingsNames.ts')))?.[1] ?? ''
   for (const mt of labels.matchAll(/:\s*'((?:[^'\\]|\\.)*)'/g)) m[mt[1]] ??= mt[1]
+  // Server and protocol messages (`msgOf('...')`, the fixed approval titles in display.ts) are translated by the desktop, so they live in the same catalog.
+  const unq = (x) => x.replace(/\\'/g, "'").replace(/\\"/g, '"')
+  for (const f of [...walkTs(join(root, 'packages/server/src')), ...walkTs(proto)]) for (const mt of read(f).matchAll(/\bmsgOf\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g)) { const k = unq(mt[1] ?? mt[2]); m[k] ??= k }
+  const disp = read(join(proto, 'display.ts'))
+  const generic = /const GENERIC = new Set\(\[([\s\S]*?)\]\)/.exec(disp)?.[1] ?? ''
+  for (const mt of generic.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"/g)) { const k = unq(mt[1] ?? mt[2]); m[k] ??= k; m[k + '?'] ??= k + '?' }
+  for (const mt of (/const TOOLS: [^=]*= \{([\s\S]*?)\n\}/.exec(disp)?.[1] ?? '').matchAll(/:\s*\[\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g)) { const k = unq(mt[1] ?? mt[2]); m[k] ??= k; m[k + '?'] ??= k + '?' }
+  for (const mt of disp.matchAll(/export const APPROVAL_[A-Z_]+ = '((?:[^'\\]|\\.)*)'/g)) m[mt[1]] ??= mt[1]
   return Object.fromEntries(Object.keys(m).sort().map((k) => [k, m[k]]))
 }
 const write = (f, o) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, JSON.stringify(o, null, 2) + '\n') }

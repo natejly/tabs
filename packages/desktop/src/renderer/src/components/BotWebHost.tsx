@@ -21,6 +21,7 @@ import { noteOwnerInput, useOwnerDriving } from '../lib/ownerDriving'
 import { openWebTab } from '../lib/webTab'
 import { listenRecording } from '../lib/tabRecorder'
 import { floatOnly } from '../lib/floatPreview'
+import { t } from '../../../shared/i18n'
 import './botweb.css'
 
 interface Webview extends HTMLElement { capturePage(): Promise<{ toDataURL(): string }>; getURL(): string; getTitle(): string; getWebContentsId(): number; goBack(): void; goForward(): void; reload(): void; canGoBack(): boolean; canGoForward(): boolean }
@@ -155,12 +156,12 @@ function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number;
         {bot && <span className="bw-cursor-face"><Avatar agent={bot} size={12} /></span>}
       </div>}
       {caption && <div className="bw-cap" data-testid="act-caption" aria-hidden="true" style={cap}><span className="bw-cap-dot" />{caption}</div>}
-      {paused && full && <div className="bw-pill quiet" data-testid="you-driving" role="status">You&apos;re driving. {name} is paused.</div>}
+      {paused && full && <div className="bw-pill quiet" data-testid="you-driving" role="status">{t("You're driving. {name} is paused.", { name })}</div>}
       {driving && full && <div className="bw-pill" data-testid="stop-pill" role="group" aria-label={`${name} is driving`}>
         {bot && <Avatar agent={bot} size={16} />}
-        <span className="bw-pill-t">{name} is driving</span>
-        <Button size="sm" variant="secondary" onClick={takeOver}>Take over</Button>
-        <Button size="sm" variant="secondary" aria-label={`Stop ${name}`} onClick={() => { api.interrupt(e.agentId).catch(() => {}) }}>Stop</Button>
+        <span className="bw-pill-t">{t('{name} is driving', { name })}</span>
+        <Button size="sm" variant="secondary" onClick={takeOver}>{t('Take over')}</Button>
+        <Button size="sm" variant="secondary" aria-label={`Stop ${name}`} onClick={() => { api.interrupt(e.agentId).catch(() => {}) }}>{t('Stop')}</Button>
       </div>}
     </div>
   )

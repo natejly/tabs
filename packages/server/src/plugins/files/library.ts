@@ -1,3 +1,4 @@
+import { msgOf } from '@boathouse/protocol'
 import type { BotFile, LibraryItem } from '@boathouse/protocol'
 import { emitNotice } from '../../notices.js'
 import type { Hono } from 'hono'
@@ -74,7 +75,7 @@ export async function autoSaveTurn(ctx: Ctx, t: Target, turn: TurnState, finalTe
   if (taken.has(name.toLowerCase())) name = name.replace(/(\.[a-z0-9]+)$/i, ` ${new Date().toISOString().slice(0, 16).replace('T', ' ')}$1`)
   try {
     const f = createFile(ctx, t.agent.id, name, plan.text, 'agent', [...turn.sources][0], undefined, { kind: kindFor(name), autoSaved: true })
-    emitNotice(ctx, t.tAgentId, t.tSessionId, `Auto-saved to the Library as ${f.name}. Delete it there if you do not want it.`)
+    emitNotice(ctx, t.tAgentId, t.tSessionId, msgOf('Auto-saved to the Library as {name}. Delete it there if you do not want it.', { name: f.name }))
   } catch (e) {
     log.warn('files', '[files] auto-save skipped:', { extra: (e as Error).message })
   }

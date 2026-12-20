@@ -9,6 +9,7 @@ import { Button, Menu, Popover, Tip } from '../../ui'
 import { clock } from '../../lib/timeFormat'
 import { msgTime } from '../../lib/msgTime'
 import { useReadAloud } from '../../lib/readAloud'
+import { t } from '../../../../shared/i18n'
 
 /** What Chat shares with the bubbles: the loaded entries (quote lookup), as a store so a streamed token wakes only the rows whose selected answer changed, not every row. */
 export interface ChatEntriesStore { get(): Entry[]; subscribe(cb: () => void): () => void }
@@ -89,7 +90,7 @@ export function ReactionPills({ entry, reactions: server }: { entry: Entry; reac
     <div className="reaction-pills">
       {reactions.map((r) => r.by === 'owner'
         ? <button key={r.emoji + r.by} type="button" className="reaction-pill mine" aria-label={`Remove your ${r.emoji} reaction`} onClick={() => remove(r.emoji)}>{r.emoji}</button>
-        : <span key={r.emoji + r.by} className="reaction-pill bot" title="Reacted by the Bot">{r.emoji}<span className="sr-only">from the Bot</span></span>)}
+        : <span key={r.emoji + r.by} className="reaction-pill bot" title={t('Reacted by the Bot')}>{r.emoji}<span className="sr-only">{t('from the Bot')}</span></span>)}
     </div>
   )
 }
@@ -123,26 +124,26 @@ export function ReactionBar({ entry, reactions: server, quote, saveTo }: { entry
     api.saveToLibrary({ agentId: saveTo, text: quote, format: 'md' }).then(() => setSaveState('saved')).catch((e) => { reportChatError(entry.agentId, e); setSaveState('idle') })
   }
   return (
-    <div className={`reaction-bar${open || copied ? ' open' : ''}`} role="toolbar" aria-label="Message actions">
+    <div className={`reaction-bar${open || copied ? ' open' : ''}`} role="toolbar" aria-label={t('Message actions')}>
       <div className="reaction-tools">
         {/* Copy is one click and says it worked: the icon morphs into a check for a moment (the bar stays lit while it shows). */}
-        <Tip label={copied ? 'Copied' : 'Copy'}><Button variant="ghost" size="sm" className={`copy-btn${copied ? ' copied' : ''}`} aria-label={copied ? 'Copied' : 'Copy'} onClick={copy}><span className="copy-ico" aria-hidden="true"><Icon name="copy" size={14} /><Icon name="check" size={14} /></span></Button></Tip>
-        <span className="sr-only" role="status">{copied ? 'Copied' : ''}</span>
-        {aloud.supported && quote.trim() && <Tip label={aloud.on ? 'Stop reading' : 'Read aloud'}><Button variant="ghost" size="sm" aria-label={aloud.on ? 'Stop reading' : 'Read aloud'} aria-pressed={aloud.on} onClick={() => aloud.toggle(text)}><Icon name={aloud.on ? 'stop' : 'speaker'} size={14} /></Button></Tip>}
-        <button ref={emojiBtn} type="button" aria-label="Add reaction" aria-haspopup="true" aria-expanded={open === 'emoji'} onClick={() => toggle('emoji')}><Icon name="smile" size={14} /></button>
-        <button type="button" className="reply-btn" aria-label="Reply" onClick={() => emit('reply-to', { agentId: entry.agentId, entryId: entry.entryId, quote })}><Icon name="reply" size={14} /></button>
-        <button ref={moreBtn} type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={open === 'more'} onClick={() => toggle('more')}><Icon name="moreH" size={14} /></button>
+        <Tip label={copied ? t('Copied') : t('Copy')}><Button variant="ghost" size="sm" className={`copy-btn${copied ? ' copied' : ''}`} aria-label={copied ? t('Copied') : t('Copy')} onClick={copy}><span className="copy-ico" aria-hidden="true"><Icon name="copy" size={14} /><Icon name="check" size={14} /></span></Button></Tip>
+        <span className="sr-only" role="status">{copied ? t('Copied') : ''}</span>
+        {aloud.supported && quote.trim() && <Tip label={aloud.on ? t('Stop reading') : t('Read aloud')}><Button variant="ghost" size="sm" aria-label={aloud.on ? t('Stop reading') : t('Read aloud')} aria-pressed={aloud.on} onClick={() => aloud.toggle(text)}><Icon name={aloud.on ? 'stop' : 'speaker'} size={14} /></Button></Tip>}
+        <button ref={emojiBtn} type="button" aria-label={t('Add reaction')} aria-haspopup="true" aria-expanded={open === 'emoji'} onClick={() => toggle('emoji')}><Icon name="smile" size={14} /></button>
+        <button type="button" className="reply-btn" aria-label={t('Reply')} onClick={() => emit('reply-to', { agentId: entry.agentId, entryId: entry.entryId, quote })}><Icon name="reply" size={14} /></button>
+        <button ref={moreBtn} type="button" aria-label={t('More actions')} aria-haspopup="menu" aria-expanded={open === 'more'} onClick={() => toggle('more')}><Icon name="moreH" size={14} /></button>
         {entry.createdAt > 0 && <time className="reaction-time hint" dateTime={new Date(entry.createdAt).toISOString()} title={msgTime(entry.createdAt)}>{clock(entry.createdAt)}</time>}
         {open === 'emoji' && (
-          <Popover anchor={emojiBtn} onClose={() => setOpen(null)} side="bottom" align="end" role="group" label="Reactions" className="reaction-emoji-picker">
+          <Popover anchor={emojiBtn} onClose={() => setOpen(null)} side="bottom" align="end" role="group" label={t('Reactions')} className="reaction-emoji-picker">
             {REACTION_EMOJI.map((e) => (
               <button key={e} type="button" className="reaction-emoji" aria-label={`React ${e}`} aria-pressed={!!reactions?.some((r) => r.emoji === e && r.by === 'owner')} onClick={() => react(e)}>{e}</button>
             ))}
           </Popover>
         )}
         {open === 'more' && (
-          <Menu anchor={moreBtn} onClose={() => setOpen(null)} side="bottom" align="end" label="More actions" items={[
-            { label: 'Quote', onSelect: () => emit('quote-text', { agentId: entry.agentId, text }) },
+          <Menu anchor={moreBtn} onClose={() => setOpen(null)} side="bottom" align="end" label={t('More actions')} items={[
+            { label: t('Quote'), onSelect: () => emit('quote-text', { agentId: entry.agentId, text }) },
             ...(saveTo ? [{ label: saveState === 'saved' ? 'Saved' : 'Save to Files', disabled: saveState !== 'idle', keepOpen: true, onSelect: save }] : []),
           ]} />
         )}
@@ -173,7 +174,7 @@ export function SelectionQuote({ agentId }: { agentId: string }) {
   if (!sel) return null
   // Portaled: a fixed button inside the scrolling transcript sits under that scroller, so the click never lands.
   return createPortal(
-    <Button type="button" style={{ left: sel.x, top: sel.y - 34 }} onMouseDown={(e) => e.preventDefault()} onClick={() => { emit('quote-text', { agentId, text: sel.text }); window.getSelection()?.removeAllRanges(); setSel(null) }} size="sm" className="selection-quote">Add to chat</Button>,
+    <Button type="button" style={{ left: sel.x, top: sel.y - 34 }} onMouseDown={(e) => e.preventDefault()} onClick={() => { emit('quote-text', { agentId, text: sel.text }); window.getSelection()?.removeAllRanges(); setSel(null) }} size="sm" className="selection-quote">{t('Add to chat')}</Button>,
     document.body,
   )
 }

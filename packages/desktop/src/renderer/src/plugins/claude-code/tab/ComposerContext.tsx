@@ -7,6 +7,7 @@ import { Combobox, type SelectOption } from '../../../ui/index'
 import { tabApi } from './api'
 import { workspaceLabel } from './composerContext'
 import { detailsApi, type Details } from './viewApi'
+import { t } from '../../../../../shared/i18n'
 
 /** The composer's measured width, for the narrow layout (a ResizeObserver; null until measured). */
 export function useWidth(el: React.RefObject<HTMLElement | null>): number | null {
@@ -50,21 +51,21 @@ export function ComposerContext({ s, ctx, narrow, onMove }: { s: CodeSession; ct
   const hostName = s.machineLabel ?? d?.machine ?? 'This computer'
   const wsName = workspaceLabel(s, d?.worktree)
   const fixed = (what: string) => `${what} is fixed once the session exists.`
-  const hostItems: MenuEntry[] = [{ label: hostName, checked: true, onSelect: () => undefined }, 'sep', { label: 'Move to another computer…', desc: fixed('The host'), onSelect: onMove }]
+  const hostItems: MenuEntry[] = [{ label: hostName, checked: true, onSelect: () => undefined }, 'sep', { label: t('Move to another computer…'), desc: fixed('The host'), onSelect: onMove }]
   const wsItems: MenuEntry[] = [{ label: wsName, checked: true, desc: d?.cwd, onSelect: () => undefined }]
   return (
-    <div className="ct-context" role="group" aria-label="Where this session runs" data-testid="ct-context">
+    <div className="ct-context" role="group" aria-label={t('Where this session runs')} data-testid="ct-context">
       {!narrow && <>
         <Tip label={fixed('The host')}><Button ref={host} variant="ghost" size="sm" className="ct-ctx-chip" aria-haspopup="menu" aria-expanded={open === 'host'} aria-label={`Host: ${hostName}`} onClick={() => setOpen(open === 'host' ? null : 'host')}><Icon name="laptop" size={14} /><span className="truncate">{hostName}</span></Button></Tip>
         <Tip label={fixed('The workspace')}><Button ref={ws} variant="ghost" size="sm" className="ct-ctx-chip" aria-haspopup="menu" aria-expanded={open === 'ws'} aria-label={`Workspace: ${wsName}`} onClick={() => setOpen(open === 'ws' ? null : 'ws')}><Icon name="branch" size={14} /><span className="truncate">{wsName}</span></Button></Tip>
-        {open === 'host' && <Menu anchor={host} side="top" align="start" label="Host" items={hostItems} onClose={() => setOpen(null)} />}
-        {open === 'ws' && <Menu anchor={ws} side="top" align="start" label="Workspace" items={wsItems} onClose={() => setOpen(null)} />}
+        {open === 'host' && <Menu anchor={host} side="top" align="start" label={t('Host')} items={hostItems} onClose={() => setOpen(null)} />}
+        {open === 'ws' && <Menu anchor={ws} side="top" align="start" label={t('Workspace')} items={wsItems} onClose={() => setOpen(null)} />}
       </>}
       {d?.branch && (
-        <Combobox label="Switch branch" className="ct-ctx-branch" value={d.branch} options={branches ?? [{ value: d.branch, label: d.branch }]} disabled={d.live} placeholder="Find a branch…"
+        <Combobox label={t('Switch branch')} className="ct-ctx-branch" value={d.branch} options={branches ?? [{ value: d.branch, label: d.branch }]} disabled={d.live} placeholder={t('Find a branch…')}
           onChange={(b) => { if (b !== d.branch) void detailsApi.switchBranch(s.id, b).then(() => { setNote({ ok: true, text: `Switched to ${b}.` }); ctx.reload() }).catch((e) => setNote({ ok: false, text: errText(e) })) }} />
       )}
-      {d?.live && d.branch && <span className="hint">Switch branches when the session is idle.</span>}
+      {d?.live && d.branch && <span className="hint">{t('Switch branches when the session is idle.')}</span>}
       {note && <span className={note.ok ? 'hint' : 'error-text'} role={note.ok ? 'status' : 'alert'}>{note.text}</span>}
     </div>
   )

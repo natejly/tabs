@@ -2,6 +2,7 @@ import type { CodeMachine } from '@boathouse/protocol'
 import { chooseMachine, envOptions, machineName, platformLabel } from '../../lib/codeMachines'
 import { Select } from '../../ui'
 import { Icon } from '../../components/icons'
+import { t } from '../../../../shared/i18n'
 
 /**
  * Where a coding session runs, top right of the coding view. Editable on the New tab (offline computers are disabled, with the reason in the row);
@@ -17,7 +18,7 @@ export function EnvPicker({ machines, value, onChange, readOnly, label }: { mach
   if (!machines.length) return null
   return (
     <span className="env-picker" data-testid="env-picker">
-      <Select label="Run on" value={value ?? ''} options={envOptions(machines)} onChange={(v) => onChange?.(v)} />
+      <Select label={t('Run on')} value={value ?? ''} options={envOptions(machines)} onChange={(v) => onChange?.(v)} />
     </span>
   )
 }

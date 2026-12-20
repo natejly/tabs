@@ -54,6 +54,7 @@ import { applyLive, chatKey } from './lib/chatCache'
 import { setUiPrefs } from './lib/uiPrefs'
 import { replacePreviews, setPreview } from './lib/previews'
 import { planEntryToast, planNoticeEvent, type ToastPlan } from './lib/chatToasts'
+import { t as tl } from '../../shared/i18n'
 
 
 export type { View }
@@ -394,7 +395,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const linkOwner = () => (agentsRef.current.find((x) => x.id === selectedIdRef.current && x.kind === 'bot') ?? agentsRef.current.find((x) => x.isMain) ?? agentsRef.current[0])?.id
   const runOsTarget = (t: NonNullable<ReturnType<typeof osTarget>>) => {
     const id = linkOwner()
-    if (t.kind === 'signin') { if (t.provider) { setPage('models'); return setView('settings') } showToast('Signed in. You can close the browser tab.'); return }
+    if (t.kind === 'signin') { if (t.provider) { setPage('models'); return setView('settings') } showToast(tl('Signed in. You can close the browser tab.')); return }
     if (!id) return
     if (t.kind === 'link' || t.kind === 'file') { setView('chat'); select(id); const item = t.kind === 'link' ? (PR_LINK.test(t.url) ? { kind: 'pulls' as const, ref: t.url, botId: id, title: t.url.replace('https://github.com/', '').replace('/pull/', ' #') } : newWebTab(id, t.url)) : newFileTab(id, { kind: 'path', path: t.path }); return void setTimeout(() => openItem(item), 60) }
     if (t.kind === 'draft') { // only ever fills the draft: the owner reads it, then sends
@@ -438,8 +439,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTimeout(() => { const note = ingestSnapShot(id, c); if (note) showToast(note) }, 120) // the draft's composer must be mounted
   }), [])
   useEffect(() => window.desktop.snapShot?.onError((m) => showToast(m, { id: 'snapshot-error' })), [])
-  useEffect(() => window.desktop.onQuitHint?.(() => showToast('Hold ⌘Q to quit', { id: 'quit-hint', ms: 1500 })), [])
-  useEffect(() => window.desktop.onCodeToast?.((t) => showToast(t.text, { id: `code:${t.target}`, action: { label: 'Open', run: () => navRef.current(t.target) } })), [])
+  useEffect(() => window.desktop.onQuitHint?.(() => showToast(tl('Hold ⌘Q to quit'), { id: 'quit-hint', ms: 1500 })), [])
+  useEffect(() => window.desktop.onCodeToast?.((t) => showToast(t.text, { id: `code:${t.target}`, action: { label: tl('Open'), run: () => navRef.current(t.target) } })), [])
   useEffect(() => window.desktop.onFullScreen?.((on) => { document.documentElement.classList.toggle('native-fs', on); if (!on) restoreAfterFullScreen() }), []) // the Bot pill sits by the traffic lights, which native full screen removes
   useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
   // Open a chat, session or tab in this window: a pop-out window does it for its own thing when it is ready, and the main window does it when that window is docked.
@@ -501,7 +502,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (tc && tc === tb.thememode?.key) { e.preventDefault(); if (!e.repeat) { const s = settingsRef.current; void patchRef.current(modePatch(s, nextMode(themeMode(s.theme)))).catch(() => {}) } return }
       if (tc && tc === tb.popout?.key) { // ⌘⌥O: the front web or coding tab, else this chat, in its own window
         e.preventDefault()
-        if (!e.repeat && !document.querySelector(MODAL)) { const st = stageGet(), bot = agentsRef.current.find((a) => a.id === selectedIdRef.current); if (!popOutFront(st.items.find((i) => i.id === st.current), bot, (id) => void closeItem(id, { agents: agentsRef.current, toast: showToast }).catch(notifyError))) showToast('A window of its own needs the desktop app.') }
+        if (!e.repeat && !document.querySelector(MODAL)) { const st = stageGet(), bot = agentsRef.current.find((a) => a.id === selectedIdRef.current); if (!popOutFront(st.items.find((i) => i.id === st.current), bot, (id) => void closeItem(id, { agents: agentsRef.current, toast: showToast }).catch(notifyError))) showToast(tl('A window of its own needs the desktop app.')) }
         return
       }
       if ((mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && e.altKey && e.code === 'KeyN') { e.preventDefault(); if (!e.repeat && !document.querySelector(MODAL)) emit('new-window', { private: e.shiftKey }); return } // ⌘⌥N a new window, ⌘⌥⇧N a private one
@@ -539,8 +540,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (p.kind === 'status') { showToast(p.text, { id: p.id, ms: 6000 }); return }
     toasted.current.add(p.id)
     const text = lastUser.current[agentId]
-    const action = p.action === 'settings' ? { label: 'Open settings', run: () => navRef.current('settings:models') }
-      : p.action === 'retry' && text ? { label: 'Try again', run: () => { api.sendPrompt(agentId, text).catch((er) => showError(errText(er))) } } : undefined
+    const action = p.action === 'settings' ? { label: tl('Open settings'), run: () => navRef.current('settings:models') }
+      : p.action === 'retry' && text ? { label: tl('Try again'), run: () => { api.sendPrompt(agentId, text).catch((er) => showError(errText(er))) } } : undefined
     showError(p.text, { key: p.id, ...(action ? { action } : {}) })
   }
   const onScreen = (agentId: string) => viewRef.current.view === 'chat' && viewRef.current.selectedId === agentId
@@ -651,9 +652,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   if (error) {
     return (
       <div className="splash" role="alert">
-        <h1>Can't reach the server</h1>
+        <h1>{tl('Can\'t reach the server')}</h1>
         <p>{error}</p>
-        <Button onClick={boot} variant="primary">Retry</Button>
+        <Button onClick={boot} variant="primary">{tl('Retry')}</Button>
       </div>
     )
   }
@@ -664,7 +665,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       {splash && (
         <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
           <BoathouseMark size={72} motion="launch" />
-          <p>Starting Tabs…</p>
+          <p>{tl('Starting Tabs…')}</p>
         </div>
       )}
     </>

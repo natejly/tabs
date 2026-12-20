@@ -19,7 +19,7 @@ test('composer: "+" Attach files button, no mic, no voice, no read-aloud control
 
 test('composer: Send is the only trailing button when the box is empty (voice was archived)', () => {
   assert.doesNotMatch(src, /trailingButton|Start live voice/)
-  assert.match(src, /aria-label=\{failed \? 'Remove or retry the failed file'/)
+  assert.match(src, /aria-label=\{failed \? t\('Remove or retry the failed file'\)/) // wrapped in t() for the interface language (P131)
 })
 
 test('composer: one mode chip replaces the Plan button; the cycle key is not Shift+Tab', () => {
@@ -30,7 +30,7 @@ test('composer: one mode chip replaces the Plan button; the cycle key is not Shi
 })
 
 test('Bot editor: permission level offers the complete Settings scale', () => {
-  assert.match(editor, /<Field setting="autonomy.skip-permissions" label="Permission level">/)
+  assert.match(editor, /<Field setting="autonomy.skip-permissions" label=\{t\('Permission level'\)\}>/)
   assert.match(editor, /PERMISSION_STEPS\.map/)
   assert.match(editor, /chatStepPatch/)
 })
