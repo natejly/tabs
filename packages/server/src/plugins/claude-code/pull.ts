@@ -1,3 +1,4 @@
+import { effective } from './projectdefaults.js'
 import fs from 'node:fs'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
@@ -76,7 +77,7 @@ export async function syncRemotes(ctx: Ctx, now = Date.now()): Promise<void> {
     try {
       if (!BRANCH_NAME.test(r.branch)) continue
       await git(r.cwd, ['fetch', 'origin', r.branch], { timeout: 20_000 })
-      if (!config(ctx).autoPull || sharedWorktree(ctx, r) || (await git(r.cwd, ['status', '--porcelain'])).trim()) continue
+      if (effective(ctx, r.repoId, 'autoPull') !== true || sharedWorktree(ctx, r) || (await git(r.cwd, ['status', '--porcelain'])).trim()) continue
       if (Number((await git(r.cwd, ['rev-list', '--count', `origin/${r.branch}..HEAD`, '--'])).trim()) !== 0) continue
       await pullFf(ctx, r)
     } catch { /* offline, no origin, diverged: keep what we have */ }
