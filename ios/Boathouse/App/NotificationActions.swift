@@ -7,11 +7,14 @@ import UserNotifications
 /// Payload contract (local notifications below and any remote push, `xcrun simctl push` included): `aps.category` is one of
 /// `needs-you`, `needs-you-sensitive`, `done`, `brief`; `userInfo` carries `botId` and, for approvals, `approvalId`.
 /// A sensitive approval (`ApprovalSensitivity`) gets the Approve action that opens the app, so Face ID happens in the approval sheet;
-/// it is never approved from the lock screen. There is no APNs sender yet: the app posts these itself while its stream is still up
+/// it is never approved from the lock screen. The plain Approve needs the phone unlocked (`.authenticationRequired`). There is no APNs sender yet: the app posts these itself while its stream is still up
 /// after backgrounding, and the handlers here work unchanged once a push service sends the same payloads.
 enum Notify {
     static let needsYou = "needs-you", needsYouSensitive = "needs-you-sensitive", done = "done", brief = "brief"
     static let approve = "approve", deny = "deny"
+    /// Setting (Settings > Require Face ID section): while the phone is locked a notification says only that something is waiting. On by default.
+    static let hideDetailsKey = "hideNotificationDetails"
+    static var hideDetails: Bool { UserDefaults.standard.object(forKey: hideDetailsKey) as? Bool ?? true }
     @MainActor private static let router = NotificationRouter()
 
     @MainActor static func install(_ state: AppState) {
@@ -20,8 +23,8 @@ enum Notify {
         c.delegate = router
         let no = UNNotificationAction(identifier: deny, title: "Not now", options: [])
         c.setNotificationCategories([
-            UNNotificationCategory(identifier: needsYou, actions: [UNNotificationAction(identifier: approve, title: "Approve", options: []), no], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: needsYouSensitive, actions: [UNNotificationAction(identifier: approve, title: "Approve", options: [.foreground]), no], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: needsYou, actions: [UNNotificationAction(identifier: approve, title: "Approve", options: [.authenticationRequired]), no], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: NotificationPrivacy.placeholder, options: []),
+            UNNotificationCategory(identifier: needsYouSensitive, actions: [UNNotificationAction(identifier: approve, title: "Approve", options: [.foreground]), no], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: NotificationPrivacy.placeholder, options: []),
             UNNotificationCategory(identifier: done, actions: [], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: brief, actions: [], intentIdentifiers: [], options: []),
         ])
@@ -30,11 +33,14 @@ enum Notify {
     /// Ask once, at the first thing worth a notification (the badge prompt already asked for .badge).
     static func post(id: String, category: String, title: String, body: String, botId: String, approvalId: String? = nil) {
         guard UIApplication.shared.applicationState != .active else { return }
+        let shown = NotificationPrivacy.body(body, hideWhileLocked: hideDetails, locked: !UIApplication.shared.isProtectedDataAvailable)
         Task {
             let c = UNUserNotificationCenter.current()
             _ = try? await c.requestAuthorization(options: [.alert, .sound, .badge])
             let m = UNMutableNotificationContent()
-            m.title = title; m.body = body; m.categoryIdentifier = category; m.sound = .default
+            m.title = title
+            m.body = shown
+            m.categoryIdentifier = category; m.sound = .default
             m.threadIdentifier = botId
             m.userInfo = ["botId": botId, "approvalId": approvalId ?? ""]
             try? await c.add(UNNotificationRequest(identifier: id, content: m, trigger: nil))

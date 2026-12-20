@@ -82,3 +82,14 @@ Check it from the phone: open that URL in Safari over Tailscale and add `/health
 - **`No profiles for 'com.…' were found`:** you are signed out of Xcode, or the bundle id is taken. Redo step 1 with a new `BUNDLE_ID`.
 - **"This phone was unpaired":** the device was revoked. Pair again with a fresh code.
 - **For developers:** `cd BoathouseKit && swift test` runs the logic tests on the Mac. The app UI tests need an iOS simulator runtime: `xcodebuild -downloadPlatform iOS`.
+
+## Live Activity push (paid team only, unverified)
+
+Apple push for Live Activities needs the `aps-environment` entitlement, which a free Apple ID cannot sign. Build with
+`BOATHOUSE_ENTITLEMENTS=Boathouse/Resources/Boathouse.entitlements BOATHOUSE_LIVE_ACTIVITY_PUSH=YES`. Without the second setting the app starts
+Live Activities that update only while it runs, and never asks Apple for a push token.
+
+## Network rules
+
+App Transport Security allows local networking and plain http to `*.ts.net`. The app enforces one URL rule everywhere (`PairingInput.isAllowed`).
+Plain http to a raw Tailscale IP (100.64.0.0/10) passes that rule, but ATS cannot except an IP range, so reach the server by its `.ts.net` name.
