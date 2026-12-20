@@ -274,3 +274,39 @@ export function searchSettings(q: string): SettingsEntry[] {
   }
   return SETTINGS_REGISTRY.map((x) => [x, score(x)] as const).filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]).map(([x]) => x)
 }
+
+// ---- Defaults diff: the one place that knows which registry rows can be reset, and what resetting writes. ----
+
+/** Keys that cannot be reset by writing the value alone: the level also sets a preset of switches (autonomyPatch), so its row has no reset. */
+const NO_RESET = new Set(['autonomy', 'autonomyOverride'])
+/** Pages whose rows "Restore defaults" leaves alone: approvals and permissions are never loosened or tightened in bulk. A row there still has its own reset. */
+const KEEP_ON_RESTORE = new Set(['safety'])
+
+const getPath = (o: unknown, path: string): unknown => path.split('.').reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), o)
+const same = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  const x = a as Record<string, unknown>, y = b as Record<string, unknown>
+  const ks = new Set([...Object.keys(x), ...Object.keys(y)])
+  return [...ks].every((k) => same(x[k], y[k]))
+}
+
+/** Registry rows (with a settings key and a known default) whose current value differs from the default. `all: false` leaves out the pages Restore defaults keeps. */
+export function defaultsDiff(settings: unknown, defaults: unknown, opts: { all?: boolean; entries?: readonly SettingsEntry[] } = {}): SettingsEntry[] {
+  return (opts.entries ?? SETTINGS_REGISTRY).filter((x) => x.key && !NO_RESET.has(x.key) && (opts.all !== false || !KEEP_ON_RESTORE.has(x.section))
+    && getPath(defaults, x.key) !== undefined && !same(getPath(settings, x.key), getPath(defaults, x.key)))
+}
+
+/** The settings patch that puts these rows back to their defaults: one value per top-level key, a nested key (`budget.ntfy`) rewritten inside a copy of its parent. */
+export function resetPatch(entries: readonly SettingsEntry[], settings: unknown, defaults: unknown): Record<string, unknown> {
+  const patch: Record<string, unknown> = {}
+  for (const x of entries) {
+    const path = x.key!.split('.')
+    if (path.length === 1) { patch[path[0]!] = getPath(defaults, x.key!); continue }
+    const top = (patch[path[0]!] ??= structuredClone((settings as Record<string, unknown>)[path[0]!] ?? {})) as Record<string, unknown>
+    let o = top
+    for (const k of path.slice(1, -1)) o = (o[k] ??= {}) as Record<string, unknown>
+    o[path[path.length - 1]!] = getPath(defaults, x.key!)
+  }
+  return patch
+}
