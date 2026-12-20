@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { APP_CHORDS } from '../shared/appChords'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
 import { chromeGlobals, isGoogleSignInHost } from '../shared/chromeGlobals'
-import { NO_SCROLLBAR_CSS, cookiesForSite, googleSignedIn, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPopup } from './webGuard'
+import { NO_SCROLLBAR_CSS, cookiesForSite, googleSignedIn, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, levelPercent, percentLevel, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -170,13 +170,13 @@ test('chromeUA: Electron and the app token are stripped, a plain Chrome UA stays
   assert.equal(chromeUA(want, ''), want)
 })
 
-test('zoom keys: = + - 0 step by half a level inside 25%..500%, anything else is not a zoom key', () => {
-  assert.equal(zoomedLevel('=', 0), 0.5); assert.equal(zoomedLevel('+', 0.5), 1)
-  assert.equal(zoomedLevel('-', 0), -0.5); assert.equal(zoomedLevel('_', -0.5), -1)
-  assert.equal(zoomedLevel('0', 3), 0)
-  assert.equal(zoomedLevel('=', 8.5), 8.5); assert.equal(zoomedLevel('-', -7.5), -7.5) // clamped
-  assert.equal(zoomedLevel('=', 0.3), 1) // a level set elsewhere snaps to the half step
-  assert.ok(1.2 ** -7.5 >= 0.25 && 1.2 ** 8.5 <= 5)
+test('zoom keys step through Chrome\'s list (25..500), 0 resets to the default, anything else is not a zoom key', () => {
+  const pct = (k: string, from: number, reset?: number) => levelPercent(zoomedLevel(k, percentLevel(from), reset)!)
+  assert.equal(pct('=', 100), 110); assert.equal(pct('+', 110), 125); assert.equal(pct('=', 125), 150); assert.equal(pct('=', 150), 175)
+  assert.equal(pct('-', 100), 90); assert.equal(pct('_', 90), 80)
+  assert.equal(pct('=', 500), 500); assert.equal(pct('-', 25), 25) // the ends stay put
+  assert.equal(pct('=', 120), 125) // a level set elsewhere snaps to the next step
+  assert.equal(zoomedLevel('0', 3), 0); assert.equal(zoomedLevel('0', 3, percentLevel(125)), percentLevel(125))
   for (const k of ['a', '1', 'Enter', 'ArrowUp', '[', '']) assert.equal(zoomedLevel(k, 0), null, k)
 })
 
