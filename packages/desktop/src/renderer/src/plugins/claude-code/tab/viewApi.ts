@@ -1,5 +1,5 @@
 import type { CodeLineageItem, CodeReviewRes } from '@boathouse/protocol'
-import { getConnection, req } from '../../../api'
+import { getConnection, rawFetch, rawOk, req } from '../../../api'
 import { bearerProtocol, wsUrl } from '../../computer/screen'
 
 const B = '/api/claude-code/sessions'
@@ -10,6 +10,8 @@ export interface FileEntry { name: string; path: string; kind: 'dir' | 'file' | 
 export interface Listing { path: string; entries: FileEntry[]; truncated: boolean }
 /** `version` only on a whole text file the owner may edit: a save hands it back, and the server refuses if the file changed since. */
 export interface Preview { path: string; size: number; binary: boolean; truncated: boolean; text: string; version?: string }
+/** One slice of a large text file; `next` is the offset to ask for after it (null at the end). */
+export interface Slice { path: string; size: number; offset: number; next: number | null; binary: boolean; text: string }
 export interface ScriptInfo { name: string; command: string; pre?: string; post?: string }
 /** `pmPath` is the package manager's absolute path outside the worktree (null with `pmError` when there is none); `changed` lists package-manager files that differ from the session's base. */
 export interface Scripts { pm: string; pmPath: string | null; pmError?: string; scripts: ScriptInfo[]; baseKnown: boolean; changed: string[] }
@@ -40,6 +42,9 @@ export const viewApi = {
   find: async (id: string, q: string) => (await req<{ files: string[] }>('GET', `${at(id)}/find?q=${encodeURIComponent(q)}`)).files,
   grep: (id: string, q: string, o: { matchCase: boolean; word: boolean; regex: boolean }) => req<{ hits: { path: string; line: number; text: string; ranges: [number, number][] }[]; files: number; truncated: boolean }>('GET', `${at(id)}/grep?q=${encodeURIComponent(q)}${o.matchCase ? '&case=1' : ''}${o.word ? '&word=1' : ''}${o.regex ? '&regex=1' : ''}`),
   file: (id: string, path: string) => req<Preview>('GET', `${at(id)}/file?path=${encodeURIComponent(path)}`),
+  range: (id: string, path: string, offset: number) => req<Slice>('GET', `${at(id)}/file/range?path=${encodeURIComponent(path)}&offset=${offset}`),
+  /** Bytes of an image, video or audio file. */
+  raw: async (id: string, path: string): Promise<Blob> => (await rawOk(await rawFetch(`${at(id)}/file/raw?path=${encodeURIComponent(path)}`, { timeoutMs: 60_000 }))).blob(),
   saveFile: (id: string, path: string, text: string, version: string) => req<{ path: string; size: number; version: string }>('PUT', `${at(id)}/file`, { path, text, version }),
   shells: (id: string) => req<ShellInfo[]>('GET', `${at(id)}/shells`),
   startShell: (id: string, body: { script?: string; /** The script body the owner confirmed; the server refuses the run when package.json says something else now. */ command?: string; cols?: number; rows?: number } = {}) => req<ShellInfo>('POST', `${at(id)}/shells`, body),
