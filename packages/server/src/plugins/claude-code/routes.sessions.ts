@@ -78,7 +78,7 @@ const Steer = z.object({
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
 const ModelBody = z.object({ model: z.string().trim().min(1).max(100).optional(), effort: z.enum(EFFORTS).optional() })
 const BotBody = z.object({ botId: z.string().min(1).max(100) })
-const Send = z.object({ text: z.string().max(50_000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
+const Send = z.object({ text: z.string().max(50_000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional(), models: z.array(z.string().max(80)).max(4).optional(), prs: z.array(z.number().int().positive()).max(6).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
   const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))

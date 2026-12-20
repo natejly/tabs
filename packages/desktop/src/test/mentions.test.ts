@@ -55,3 +55,13 @@ test('tokenizeMentions: longest name first, whole word, case-insensitive, not em
   assert.deepEqual(tokenizeMentions('a (C++) @C++', ['C++']), [{ text: 'a (C++) ' }, { mention: 'C++' }])
   assert.deepEqual(tokenizeMentions('plain', ['Budget']), [{ text: 'plain' }])
 })
+
+import { keptModels, keptPrs, mentionRows as codeRows, prAt } from '../renderer/src/plugins/claude-code/tab/mentions'
+test('coding @ list: models group; # trigger; kept mentions', () => {
+  assert.equal(codeRows([], [], [{ id: 'opus', label: 'Opus', engine: 'claude-code' }])[0]!.group, 'Models')
+  assert.deepEqual(prAt('see #1', 6), { start: 4, query: '1' })
+  assert.equal(prAt('a#1', 3), undefined)
+  assert.deepEqual(keptModels('use @opus now', ['opus', 'gone']), ['opus'])
+  assert.deepEqual(keptModels('@gpt-5.1 x', ['gpt-5.1']), ['gpt-5.1'])
+  assert.deepEqual(keptPrs('fix #12 and #3', [12, 1, 3]), [12, 3])
+})
